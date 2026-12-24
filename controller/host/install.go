@@ -132,38 +132,16 @@ func (m *Machine) putUnits(saved unitFiles) error {
 // installedUnits reads every severino-hq unit and drop-in installed.
 func (m *Machine) installedUnits() (unitFiles, error) {
 	units := unitFiles{}
-	entries, err := os.ReadDir(m.Systemd)
+	shipped, err := Shipped(m.Systemd)
 	if err != nil {
 		return nil, err
 	}
-	for _, entry := range entries {
-		name := entry.Name()
+	for _, name := range shipped {
 		if !strings.HasPrefix(name, "severino-hq") {
 			continue
 		}
-		if entry.Type().IsRegular() {
-			data, err := os.ReadFile(filepath.Join(m.Systemd, name))
-			if err != nil {
-				return nil, err
-			}
-			units[name] = data
-			continue
-		}
-		if !entry.IsDir() {
-			continue
-		}
-		dropins, err := os.ReadDir(filepath.Join(m.Systemd, name))
-		if err != nil {
+		if units[name], err = os.ReadFile(filepath.Join(m.Systemd, name)); err != nil {
 			return nil, err
-		}
-		for _, dropin := range dropins {
-			if dropin.Type().IsRegular() {
-				data, err := os.ReadFile(filepath.Join(m.Systemd, name, dropin.Name()))
-				if err != nil {
-					return nil, err
-				}
-				units[filepath.Join(name, dropin.Name())] = data
-			}
 		}
 	}
 	return units, nil

@@ -13,7 +13,7 @@ import (
 func TestTheControllerNeverClaimsAnAutomationRun(t *testing.T) {
 	run := runtime.Capability{Kind: runtime.ResourceKindAutomationOperation, Action: "run"}
 	handled := runtime.Capability{Kind: runtime.ResourceKindAdGuardRewrite, Action: "reconcile"}
-	controller := NewController(New(runtime.Environment{}, supplied(), nil), runtime.ControllerRegistry{
+	controller := NewController(New(runtime.Environment{}, supplied(), nil, nil), runtime.ControllerRegistry{
 		Capabilities: []runtime.Capability{handled, run},
 	})
 

@@ -5,7 +5,7 @@
   /* ----- Watching: your GitHub profile ----------------------------------- */
   /* An account's identity (partials/_identity.html): its picture beside its
      name, handle and words. */
-  .identity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-9); margin-bottom: var(--stack-gap); }
+  .identity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-9); }
   .identity-picture { width: 64px; height: 64px; border-radius: var(--radius-pill); outline: 3px solid var(--accent-tint); }
   .identity-words { flex: 1 1 260px; min-width: 0; }
   .identity-words p { margin: 0; }

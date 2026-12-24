@@ -9,7 +9,6 @@ from django.test import Client, TestCase
 
 from hq.domains.control_plane.models import ReadRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.domains.jobs.models import Job
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.host_only import host_only
@@ -77,13 +76,3 @@ class AnswersBeforeTheWorkTests(TestCase):
         self.assertEqual(ReadRequest.objects.count(), asked + 1)
         # No reading moved: the controller has not been here.
         self.assertEqual(self.stored(), before)
-
-    def test_a_job_is_recorded_and_its_work_has_not_run(self):
-        asked = ReadRequest.objects.count()
-
-        response = self.post("jobs:ask")
-
-        job = Job.objects.get(kind="project.refresh")
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual((job.state, job.started_at, job.result), ("queued", None, {}))
-        self.assertEqual(ReadRequest.objects.count(), asked)

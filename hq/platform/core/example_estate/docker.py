@@ -5,7 +5,6 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import portainer
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.observations.public_registry import (
@@ -14,20 +13,18 @@ from hq.domains.control_plane.observations.public_registry import (
     UPSTREAM_KIND,
     VULNERABILITY_KIND,
 )
-from hq.platform.application.containers.findings import UNPINNED
-from hq.platform.application.docker_estate import release_pins
-from hq.platform.application.images import ImageRef
-from hq.platform.application.references import Kind
 
 from .names import (
     BUILT,
     CAPPED,
     CONTAINERS,
+    EDGE_CONTAINERS,
     HQ_PULL_HEAD,
     HQ_SOURCE,
     LAN,
     MACHINE,
     NEWER,
+    OPENED,
     PORTAINER,
     SOCKET_PROXY,
     SOURCES,
@@ -63,9 +60,6 @@ PACKAGES = (
 )
 # The image built on a distroless base, with no shell to run a check in (``shell_free``).
 SHELL_FREE = SOCKET_PROXY
-# The one container its compose file starts by tag alone, so the machine holds
-# the digest it could be pinned to and HQ names that pin.
-BY_TAG = "nginx-proxy-manager"
 # The DNS server tailnet devices use, on the host's network its job needs and
 # as root, which binding port 53 there under no-new-privileges takes, keeping
 # more capabilities than NET_BIND_SERVICE.
@@ -73,14 +67,7 @@ HOST_NETWORK = "adguard"
 DNS_PORT = 53
 # The front door's ports, which the proxy publishes and AdGuard's image
 # exposes too, though only one process can hold each.
-FRONT_DOOR, FRONT_DOOR_PORTS = BY_TAG, (80, 443)
-# The thumbnailer run privileged for the GPU it renders with, from a Compose
-# file the apps repository holds: the hardening finding whose fix HQ proposes.
-PRIVILEGED = BUILT
-# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
-# ``__init__``): the image run by tag alone. The privileged thumbnailer's fix
-# is settled carried through (``demo/first_glance.py``).
-LEFT_ON_PURPOSE = ((UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG),)
+FRONT_DOOR, FRONT_DOOR_PORTS = "nginx-proxy-manager", (80, 443)
 
 
 def _published(name, port):
@@ -120,30 +107,6 @@ def _environment(status="up", docker_version="27.3.1", taken=timedelta(minutes=4
     }
 
 
-# How long before the empty read the containers were last listed.
-LISTED_BEFORE = timedelta(hours=3)
-
-
-def read_empty():
-    """The host's environment answering with no containers, as it does once
-    Docker restarts under Portainer: every read through it lands and lists
-    nothing, while each container HQ watches was last listed a few hours
-    before."""
-
-    for kind in (
-        CONTAINER_KIND,
-        portainer.IMAGE_KIND,
-        portainer.RUNTIME_KIND,
-        portainer.VOLUME_KIND,
-        portainer.STACK_KIND,
-        portainer.NETWORK_KIND,
-    ):
-        store(kind)
-    ManagedResource.objects.filter(kind=CONTAINER_KIND).update(last_observed_at=timezone.now() - LISTED_BEFORE)
-    # Portainer says its environment is down, from the snapshot it took before.
-    store(portainer.ENVIRONMENT_KIND, _environment(status="down", docker_version="27.2.0", taken=LISTED_BEFORE))
-
-
 def _on_machine(**fields):
     return {"connection_ref": PORTAINER, "environment_id": 1, "host": MACHINE, "host_address": LAN, **fields}
 
@@ -174,10 +137,10 @@ def pinned(image):
 
 
 def started_by(name, image):
-    """The reference a container was started by: pinned, but for the one
-    started by tag alone and the one its host builds, which no digest names."""
+    """The reference a container was started by: pinned, but for the one its
+    host builds, which no digest names."""
 
-    return image if name in (BY_TAG, BUILT) else pinned(image)
+    return image if name == BUILT else pinned(image)
 
 
 def running_digest(image):
@@ -210,6 +173,13 @@ def recreated(name, image):
     amend(portainer.IMAGE_KIND, change=_pulled(name, image), id=digest("image-id", name))
 
 
+def started(name, at):
+    """``name``'s container started ``at``, after the rest of its machine."""
+
+    amend(CONTAINER_KIND, change={"status": f"Up {(timezone.now() - at).days} days (healthy)"}, name=name)
+    amend(portainer.RUNTIME_KIND, change={"started_at": at.isoformat()}, container=name)
+
+
 # The photo library's volume, which the thumbnailer reads beside it.
 _PHOTOS = {"type": "volume", "source": "immich_data", "destination": "/photos", "read_only": True}
 
@@ -229,7 +199,7 @@ def _runtime(name, port):
         service=name,
         image_id=digest("image-id", name),
         **KEPT | ({"network_mode": "host", "user": "", "cap_add": ["NET_BIND_SERVICE", "CHOWN"]} if on_host else {}),
-        privileged=name == PRIVILEGED,
+        privileged=False,
         mounts=mounts,
         # The front door is published on every address, as "80:80" publishes it.
         port_bindings=[
@@ -249,6 +219,14 @@ def _runtime(name, port):
         usage_read_at=iso(timedelta(minutes=4)),
         cpu_percent=round(0.4 + len(name) / 10, 1),
     )
+
+
+def privileged():
+    """The thumbnailer run privileged for the GPU it renders with, from a
+    Compose file the apps repository holds: the hardening finding whose fix
+    HQ proposes."""
+
+    amend(portainer.RUNTIME_KIND, change={"privileged": True}, container=BUILT)
 
 
 def _volumes():
@@ -357,7 +335,7 @@ UNASKED = {"immich": 1}
 # Each upgrade a card can offer: a release that fixes what runs, one still
 # affected, one that brings an advisory of its own, and a major move.
 ADVISED_NEWER = {
-    **NEWER,
+    **OPENED,
     "immich": "v1.120.1",
     "jellyfin": "10.10.1",
     "forgejo": "9.0.2",
@@ -376,7 +354,7 @@ ADVISED = {
 # state of its own (``work.update_states``), and of one no repository holds.
 UPDATES = {
     **NEWER,
-    "home-automation": "2024.12.2-ubu2404-ls49",
+    "home-automation": "2024.12.2",
     "immich": "v1.120.1",
     "adguard": "v1.0.0",
     "nginx-proxy-manager": "2.12.2",
@@ -386,7 +364,7 @@ UPDATES = {
 
 # A release between what runs and the newest of ``UPDATES``, so a container
 # stands more than one release behind.
-BETWEEN = {"adguard": "v0.107.56", "home-automation": NEWER["home-automation"]}
+BETWEEN = {"adguard": "v0.107.56", "home-automation": OPENED["home-automation"]}
 # The release each open update moves to: Renovate's next step, below the
 # newest of ``UPDATES``, a later release of its line for home-automation and
 # a major beyond it for the DNS server.
@@ -398,37 +376,6 @@ def updates_out():
     ``CAPPED``, and of each in ``BETWEEN`` one before it."""
 
     _registries({**UPDATES, **CAPPED}, between=BETWEEN)
-
-
-def applied_out():
-    """Each app ``updates_out`` put a release out of, beyond the estate's own
-    (``NEWER``), recreated on the release its update offered; nothing where none was put out."""
-
-    listed = {record["image"]: record["tags"] for record in amend(IMAGE_KIND)}
-    for name, _port, image in CONTAINERS:
-        ref, tag = image_ref(image), OFFERED.get(name)
-        if name not in NEWER and tag in listed.get(ref.name, ()):
-            recreated(name, f"{ref.name}:{tag}")
-
-
-def images_left():
-    """Images nothing runs: an earlier pull of a container's image and an
-    untagged one, which HQ offers to remove, and each image the release pins,
-    which it keeps."""
-
-    _name, _port, image = CONTAINERS[0]
-    earlier = image_ref(image).name
-    pins = [ref for pin in release_pins() if (ref := ImageRef.parse(pin)) is not None]
-    store(
-        portainer.IMAGE_KIND,
-        *(_pulled(name, image) for name, _port, image in CONTAINERS),
-        _on_machine(id=digest("image-id", "earlier"), tags=[f"{earlier}:0.9"], size=240_000_000, containers=[]),
-        _on_machine(id=digest("image-id", "untagged"), size=60_000_000, containers=[]),
-        *(
-            _on_machine(id=digest("image-id", ref.name), digests=[f"{ref.name}@{ref.digest}"], size=900_000_000)
-            for ref in pins
-        ),
-    )
 
 
 def shell_free():
@@ -451,20 +398,26 @@ def shell_free():
 
 
 def advised():
-    """The registries and advisories of ``ADVISED``: each upgrade card a
-    vulnerable or older image can draw."""
+    """The registries and advisories of ``ADVISED``, and what is known against
+    each image's packages: each upgrade card a vulnerable or older image can draw."""
 
-    _registries(ADVISED_NEWER, ADVISED)
+    _registries(ADVISED_NEWER, ADVISED, packages=PACKAGE_FINDINGS, unasked=UNASKED)
 
 
-def _registries(newer=NEWER, advisories=None, between=None):
+def update_out():
+    """The registries with home-automation's newer release out beside the estate's own (``OPENED``)."""
+
+    _registries(OPENED)
+
+
+def _registries(newer=NEWER, advisories=None, between=None, packages=frozendict(), unasked=frozendict()):
     """Each image as its registry publishes it, its source's releases, what its
     publisher attached to each digest it publishes, and those packages checked.
     What runs was released three weeks ago; a newer release, where there is
     one, four days ago, and one ``between`` them eleven days ago."""
 
     published, upstreams, attested, checked = [], [], [], []
-    for name, _port, image in CONTAINERS:
+    for name, _port, image in (*CONTAINERS, *EDGE_CONTAINERS):
         if name == BUILT:
             continue
         ref = image_ref(image)
@@ -501,8 +454,8 @@ def _registries(newer=NEWER, advisories=None, between=None):
             checked.append(
                 {
                     "digest": f"{ref.name}@{pin}",
-                    "checked": len(PACKAGES) - UNASKED.get(name, 0),
-                    "findings": [found for found, kept in PACKAGE_FINDINGS.get(name, ()) if tag == ref.tag or kept],
+                    "checked": len(PACKAGES) - unasked.get(name, 0),
+                    "findings": [found for found, kept in packages.get(name, ()) if tag == ref.tag or kept],
                     "read_at": stamp(timedelta(hours=3)),
                 }
             )

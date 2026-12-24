@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -94,16 +93,12 @@ func (r *Registry) r2Bucket(ref string) (r2Bucket, error) {
 	if err != nil || endpoint.Scheme != "https" || endpoint.User != nil || endpoint.Hostname() == "" || endpoint.Path != "" || endpoint.RawQuery != "" {
 		return r2Bucket{}, &ProviderError{Message: "the R2 endpoint is not an https://<account>.r2.cloudflarestorage.com address", Failure: runtime.FailureClassAddress}
 	}
-	client, err := runtime.NewHTTPClient(r.Env.CAFile)
-	if err != nil {
-		return r2Bucket{}, err
-	}
 	return r2Bucket{
 		ref: connection.Ref, endpoint: endpoint, bucket: settings.Bucket, manages: connection.Manages,
 		key: aws.Credentials{AccessKeyID: settings.AccessKeyID, SecretAccessKey: settings.SecretAccessKey.Reveal()},
 		// A signed request is never followed elsewhere: its signature names
 		// this host.
-		client: &http.Client{Transport: client.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		client: &http.Client{Transport: runtime.NewHTTPClient(r.Roots).Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
 		now: r.Now,
@@ -239,7 +234,7 @@ func (b r2Bucket) put(ctx context.Context, path string) error {
 	request.Header.Set("If-None-Match", "*")
 	response, err := b.send(request, hex.EncodeToString(digest.Sum(nil)))
 	// A copy that arrived since the listing is the copy wanted.
-	if refused, ok := errors.AsType[*ProviderError](err); ok && refused.HTTPStatus == http.StatusPreconditionFailed {
+	if httpStatus(err) == http.StatusPreconditionFailed {
 		return nil
 	}
 	if err != nil {
@@ -265,10 +260,11 @@ func (b r2Bucket) send(request *http.Request, payload string) (*http.Response, e
 		return response, nil
 	}
 	defer response.Body.Close()
-	refusal := runtime.HTTPRefusal(response.StatusCode)
+	refusal := runtime.RefusedAnswer(response)
+	words := ""
 	var said r2Refusal
 	if xml.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&said) == nil && said.Code != "" {
-		refusal.Message = fmt.Sprintf("R2 answered %d %s: %s", response.StatusCode, said.Code, runtime.Clip(said.Message, runtime.ReasonLimit))
+		words = said.Code + ": " + said.Message
 	}
-	return nil, refusal
+	return nil, refusal.Of("Cloudflare R2", "the request", "", words)
 }

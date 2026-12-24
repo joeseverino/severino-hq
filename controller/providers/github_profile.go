@@ -122,13 +122,14 @@ func (r *Registry) githubProfiles(ctx context.Context) ([]runtime.GitHubProfileR
 		return nil, err
 	}
 	if need, left := githubProfileCost()*len(plan.Accounts), limit.Resources.Core.Remaining; left < need {
-		resets := time.Unix(int64(limit.Resources.Core.Reset), 0).UTC().Format("15:04 UTC")
+		resets := time.Unix(int64(limit.Resources.Core.Reset), 0).UTC()
 		whom := "this address %d more anonymous calls"
 		if bearer != "" {
 			whom = "the app %d more calls"
 		}
-		refuse(ctx, runtime.PartWhole, "", "", &ProviderError{Message: fmt.Sprintf(
-			"GitHub allows "+whom+" until %s and the read needs %d; the last reading is kept", left, resets, need)})
+		leave(ctx, plan.Accounts...)
+		refuse(ctx, runtime.PartWhole, "", "", &ProviderError{Limited: true, RetryAt: resets, Message: fmt.Sprintf(
+			"GitHub allows "+whom+" until %s and the read needs %d; the last reading is kept", left, resets.Format("15:04 UTC"), need)})
 		return nil, errCarried
 	}
 	// Under the app's token the reads spend the installation's allowance;

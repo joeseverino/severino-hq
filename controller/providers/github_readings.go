@@ -90,7 +90,9 @@ type githubPass struct {
 	runs         []runtime.GitHubWorkflowRunRecord
 	pulls        []runtime.GitHubOpenPullRequestRecord
 	refused      []runtime.RefusedPart
-	err          error
+	// unread are the repositories left for a later pass: the allowance ran low.
+	unread []string
+	err    error
 }
 
 // githubPassReaders are the kinds a repository's read is reported as, each
@@ -109,6 +111,7 @@ func githubShare[T any](r *Registry, kind runtime.ResourceKind, records func(git
 	read(r, kind, func(ctx context.Context) ([]T, error) {
 		pass, _ := cached(ctx, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
 		if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
+			leave(ctx, pass.unread...)
 			ledger.mu.Lock()
 			for _, refused := range pass.refused {
 				if refused.Part == runtime.PartWhole || owns(refused.Part) {
@@ -132,7 +135,7 @@ func (r *Registry) githubRepositories(ctx context.Context) githubPass {
 	ledger := &refusals{}
 	ctx = context.WithValue(ctx, refusalKey{}, ledger)
 	pass := r.githubRead(ctx)
-	pass.refused = ledger.entries
+	pass.refused, pass.unread = ledger.entries, ledger.unread
 	return pass
 }
 
@@ -158,7 +161,6 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	// in full, as far as the fuse allows.
 	asked, told := r.subjects[string(runtime.ResourceKindGitHubRepository)]
 	fingerprints, _ := r.githubFingerprints(ctx, c, names)
-	updater := sync.OnceValues(func() (string, error) { return r.githubBot(ctx, c) })
 	records := make([]*githubRepositoryRead, len(names))
 	failures := make([]error, len(names))
 	// A read takes from HQ's plan what it holds that cannot have moved, the
@@ -170,7 +172,6 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 			return
 		}
 		g := r.githubRepository(ctx, c, names[i])
-		g.updater = updater
 		g.holding(held[names[i]], due)
 		readAt := r.Now().UTC().Format(time.RFC3339)
 		found, err := g.read(ctx)
@@ -222,8 +223,11 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	// One unchanged but due is read after what moved, one at a time, while the
 	// round has spent under half its ceiling; the rest stay carried and due.
 	slices.SortFunc(due, byPlan)
-	for _, i := range due {
+	for at, i := range due {
 		if r.GitHubSpent() >= githubWaitsPast {
+			for _, waits := range due[at:] {
+				leave(ctx, names[waits])
+			}
 			break
 		}
 		read(i, true)
@@ -243,6 +247,9 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 		switch {
 		case failures[i] != nil:
 			refuse(ctx, runtime.PartWhole, c.ref, name, failures[i])
+			if limited, ok := errors.AsType[*ProviderError](failures[i]); ok && limited.Limited {
+				leave(ctx, name)
+			}
 			if _, isHeld := held[name]; isHeld {
 				carry(name)
 				continue
@@ -276,22 +283,14 @@ type githubRepository struct {
 	// is refused whole, so HQ's last reading is kept and the plan, ranking it
 	// by that reading, leads the next round with it.
 	stopped error
-	// updater is githubBot, read once: a sweep shares one across every
-	// repository it reads.
-	updater func() (string, error)
 	// token is the one api sends, for a request outside the generated client.
 	token string
-	// checksAt is each commit's check runs and suitesAt each check suite's,
-	// read once in a repository's read.
+	// checksAt is each commit's check runs, read once in a repository's read.
 	checksAt map[string][]githubapi.CheckRun
-	suitesAt map[int][]githubapi.CheckRun
 	// failed is why each failing check run failed, by its id, read once: a
 	// pull request's head and its branch's runs share their jobs, and what
 	// HQ holds is never read again.
 	failed map[int]runtime.JobFailure
-	// annotated is each job's annotations, by its id, read once in a
-	// repository's read.
-	annotated map[int][]runtime.Annotation
 	// alerted is each open pull request HQ holds the code scanning alerts of,
 	// by its number.
 	alerted map[int]runtime.GitHubPullHeld
@@ -360,7 +359,7 @@ type githubRepositoryRead struct {
 }
 
 func (r *Registry) githubRepository(ctx context.Context, c githubConnection, name string) *githubRepository {
-	g := &githubRepository{r: r, c: c, name: name, updater: sync.OnceValues(func() (string, error) { return r.githubBot(ctx, c) })}
+	g := &githubRepository{r: r, c: c, name: name}
 	var err error
 	if g.owner, g.repo, err = githubRepositoryName(name); err != nil {
 		g.api = r.githubClient("", false, err)
@@ -400,19 +399,15 @@ func part[T any](ctx context.Context, g *githubRepository, name runtime.ReadingP
 // GitHub's own words say which (a plan without it, a setting left off), kept
 // as its cause. It is unoffered: a fact about the repository, not a failed read.
 func asRepositoryRefusal(err error) error {
-	failure, _, _ := runtime.Classify(err)
-	answered, _ := errors.AsType[*ProviderError](err)
-	if failure != runtime.FailureClassPermission && (answered == nil || answered.HTTPStatus != http.StatusNotFound) {
+	failure, _ := runtime.Classify(err)
+	answered := refusedBy(err)
+	if answered == nil || failure != runtime.FailureClassPermission && answered.HTTPStatus != http.StatusNotFound {
 		return err
 	}
-	off := &ProviderError{
+	return (&ProviderError{
 		Message: "not available on this repository (its plan or settings leave it off)",
 		Failure: runtime.FailureClassUnoffered,
-	}
-	if answered != nil {
-		return off.Told(githubSaid(answered.Body))
-	}
-	return off
+	}).Told(messageSaid(answered.Body))
 }
 
 func (g *githubRepository) read(ctx context.Context) (githubRepositoryRead, error) {

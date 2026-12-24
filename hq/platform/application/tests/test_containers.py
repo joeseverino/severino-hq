@@ -15,10 +15,14 @@ from ..containers.findings import ADVISORY, UPDATE
 from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, containers
 from ..containers.tally import Tally, tally
 from ..derivation_testing import uncached
+from ..entity_links import entity_link
 from ..exposure import OPEN, Exposure, RouteExposure, front_door_names, listening_ports
-from ..findings.derived import finding_key, rule_of
+from ..findings.derived import finding_key
+from ..findings.model import Finding, Level, rule_of
 from ..findings.steps import ByHand, Do, Why
 from ..public_registry import wanted_images
+from ..security import cli_principal
+from ..tone import Tone
 from .test_github_estate import store as github
 
 
@@ -190,7 +194,7 @@ class StandingTests(TestCase):
                     "Start container",
                     'ssh example-box "sudo docker compose -f /opt/apps/kuma/compose.yaml '
                     '-f /opt/apps/kuma/compose.override.yaml up -d kuma-web"',
-                    Why.NOT_GRANTED,
+                    Why.NO_COMMAND,
                     "example-box",
                 ),
             ),
@@ -412,43 +416,33 @@ class PageTests(SignedInTestCase):
         self.assertEqual(_compose_files()[("example-box", "app")], ("/opt/apps/app/docker-compose.yml",))
 
     def test_a_machine_draws_each_problem_where_its_rule_declares(self):
-        from types import SimpleNamespace
-
         from ..machine_context import problem_parts
+        from ..plugins import gather_attention
         from ..problems import grouped, problems_by_part
 
-        url = "/machines/example-box/"
-        record = {"url": url, "containers": [{"name": "kuma", "watcher": ""}], "presence": {}}
-        keys = {
-            "restart": "hq.infrastructure:finding:reboot-pending:machine:example-box",
-            "key": "hq.infrastructure:finding:tailnet-key-expiring:machine:example-box",
-            "image": "hq.infrastructure:finding:container-image-update:machine:example-box:kuma",
-            "urgent": "hq.infrastructure:finding:container-image-update:machine:example-box:db",
-        }
-        items = [
-            {
-                "key": key,
-                "rule": rule_of(key),
-                "tone": "serious" if name == "urgent" else "attention",
-                "notice": False,
-                "url": url,
-                "subject": {"url": url},
-            }
-            for name, key in keys.items()
-        ]
-        entries = [{"finding": SimpleNamespace(held=False, part="")} for _ in items]
-        with (
-            mock.patch("hq.platform.application.domains.domain_attention_items", return_value=entries),
-            mock.patch("hq.platform.application.problems.gathered_rows", return_value=items),
-            mock.patch("hq.platform.application.problems.readable_by", side_effect=lambda _who, found: found),
-            mock.patch("hq.platform.application.problems.offered_rows", side_effect=lambda rows, _who: rows),
-        ):
-            found = grouped(problems_by_part(problem_parts(record), None))
-        drawn = {part: [item["key"] for item in items] for part, items in found.items()}
+        machine = entity_link("machine", "example-box")
+
+        def about(rule: str, tone: Tone = Tone.ATTENTION, part: str = "") -> Finding:
+            page = {"subject": "machine:example-box", "subject_link": machine, "part": part}
+            step = Do("Example step.", label="Example step")
+            return Finding(rule=rule, crossed=Level(tone), claim=f"Example {part or rule}", steps=(step,), **page)
+
+        restart, key = about("reboot-pending"), about("tailnet-key-expiring")
+        image = about("container-image-update", part="kuma")
+        urgent = about("container-image-update", Tone.SERIOUS, part="db")
+        found = (restart, key, image, urgent)
+        entries = gather_attention((("hq.infrastructure", "Infrastructure", lambda: found, ()),))
+        record = {"url": machine.url, "containers": [{"name": "kuma", "watcher": ""}], "presence": {}}
+        with mock.patch("hq.platform.application.domains.domain_attention_items", return_value=entries):
+            drawn = grouped(problems_by_part(problem_parts(record), cli_principal()))
 
         self.assertEqual(
-            drawn,
-            {"page": [keys["restart"], keys["urgent"]], "containers": [keys["image"]], "tailnet": [keys["key"]]},
+            {part: {item["key"].partition(":")[2] for item in items} for part, items in drawn.items()},
+            {
+                "page": {finding_key(restart), finding_key(urgent)},
+                "containers": {finding_key(image)},
+                "tailnet": {finding_key(key)},
+            },
         )
 
     def test_a_machine_draws_a_containers_update_under_its_containers(self):

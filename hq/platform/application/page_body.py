@@ -18,11 +18,11 @@ from .pieces import Partial
 from .table_layout import LONG
 from .tables import Cell, DataTable, Fact, Field, Filling, Piece, Row, Said
 from .ui import PAGE_SECTION_ID
+lazy from .pages import told_now
 
 if TYPE_CHECKING:
     from django.forms import BaseForm
 
-    from .adoption import WriteGap
     from .approval_review import ChangePreview
     from .asks import Ask
     from .findings.told import Told
@@ -49,6 +49,10 @@ class Band:
     size: Literal["regular", "large", "lead", "line"] = "regular"
     _: KW_ONLY
 
+    def __post_init__(self) -> None:
+        # A figure sums up the list it opens, so it is told to whoever that list opens to.
+        object.__setattr__(self, "facts", tuple(each for each in self.facts if told_now(each.url)))
+
 
 @dataclass(frozen=True, slots=True)
 class Choice:
@@ -73,7 +77,8 @@ class Switch:
 
 @dataclass(frozen=True, slots=True)
 class History:
-    """Audit events, drawn as the audit log draws them, who did each left out where ``hide_who``."""
+    """Audit events, drawn as the audit log draws them, who did each left out
+    where ``hide_who``, or where its reader may not read the audit log."""
 
     lines: tuple[HistoryLine, ...] = ()
     hide_who: bool = False
@@ -186,15 +191,14 @@ class Empty:
 @dataclass(frozen=True, slots=True)
 class Form:
     """A form and the row that closes it: its verb, the way out (``cancel``),
-    what sending it does (``note``) and why it cannot be sent (``gap``). One
-    that asks rather than writes is sent by GET."""
+    and what sending it does (``note``). One that asks rather than writes is
+    sent by GET."""
 
     of: BaseForm
     verb: str
     _: KW_ONLY
     cancel: str = ""
     note: str = ""
-    gap: WriteGap | None = None
     method: Literal["post", "get"] = "post"
     # The template of its fields, where they are more than the form's own loop.
     fields: str = ""
@@ -216,14 +220,12 @@ class Form:
 class Confirm:
     """What a press that cannot be taken back does, said before it is made, and
     the way back (``cancel``). The press is None for a reader who may not make
-    it, or where nothing may, and ``gap`` stands in its place where the
-    connection cannot."""
+    it, or where nothing may."""
 
     said: tuple[Body, ...]
     press: PageAction | Ask | None
     cancel: str
     _: KW_ONLY
-    gap: WriteGap | None = None
     # The fields sent with the press, each joined to its form by its own ``form``.
     asks: BaseForm | None = None
 
@@ -299,7 +301,8 @@ def _held(body: Body | tuple[Body, ...]) -> tuple[Body, ...]:
 @dataclass(frozen=True, slots=True)
 class Section:
     """One part of a page: its heading, and its body or several, one under
-    another. One whose body says nothing is not drawn."""
+    another. One whose body says nothing is not drawn, nor one whose rows are
+    the latest of a list (``more``) its reader may not open."""
 
     heading: str
     body: Body | tuple[Body, ...]
@@ -348,7 +351,8 @@ class Section:
             raise ValueError(f"{self.heading!r} is no fold, so it is never drawn open.")
         held = _held(self.body)
         named = (replace(b, label=self.heading) if isinstance(b, DataTable) and not b.label else b for b in held)
-        object.__setattr__(self, "bodies", tuple(body for body in named if _says(body)))
+        told = self.more is None or told_now(self.more.href)
+        object.__setattr__(self, "bodies", tuple(body for body in named if told and _says(body)))
         # An id opens on a letter, where a heading may open on a figure ("1Password").
         object.__setattr__(self, "id", self.id or slugify(self.heading).lstrip("-0123456789"))
         if not PAGE_SECTION_ID.fullmatch(self.id):

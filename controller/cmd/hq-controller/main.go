@@ -35,7 +35,7 @@ var commands = []struct {
 	usage.Form
 	run func(ctx context.Context, values []string, stdout io.Writer) int
 }{
-	{usage.Form{Words: "", Does: "run a pass that plans what is queued and changes nothing"}, passing(planned)},
+	{usage.Form{Words: "", Does: "ask every connection whether it answers, and change nothing"}, passing(probed)},
 	{usage.Form{Words: "--apply", Does: "claim and execute what is queued, and sweep"}, passing(applied)},
 	{usage.Form{Words: "--glance", Does: "read only the dashboard panels HQ is waiting on, so a refresh never waits for a sweep"}, passing(glanced)},
 	{usage.Form{Words: "job NAME", Does: "ask HQ for one piece of scheduled work, done by the running process"}, func(ctx context.Context, values []string, stdout io.Writer) int {
@@ -73,7 +73,7 @@ func main() {
 	}
 	code := 2
 	if at, values, err := usage.Match("hq-controller", forms, os.Args[1:]); err != nil {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
+		failed(stdout, err)
 	} else {
 		code = commands[at].run(ctx, values, stdout)
 	}
@@ -86,8 +86,7 @@ func passing(kind pass) func(context.Context, []string, io.Writer) int {
 	return func(ctx context.Context, _ []string, stdout io.Writer) int {
 		env, supplied, err := load(os.Environ())
 		if err != nil {
-			_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
-			return 1
+			return failed(stdout, err)
 		}
 		return run(ctx, kind, env, supplied, stdout, os.Stderr)
 	}
@@ -130,22 +129,24 @@ type failure struct {
 	Message string `json:"message"`
 }
 
+// failed prints why a run ended, and is the exit code that says it failed.
+func failed(stdout io.Writer, err error) int {
+	_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
+	return 1
+}
+
 // job asks HQ for one piece of scheduled work and prints how it ended. Work
 // that failed or was lost is exit 1, so the unit that asked fails with it;
 // work already running is not a failure.
 func job(ctx context.Context, name, socket string, stdout io.Writer) int {
-	fail := func(message string) int {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: message})
-		return 1
-	}
 	bridge, err := runtime.NewSocketBridge(strings.TrimSpace(socket))
 	if err != nil {
-		return fail(err.Error())
+		return failed(stdout, err)
 	}
 	bridge.Timeout = runtime.JobTimeout
 	outcome, err := bridge.Job(ctx, name)
 	if err != nil {
-		return fail(err.Error())
+		return failed(stdout, err)
 	}
 	_ = json.NewEncoder(stdout).Encode(outcome)
 	switch outcome.State {
@@ -173,8 +174,7 @@ func asked(ctx context.Context, socket string, stdout io.Writer, call func(conte
 		answer, err = call(ctx, bridge)
 	}
 	if err != nil {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
-		return 1
+		return failed(stdout, err)
 	}
 	_ = json.NewEncoder(stdout).Encode(answer)
 	return 0
@@ -187,13 +187,9 @@ func asked(ctx context.Context, socket string, stdout io.Writer, call func(conte
 // missed; input with no events says it is listening. A batch HQ refuses ends
 // it with exit 1.
 func events(ctx context.Context, reconnected bool, socket string, stdin io.Reader, stdout, stderr io.Writer) int {
-	fail := func(message string) int {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: message})
-		return 1
-	}
 	bridge, err := runtime.NewSocketBridge(strings.TrimSpace(socket))
 	if err != nil {
-		return fail(err.Error())
+		return failed(stdout, err)
 	}
 	log := mask.Logger(stderr)
 	read := []runtime.InboundArrival{}
@@ -211,7 +207,7 @@ func events(ctx context.Context, reconnected bool, socket string, stdin io.Reade
 			break
 		}
 		if readErr != nil {
-			return fail(readErr.Error())
+			return failed(stdout, readErr)
 		}
 	}
 	batches := slices.Collect(slices.Chunk(read, runtime.MaxInboundEvents))
@@ -220,7 +216,7 @@ func events(ctx context.Context, reconnected bool, socket string, stdin io.Reade
 	}
 	for i, batch := range batches {
 		if err := bridge.Events(ctx, runtime.InboundBatch{Source: runtime.InboundSourceHost, Events: batch, Reconnected: reconnected && i == 0}); err != nil {
-			return fail(err.Error())
+			return failed(stdout, err)
 		}
 	}
 	_ = json.NewEncoder(stdout).Encode(struct {
@@ -233,21 +229,17 @@ func events(ctx context.Context, reconnected bool, socket string, stdin io.Reade
 // listen runs the listener on the events connection the launcher lent, until
 // ctx ends. One that cannot start is exit 1, so its unit starts it again.
 func listen(ctx context.Context, stdout io.Writer) int {
-	fail := func(err error) int {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
-		return 1
-	}
 	env, supplied, err := load(os.Environ())
 	if err != nil {
-		return fail(err)
+		return failed(stdout, err)
 	}
 	bridge, err := runtime.NewSocketBridge(env.EventsBridgeSocket)
 	if err != nil {
-		return fail(err)
+		return failed(stdout, err)
 	}
 	listeners, err := eventListeners(env, supplied, bridge.Events, mask.Logger(os.Stderr))
 	if err != nil {
-		return fail(err)
+		return failed(stdout, err)
 	}
 	var wg sync.WaitGroup
 	for _, listener := range listeners {
@@ -266,10 +258,11 @@ func eventListeners(env runtime.Environment, supplied runtime.Connections, post 
 		if err != nil {
 			return nil, err
 		}
-		transport, err := runtime.NewHTTPClient(env.CAFile)
+		roots, err := runtime.Roots(env.CAFile)
 		if err != nil {
 			return nil, err
 		}
+		transport := runtime.NewHTTPClient(roots)
 		client := &http.Client{Transport: transport.Transport, Timeout: transport.Timeout}
 		listener, err := runtime.NewListener(connection, client, post, log)
 		if err != nil {
@@ -312,7 +305,7 @@ func ready(ctx context.Context, socket, address string, stdout io.Writer) int {
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody) //nolint:gosec // G704: the URL is the image's own HEALTHCHECK command line, a loopback address the Dockerfile fixes
 	if err != nil {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
+		failed(stdout, err)
 		return 2
 	}
 	client := &http.Client{
@@ -321,13 +314,11 @@ func ready(ctx context.Context, socket, address string, stdout io.Writer) int {
 	}
 	response, err := client.Do(request) //nolint:gosec // G704: the request built above, to the healthcheck's own loopback URL
 	if err != nil {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
-		return 1
+		return failed(stdout, err)
 	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: response.Status})
-		return 1
+		return failed(stdout, errors.New(response.Status))
 	}
 	return 0
 }
@@ -336,7 +327,7 @@ func ready(ctx context.Context, socket, address string, stdout io.Writer) int {
 type pass int
 
 const (
-	planned pass = iota
+	probed pass = iota
 	applied
 	glanced
 )
@@ -346,29 +337,25 @@ func run(ctx context.Context, kind pass, env runtime.Environment, supplied runti
 	log := mask.Logger(stderr)
 	slog.SetDefault(log)
 
-	fail := func(err error) int {
-		_ = json.NewEncoder(stdout).Encode(failure{Message: err.Error()})
-		return 1
-	}
 	// The bridge carries no credential in either direction, and a secret
 	// only sealed to this controller: HQ persists, it does not reach
 	// providers, and the socket itself is the authorization.
 	bridge, err := runtime.NewSocketBridge(env.BridgeSocket)
 	if err != nil {
-		return fail(err)
+		return failed(stdout, err)
 	}
 	declared, err := bridge.Registry(ctx)
 	if err != nil {
 		if kind == applied {
 			_ = bridge.Steps(ctx, controllerID, []runtime.StepFailure{})
 		}
-		return fail(err)
+		return failed(stdout, err)
 	}
-	transport, err := runtime.NewHTTPClient(env.CAFile)
+	roots, err := runtime.Roots(env.CAFile)
 	if err != nil {
-		return fail(err)
+		return failed(stdout, err)
 	}
-	registry := providers.New(env, supplied, transport)
+	registry := providers.New(env, supplied, runtime.NewHTTPClient(roots), roots)
 	registry.ControllerID = controllerID
 	registry.Commands.Log = log
 	controller := providers.NewController(registry, declared)
@@ -395,18 +382,19 @@ func run(ctx context.Context, kind pass, env runtime.Environment, supplied runti
 	}
 	registry.Opener = worker.Opener
 	var code int
-	if kind == glanced {
+	switch kind {
+	case probed:
+		code, err = worker.Probe(ctx)
+	case applied:
+		// Before the queue and the sweep, so a token root is waiting on is
+		// not held up by them; a grant that fails is a step of this pass.
+		registry.HandOffGrants(ctx)
+		code, err = worker.Run(ctx)
+	case glanced:
 		code, err = worker.Glances(ctx)
-	} else {
-		if kind == applied {
-			// Before the queue and the sweep, so a token root is waiting on is
-			// not held up by them; a grant that fails is a step of this pass.
-			registry.HandOffGrants(ctx)
-		}
-		code, err = worker.Run(ctx, kind == applied)
 	}
 	if err != nil {
-		return fail(err)
+		return failed(stdout, err)
 	}
 	return code
 }

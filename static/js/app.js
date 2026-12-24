@@ -335,14 +335,9 @@ document.addEventListener("change", (event) => {
 // <title> element is the browser's own tooltip: it waits a second or two,
 // cannot be styled, and does not follow the pointer, long enough that reading
 // a chart stops feeling like reading. This shows the same text immediately,
-// tracking the cursor, and beside an element that takes keyboard focus.
+// tracking the cursor, and beside an element that takes focus, as a key's
+// step or a tap gives it.
 (() => {
-  // Pointer devices only, for the same reason the nav menus are. A touch drag
-  // across a chart fires pointermove but never pointerleave, so a tooltip
-  // raised by a scroll gesture would have nothing to dismiss it.
-  // Touch already has the chart's data table, which is always rendered.
-  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-
   // eslint-disable-next-line no-restricted-syntax -- the frame's tip (base.html), which no fragment holds
   const tip = document.querySelector("[data-tip-shown]");
   if (!tip) return;
@@ -364,8 +359,12 @@ document.addEventListener("change", (event) => {
 
   // What only this browser knows. A page is served over TLS or not at all, so
   // on the very name a certificate is served for, this page loading in a
-  // secure context is the browser having trusted that name's certificate.
+  // secure context is the browser having trusted that name's certificate. And
+  // a queue row's mark says what a Cmd-click opens only where one can be made.
   const textOf = (mark) => {
+    if (mark.matches("[data-origin] .is-mark") && window.matchMedia("(hover: hover)").matches) {
+      return `${mark.dataset.tip} ⌘-click for more.`;
+    }
     const host = mark.dataset.tipHost;
     const trusted = host && window.isSecureContext && location.hostname === host;
     if (!trusted) return mark.dataset.tip;
@@ -384,6 +383,8 @@ document.addEventListener("change", (event) => {
   // pages to another month is replaced in place, and per-element listeners
   // would have gone with the node it swapped out.
   document.addEventListener("pointermove", (event) => {
+    // A finger dragging the page moves over marks it is not pointing at.
+    if (event.pointerType === "touch") return;
     const mark = event.target.closest("[data-tip]");
     if (!mark) {
       if (!tip.hidden && !document.activeElement?.matches("[data-tip]")) tip.hidden = true;
@@ -391,18 +392,18 @@ document.addEventListener("change", (event) => {
     }
     show(mark, event);
   });
-  document.addEventListener("pointerleave", () => {
-    tip.hidden = true;
-  });
+  // A finger's drag scrolls the page out from under the tip its tap opened.
+  for (const type of ["pointerleave", "pointercancel", "focusout"]) {
+    document.addEventListener(type, () => {
+      tip.hidden = true;
+    });
+  }
   document.addEventListener("focusin", (event) => {
     const mark = event.target.closest("[data-tip]");
     if (!mark) return;
     // eslint-disable-next-line no-restricted-syntax -- a focused mark stands where the pointer would, so the one placement serves both
     const box = mark.getBoundingClientRect();
     show(mark, { clientX: box.left, clientY: box.top });
-  });
-  document.addEventListener("focusout", () => {
-    tip.hidden = true;
   });
 })();
 

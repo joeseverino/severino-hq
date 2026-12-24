@@ -150,7 +150,7 @@ def _base(name: str) -> str:
 
 
 # The outbound call, its scheme guard, its timeout and its one exception type
-# live together in the Django app, as ``projects.github``'s do, and the service
+# live together here, and the service
 # above injects these functions as defaults so no test opens a socket.
 def _get(url: str, *, timeout: int | None = None, accept: str) -> dict:
     """One JSON reading, or ``LookupUnavailable``.

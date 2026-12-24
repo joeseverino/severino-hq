@@ -36,10 +36,6 @@ def _declared_capabilities(domain: Domain) -> list[str]:
     return [*commands, *(work.name for work in integration.outbound())] if integration.outbound else commands
 
 
-def _bar(item: NavigationItem) -> tuple[int, str]:
-    return item.order, item.label
-
-
 def _first_declarer(domains: Iterable[Domain], declared: Callable[[Domain], list[str]]) -> dict[str, str]:
     """Each name some domain declares, owned by the first domain to declare it."""
 
@@ -79,7 +75,7 @@ class Tags:
                 or self.resource_owner.get(capability.subject_resource or "")
             )
         }
-        self.placed = {item.route: item for item in reversed(domain_navigation())}
+        self.bar = domain_navigation()
         self.used: set[str] = set()
 
     def of_resource(self, name: str) -> str:
@@ -105,8 +101,8 @@ class Tags:
         """A domain's first nav item where the bar draws it: an extension may
         place a host page in a group of its own (``domain_navigation``)."""
 
-        placed = sorted((self.placed.get(item.route, item) for item in domain.navigation), key=_bar)
-        return placed[0] if placed else None
+        routes = {item.route for item in domain.navigation}
+        return next((item for item in self.bar if item.route in routes), None)
 
     def _group(self, domain: Domain) -> str:
         item = self._item(domain)

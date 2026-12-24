@@ -48,8 +48,12 @@ func TestOnlyRootsOwnDocumentIsRead(t *testing.T) {
 		"no records":           write(`{}`),
 		"a member not its own": write(`{"records":[{"record":"interface-binding","tailnet_only":true}],"refused":""}`),
 		"more than its bound":  write(whole + strings.Repeat(" ", heldMaxBytes)),
-		"a link":               func(path string) error { return os.Symlink(elsewhere, path) },
-		"a directory":          func(path string) error { return os.Mkdir(path, 0o700) },
+		"a link": func(path string) error {
+			return errors.Join(write(whole)(path+".too"), os.Symlink(filepath.Base(path)+".too", path))
+		},
+		"another name":        func(path string) error { return errors.Join(write(whole)(path), os.Link(path, path+".too")) },
+		"others can write it": func(path string) error { return errors.Join(write(whole)(path), os.Chmod(path, 0o620)) },
+		"a directory":         func(path string) error { return os.Mkdir(path, 0o700) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -68,7 +72,7 @@ func TestOnlyRootsOwnDocumentIsRead(t *testing.T) {
 func TestAReadingNotTakenSaysWhy(t *testing.T) {
 	l := newLaunch(t)
 
-	l.run(t, Plan)
+	l.run(t, Probe)
 
 	if found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem); err == nil || !strings.Contains(err.Error(), "the filesystems' space could not be read") {
 		t.Errorf("filesystems with no mount table: %+v (%v)", found, err)
@@ -114,7 +118,7 @@ func TestTheLockIsReadFromTheDaemonsStatus(t *testing.T) {
 	l := newLaunch(t)
 	l.controller.Tailscaled = tailnetDaemon(t, []byte(lockStatus))
 
-	l.run(t, Plan)
+	l.run(t, Probe)
 
 	found, err := lentHeld[runtime.HostTailnetLockRecord](t, l, runtime.ResourceKindHostTailnetLock)
 	want := []runtime.HostTailnetLockRecord{{
@@ -158,7 +162,7 @@ func TestTheTailnetIsReadFromTheDaemonsStatus(t *testing.T) {
 	l := newLaunch(t)
 	l.controller.Tailscaled = tailnetDaemon(t, []byte(tailnetStatus))
 
-	l.run(t, Plan)
+	l.run(t, Probe)
 
 	found, err := lentHeld[runtime.TailscaleDeviceRecord](t, l, runtime.ResourceKindTailscaleDevice)
 	exit := &[]string{"0.0.0.0/0", "::/0"}
@@ -194,8 +198,8 @@ func TestAStoppedToolIsAFailedReadAndNeverAnAbsentOne(t *testing.T) {
 	}
 	stopped.controller.TailscaledUnit, stopped.controller.NftablesUnit = link, link
 
-	absent.run(t, Plan)
-	stopped.run(t, Plan)
+	absent.run(t, Probe)
+	stopped.run(t, Probe)
 
 	for _, kind := range kinds {
 		document := heldPath(heldTarget, string(kind))
@@ -219,7 +223,7 @@ func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
 		l := newLaunch(t)
 		l.controller.Tailscaled = tailnetDaemon(t, []byte(answer))
 
-		l.run(t, Plan)
+		l.run(t, Probe)
 
 		if found, err := lentHeld[runtime.TailscaleDeviceRecord](t, l, runtime.ResourceKindTailscaleDevice); err == nil || !strings.Contains(err.Error(), "tailnet daemon") {
 			t.Errorf("%s reads as %+v (%v)", name, found, err)
@@ -237,7 +241,7 @@ func TestTheRenderersStatusIsItsOwnDocument(t *testing.T) {
 	status := filepath.Join(l.controller.SecretDir, "status.json")
 	put(t, status, `{"schema_version":1,`+said)
 
-	l.run(t, Plan)
+	l.run(t, Probe)
 
 	found, err := lentHeld[runtime.HostRenderStatusRecord](t, l, runtime.ResourceKindHostRenderStatus)
 	if err != nil || len(found) != 1 || found[0].Renderer != "hq" || found[0].State != runtime.HostRenderStatusRecordStateRead {
@@ -271,7 +275,7 @@ func TestARenderStatusThatCannotBeReadSaysWhy(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			l.run(t, Plan)
+			l.run(t, Probe)
 
 			found, err := lentHeld[runtime.HostRenderStatusRecord](t, l, runtime.ResourceKindHostRenderStatus)
 			want := []runtime.HostRenderStatusRecord{{Renderer: "hq", State: runtime.HostRenderStatusRecordStateUnreadable, Reason: c.reason}}
@@ -307,7 +311,7 @@ func TestWhatRootLastRanIsGivenToTheNextPass(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		l.run(t, Plan)
+		l.run(t, Probe)
 		return l
 	}
 

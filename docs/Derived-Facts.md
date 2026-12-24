@@ -397,7 +397,7 @@ records and HTML bytes. Root writes it as the rehearsal starts and again as it
 ends and prints the Deploy job's `Rehearsal:` line from it. A record root keeps
 between passes, as this one and the dependency run's, is none when an earlier
 release wrote it in another shape, so HQ keeps what it holds until root writes
-the next. The deploy's Rehearse step reads the record of the image its
+the next. The deploy's Rehearsal step reads the record of the image its
 deployment names, and a release's snapshot (`release_snapshots`) keeps the
 pages when the record names that release.
 
@@ -641,11 +641,26 @@ the declarations:
 - A kind that mirrors live records (`ProviderSpec.sweeps`) is used by the connection
   holding its record, matched by the identity adoption uses and read through
   the record's `connection_ref`, or else the kind's `connection_providers`.
-- A reading whose spec `connects` makes the declared containers it names talk
-  to each other. Two declared containers on a user-defined Docker network (not
-  `bridge`, `host` or `none`) have a `talks_to` edge naming the network
-  (`hq/platform/application/docker_estate.py`).
+- A reading whose spec `connects` joins the declared containers it names. Two
+  declared containers on a user-defined Docker network (not `bridge`, `host` or
+  `none`) have a `talks_to` edge naming the network, which says they can reach
+  each other (`hq/platform/application/docker_estate.py`).
 - A declaration whose spec has a `host` field runs on that machine.
+- A connection whose endpoint is a declared container is `answered_by` it
+  (`machines.connections_inside`), drawn only for a reader who may see the
+  connection.
+- A name joins each declared container a request for it passes through
+  (`machines.served_by`): the proxy that `routes` it and the DNS server that
+  `resolves` it. The edge is the name's, since the container behind the name
+  runs without either.
+- HQ's own service `signs_in` through the service at its issuer's name
+  (`settings.OIDC_ISSUER`).
+
+Each edge kind also declares which end stops when the other does
+(`RelationKind.stops`), whichever way it points, or that neither does. A
+trace follows that: `inbound` to what stops when the focus does, which is what
+"Impact" opens, and `outbound` to what the focus stops without. `both` follows
+every edge.
 
 An estate node's last observed time is the newest of what describes it. For a
 domain that is the zone record; for a machine, the device reading, telemetry
@@ -666,7 +681,8 @@ its path lands (`ServicePath.answers`): the last address a proxy forwards to,
 placed by `whereabouts.locate`, else the machine the walk ends on.
 `service_list.served_from` groups the listed services by that machine and
 container, and the runs-on edges, a machine's and a container's Serves and the
-machine list read that one grouping. `topology_model.RELATIONS`
+machine list read that one grouping. A container's answer also says what the
+names it serves are routed, resolved and signed in through. `topology_model.RELATIONS`
 states each structural edge kind's phrase, inverse and rank once. A reading
 edge takes its phrase from the reading's `relation` and its rank from its facet
 (`READING_RANKS`). So what serves a name comes first, and an overlay with no
@@ -772,6 +788,36 @@ private, tailnet or documentation). The machine page names each one's holder.
 The service list names the holder of a public origin address. The domain page
 falls back to this reading for a registration's expiry when the registrar
 is not read; auto-renew is then unknown, and the page says so.
+
+### Rows of a controller's pass
+
+What a controller's pass reads has rows of the same table
+(`hq.platform.application.sweep_verdict`): one for each kind and for each step
+that reads no kind, and one for each thing read apart from its kind, which is
+each repository, each connection that logs in to a machine, and each
+repository or branch a dependency run was asked for. The rules beside
+them there still decide what a pass reads.
+
+Each of these rows holds two moments, since how often it is read depends on
+whether somebody is there. `due_at` always counts. `soon_at` counts while HQ is
+used and, for a repository and the tailnet policy, while the events that keep
+it current are not heard. The query picks which count (`reading_due.Reach`), so
+a person arriving writes nothing.
+
+| When | The rows |
+| --- | --- |
+| a pass begins | each due is due again in 5 minutes, all of them in one statement, so no two passes take one |
+| its report is stored | each kind it read is due its interval after the pass began: 5 minutes in use and 12 hours idle, or its own `every` |
+| a read is refused | an hour after, or its interval where that is shorter, or when the service said to ask again (`retry_at`) |
+| a repository was left unread for the allowance (`left_unread`) | due in 5 minutes |
+| somebody asks, or an outside service sends an event | now, a kind with its own `every` only when the ask names it |
+
+As a pass is considered and as one begins, `sweep_compare` writes to the
+journal what the rows would have had it read beside what the rules do: a
+`sweep.pass-due` or `sweep.sweep-due` line with the counts, and a
+`sweep.difference` line for each thing only one of them reads, with the reason
+the two part (`sweep_compare.Why`). One marked `unexplained` is a defect in the
+rows.
 
 ### Containers and images
 
@@ -1215,7 +1261,9 @@ sweeps is not listed. Each kind is one of:
   and the parts they would show are named.
 - **Could not be read**: the read failed for another reason, shown with its
   error.
-- **Not connected**: the controller holds no connection that can read it.
+- **Not connected**: the controller holds no connection that can read it, or,
+  for a reading a playbook's run states, none was ever stated and no adopted
+  playbook would.
 - **Never read**, or, for a kind read only when asked
   (`ObservationSpec.on_open`), what asks for it ("Read when an address is
   looked up"): it is owed nothing until someone asks, so the readings'
@@ -1297,8 +1345,7 @@ what creating both requires.
 
 A derived value wins over an imported one. `Project.public_url` is the case:
 it is how `hq.platform.application.published_sites.projects_by_hostname` ties a
-project to a service and how `hq.domains.content.content_sync.index_project`
-finds the site that serves the content index, and a Worker can supply it.
+project to a service, and a Worker can supply it.
 
 - The import sets a derivable field only when the stored value is blank or
   already equal.

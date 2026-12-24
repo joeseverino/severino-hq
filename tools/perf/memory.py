@@ -28,9 +28,8 @@ from hq.platform.core.attribution import from_the_shell
 from tools.dev import extension_set
 from tools.perf import parse, runs
 from tools.perf.memory_probe import AFTER, BOOT, MARK, PASS, READY
-from tools.perf.report import commit_of
 from tools.perf.table import aligned
-from tools.task import usage
+from tools.task import commit_named, usage
 lazy from hq.platform.core import seeds
 lazy from hq.platform.core.tests.browser.estate_pages import navigation
 
@@ -208,6 +207,8 @@ def measure(env: dict[str, str], seed: str, paths: list[str]) -> tuple[dict[str,
             "DJANGO_STATIC_ROOT": str(places["static"]),
             "SEVERINO_MEDIA_ROOT": str(places["media"]),
             "SEVERINO_EXPORTS_ROOT": str(places["exports"]),
+            # A host names what holds HQ's sign-in key; a measured run signs in nowhere.
+            "SEVERINO_CLIENT_KEY": "file",
         }
         _child(["-m", "tools.perf.memory", "prepare", str(work / "prepared.json")], env)
         plan = json.loads((work / "prepared.json").read_text(encoding="utf-8"))
@@ -247,7 +248,7 @@ def main() -> int:
     env = os.environ | {"DJANGO_SETTINGS_MODULE": "hq.config.settings", "MEMORY_SEED": seed} | picked.composed
     started = time.monotonic()
     result, timed = measure(env, seed, paths)
-    commit = commit_of(ROOT)
+    commit = commit_named()
     kept = runs.Run.start(
         OUT,
         f"memory-{commit}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}",

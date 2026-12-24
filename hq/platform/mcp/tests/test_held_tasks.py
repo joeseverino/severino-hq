@@ -31,6 +31,7 @@ from hq.platform.application.security import Principal, mcp_principal, web_princ
 from hq.platform.application.site import site_url
 from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.procedures import RESTART_RUN, Supply, manifest, run_payload
+from hq.platform.core.models import AgentIdentity
 from hq.platform.core.testing import declare, managing_everything, operator, run_ended
 
 from ..identity import set_principal
@@ -109,6 +110,8 @@ class TaskTests(TestCase):
         self.agent = Principal("example-agent", "mcp", mcp_principal().capabilities | {"write_projects"})
         self.other = Principal("example-other-agent", "mcp", self.agent.capabilities)
         self.person = web_principal(operator())
+        # The grant its token showed as it called, as admission keeps it.
+        AgentIdentity.objects.create(client_id=self.agent.actor, granted=sorted(self.agent.capabilities))
 
     def _session(self, steps, principal, *, tasks=True):
         async def run():

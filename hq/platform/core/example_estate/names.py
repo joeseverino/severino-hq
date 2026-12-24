@@ -18,19 +18,22 @@ PROXY = "172.18.0.2"
 # The tailnet's devices besides the machine, as their owner named them.
 LAPTOP_NAME = "macbook-pro-16"
 PHONE_NAME = "iphone-16-pro"
-TABLET_NAME = "ipad-air"
+VIEWER_PHONE_NAME = "rileys-iphone"
 TV_NAME = "apple-tv"
-WORKSTATION_NAME = "studio-workstation"
-DESKTOP_NAME = "gaming-pc"
-# A machine at the edge, an exit node whose Caddy serves two names.
+# A machine at the edge, an exit node whose Caddy serves the uptime page.
 EDGE = "edge-01"
 # The home's public address, from a documentation range.
 PUBLIC = "198.51.100.7"
+# The name people sign in to HQ at.
+SIGN_IN = f"sso.{ZONE}"
 # The person who runs it: their username in HQ, first and last name, and the
 # address they sign in with.
 OWNER_USERNAME = "joe"
 OWNER_NAME = ("Joe", "Severino")
 OWNER = f"{OWNER_USERNAME}@{ZONE}"
+# A person of the household who may look, and the address their devices sign in with.
+VIEWER_USERNAME = "riley"
+VIEWER = f"{VIEWER_USERNAME}@{ZONE}"
 SSO = "hq.platform.core.oidc.HQOIDCAuthenticationBackend"
 # Their GitHub login, as it approves a deploy, reviews and commits; the
 # repositories stay under the example account.
@@ -95,10 +98,8 @@ DEVICES = {
     LAPTOP_NAME: 104,
     PHONE_NAME: 105,
     EDGE: 106,
-    TABLET_NAME: 107,
+    VIEWER_PHONE_NAME: 107,
     TV_NAME: 108,
-    WORKSTATION_NAME: 109,
-    DESKTOP_NAME: 110,
 }
 
 
@@ -154,13 +155,8 @@ SERVICES = (
     ("photos.example.com", "immich", 2283, "ghcr.io/immich-app/immich-server:v1.120.0"),
     ("streaming.example.com", "jellyfin", 8096, "jellyfin/jellyfin:10.10.0"),
     ("git.example.com", "forgejo", 3000, "codeberg.org/forgejo/forgejo:9.0.1"),
-    # A long name, and the long tags some publishers build: version, base and build.
-    (
-        "home-automation-dashboard.example.com",
-        "home-automation",
-        8123,
-        "registry.example.net/homelab-builds/home-automation-server:2024.11.3-ubu2404-ls45",
-    ),
+    ("home.example.com", "home-automation", 8123, "ghcr.io/homelab-builds/home-automation:2024.11.3"),
+    (SIGN_IN, "pocket-id", 1411, "ghcr.io/pocket-id/pocket-id:v1.15.0"),
 )
 # What holds Docker's socket on the host, which Portainer reaches Docker through.
 SOCKET_PROXY = "socket-proxy"
@@ -170,8 +166,7 @@ SUPPORT = (
     ("nginx-proxy-manager", 81, "jc21/nginx-proxy-manager:2.12.1"),
     ("portainer", 9443, "portainer/portainer-ce:2.24.0"),
     (SOCKET_PROXY, 2375, "tecnativa/docker-socket-proxy:0.3.0"),
-    # Named the way Compose names a container: project, service, replica.
-    ("portainer-agent-portainer-agent-1", 9001, "portainer/agent:2.24.0"),
+    ("portainer-agent", 9001, "portainer/agent:2.24.0"),
     # Built on the host from the apps repository's Compose files, under a tag no registry holds.
     ("thumbnailer", 8086, "thumbnailer:local"),
 )
@@ -179,28 +174,39 @@ SUPPORT = (
 BUILT = "thumbnailer"
 # Every container: name, port, image.
 CONTAINERS = (*((c, p, i) for _h, c, p, i in SERVICES), *SUPPORT)
+# What the edge machine runs behind its proxy, and the proxy: name, ports, image.
+EDGE_CONTAINER, EDGE_PORT = "uptime-kuma", 3001
+EDGE_PROXY = "caddy"
+EDGE_CONTAINERS = (
+    (EDGE_CONTAINER, (EDGE_PORT,), "louislam/uptime-kuma:1.23.16"),
+    (EDGE_PROXY, (80, 443), "caddy:2.8.4"),
+)
 # Where each image's source lives, as its build labels say.
 SOURCES = {
     "hq": HQ_SOURCE,
     "immich": "https://github.com/immich-app/immich",
     "jellyfin": "https://github.com/jellyfin/jellyfin",
-    "home-automation": "https://github.com/homelab-builds/home-automation-server",
+    "home-automation": "https://github.com/homelab-builds/home-automation",
     "forgejo": "https://github.com/forgejo/forgejo",
     "adguard": "https://github.com/AdguardTeam/AdGuardHome",
     "nginx-proxy-manager": "https://github.com/NginxProxyManager/nginx-proxy-manager",
     "portainer": "https://github.com/portainer/portainer",
     SOCKET_PROXY: "https://github.com/Tecnativa/docker-socket-proxy",
-    "portainer-agent-portainer-agent-1": "https://github.com/portainer/agent",
+    "portainer-agent": "https://github.com/portainer/agent",
+    "pocket-id": "https://github.com/pocket-id/pocket-id",
+    EDGE_CONTAINER: "https://github.com/louislam/uptime-kuma",
+    EDGE_PROXY: "https://github.com/caddyserver/caddy",
 }
 
 
-# Releases published since the versions that run: home-automation's has its
-# update open, and jellyfin's waits for Renovate to open one.
-NEWER = {"home-automation": "2024.12.1-ubu2404-ls48", "jellyfin": "10.10.1"}
+# The release published since the version that runs, which waits for Renovate to open its update.
+NEWER = {"jellyfin": "10.10.1"}
+# The same in the sets with an update open (``work.update_opened``): home-automation's too.
+OPENED = {**NEWER, "home-automation": "2024.12.1"}
 # A release out of an app whose repository's Renovate rules cap it below, as
 # an agent is held to its server's version: Renovate offers it nothing, so it
 # is no update.
-CAPPED = {"portainer-agent-portainer-agent-1": "3.0.0"}
+CAPPED = {"portainer-agent": "3.0.0"}
 
 
 def now():

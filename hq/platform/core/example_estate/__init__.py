@@ -18,16 +18,11 @@ from hq.platform.core.network import SOCKET_PEER
 from . import agents, automation, docker, events, failures, history, infra, network, records, rehearsals, web, work
 from .names import HQ, LAPTOP, OWNER, OWNER_NAME, OWNER_USERNAME, PROXY, SSO, ZONE
 
-# What the estate leaves to point out once it is settled, each as its
-# finding is keyed (its rule, its subject and the one thing on it), declared
-# beside the records that raise it; the site's Worker, still answering on
-# workers.dev, is ``network.zone``'s.
-LEFT_ON_PURPOSE = (
-    *docker.LEFT_ON_PURPOSE,
-    *infra.LEFT_ON_PURPOSE,
-    *work.LEFT_ON_PURPOSE,
-    (ON_WORKERS_DEV, Kind.SERVICE.of(f"site.{ZONE}"), "site"),
-)
+# What the estate leaves to point out beside the agent's held change, each as
+# its finding is keyed (its rule, its subject and the one thing on it): the
+# release Renovate has yet to open, and the site's Worker, still answering on
+# workers.dev (``network.zone``).
+LEFT_ON_PURPOSE = (*work.LEFT_ON_PURPOSE, (ON_WORKERS_DEV, Kind.SERVICE.of(ZONE), "site"))
 
 # The services the operator starred, to keep at the top of the list.
 FAVORITES = (HQ, "photos.example.com")
@@ -106,12 +101,17 @@ def _seed(owner):
         web.contact()
         agents.seen(owner)
         failures.raised(owner)
-        # A second machine HQ manages, an exit node whose Caddy serves two names.
+        # A second machine HQ manages, an exit node whose Caddy serves a name.
         infra.edge()
     history.settle()
     agents.lately(owner)
     # Last, so no later step's claim takes the run left waiting.
     automation.runs(owner)
-    # A running HQ looked at its queue a cadence ago, so each item open now says since when.
+    looked()
+
+
+def looked():
+    """HQ's look at its queue, a cadence ago as a running HQ's is, so each item open now says since when."""
+
     first_seen.note_open((), now=timezone.now() - freshness.cadence(freshness.FIRST_SEEN).every)
     problems.note_open_problems()

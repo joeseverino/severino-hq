@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 from unittest import mock
 
+from hq.platform.core.example_estate.names import LAPTOP
 from hq.platform.core.testing import connection, declare
 
 from ...findings.steps import Do
@@ -341,7 +342,7 @@ EXAMPLES = (
             ),
             # Only a wide range a device address falls in is narrowed.
             trusting(
-                "::1/128",
+                f"{LAPTOP}/32",
                 TAILNET_V6,
                 addresses=("100.64.0.1", "fd7a:115c:a1e0::1"),
                 raises=(

@@ -1,10 +1,10 @@
 #!/bin/sh
-#MISE description="Every finding rule by its remedy, every step a press takes, and each press a finding offers pressed and rolled back: what it leaves (an operation queued, a request held, a declaration moved, a read asked) and the workflow that files it, ending with each press that starts work no workflow files; on the stress estate, the data sets named, or a copy of a real database it never writes to"
+#MISE description="Every finding rule by its remedy, every step a press takes, and each press a finding offers pressed and rolled back: what it leaves (an operation queued, a request held, a declaration moved, a read asked) and the workflow that files it, ending with each press that starts work no workflow files; on every example each rule fires on, the data sets named with them, or a copy of a real database it never writes to"
 #MISE hide=true
 #MISE extends="audit"
-#USAGE arg "[seeds]..." var=#true help="Data sets to press on, by their names in hq.platform.core.seeds; busy, the stress estate, without"
-#USAGE flag "--every-seed" help="Press on every data set HQ has, each the seed walk builds"
-#USAGE flag "--path <database>" help="A database file to copy and press on, such as Dev HQ's, in place of the data sets: its copy is migrated to this tree in the temporary directory"
+#USAGE arg "[seeds]..." var=#true help="Data sets to press on beside the rules' examples, by their names in hq.platform.core.seeds; busy is the stress estate. The examples alone without"
+#USAGE flag "--every-seed" help="Press on every data set HQ has beside the examples, each the seed walk builds"
+#USAGE flag "--path <database>" help="A database file to copy and press on, such as Dev HQ's, in place of the examples and the data sets: its copy is migrated to this tree in the temporary directory"
 #USAGE flag "--user <name>" help="Whose presses on --path, by username; the active operator who signed in last without"
 #USAGE flag "--host-alone" help="With no extension composed; without it, the set dev:scratch composes"
 set -eu
@@ -14,10 +14,5 @@ if [ "${usage_host_alone:-}" != true ]; then
     . ./tools/lib/extension-set.sh
     compose_extensions
 fi
-set -- press_census
-[ "${usage_every_seed:-}" != true ] || set -- "$@" --every-seed
-[ -z "${usage_path:-}" ] || set -- "$@" --path "${usage_path}"
-[ -z "${usage_user:-}" ] || set -- "$@" --user "${usage_user}"
-# mise hands the data sets over shell-quoted, one word each.
-eval "set -- \"\$@\" ${usage_seeds:-}"
-exec uv run python manage.py "$@"
+# The census is tools/press_census.py, which reads the flags from their usage_*.
+exec uv run python manage.py shell --no-imports -v 0 -c 'from tools.press_census import main; main()'

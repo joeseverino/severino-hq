@@ -166,11 +166,17 @@ func TestARoundWhereEveryRepositoryIsDueFitsItsCeiling(t *testing.T) {
 	if !report.OK || len(report.RefusedParts) != 0 || spent >= githubSweepCeiling || len(stood) == 0 || len(stood) == len(names) || slices.Contains(stood, held[0].Repository) {
 		t.Fatalf("spent %d, carried %v, refused %+v", spent, stood, report.RefusedParts)
 	}
+	if left := slices.Sorted(slices.Values(report.LeftUnread)); !slices.Equal(left, slices.Sorted(slices.Values(stood))) {
+		t.Errorf("HQ is told %v were left unread, of %v", left, stood)
+	}
 }
 
 // limitReason is the words a read refused for the allowance says: until when,
 // and that the last reading is kept.
 const limitReason = "rate limited until 18:06 UTC, the last reading is kept"
+
+// limitLifts is that moment as the report carries it for HQ to read again at.
+var limitLifts = time.Unix(githubReset, 0).UTC()
 
 func TestTheFuseStopsReadsUnderTheFloorAndSaysUntilWhen(t *testing.T) {
 	e := newEstate(t)
@@ -188,9 +194,13 @@ func TestTheFuseStopsReadsUnderTheFloorAndSaysUntilWhen(t *testing.T) {
 		t.Fatalf("the refusal says until when, and is no permission to grant: %+v", report.RefusedParts)
 	}
 
+	if !slices.Equal(report.LeftUnread, []string{"example/app"}) || !report.RefusedParts[0].RetryAt.Equal(limitLifts) {
+		t.Errorf("it is left for the hour's reset: %+v", report)
+	}
+
 	// With nothing held, the reading itself is refused, in the same words.
 	fresh, _ := e.repositories(c)
-	if fresh.OK || !strings.Contains(fresh.Error, limitReason) || fresh.Refusal == runtime.RefusalPermission {
+	if fresh.OK || !fresh.RetryAt.Equal(limitLifts) || !strings.Contains(fresh.Error, limitReason) || fresh.Refusal == runtime.RefusalPermission {
 		t.Fatalf("refused for the limit: %+v", fresh)
 	}
 }
@@ -224,14 +234,14 @@ func TestARoundSpentAtItsCeilingStopsTheRepositoriesAlone(t *testing.T) {
 		}
 	}
 	held := heldAfter(first)
-	if len(stopped) == 0 || len(held) == 0 {
+	if len(stopped) == 0 || len(held) == 0 || !slices.Equal(first.LeftUnread, stopped) {
 		t.Fatalf("some were read whole, and what the ceiling stopped says so: %+v", first)
 	}
 
 	before := len(e.requests())
 	e.say(replies{appAt + "/deployments?sha=aaaa&environment=web-01&per_page=20": []byte(`[]`), "POST api.github.com/repos/example/app/deployments": []byte(`{"$status":201,"$body":{"id":43}}`),
 		"POST api.github.com/repos/example/app/deployments/43/statuses": []byte(`{"$status":201,"$body":{}}`)})
-	if _, err := c.githubDeploy(t.Context(), runtime.GitHubDeploymentSpec{Repository: "example/app", Environment: "web-01", Sha: "aaaa", Run: "1", State: "success"}, nil, true); err != nil || len(e.wrote(before)) != 2 {
+	if _, err := c.githubDeploy(t.Context(), runtime.GitHubDeploymentSpec{Repository: "example/app", Environment: "web-01", Sha: "aaaa", Run: "1", State: "success"}, nil); err != nil || len(e.wrote(before)) != 2 {
 		t.Errorf("an operation after the round was stopped by its ceiling: %v", err)
 	}
 
@@ -273,7 +283,7 @@ func TestTheCeilingNeverSendsARepositoryReadInPart(t *testing.T) {
 }
 
 // A 403 or 429 GitHub gives for its rate limit is the limit, with when it
-// lifts: never "the service answered 403", and never a permission to grant.
+// lifts: never a refusal of the request, and never a permission to grant.
 func TestARefusalForTheRateLimitIsNamedAsTheLimit(t *testing.T) {
 	for want, answer := range map[string]string{
 		"GitHub's hourly allowance for the app's installation is spent: " + limitReason: `{"$status":403,"$headers":{"X-RateLimit-Remaining":"0"},"$body":{"message":"API rate limit exceeded for installation ID 7."}}`,

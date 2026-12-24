@@ -23,8 +23,10 @@ lazy from . import agent_access, first_seen, github_findings
 lazy from .cadence import recently_used, silent_after
 lazy from .demo import showing_demo
 lazy from .domains import composition
+lazy from .held_answer import is_no_credential
 lazy from .hq_self import listens_at
 lazy from .read_requests import forced_reads
+lazy from .security import CLI_ACTOR, CLI_INTERFACE, Principal, agent_subject
 lazy from .topology_facts import drifts
 
 # The machines, and everything that ties to one (``machines.machine_catalog``).
@@ -249,7 +251,16 @@ def composed_variant() -> tuple[Any, ...]:
     return (*estate_variant(), showing_demo(), composition())
 
 
-def estate_variant(principal: Any = None) -> tuple[Any, ...]:
+def shared_reader(principal: Principal) -> Principal:
+    """Who an answer that offers its reader nothing is derived for: the host's
+    shell holding what ``principal`` holds, one for every person who holds the
+    same. It is named for nobody, so it is told nothing they would not be. A
+    credential is told only of what it asked for, so it is itself."""
+
+    return Principal(CLI_ACTOR, CLI_INTERFACE, principal.held) if is_no_credential(principal) else principal
+
+
+def estate_variant(principal: Principal | None = None) -> tuple[Any, ...]:
     """What an estate derivation depends on besides rows and the clock.
 
     Who is reading, since a projection is narrowed to what they may see; where
@@ -260,9 +271,9 @@ def estate_variant(principal: Any = None) -> tuple[Any, ...]:
     reader: tuple[Any, ...] = ()
     if principal is not None:
         reader = (
-            principal.actor,
+            agent_subject(principal),
             principal.interface,
-            tuple(sorted(str(item) for item in principal.capabilities)),
+            tuple(sorted(map(str, principal.held))),
         )
     return (*reader, *listens_at(), recently_used())
 

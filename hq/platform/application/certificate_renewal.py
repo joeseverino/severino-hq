@@ -154,8 +154,6 @@ DUE = Finds(
     under_way="a certificate HQ renews is inside its renewal window",
     failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left",
     waiting=False,
-    # Its expiry says how the certificate stands, however old the reading.
-    subsumes=("resource-unchecked",),
 )
 
 ISSUED = StepSpec("Issued", _issued, _AUTHORITY, asked=RENEW)
@@ -175,8 +173,8 @@ RENEWALS = SequenceSpec(
     explains=frozenset({"ExpiringSoon"}),
     press=lambda _certificate: Press(RENEW),
     examples={
-        "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED, row="waiting"),
-        "waiting": Example("certificate-waiting", _CERTIFICATE, RENEWAL, IDLE),
+        "due": Example("certificate-due", _CERTIFICATE, RENEWAL, QUEUED, row="waiting"),
+        "waiting": Example("standard", _CERTIFICATE, RENEWAL, IDLE),
         "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
         "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING, row="waiting"),
         "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),

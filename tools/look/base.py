@@ -6,7 +6,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from importlib.metadata import version
@@ -16,13 +16,10 @@ from django.conf import settings
 
 from tools import task
 from tools.browser import probes
-from tools.look.asked import _ASKED, _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
+from tools.look.asked import _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
 from tools.look.report import Found, Measured, read_looked
 from tools.task import PREFIX
 
-# The catalog builds its entries from the shared parts' constructors as it is
-# imported, so a base whose constructors this tree's catalog does not fit still
-# looks at every other page: it is read only for a name nothing else is.
 # A composed look's base composes the set its commit can load, picked there.
 lazy from tools.dev import extension_set
 
@@ -41,19 +38,6 @@ LENS = (Path(probes.__file__).resolve().parent,)
 
 # The look itself, which imports every other module of the package.
 LOOK = "tools.look.look"
-
-
-def _commit(ref: str) -> str:
-    """The commit ``ref`` names in this checkout, and for HEAD whether the
-    checkout holds changes past it: what a report was looked at."""
-
-    git = ["git", "-C", str(settings.BASE_DIR)]
-    sha = subprocess.run([*git, "rev-parse", "--short", ref], capture_output=True, text=True, check=False).stdout
-    said = sha.strip() or f"{ref} (unknown)"
-    if ref == "HEAD":
-        changed = subprocess.run([*git, "status", "--porcelain"], capture_output=True, text=True, check=False).stdout
-        said += " with uncommitted changes" if changed.strip() else ""
-    return said
 
 
 # Run at a base, each module named on its stdin imported and every name it
@@ -156,18 +140,14 @@ def kept_own(
 
 
 @contextmanager
-def look_at(
-    ref: str, rule: str, clock_at: float, narrow: Callable[[Path, list[str], dict[str, str], str], str] | None = None
-) -> Iterator[Future[tuple[Found, Measured, Found, list[str]]]]:
+def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found, Measured, Found, list[str]]]]:
     """What this run finds, measures and hears go wrong, looked for at ``ref`` while
     the block runs, whose end stops it: the same task's run, in a worktree of it with only this checkout's lens (`LENS`) laid
     over it and this checkout's Playwright, so both are judged alike in one engine and the base
     draws with its own code. Its environment is this run's, but for a
     database of its own, this run's clock, and the CSS already read and the
     script's absolute path, since a relative path names this checkout, and
-    without ``--css``'s sheet. ``narrow``, given the worktree, the Python that
-    runs there, its environment and the commit, names the pages it draws instead
-    of those asked. A ref that names no commit is refused; a base
+    without ``--css``'s sheet. A ref that names no commit is refused; a base
     whose look cannot run or does not finish is `BaseUnfit`, with why."""
 
     checkout = Path(settings.BASE_DIR).resolve()
@@ -206,8 +186,6 @@ def look_at(
             shell = [*python, "manage.py", "shell", "--no-imports", "-v", "0"]
             if kept := kept_own(tree, commit, present, shell, env, taken=tuple(deleted)):
                 print(f"{ref}: {_its_own(kept)}", flush=True)
-            if narrow:
-                env[f"{PREFIX}{_ASKED}"] = narrow(tree, shell, env, commit)
             print(f"Looking at {ref} beside this checkout, in {tree}", flush=True)
             with (
                 # The command this run was started with, run there by its own environment.

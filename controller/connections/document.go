@@ -14,13 +14,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 )
 
@@ -336,32 +335,9 @@ func (c Connection) LogValue() slog.Value {
 // name, owned by uid and closed to every other account. The checks are made on
 // the open file, so what is checked is what is read.
 func ReadFile(path string, uid int) (Document, error) {
-	listed, err := os.Lstat(path)
+	data, err := ownfile.Read(path, uid, 0o077, MaxBytes)
 	if err != nil {
-		return Document{}, invalid("not readable")
-	}
-	if !listed.Mode().IsRegular() {
-		return Document{}, invalid("not a regular file")
-	}
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return Document{}, invalid("not readable")
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !os.SameFile(listed, info) || !info.Mode().IsRegular() {
-		return Document{}, invalid("not a regular file")
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || int(stat.Uid) != uid || stat.Nlink != 1 {
-		return Document{}, invalid("not a single-link file owned by uid %d", uid)
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return Document{}, invalid("readable or writable by another account")
-	}
-	data, err := io.ReadAll(io.LimitReader(file, int64(MaxBytes)+1))
-	if err != nil {
-		return Document{}, invalid("not readable")
+		return Document{}, invalid("not readable: %v", err)
 	}
 	return Decode(data)
 }

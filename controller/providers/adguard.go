@@ -38,19 +38,19 @@ func (r *Registry) admitAdGuard() {
 func (r *Registry) adguard(ref string) *adguardapi.ClientWithResponses {
 	connection, err := r.Supplied.For(runtime.ConnectionProviderAdGuard, ref)
 	login, missing := runtime.Need(connection.Login)
-	doer := vendorDoer{r: r, err: cmp.Or(err, missing), cache: "adguard:" + ref, headers: map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(login.Username+":"+login.Password.Reveal()))}}
+	doer := vendorDoer{r: r, vendor: "AdGuard Home", said: textSaid, err: cmp.Or(err, missing), cache: "adguard:" + ref, headers: map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(login.Username+":"+login.Password.Reveal()))}}
 	return &adguardapi.ClientWithResponses{ClientInterface: &adguardapi.API{Server: strings.TrimRight(login.URL, "/") + adguardapi.ServerUrlControl + "/", Client: doer}}
 }
 
 func adguardRewrites(ctx context.Context, client *adguardapi.ClientWithResponses) (adguardapi.RewriteList, error) {
 	rewrites, err := json200(client.RewriteListWithResponse(ctx))
 	if err != nil {
-		return nil, fmt.Errorf("adguard rewrite list: %w", err)
+		return nil, fmt.Errorf("rewrite list: %w", err)
 	}
 	return rewrites, nil
 }
 
-func (r *Registry) adguardReconcile(ctx context.Context, spec, observed runtime.AdGuardRewriteSpec, apply bool) (Result, error) {
+func (r *Registry) adguardReconcile(ctx context.Context, spec, observed runtime.AdGuardRewriteSpec) (Result, error) {
 	client := r.adguard("")
 	rewrites, err := adguardRewrites(ctx, client)
 	if err != nil {
@@ -62,14 +62,14 @@ func (r *Registry) adguardReconcile(ctx context.Context, spec, observed runtime.
 		matches = matchingRewrites(rewrites, observed.Domain)
 	}
 	if len(matches) > 1 {
-		return Result{}, &ProviderError{Message: "adguard holds more than one rewrite for " + spec.Domain}
+		return Result{}, &ProviderError{Message: "AdGuard holds more than one rewrite for " + spec.Domain}
 	}
 	var live adguardapi.RewriteEntry
 	if len(matches) == 1 {
 		live = matches[0]
 	}
 	changed := len(matches) == 0 || deref(live.Domain) != spec.Domain || deref(live.Answer) != spec.Answer
-	if changed && apply {
+	if changed {
 		if len(matches) == 1 {
 			target := rewritePair(deref(live.Domain), deref(live.Answer))
 			_, err = client.RewriteUpdateWithResponse(ctx, adguardapi.RewriteUpdate{Target: &target, Update: &desired})
@@ -77,7 +77,7 @@ func (r *Registry) adguardReconcile(ctx context.Context, spec, observed runtime.
 			_, err = client.RewriteAddWithResponse(ctx, desired)
 		}
 		if err != nil {
-			return Result{}, fmt.Errorf("adguard write rewrite: %w", err)
+			return Result{}, fmt.Errorf("write rewrite: %w", err)
 		}
 	}
 	status := runtime.AdGuardRewriteStatus{Domain: spec.Domain, Answer: spec.Answer, Enabled: rewriteEnabled(live)}
@@ -101,7 +101,7 @@ func matchingRewrites(rewrites []adguardapi.RewriteEntry, domain string) []adgua
 	return found
 }
 
-func (r *Registry) adguardDelete(ctx context.Context, spec runtime.AdGuardRewriteSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) adguardDelete(ctx context.Context, spec runtime.AdGuardRewriteSpec, _ struct{}) (Result, error) {
 	client := r.adguard("")
 	rewrites, err := adguardRewrites(ctx, client)
 	if err != nil {
@@ -112,11 +112,9 @@ func (r *Registry) adguardDelete(ctx context.Context, spec runtime.AdGuardRewrit
 	if len(matches) == 0 {
 		return result(false, status, "Absent", "No such record in AdGuard.", "AdGuard record was already gone."), nil
 	}
-	if apply {
-		for _, match := range matches {
-			if _, err := client.RewriteDeleteWithResponse(ctx, rewritePair(deref(match.Domain), deref(match.Answer))); err != nil {
-				return Result{}, fmt.Errorf("adguard delete rewrite: %w", err)
-			}
+	for _, match := range matches {
+		if _, err := client.RewriteDeleteWithResponse(ctx, rewritePair(deref(match.Domain), deref(match.Answer))); err != nil {
+			return Result{}, fmt.Errorf("delete rewrite: %w", err)
 		}
 	}
 	return result(true, status, "Removed", "The AdGuard record was removed.", "AdGuard record removed."), nil
@@ -138,10 +136,10 @@ func (r *Registry) adguardProbe(ctx context.Context, ref string) (ProbeResult, e
 	client := r.adguard(ref)
 	status, err := json200(client.StatusWithResponse(ctx))
 	if err != nil {
-		return ProbeResult{}, fmt.Errorf("adguard status: %w", err)
+		return ProbeResult{}, fmt.Errorf("status: %w", err)
 	}
 	if deref(status.Version) == "" {
-		return ProbeResult{}, &ProviderError{Message: "adguard status has no version, so it is not AdGuard's answer", Failure: runtime.FailureClassAddress}
+		return ProbeResult{}, &ProviderError{Message: "AdGuard status has no version, so it is not AdGuard's answer", Failure: runtime.FailureClassAddress}
 	}
 	return ProbeResult{Detail: "AdGuard " + *status.Version, Reaches: []string{}}, nil
 }

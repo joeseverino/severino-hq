@@ -24,8 +24,11 @@ from .describe import meanings
 from .facts import last_held
 from .forms import ListWidget, ReadAt, mark
 from .infrastructure import ManagedResourceCommand
+from .input_errors import problem
 from .inventory import record_identity
+from .labels import capfirst
 from .plugins import import_reference
+from .ui import ended
 
 logger = logging.getLogger("severino.providers")
 
@@ -139,11 +142,8 @@ class ProviderSpecForm(forms.Form):
         try:
             self.spec = validate_spec(self.provider_kind, payload)
         except (KeyError, TypeError, ValueError) as exc:
-            # Pydantic's own messages, addressed to the field that caused them
-            # where it names one. Restating them here would mean maintaining a
-            # second vocabulary for the same failures.
-            for location, message in _reported(exc):
-                self.add_error(location if location in self.fields else None, message)
+            for name, message in _reported(exc):
+                self.add_error(name if name in self.fields else None, message)
         return cleaned
 
 
@@ -265,12 +265,15 @@ def _live(provider: ProviderSpec, reference: str, *args: Any) -> dict[str, Any]:
 
 
 def _reported(exc: Exception) -> tuple[tuple[str, str], ...]:
-    """Pydantic's failures, paired with the field each belongs to."""
+    """Each failure as a refusal words it (``input_errors.problem``), with the
+    field it belongs to: one inside a field (a mapping's key) names its part."""
 
     if not isinstance(exc, SpecError):
         return (("", str(exc)),)
     reported = []
     for item in exc.errors():
-        location = ".".join(str(part) for part in item.get("loc", ()))
-        reported.append((location, item.get("msg", "Invalid value.")))
-    return tuple(reported) or (("", str(exc)),)
+        name = str(next(iter(item["loc"]), ""))
+        path, reason = problem(item)
+        part = path.removeprefix(name).lstrip(".")
+        reported.append((name, ended(f"{part} {reason}" if part else capfirst(reason))))
+    return tuple(reported)

@@ -27,13 +27,14 @@ from ..paths import hq_path, why_unread
 from ..reach import NETWORKS, network_of
 from ..standards import CheckResult
 from ..tone import Phrase, Tone
-from ..ui import ended
+from ..ui import agreed, counted, ended
 from .addresses import Address, addresses_of, addresses_of_hq
 from .channel import UNTRUSTED_FORWARDER, Forwarding
 from .connection import Connection, connection
 from .headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, headers_of, redacted
 from .standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
 lazy from .. import machines
+lazy from ..answers.path import CallerAddressPart, CallerPart, HeaderPart, RequestPathPage
 lazy from ..connections.security import estate_readings
 lazy from ..dashboard import finding_rows, offered_rows
 lazy from ..derived_reads import serialize_hop
@@ -43,7 +44,8 @@ lazy from ..findings.steps import Do
 lazy from ..findings.told import Told
 lazy from ..hq_self import own_addresses, served_at, served_port, site_label
 lazy from ..locate import index_of
-lazy from ..projection import iso, page_of
+lazy from ..projection import page_of
+lazy from ..records import saves as record_saves
 lazy from ..security import web_principal
 lazy from .identity import signed_in
 
@@ -639,8 +641,8 @@ class RequestPath:
         checked = [hop for hop in self.hops if hop.check is not None or hop.marks]
         proven = sum(hop.standing is Standing.MET for hop in checked)
         if checked and proven == len(checked):
-            return f"All {len(checked)} steps confirmed by this request"
-        return f"{proven} of {len(checked)} steps confirmed by this request"
+            return f"{agreed(proven, '1 step', f'All {proven} steps')} confirmed by this request"
+        return f"{proven} of {counted(len(checked), 'step')} confirmed by this request"
 
     @property
     def disagreeing(self) -> Phrase:
@@ -669,46 +671,22 @@ def request_path(request, principal=None) -> RequestPath:
     )
 
 
-def serialize_request_path(found: RequestPath) -> dict[str, Any]:
+def serialize_request_path(found: RequestPath) -> RequestPathPage:
     """The request path as every adapter returns it: its hops as the items."""
 
     connection = found.connection
     return {
         **page_of(found.hops, each=serialize_hop),
-        "hostname": found.path.hostname,
-        "proof": found.proof,
-        "findings": [
-            {
-                "step": hop.step,
-                "label": hop.label,
-                "detail": check.detail,
-                "fix": check.step.text if check.step else "",
-            }
-            for hop, check in found.findings
-        ],
         "unread": list(found.path.gaps),
-        "connection": {
-            "address": connection.address,
-            "channel": connection.channel.id,
-            "channel_label": connection.channel.label,
-            "summary": str(connection.summary),
-            "transport": connection.transport_path,
-            "forwarded": connection.forwarded,
-            "untrusted_forwarding": connection.untrusted_forwarding,
-            "device": connection.peer_label,
-            "path": connection.path_label,
-            "carried_over": connection.peering.label if connection.peering else "",
-            "handshake": connection.handshake,
-            "measured_by": connection.measurement_label,
-            "tailnet_observed_at": iso(connection.tailnet_observed_at),
-            "identity_agrees": connection.identity.corroborated,
-            "device_standing": connection.identity.device_standing,
-        },
-        "addresses": [_address_row(row) for row in found.addresses],
-        "hq_addresses": [_address_row(row) for row in found.hq_addresses],
-        "headers": [{"name": header.name, "value": header.value, "state": header.state} for header in found.headers],
+        "hostname": found.path.hostname,
+        "connection": record_saves.row(
+            connection,
+            CallerPart,
+            channel=connection.channel.id,
+            transport=connection.transport_path,
+            carried_over=connection.peering.label if connection.peering else "",
+            measured_by=connection.measurement_label,
+        ),
+        "addresses": [record_saves.row(address, CallerAddressPart) for address in found.addresses],
+        "headers": [record_saves.row(header, HeaderPart) for header in found.headers],
     }
-
-
-def _address_row(row: Address) -> dict[str, Any]:
-    return {"value": row.value, "kind": row.kind, "label": row.label, "source": row.source}

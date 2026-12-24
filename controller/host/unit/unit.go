@@ -46,19 +46,17 @@
 package unit
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -90,8 +88,9 @@ const (
 	Refused = "refused"
 )
 
-// RequestLimit bounds one request line, its newline included.
-const RequestLimit = 256
+// callers are root and the account the controller runs as, or whoever a
+// carrier that is no socket admitted.
+var callers = runtime.LineCallers{Accounts: []int{0, hostcore.WebUID}, Carried: true}
 
 // Runner is how hq-host unit reaches docker and systemd. Every field is set
 // so a test can stand in for both.
@@ -128,78 +127,21 @@ type Result struct {
 // request does not count as the socket's service failing.
 func Main(ctx context.Context, euid int, stdin io.Reader, stdout io.Writer, units host.Units) int {
 	var result Result
-	if err := admit(stdin); err != nil {
+	if request, err := callers.Request(stdin); err != nil {
 		result = Result{Outcome: Refused, Reason: err.Error()}
 	} else {
 		runner := &Runner{EUID: euid, Units: units, Command: rootCommand, Shipped: func() ([]string, error) {
 			return host.Shipped(filepath.Join(host.Lib, "deploy", "systemd"))
 		}, DeployLock: host.DeployLock}
-		result = runner.Serve(ctx, stdin)
+		result = runner.Run(ctx, request)
 	}
-	write(stdout, result)
+	runtime.AnswerLine(stdout, result)
 	return 0
-}
-
-// admit refuses a socket peer other than root or the account the controller
-// runs as, and bounds the wait for its request. A carrier that is not a
-// socket, ssh's pipes or a terminal, has admitted its caller already.
-func admit(stdin io.Reader) error {
-	file, ok := stdin.(*os.File)
-	if !ok {
-		return nil
-	}
-	info, err := file.Stat()
-	if err != nil {
-		return refusal("the request's connection could not be read")
-	}
-	if info.Mode()&os.ModeSocket == 0 {
-		return nil
-	}
-	// The descriptor is read in place: net.FileConn would dup it and set
-	// O_NONBLOCK on the open file it shares with stdin, which systemd hands
-	// over blocking, so stdin's next read would fail rather than wait.
-	raw, err := file.SyscallConn()
-	if err != nil {
-		return refusal("the request's connection could not be read")
-	}
-	uid, err := runtime.PeerUIDOf(raw)
-	if err != nil {
-		return refusal("the request did not come over a local socket")
-	}
-	if uid != 0 && uid != hostcore.WebUID {
-		return refusal("the request came from an account that may not ask")
-	}
-	if err := runtime.ReadTimeoutOf(raw, hostcore.RequestWait); err != nil {
-		return refusal("the wait for the request could not be bounded")
-	}
-	return nil
 }
 
 // rootCommand gives a program root's own environment, never a caller's.
 func rootCommand(ctx context.Context, name string, args ...string) *hostcore.Cmd {
 	return &hostcore.Cmd{Cmd: hostcore.Process(ctx, hostcore.RootEnvironment(), name, args...)}
-}
-
-// Serve reads one request line and answers it.
-func (r *Runner) Serve(ctx context.Context, in io.Reader) Result {
-	line, err := ReadRequest(in)
-	if err != nil {
-		return Result{Outcome: Refused, Reason: err.Error()}
-	}
-	return r.Run(ctx, line)
-}
-
-// ReadRequest is one request line without its newline, refusing one longer
-// than RequestLimit.
-func ReadRequest(in io.Reader) (string, error) {
-	line, err := bufio.NewReaderSize(io.LimitReader(in, RequestLimit), RequestLimit).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", refusal("the request could not be read")
-	}
-	if !strings.HasSuffix(line, "\n") && len(line) >= RequestLimit {
-		return "", refusal("the request is longer than one can be")
-	}
-	return strings.TrimSuffix(line, "\n"), nil
 }
 
 // Run checks one request against the machine and acts on it.
@@ -229,16 +171,10 @@ func (r *Runner) Run(ctx context.Context, request string) Result {
 	if err != nil {
 		return Result{Outcome: Refused, Reason: err.Error()}
 	}
-	if out, err := r.Command(ctx, "systemctl", args...).CombinedOutput(); err != nil {
-		return Result{Outcome: Failed, Verb: verb, Unit: name, Reason: failure(string(out), err)}
+	if _, err := r.Command(ctx, "systemctl", args...).Said(); err != nil {
+		return Result{Outcome: Failed, Verb: verb, Unit: name, Reason: runtime.LastLine(err.Error())}
 	}
 	return Result{Outcome: Done, Verb: verb, Unit: name}
-}
-
-func write(out io.Writer, result Result) {
-	encoder := json.NewEncoder(out)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(result)
 }
 
 // Request is the line that asks for verb on name.
@@ -278,8 +214,8 @@ func (r *Runner) unheld(ctx context.Context) (func(), error) {
 	if r.DeployLock == "" {
 		return func() {}, nil
 	}
-	release, err := host.Lock{Path: r.DeployLock}.Shared(ctx)
-	if held := (host.LockHeld{}); errors.As(err, &held) {
+	release, err := flock.Lock{Path: r.DeployLock}.Shared(ctx)
+	if held := (flock.Held{}); errors.As(err, &held) {
 		return nil, refusal("a deploy is replacing the release; ask again once it ends")
 	}
 	if err != nil {
@@ -353,16 +289,4 @@ func (r *Runner) labeled(ctx context.Context, name string) ([]string, error) {
 		}
 	}
 	return found, nil
-}
-
-// failure is why systemctl failed: the last line it printed, else how it
-// exited.
-func failure(out string, err error) string {
-	if line := runtime.LastLine(out); line != "" {
-		return line
-	}
-	if exited, ok := errors.AsType[*exec.ExitError](err); ok {
-		return fmt.Sprintf("systemctl exited %d", exited.ExitCode())
-	}
-	return "systemctl did not run"
 }

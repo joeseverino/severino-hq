@@ -60,10 +60,7 @@ func (w *Worker) claimable() []string {
 // Run claims queued work, sweeps while claiming whatever the doorbell rings
 // for, and claims once more after the sweep. A failed operation stops its
 // queue, but does not prevent observing the estate.
-func (w *Worker) Run(ctx context.Context, apply bool) (int, error) {
-	if !apply {
-		return w.plan(ctx)
-	}
+func (w *Worker) Run(ctx context.Context) (int, error) {
 	var phases PassPhases
 	took := lap()
 	q, err := w.apply(ctx, &phases, took)
@@ -166,30 +163,16 @@ func (w *Worker) glance(ctx context.Context) (bool, error) {
 	return err == nil, nil
 }
 
-func (w *Worker) plan(ctx context.Context) (int, error) {
-	pending, err := w.Bridge.Peek(ctx, w.claimable())
-	if err != nil {
-		return 1, err
-	}
+// Probe is a probe pass, the whole of one: it asks every connection whether
+// it answers, and claims and reports nothing.
+// It fails when probeHealth says the connections are not healthy.
+func (w *Worker) Probe(ctx context.Context) (int, error) {
 	connections, err := w.Providers.Connections(ctx, nil)
 	if err != nil {
 		return 1, err
 	}
-	var plan *PlannedOperation
-	if pending.Operation != nil {
-		result, err := w.Providers.Execute(ctx, pending.Resource, pending.Operation.Action, false)
-		if err != nil {
-			return 1, err
-		}
-		plan = &PlannedOperation{Operation: pending.Operation.ID, Resource: pending.Resource.Key,
-			Action: pending.Operation.Action, WouldChange: result.Changed, Message: result.Message}
-	}
-	connections, err = w.retryNetwork(ctx, connections)
-	if err != nil {
-		return 1, err
-	}
-	healthy, warnings := planHealth(connections)
-	err = w.emit(PlanPassOutput{OK: healthy, Mode: PassModePlan, Connections: connections, Warnings: warnings, Plan: plan})
+	healthy, warnings := probeHealth(connections)
+	err = w.emit(ProbePassOutput{OK: healthy, Mode: PassModeProbe, Connections: connections, Warnings: warnings})
 	if err != nil {
 		return 1, err
 	}
@@ -197,30 +180,6 @@ func (w *Worker) plan(ctx context.Context) (int, error) {
 		return 1, nil
 	}
 	return 0, nil
-}
-
-func (w *Worker) retryNetwork(ctx context.Context, connections []ConnectionRecord) ([]ConnectionRecord, error) {
-	needed := false
-	for _, c := range connections {
-		needed = needed || isNetworkFailure(c)
-	}
-	if !needed {
-		return connections, nil
-	}
-	again, err := w.Providers.Connections(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	byRef := map[string]ConnectionRecord{}
-	for _, c := range again {
-		byRef[c.ConnectionRef] = c
-	}
-	for i, c := range connections {
-		if replacement, ok := byRef[c.ConnectionRef]; ok && isNetworkFailure(c) {
-			connections[i] = replacement
-		}
-	}
-	return connections, nil
 }
 
 // applyQueued applies up to ApplyLimit operations; how many applied, whether
@@ -308,7 +267,7 @@ func (w *Worker) execute(ctx context.Context, pending Pending, resource *Resourc
 		}
 		resource.Spec["material"] = opened
 	}
-	return w.Providers.Execute(WithVerification(ctx, pending.Verification), *resource, pending.Operation.Action, true)
+	return w.Providers.Execute(WithVerification(ctx, pending.Verification), *resource, pending.Operation.Action)
 }
 
 // open is material with every sealed slot opened for resourceKey.

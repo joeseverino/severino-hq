@@ -158,7 +158,7 @@ class ExtensionDomainTests(SimpleTestCase):
         group = NavigationGroup("Outdoors", "Time spent outside, and what it took.")
         extension = sibling(
             description="Walks and climbs.",
-            navigation=(NavigationItem("Alpha", "alpha:home", "alpha", 40, group.name),),
+            navigation=(NavigationItem("alpha:home", 40, group.name),),
             navigation_groups=(group,),
         )
         with installed(extension, alone=True):
@@ -236,7 +236,7 @@ class DeclaredTests(SimpleTestCase):
 
         self.assertTrue(host)
         self.assertEqual(
-            [spec.name for spec in host if integration_specs.answer_type(spec) is None],
+            [spec.name for spec in host if integration_specs.answer_type(spec.handler) is None],
             [],
             "Annotate the handler's return with the TypedDict it answers, beside the handler; "
             "a refusal it returns is `| RefusalEnvelope`.",

@@ -27,7 +27,6 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any
 
 from django.db.models import OuterRef, Subquery
-from django.utils import timezone
 from django.utils.text import Truncator
 from pydantic import (
     ConfigDict,
@@ -67,6 +66,7 @@ lazy from .action_links import Press, offer
 lazy from .approval_review import asked, change_cell, grouped, marked
 lazy from .automation_runs import (
     CHECK,
+    NEVER_STARTED,
     READ_PROFILE,
     access_words,
     applying,
@@ -77,13 +77,15 @@ lazy from .automation_runs import (
     reads,
     resource_key,
 )
-lazy from .automation_verdict import OUTDATED, outdated, run_in_way
+lazy from .automation_verdict import OUTDATED, outdated
 lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
 lazy from .command_routes import command_url
 lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
+lazy from .moments import today
+lazy from .pages import told_now
 lazy from .playbook_reach import reachable
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
@@ -272,7 +274,7 @@ def scan_when_due(*, principal: Principal) -> OperationRequest | None:
     head = _moved_past(automation_adoption.scan_result())
     if head is None:
         return None
-    return queue_scan(principal=principal, once=f"scan:{head or 'unnamed'}:{timezone.now().date().isoformat()}")
+    return queue_scan(principal=principal, once=f"scan:{head or 'unnamed'}:{today()}")
 
 
 def queue_scan(*, principal: Principal, once: str) -> OperationRequest | None:
@@ -348,8 +350,8 @@ def scan_notices(scan: Reviewed) -> tuple[Notice, ...]:
     return (
         *((Notice("HQ can't adopt this commit", scan.unplaced, tone="error"),) if scan.unplaced else ()),
         *(
-            (Notice("Adopting ends these held requests", tuple(Linked(said, url) for said, url in scan.ends)),)
-            if scan.ends
+            (Notice("Adopting ends these held requests", ends),)
+            if (ends := tuple(Linked(said, url) for said, url in scan.ends if told_now(url)))
             else ()
         ),
     )
@@ -723,9 +725,7 @@ def _preview(way: HeadWay) -> Read | None:
         return None
     preview = way.asked[0]
     if preview is None:
-        # HQ asks for it as it reads the head; a run on its machines refuses that ask.
-        held = run_in_way(way.manifest, way.manifest.hosts) if way.manifest else None
-        return Read(Standing(IDLE, held.sentence, url=held.href) if held else Standing(IDLE))
+        return Read(Standing(IDLE))
     if way.outdated:
         return Read(Standing(IDLE, OUTDATED, url=run_url(str(preview.pk))))
     standing = way.stands[0] or Standing(IDLE)
@@ -778,14 +778,17 @@ def head_flow(manifest: OperationManifest, bound: Mapping[str, Any]) -> Flow | N
 @projected
 def _previews() -> dict[str, tuple[OperationRequest, OperationRequest | None]]:
     """The newest preview of each playbook at the head it last went to, and
-    the apply of it, by its record's key: none of the heads before."""
+    the apply of it, by its record's key: none of the heads before, and no
+    apply that ended before it started, which can be asked for again."""
 
     at_heads = OperationRequest.objects.filter(instance__workflow=HEAD.name, **{f"input__{CHECK}": True})
     newest = at_heads.filter(resource=OuterRef("resource")).order_by("-instance__opened_at", "-created_at")
     found = at_heads.filter(pk=Subquery(newest.values("pk")[:1])).select_related("resource", "approval")
     asked = {applying(each): each for each in found}
-    applies = OperationRequest.objects.select_related("resource", "approval").in_bulk(
-        asked, field_name="idempotency_key"
+    applies = (
+        OperationRequest.objects.exclude(NEVER_STARTED)
+        .select_related("resource", "approval")
+        .in_bulk(asked, field_name="idempotency_key")
     )
     return {each.resource.key: (each, applies.get(once)) for once, each in asked.items() if each.resource}
 

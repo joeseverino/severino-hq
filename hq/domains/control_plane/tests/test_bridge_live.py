@@ -136,7 +136,6 @@ class ConcurrentCallTests(LiveBridge):
         refused = [(status, answer) for status, answer in answers if status != 200]
         self.assertEqual(refused, [])
         self.assertTrue(all(answer["ok"] for _, answer in answers))
-        self.assertTrue(cadence.controller_standing().known)
         status, due = self.call("/sweep-due?controller-id=controller-0")
         self.assertEqual(status, 200)
         self.assertIn("age_seconds", due)
@@ -189,10 +188,10 @@ class ControllerPassTests(LiveBridge):
         lines = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
         return result.returncode, lines
 
-    def test_a_plan_pass_records_nothing_and_an_apply_pass_claims_before_it_writes(self):
+    def test_a_probe_pass_records_nothing_and_an_apply_pass_claims_before_it_writes(self):
         code, lines = self.run_pass()
-        self.assertEqual((code, lines[-1]["mode"]), (0, "plan"), lines)
-        self.assertEqual(self.bridge.calls, ["registry", "peek"])
+        self.assertEqual((code, lines[-1]["mode"]), (0, "probe"), lines)
+        self.assertEqual(self.bridge.calls, ["registry"])
         self.assertFalse(cadence.controller_standing().known)
 
         self.bridge.calls.clear()

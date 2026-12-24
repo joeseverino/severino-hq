@@ -96,6 +96,8 @@ MADE = (
     lambda: DataTable(
         "Things", COLUMNS, (Row(tuple(Cell(each.label) for each in COLUMNS), actions=(PageAction("Open", "/"),)),)
     ),
+    # A total stands under its own heading, so a short row of them has no place to stand.
+    lambda: DataTable("Things", (Field("Name"), Field("Bank"), Field("Cost")), footer=Row((Cell("Total"), Cell("3")))),
 )
 
 

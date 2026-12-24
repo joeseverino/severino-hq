@@ -2,7 +2,7 @@ from unittest import mock
 
 from hq.platform.core.testing import connection, declare
 
-from ...findings.steps import ByHand, Why
+from ...findings.steps import ByHand, Do, Why
 from . import Example, Examples, Raised, Says, on
 
 ON_LAB = {"connection_ref": "example-portainer", "environment_id": 1, "host": "lab-1", "host_address": "192.0.2.10"}
@@ -65,7 +65,7 @@ EXAMPLES = (
                         presses=("infrastructure.resource.adopt",),
                         steps=(
                             ByHand(
-                                "Remove container", 'ssh lab-1 "sudo docker rm -f a-stray"', Why.NOT_GRANTED, "lab-1"
+                                "Remove container", 'ssh lab-1 "sudo docker rm -f a-stray"', Why.NO_COMMAND, "lab-1"
                             ),
                         ),
                     ),
@@ -76,7 +76,40 @@ EXAMPLES = (
     ),
     Examples(
         "container-image-behind",
-        fires=(images(*BEHIND, *UNTAGGED, raises=("web: Runs an older example/web:1",)),),
+        fires=(
+            images(
+                *BEHIND,
+                *UNTAGGED,
+                raises=(
+                    Raised(
+                        "web: Runs an older example/web:1",
+                        steps=(Do("Recreate web from its compose project on lab-1.", label="Recreate container"),),
+                    ),
+                ),
+            ),
+            # Its command names its machine and the file that defines it, where that is read.
+            Example(
+                readings={
+                    "portainer.image": BEHIND,
+                    "portainer.container": (container("web", "shop"),),
+                    "portainer.compose_project": (
+                        {"host": "lab-1", "name": "shop", "config_files": ["/srv/shop/compose.yaml"]},
+                    ),
+                },
+                given=lab,
+                raises=(
+                    Raised(
+                        "web: Runs an older example/web:1",
+                        steps=ByHand.on(
+                            "lab-1",
+                            "Recreate container",
+                            "docker compose -f /srv/shop/compose.yaml up -d --force-recreate web",
+                            Why.NO_COMMAND,
+                        ),
+                    ),
+                ),
+            ),
+        ),
         quiet=(CURRENT,),
     ),
     Examples(

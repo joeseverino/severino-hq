@@ -21,7 +21,7 @@ Nothing is drawn when nothing is open.
 {% endcomment %}
 {% partialdef rest %}{% if rest %}{% include "partials/_work_queue.html" with items=rest grouped=True here=True fold=True only %}{% endif %}{% endpartialdef %}
 {% if problems %}
-{% card css="problems-here" id="problems-here" label="Needs you" %}
+{% card id="problems-here" label="Needs you" %}
   {% include "partials/_work_queue.html" with items=problems grouped=True here=True fold=True triage=True only %}
 {% endcard %}
 {% endif %}

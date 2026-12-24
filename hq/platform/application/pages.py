@@ -18,19 +18,20 @@ from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse
-from django.urls import Resolver404, get_resolver, get_script_prefix, get_urlconf, resolve
+from django.urls import Resolver404, URLResolver, get_resolver, get_urlconf, resolve
 from django.utils.functional import Promise
 from django.views.generic.base import ContextMixin
 lazy from django.views import View
 
 from .asks import Ask, operation_ask
 from .fragments import FragmentMixin, requested
+from .process_caches import kept
 from .tone import Tone, Toned
 from .ui import PageNavigation, PageSection, button_classes
 lazy from . import page_body
 lazy from .action_links import Press, offer
 lazy from .capabilities import command_spec
-lazy from .command_routes import runs_at
+lazy from .command_routes import command_named, runs_at
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
 lazy from .page_reads import page_here, remedy
@@ -38,8 +39,16 @@ lazy from .plugins import NavigationItem
 lazy from .refusal_status import Refusal, refusal_of
 lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
-lazy from .routes import reverse, routed
-lazy from .security import WEB_INTERFACE, AuthorizationError, Capability, Principal, cli_principal, web_principal
+lazy from .routes import routed
+lazy from .security import (
+    INTERNAL_INTERFACE,
+    WEB_INTERFACE,
+    AuthorizationError,
+    Capability,
+    Principal,
+    cli_principal,
+    web_principal,
+)
 lazy from .workflow_contracts import ActionLink
 
 if TYPE_CHECKING:
@@ -93,6 +102,7 @@ class _Drawn(TypedDict, total=False):
     modal: PageDialog | str
     title: str
     refusal: str
+    fix_url: str
     method: str
     danger: bool
     sends: Mapping[str, str]
@@ -123,6 +133,8 @@ class PageAction:
     # Why it is refused now, "" while it is usable. A refused one is drawn
     # as an ask held back (``asked``), which says why where it stands.
     refusal: str = ""
+    # Where what it needs is set up, for a refused one with such a page.
+    fix_url: str = ""
     # It only shows or keeps a copy of the page's record, so a head offers every other control first.
     keeps: bool = False
     # It keeps its button's box where a section's head draws its presses quiet.
@@ -185,6 +197,7 @@ class PageAction:
             "primary": link.recommended,
             "title": "" if link.refusal else link.reason,
             "refusal": link.refusal,
+            "fix_url": link.fix_url,
             "method": link.method.lower(),
             "danger": link.effect is Effect.DESTRUCTIVE,
             "sends": link.sends,
@@ -231,7 +244,7 @@ class PageAction:
         if self.followed is not None:
             return self.followed
         if self.refusal:
-            return Ask(self.label, self.url, refusal=self.refusal, primary=self.primary)
+            return Ask(self.label, self.url, refusal=self.refusal, fix_url=self.fix_url, primary=self.primary)
         return None
 
     @property
@@ -642,9 +655,11 @@ else:
     DrawnPage = PageMixin
 
 
-def page_capabilities(view: Callable[..., Any]) -> tuple[str, ...]:
+def page_capabilities(view: Callable[..., Any], named: Mapping[str, Any] = frozendict()) -> tuple[str, ...]:
     """What the routed ``view`` reads under: READ, and the one
-    ``required_capability`` it declares, or, a record's page, what its read asks.
+    ``required_capability`` it declares, or what its ``read_capabilities``
+    answers for what its address ``named``: a record's page what its read
+    asks, a command's page what the command does.
 
     READ is never replaced, since every page reads the estate around it. A
     declared but empty attribute is refused, since it meant to name one.
@@ -653,7 +668,7 @@ def page_capabilities(view: Callable[..., Any]) -> tuple[str, ...]:
     # A class view's attributes are its class's; a function view's are its own.
     owner: Any = vars(view).get("view_class", view)
     if (asked := getattr(owner, "read_capabilities", None)) is not None:
-        return tuple(dict.fromkeys((str(Capability.READ), *asked())))
+        return tuple(dict.fromkeys((str(Capability.READ), *asked(**named))))
     try:
         declared = owner.required_capability
     except AttributeError:
@@ -711,31 +726,43 @@ def authorizes_itself(view: Callable[..., Any]) -> bool:
     return not getattr(view, "login_required", True)
 
 
-def principal_opens(principal: Principal, view: Callable[..., Any]) -> bool:
-    """Whether ``principal`` may open the page ``view`` draws: the one place the page rule is written."""
+def principal_opens(principal: Principal, view: Callable[..., Any], named: Mapping[str, Any] = frozendict()) -> bool:
+    """Whether ``principal`` may open the page ``view`` draws at an address
+    that ``named`` this: the one place the page rule is written."""
 
-    return principal.permits(*page_capabilities(view))
+    return principal.permits(*page_capabilities(view, named))
 
 
-def page_refusal(user: User, view: Callable[..., Any]) -> Refusal | None:
+def reads_page(principal: Principal, route: str) -> bool:
+    """Whether ``principal`` may open the page ``route`` names, which decides
+    whether they are told of its records anywhere else: the source that reads
+    them asks this, so a page, a search, a count and an agent's call leave out
+    alike what the records' own page refuses. HQ reading its own records is told all."""
+
+    return principal.interface == INTERNAL_INTERFACE or principal_opens(
+        principal, _routes(get_resolver(get_urlconf()))[route]
+    )
+
+
+def page_refusal(user: User, view: Callable[..., Any], named: Mapping[str, Any] = frozendict()) -> Refusal | None:
     """Why the signed-in ``user`` may not open the page ``view`` draws, recorded, or None when they may.
 
     Asked before the view runs, so a refused page has read nothing.
     """
 
     principal = web_principal(user)
-    if principal_opens(principal, view):
+    if principal_opens(principal, view, named):
         return None
-    capability = next(each for each in page_capabilities(view) if not principal.permits(each))
+    capability = next(each for each in page_capabilities(view, named) if not principal.permits(each))
     refused = AuthorizationError(f"{principal.actor!r} holds no {capability!r}, which this page reads under.")
-    return refusal_of(refused, name=capability, principal=principal)
+    return refusal_of(refused, name=command_named(view, named) or capability, principal=principal)
 
 
 def offered(user: User | None, url: str | Promise) -> bool:
     """Whether HQ offers ``user`` a link to ``url``: a page of its own only while they may open it.
 
-    ``user`` is the signed-in person, or None for nobody. Every link HQ offers by route (a nav item, a head action, a crumb) asks
-    this, by the rule the page gate serves by, so a link is never offered to a
+    ``user`` is the signed-in person, or None for nobody. Every link HQ draws (a nav item, a head action, a crumb, a link in
+    a page's body) asks this, by the rule the page gate serves by, so a link is never offered to a
     page that would refuse its reader. A link elsewhere, or to a route that
     authorizes itself, is not HQ's to withhold.
     """
@@ -746,28 +773,40 @@ def offered(user: User | None, url: str | Promise) -> bool:
 class Offering:
     """Which links HQ offers one ``user``, by address or by route name, under ``offered``'s rule.
 
-    Their principal and the routes in force are read once, at the first page
-    link each is asked for, since a page asks of every section, action and
-    crumb it draws.
+    Their principal is read once, and each address answered once, since a
+    page asks of every link it draws.
     """
 
     def __init__(self, user: User | None, principal: Principal | None = None) -> None:
         self.user = user
         self._principal = principal
-        self._routes: dict[str, Callable[..., Any] | None] | None = None
+        self._paths: dict[str, bool] = {}
 
     def __call__(self, url: str | Promise) -> bool:
         parts = urlsplit(str(url))
-        if parts.scheme or parts.netloc:
+        if parts.scheme or parts.netloc or not parts.path:
             return True
-        view = _routed(parts.path)
-        return view is None or self.opens(view)
+        if (opens := self._paths.get(parts.path)) is None:
+            opens = self._paths[parts.path] = self._answers(parts.path)
+        return opens
+
+    def _answers(self, path: str) -> bool:
+        try:
+            found = resolve(path)
+        except Resolver404:
+            # Where HQ routes nothing, a link is not HQ's to withhold.
+            return True
+        return self.opens(found.func, found.kwargs)
+
+    def tells(self, url: str | Promise) -> bool:
+        """Whether they may be told of what the page at ``url`` reads: the page
+        opens to them, or it is where a command is run, which refuses the
+        press and says nothing of who may read the record it is about."""
+
+        return self(url) or runs_at(url) is not None
 
     def route(self, name: str) -> bool:
-        if self._routes is None:
-            self._routes = _route_views()
-        view = _route_in(self._routes, name)
-        return view is None or self.opens(view)
+        return self.opens(_routes(get_resolver(get_urlconf()))[name])
 
     def lists(self, name: str) -> bool:
         """Whether HQ lists the page ``name`` routes to: one they may open, that shows
@@ -781,11 +820,11 @@ class Offering:
 
         return tuple(item for item in domain_navigation() if self.lists(item.route))
 
-    def opens(self, view: Callable[..., Any]) -> bool:
+    def opens(self, view: Callable[..., Any], named: Mapping[str, Any] = frozendict()) -> bool:
         if authorizes_itself(view):
             return True
         principal = self.reader
-        return principal is not None and principal_opens(principal, view)
+        return principal is not None and principal_opens(principal, view, named)
 
     @property
     def reader(self) -> Principal | None:
@@ -796,43 +835,30 @@ class Offering:
         return self._principal
 
 
-def _routed(path: str) -> Callable[..., Any] | None:
-    """The view HQ answers ``path`` with, or None where HQ routes nothing, which is not HQ's to withhold."""
+@kept
+def _routes(resolver: URLResolver) -> Mapping[str, Callable[..., Any]]:
+    """The view each named route opens."""
 
-    try:
-        return resolve(path).func
-    except Resolver404:
-        return None
-
-
-# The view each route name resolves to, by the resolver that holds it and the
-# script prefix its address is reversed under: Django makes a new resolver
-# whenever its URL caches are cleared, so a stale entry is never read, and route
-# names are a fixed set, so this holds a URLconf's worth.
-_ROUTE_VIEWS: WeakKeyDictionary[Any, dict[str, dict[str, Callable[..., Any] | None]]] = WeakKeyDictionary()
-
-
-def _route_views() -> dict[str, Callable[..., Any] | None]:
-    """The views kept for the URLconf and script prefix in force, by route name."""
-
-    return _ROUTE_VIEWS.setdefault(get_resolver(get_urlconf()), {}).setdefault(get_script_prefix(), {})
-
-
-def _route_in(views: dict[str, Callable[..., Any] | None], name: str) -> Callable[..., Any] | None:
-    if name not in views:
-        views[name] = _routed(urlsplit(str(reverse(name))).path)
-    return views[name]
+    return {found.name: found.pattern.callback for found in routed(resolver)}
 
 
 def offered_now(url: str | Promise) -> bool:
     """``offered`` to the person the request being answered is for.
 
-    Outside a request there is nobody to ask, so nothing is withheld; the page
-    gate still refuses whoever follows the link.
+    Outside a request, or signed out, there is nobody to ask, so nothing is
+    withheld; the page gate still asks whoever follows the link to sign in.
     """
 
     request = current_request()
-    return request is None or offering_for(request)(url)
+    return request is None or (offering := offering_for(request)).reader is None or offering(url)
+
+
+def told_now(url: str | Promise) -> bool:
+    """``Offering.tells`` of the person the request being answered is for: a
+    figure or a section drawn from the list at ``url`` stands only where it is."""
+
+    request = current_request()
+    return request is None or offering_for(request).tells(url)
 
 
 def runs_here(name: str) -> bool:

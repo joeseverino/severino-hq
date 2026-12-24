@@ -19,7 +19,6 @@ from .display_words import Code
 from .entity_links import container_link, entity_link
 from .facts import records_of
 from .findings.model import (
-    CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
     Finding,
     FindingEstate,
@@ -35,6 +34,7 @@ from .tone import Tone
 from .ui import counted, ended
 lazy from .adoption import unmanaged
 lazy from .containers.hardening import adopts
+lazy from .containers.running import containers
 lazy from .hq_self import own_container
 lazy from .inventory import record_token
 lazy from .topology_estate import machine_nodes
@@ -158,7 +158,7 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                             host or node.label,
                             "Remove container",
                             f"docker rm -f {shlex.quote(name)}",
-                            Why.NOT_GRANTED,
+                            Why.NO_COMMAND,
                         ),
                     ),
                     part=name,
@@ -209,14 +209,14 @@ def images_unused(estate: FindingEstate) -> tuple[Finding, ...]:
                 Finding(
                     subject=node.id,
                     claim=counted(len(spare), "unused image", "unused images"),
-                    gist=ended(f"They take {size}"),
+                    gist=size,
                     evidence=tuple(("Image", Code(image_title(record))) for record in spare),
                     steps=ByHand.on(
                         host,
                         "Remove images",
                         "docker image rm "
                         + " ".join(shlex.quote(ref) for record in spare for ref in _removed_by(record)),
-                        Why.NOT_GRANTED,
+                        Why.NO_COMMAND,
                     ),
                 )
             )
@@ -266,16 +266,18 @@ def images_untagged(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _recreate(container: str, service: str, host: str) -> tuple[ByHand, ...]:
-    """Recreate the compose service, run in the project's directory on the machine."""
+def _recreate(container: str, service: str, host: str) -> tuple[ByHand | Do, ...]:
+    """Recreate the compose service on its machine from the files that define
+    it, or in words where HQ read no file or service to name."""
 
-    return (
-        ByHand(
-            "Recreate container",
-            f"docker compose up -d --force-recreate {service}".rstrip(),
-            Why.NOT_GRANTED,
-        ),
-    )
+    named = (each for each in containers() if (each.running.host, each.running.name) == (host, container))
+    files = item.compose_files if (item := next(named, None)) else ()
+    if service and files:
+        project = " ".join(f"-f {shlex.quote(path)}" for path in files)
+        line = f"docker compose {project} up -d --force-recreate {shlex.quote(service)}"
+        if by_hand := ByHand.on(host, "Recreate container", line, Why.NO_COMMAND):
+            return by_hand
+    return (Do(ended(f"Recreate {container} from its compose project on {host}"), label="Recreate container"),)
 
 
 # The rules this module raises, beside the detectors that decide them.
@@ -313,7 +315,10 @@ RULES: tuple[FindingRule, ...] = (
         images_untagged,
         gathered=True,
         claim="Runs an untagged image",
-        remedy=Yours(Do("Pin a tag in its compose file, then recreate it.", label="Pin tag"), CANNOT_EDIT_COMPOSE),
+        remedy=Yours(
+            Do("Pin a tag in its compose file, then recreate it.", label="Pin tag"),
+            "Which tag it runs is yours to choose.",
+        ),
         card=CONTAINERS_CARD,
         tools=("portainer",),
     ),

@@ -54,7 +54,7 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 	if err != nil {
 		return githubLayout{}, err
 	}
-	layout.updater, err = g.updater()
+	layout.updater, err = g.r.githubBot(ctx, g.c)
 	return layout, err
 }
 
@@ -239,7 +239,7 @@ func (g *githubRepository) composedServices(ctx context.Context, app string, fil
 	present := map[string]types.ConfigFile{}
 	for _, file := range files {
 		answer, err := json200(g.api.ReposGetContentWithResponse(ctx, g.owner, g.repo, file, &githubapi.ReposGetContentParams{Ref: &ref}))
-		if answered, _ := errors.AsType[*ProviderError](err); answered != nil && answered.HTTPStatus == http.StatusNotFound {
+		if httpStatus(err) == http.StatusNotFound {
 			continue
 		}
 		if err != nil {

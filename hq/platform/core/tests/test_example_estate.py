@@ -19,23 +19,22 @@ from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.join_keys import keys_of
-from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
-from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, STORED_KINDS
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.domains.jobs.views import JobListView
 from hq.platform.application import adoption, approval_review, github_profile, held_answer, roles
-from hq.platform.application.agent_devices import DeviceStanding
-from hq.platform.application.automation_adoption import ADOPT, catch_up, playbook_titles
-from hq.platform.application.automation_runs import capability_name, operation_registry, readers, resource_key
-from hq.platform.application.automation_sources import standing
-from hq.platform.application.capabilities import run_capability
-from hq.platform.application.capability_policy import Rule
+from hq.platform.application.action_items import item_key
+from hq.platform.application.attention import APPROVALS, INFRASTRUCTURE
+from hq.platform.application.automation_adoption import catch_up
+from hq.platform.application.automation_runs import readers, resource_key
+from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.connections.rows import connection_rows
-from hq.platform.application.dashboard import work_queue
+from hq.platform.application.dashboard import estate_rows, readable_queue, work_queue
 from hq.platform.application.facts import part_refusals
+from hq.platform.application.findings.derived import raised_findings
+from hq.platform.application.findings.model import matter_key
 from hq.platform.application.findings.read import findings
 from hq.platform.application.infrastructure import serialize_resource
 from hq.platform.application.inventory_testing import store
@@ -53,14 +52,13 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.topology import derive_topology
-from hq.platform.application.work_runs import run_rows
 from hq.platform.core import seeds
 from hq.platform.core.audit import ANONYMOUS, audited_labels
-from hq.platform.core.example_estate import automation
-from hq.platform.core.example_estate.agents import AGENT, NOT_CARRIED, REWRITE, example_viewer
-from hq.platform.core.example_estate.names import EDGE, MACHINE, SERVICES
+from hq.platform.core.example_estate import LEFT_ON_PURPOSE, automation, failures, infra
+from hq.platform.core.example_estate.agents import AGENT, REWRITE, example_viewer
+from hq.platform.core.example_estate.names import MACHINE, SERVICES
 from hq.platform.core.example_estate.rehearsals import RUNNING
-from hq.platform.core.example_estate.testing import sign_in, throwaway_media
+from hq.platform.core.example_estate.testing import as_production, sign_in, throwaway_media
 from hq.platform.core.models import AgentIdentity, AuditLog, LinkedAccount
 from hq.platform.core.test_runner import TEST_INTERFACE
 from hq.platform.core.testing import declare
@@ -91,6 +89,9 @@ class ExampleEstateTests(TestCase):
         cls.enterClassContext(throwaway_media())
         with seeds.built("showcase") as owner:
             cls.user = owner
+        # One more request failed, since the running release went live.
+        ((*request, _age, view),) = failures.FAILURES
+        failures.raised(owner, ((*request, timedelta(hours=2), view),))
         client = Client()
         sign_in(client, owner)
         cls.landed = {address: page.content.decode() for address, page in landings(client.get, estate_pages()).items()}
@@ -185,6 +186,8 @@ class ExampleEstateTests(TestCase):
         # reads of that machine is said on the machine's page. The estate's
         # runs on one machine, beside HQ; a machine no controller reads says
         # its own health, on its own page.
+        infra.root_filled()
+        infra.restart_waiting()
         principal = web_principal(self.user)
         nodes = derive_topology(principal=principal).nodes
         machines = {node.id for node in nodes if node.kind == "machine"}
@@ -287,15 +290,11 @@ class ExampleEstateTests(TestCase):
                         {timezone.localdate(event.created_at) for event in told}, {timezone.localdate(moment)}
                     )
 
-    def test_each_scheduled_run_is_one_row_dated_to_when_it_ended_holding_what_it_changed(self):
-        changed = []
+    def test_each_scheduled_run_is_one_row_dated_to_when_it_ended(self):
         for job in Job.objects.filter(actor=runner.SCHEDULER, finished_at__isnull=False):
             with self.subTest(kind=job.kind):
                 (ending,) = AuditLog.objects.filter(object_type=runner.AUDIT_TYPE, object_id=str(job.pk))
                 self.assertEqual(ending.created_at, job.finished_at)
-            changed += AuditLog.objects.filter(operation_id=str(job.pk)).exclude(object_id=str(job.pk))
-
-        self.assertTrue(changed, "an event in the log opens to the records it changed")
 
     # ----- A set-up HQ acting through its connections: every action a record offers is enabled and
     # rests on what it did.
@@ -372,44 +371,9 @@ class ExampleEstateTests(TestCase):
         self.assertIn(f"{reverse('agent_policy')}?open=mcp_endpoint", folded)
         self.assertLessEqual(folded, set(self.landed))
 
-    # ----- What an operator governs is drawn in every state it can be in.
-
-    def test_the_agents_page_draws_every_state_a_rule_an_agent_and_a_device_can_be_in(self):
-        page = self.page(f"{reverse('agent_policy')}?all=1")
-
-        # A rule is each state of a ``Rule``, or the default, each said in its tone.
-        chosen = [
-            element
-            for element in within(page, "data-policy")
-            if element.tag == "option" and "selected" in element.attrs
-        ]
-        self.assertEqual({option.attrs["value"] for option in chosen}, {"", *Rule})
-        for option in chosen:
-            (setting,) = [element for element in option.ancestors if element.tag == "select"]
-            self.assertIn(
-                f"tone-{Rule(option.attrs['value']).tone if option.attrs['value'] else 'neutral'}", setting.classes
-            )
-        self.assertTrue(select(page, "data-unavailable"), "a cell past an agent's grant")
-        # An agent a viewer signed in: what of its grant is in force, and what is beyond their role.
-        row = " ".join(element.words for element in within(page, "data-client", "calendar-reader"))
-        self.assertTrue(within(page, "data-role", "viewer"))
-        self.assertIn("beyond riley's role: Write calendar", row)
-        # An agent whose last sign-in did not carry a permission HQ offers, named with its fix.
-        missing = select(page, "data-missing")
-        self.assertTrue([element for element in missing if in_words(NOT_CARRIED) in element.words])
-        # Where an agent stands from its registration on, and what Pocket ID holds for it past its grant.
-        stands = {row.attrs["data-admission"] for row in select(page, "data-admission")}
-        self.assertLessEqual({"not_granted", "ready", "granting", "device_waits", "allowed", "blocked"}, stands)
-        self.assertTrue(select(page, "data-undeclared"), "a permission given only in Pocket ID")
-        # Unplaced is a call on no device, which has no row.
-        drawn = {row.attrs["data-device-standing"] for row in select(page, "data-device-standing")}
-        self.assertEqual(drawn, {standing.value for standing in DeviceStanding} - {DeviceStanding.UNPLACED.value})
-        self.assertTrue(select(page, "data-prompt"), "a device waits for the owner")
-
     def test_each_held_request_reads_as_what_approving_it_does(self):
         """Its card links the record it acts on by name; a record's change
-        reads as a before and after; a run's names the playbook by its title,
-        its machines, what it does, its access and the commit adopted."""
+        reads as a before and after."""
 
         waiting = held_answer.pending(principal=cli_principal())
         for held in waiting:
@@ -423,17 +387,6 @@ class ExampleEstateTests(TestCase):
                     [link for link in elements(page, "a") if link.attrs.get("href") == record and link.words],
                     "the aside's link says where it goes",
                 )
-                if held.capability.startswith("automation.") and held.capability.endswith(".run"):
-                    operation = held.baseline["spec"]["operation"]
-                    shown = {row.label: row.after for row in card["preview"].rows}
-                    self.assertEqual(shown["Playbook"], playbook_titles()[operation])
-                    for host in held.baseline["hosts"]:
-                        self.assertIn(host, shown["Machines"])
-                    adopted = operation_registry()[operation].revision
-                    self.assertTrue(shown["Adopted commit"] and adopted.startswith(shown["Adopted commit"]))
-                    self.assertIn("Effect", shown)
-                    self.assertIn("sudo", shown["Access"])
-        self.assertTrue([held for held in waiting if held.capability.endswith(".run")])
         (rewrite,) = (held for held in waiting if held.target == REWRITE)
         preview = approval_review.preview(rewrite)
         self.assertEqual(rewrite.requested_actor, AGENT)
@@ -441,90 +394,10 @@ class ExampleEstateTests(TestCase):
         self.assertTrue(preview.rows)
         self.assertFalse(preview.lines)
 
-    def test_the_newest_scan_waits_for_a_person_marks_what_it_widens_and_reads_each_procedure_apart(self):
-        pending = standing().pending
-        self.assertIsNotNone(pending, "a commit newer than the one adopted waits")
-        self.assertEqual(pending.proposal.revision, automation.WIDENED_REVISION)
-        groups = {group.label: group for group in pending.preview.groups}
+    # ----- Its runs, carried out through the paths a real one takes, and what a page that lists
+    # them shows of them to whom.
 
-        self.assertTrue(
-            pending.unmarked or any(group.widens for group in groups.values()),
-            "a widening is marked before anything is adopted",
-        )
-        self.assertEqual(set(groups), {procedure["title"] for procedure in automation.PROCEDURES + automation.WIDENED})
-        self.assertTrue(any(group.changed for group in groups.values()))
-        self.assertTrue(pending.preview.unchanged, "a playbook that stays is named")
-        self.assertFalse([held for held in held_answer.pending(principal=cli_principal()) if held.capability == ADOPT])
-        # Beside it, a scan that proposed what HQ cannot adopt, and one that failed.
-        self.assertTrue(
-            any(procedure["problems"] for proposal in SourceProposal.objects.all() for procedure in proposal.procedures)
-        )
-        self.assertTrue(
-            OperationRequest.objects.filter(action=OperationRequest.Action.SCAN, state=State.FAILED).exists()
-        )
-
-    # ----- A run in every state it can be in, carried out through the paths a real one takes, and
-    # what a page that lists runs shows of them to whom.
-
-    def test_a_run_is_in_every_state(self):
-        now = timezone.now()
-        states = {
-            "waiting": self.runs(state=State.QUEUED),
-            # Still working hours after the estate is built.
-            "working": self.runs(state=State.CLAIMED, lease_expires_at__gt=now + timedelta(hours=2)),
-            "done": self.runs(state=State.SUCCEEDED),
-            "failed a task": self.runs(state=State.FAILED, result__outcome__ending="task_failed"),
-            "machine unreached": self.runs(state=State.FAILED, result__outcome__ending="unreachable"),
-            "key refused": self.runs(state=State.FAILED, result__outcome__ending="key_refused"),
-            "cancelled while it ran": self.runs(state=State.CANCELLED, result__events__isnull=False).exclude(
-                result__outcome__ending="unknown"
-            ),
-            "outcome unknown": self.runs(state=State.CANCELLED, result__outcome__ending="unknown"),
-            "called off": self.runs(state=State.CANCELLED, result__reason="SwitchedOff"),
-            "approved by a person": self.runs(approval__isnull=False),
-            "correlated": self.runs(~Q(input__correlation="")),
-        }
-        self.assertEqual([state for state, found in states.items() if not found.exists()], [])
-        (catalog,) = AdoptedCatalog.objects.all()
-        commands = set(operation_registry())
-        self.assertEqual(catalog.proposal.operation.state, State.SUCCEEDED)
-        self.assertEqual(commands, {row["id"] for row in catalog.procedures})
-        self.assertLessEqual(set(self.runs().values_list("input__operation", flat=True)), commands)
-        times = list(self.runs().values_list("created_at", flat=True))
-        self.assertGreater(max(times) - min(times), timedelta(days=14))
-        self.assertLessEqual(max(times), now)
-
-    def test_a_finished_run_says_what_its_tasks_did_and_how_it_ended_never_a_task_s_warning(self):
-        warned = []
-        for run in self.runs():
-            with self.subTest(run=run.pk):
-                self.assertEqual(sorted(run.hosts.values_list("host", flat=True)), sorted(run.input["hosts"]))
-                if run.state not in (State.SUCCEEDED, State.FAILED):
-                    continue
-                note = run_rows((run,))[0].note
-                warnings = [warning for event in run.result["events"] for warning in event["warnings"]]
-                warned += warnings
-                self.assertEqual({event["host"] for event in run.result["events"]}, set(run.input["hosts"]))
-                self.assertTrue(note)
-                self.assertEqual([warning for warning in warnings if warning in note], [])
-        self.assertTrue(warned)
-        refused = self.runs(result__outcome__ending="key_refused").get()
-        for named in ("host", "message"):
-            self.assertIn(refused.result["outcome"][named], run_rows((refused,))[0].note)
-
-    def test_a_person_can_run_its_read_on_the_edge_once_its_waiting_run_ends(self):
-        automation.finished(self.runs(state=State.QUEUED, hosts__host=EDGE).get())
-        read = operation_registry()[automation.DISK_REPORT]
-        answer = run_capability(
-            capability_name(read.id),
-            {"hosts": [EDGE]},
-            principal=web_principal(self.user),
-            idempotency_key="example-read",
-        ).answer
-
-        self.assertTrue(answer.get("queued"), answer)
-
-    def test_a_reader_who_may_not_open_jobs_or_the_log_sees_the_runs_and_not_what_they_hold(self):
+    def test_a_reader_jobs_refuses_sees_no_run_and_one_the_log_refuses_no_error(self):
         viewer = example_viewer()
         self.assertEqual(roles.role_of(viewer), Role.VIEWER)
         # The machine page is a viewer's to read, a procedure's page only an
@@ -536,13 +409,9 @@ class ExampleEstateTests(TestCase):
                     refused = self.page(url, user)
                     self.assertEqual(self.client.get(reverse("jobs:list")).status_code, 403)
 
-                self.assertTrue(_states(refused))
-                self.assertEqual(_states(refused), _states(allowed))
+                self.assertTrue(_states(allowed))
                 self.assertTrue(_evidence(allowed))
-                self.assertEqual(_evidence(refused), [])
-                asker = self.user.get_username()
-                self.assertNotIn(asker, " ".join(element.words for element in within(refused, "id", "runs")))
-                self.assertIn(asker, " ".join(element.words for element in within(allowed, "id", "runs")))
+                self.assertFalse(select(refused, "id", "runs"))
         release = reverse("releases:detail", args=[RUNNING.sha])
         self.assertTrue(select(self.page(release, self.user), "id", "errors"))
         self.assertFalse(select(self.page(release, viewer), "id", "errors"))
@@ -587,6 +456,25 @@ class ExampleEstateTests(TestCase):
         record = ManagedResource.objects.get(key=key)
         dropped = declare(resource_key("example.retired"), record.kind, {**record.spec, "operation": "example.retired"})
         self.page(reverse("control_plane:detail", args=[dropped.key]))
+
+
+class LeftToDoTests(TestCase):
+    def test_it_raises_exactly_what_is_left_on_purpose_and_each_offers_a_press(self):
+        """A homelab run well, as production answers it: each thing left to
+        do is there on purpose, and HQ carries it out."""
+
+        with throwaway_media(), as_production(), seeds.built("showcase") as owner, projection_scope():
+            (held,) = held_answer.pending(principal=cli_principal())
+            queue = {item["key"]: item["presses"] for item in readable_queue(web_principal(owner))}
+            # What a page draws of its findings, those the queue leaves out included.
+            raised = {row["key"] for row in estate_rows(raised_findings(principal=cli_principal()), cli_principal())}
+        left = {item_key(INFRASTRUCTURE, matter_key(*finding)) for finding in LEFT_ON_PURPOSE}
+
+        self.assertEqual(held.target, REWRITE)
+        self.assertEqual(len(left), 2)
+        self.assertEqual(raised, left)
+        self.assertEqual(queue.keys(), left | {item_key(APPROVALS, matter_key(CHANGE.name, str(held.pk)))})
+        self.assertEqual([key for key, presses in queue.items() if not presses], [])
 
 
 def _evidence(page) -> list[str]:

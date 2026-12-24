@@ -16,7 +16,6 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.derived_reads import list_action_items
 from hq.platform.application.instances import workflow_of
 from hq.platform.application.inventory_testing import store
-from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.role_choices import Role
 from hq.platform.application.roles import assign
@@ -91,11 +90,13 @@ class DecisionOfferTests(TestCase):
         self.assertEqual(len(set(drawn.values())), 1, drawn)
         return set(next(iter(drawn.values())))
 
-    def test_a_viewer_reads_the_request_and_who_decides_it_with_no_decision_to_press(self):
-        self.assertEqual(self._offered(self.viewer), set())
-
-        self.client.force_login(self.viewer)
-        self.assertIn("operators", text(self.client.get(reverse("action_items"))))
+    def test_a_viewer_is_told_of_no_held_request(self):
+        drawn = self._doors(self.viewer)
+        # Its own page refuses them, saying only the address they asked for.
+        self.assertIn("403", drawn.pop("Approval card"))
+        for door, page in drawn.items():
+            with self.subTest(door):
+                self.assertNotIn(str(self.held.pk), page)
 
     def test_a_request_whose_agent_was_paused_offers_only_reject_which_still_answers_it(self):
         set_agents_paused(AgentAccessCommand(paused=True), principal=web_principal(self.operator))

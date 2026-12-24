@@ -46,7 +46,7 @@ def declare_certificate(key="example-wildcard", *, matches=True):
     return declare(
         key,
         "tls.certificate",
-        {"certificate_name": "example", "domains": ["*.example.com"]},
+        {"certificate_name": "example", "domains": ["*.example.com"], "install_on": ["edge"]},
         status=certificate_served(
             issuer="Example CA",
             not_after=EXPIRES,
@@ -467,12 +467,13 @@ class ObservedNameTests(TestCase):
         self.assertEqual(str(path.observed_line), hop.label)
 
     def test_the_record_that_would_reach_the_name_is_offered_first(self):
-        public, internal = "cloudflare.dns_record", "adguard.rewrite"
+        # Read by its words, which a press drawn refused keeps.
+        public, internal = "Add a public DNS record", "Add an internal DNS record"
         connection("adguard")
-        store(public)
+        store("cloudflare.dns_record")
         for hostname, order in (("admin.example.com", [public, internal]), ("box.example.test", [internal, public])):
             page = self.client.get(reverse("control_plane:service", args=[hostname])).content.decode()
-            self.assertEqual(sorted(order, key=lambda kind: page.index(f"kind={kind}")), order, hostname)
+            self.assertEqual(sorted(order, key=page.index), order, hostname)
 
     def test_a_name_nothing_serves_reads_as_a_prospect_and_is_not_listed(self):
         from ..service_list import get_service, list_services

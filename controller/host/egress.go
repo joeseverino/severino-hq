@@ -164,10 +164,8 @@ func (c confinement) confine(ctx context.Context, m *Machine) error {
 	if err != nil {
 		return err
 	}
-	load := m.Command(ctx, "nft", "-f", "-")
-	load.Stdin = strings.NewReader(c.load())
-	if output, err := load.CombinedOutput(); err != nil {
-		return fmt.Errorf("the egress table %s could not be loaded: %w: %s", c.table, err, output)
+	if err := m.feed(ctx, []byte(c.load()), "nft", "-f", "-"); err != nil {
+		return fmt.Errorf("the egress table %s could not be loaded: %w", c.table, err)
 	}
 	return nil
 }
@@ -186,12 +184,12 @@ type dockerNetwork struct {
 // subnet, and the interface the table names. A network docker cannot inspect
 // is one to create; a create that finds it after all fails.
 func (c confinement) inspectNetwork(ctx context.Context, m *Machine) (bool, error) {
-	out, err := m.Command(ctx, "docker", "network", "inspect", "--format", "{{json .}}", c.network).Output()
+	out, err := m.inspect(ctx, "network", "{{json .}}", c.network)
 	if err != nil {
-		return false, fmt.Errorf("the network %s cannot be inspected: %w", c.network, err)
+		return false, err
 	}
 	var network dockerNetwork
-	if err := json.Unmarshal(out, &network); err != nil {
+	if err := json.Unmarshal([]byte(out), &network); err != nil {
 		return true, fmt.Errorf("the network %s: %w", c.network, err)
 	}
 	subnets := make([]string, 0, len(network.IPAM.Config))

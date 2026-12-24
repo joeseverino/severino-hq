@@ -8,6 +8,7 @@ action meets: a page offers a run, or names a machine one runs on, only where
 ``reached`` would let it through.
 """
 
+from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from hq.domains.control_plane.names import normalized_hostname
@@ -49,6 +50,16 @@ def _machines() -> dict[str, tuple[str, ...]]:
         normalized_hostname(machine.name): tuple(normalized_hostname(name) for name in (machine.name, *machine.aliases))
         for machine in machine_catalog()
     }
+
+
+def _known() -> dict[str, str]:
+    """Each name a machine is known by, to its name in HQ."""
+
+    known: dict[str, str] = {}
+    for canonical, names in _machines().items():
+        for name in names:
+            known.setdefault(name, canonical)
+    return known
 
 
 def _unreached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> list[str]:
@@ -104,10 +115,7 @@ def resolved_hosts(terms: ProcedureTerms, hosts: tuple[str, ...]) -> tuple[str, 
     machine two ways are seen to share it.
     """
 
-    known: dict[str, str] = {}
-    for canonical, names in _machines().items():
-        for name in names:
-            known.setdefault(name, canonical)
+    known = _known()
     unknown = [host for host in hosts if host not in known]
     if unknown:
         raise RecordNotFound(
@@ -125,6 +133,14 @@ def resolved_hosts(terms: ProcedureTerms, hosts: tuple[str, ...]) -> tuple[str, 
             },
         )
     return resolved
+
+
+def delegated_hosts(terms: ProcedureTerms, hosts: Collection[str]) -> tuple[str, ...]:
+    """The machines a run on ``hosts`` acts on only through a delegated task,
+    each as the machine HQ knows it by."""
+
+    known = _known()
+    return tuple(sorted({known.get(host, host) for host in terms.delegates_to}.difference(hosts)))
 
 
 class LoginRefused(PolicyError):

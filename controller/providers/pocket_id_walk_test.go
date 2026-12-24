@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto"
@@ -151,7 +152,8 @@ func served(t *testing.T, signer *sign.Signer, client sign.Client) string {
 			if err != nil {
 				return
 			}
-			_ = json.NewEncoder(conn).Encode(signer.Serve(client, conn))
+			request, _ := bufio.NewReader(conn).ReadString('\n')
+			runtime.AnswerLine(conn, signer.Serve(client, strings.TrimSuffix(request, "\n")))
 			conn.Close()
 		}
 	}()
@@ -231,7 +233,7 @@ func TestPocketIDWalk(t *testing.T) {
 	resource := hq(t, issuer, "from django.conf import settings; print(settings.SEVERINO_API_RESOURCE)")
 	step(t, started, "HQ reads SEVERINO_API_RESOURCE=%s as %s", walkDeclared, resource)
 
-	credential := func(registered sign.Answer) map[string]any {
+	credential := func(registered host.SignAnswer) map[string]any {
 		return map[string]any{"federatedIdentities": []any{map[string]any{
 			"issuer": registered.Issuer, "subject": registered.Subject, "audience": registered.Audience,
 			"publicKeys": []any{registered.Key}, "replayProtection": true,
@@ -246,11 +248,8 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	step(t, started, "registered the sign-in client with its %s key and Replay protection on, its secret removed", alg.Alg)
 
-	client, err := runtime.NewHTTPClient("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := New(runtime.Environment{ACMEDir: t.TempDir(), ClientKey: "tpm:" + controllerSocket}, supplied(), client)
+	client := runtime.NewHTTPClient(nil)
+	r := New(runtime.Environment{ACMEDir: t.TempDir(), ClientKey: "tpm:" + controllerSocket}, supplied(), client, nil)
 	grants := map[string]any{
 		walkAgent:  map[string]any{"delegated": true, "machine": []any{"view_infrastructure"}},
 		walkPublic: map[string]any{"delegated": true, "machine": []any{"view_infrastructure"}},
@@ -271,7 +270,7 @@ func TestPocketIDWalk(t *testing.T) {
 		"sign_in": walkSignIn, "reads": json.RawMessage(hq(t, issuer, "from hq.domains.control_plane.provider_adapters.pocket_id import READS; print(READS.model_dump_json())")),
 	}
 
-	before, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil, true)
+	before, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil)
 	if err != nil {
 		t.Fatalf("an apply before the manager is registered: %v", err)
 	}
@@ -315,11 +314,11 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	step(t, started, "registered the manager Public, then Confidential with its credential, and granted it %s As itself", runtime.PocketIDManagerScopes)
 
-	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: walkOrigin, manager: pocketIDManager, issuer: issuer}, false)
+	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: walkOrigin, manager: pocketIDManager, issuer: issuer})
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, Object{"key_id": before.Status.(runtime.PocketIDAPIStatus).KeyID}, true)
+	applied, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, Object{"key_id": before.Status.(runtime.PocketIDAPIStatus).KeyID})
 	if err != nil {
 		t.Fatalf("pocketIDReconcile: %v", err)
 	}
@@ -395,7 +394,7 @@ func TestPocketIDWalk(t *testing.T) {
 		"key_id": status.KeyID, "registered": true, "granted": []any{walkAgent, walkPhone, walkPublic},
 		"signing": status.Signing, "signing_since": status.SigningSince,
 	}
-	again, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, held, true)
+	again, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, held)
 	if err != nil || again.Changed {
 		t.Fatalf("a second apply answered %+v, %v", again, err)
 	}
@@ -448,26 +447,19 @@ func TestPocketIDWalk(t *testing.T) {
 
 	changed := maps.Clone(spec)
 	changed["grants"] = map[string]any{walkAgent: map[string]any{"machine": []any{"run_operation"}}, walkPublic: grants[walkPublic]}
-	plan, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", changed, held, false)
-	if err != nil || !plan.Changed {
-		t.Fatalf("a plan saw nothing to do: %+v, %v", plan, err)
-	}
-	if delegated, machine := admin.grantOn(apiID, walkAgent, keyOf); !slices.Equal(delegated, everyone) || !slices.Equal(machine, []string{"view_infrastructure"}) {
-		t.Errorf("a plan wrote the agent's grant: %v, %v", delegated, machine)
-	}
-	if _, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", changed, held, true); err != nil {
+	if _, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", changed, held); err != nil {
 		t.Fatal(err)
 	}
 	if delegated, machine := admin.grantOn(apiID, walkPhone, keyOf); !slices.Equal(delegated, []string{"own_device"}) || len(machine) != 0 {
 		t.Errorf("the phone, no longer declared, holds %v and %v", delegated, machine)
 	}
-	step(t, started, "a plan wrote nothing, and the apply took the phone's grant back to its own_device")
+	step(t, started, "the apply took the phone's grant back to its own_device")
 
 	walkReadings(t, started, admin, r, changed, again.Status.(runtime.PocketIDAPIStatus), credential(manager), signIn)
 
 	reserved := maps.Clone(spec)
 	reserved["permissions"] = map[string]any{"openid": map[string]any{"name": "Openid"}}
-	_, err = r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", reserved, held, true)
+	_, err = r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", reserved, held)
 	if err == nil || !strings.Contains(err.Error(), "reserved") {
 		t.Fatalf("a permission Pocket ID keeps: %v", err)
 	}
@@ -476,7 +468,7 @@ func TestPocketIDWalk(t *testing.T) {
 	unknown := maps.Clone(changed)
 	unknown["grants"] = maps.Clone(changed["grants"].(map[string]any))
 	unknown["grants"].(map[string]any)["example-unknown"] = map[string]any{"delegated": true, "machine": []any{"run_operation"}}
-	gone, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", unknown, held, true)
+	gone, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", unknown, held)
 	if err != nil {
 		t.Fatalf("a grant to a client Pocket ID does not have: %v", err)
 	}
@@ -485,7 +477,7 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	step(t, started, "a grant to a client Pocket ID does not have, left out of the granted, which are applied")
 
-	minted := signer.Serve(sign.Manager, strings.NewReader(sign.Assertion+"\n")).Assertion
+	minted := signer.Serve(sign.Manager, sign.Assertion).Assertion
 	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); err != nil {
 		t.Fatalf("the first use of an assertion: %v", err)
 	}
@@ -501,7 +493,7 @@ func TestPocketIDWalk(t *testing.T) {
 	} {
 		other := *signer
 		other.Config = &wrong
-		minted := other.Serve(sign.Manager, strings.NewReader(sign.Assertion+"\n")).Assertion
+		minted := other.Serve(sign.Manager, sign.Assertion).Assertion
 		if minted == "" {
 			t.Fatalf("the signer minted nothing with a wrong %s", name)
 		}
@@ -514,7 +506,7 @@ func TestPocketIDWalk(t *testing.T) {
 	admin.do("PUT", "/api/admin/clients/"+pocketIDManager, map[string]any{
 		"name": "Severino HQ manager", "isPublic": false, "credentials": map[string]any{"federatedIdentities": []any{}},
 	}, http.StatusOK)
-	refused, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, held, true)
+	refused, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, held)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -661,14 +653,14 @@ for item in pocket_id_left(status, Standing(held_by="", key_id=os.environ["WALK_
 // settings, then stages each drift an administrator could make, each first
 // as never set up and then as a change from what HQ read right, and reads
 // what HQ's code makes of it.
-func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry, spec Object, read runtime.PocketIDAPIStatus, registered map[string]any, signIn sign.Answer) {
+func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry, spec Object, read runtime.PocketIDAPIStatus, registered map[string]any, signIn host.SignAnswer) {
 	t.Helper()
 	ctx := t.Context()
 	var kid struct{ Kid string }
 	_ = json.Unmarshal(signIn.Key, &kid)
 	apply := func(held runtime.PocketIDAPIStatus) runtime.PocketIDAPIStatus {
 		t.Helper()
-		applied, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, asHeld(t, held), true)
+		applied, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, asHeld(t, held))
 		if err != nil {
 			t.Fatal(err)
 		}

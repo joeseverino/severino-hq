@@ -28,6 +28,7 @@ from ..labels import capfirst, lower_first, say
 from ..moments import since_when
 from ..projection import projected, projection_scope
 from ..tone import Phrase, Tally, Tone, TonedChoices
+lazy from ..automation_runs import readers
 lazy from ..facts import emptied_through, records_through, stored_snapshots
 lazy from .rows import connection_rows
 
@@ -213,8 +214,10 @@ class ProviderSight:
     sights: tuple[Sight, ...]
     # Labels of the resource kinds this provider's credential acts on.
     manages: tuple[str, ...] = ()
-    # Why the provider refused the credential itself, or "" when it did not.
+    # Why the provider refused the credential itself, or "" when it did not,
+    # and the provider's own words behind it.
     credential_refusal: str = ""
+    credential_refusal_detail: str = ""
 
     @property
     def states(self) -> Tally:
@@ -290,6 +293,14 @@ def stale_readings(found: ProviderSight | None) -> tuple[Sight, ...]:
     return tuple(seen for seen in (found.sights if found else ()) if Standing.of(seen).stale)
 
 
+def _taken(kind: str) -> bool:
+    """Whether anything here would take ``kind``: a reading only a playbook's
+    run states waits for no sweep, so with none adopted it is owed nothing."""
+
+    spec = OBSERVATIONS.get(kind)
+    return spec is None or spec.read_by != "run" or bool(readers(kind))
+
+
 def sight(
     kind: str,
     label: str,
@@ -308,7 +319,8 @@ def sight(
 
     requires = ", ".join(permissions)
     if row is None:
-        return Sight(kind, label, source, NEVER_SWEPT, requires=requires, permissions=permissions)
+        state = NEVER_SWEPT if _taken(kind) else NOT_CONNECTED
+        return Sight(kind, label, source, state, requires=requires, permissions=permissions)
     if not row.connected:
         return Sight(
             kind,
@@ -416,8 +428,9 @@ def _credential_valid(kind: str) -> bool:
     return any(kind in fed_kinds(provider) and not _refused(provider, inventory) for provider in CONNECTION_CREDENTIALS)
 
 
-def _refused(provider: str, inventory: dict[str, ProviderInventory]) -> str:
-    """The provider's words for refusing its credential outright, or "".
+def _refused(provider: str, inventory: dict[str, ProviderInventory]) -> tuple[str, str] | None:
+    """HQ's sentence for a credential refused outright, with the provider's
+    own words behind it, or None.
 
     Outright only when nothing it feeds was read: a credential that read one
     kind is valid, and its refusals elsewhere are missing permissions.
@@ -425,10 +438,14 @@ def _refused(provider: str, inventory: dict[str, ProviderInventory]) -> str:
 
     rows = tuple(inventory[read.kind] for read in _fed(provider) if read.kind in inventory and read.source != "part")
     if any(row.reachable for row in rows):
-        return ""
+        return None
     return next(
-        (row.error or "The service refused the credential." for row in rows if row.refusal == CREDENTIAL_REFUSAL),
-        "",
+        (
+            (row.error or "The service refused the credential.", row.detail)
+            for row in rows
+            if row.refusal == CREDENTIAL_REFUSAL
+        ),
+        None,
     )
 
 
@@ -516,7 +533,7 @@ def _sight(provider: str, connection_ref: str, inventory: dict[str, ProviderInve
             )
         ),
         tuple(sorted({spec.label for spec in PROVIDERS.values() if provider in spec.connection_providers})),
-        refused,
+        *(refused or ()),
     )
 
 
@@ -547,30 +564,20 @@ def read_through(provider: str, label: str) -> ProviderSight | None:
 
 
 @projected
-def sight_by_connection() -> tuple[dict[str, ProviderSight], tuple[ProviderSight, ...]]:
-    """What each reported connection sees, by ref, and the providers with no
-    connection, once per projection. With nothing connected at all no
-    controller has reported, so no provider is said to be missing one."""
+def sight_by_connection() -> dict[str, ProviderSight]:
+    """What each reported connection sees, by ref, once per projection."""
 
-    connections = {row.connection_ref: row.provider for row in connection_rows()}
     inventory = _inventory()
-    by_ref = {
-        connection_ref: _sight(provider, connection_ref, inventory)
-        for connection_ref, provider in connections.items()
-        if provider in CONNECTION_CREDENTIALS
+    return {
+        row.connection_ref: _sight(row.provider, row.connection_ref, inventory)
+        for row in connection_rows()
+        if row.provider in CONNECTION_CREDENTIALS
     }
-    connected = set(connections.values())
-    return (
-        by_ref,
-        tuple(_sight(provider, "", inventory) for provider in sorted(CONNECTION_CREDENTIALS.keys() - connected))
-        if connected
-        else (),
-    )
 
 
 @projected
-def credential_refusals() -> Mapping[str, str]:
-    """Each provider whose service refused its credential, with the service's reason."""
+def credential_refusals() -> Mapping[str, tuple[str, str]]:
+    """Each provider whose service refused its credential, with HQ's sentence and the service's own words."""
 
     held = _inventory()
     return {provider: words for provider in sorted(CONNECTION_CREDENTIALS) if (words := _refused(provider, held))}

@@ -190,12 +190,6 @@ def previewed_at(revision: str) -> Broke:
     return broke
 
 
-def run_waiting(*hosts: str) -> None:
-    asked = execute_capability(RESTART_RUN, keyed(run_payload(*hosts)), principal=a_person())
-    if not asked["ok"]:
-        raise AssertionError(asked)
-
-
 def worker_silent() -> None:
     UpstreamReading.objects.update(observed_at=timezone.now() - timedelta(days=1))
 
@@ -420,12 +414,6 @@ def update_open(**changed: Any) -> dict[str, Any]:
     return {"repository": "example/alpha", "number": 7}
 
 
-def machine_busy() -> None:
-    """Another playbook's run on the machine the update applies on."""
-
-    run_waiting(UPDATED)
-
-
 def update_merged() -> dict[str, Any]:
     """An app that runs a pin from before the one its default branch holds."""
 
@@ -596,7 +584,6 @@ EXAMPLES = (
                 "no login": no_login,
                 "switched off": changed(ManagedResource, enabled=False),
                 "worker silent": worker_silent,
-                "run in the way": run_waiting,
             }
         ),
         # Each is of the machines its form names.
@@ -608,7 +595,7 @@ EXAMPLES = (
         breaks={
             "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
             "preview-current": previewed_at("1" * 40),
-            "run-free": run_waiting,
+            "playbook-runs": changed(ManagedResource, enabled=False),
             MISSING: gone(OperationRequest),
         },
     ),
@@ -665,7 +652,6 @@ EXAMPLES = (
             "files unread": lambda: update_open(files=None, changed_files=0),
             "a file outside its apps": lambda: update_open(files=[OUTSIDE], changed_files=1),
             "playbook switched off": changed(ManagedResource, enabled=False),
-            "machine busy": machine_busy,
         },
     ),
     CommandExample(

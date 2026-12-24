@@ -158,9 +158,6 @@ def provided(
         def compute(*args: Any) -> Any:
             return _kept(_PROVIDERS[name](*args))
 
-        # Asked as the provider is: what ``derive_after_commit`` reads.
-        compute.__signature__ = inspect.signature(provider)  # type: ignore[attr-defined]  # a function carries its signature
-
         declare = (
             derivation(name, reads=(), vary=vary, learns=True)
             if ahead is None

@@ -159,7 +159,7 @@ class ImageStandingWords(ImageFindings):
         if (aim := self.aim) is None:
             return ""
         _fixes, introduces = weigh(self, aim.tag, aim.advisories, aim.checked)
-        return f"{self.latest} has a known vulnerability of its own" if introduces else ""
+        return f"the update to {self.latest} has a known vulnerability of its own" if introduces else ""
 
     @property
     def update_state(self) -> str:

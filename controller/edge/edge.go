@@ -37,11 +37,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -71,10 +69,6 @@ const (
 	OperationRoutesWrite  = "routes:write"
 	OperationDeploy       = "deploy"
 	OperationCertificates = "certificates"
-	// OperationCertificate is what an edge older than version 4 answers in
-	// place of OperationCertificates: the one leaf in its certificate
-	// directory.
-	OperationCertificate = "certificate"
 )
 
 // MaxBody bounds what deploy and routes:write read: a certificate bundle and a
@@ -100,8 +94,8 @@ type Receiver struct {
 	CertDir string
 	// RoutesFile is the HQ-owned file the operator's Caddyfile imports.
 	RoutesFile string
-	// Owner and Group own what the receiver installs, by name or number.
-	Owner, Group string
+	// UID and GID own what the receiver installs.
+	UID, GID int
 	// Command is a program with root's environment and no input.
 	Command func(ctx context.Context, name string, args ...string) *hostcore.Cmd
 	// RebootRequired is the flag an update leaves when it waits on a restart
@@ -116,19 +110,14 @@ type Receiver struct {
 }
 
 // Defaults is the receiver an edge runs: Caddy's directories under
-// /opt/apps/caddy, root's files, root's environment.
-func Defaults(getenv func(string) string) Receiver {
-	value := func(name, fallback string) string {
-		if found := getenv(name); found != "" {
-			return found
-		}
-		return fallback
-	}
+// /opt/apps/caddy, root's files, root's environment. It reads nothing of its
+// caller's environment.
+func Defaults() Receiver {
 	return Receiver{
-		CertDir:    value("SEVERINO_HQ_CADDY_CERT_DIR", "/opt/apps/caddy/certs"),
-		RoutesFile: value("SEVERINO_HQ_CADDY_ROUTES", "/opt/apps/caddy/config/hq-routes.caddy"),
-		Owner:      value("SEVERINO_HQ_CERT_OWNER", "root"),
-		Group:      value("SEVERINO_HQ_CERT_GROUP", "root"),
+		CertDir:    "/opt/apps/caddy/certs",
+		RoutesFile: "/opt/apps/caddy/config/hq-routes.caddy",
+		UID:        0,
+		GID:        0,
 		Command: func(ctx context.Context, name string, args ...string) *hostcore.Cmd {
 			return &hostcore.Cmd{Cmd: hostcore.Process(ctx, hostcore.RootEnvironment(), name, args...)}
 		},
@@ -175,7 +164,7 @@ func (r Receiver) Run(ctx context.Context, args []string, stdin io.Reader, stdou
 func Operations() []string {
 	return []string{
 		OperationVersion, OperationPreflight, OperationSnapshot, OperationPerimeter, OperationReboot,
-		OperationRoutes, OperationRoutesWrite, OperationDeploy, OperationCertificates, OperationCertificate,
+		OperationRoutes, OperationRoutesWrite, OperationDeploy, OperationCertificates,
 	}
 }
 
@@ -205,8 +194,6 @@ func (r Receiver) answer(ctx context.Context, args []string, stdin io.Reader, st
 		// Emitted whole and parsed by HQ, so the part likely to change stays
 		// in the repository rather than on a host that takes a root install.
 		return r.docker(ctx, stdout, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile)
-	case OperationCertificate:
-		return r.certificate(stdout)
 	case OperationCertificates:
 		return r.certificates(ctx, stdout, stderr)
 	case OperationRoutesWrite:
@@ -274,21 +261,6 @@ func (r Receiver) installed() (fullchain, privateKey []byte, err error) {
 		return nil, nil, err
 	}
 	return fullchain, privateKey, nil
-}
-
-// certificate is the leaf Caddy serves from the deployed directory: public,
-// where snapshot would carry the key.
-func (r Receiver) certificate(stdout io.Writer) error {
-	data, err := os.ReadFile(filepath.Join(r.CertDir, Fullchain))
-	if err != nil {
-		return err
-	}
-	leaf, err := leafPEM(data)
-	if err != nil {
-		return err
-	}
-	_, err = stdout.Write(leaf)
-	return err
 }
 
 // leafPEM is the first certificate in data and nothing else: no chain, no key.
@@ -442,51 +414,19 @@ func (r Receiver) restore(ctx context.Context, stdout, stderr io.Writer, message
 	return refuse("%s", message)
 }
 
-// install puts data at path whole, owned by Owner and Group with mode, both
+// install puts data at path whole, owned by UID and GID with mode, both
 // set before the rename so the file is never readable wider than its mode.
 func (r Receiver) install(path string, data []byte, mode fs.FileMode) error {
-	uid, err := id(r.Owner, func(name string) (string, error) {
-		found, err := user.Lookup(name)
-		if err != nil {
-			return "", err
-		}
-		return found.Uid, nil
-	})
-	if err != nil {
-		return err
-	}
-	gid, err := id(r.Group, func(name string) (string, error) {
-		found, err := user.LookupGroup(name)
-		if err != nil {
-			return "", err
-		}
-		return found.Gid, nil
-	})
-	if err != nil {
-		return err
-	}
 	file, err := atomicfile.Create(path, mode)
 	if err != nil {
 		return err
 	}
 	defer file.Discard()
-	if err := file.Chown(uid, gid); err != nil {
+	if err := file.Chown(r.UID, r.GID); err != nil {
 		return err
 	}
 	if _, err := file.Write(data); err != nil {
 		return err
 	}
 	return file.Replace()
-}
-
-// id is a user or group by name, or by number as install(1) takes one.
-func id(name string, lookup func(string) (string, error)) (int, error) {
-	if found, err := lookup(name); err == nil {
-		return strconv.Atoi(found)
-	}
-	number, err := strconv.Atoi(name)
-	if err != nil || number < 0 {
-		return 0, fmt.Errorf("no user or group %q", name)
-	}
-	return number, nil
 }

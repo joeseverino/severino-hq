@@ -36,20 +36,21 @@ LANDS_AT = (402, 1360)
 
 # Every box a reader sees of a page's content: each part of it under the head,
 # but the ask (which draws nothing), the dialogs and what stands over the page
-# out of its flow (the messages) aside. Each is named by its place, never by a
-# state class the answer changes.
+# out of its flow (the messages) aside. Each is named by its place on the
+# page, wherever a press has scrolled it to, never by a state class the answer
+# changes.
 BOXES = """([content, ask]) => [...document.querySelector(content).children]
 .filter((box) => !box.matches(ask) && box.tagName !== 'DIALOG' && box.getClientRects().length
   && getComputedStyle(box).position !== 'fixed').map((box, place) => {
   const r = box.getBoundingClientRect();
-  return `${place} ${box.tagName.toLowerCase()} at ${[r.x, r.y, r.width, r.height].map(Math.round).join(',')}`;
+  return `${place} ${box.tagName.toLowerCase()} at ${[r.x + scrollX, r.y + scrollY, r.width, r.height].map(Math.round).join(',')}`;
 })"""
 BOXES_ARGS = [SELECTORS["content"], SELECTORS["ask"]]
 
 # The page laid out again from nothing, its markup and its script's state as
 # they stand. An engine may keep a measure from the layout a page came by in
 # steps (the next face of the stack before its own, which the gates hold back
-# until asked for, `serving.in_the_face`; rows swapped into a table already
+# until asked for, `serving.static_file`; rows swapped into a table already
 # laid out) that the same markup laid out whole does not have, a row a pixel
 # off in WebKit on Linux. A landing moves nothing when what it brought lays
 # out as what was drawn did, so both are measured laid out whole.

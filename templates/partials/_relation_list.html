@@ -1,9 +1,9 @@
 {% comment %}
 The edges one node stands at the end of, stated from where it stands, drawn by
 {% include "partials/_relation_list.html" with relations=rows only %}.
-Grouped by direction, so an outgoing "Carries" never reads like an incoming
-one: "out" under Uses, "in" under Used by, with an arrow saying it too, since
-a verb alone reads the same either way. Each row is the link to the other end
+Grouped by direction, in the words a trace of the map follows them by: "in"
+from each dependent, "out" to each dependency, and "" where both ends run
+without the other, with an arrow saying it too. Each row is the link to the other end
 (its verb, name and kind, and its state where it says one, inside the row's
 box), then each value the edge carries with its kind and the reading's age,
 or its detail. A row holds
@@ -12,13 +12,13 @@ detail, observed_age and observed_at, as TopologyView.node_items builds it.
 {% endcomment %}{% regroup relations by direction as relation_groups %}
 <div class="relation-list">
   {% for group in relation_groups %}
-    <span class="eyebrow">{% if group.grouper == "out" %}Uses{% else %}Used by{% endif %}</span>
+    <span class="eyebrow">{% if group.grouper == "in" %}Dependents{% elif group.grouper == "out" %}Dependencies{% else %}Also linked{% endif %}</span>
     <ul data-direction="{{ group.grouper }}">
       {% for row in group.list %}
         <li>
-          <a class="relation-link" href="{{ row.url }}" data-entity="{{ row.other_link.kind_label }}">
-            <span class="relation-arrow" aria-hidden="true">{% if group.grouper == "out" %}&rarr;{% else %}&larr;{% endif %}</span>
-            <span class="visually-hidden">{% if group.grouper == "out" %}Uses:{% else %}Used by:{% endif %}</span>
+          <a class="relation-link"{{ row.url|href }} data-entity="{{ row.other_link.kind_label }}">
+            <span class="relation-arrow" aria-hidden="true">{% if group.grouper == "in" %}&larr;{% elif group.grouper == "out" %}&rarr;{% else %}&harr;{% endif %}</span>
+            {% if group.grouper %}<span class="visually-hidden">{% if group.grouper == "in" %}Dependent:{% else %}Dependency:{% endif %}</span>{% endif %}
             <span class="relation-verb">{{ row.label }}</span>
             <span class="relation-other">{{ row.other_link.label }}</span>
             <span class="relation-kind">{{ row.other_link.kind_label }}</span>

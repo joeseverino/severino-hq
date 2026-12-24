@@ -4,8 +4,7 @@ controller last read it, and every one before it, as its snapshot kept them.
 
 Each release moves what its own row says and keeps what the releases before
 it moved, so each draws one verdict beside the one before: worse, better,
-nothing moved, never deployed, live with a check failed, and a commit
-deployed again.
+nothing moved, and a commit deployed again.
 """
 
 from dataclasses import dataclass
@@ -15,7 +14,6 @@ from typing import get_args
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.host import (
-    DRIFT_UNIT,
     REHEARSAL_FAILED,
     REHEARSAL_KIND,
     REHEARSAL_PASSED,
@@ -88,21 +86,17 @@ RELEASES = (
         "Show what changed in each release",
         286,
         1.2,
-        "live-check-failed",
-        changes=((1, QUERIES), (2, ROWS), (3, LIGHTER)),
+        changes=((3, LIGHTER),),
     ),
-    Release("undeployed", "Draw the dashboard's tiles from one part", 284, 3.4, "not-deployed"),
+    Release("tiles", "Draw the dashboard's tiles from one part", 284, 3.4),
     Release(
         "previous",
         "Cut the map query to one join",
         281,
         5.7,
         memory_mb=70,
-        failed=(DRIFT_UNIT,),
         changes=((5, LIGHTER),),
     ),
-    # Its commit's first deploy, which nobody approved: the one above retried it.
-    Release("held", "Cut the map query to one join", 281, 5.8, "not-approved", again="previous"),
     # The release before it deployed again: a release is never compared with itself.
     Release("redeploy", "Name each container's network", 277, 8.1, again="networks"),
     Release("networks", "Name each container's network", 277, 9.3),
@@ -126,8 +120,7 @@ REFUSED = Release("refused", "Read each check of the rehearsal", 290, 0.02, "not
 # A release after it whose image root's hq-host refused as not signed by the
 # compose workflow: its deploy is the newest.
 UNSIGNED = Release("unsigned", "Pin the worker's image", 291, 0.02, "refused")
-# The deploy that waits on production's reviewer; the demo approves it,
-# and it goes live after ``RUNNING`` and the estate's last server error.
+# The deploy that waits on production's reviewer once one does (``work.awaiting_deploy``).
 APPROVED = Release("approved", "Say who approved each deploy", 288, 0.06, changes=((4, FEWER),))
 # What a check that holds finds, where that is more than "ok".
 _HELD = {"migrate": "ok,12", "live": "untouched"}

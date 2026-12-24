@@ -35,6 +35,8 @@ from hq.domains.control_plane.observations.public_registry import (
     IMAGE_KIND as PUBLISHED_KIND,
     VULNERABILITY_KIND,
 )
+from hq.domains.control_plane.observations.r2 import BACKUP_KIND
+from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.approvals import is_held
@@ -53,6 +55,7 @@ from hq.platform.core import seeds
 from hq.platform.core.example_estate.records import SERVER_ASSET
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import channel_heard, declare
+from hq.platform.core.tests import crowding_agents, crowding_work
 
 # Hyphenated on purpose: a browser breaks a name at a hyphen, and a name that
 # wraps there mid-word is the failure this crowding exists to show.
@@ -147,6 +150,8 @@ def crowd(owner):
     _held()
     _calendar()
     _messages()
+    crowding_agents.planted(owner)
+    crowding_work.planted(owner)
 
 
 def build(owner):
@@ -156,7 +161,9 @@ def build(owner):
     crowd(owner)
 
 
-seeds.register("crowded", replace(seeds.get("showcase"), plant=build))
+# The set's name, which importing this module registers.
+NAME = "crowded"
+seeds.register(NAME, replace(seeds.get("showcase"), plant=build))
 
 
 def _machines():
@@ -536,6 +543,13 @@ def _connections():
             },
         ],
         controller_id="example-controller",
+    )
+    # A provider that refuses its credential, which its row says, the provider's words in its open line.
+    ProviderInventory.objects.filter(kind=BACKUP_KIND).update(
+        reachable=False,
+        refusal=CREDENTIAL_REFUSAL,
+        error="Cloudflare R2 refused HQ's credential",
+        detail="HTTP 401: Unauthorized: Missing or invalid authentication credentials",
     )
 
 

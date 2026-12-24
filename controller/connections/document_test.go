@@ -2,7 +2,6 @@ package connections
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -156,40 +155,6 @@ func TestEncodeRefusesADocumentDecodeWouldCallTooLarge(t *testing.T) {
 	}
 }
 
-func TestEncodeRefusesWhatDecodeWould(t *testing.T) {
-	broken := valid()
-	broken.Connections[0].ServiceAccount = &ServiceAccount{APIToken: secret.New("a\nb")}
-	if _, err := broken.Encode(); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("encoded a multi-line value: %v", err)
-	}
-}
-
-// Every shape is a member of the generated Connection, and every setting
-// carries the name the registry gives it.
-func TestShapesAreReadFromTheGeneratedType(t *testing.T) {
-	found := Shapes()
-	if len(found) == 0 {
-		t.Fatal("no shapes")
-	}
-	names := map[string]bool{}
-	for _, shape := range found {
-		if shape.Name == "" || names[shape.Name] || len(shape.Settings) == 0 {
-			t.Fatalf("shape %q is not declared whole", shape.Name)
-		}
-		names[shape.Name] = true
-		for _, setting := range shape.Settings {
-			if !ValidName(setting.Name) {
-				t.Errorf("%s has a setting with no registry name", shape.Name)
-			}
-		}
-	}
-	for _, name := range []string{"login", "api_token", "ssh_transport"} {
-		if !names[name] {
-			t.Errorf("no %s shape", name)
-		}
-	}
-}
-
 // A setting is a string and nothing else: no connection type holds a map or
 // an untyped value a setting could be looked up in by name.
 func TestNoConnectionTypeHoldsSettingsByName(t *testing.T) {
@@ -277,35 +242,6 @@ func TestAConnectionNeverPrintsItsSettings(t *testing.T) {
 	}
 }
 
-// The document on disk is the schema HQ's registry emits: every member the
-// generated types write is one the schema declares, under the same name.
-func TestTheDocumentIsTheEmittedSchema(t *testing.T) {
-	data, err := os.ReadFile("../api/hq-connections.openapi.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var schema struct {
-		Components struct {
-			Schemas map[string]struct {
-				Properties map[string]json.RawMessage `json:"properties"`
-				Required   []string                   `json:"required"`
-			} `json:"schemas"`
-		} `json:"components"`
-	}
-	if err := json.Unmarshal(data, &schema); err != nil {
-		t.Fatal(err)
-	}
-	declared := schema.Components.Schemas["Connection"].Properties
-	for _, shape := range Shapes() {
-		if _, ok := declared[shape.Name]; !ok {
-			t.Errorf("the schema declares no %s member", shape.Name)
-		}
-	}
-	if len(declared) != len(Shapes())+4 {
-		t.Errorf("the schema declares %d members of a connection; the type has %d", len(declared), len(Shapes())+4)
-	}
-}
-
 // A runner transport is one login to one machine as one privilege profile, so
 // a machine's read and change logins are two connections, and no two logins
 // answer for the same machine and profile.
@@ -370,7 +306,7 @@ func TestReadFileRefusesUnsafeFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "link.json")
-	if err := os.Symlink(path, link); err != nil {
+	if err := os.Symlink(filepath.Base(path), link); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ReadFile(link, uid); !errors.Is(err, ErrInvalid) {

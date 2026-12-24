@@ -45,7 +45,7 @@ from tools.browser.probes.settle import (
 )
 from tools.browser.probes.tables import PRESS, TABLE_LAYOUT, UNPRESS, tables_read
 from tools.browser.reading import _in_one_trip, bounded, taken
-from tools.browser.shots import shoot_page
+from tools.browser.shots import add_css, shoot_page
 from tools.browser.survey import (
     CHECKS,
     finding,
@@ -95,23 +95,6 @@ def unfold(page) -> None:
     fold = page.locator(css(page, SELECTORS["filter_fold"]))
     if fold.count() and fold.is_visible():
         fold.click()
-
-
-def add_css(page, css):
-    """``css`` added to ``page`` after its own sheets, with script on or off.
-
-    A constructed sheet, which the page's policy does not govern, where a
-    ``<style>`` (Playwright's ``add_style_tag`` too) is one it refuses.
-    """
-
-    page.evaluate(
-        """(css) => {
-          const sheet = new CSSStyleSheet();
-          sheet.replaceSync(css);
-          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-        }""",
-        css,
-    )
 
 
 def with_script(test):

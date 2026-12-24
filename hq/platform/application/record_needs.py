@@ -7,9 +7,10 @@ writes (``declaring``), and the queue asks a verb's again of every operation
 it takes (``acting``), so no place says one its own way.
 """
 
+from collections.abc import Mapping
 from dataclasses import replace
 from functools import cache
-from typing import Final
+from typing import Any, Final
 
 from django.conf import settings
 
@@ -26,16 +27,31 @@ from .approval_subjects import Declaration
 from .checks import Need, Reading
 from .derived_inputs import removals_pending
 from .projection import read_once
+lazy from .connections.rows import offered_rows
 lazy from .infrastructure import AUTHORED_KINDS
 lazy from .resource_operations import supervision
 
 LIFECYCLE_VERBS: Final = frozenset({"start", "stop", "restart", "reset-failed", "enable"})
 
 
+def _manages():
+    return read_once("record_needs.manages", manages_through)
+
+
+def writable(kind: str, spec: Mapping[str, Any]) -> Mapping[str, Any]:
+    """``spec`` through a connection that lets HQ change it, where its kind
+    names its connection and one does; else ``spec``, which none can write."""
+
+    provider = PROVIDERS[kind]
+    if "connection_ref" not in provider.spec_type.model_fields or not observes_only(kind, spec, _manages()):
+        return spec
+    through = [row for row in offered_rows() if row.manages and row.provider in provider.connection_providers]
+    return {**spec, "connection_ref": through[0].connection_ref} if through else spec
+
+
 def _connection(record) -> Reading:
-    gap = write_gap(record.kind, record.spec, read_once("record_needs.manages", manages_through))
-    # The sentence names no connection; which one, and its grants, are the evidence.
-    return Reading.met() if gap is None else Reading.unmet(gap.reason, detail=gap.refusal, fix_url=gap.setup_url)
+    gap = write_gap(record.kind, record.spec, _manages())
+    return Reading.met() if gap is None else Reading.unmet(detail=gap.refusal, fix_url=gap.setup_url)
 
 
 def _seen_by_the_public(record) -> bool:
@@ -65,7 +81,7 @@ PUBLIC_DNS = Need(
 SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is switched off in HQ")
 
 
-def _stays(record: ManagedResource) -> Reading:
+def _stays(record: ManagedResource | Declaration) -> Reading:
     return Reading.unmet(settles=True) if record.key in removals_pending() else Reading.met()
 
 
@@ -130,4 +146,4 @@ def declaring(each: Declaration) -> tuple[Need, ...]:
     """What ``each`` must meet to be written: one HQ would act on, saved
     switched on, needs what acting on it does."""
 
-    return (OF_ITS_SOURCE, *((PUBLIC_DNS, WRITABLE) if each.enabled else ()))
+    return (OF_ITS_SOURCE, *((STAYS, PUBLIC_DNS, WRITABLE) if each.enabled else ()))

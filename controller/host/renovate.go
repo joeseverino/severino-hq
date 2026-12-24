@@ -161,7 +161,7 @@ func (r *Renovator) Run(ctx context.Context) error {
 // not hold it: no container fetches its own. One that cannot be fetched is in
 // the log, and each owner's run then records that it failed.
 func (r *Renovator) pull(ctx context.Context, image string, log io.Writer) {
-	if r.Command(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).Run() == nil {
+	if _, err := r.inspect(ctx, "image", "{{.Id}}", image); err == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.OwnerBound)

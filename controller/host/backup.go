@@ -96,7 +96,7 @@ func (m *Machine) Backup(ctx context.Context, getenv func(string) string) error 
 	}
 	at := map[string]string{}
 	for _, volume := range Volumes {
-		mountpoint, err := m.mountpoint(ctx, volume)
+		mountpoint, err := m.inspect(ctx, "volume", "{{.Mountpoint}}", volume.Name)
 		if err != nil {
 			return err
 		}
@@ -150,14 +150,14 @@ func (m *Machine) backup(ctx context.Context, settings BackupSettings, database 
 // snapshot copies the live database consistently and checks the copy.
 func (m *Machine) snapshot(ctx context.Context, database, snapshot string) error {
 	vacuum := "VACUUM INTO '" + strings.ReplaceAll(snapshot, "'", "''") + "';"
-	if out, err := m.Command(ctx, "sqlite3", database, vacuum).CombinedOutput(); err != nil {
-		return fmt.Errorf("the database could not be snapshotted: %w: %s", err, out)
+	if err := m.run(ctx, "sqlite3", database, vacuum); err != nil {
+		return fmt.Errorf("the database could not be snapshotted: %w", err)
 	}
-	out, err := m.Command(ctx, "sqlite3", snapshot, "PRAGMA integrity_check;").Output()
-	if result := strings.TrimSpace(string(out)); err != nil || result != "ok" {
-		if err != nil {
-			return fmt.Errorf("the snapshot failed its integrity check: %w %s", err, result)
-		}
+	result, err := m.Command(ctx, "sqlite3", snapshot, "PRAGMA integrity_check;").Said()
+	if err != nil {
+		return fmt.Errorf("the snapshot's integrity could not be checked: %w", err)
+	}
+	if result != "ok" {
 		return fmt.Errorf("the snapshot failed its integrity check: %s", result)
 	}
 	return nil
@@ -344,22 +344,8 @@ func prune(dir string, retention time.Duration, now time.Time) error {
 	return nil
 }
 
-// mountpoint is where docker keeps a volume on this host.
-func (m *Machine) mountpoint(ctx context.Context, volume Volume) (string, error) {
-	out, err := m.Command(ctx, "docker", "volume", "inspect", "--format", "{{.Mountpoint}}", volume.Name).Output()
-	if err != nil {
-		return "", fmt.Errorf("docker knows no volume %s", volume.Name)
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
 // dataDir is where the data volume is on this host, where the release phase
 // keeps the database before migrating it (SchemaSnapshot).
 func (m *Machine) dataDir(ctx context.Context) (string, error) {
-	for _, volume := range Volumes {
-		if volume.Target == "/data" {
-			return m.mountpoint(ctx, volume)
-		}
-	}
-	return "", errors.New("HQ declares no data volume")
+	return m.inspect(ctx, "volume", "{{.Mountpoint}}", volumeAt("/data").Name)
 }

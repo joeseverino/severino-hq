@@ -42,6 +42,7 @@ class Why(StrEnum):
     FIRST_INSTALL = "HQ is not set up there yet, so nothing of HQ's can run it."
     CHANNEL = "It restores the way HQ reaches the machine, so HQ cannot do it through that way."
     NOT_GRANTED = "HQ is not granted this."
+    NO_COMMAND = "HQ has no command that does this."
     NO_PLAYBOOK = "No playbook HQ has adopted does it on this machine."
 
 
@@ -143,7 +144,11 @@ class Runs:
 
         # Reading again names no record: derivation says what the finding rests on.
         again = self.capability == READ_NOW_CAPABILITY
-        target = "" if again else self.target_of(finding, node) if self.target_of else node.label if node else ""
+        target = ""
+        if self.target_of:
+            target = self.target_of(finding, node)
+        elif node and not again:
+            target = node.key or node.label
         return Press(self.capability, target, intent=self.intent, variant=self.variant) if again or target else None
 
 

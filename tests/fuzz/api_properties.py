@@ -19,7 +19,6 @@ from urllib.parse import unquote
 
 import schemathesis
 from django.core.wsgi import get_wsgi_application
-from django.db import transaction
 from django.test import override_settings
 from django.urls import reverse
 from hypothesis import HealthCheck, settings, strategies as st
@@ -57,7 +56,7 @@ from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.testing import ROLE_GROUPS, resolving
+from hq.platform.core.testing import ROLE_GROUPS, resolving, thrown_away
 from hq.platform.core.tests.shards import share
 
 from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase
@@ -276,14 +275,16 @@ class APIProperties(InProcessAPITestCase):
     """Each generated operation reaches middleware and the authenticated adapter.
 
     HQ holds the controller's sealing key and may change public DNS, as a
-    deployment set up for what these commands need does. The showcase estate gives reads and targets records to find. Each example
-    rolls back what it wrote, and every effect outside the database waits for
-    a commit that never comes, so a generated write reaches nothing.
+    deployment set up for what these commands need does. The example
+    estate with its updates open holds every record the document gives as an
+    example. Each case rolls back what it wrote, and every effect outside the
+    database waits for a commit that never comes, so a generated write reaches
+    nothing.
     """
 
     @classmethod
     def setUpTestData(cls):
-        with throwaway_media(), seeds.built("showcase") as owner:
+        with throwaway_media(), seeds.built("app-updates") as owner:
             bind_sign_in(owner, sign_in_subject(ISSUER, PERSON))
         # A held request is read by the agent that asked, so this run's asked for the one the document names.
         asked = resource_registry()[HELD].detail.example
@@ -348,12 +349,11 @@ class APIProperties(InProcessAPITestCase):
         def run(case):
             if not drawn_by_name(case):
                 return
-            with transaction.atomic():
+            with thrown_away(keep=reads):
                 response = case.call(**kwargs)
                 case.validate_response(response, transport_kwargs=kwargs)
                 if after is not None:
                     after(case, response)
-                transaction.set_rollback(not reads)
 
         # The agent has called before under this authority, as any agent past its first call has, so no
         # case writes who it is.
@@ -404,9 +404,8 @@ class APIProperties(InProcessAPITestCase):
             if taking := _taking(operation.definition.raw, lacked):
                 case.body = {**case.body, "payload": {**case.body["payload"], **taking}}
             case.headers = {**(case.headers or {}), "Authorization": f"Bearer {bearer(scopes - {lacked})}"}
-            with transaction.atomic():
+            with thrown_away():
                 response = case.call(headers=UNCOMPRESSED, environ_overrides=LOOPBACK)
-                transaction.set_rollback(True)
             case.validate_response(response, excluded_checks=[positive_data_acceptance, ignored_auth])
             self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN, response.text)
             error = response.json()["error"]

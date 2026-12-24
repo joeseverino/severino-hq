@@ -39,7 +39,7 @@ def _kind(owner_of, *, listing=True, detail=True):
     def listed(principal):
         return page_of([{"name": name} for name, owner in owner_of.items() if owner == principal.actor])
 
-    def read(identifier, principal):
+    def read(identifier, principal) -> ExampleRecord:
         if owner_of.get(identifier) != principal.actor:
             raise RecordNotFound("No record matches the requested identifier.")
         return {"name": identifier, "state": "ok"}

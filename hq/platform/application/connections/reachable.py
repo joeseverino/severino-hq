@@ -52,7 +52,7 @@ from .lifecycle import WORKING, connection_standing, last_seen, probed
 from .setup import GUIDE, documentation
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
-lazy from ..answers.reading import ReadingItem, ReadingRecord, ReadingRow, RecordItem, RecordQuery
+lazy from ..answers.reading import ReadingItem, ReadingRow, RecordItem, RecordQuery
 lazy from ..infrastructure import enabled_resources
 lazy from ..locate import index_of
 lazy from ..machines import machine_catalog
@@ -349,7 +349,7 @@ def _controller_instances(
     instances = []
     readings = connection_readings()
     name_controller = len({item.controller_id for item in readings}) > 1
-    sights, _ = sight_by_connection()
+    sights = sight_by_connection()
     fixes = credential_fixes()
     for reading in readings:
         targets, dependencies = _depends(reading)
@@ -625,7 +625,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Each type of reading, when it was last read, and the records it holds.",
             Capability.READ,
             listing=ListRead(derived_reads.list_readings, ReadingQuery, ReadingItem, fields=typed_keys(ReadingRow)),
-            detail=DetailRead(derived_reads.get_reading, ReadingRecord, example="npm.certificate"),
+            detail=DetailRead(derived_reads.get_reading, example="npm.certificate"),
             identifier="kind",
             web_route="control_plane:connections",
         ),
@@ -645,7 +645,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             listing=ListRead(
                 derived_reads.list_credentials, EmptyQuery, CredentialRecord, fields=typed_keys(CredentialRow)
             ),
-            detail=DetailRead(derived_reads.get_credential, CredentialRecord, example="adguard"),
+            detail=DetailRead(derived_reads.get_credential, example="adguard"),
             identifier="provider",
             web_route="control_plane:connections",
         ),
@@ -653,7 +653,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "connections",
             "Connection status",
             "Each connection with what its credential sees, how fresh each reading is, what "
-            "was refused and the fix. It also gives the counts, the security posture and HQ's path.",
+            "was refused and the fix. It also gives the counts and the security posture.",
             Capability.READ,
             listing=ListRead(
                 connection_context.list_connection_standing,
@@ -661,7 +661,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ConnectionStandingRecord,
                 fields=typed_keys(ConnectionStandingRow),
             ),
-            detail=DetailRead(connection_context.get_connection_standing, ConnectionStandingRecord, example="adguard"),
+            detail=DetailRead(connection_context.get_connection_standing, example="adguard"),
             identifier="connection_ref",
             web_route="control_plane:connections",
             pass_principal=True,

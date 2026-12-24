@@ -7,11 +7,11 @@ from typing import override
 from urllib.parse import parse_qsl, urlsplit
 
 from django.contrib.auth import get_user_model
-from django.db import transaction
 from django.template import RequestContext, Template
 from django.test import Client, RequestFactory
 from django.urls import reverse
 
+from hq.platform.core.testing import thrown_away
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.catalog.common import part_page
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -65,7 +65,7 @@ class FragmentBrowserTests(BrowserGate):
     @classmethod
     @override
     def render(cls):
-        with transaction.atomic():
+        with thrown_away():
             client = Client()
             client.force_login(get_user_model().objects.create_superuser(username="operator"))
             url = reverse("calendar:month")
@@ -77,7 +77,6 @@ class FragmentBrowserTests(BrowserGate):
                 (following, "calendar"): answered(client.get(following, headers={"X-Fragment": "calendar"})),
                 (reverse("action_item_count"), ""): answered(client.get(reverse("action_item_count"))),
             }
-            transaction.set_rollback(True)
         cls.rows = _rows_pages(answers[(url, "")])
         return answers
 

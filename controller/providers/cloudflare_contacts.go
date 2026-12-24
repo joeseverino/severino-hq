@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/providers/cfapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -34,13 +35,19 @@ type d1QueryResult struct {
 	} `json:"meta"`
 }
 
-// d1Query runs one statement against one database and returns its result.
+// d1Query runs one statement against one database and returns its result. A
+// SELECT only reads, so it is marked as a read; D1 answers a failure of its own
+// 5xx, and a statement it refuses 4xx.
 func (r *Registry) d1Query(ctx context.Context, ref, account, database, sql string, params ...any) (d1QueryResult, error) {
 	if params == nil {
 		params = []any{}
 	}
 	statement := d1Statement{SQL: sql, Params: params}
-	raw, err := cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref).D1QueryDatabaseWithResponse(ctx, account, database, statement))
+	marks := []cfapi.RequestEditorFn{}
+	if strings.HasPrefix(sql, "SELECT ") {
+		marks = append(marks, onlyReads)
+	}
+	raw, err := cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref).D1QueryDatabaseWithResponse(ctx, account, database, statement, marks...))
 	if err != nil {
 		return d1QueryResult{}, err
 	}
@@ -128,11 +135,8 @@ func (c *d1Column) UnmarshalJSON(raw []byte) error {
 // contactInboxReconcile applies each declared change. Each statement only
 // touches a row that differs from what is declared, so applying the same
 // declaration again changes nothing and leaves updated_at alone.
-func (r *Registry) contactInboxReconcile(ctx context.Context, spec runtime.CloudflareContactInboxSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) contactInboxReconcile(ctx context.Context, spec runtime.CloudflareContactInboxSpec, _ struct{}) (Result, error) {
 	given := len(spec.Reviews) + len(spec.Deletions)
-	if !apply {
-		return result(given > 0, runtime.CloudflareContactInboxStatus{Given: given}, "Planned", fmt.Sprintf("%d changes to apply.", given), ""), nil
-	}
 	if spec.ConnectionRef == "" || spec.AccountID == "" || spec.DatabaseID == "" {
 		return Result{}, &ProviderError{Message: "no database is set for the contact inbox"}
 	}
@@ -156,5 +160,9 @@ func (r *Registry) contactInboxReconcile(ctx context.Context, spec runtime.Cloud
 	}
 	status := runtime.CloudflareContactInboxStatus{Given: given, Changed: changed}
 	detail := fmt.Sprintf("Changed %d messages; %d were already as declared.", changed, given-changed)
-	return result(changed > 0, status, "Applied", detail, "Contact messages updated."), nil
+	message := "Contact messages unchanged."
+	if changed > 0 {
+		message = "Contact messages updated."
+	}
+	return result(changed > 0, status, "Applied", detail, message), nil
 }

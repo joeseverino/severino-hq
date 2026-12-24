@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, TypedDict
 
 from django.db.models import QuerySet
 from pydantic import Field
@@ -11,6 +11,7 @@ from pydantic import Field
 from hq.domains.assets.services import PaymentMethod
 from hq.domains.expenses.models import DEFAULT_CATEGORY, EXPENSE_CATEGORY_CHOICES, Expense
 from hq.platform.application.answer_fields import DeductibleAmount, PageUrl, TotalCostAmount, UpdatedAt
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.command_fields import Day, Describe, Names, Refers
 from hq.platform.application.cost_sums import cost_totals, costs_by_category
@@ -150,7 +151,7 @@ class ExpenseCommand:
 _LINKED = ("related_project", "related_asset", "related_content", "related_documentation")
 
 
-def list_expenses(*, limit: int = 50, principal: Principal | None = None) -> dict[str, Any]:
+def list_expenses(*, limit: int = 50, principal: Principal | None = None) -> ResourceCollection:
     """List expense records whole, each doc as ``principal`` may read it."""
 
     rows = Expense.objects.select_related(*_LINKED)

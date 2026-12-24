@@ -26,7 +26,7 @@ from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
 from ..security import Capability
 from ..tone import Phrase, Tone
-from ..topology_model import TopologyNode
+from ..topology_model import TopologyNode, TopologyRecord
 from ..ui import agreed, counted, ended
 from ..unit_flow import OVERDUE_AFTER, STALLED_RULE, STARTING_TOO_LONG, UNIT_WAY, UnitWay
 from . import render_status as render_status_findings
@@ -35,11 +35,12 @@ from .model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Follows,
     Level,
     LookInto,
     matter_key,
 )
-from .steps import ByHand, Do, Fix, Why, Yours, on_unit, unit_key
+from .steps import Advice, ByHand, Do, Fix, Why, Yours, on_unit, unit_key
 
 # ``LoadState`` when systemd holds the unit's configuration, and
 # ``UnitFileState`` when the file is there and nothing starts it at boot.
@@ -247,6 +248,16 @@ def unit_causes(estate: FindingEstate, unit: str) -> tuple[str, ...]:
     return tuple(causes)
 
 
+def follows_unit(unit: Callable[[Finding], str]) -> tuple[Follows, ...]:
+    """What a worker's silence follows from (``unit_causes``), for a rule each
+    of whose findings is about the work ``unit`` names the unit of."""
+
+    def names(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+        return unit_causes(estate, unit(finding))
+
+    return (Follows(FAILED, names), Follows(NOT_INSTALLED, names))
+
+
 def stopped_reporting(
     estate: FindingEstate,
     seen_at: datetime,
@@ -258,8 +269,7 @@ def stopped_reporting(
     part: str = "",
 ) -> Finding:
     """The one finding for a worker on HQ's machine, run by ``unit``, that
-    stopped reporting: when it was last seen, beneath its unit's own failure,
-    and the unit's start. A worker that reported before is installed, so
+    stopped reporting: when it was last seen, and the unit's start. A worker that reported before is installed, so
     starting its unit is what brings it back."""
 
     # A worker silent while its unit runs is hung, so it is restarted; one
@@ -276,7 +286,6 @@ def stopped_reporting(
         evidence=(("Last seen", when(seen_at)),),
         steps=on_unit(f"infrastructure.resource.{verb}", unit, None, intent="Start worker"),
         primary=primary,
-        follows=unit_causes(estate, unit),
         look_into=LookInto(machine=unit_machine(estate, unit), service_unit=unit),
     )
 
@@ -308,12 +317,8 @@ def _starts_again(unit: SystemdName, *, shipped: bool = False) -> bool:
     return not unit.instance or shipped
 
 
-# How a failure HQ knows no start for is settled: the run is read, and its
-# failure reset once nothing more is needed of it.
-_ONE_RUN = Yours(
-    Do("Read the run's log on the machine, then reset its failure.", label="Read run log"),
-    "HQ reads that one run failed, not whether it still matters.",
-)
+# Said beside the reset of a failure HQ knows no start for, which hides it.
+_READ_RUN = Do("Read the run's log on the machine, then clear its failure.", label="Read run log")
 
 
 _STAYS_DOWN = Level(Tone.SERIOUS, "a job failed that nothing is known to start again on its own")
@@ -323,17 +328,11 @@ _RUNS_AGAIN = Level(
 
 
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A unit systemd holds as failed.
-
-    A renderer whose own status says its run failed is ``render-failing``'s to
-    say, with the class of the failure; the unit is left out here so one
-    failure is one finding.
-    """
+    """A unit systemd holds as failed."""
 
     found: list[Finding] = []
-    said = render_status_findings.failed_units(estate)
     for node, units in machine_units(estate):
-        failed = tuple(unit for unit in units if unit.failed_here and unit.unit not in said.get(node.id, ()))
+        failed = tuple(unit for unit in units if unit.failed_here)
         if not failed:
             continue
         # A unit a timer, path or socket starts runs again on its own; one nothing
@@ -355,12 +354,10 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("How it ended", _ended(unit)),
                     ("Failed", _failed_when(node.label, unit)),
                 ),
-                steps=on_unit("infrastructure.resource.start", unit.unit, node.label) if again else (),
-                remedy=None if again else _ONE_RUN,
+                steps=on_unit("infrastructure.resource.start", unit.unit, node.label)
+                if again
+                else (_READ_RUN, *on_unit("infrastructure.resource.reset_failed", unit.unit, node.label)),
                 look_into=LookInto(service_unit=unit.unit),
-                # A job cannot start without a unit it requires, so its failure
-                # follows from that unit not being set up.
-                follows=_set_up_first(node.id, unit, units),
             )
             for unit in sorted(failed, key=lambda each: f"{each.named} failed")
             for again in (_starts_again(unit.unit, shipped=not unit.foreign),)
@@ -382,14 +379,17 @@ _failed_by_name = OnEachMachine(
     ),
     gist=lambda rows: ended(last_read(rows[0].read_at)) if rows[0].read_at else "",
     evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
-    fixes=lambda node, row: tuple(
-        step
-        for unit in row.failed
-        if _starts_again(unit)
-        for step in ByHand.on(node.label, "Restart", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED)
-    ),
-    remedy=lambda rows: None if any(map(_starts_again, rows[0].failed)) else _ONE_RUN,
+    fixes=lambda node, row: tuple(step for unit in row.failed for step in _by_hand(node.label, unit)),
 )
+
+
+def _by_hand(machine: str, unit: SystemdName) -> tuple[Advice, ...]:
+    """A failed unit of a machine whose units HQ only reads the names of, started again or its failure cleared."""
+
+    if _starts_again(unit):
+        return ByHand.on(machine, "Restart", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED)
+    clear = ByHand.on(machine, "Clear failure", f"systemctl reset-failed {shlex.quote(unit)}", Why.NOT_GRANTED)
+    return (_READ_RUN, *clear)
 
 
 def _any_failed(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -406,12 +406,23 @@ def _why(unit: UnitState) -> Quoted:
     return Quoted(ended(capfirst(unit.status)))
 
 
-def _set_up_first(node: str, failed: UnitState, units: tuple[UnitState, ...]) -> tuple[str, ...]:
-    """The findings that each unit ``failed`` requires and ``units`` holds as
-    not set up are, so its failure follows from them."""
+def unit_failure(estate: FindingEstate, record: TopologyRecord) -> Finding | None:
+    """The finding that says the unit ``record`` declares failed, with why and
+    how to start it again; None for any other record."""
 
+    if record.kind_key != UNIT_KIND:
+        return None
+    return next((each for each in _any_failed(estate) if each.part and unit_key(each.part) == record.label), None)
+
+
+def _set_up_first(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The findings that each unit a failed one requires and its machine holds
+    as not set up are, by their keys: a job cannot start without them."""
+
+    units = next((units for node, units in machine_units(estate) if node.id == finding.subject), ())
     absent = {unit.unit: unit for unit in units if unit.absent and not unit.foreign}
-    return tuple(dict.fromkeys(_set_up_key(node, absent[name]) for name in failed.requires if name in absent))
+    requires = (name for unit in units if unit.unit == finding.part for name in unit.requires)
+    return tuple(dict.fromkeys(_set_up_key(finding.subject, absent[name]) for name in requires if name in absent))
 
 
 def _set_up_key(node: str, unit: UnitState) -> str:
@@ -537,6 +548,20 @@ def _stall(way: UnitWay) -> str:
     return lines.explanation if lines is not None and lines.failed and lines.finds == STALLED_RULE else ""
 
 
+_READ_JOB = Do("Read the job's log on the machine, then fix what stops it.", label="Read job log")
+
+
+def _start_job(way: UnitWay, machine: str) -> tuple[Advice, ...]:
+    """The start of the job a stalled timer left idle, beside its rule's
+    words; nothing where a start would do nothing: the job is still starting,
+    or a condition it needs was not met."""
+
+    job = way.started
+    if job is None or job.active != "inactive" or (job.condition == "no" and job.condition_at):
+        return ()
+    return (_READ_JOB, *on_unit("infrastructure.resource.start", job.unit, machine))
+
+
 def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:
     """A timer that is active and whose unit is still not being run.
 
@@ -551,24 +576,19 @@ def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:
     for node, units in machine_units(estate):
         by_name = {unit.unit: unit for unit in units}
         stalled = tuple(
-            (timer, why)
+            (way, why)
             for timer in units
             if timer.unit.endswith(".timer")
             and timer.active == "active"
-            and (why := _stall(UnitWay(timer, by_name.get(timer.activates))))
+            and (why := _stall(way := UnitWay(timer, by_name.get(timer.activates))))
         )
-        if not stalled:
-            continue
-        timers = tuple(timer for timer, _why in stalled)
-        found.append(_stalled_finding(node, stalled, timers))
+        if stalled:
+            found.append(_stalled_finding(node, stalled))
     return tuple(found)
 
 
-def _stalled_finding(
-    node: TopologyNode,
-    stalled: tuple[tuple[UnitState, str], ...],
-    timers: tuple[UnitState, ...],
-) -> Finding:
+def _stalled_finding(node: TopologyNode, stalled: tuple[tuple[UnitWay, str], ...]) -> Finding:
+    timers = tuple(way.unit for way, _why in stalled)
     return Finding(
         subject=node.id,
         scope=UNIT_KIND,
@@ -579,7 +599,7 @@ def _stalled_finding(
         gist=ended(stalled[0][1]) if len(stalled) == 1 else "",
         evidence=tuple(
             item
-            for timer, why in stalled
+            for (way, why), timer in zip(stalled, timers, strict=True)
             for item in (
                 ("Timer", timer.unit.said),
                 *((("Why", why),) if len(stalled) > 1 else ()),
@@ -588,6 +608,8 @@ def _stalled_finding(
         ),
         # The job a timer starts, whose state and log say why it is not running.
         look_into=LookInto(service_unit=timers[0].activates if len(timers) == 1 else ""),
+        # Several jobs' starts would say the same words on the one row.
+        steps=_start_job(stalled[0][0], node.label) if len(stalled) == 1 else (),
     )
 
 
@@ -660,9 +682,11 @@ RULES: tuple[FindingRule, ...] = (
         (_STAYS_DOWN, _RUNS_AGAIN),
         _any_failed,
         gathered=True,
-        # A failed unit's record reports the same failure (its ``failure``),
-        # which this says with why and how to start it again.
-        subsumes=("reporting-a-fault",),
+        follows=(
+            Follows(NOT_INSTALLED, _set_up_first),
+            # The renderer's own status says the same failure with its class.
+            Follows(render_status_findings.FAILING, render_status_findings.failed_as, quiet=True),
+        ),
         remedy=Yours(
             Do(
                 "Read the job's log on the machine, fix the error it reports, then start it again.",
@@ -694,7 +718,7 @@ RULES: tuple[FindingRule, ...] = (
         _stalled,
         gathered=True,
         remedy=Yours(
-            Do("Read the job's log on the machine, then start the job.", label="Read job log"),
+            _READ_JOB,
             "HQ reads that the job is late, not why.",
         ),
         clears=f"the timer runs within {Span(OVERDUE_AFTER)} of when it is due",

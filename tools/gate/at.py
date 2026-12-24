@@ -21,7 +21,7 @@ from typing import Self
 from hq.config.sandbox import DATABASE, isolate
 from hq.platform.application.ui import counted
 from tests.mise_tasks import mise_tasks
-from tools.gate.verdict import REPORTS, FailedTest, Gate, Step, run
+from tools.gate.verdict import FAILED_IMPORT, REPORTS, FailedTest, Gate, Step, run
 from tools.task import (
     RefError,
     Usage,
@@ -39,8 +39,6 @@ ROOT = Path(__file__).resolve().parents[2]
 TEST = ["manage.py", "test", "--noinput", "--parallel", "auto"]
 # The ref's own dependencies, as `mise run test` installs them here.
 UV_RUN = ["uv", "run", "--group", "browser", "--group", "fuzz", "python"]
-# How the test loader reports a label whose module raised on import.
-FAILED_IMPORT = "unittest.loader._FailedTest."
 IMPORT_ERROR = "ImportError: Failed to import test module:"
 UNIMPORTED = 3
 # CPython's ImportError for a name a module lacks, which ends with the file it read.

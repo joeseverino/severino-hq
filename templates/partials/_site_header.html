@@ -10,7 +10,7 @@ costs a pointer nothing.
 {% endcomment %}
 <a class="skip-link" href="#content">Skip to content</a>
 <header class="site-header">
-  <a class="brand" href="{% url 'dashboard' %}">{{ SITE_NAME }}</a>
+  {% url 'dashboard' as dashboard_url %}<a class="brand"{{ dashboard_url|href }}>{{ SITE_NAME }}</a>
   {% if user.is_authenticated %}
     {% comment %}
     The sections menu is a popover its button opens, declared in the HTML,
@@ -36,12 +36,12 @@ costs a pointer nothing.
             </summary>
             <div class="nav-group-panel">
               {% for item in entry.items %}
-                <a href="{% url item.url %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+                {% url item.url as item_url %}<a{{ item_url|href }}{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
               {% endfor %}
             </div>
           </details>
         {% else %}
-          <a href="{% url entry.url %}"{% if entry.active %} aria-current="page"{% endif %}>{{ entry.label }}</a>
+          {% url entry.url as entry_url %}<a{{ entry_url|href }}{% if entry.active %} aria-current="page"{% endif %}>{{ entry.label }}</a>
         {% endif %}
       {% endfor %}
     </nav>
@@ -57,12 +57,12 @@ costs a pointer nothing.
     is a link to the search page. With nothing to type into here there is no
     focus to return to it and nothing to expand over its neighbors.
     {% endcomment %}
-    <a class="{{ bar_button }} global-search" href="{% url 'search' %}" aria-labelledby="search-label search-key" data-modal-open="command-center" aria-haspopup="dialog" aria-controls="modal-command-center">
+    {% url 'search' as search_url %}<a class="{{ bar_button }} global-search"{{ search_url|href }} aria-labelledby="search-label search-key" data-modal-open="command-center" aria-haspopup="dialog" aria-controls="modal-command-center">
       {% include "partials/_icon.html" with name="search" only %}
       <span class="search-label" id="search-label">Find anything</span>
       <kbd class="search-key keyboard-only" id="search-key" aria-hidden="true">⌘K</kbd>
     </a>
-    <a class="{{ bar_button }} action-badge" href="{% url 'action_items' %}" title="Needs you">
+    {% url 'action_items' as queue_url %}<a class="{{ bar_button }} action-badge"{{ queue_url|href }} title="Needs you">
       {% include "partials/_icon.html" with name="bell" only %}
       {% comment %}
       The queue spans every installed domain, so a page that has not counted

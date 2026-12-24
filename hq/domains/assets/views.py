@@ -116,7 +116,7 @@ class AssetDetailView(RecordPageMixin, TemplateView):
                 *documents.groups,
                 *referenced_by_row(asset, principal=principal),
             ),
-            record_changes(asset, principal),
+            record_changes(asset),
         )
 
     @override

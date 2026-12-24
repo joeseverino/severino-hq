@@ -24,9 +24,7 @@ from django.urls import URLPattern
 from django.utils import timezone
 from jwt.algorithms import RSAAlgorithm
 
-from hq.domains.projects.services import REFRESH
 from hq.platform.application.automation_runs import capability_name
-from hq.platform.application.outbound_work import SUBJECT_FIELD
 from hq.platform.application.routes import RoutedView, reverse, routed
 from hq.platform.application.security import host_capabilities
 from hq.platform.application.tokens import KEYS
@@ -132,15 +130,13 @@ ALSO: dict[str, tuple[str, Callable[[Seeded], dict[str, Any] | None]]] = {
 
 @dataclass(frozen=True, slots=True)
 class PostedAction:
-    """What one action is posted: its route arguments and its form."""
+    """What one action is posted: its form."""
 
-    kwargs: Callable[[Seeded], dict[str, Any]] = lambda _seeded: {}
     data: Callable[[Seeded], dict[str, Any]] = lambda _seeded: {}
 
 
 # The actions that ask for work outside the request.
 ACTIONS: dict[str, PostedAction] = {
-    "jobs:ask": PostedAction(kwargs=lambda _s: {"name": REFRESH}, data=lambda s: {SUBJECT_FIELD: s.project.slug}),
     "control_plane:read_now": PostedAction(data=lambda s: {"kind": s.resource.kind}),
     "control_plane:visit": PostedAction(data=lambda _s: {"subject": "machine", "name": "lab-1"}),
 }
@@ -185,7 +181,7 @@ def pages(seeded: Seeded) -> dict[str, str]:
 def actions(seeded: Seeded) -> dict[str, tuple[str, PostedAction]]:
     """Each action's address and what it is posted, by its route's name."""
 
-    return {name: (reverse(name, kwargs=action.kwargs(seeded) or None), action) for name, action in ACTIONS.items()}
+    return {name: (reverse(name), action) for name, action in ACTIONS.items()}
 
 
 @contextmanager

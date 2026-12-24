@@ -80,8 +80,8 @@ class CalendarView(PageMixin, TemplateView):
         month = month_of(self.request.GET.get("month"), today)
         if opened and "month" not in self.request.GET:
             month = opened.replace(day=1)
-        choices = calendar_choices(self.request.user)
-        calendar = calendar_month(month, choices=choices, today=today)
+        reader, choices = web_principal(self.request.user), calendar_choices(self.request.user)
+        calendar = calendar_month(month, reader=reader, choices=choices, today=today)
         nav = {
             "unit": "month",
             "previous": month_url(calendar.previous, opened),
@@ -101,7 +101,11 @@ class CalendarView(PageMixin, TemplateView):
                 aside=_turning(nav),
             ),
             (
-                *((self._day(calendar_day(opened, choices=choices, today=today), calendar.url),) if opened else ()),
+                *(
+                    (self._day(calendar_day(opened, reader=reader, choices=choices, today=today), calendar.url),)
+                    if opened
+                    else ()
+                ),
                 Section("Upcoming", _upcoming(calendar), counted=False),
                 Section(
                     "Calendars",

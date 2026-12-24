@@ -36,7 +36,7 @@ What the listing does not say:
 - Before changing what a finding's press starts, or which workflow files the
   work it starts, census them with `mise run audit:presses`: each press
   pressed and rolled back, what it left and the workflow that files it, on
-  the stress estate, named data sets or `--every-seed`.
+  every rule's own examples, and on data sets named or `--every-seed`.
 
 A CI job is named for the task it runs (`lint`, `test`, `browser`, `build`,
 `scan`), so a gate goes in its job's file under `mise-tasks/`
@@ -267,8 +267,7 @@ than styling a page.
     other tally `collections.Counter`;
   - a hostname compared is `names.normalized_hostname(name)`, and an
     entity's page is addressed through `entity_links`;
-  - a commit's short form is `labels.short_commit(sha)` (`|short_commit` in
-    a template), never a slice;
+  - a commit's short form is `labels.short_commit(sha)`, never a slice;
   - a control that reaches a command says its declared words
     (`capability_words`), a toast that work was asked for says
     `integration_specs.requested`, and when a reading was taken is

@@ -15,7 +15,6 @@ from urllib.parse import urljoin, urlsplit
 from django.conf import settings
 from django.test import Client
 from django.urls import Resolver404, resolve, reverse
-lazy from django.db import transaction
 
 from hq.platform.application.markup_testing import Element, all_elements, select, within
 from hq.platform.application.url_query import with_query
@@ -27,8 +26,9 @@ lazy from hq.platform.core import redirects, seeds
 lazy from hq.platform.core.example_estate import REQUEST
 lazy from hq.platform.core.example_estate.names import MACHINE, SERVICES
 lazy from hq.platform.core.example_estate.network import ZONE_KEY
-lazy from hq.platform.core.example_estate.records import RUNBOOKS, SERVER_ASSET, SWITCH_ASSET, UNFILED_RECEIPT, WRITEUPS
+lazy from hq.platform.core.example_estate.records import RUNBOOKS, SERVER_ASSET, SWITCH_ASSET, WRITEUPS
 lazy from hq.platform.core.example_estate.testing import as_production, sign_in
+lazy from hq.platform.core.testing import thrown_away
 
 # The API reference mounts a vendored viewer, whose markup is not HQ's to hold
 # to these rules.
@@ -152,11 +152,10 @@ def owner_client(seed: str = "showcase") -> Iterator[Client]:
     """A client signed in as the owner of ``seed`` built in this database, asking as that set's
     reader does (``Seed.request``) and answered as production answers, everything it built rolled back when the block ends."""
 
-    with transaction.atomic(), as_production(), seeds.built(seed) as owner:
+    with thrown_away(), as_production(), seeds.built(seed) as owner:
         client = Client(**seeds.get(seed).request())
         sign_in(client, owner)
         yield client
-        transaction.set_rollback(True)
 
 
 def records() -> list[str]:
@@ -183,8 +182,6 @@ def records() -> list[str]:
         reverse("receipts:detail", args=[1]),
         reverse("assets:detail", kwargs={"slug": SWITCH_ASSET}),
         with_query(reverse("command", args=["asset.delete"]), {"target": SWITCH_ASSET}),
-        reverse("receipts:detail", args=[UNFILED_RECEIPT]),
-        reverse("receipts:match", args=[UNFILED_RECEIPT]),
         reverse("docs_index:detail", kwargs={"doc_id": RUNBOOKS[0][0]}),
         reverse("content:detail", kwargs={"slug": WRITEUPS[0][0]}),
         *seeds.demo_pages(),
@@ -371,10 +368,9 @@ def press_each(pages: Mapping[str, Sequence[str]], fresh: Callable[[], Client]) 
             found.setdefault(press.same, press)
     wrong = {}
     for press in found.values():
-        with transaction.atomic():
+        with thrown_away():
             if said := pressed(fresh(), press).wrong:
                 wrong[f"{press.page} {press.label}"] = said
-            transaction.set_rollback(True)
     return Pressed(len(found), wrong)
 
 

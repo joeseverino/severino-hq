@@ -12,8 +12,6 @@ from hq.platform.core.models import free_slug
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
 
-TOPIC_LENGTH = 300
-
 
 class ContentItem(TimestampedModel):
     class Type(models.TextChoices):
@@ -36,7 +34,7 @@ class ContentItem(TimestampedModel):
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     content_type = models.CharField(max_length=24, choices=Type.choices, default=Type.ARTICLE)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
-    topic = QuotedCharField("description", max_length=TOPIC_LENGTH, blank=True)
+    topic = QuotedCharField("description", max_length=300, blank=True)
     tags = models.CharField(max_length=300, blank=True)
     published_url = models.URLField("published URL", blank=True)
     published_at = models.DateField(null=True, blank=True)

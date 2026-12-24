@@ -268,6 +268,7 @@ def offer(press: Press, reader: Principal) -> ActionLink | None:
         sends=frozendict(press.sends),
         reason=press.reason,
         refusal=refused.said if refused else "",
+        fix_url=refused.fix_url if refused else "",
         settles=bool(refused and refused.settles),
         held=decided == CapabilityRule.Rule.APPROVE,
     )
@@ -359,8 +360,8 @@ INVESTIGATIONS = {
         Investigation(
             "impact",
             "Impact",
-            "Everything that stops working if this does.",
-            direction="outbound",
+            "What stops working if this does.",
+            direction="inbound",
             depth=3,
         ),
     )

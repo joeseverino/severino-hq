@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"net/url"
@@ -14,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joeseverino/severino-hq/controller/connections"
 	deployed "github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/host/unit"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -72,34 +72,6 @@ func (r *Registry) admitPortainer() {
 	read(r, runtime.ResourceKindPortainerRuntime, portainerEach(r, "container inspect", r.portainerRuntime))
 	read(r, runtime.ResourceKindPortainerComposeProject, portainerEach(r, "stack list", r.portainerStacksReading))
 	r.probe(runtime.ConnectionProviderPortainer, r.portainerProbe)
-	r.Portainer, r.PublishedContainers = registryPortainer{r}, r.portainerPublished
-}
-
-// registryPortainer is the glance's view of this registry's Portainer access.
-type registryPortainer struct{ r *Registry }
-
-func (p registryPortainer) URL(ref string) (string, error) { return p.r.portainerURL(ref) }
-
-func (p registryPortainer) Headers(ref string) (map[string]string, error) {
-	return p.r.portainerHeaders(ref)
-}
-
-func (p registryPortainer) Environments(ctx context.Context, ref string) ([]PortainerEnvironment, error) {
-	return p.r.portainerEnvironments(ctx, ref)
-}
-
-// portainerPublished is every container the sweep found and the ports it
-// publishes: the one source host readings and the tailnet reach both read.
-func (r *Registry) portainerPublished(ctx context.Context) ([]PublishedContainer, error) {
-	records, err := r.portainerContainerRecords(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]PublishedContainer, 0, len(records))
-	for _, record := range records {
-		out = append(out, PublishedContainer{Host: record.Host, HostAddress: record.HostAddress, Ports: record.Ports})
-	}
-	return out, nil
 }
 
 // strangers is the listed containers that are none of hq-host's runs, this
@@ -132,64 +104,48 @@ func (r *Registry) gone(ctx context.Context, ref string, environment int64, id s
 	return err == nil && len(still) == 0
 }
 
-// portainerToken is a Portainer connection's address and API token.
-func (r *Registry) portainerToken(ref string) (connections.APIToken, error) {
+// portainerAccess is where a Portainer connection's API is and the headers it takes.
+func (r *Registry) portainerAccess(ref string) (string, map[string]string, error) {
 	connection, err := r.Supplied.For(runtime.ConnectionProviderPortainer, ref)
 	if err != nil {
-		return connections.APIToken{}, err
+		return "", nil, err
 	}
-	return runtime.Need(connection.APIToken)
-}
-
-func (r *Registry) portainerURL(ref string) (string, error) {
-	token, err := r.portainerToken(ref)
+	token, err := runtime.Need(connection.APIToken)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	base := strings.TrimRight(token.URL, "/")
-	if strings.HasSuffix(base, "/api") {
-		return base, nil
-	}
-	return base + "/api", nil
-}
-
-func (r *Registry) portainerHeaders(ref string) (map[string]string, error) {
-	token, err := r.portainerToken(ref)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]string{"X-API-Key": token.APIToken.Reveal()}, nil
+	base := strings.TrimSuffix(strings.TrimRight(token.URL, "/"), "/api") + "/api"
+	return base, map[string]string{"X-API-Key": token.APIToken.Reveal()}, nil
 }
 
 // portainerCall is one request to Portainer's API at path.
 func (r *Registry) portainerCall(ctx context.Context, ref, path, method string, payload any) (json.RawMessage, error) {
-	base, err := r.portainerURL(ref)
+	base, headers, err := r.portainerAccess(ref)
 	if err != nil {
 		return nil, err
 	}
-	headers, err := r.portainerHeaders(ref)
-	if err != nil {
-		return nil, err
+	answer, err := r.HTTP.Request(ctx, base+path, method, headers, payload)
+	if refused := refusedBy(err); refused != nil {
+		err = refused.Of("Portainer", "the request", "", messageSaid(refused.Body))
 	}
-	return r.HTTP.Request(ctx, base+path, method, headers, payload)
+	return answer, err
 }
 
 // portainerGet GETs path and decodes it into T. A non-empty cache key shares
-// the answer across the sweep.
+// what it decoded across the sweep, so no reader changes it.
 func portainerGet[T any](ctx context.Context, r *Registry, ref, path, cacheKey, what string) (T, error) {
-	load := func() (json.RawMessage, error) { return r.portainerCall(ctx, ref, path, "GET", nil) }
-	var raw json.RawMessage
-	var err error
+	load := func() (T, error) {
+		raw, err := r.portainerCall(ctx, ref, path, "GET", nil)
+		if err != nil {
+			var zero T
+			return zero, err
+		}
+		return decodeAnswer[T](raw, "Portainer "+what)
+	}
 	if cacheKey == "" {
-		raw, err = load()
-	} else {
-		raw, err = cached(ctx, cacheKey, load)
+		return load()
 	}
-	if err != nil {
-		var zero T
-		return zero, err
-	}
-	return decodeAnswer[T](raw, "Portainer "+what)
+	return cached(ctx, cacheKey, load)
 }
 
 // anAddress is a name resolved to the address it answers at, or the name when
@@ -250,7 +206,7 @@ func (r *Registry) portainerEnvironments(ctx context.Context, ref string) ([]Por
 	if err != nil {
 		return nil, err
 	}
-	base, err := r.portainerURL(ref)
+	base, _, err := r.portainerAccess(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -391,10 +347,7 @@ func (c dockerContainer) published() ([]int, *int, bool) {
 			reachable = false
 		}
 	}
-	listed := make([]int, 0, len(seen))
-	for number := range seen {
-		listed = append(listed, number)
-	}
+	listed := slices.AppendSeq([]int{}, maps.Keys(seen))
 	slices.Sort(listed)
 	var single *int
 	if len(listed) == 1 {
@@ -510,16 +463,13 @@ type UnitControl interface {
 // cycleUnit acts through the unit a container's label names: that unit
 // starts the container again when Docker alone stops it, and brings what the
 // container needs when it starts it. Where no unit can be reached, nothing is
-// asked of Docker either, in a plan as in a run.
-func (r *Registry) cycleUnit(ctx context.Context, spec runtime.PortainerContainerSpec, verb, named string, apply bool) error {
+// asked of Docker either.
+func (r *Registry) cycleUnit(ctx context.Context, spec runtime.PortainerContainerSpec, verb, named string) error {
 	if !unit.Name.MatchString(named) {
 		return &ProviderError{Message: fmt.Sprintf("%s names %q in %s, which is not a unit HQ can act on", spec.Name, named, unit.Label)}
 	}
 	if r.Units == nil || !r.Units.Reaches(spec.Host) {
 		return &ProviderError{Message: fmt.Sprintf("%s is run by %s, and HQ cannot act on units on %s yet", spec.Name, named, spec.Host)}
-	}
-	if !apply {
-		return nil
 	}
 	if err := r.Units.Act(ctx, spec.Host, verb, named); err != nil {
 		return fmt.Errorf("%s %s: %w", verb, named, err)
@@ -529,17 +479,17 @@ func (r *Registry) cycleUnit(ctx context.Context, spec runtime.PortainerContaine
 
 // portainerCycler starts, stops or restarts one container and reports what it
 // did. Docker answers 304 for a container already in the state asked for.
-func (r *Registry) portainerCycler(verb, done, want string) func(context.Context, runtime.PortainerContainerSpec, struct{}, bool) (Result, error) {
-	return func(ctx context.Context, spec runtime.PortainerContainerSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) portainerCycler(verb, done, want string) func(context.Context, runtime.PortainerContainerSpec, struct{}) (Result, error) {
+	return func(ctx context.Context, spec runtime.PortainerContainerSpec, _ struct{}) (Result, error) {
 		container, environment, err := r.portainerContainer(ctx, spec)
 		if err != nil {
 			return Result{}, err
 		}
 		if named, supervised := container.Labels[unit.Label]; supervised {
-			if err := r.cycleUnit(ctx, spec, verb, named, apply); err != nil {
+			if err := r.cycleUnit(ctx, spec, verb, named); err != nil {
 				return Result{}, err
 			}
-		} else if apply {
+		} else {
 			path := "/endpoints/" + itoa(environment.ID) + "/docker/containers/" + container.ID + "/" + verb
 			if _, err := r.portainerCall(ctx, spec.ConnectionRef, path, "POST", struct{}{}); err != nil {
 				return Result{}, fmt.Errorf("%s %s: %w", verb, spec.Name, err)

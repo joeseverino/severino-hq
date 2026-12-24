@@ -18,7 +18,7 @@ from hq.platform.application.automation_sources import SOURCE_KEY, entry_url
 from hq.platform.application.cadence import AUTOMATION_WORK
 from hq.platform.application.markup_testing import select, with_class
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.resource_capabilities import resource_capabilities
+from hq.platform.application.resource_capabilities import Offered, resource_capabilities
 from hq.platform.application.role_choices import Role
 from hq.platform.application.roles import assign
 from hq.platform.application.run_evidence import STOPPED_REPORTING
@@ -52,6 +52,7 @@ class PlaybooksPageTests(TestCase):
     def setUpTestData(cls):
         with throwaway_media(), seeds.built("showcase") as owner:
             cls.owner = owner
+            automation.unsettled(owner)
 
     def setUp(self):
         # Outside a request, this process reads the catalog seeded for the test.
@@ -86,7 +87,7 @@ class PlaybooksPageTests(TestCase):
         self.assertEqual({change.change for change in waiting}, {"added", "changed", "removed"})
 
         with self.subTest("the commit HQ already runs from"):
-            automation.rescanned()
+            SourceProposal.objects.exclude(revision=automation.REVISION).delete()
             self.assertEqual(self.offers_what_may_be_decided(), ())
 
         with self.subTest("one HQ can't adopt beside others"):
@@ -138,7 +139,7 @@ class PlaybooksPageTests(TestCase):
         record = reverse("control_plane:detail", kwargs={"key": SOURCE_KEY})
 
         self.assertRedirects(self.client.get(record), reverse("control_plane:playbooks"))
-        self.assertEqual(resource_capabilities(ManagedResource.objects.get(key=SOURCE_KEY)).offered, (False, False))
+        self.assertEqual(resource_capabilities(ManagedResource.objects.get(key=SOURCE_KEY)).offered, Offered())
 
     def worker_gone(self, seen: timedelta | None = None) -> None:
         """HQ's playbook workers hold no run, and were last seen ``seen``

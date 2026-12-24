@@ -34,7 +34,7 @@ kbd {
 }
 .messages > li { animation: messages-arrive .16s ease-out; }
 .messages > li:not(:has(> [role=alert])) { animation: messages-arrive .16s ease-out, messages-leave 0s 6s forwards; }
-.messages .notice { margin: 0; padding: var(--space-4) var(--space-6); }
+.messages .notice { padding: var(--space-4) var(--space-6); }
 @keyframes messages-arrive { from { opacity: 0; translate: 0 var(--space-4); } }
 @keyframes messages-leave { to { visibility: hidden; } }
 /* A notice ({% notice %}): a callout in one of the tones, for anything that
@@ -42,7 +42,6 @@ kbd {
    contract as `.pill`, at the wash fill level, so a success notice and a
    success chip cannot drift apart; the tone section (page.css) colors it. */
 .notice {
-  margin: 0 0 var(--stack-gap);
   padding: var(--space-6) var(--space-7);
   border-color: var(--tone-line, var(--line));
   border-radius: var(--radius-sm);
@@ -56,7 +55,7 @@ span.example-connection { color: var(--muted); font-size: var(--text-2xs); font-
 .notice p { margin: var(--space-2) 0 0; }
 .notice > :first-child { margin-block-start: 0; }
 
-.pagination { display: flex; gap: var(--space-6); align-items: center; margin: var(--space-8) 0; font-size: var(--text-sm); }
+.pagination { display: flex; gap: var(--space-6); align-items: center; font-size: var(--text-sm); }
 /* A page link stands alone, so it is a target tall, as a link on a line of its own is (figures.css). */
 .pagination a { line-height: var(--target-min); }
 

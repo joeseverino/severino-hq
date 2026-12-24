@@ -13,5 +13,5 @@ import (
 // New is connect.New without the privileged-port rule. Every other rule holds.
 func New(t testing.TB, endpoint string, token connect.Token) (*connect.Client, error) {
 	t.Helper()
-	return client.New(endpoint, token, client.AnyPort)
+	return client.New(endpoint, token, func(int) error { return nil })
 }

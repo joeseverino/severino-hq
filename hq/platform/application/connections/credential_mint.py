@@ -354,7 +354,7 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
 def credential_fixes() -> dict[str, CredentialFix]:
     """Each reported connection's credential fix, by connection ref."""
 
-    sights, _ = sight_by_connection()
+    sights = sight_by_connection()
     return {row.connection_ref: _fix(row, sights.get(row.connection_ref)) for row in connection_rows()}
 
 

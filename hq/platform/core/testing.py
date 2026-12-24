@@ -2,11 +2,14 @@
 a provider connection, the principals a use case is called as, a template
 drawn and the widths a table's columns leave at, each made one way here."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.template import Context, Engine
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
@@ -39,6 +42,7 @@ __all__ = (
     "person",
     "render",
     "run_ended",
+    "thrown_away",
 )
 
 # A reader, a manager of infrastructure, everything and nothing, as a test calls
@@ -144,6 +148,20 @@ def run_ended(operation_id: str, worker: str, *, events: Any = (), ending: str =
         ControllerReport(success=ending == Ending.SUCCEEDED, observed_generation=generation, outcome=outcome, **report),
         controller_id=worker,
     )
+
+
+@contextmanager
+def thrown_away(*, keep: bool = False) -> Iterator[None]:
+    """A transaction whose writes are undone when it ends (unless ``keep``), for
+    what a test arranges and draws. It is marked as Django marks a TestCase's
+    own, so the code it runs reads as holding the write lock only in a
+    transaction of its own (``outbound``)."""
+
+    block = transaction.atomic()
+    block._from_testcase = True  # type: ignore[attr-defined]  # Django sets it, the stub leaves it out
+    with block:
+        yield
+        transaction.set_rollback(not keep)
 
 
 def render(source: str, **context: Any) -> str:

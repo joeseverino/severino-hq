@@ -86,8 +86,6 @@ _ACTION = re.compile(r'\saction="([^"]*)"')
 _CHECKBOX = re.compile(r'<input type="checkbox" name="([^"]+)" value="([^"]*)"')
 _SELECT = re.compile(r'<select\b[^>]*\sname="([^"]+)"[^>]*>(.*?)</select>', re.DOTALL)
 _OPTION = re.compile(r'<option value="([^"]*)"')
-# "Page 2 of 7" under a list.
-_PAGE_COUNT = re.compile(r'<span class="muted">Page \d+ of (\d+)</span>')
 # A sort is the same rows again: not saved, and demo.js says so.
 _SAME_ROWS = {"sort"}
 # The order a list's toolbar says it is drawn in, which its filter and search
@@ -143,17 +141,16 @@ def _variant_worth_saving(address: str) -> bool:
 
 
 def _list_pages(address: str, page: str) -> list[str]:
-    """The saved pages of the list ``page`` draws at ``address``, with the
-    rest of its query kept. The first is saved by its number too, since
-    Prev links to it so."""
+    """The pages beside it of the list ``page`` draws at ``address``: each
+    address it links that asks the same but for the page, as Prev and Next do."""
 
-    pages = _PAGE_COUNT.search(page)
-    if not pages:
-        return []
+    linked = (urljoin(address, unescape(href)) for href in _QUERY_HREF.findall(own(page)))
+    return [each for each in linked if _variant_worth_saving(each) and _but_its_page(each) == _but_its_page(address)]
+
+
+def _but_its_page(address: str) -> str:
     parts = urlsplit(address)
-    kept = [(name, value) for name, value in parse_qsl(parts.query) if name != "page"]
-    last = min(int(pages.group(1)), _MOST_PAGES_OF_A_LIST)
-    return [f"{parts.path}?{urlencode([*kept, ('page', number)])}" for number in range(1, last + 1)]
+    return query_key(parts.path, urlencode([pair for pair in parse_qsl(parts.query) if pair[0] != "page"]))
 
 
 def _filter_choices(path: str, page: str) -> set[str]:
@@ -404,7 +401,6 @@ class _Offered:
 
         page = _LIVE_STREAM.sub("", own(page))
         links = {urljoin(path, unescape(address)) for address in _QUERY_HREF.findall(page)}
-        links.update(_list_pages(path, page))
         for address in links | _filter_choices(path, page):
             if _variant_worth_saving(address):
                 self.variants[address] = min(depth, self.variants.get(address, depth))
@@ -690,7 +686,7 @@ class DemoBuild(TestCase):
             variants[key] = target
             # A filtered list has pages of its own, as far from a page as it.
             for number in _list_pages(address, page):
-                offered.variants.setdefault(number, further - 1)
+                offered.variants[number] = min(further - 1, offered.variants.get(number, further))
                 asked.append(number)
         return saved
 

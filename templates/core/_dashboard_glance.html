@@ -22,12 +22,12 @@ with the strip, found by its id.
   {% facts layout="band" size="glance" label="At a glance" items=glance %}
 </div>
 {% partialdef status %}<span id="needs-you-count"{% live_region "queue" queue_moving at="" %}>
-{% if action_queue_count %}
-  <a href="{% url 'action_items' %}"><strong>{{ action_queue_count|counted:"thing needs you,things need you" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"notice,notices" }}{% endif %}
+{% url 'action_items' as queue_url %}{% if action_queue_count %}
+  <a{{ queue_url|href }}><strong>{{ action_queue_count|counted:"thing needs you,things need you" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"notice,notices" }}{% endif %}
 {% elif notice_count %}
-  Nothing needs you. <a href="{% url 'action_items' %}">{{ notice_count|counted:"notice,notices" }}</a>
+  Nothing needs you. <a{{ queue_url|href }}>{{ notice_count|counted:"notice,notices" }}</a>
 {% elif aside_count %}
-  Nothing needs you. <a href="{% url 'action_items' %}">{{ aside_count|measured:"dismissed" }}</a>
+  Nothing needs you. <a{{ queue_url|href }}>{{ aside_count|measured:"dismissed" }}</a>
 {% elif not controller.known %}
   {% comment %}An empty queue the controller never filled is not a clear one.{% endcomment %}
   HQ has read nothing yet.

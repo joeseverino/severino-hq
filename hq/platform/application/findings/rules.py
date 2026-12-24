@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -147,6 +148,8 @@ class _Composed:
 
     rules: tuple[FindingRule, ...]
     by_name: dict[str, FindingRule]
+    # The rules whose findings follow from each rule's (``FindingRule.follows``), by its name.
+    consequences: dict[str, tuple[str, ...]]
     # Each rule's ``rule_origin``, read once its panel first asks.
     origins: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -174,7 +177,22 @@ def _composed(_composition: Composition) -> _Composed:
     if len(by_name) != len(declared):
         shared = sorted(name for name, count in Counter(rule.name for rule in declared).items() if count > 1)
         raise ImproperlyConfigured(f"Two finding rules use the name {', '.join(shared)}.")
-    return _Composed(declared, by_name)
+    return _Composed(declared, by_name, _consequences(declared))
+
+
+def _consequences(declared: tuple[FindingRule, ...]) -> dict[str, tuple[str, ...]]:
+    """The rules that follow from each, refused where one names a cause no
+    rule is or the causes run in a loop. A rule may follow itself, where a
+    function names which of its findings is the cause of the rest."""
+
+    causes = {rule.name: {each.cause for each in rule.follows} - {rule.name} for rule in declared}
+    if unknown := sorted(set().union(*causes.values()) - causes.keys()):
+        raise ImproperlyConfigured(f"A finding rule follows {', '.join(unknown)}, which no rule is.")
+    try:
+        TopologicalSorter(causes).prepare()
+    except CycleError as error:
+        raise ImproperlyConfigured(f"Finding rules follow each other: {', '.join(error.args[1])}.") from error
+    return {name: tuple(rule for rule, named in causes.items() if name in named) for name in causes}
 
 
 def _raised_under(domain: str, rule: FindingRule) -> FindingRule:
@@ -214,7 +232,8 @@ def detected(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...
         if len(found) != len(answered):
             stray = next(item for item in answered if not isinstance(item, Finding))
             raise TypeError(f"The finding rule {declared.name} answered {stray!r}, which is not a Finding.")
-        return _placed(declared.says(found), estate.principal or cli_principal())
+        said = tuple(declared.caused(finding, estate) for finding in declared.says(found))
+        return _placed(said, estate.principal or cli_principal())
     except Exception as error:  # noqa: BLE001 - one check that raises never takes every other's findings with it
         refused(f"The finding rule {declared.name} raised.", f"The finding rule {declared.name} could not run.", error)
         return (
@@ -286,6 +305,12 @@ def rule_for(name: str) -> FindingRule | None:
     return _composed(composition()).by_name.get(name)
 
 
+def stood_for(name: str) -> tuple[str, ...]:
+    """The rules whose findings the rule ``name``'s stand for, by name: each that follows from it."""
+
+    return _composed(composition()).consequences.get(name, ())
+
+
 def rule_origin(name: str) -> dict[str, Any] | None:
     """Where a rule comes from, as a card's panel says it: its name, title and
     severity, what it stands in for, and the file and line its detector is
@@ -310,7 +335,7 @@ def _origin(rule: FindingRule) -> dict[str, Any]:
         "rule": rule.name,
         "title": rule.title,
         "severity": rule.severity,
-        "subsumes": list(rule.subsumes),
+        "stands_for": stood_for(rule.name),
         "where": where,
     }
 

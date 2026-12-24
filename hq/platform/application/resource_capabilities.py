@@ -22,7 +22,7 @@ from hq.domains.control_plane.providers import (
     resource_home,
 )
 
-from .adoption import WriteGap, manages_through, observes_only as observes_through, write_gap
+from .adoption import manages_through, observes_only as observes_through
 from .checks import broken
 from .derived_inputs import removals_pending
 from .findings.steps import ByHand, Why
@@ -72,12 +72,33 @@ class Offered(NamedTuple):
     """
 
     edits: bool = False
-    removes: bool = False
+    # As ``ResourceCapabilities.removal`` names it; empty when none is offered.
+    removes: str = ""
 
     def edit(self, key: str, **query: str) -> PageAction | None:
         """The control that edits the declaration ``key``, where its edit is offered."""
 
         return PageAction.of(Press(UPDATE_CAPABILITY, key, query)) if self.edits else None
+
+    def edit_in_row(self, key: str, here: str) -> PageAction | None:
+        """The edit a list's row ends with, which comes back to ``here``. A refused
+        one is left to the declaration's own page, which says why once."""
+
+        found = self.edit(key, **({"next": here} if here else {}))
+        return found if found is not None and not found.refusal else None
+
+    def remove(self, key: str) -> PageAction | None:
+        """The control that removes the declaration ``key``, in the words of how it is removed."""
+
+        press = Press(REMOVAL_CAPABILITY, key, variant=_removal_variant(self.removes))
+        return PageAction.of(press) if self.removes else None
+
+
+def _removal_variant(removal: str) -> str:
+    """Which of the removal command's words its button says: forgetting a
+    record HQ only watches is its "forget" variant."""
+
+    return "forget" if removal == "forget" else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,15 +113,10 @@ class ResourceCapabilities:
     home: str
     offered: Offered
     removal_pending: bool = False
-    # Why its connection cannot make a change, and where that is set up; None when it can.
-    write_gap: WriteGap | None = None
 
     @property
     def removal_variant(self) -> str:
-        """Which of the removal command's words its button says: forgetting a
-        record HQ only watches is its "forget" variant."""
-
-        return "forget" if self.removal == "forget" else ""
+        return _removal_variant(self.removal)
 
     @property
     def removal_words(self) -> str:
@@ -114,20 +130,18 @@ class ResourceCapabilities:
         return tuple(verb for verb in PAGE_VERBS if verb in self.actions)
 
 
-def _offered(resource: ManagedResource, provider, removal: str, *, removal_pending: bool) -> Offered:
+def _offered(resource: ManagedResource, provider, removal: str) -> Offered:
     # A record its source names now is that source's to write, by hand neither.
     if provider is not None and provider.sourced is not None and provider.sourced(resource):
         return Offered()
-    # With public DNS changes off, nothing that would change what the public
-    # internet sees is offered; forgetting a declaration leaves it live, so stays.
-    held = provider is not None and provider.public_effect and not public_dns_enabled()
     # A withheld kind's form would print its spec; the domain that owns it
     # changes it. A kind with nothing an edit can change offers none.
-    editable = (
-        not removal_pending and not held and not (provider is not None and (provider.withheld or not provider.editable))
-    )
+    editable = provider is None or not (provider.withheld or not provider.editable)
+    # With public DNS changes off, nothing live is deleted; forgetting a
+    # declaration leaves it live, so stays.
+    held = provider is not None and provider.public_effect and not settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS
     removable = removal == "forget" or (removal != "unavailable" and not held)
-    return Offered(editable, removable)
+    return Offered(editable, removal if removable else "")
 
 
 def offered_changes(resources: Iterable[ManagedResource]) -> dict[str, Offered]:
@@ -150,7 +164,7 @@ def offered_changes(resources: Iterable[ManagedResource]) -> dict[str, Offered]:
             removal_pending,
             observes_through(resource.kind, resource.spec, manages),
         )
-        offered[resource.key] = _offered(resource, provider, removal, removal_pending=removal_pending)
+        offered[resource.key] = _offered(resource, provider, removal)
     return offered
 
 
@@ -160,10 +174,6 @@ def kind_converges(kind: str) -> ControllerActionPolicy | None:
     capability = controller_capability_registry().capabilities.get(kind)
     policy = capability.actions.get("reconcile") if capability else None
     return policy if policy is not None and policy.mode == "apply" else None
-
-
-def public_dns_enabled() -> bool:
-    return settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS
 
 
 def resource_capabilities(
@@ -186,15 +196,13 @@ def resource_capabilities(
     if running is None:
         running = _running_verbs(resource) if LIFECYCLE_VERBS & policies.keys() else ()
 
-    # A kind that acts through a connection acts only through one that manages.
-    gap = write_gap(resource.kind, resource.spec, manages)
-
     actions = {
         verb: _allowed(verb, policy, resource)
         for verb, policy in policies.items()
         if verb != "delete" and policy.mode == "apply" and (verb not in LIFECYCLE_VERBS or verb in running)
     }
-    removal, removal_reason = _removal(provider, policies, removal_pending, gap is not None)
+    observes = observes_through(resource.kind, resource.spec, manages)
+    removal, removal_reason = _removal(provider, policies, removal_pending, observes)
 
     return ResourceCapabilities(
         actions=actions,
@@ -204,8 +212,7 @@ def resource_capabilities(
         unobserved_reason=provider.unobserved_reason if provider is not None else "",
         home=resource_home(resource),
         removal_pending=removal_pending,
-        offered=_offered(resource, provider, removal, removal_pending=removal_pending),
-        write_gap=gap,
+        offered=_offered(resource, provider, removal),
     )
 
 
@@ -216,15 +223,8 @@ def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, .
     if resource is None:
         return ()
     key = resource.key
-    capabilities = resource_capabilities(resource)
-    offered = capabilities.offered
-    shown = (
-        offered.edit(key),
-        PageAction.of(Press(REMOVAL_CAPABILITY, key, variant=capabilities.removal_variant))
-        if offered.removes
-        else None,
-    )
-    return tuple(filter(None, shown))
+    offered = resource_capabilities(resource).offered
+    return tuple(filter(None, (offered.edit(key), offered.remove(key))))
 
 
 def _allowed(verb: str, policy: ControllerActionPolicy, resource: ManagedResource) -> Allowed:

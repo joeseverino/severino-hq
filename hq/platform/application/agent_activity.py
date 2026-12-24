@@ -47,6 +47,7 @@ from .security import (
     web_principal,
 )
 from .tone import Tone, Toned
+lazy from .pages import reads_page
 
 # How far back the page reads, and how many of an agent's latest events it shows.
 RECENT = timedelta(days=7)
@@ -282,7 +283,7 @@ def standings(viewer=None) -> list[AgentStanding]:
         key=lambda identity: (agent_label(identity, names).casefold(), identity.client_id, identity.person_key),
     )
     clients = sorted({identity.client_id for identity in listed})
-    activity = recent_activity(clients)
+    activity = recent_activity(clients, entries=viewer is None or reads_page(web_principal(viewer), "core:audit_list"))
     devices = device_rows(seen, viewer)
     # What HQ declares, read as ``grant_standing`` reads it, so a row's
     # grant and what of it is in force are one reading.
@@ -471,8 +472,9 @@ def _standing(identity: AgentIdentity, activity: Activity, api: DeclaredAPI) -> 
     )
 
 
-def recent_activity(clients: list[str]) -> dict[str, Activity]:
-    """Each of ``clients``' events since ``RECENT`` ago, read in one query."""
+def recent_activity(clients: list[str], *, entries: bool) -> dict[str, Activity]:
+    """What each of ``clients`` did since ``RECENT`` ago, read in one query,
+    with its latest ``entries`` for a reader the audit log opens to."""
 
     if not clients:
         return {}
@@ -490,7 +492,10 @@ def recent_activity(clients: list[str]) -> dict[str, Activity]:
     found: dict[str, list[AuditLog]] = {}
     for event in events:
         found.setdefault(event.actor, []).append(event)
-    return {agent: replace(_counts(vars(latest[0])), latest=tuple(latest)) for agent, latest in found.items()}
+    return {
+        agent: replace(_counts(vars(latest[0])), latest=tuple(latest) if entries else ())
+        for agent, latest in found.items()
+    }
 
 
 def _refusals(among: Q | None = None) -> Sum:

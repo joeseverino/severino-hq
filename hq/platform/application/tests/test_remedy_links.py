@@ -158,6 +158,8 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
         policy.conditions = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "differs"}]
         policy.generation, policy.observed_generation = 2, 1
         policy.save(update_fields=["conditions", "generation", "observed_generation"])
+        # The proxy and the names it serves are HQ's to change.
+        connection("npm", manages=True)
         # The tailnet as read: an empty group and a tag no device wears, granted.
         connection("tailscale", "example-tailnet")
         tailnet_policy(

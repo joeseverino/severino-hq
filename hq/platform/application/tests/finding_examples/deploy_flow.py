@@ -101,6 +101,7 @@ def deploy(claim: str, *, severity: Tone | None = None) -> Raised:
 RUNNING = delivery("Compose run 9 is running", "running")
 WAITING = delivery("Deploy run 9 is waiting for approval", "waiting")
 LIVE = delivery(LIVE_STAGE, "")
+FAILED = delivery("Compose run 9 failed", "failed")
 
 EXAMPLES = (
     Examples(
@@ -109,17 +110,17 @@ EXAMPLES = (
             raising(RUNNING, deploy("Compose running")),
             raising(delivery("No deploy has started", "not_started"), deploy("Compose not started")),
             # A run that failed, and one on its way for longer than a deploy takes, are problems rather than news.
-            raising(delivery("Compose run 9 failed", "failed"), deploy("Compose failed", severity=Tone.SERIOUS)),
+            raising(FAILED, deploy("Compose failed", severity=Tone.SERIOUS)),
             raising(
                 delivery("Compose run 9 is running", "running", behind_for=STALLED),
                 deploy("Compose stalled", severity=Tone.SERIOUS),
             ),
             # A rehearsal that refused the release, which leaves the deploy behind it waiting.
-            raising(rehearsed("fail"), deploy("Rehearse failed", severity=Tone.SERIOUS)),
+            raising(rehearsed("fail"), deploy("Rehearsal failed", severity=Tone.SERIOUS)),
             # Its run failing main is what follows from it, said beneath it.
             raising(
                 rehearsed("fail", failing=True),
-                replace(deploy("Rehearse failed", severity=Tone.SERIOUS), beneath=("host: Failing on main",)),
+                replace(deploy("Rehearsal failed", severity=Tone.SERIOUS), beneath=("host: Failing on main",)),
             ),
             # A deploy that ended without going live is its step failing, said once.
             raising(rehearsed("pass", outcome="not-deployed"), deploy("Deploy failed", severity=Tone.SERIOUS)),

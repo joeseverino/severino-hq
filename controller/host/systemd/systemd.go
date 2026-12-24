@@ -23,9 +23,11 @@ const (
 	Manager = Name + ".Manager"
 )
 
-// address is the system bus's own, never one an environment names: root acts
-// on what systemd answers here.
-const address = "unix:path=/run/dbus/system_bus_socket"
+// Connect opens the system bus at its own address, never one an environment
+// names: root acts on what systemd answers here.
+func Connect(options ...dbus.ConnOption) (*dbus.Conn, error) {
+	return dbus.Connect("unix:path=/run/dbus/system_bus_socket", options...)
+}
 
 // answerBound is how long one call waits: sd-bus's own default, which
 // systemctl waits.
@@ -38,7 +40,7 @@ type bus struct {
 
 // Units asks the systemd of the machine this program runs on.
 func Units() host.Units {
-	return bus{sync.OnceValues(func() (*dbus.Conn, error) { return dbus.Connect(address) })}
+	return bus{sync.OnceValues(func() (*dbus.Conn, error) { return Connect() })}
 }
 
 func (b bus) call(ctx context.Context, path dbus.ObjectPath, method string, answer any, args ...any) error {

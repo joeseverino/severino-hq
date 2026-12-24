@@ -1,6 +1,8 @@
 """How a run ended (the bridge's ``RunOutcome``): the one record a run's result sentence is worded from (``run_evidence.run_said``),
 what its playbook stated beside it (``RunStated``), and what it wrote of each machine's changes (``RunPreview``)."""
 
+import json
+from collections.abc import Collection
 from enum import StrEnum
 from typing import Annotated, TypedDict
 
@@ -136,3 +138,30 @@ def ended_as(ending: Ending, *, task: str = "", host: str = "", message: str = "
     the task and machine it failed on, and the ending's own words."""
 
     return RunOutcome(ending=ending, task=task, host=host, message=message)
+
+
+def hold_stated(hosts: Collection[str], stated: RunStated) -> None:
+    """Refuse what a run's playbook stated unless it names only ``hosts``,
+    the run's own machines, and fits ``StatedBytes``.
+
+    So a run states nothing about a machine it was not asked on: a worker,
+    even a compromised one, misstates only the machines of the runs it
+    claims.
+    """
+
+    if set(stated.get("readings", {})).difference(hosts):
+        raise ValueError("A run states only what it found on the machines it was run on.")
+    # Measured as ``StatedBytes`` is: compact JSON in UTF-8.
+    if len(json.dumps(stated, separators=(",", ":"), ensure_ascii=False).encode()) > STATED_BYTES:
+        raise ValueError("What the run's playbook stated is larger than the bridge accepts.")
+
+
+def hold_preview(hosts: Collection[str], preview: RunPreview) -> None:
+    """Refuse what a run's playbook wrote of what it changes unless it names
+    only ``hosts``, the run's own machines, and fits ``PreviewText``, for the
+    reason ``hold_stated`` gives."""
+
+    if set(preview).difference(hosts):
+        raise ValueError("A run hands over only what it changes on the machines it was run on.")
+    if sum(len(text.encode()) for text in preview.values()) > PREVIEW_BYTES:
+        raise ValueError("What the run's playbook wrote is larger than the bridge accepts.")

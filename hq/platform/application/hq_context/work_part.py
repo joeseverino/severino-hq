@@ -1,9 +1,9 @@
 """HQ's own work: the units it ships and its credentials renderers, as the
 ``host.unit`` and ``host.render_status`` readings of its machine say."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Annotated, Any, TypedDict
 
 from django.utils import timezone
 lazy from django.db.models import Max, Q
@@ -17,10 +17,12 @@ from hq.domains.control_plane.observations.host import (
     SystemdName,
 )
 lazy from hq.domains.jobs.models import Job as JobRow
-lazy from hq.domains.jobs.runner import RETRY
 lazy from hq.platform.core.models import AuditLog
 
+from ..answer_clock import reached
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
+from ..cadence import WorkerState
+from ..describe import Describe, listed
 from ..display_words import Code
 from ..drawings import Dot, Dots
 from ..findings.backup import OffSiteCopy, off_site_copies
@@ -28,16 +30,17 @@ from ..labels import Listed, capfirst
 from ..linked import Linked
 from ..moments import Span, moment, when_at
 from ..pieces import Partial
-from ..projection import iso, projected
+from ..projection import projected
 from ..tables import Cell, DataTable, Fact, Field, Piece
 from ..tone import Phrase, Tone
-from ..ui import counted
+from ..ui import counted, ended
 lazy from .. import outbound_work
 lazy from ..facts import loaded, stored_snapshots
 lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..findings.unit import unit_state
 lazy from ..freshness import Freshness, freshness
 lazy from ..history import chain_url
+lazy from ..records import saves as record_saves
 lazy from ..work_runs import job_run
 
 
@@ -83,7 +86,7 @@ class Scheduled:
     last_run: datetime | None
     result: str
     tone: Tone
-    # When it is next due; None while it is due now.
+    # When it is next due; None while it runs or nothing is owed.
     next_due: datetime | None
     # Its recent runs, oldest first: filled for each that succeeded.
     runs: Dots | None = None
@@ -185,6 +188,12 @@ def _runs(item: Scheduled) -> Cell:
     return Cell(piece=Piece(Partial.DOTS, {"dots": item.runs}, words="•" * len(item.runs.shown)))
 
 
+def _due(at: datetime | None) -> Cell:
+    if at is None:
+        return Cell()
+    return Cell("Now") if reached(at) else Cell(moment=at)
+
+
 _SCHEDULED_COLUMNS = (
     Field("Scheduled work", value=lambda item: Cell(item.label)),
     Field("Schedule", kind="status", css="optional-col", drop=2, value=lambda item: Cell(item.every)),
@@ -200,7 +209,7 @@ _SCHEDULED_COLUMNS = (
         kind="status",
         css="optional-col",
         drop=1,
-        value=lambda item: Cell(moment=item.next_due) if item.next_due else Cell("Now"),
+        value=lambda item: _due(item.next_due),
     ),
 )
 
@@ -363,12 +372,6 @@ def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
     return tuple(found), ""
 
 
-def _plain(row: WorkUnit | Renderer) -> dict[str, Any]:
-    """A row of words and moments as JSON: every field, each moment in ISO 8601."""
-
-    return {name: iso(value) if isinstance(value, datetime) else value for name, value in asdict(row).items()}
-
-
 def _every(span: timedelta) -> str:
     """A cadence in words: "Hourly", "Daily", "Every 6 hours"."""
 
@@ -400,52 +403,39 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
     """Every piece of work done on a cadence, with its recent runs and when it
     is next due. Four queries, however many jobs there are."""
 
-    declared = [
-        (work.name, work.label, work.every, work.owed)
-        for work in outbound_work.declared_work().values()
-        if work.every is not None
-    ]
+    declared = outbound_work.on_a_cadence()
     if not declared:
         return ()
     now = timezone.now()
     # Only the window a history is drawn from: a cadence of each per dot.
     window = Q()
-    for name, _label, every, _owed in declared:
-        window |= Q(kind=name, created_at__gte=now - every * RECENT)
+    for work, every, _due_at in declared:
+        window |= Q(kind=work.name, created_at__gte=now - every * RECENT)
     recent: dict[str, list[Any]] = {}
     for job in JobRow.objects.filter(window).order_by("-created_at"):
         recent.setdefault(job.kind, []).append(job)
     shown = [str(job.pk) for jobs in recent.values() for job in jobs[:RECENT]]
     chains = dict(AuditLog.objects.filter(operation_id__in=shown).values_list("operation_id", "trace").distinct())
-    names = [name for name, *_rest in declared]
+    names = [work.name for work, *_rest in declared]
     last_seen = dict(
         JobRow.objects.filter(kind__in=names).values("kind").annotate(at=Max("created_at")).values_list("kind", "at")
     )
-    succeeded = dict(
-        JobRow.objects.filter(kind__in=names, state=JobRow.State.SUCCEEDED)
-        .values("kind")
-        .annotate(at=Max("finished_at"))
-        .values_list("kind", "at")
-    )
     found = []
-    for name, label, every, owed in declared:
-        runs = recent.get(name, [])[:RECENT]
+    for work, every, due in declared:
+        runs = recent.get(work.name, [])[:RECENT]
         if runs:
             latest = job_run(runs[0])
             result, tone = str(latest.word.label), latest.tone
         else:
-            result, tone = ("Not run lately", Tone.ATTENTION) if name in last_seen else ("Not done yet", Tone.NEUTRAL)
-        last = succeeded.get(name)
-        due = owed() if owed else last + every if last is not None else None
-        if runs and runs[0].state != JobRow.State.SUCCEEDED and runs[0].finished_at is not None:
-            # A try that ended badly is tried again after RETRY (``runner.due_at``).
-            due = max(filter(None, (due, runs[0].finished_at + RETRY)))
+            result, tone = (
+                ("Not run lately", Tone.ATTENTION) if work.name in last_seen else ("Not done yet", Tone.NEUTRAL)
+            )
         found.append(
             Scheduled(
-                name=name,
-                label=label,
+                name=work.name,
+                label=work.label,
                 every=_every(every),
-                last_run=(runs[0].started_at or runs[0].created_at) if runs else last_seen.get(name),
+                last_run=(runs[0].started_at or runs[0].created_at) if runs else last_seen.get(work.name),
                 result=result,
                 tone=tone,
                 next_due=due,
@@ -455,47 +445,84 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
     return tuple(sorted(found, key=lambda item: item.label))
 
 
-def work_json(work: Work) -> dict[str, Any]:
+class UnitPart(TypedDict):
+    unit: Annotated[str, Describe("The systemd unit's name, as systemd addresses it.")]
+    runs: Annotated[
+        str, Describe("What it starts: the work's name, or the unit it starts; empty for a unit that is the work.")
+    ]
+    last_run: Annotated[str | None, Describe("When that last started, an ISO 8601 date-time; null when not known.")]
+    result: Annotated[str, Describe("How its last run went, in words, such as `Done` or `Failed: exit-code`.")]
+    tone: Annotated[str, Describe(ended(f"How serious `result` is: {listed(Tone)}"))]
+    next_run: Annotated[
+        str | None, Describe("When it next runs, an ISO 8601 date-time; null for a unit on no schedule.")
+    ]
+
+
+class RendererPart(TypedDict):
+    name: Annotated[str, Describe("The renderer's name, which says whose credentials it writes.")]
+    result: Annotated[str, Describe("How its last run went, in words, such as `Refreshed` or `Already current`.")]
+    tone: Annotated[str, Describe(ended(f"How serious that is: {listed(Tone)}"))]
+    attempted: Annotated[str | None, Describe("When it last ran, an ISO 8601 date-time; null when not known.")]
+    succeeded: Annotated[
+        str | None, Describe("When it last confirmed the credentials current, an ISO 8601 date-time; null before.")
+    ]
+
+
+class ScheduledPart(TypedDict):
+    name: Annotated[str, Describe("The scheduled work's name, such as `events.prune`.")]
+    every: Annotated[str, Describe("How often it is done, in words, such as `Every 6 hours`.")]
+    last_run: Annotated[str | None, Describe("When it was last done, an ISO 8601 date-time; null before.")]
+    result: Annotated[str, Describe("What its last run came to, in words, such as `Done` or `Not done yet`.")]
+    next_due: Annotated[
+        str | None, Describe("When it is due again, an ISO 8601 date-time; null while it runs or nothing is owed.")
+    ]
+
+
+class PlaybookWorkerPart(TypedDict):
+    profile: Annotated[str, Describe("The privilege profile whose logins it is lent, such as `read`.")]
+    state: Annotated[str, Describe(ended(f"Whether it reports to HQ: {listed(WorkerState)}"))]
+    seen_at: Annotated[str | None, Describe("When it last reached HQ, an ISO 8601 date-time; null when not known.")]
+    claimed_at: Annotated[str | None, Describe("When it last took work, an ISO 8601 date-time; null before.")]
+    machines: Annotated[list[str], Describe("The machines its logins reach, by name.")]
+
+
+class OwnWork(TypedDict):
+    """The work HQ does itself, on its machine and on its schedules."""
+
+    jobs: Annotated[
+        list[UnitPart],
+        Describe(
+            f"Each systemd unit HQ ships, as last read; empty when they were not, which `readings` says of `{UNIT_KIND}`."
+        ),
+    ]
+    credentials: Annotated[
+        list[RendererPart],
+        Describe(
+            "What last writing each set of credentials to HQ's machine came to; empty when not read, which "
+            f"`readings` says of `{RENDER_STATUS_KIND}`."
+        ),
+    ]
+    scheduled: Annotated[list[ScheduledPart], Describe("What HQ and its extensions do on a schedule.")]
+    playbook_workers: Annotated[
+        list[PlaybookWorkerPart],
+        Describe("The worker that runs playbooks for each privilege profile; empty where HQ runs none."),
+    ]
+
+
+def own_work(work: Work) -> OwnWork:
     reached = reached_by_profile() if work.workers else {}
     return {
-        "read_at": iso(work.read_at),
-        "unread": work.unread,
-        "jobs": [_plain(job) for job in work.jobs],
-        "credentials_unread": work.renderers_unread,
-        "credentials": [_plain(item) for item in work.renderers],
-        "scheduled": [_scheduled_json(item) for item in work.scheduled],
-        "playbook_workers": [_worker_json(worker, reached) for worker in work.workers],
-        "off_site_backups": [_off_site_json(copy) for copy in work.off_site],
-    }
-
-
-def _scheduled_json(item: Scheduled) -> dict[str, Any]:
-    return {
-        "name": item.name,
-        "label": item.label,
-        "every": item.every,
-        "last_run": iso(item.last_run),
-        "result": item.result,
-        "next_due": iso(item.next_due),
-        "recent": [dot.tip for dot in item.runs.dots] if item.runs else [],
-    }
-
-
-def _worker_json(worker: ProfileWorker, reached: dict[str, tuple[str, ...]]) -> dict[str, Any]:
-    return {
-        "profile": worker.profile,
-        "state": worker.standing.state.label,
-        "seen_at": iso(worker.standing.seen_at),
-        "claimed_at": iso(worker.standing.claimed_at),
-        "machines": list(reached.get(worker.profile, ())),
-    }
-
-
-def _off_site_json(copy: OffSiteCopy) -> dict[str, Any]:
-    return {
-        "connection_ref": copy.connection_ref,
-        "key": copy.key,
-        "uploaded_at": iso(copy.uploaded_at),
-        "copies": copy.copies,
-        "late": copy.late(),
+        "jobs": [record_saves.row(job, UnitPart) for job in work.jobs],
+        "credentials": [record_saves.row(item, RendererPart) for item in work.renderers],
+        "scheduled": [record_saves.row(item, ScheduledPart) for item in work.scheduled],
+        "playbook_workers": [
+            record_saves.row(
+                worker.standing,
+                PlaybookWorkerPart,
+                profile=worker.profile,
+                state=worker.standing.state.label,
+                machines=reached.get(worker.profile, ()),
+            )
+            for worker in work.workers
+        ],
     }

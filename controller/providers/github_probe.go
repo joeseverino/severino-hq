@@ -99,31 +99,21 @@ func (r *Registry) githubFingerprints(ctx context.Context, c githubConnection, n
 			return found, err
 		}
 		query, variables := githubProbeQuery(owner, repos)
-		raw, err := r.githubQuery(ctx, token, query, variables)
-		if err != nil {
-			return found, err
-		}
-		answer, err := decodeAnswer[struct {
-			Data   map[string]json.RawMessage `json:"data"`
-			Errors []struct {
-				Message string `json:"message"`
-				Path    []any  `json:"path"`
-			} `json:"errors"`
-		}](raw, "GitHub change query")
+		nodes, failures, err := githubQuery[map[string]json.RawMessage](ctx, r, token, query, variables, "change query")
 		if err != nil {
 			return found, err
 		}
 		unanswered := map[string]bool{}
-		for _, failed := range answer.Errors {
+		for _, failed := range failures {
 			if len(failed.Path) == 0 {
-				return found, &ProviderError{Message: "GitHub refused the change query: " + failed.Message}
+				return found, githubUnread("change query", failures)
 			}
 			alias, _ := failed.Path[0].(string)
 			unanswered[alias] = true
 		}
 		for i, repo := range repos {
 			alias := "r" + strconv.Itoa(i)
-			node := answer.Data[alias]
+			node := nodes[alias]
 			if unanswered[alias] || len(node) == 0 || string(node) == "null" {
 				continue
 			}

@@ -33,7 +33,6 @@ from ..plugins import (
     installed_plugins,
     ordered_attention,
     plugin_capabilities,
-    plugin_health,
 )
 from ..tables import Fact
 
@@ -120,7 +119,7 @@ VALID = PluginManifest(
     source_workflow=".github/workflows/admit-plugin.yml",
     api_version=PLUGIN_API_VERSION,
     integration_provider="example.plugin:integration",
-    navigation=(NavigationItem("Notes", "notes:list", "notes", 40),),
+    navigation=(NavigationItem("notes:list", 40),),
     operator_capabilities=("notes.read", "notes.write"),
     mcp_read_capabilities=("notes.read",),
 )
@@ -220,18 +219,16 @@ class PluginContractTests(TestCase):
 
     def test_integration_surfaces_stay_lazy_and_independent(self):
         dashboard = mock.Mock(return_value=())
-        health = mock.Mock(return_value=True)
+        search = mock.Mock(return_value=())
 
-        with composed(VALID, integration=lambda: PluginIntegration(dashboard=dashboard, health=health)):
+        with composed(VALID, integration=lambda: PluginIntegration(dashboard=dashboard, search=search)):
             ((manifest, contribution),) = installed_integrations()
             self.assertEqual(manifest, VALID)
             # A provider of a shared composition is asked through a derivation;
             # every other is the extension's own callable.
-            self.assertIs(contribution.health, health)
+            self.assertIs(contribution.search, search)
             self.assertEqual(answered_by(contribution.dashboard), answered_by(dashboard))
-            health.assert_not_called()
-            self.assertEqual(plugin_health(), {VALID.id: True})
-            health.assert_called_once_with()
+            search.assert_not_called()
             dashboard.assert_not_called()
 
     def test_only_the_exact_set_cordon_approved_is_installed_in_production(self):

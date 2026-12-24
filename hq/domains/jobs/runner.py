@@ -8,11 +8,12 @@ silently absent.
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 from typing import Any, Final
 
 from django.db import IntegrityError, transaction
+from django.db.models import Count, Max, Q
 from django.utils import timezone
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 
@@ -350,20 +351,36 @@ def _end(job: Job, said: str, ended, *, ok: bool = True, **outcome: Any) -> date
 RETRY = timedelta(hours=1)
 
 
-def due_at(kind: str, every: timedelta, owed: Callable[[], datetime | None] | None = None) -> datetime | None:
-    """When work of ``kind``, about no one subject, next comes due: ``every``
-    after it last succeeded, at once when it never has, or when what it reads
-    is ``owed``, where that is stored; ``RETRY`` after an attempt that failed
-    since, and None while it runs or nothing is owed."""
+# A kind of work done on a cadence: its interval, and when what it reads is owed, where that is stored.
+type Cadence = tuple[str, timedelta, Callable[[], datetime | None] | None]
 
-    jobs = Job.objects.filter(kind=kind, request__subject="")
-    if jobs.filter(state__in=LIVE).exists():
-        return None
-    ended = jobs.exclude(finished_at=None).order_by("-finished_at")
-    succeeded = ended.filter(state=Job.State.SUCCEEDED).values_list("finished_at", flat=True).first()
-    tried = ended.values_list("finished_at", flat=True).first()
-    at = owed() if owed else timezone.now() if succeeded is None else succeeded + every
-    return at if at is None or tried is None or tried == succeeded else max(at, tried + RETRY)
+
+def due_times(work: Iterable[Cadence]) -> dict[str, datetime | None]:
+    """When each kind of ``work``, about no one subject, next comes due: its
+    interval after it last succeeded, at once when it never has, or when what
+    it reads is owed, where that is stored; ``RETRY`` after an attempt that
+    failed since, and None while it runs or nothing is owed."""
+
+    cadences = tuple(work)
+    jobs = Job.objects.filter(kind__in=[kind for kind, *_rest in cadences], request__subject="").values("kind")
+    stood: dict[str, Any] = {
+        row["kind"]: row
+        for row in jobs.annotate(
+            live=Count("pk", filter=Q(state__in=LIVE)),
+            succeeded=Max("finished_at", filter=Q(state=Job.State.SUCCEEDED)),
+            tried=Max("finished_at"),
+        )
+    }
+    found: dict[str, datetime | None] = {}
+    for kind, every, owed in cadences:
+        last = stood.get(kind, {})
+        if last.get("live"):
+            found[kind] = None
+            continue
+        succeeded, tried = last.get("succeeded"), last.get("tried")
+        at = owed() if owed else timezone.now() if succeeded is None else succeeded + every
+        found[kind] = at if at is None or tried is None or tried == succeeded else max(at, tried + RETRY)
+    return found
 
 
 def reap(kind: str | None = None) -> int:

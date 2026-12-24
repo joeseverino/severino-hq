@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"slices"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/api"
@@ -47,12 +46,9 @@ func (r Receiver) perimeter(ctx context.Context, stdout io.Writer) error {
 	})
 }
 
-// tailnetRanges are what a tailnet numbers its machines from.
-var tailnetRanges = api.MustPrefixes("TailnetRange", "enum")
-
-// publicAddresses is every IPv4 address on an interface that is neither
-// private, loopback, link-local nor tailnet: derived, so a machine renumbered
-// or given a second address is still described correctly.
+// publicAddresses is every public IPv4 address (api.PublicAddress) on an
+// interface: derived, so a machine renumbered or given a second address is
+// still described correctly.
 func publicAddresses(addresses []net.Addr) []string {
 	public := []string{}
 	for _, address := range addresses {
@@ -60,15 +56,10 @@ func publicAddresses(addresses []net.Addr) []string {
 		if !ok {
 			continue
 		}
-		ip, ok := netip.AddrFromSlice(network.IP)
-		if !ok || !ip.Unmap().Is4() {
-			continue
+		ip, _ := netip.AddrFromSlice(network.IP)
+		if ip = ip.Unmap(); ip.Is4() && api.PublicAddress(ip) {
+			public = append(public, ip.String())
 		}
-		ip = ip.Unmap()
-		if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || slices.ContainsFunc(tailnetRanges, func(p netip.Prefix) bool { return p.Contains(ip) }) {
-			continue
-		}
-		public = append(public, ip.String())
 	}
 	return public
 }

@@ -6,10 +6,12 @@ package host
 
 import (
 	"fmt"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
-	"github.com/joeseverino/severino-hq/controller/runtime"
 	"regexp"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // The bounds a boot nests: the web unit waits out one render, then the
@@ -89,8 +91,7 @@ const (
 	// StateDir holds what the host records about itself across boots.
 	StateDir = "/var/lib/severino-hq"
 	// ReleaseFile names the image the web unit runs: one digest-pinned
-	// reference, written by a deploy, or by an install moving a compose-run
-	// host to the unit.
+	// reference, written by a deploy.
 	ReleaseFile = StateDir + "/release"
 	// BridgeSocket is where HQ serves the controller's contract, in the
 	// bridge volume. The web container is told it, and the controller mounts
@@ -157,7 +158,7 @@ const (
 	// ConfigCredential is the name a signer's unit hands it ConfigFile by
 	// (LoadCredential=), which its account may not open itself.
 	ConfigCredential = "host.json"
-	// DeployLockDir is root's alone and mounted nowhere (Lock), and the
+	// DeployLockDir is root's alone and mounted nowhere (flock.Lock), and the
 	// tmpfiles rule makes the lock in it at boot, since the socket's service
 	// sees /run read-only.
 	DeployLockDir = "/run/severino-hq-deploy"
@@ -217,7 +218,7 @@ const (
 
 // IdentityLock is the renderer's lock on the connections document and the
 // identities, held shared while a run copies them.
-var IdentityLock = Lock{Path: hostcore.SecretDir + "/ssh.lock", Wait: time.Minute}
+var IdentityLock = flock.Lock{Path: hostcore.SecretDir + "/" + hostcore.IdentityLockName, Wait: hostcore.IdentityLockWait}
 
 // Renderers names each secret renderer on the host and its status document
 // in SecretDir. The name, one HQ declares with the unit that runs it, is all
@@ -226,9 +227,8 @@ var Renderers = []struct{ Name, Status string }{
 	{string(runtime.SecretRendererHQ), "status.json"},
 }
 
-// Volume is a named docker volume and where the container mounts it. The
-// names are the ones the first compose deployment created, so a host keeps
-// its data across the change to a unit-run container.
+// Volume is a named docker volume and where the container mounts it. A host's
+// data is under these names, so one renamed would start HQ empty.
 type Volume struct{ Name, Target string }
 
 // Volumes are HQ's state: the database, uploads, exports and the bridge

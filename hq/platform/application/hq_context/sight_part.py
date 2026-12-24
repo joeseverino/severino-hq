@@ -3,7 +3,7 @@ provider that takes it, and how current each is."""
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, NamedTuple
+from typing import Annotated, NamedTuple, TypedDict
 
 from hq.platform.application.labels import Listed
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
@@ -21,9 +21,10 @@ from ..connections.credential_sight import (
     asked_when,
     sight as sight_of,
 )
+from ..describe import Describe
 from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
 from ..labels import capfirst, dotted, short_commit
-from ..projection import iso, projected
+from ..projection import projected
 from ..tables import Below, Cell, DataTable, Fact, Field, Group, Row
 from ..tone import Phrase, Tone
 from ..ui import counted
@@ -68,8 +69,6 @@ class HqSight:
     """Every reading kind, by the connection provider that takes it."""
 
     groups: tuple[tuple[str, tuple[Standing, ...]], ...] = ()
-    # Providers no connection reads, by label.
-    unconnected: tuple[str, ...] = ()
 
     @property
     def rows(self) -> tuple[Standing, ...]:
@@ -258,7 +257,7 @@ def _age(row: Standing) -> Cell:
     asked = asked_when(seen.kind) if seen.state != NEVER_SWEPT else ""
     clock = asked or (
         capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}")
-        if own_clock(seen.kind) is not None
+        if own_clock(seen.kind) is not None and seen.state != NOT_CONNECTED
         else ""
     )
     left = _untaken(row)
@@ -326,36 +325,26 @@ def sight() -> HqSight:
         or label in reported
         or any(row.sight.state not in (NOT_CONNECTED, NEVER_SWEPT) for row in rows)
     }
-    return HqSight(
-        groups=tuple(sorted(shown.items(), key=lambda group: (group[0] == KEYLESS, group[0]))),
-        unconnected=tuple(sorted(label for label in groups if label not in shown)),
-    )
+    return HqSight(groups=tuple(sorted(shown.items(), key=lambda group: (group[0] == KEYLESS, group[0]))))
 
 
 def sight_tile(seen: HqSight) -> Fact:
     return Fact("Sees", Answer.of(seen.sees, *(seen.behind or (seen.said,))), url=readings_url(), icon="eye")
 
 
-def sight_json(seen: HqSight) -> dict[str, Any]:
+class ReadingCounts(TypedDict):
+    """How current what HQ reads is, counted; `readings` lists each."""
+
+    read: Annotated[int, Describe("How many types of reading HQ holds an answer to.")]
+    out_of_date: Annotated[int, Describe("How many of those are older than they should be.")]
+    could_not_read: Annotated[int, Describe("How many a connection tried and could not read.")]
+    never_read: Annotated[int, Describe("How many nothing has read yet, leaving out those read only when asked.")]
+
+
+def reading_counts(seen: HqSight) -> ReadingCounts:
     return {
         "read": seen.read,
         "out_of_date": seen.stale,
         "could_not_read": seen.failing,
         "never_read": seen.owed,
-        "not_connected": list(seen.unconnected),
-        "readings": [
-            {
-                "kind": row.sight.kind,
-                "label": row.sight.label,
-                "provider": provider,
-                "state": row.sight.state,
-                "records": row.sight.records,
-                "observed_at": iso(row.sight.observed_at),
-                "out_of_date": row.stale,
-                "remedy": row.sight.remedy,
-                "error": row.sight.error,
-            }
-            for provider, rows in seen.groups
-            for row in rows
-        ],
     }

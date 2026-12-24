@@ -3,28 +3,27 @@
 import re
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from pydantic import (
     BaseModel,
-    ConfigDict,
     Field,
     TypeAdapter,
     ValidationError,
-    with_config,
 )
 from pydantic_core import to_json
 
 from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
+from .answers.page import ResourceCollection
 from .contracts import Closed
 from .describe import Describe
 from .field_masks import FieldMaskRefusal, Fields, field_paths, kept_fields, selected
 from .input_errors import pydantic_refusal
-from .integration_specs import PAGE_FIELD, SEARCH_FIELD, SORT_FIELD, ResourceSpec, typed_keys
+from .integration_specs import PAGE_FIELD, SEARCH_FIELD, SORT_FIELD, ResourceSpec, answer_type, typed_keys
 from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .json_schemas import narrowed, sent_schema
-from .projection import MAX_PAGE_SIZE, PageScope, answering, paging
+from .projection import MAX_PAGE_SIZE, PageScope, answering, paging, projection_scope
 from .record_errors import HostRefusal, RecordNotFound
 from .refusal_status import next_call
 from .resource_refusals import (
@@ -381,6 +380,7 @@ def _caller(spec: ResourceSpec, principal: Principal) -> dict[str, Principal]:
     return {"principal": principal} if spec.pass_principal else {}
 
 
+@projection_scope()
 def list_resource(
     name: str,
     query: dict[str, Any] | None = None,
@@ -435,11 +435,16 @@ def list_resource(
         raise RuntimeError(f"Resource {name!r} list handler never cut its page through page_of.")
     invalid = RuntimeError(f"Resource {name!r} list handler returned an invalid collection.")
     try:
-        page = _ANSWERED.validate_python(result, strict=True)
+        _ANSWERED.validate_python(result, strict=True)
     except ValidationError:
         raise invalid from None
+    page = cast("ResourceCollection", result)
     if page["count"] != len(page["items"]):
         raise invalid
+    # A key its page type names nowhere is in no document, so no caller could know what it means.
+    named = {*typed_keys(answer_type(read.reader) or ResourceCollection), *(("totals",) if read.totals else ())}
+    if undeclared := page.keys() - named:
+        raise RuntimeError(f"Resource {name!r} list answers {sorted(undeclared)}, which its page type does not name.")
     items = [{key: value for key, value in item.items() if key in kept} for item in page["items"]]
     if fields is not None:
         items = _masked(spec, items, fields, listed=True)
@@ -463,29 +468,6 @@ def every_item(
         query = {**query, PAGE_FIELD: page["next"]}
 
 
-class PagePosition(TypedDict):
-    """Where a page of a list stands among the others."""
-
-    total: Annotated[
-        int | None, Describe("How many records matched in all, where the list counts them cheaply; else null.")
-    ]
-    truncated: Annotated[
-        bool, Describe("Whether more records follow this page; `next` reads the page after, and is null on the last.")
-    ]
-    next: Annotated[int | None, Describe("The `page` after this one; null on the last.")]
-    previous: Annotated[int | None, Describe("The `page` before this one; null on the first.")]
-
-
-@with_config(ConfigDict(extra="allow"))
-class ResourceCollection(PagePosition):
-    """One page of a list: every list holds these, and may hold metadata of its own."""
-
-    items: Annotated[
-        list[dict[str, Any]], Describe("The page's records, in the list's order, each of its list's item type.")
-    ]
-    count: Annotated[int, Describe("How many records this page holds.")]
-
-
 _ANSWERED = TypeAdapter(ResourceCollection)
 
 
@@ -495,7 +477,7 @@ def masked_kind(spec: ResourceSpec, *, listed: bool) -> type | None:
 
     if listed:
         return spec.listing.item if spec.listing else None
-    return spec.detail.record if spec.detail else None
+    return answer_type(spec.detail.reader) if spec.detail else None
 
 
 def mask_paths(spec: ResourceSpec, *, listed: bool) -> tuple[str, ...]:
@@ -514,6 +496,7 @@ def _masked(spec: ResourceSpec, records: list[Any], fields: Fields, *, listed: b
         raise InvalidResourceInput(spec.name, exc.errors) from exc
 
 
+@projection_scope()
 def get_resource(
     name: str,
     identifier: object,

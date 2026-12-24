@@ -16,6 +16,7 @@ from hq.platform.core.models import ServerError, exception_class
 from . import releases
 from .alike import alike
 from .answer_fields import DateTime, PageUrl
+from .answers.page import ResourceCollection
 from .describe import Describe
 from .display_words import Code
 from .doors import Attribution
@@ -111,7 +112,7 @@ def _item(error: ServerError, live_at: Callable[[Any], Any]) -> ServerErrorItem:
     }
 
 
-def list_errors(*, limit: int = 50) -> dict[str, Any]:
+def list_errors(*, limit: int = 50) -> ResourceCollection:
     """The errors kept, newest first."""
 
     live_at = releases.timeline().live_at
@@ -157,7 +158,7 @@ def _fixed_by(line: releases.Timeline, last: datetime | None) -> releases.Releas
     return releases.link(after[-1]) if after else None
 
 
-def get_error(error_id: str) -> dict[str, Any]:
+def get_error(error_id: str) -> ServerErrorRecord:
     """One error by its id."""
 
     error = ServerError.objects.select_related("user").filter(error_id=error_id).first()
@@ -179,7 +180,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ServerErrorItem,
                 sorts=ListSort.both("-occurred_at", "Newest error", "Oldest error"),
             ),
-            detail=DetailRead(get_error, ServerErrorRecord, example="c53d1f241bb09d9fa8cd94b824d6b58c"),
+            detail=DetailRead(get_error, example="c2cfb816eef73708fc2d71fa36d3fe3e"),
             identifier="error_id",
             # A request id pasted into HQ's search finds its error; the traceback is never indexed.
             search=SearchDefinition.of(

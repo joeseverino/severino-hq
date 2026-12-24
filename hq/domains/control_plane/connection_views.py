@@ -25,7 +25,7 @@ from hq.platform.application.page_body import Body, Checks, Empty, Notice, Reado
 from hq.platform.application.page_reads import setup_part
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.pieces import Partial
-from hq.platform.application.pocket_id_manager import card, registration, sign_in
+from hq.platform.application.pocket_id_manager import MANAGER_SECTION, card, registration, sign_in
 from hq.platform.application.resource_operations import ACTION_CAPABILITY
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
@@ -53,7 +53,7 @@ class ConnectionListView(PageMixin, TemplateView):
 
     @cached_property
     def _connections(self):
-        return connections_context(principal=web_principal(self.request.user), request=self.request)
+        return connections_context(principal=web_principal(self.request.user))
 
     @override
     def get_page_actions(self):
@@ -182,7 +182,7 @@ class ConnectionListView(PageMixin, TemplateView):
             Press(ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], held.resource.key),
             primary=held.resource.applied is not Applied.CHECKED,
         )
-        return Section("Manager client", (*shown, held.checked), id="pocket-id", presses=(check,))
+        return Section("Manager client", (*shown, held.checked), id=MANAGER_SECTION, presses=(check,))
 
     def _sign_in_client(self) -> Section | None:
         """HQ's sign-in client's key: what holds it and its id, or, where the

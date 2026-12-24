@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -63,22 +64,9 @@ print(json.dumps({
 }))
 `
 
-// PortainerSource is the Portainer access the glance needs: where a connection's
-// API is, the headers it takes, and the environments it manages.
-type PortainerSource interface {
-	URL(ref string) (string, error)
-	Headers(ref string) (map[string]string, error)
-	Environments(ctx context.Context, ref string) ([]PortainerEnvironment, error)
-}
-
 // glanceFailed is the token HQ shows for a failed refresh: the contract's
 // failure class when the error carries one.
-func glanceFailed(err error) string {
-	if failure, _, _ := runtime.Classify(err); failure != runtime.FailureClassUnclassified {
-		return string(failure)
-	}
-	return "unclassified"
-}
+func glanceFailed(err error) string { return cmp.Or(string(failureOf(err)), "unclassified") }
 
 func (r *Registry) controllerID() string {
 	if r.ControllerID != "" {
@@ -269,17 +257,13 @@ func (r *Registry) portainerGlance(ctx context.Context, wanted map[string]bool) 
 	machines := []runtime.GlanceObservationMachine{}
 	group, groupCtx := errgroup.WithContext(ctx)
 	for _, ref := range refs {
-		base, err := r.Portainer.URL(ref)
-		if err != nil {
-			return nil, err
-		}
-		headers, err := r.Portainer.Headers(ref)
+		base, headers, err := r.portainerAccess(ref)
 		if err != nil {
 			return nil, err
 		}
 		group.Go(func() error {
 			environments, err := timedStep("call", "environment list", func() ([]PortainerEnvironment, error) {
-				return r.Portainer.Environments(groupCtx, ref)
+				return r.portainerEnvironments(groupCtx, ref)
 			})
 			if err != nil {
 				return err

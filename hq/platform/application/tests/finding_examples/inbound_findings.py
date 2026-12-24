@@ -8,7 +8,7 @@ from ... import readings
 from ...inbound_events import channel
 from ...inbound_findings import READERS
 from . import AT, Example, Examples, Raised, Says, ago, stored
-from .findings.unit import KIND as UNITS, failed, service
+from .findings.unit import KIND as UNITS, failed, off, service
 from .release_findings import CLEAN, SOURCE, hq
 
 SILENT = "The event listener stopped reporting"
@@ -124,6 +124,12 @@ EXAMPLES = (
                 InboundSource.WORKER,
                 timedelta(hours=1),
                 units=(failed(READERS[InboundSource.WORKER]),),
+                raises=(SILENT,),
+            ),
+            heard(
+                InboundSource.WORKER,
+                timedelta(hours=1),
+                units=(off(READERS[InboundSource.WORKER]),),
                 raises=(SILENT,),
             ),
             # HQ declares its reader's unit, read stopped: the unit's start, pressed.

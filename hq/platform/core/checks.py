@@ -13,7 +13,8 @@ from django.conf import settings
 from django.core import checks
 from django.core.exceptions import ImproperlyConfigured
 
-lazy from hq.platform.application.pages import unreached_pages
+lazy from hq.platform.application.domains import page_name
+lazy from hq.platform.application.pages import listed_routes, unreached_pages
 lazy from hq.platform.core import sign_in_key
 
 
@@ -93,4 +94,16 @@ def every_page_is_reached(app_configs=None, **kwargs):
             id="hq.E120",
         )
         for name in unreached_pages()
+    ]
+
+
+@checks.register(checks.Tags.urls)
+def every_listed_page_is_named(app_configs=None, **kwargs):
+    """HQ lists a page by what the page calls itself, so it says so before it is drawn."""
+    return [
+        checks.Error(
+            f"The page {route!r} has no name to be listed by.", hint="Set page_title on its view.", id="hq.E121"
+        )
+        for route in listed_routes()
+        if not page_name(route)
     ]

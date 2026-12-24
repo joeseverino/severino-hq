@@ -70,7 +70,7 @@ under the main they pair up.
 
 A part's own line of small things is `kind="row"`, and needs no rule in a sheet.
 
-Inside a layout the gap is the separation, so a member's own stacking margin is dead space and a
+A layout's gap separates its members, and a
 member is as narrow as its track. No page writes a layout's class or an auto-fit grid of its own:
 the classes are this part's, and `lint:css` refuses `repeat(auto-fit` and `repeat(auto-fill` outside
 the parts that lay out something else inside themselves. A layout with nothing in it draws nothing.
@@ -159,7 +159,7 @@ line of its own; the controls end the title's line, and where the title and they
 by side they wrap to a line of their own under it, so neither squeezes the other. Every line
 after the title has the head's whole width: what the page says about its thing and the lede
 never share a line with the controls. Two controls stand there at every
-width, the lead and the next the page names, and the rest go behind the overflow menu. A head too narrow for three (a container query on
+width, the lead and the head's Refresh, else the next the page names, and the rest go behind the overflow menu. A head too narrow for three (a container query on
 the head) folds the second in too. The lead is chosen by what each control is for, never by where
 it stands: not a copy of the record (`PageAction.keeps`) while anything acts on it, nor a
 destructive one while another is offered, then one that can be pressed, then the page's primary
@@ -279,11 +279,9 @@ head draws no rule and its body adds no frame or inset of its own, and its headi
 subheading as tall as its words, close over what it heads. A part that draws its own title
 (a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
 inside heads itself a level under that title. A dialog is the frame of everything its body
-holds: a section, a form or a card there draws no frame of its own, and sections stand a stack gap
-apart. A `<pre>` in a
-section's body wraps and scrolls only
-in height. Two of one heading name their own ids, and `id` is the section's own (a link to it, a
-region refreshed in place).
+holds: a section, a form or a card there draws no frame of its own. A `<pre>` in a section's body
+wraps and scrolls only in height. Two of one heading name their own ids, and `id` is the section's
+own (a link to it, a region refreshed in place).
 
 `fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
 errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
@@ -293,12 +291,8 @@ a panel like its neighbors: a fold of one table has the table's region, and any 
 folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
 landmark that never pads itself, whatever `css` names: the frame holds the padding.
 
-A section draws its head inside its frame, over a rule, unless its body is one table region and
-nothing else. Then its head stands above the frame so the table reaches its edges (`:has()` in
-surfaces.css decides; a page picks nothing). Frames that share a row start together, so in a
-flow (`{% layout %}`) a table section takes its head inside its frame; elsewhere it keeps its head above. A section's heading that follows a form,
-a table or a list in the same box starts a section of its own: `.section-head` clears what is
-above it by the stack gap, so it is never closer to what came before than to what it heads.
+A section draws its head inside its frame, over a rule, and a table in its body reaches the
+frame's sides.
 
 `edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
 out from those beside it while it is in a state, such as a request waiting for a decision. The
@@ -415,8 +409,8 @@ label with several values holds them as a list inside one fact. Code in a value 
 a chip on each line it wraps to, so a value's first line stands on its label's line and
 a label longer than its column wraps inside its own row; the value keeps a chip's end padding free at its end,
 so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
-popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
-ends with what holds it. A table row's small print, and an approval card's facts, which set its width
+popover, a dialog) or set above what a form changes keeps one pair to a row and sits
+closer. A table row's small print, and an approval card's facts, which set its width
 with its change, keep one pair to a row too. Where it stands
 decides this, never an option, so the same summary drawn on a page and in a dialog takes each
 one's spacing.
@@ -866,8 +860,9 @@ What holds for every row (how a figure was reckoned, what a test corrected for) 
 `note`, said once beneath its rows and never repeated in each row's open line. A state every row
 of two or more says alike (a column of states, or of pills, past the one naming the row, each
 cell the same one word or pill) is said once above the rows, as true of every row ("Both" or
-"All 6" before the value), its column gone (`DataTable.shared`), so no column repeats one
-word down the table and the line never reads as a state of the table itself.
+"All 6" before the value, and its column's heading where the value is words with no mark, as in
+"All 13: TTL 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
+the table and the line never reads as a state of the table itself.
 
 #### filter_bar
 
@@ -923,7 +918,8 @@ did what it says, its "approved by" opening the approval's entry where one was d
 steps run oldest first, each later one's time how long after the first it came; each step and
 the rows beneath it open the one page that holds the whole step (a run's, an approval's entry,
 else its record's), and a title opening the page the table is drawn on is no link. Its headings
-are `history.COLUMNS`, without who did each where `hide_who` is set.
+are `history.COLUMNS`, without who did each where `hide_who` is set or its reader may not read
+the audit log.
 
 #### open_line
 
@@ -944,8 +940,7 @@ compact control with its middle on the first line's. A row's controls stand side
 which their column asks for, and the words beside them wrap first; in a narrow box they take the
 row's last line. Every row's controls end on one edge, and each draws its edge of its own but the
 last, which is quiet only when it sets the row aside (`put_away`, a button). A cell of the row's
-actions is a control whatever its heading says. A sentence in a control cell (what a write gap
-links) is long, so it keeps a measure of `--row-words` as any long value does.
+actions is a control whatever its heading says.
 
 **A row's controls stand in the row.** The rows' actions, or a column of kind `control`, stand at
 every width in the row, every one in the row's cell, with its order and mark, side by side on one
@@ -1349,12 +1344,13 @@ of the change carries stands above the change, whose rows stand in the card with
 own (`{% change_table %}`). A change that compares says its state once, under its
 Status: what approving would do while it waits; once approved, how the work its call queued stands
 (`approval_review.work`), its kind of change once that work is done; else how the request ended
-(`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
+(`approval_review.settled`). Its facts follow: what it does beside the
+values it moves (`ChangePreview.facts`), who asked and when, who settled it and when (or when
 it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what
 waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
 what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
 run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-take (`entry.offer`), one its request's state refuses now (a run in its way, its subject moved, its
+take (`entry.offer`), one its request's state refuses now (its subject moved, its
 asker stopped) drawn refused, its panel saying why, or once approved the run's, opening it where no Run fact does and cancelling it
 while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
 ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
@@ -1468,14 +1464,6 @@ through `Row(actions=)`, drawn as a row's actions as Runs draws a run's Cancel
 button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
 for them.
 
-#### partials/_write_gap.html
-
-A form or a row that would offer a change its connection cannot make offers this instead: what the change
-needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
-after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
-to, and a form through its `gap`, in its verb's place. A page's head draws no gap: its refused
-verbs say the reason in their panels.
-
 ### Forms
 
 #### control_label
@@ -1536,11 +1524,10 @@ and `method="get"` makes it a query with no write token. `bar=True` pins the clo
 screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
 A field's help is its command's meaning (`records.described`), so the form and the command page
 say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-the way back, never a template (`form_fields`, `form_note` from the view). A form whose verb can't be pressed because its
-connection can't make the change passes `gap`; the closing row draws the verb unusable and what it
-needs beside it. One whose reader may run none of the commands its page `runs` draws its verb refused, as any
-press they may not make is, with nothing for the view to say. A form a script or test finds names its `data-` attributes as `hooks`. *Catalog:*
-`form/write-gap`.
+the way back, never a template (`form_fields`, `form_note` from the view). A form whose command would be refused
+whatever it holds, or whose reader may run none of the commands its page `runs`, draws its verb
+refused, as any such press is, and leaves out its `note`, with nothing for the view to say. A form
+a script or test finds names its `data-` attributes as `hooks`.
 
 A form that asks one question is one visible field of a line (words, a number, a date, one
 choice) closed by its verb alone. It draws its button on the field's line where the field keeps

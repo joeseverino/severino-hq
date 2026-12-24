@@ -959,18 +959,6 @@ for _d in (
     with contextlib.suppress(OSError):
         _d.mkdir(parents=True, exist_ok=True)
 
-# ----- Content index (the public site's published-writeups pull) --------------
-# HQ reflects what is live on the public site, mirroring the GitHub refresh:
-# fetch an already-public JSON index over HTTP, gated by a Cloudflare Access
-# service token. See content/content_sync.py.
-# Unset turns the sync off. The project is the one whose public URL serves the
-# index, unless named here.
-CONTENT_INDEX_URL = env_str("CONTENT_INDEX_URL")
-CONTENT_INDEX_PROJECT_SLUG = env_str("CONTENT_INDEX_PROJECT_SLUG")
-CF_ACCESS_CLIENT_ID = env_secret("CF_ACCESS_CLIENT_ID")
-CF_ACCESS_CLIENT_SECRET = env_secret("CF_ACCESS_CLIENT_SECRET")
-
-
 # ----- Development only: Django Debug Toolbar ---------------------------------
 
 # See config/devtools.py. Installed from the dev dependency group, which the image

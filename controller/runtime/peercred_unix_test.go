@@ -12,7 +12,7 @@ import (
 )
 
 // A caller that connects and says nothing holds a socket-activated service
-// no longer than the bound ReadTimeoutOf sets: a read on the blocking
+// no longer than the bound readTimeoutOf sets: a read on the blocking
 // descriptor systemd hands over ends with EAGAIN once the bound passes.
 func TestAReadOnAHandedConnectionEndsAtItsBound(t *testing.T) {
 	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
@@ -26,7 +26,7 @@ func TestAReadOnAHandedConnectionEndsAtItsBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ReadTimeoutOf(raw, 50*time.Millisecond); err != nil {
+	if err := readTimeoutOf(raw, 50*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	ended := make(chan error, 1)

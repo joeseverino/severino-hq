@@ -66,42 +66,69 @@ var notSandbox = []string{
 	"CacheDirectoryMode", "LogsDirectory", "LogsDirectoryMode", "ConfigurationDirectory", "ConfigurationDirectoryMode",
 }
 
-// sandboxProperties is unit's sandbox as systemd-run's properties: every
-// [Service] assignment of the unit's file and each drop-in that reaches it,
-// in the order systemd reads them. A transient unit applies them in that
-// order as a unit file does, an empty one resetting a list, so systemd itself
-// resolves what the unit ends with. systemd keeps a transient unit's
-// specifiers as written (src/core/dbus-util.c, UNIT_ESCAPE_SPECIFIERS), so
-// a template's instance (%i, %I) is put in here, as systemd puts it in when
-// it reads the unit's file.
-func sandboxProperties(dir, unit string, shipped []string, instance string) ([]string, error) {
-	named := strings.NewReplacer("%i", instance, "%I", instance)
+// sandboxProperties is the sandbox of a unit's settings as systemd-run's
+// properties: every [Service] setting in the order systemd reads them. A
+// transient unit applies them in that order as a unit file does, an empty one
+// resetting a list, so systemd itself resolves what the unit ends with.
+func sandboxProperties(settings []setting) []string {
 	var properties []string
-	for _, name := range append([]string{unit}, dropInsOf(unit, shipped)...) {
-		assignments, err := sectionAssignments(filepath.Join(dir, name), "[Service]")
+	for _, set := range settings {
+		if set.section == "[Service]" && !slices.Contains(notSandbox, set.key) {
+			properties = append(properties, "--property="+set.key+"="+set.value)
+		}
+	}
+	return properties
+}
+
+// setting is one Key=value line of a unit, and the section that holds it (as
+// "[Service]").
+type setting struct{ section, key, value string }
+
+// unitSettings is each setting of unit, one of the shipped files under dir or
+// an instance of one, in the order systemd reads them: its file's, then those
+// of each drop-in that reaches it. An instance has its template's file, with
+// %i and %I put in as systemd puts them in when it reads one: a transient
+// unit keeps its specifiers as written (src/core/dbus-util.c,
+// UNIT_ESCAPE_SPECIFIERS).
+func unitSettings(dir, unit string, shipped []string) ([]setting, error) {
+	file, named := unit, strings.NewReplacer()
+	if instance(unit) {
+		file, named = template(unit), strings.NewReplacer("%i", instanceOf(unit), "%I", instanceOf(unit))
+	}
+	var settings []setting
+	for _, name := range append([]string{file}, dropInsOf(unit, shipped)...) {
+		read, err := fileSettings(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
 		}
-		for _, assignment := range assignments {
-			key, _, _ := strings.Cut(assignment, "=")
-			if !slices.Contains(notSandbox, key) {
-				properties = append(properties, "--property="+named.Replace(assignment))
-			}
+		for _, set := range read {
+			set.value = named.Replace(set.value)
+			settings = append(settings, set)
 		}
 	}
-	return properties, nil
+	return settings, nil
 }
 
-// sectionAssignments is each Key=value line of file's section (as
-// "[Service]"), in order, a line continued with a backslash joined to the
-// next (systemd.syntax(7)).
-func sectionAssignments(file, section string) ([]string, error) {
+// ends is the value settings end with for key of section, "" for none.
+func ends(settings []setting, section, key string) string {
+	value := ""
+	for _, set := range settings {
+		if set.section == section && set.key == key {
+			value = set.value
+		}
+	}
+	return value
+}
+
+// fileSettings is each setting of one unit file or drop-in, in order, a line
+// continued with a backslash joined to the next (systemd.syntax(7)).
+func fileSettings(file string) ([]setting, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	var assignments []string
+	var settings []setting
 	in, pending := "", ""
 	lines := bufio.NewScanner(f)
 	for lines.Scan() {
@@ -118,10 +145,10 @@ func sectionAssignments(file, section string) ([]string, error) {
 		case line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";"):
 		case strings.HasPrefix(line, "["):
 			in = line
-		case in == section && strings.Contains(line, "="):
+		case strings.Contains(line, "="):
 			key, value, _ := strings.Cut(line, "=")
-			assignments = append(assignments, strings.TrimSpace(key)+"="+strings.TrimSpace(value))
+			settings = append(settings, setting{in, strings.TrimSpace(key), strings.TrimSpace(value)})
 		}
 	}
-	return assignments, lines.Err()
+	return settings, lines.Err()
 }

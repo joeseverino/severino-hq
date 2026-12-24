@@ -5,7 +5,7 @@ from typing import override
 from django.db.models import Q, QuerySet
 
 from hq.domains.docs_index import services as documentation
-from hq.domains.docs_index.services import DocumentationItem, DocumentationRow
+from hq.domains.docs_index.services import DocumentationRow
 from hq.platform.application.contracts import Effect
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
@@ -94,7 +94,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 filters=FILTERS,
                 totals=documentation.list_totals,
             ),
-            detail=DetailRead(documentation.get_documentation, DocumentationItem, example="rb-upgrade-containers"),
+            detail=DetailRead(documentation.get_documentation, example="rb-upgrade-containers"),
             identifier="doc_id",
             pass_principal=True,
             search=DocumentationSearch.of(

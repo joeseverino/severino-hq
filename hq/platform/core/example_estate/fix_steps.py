@@ -3,7 +3,9 @@ step through the path a real one takes: Fix pressed, its proposal opened by
 the controller, its pull request read with its checks running, failed, or
 passed and carried through the merge and the apply."""
 
+from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 
 from django.utils import timezone
 
@@ -32,8 +34,15 @@ _CHECKS = {
 _SCAN = {CHECKING: "", CHECKS_FAILED: "failure", APPLIED: "success"}
 
 
-def fixing(owner, at: str) -> None:
-    """The thumbnailer's Fix pressed by ``owner`` and left as ``at`` says."""
+# How long each step of an applied one takes: the proposal opened, its checks run, its merge
+# made, the run claimed and done, and its deployment written.
+_PROPOSED, _CHECKED, _MERGING = timedelta(seconds=6), timedelta(minutes=4), timedelta(seconds=9)
+_RAN, _WRITTEN = timedelta(minutes=5), timedelta(seconds=3)
+
+
+def fixing(owner, at: str, *, passes: Callable[[timedelta], None] = lambda _by: None) -> None:
+    """The thumbnailer's Fix pressed by ``owner`` and left as ``at`` says,
+    each step's length said to ``passes``, which a held clock moves on by."""
 
     from hq.platform.application import app_update_open
     from hq.platform.application.capabilities import run_capability
@@ -48,19 +57,22 @@ def fixing(owner, at: str) -> None:
         ).answer
     if refused(answer):
         raise RuntimeError(f"The estate's Fix was refused: {answer}")
-    doors.settled(("github.proposal", "propose"), {"number": _NUMBER, "head_sha": _COMMITTED, "committed": _COMMITTED})
+    proposal = {"number": _NUMBER, "head_sha": _COMMITTED, "committed": _COMMITTED}
+    doors.settled(("github.proposal", "propose"), proposal, works=partial(passes, _PROPOSED))
     proposed = OperationRequest.objects.get(action=OperationRequest.Action.PROPOSE)
     pull = _pull(at, named_by(proposed)["branch"])
+    passes(_CHECKED)
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}", **pull})
     # As the sweep that stored the read does.
     with doors.controller("inventory"):
         app_update_open.fixes_due()
     if at != APPLIED:
         return
-    doors.settled(("github.pull_request", "merge"), {"merge_sha": _MERGED})
+    doors.settled(("github.pull_request", "merge"), {"merge_sha": _MERGED}, works=partial(passes, _MERGING))
+    passes(_RAN)
     _taken(OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__parameters__revision=_MERGED))
     # Each GitHub deployment its run asked for, written by the controller.
-    while doors.settled((delivery.DEPLOYMENT_KIND, "reconcile"), {}):
+    while doors.settled((delivery.DEPLOYMENT_KIND, "reconcile"), {}, works=partial(passes, _WRITTEN)):
         pass
     # Read since: its pull request merged, and the container recreated as the fix leaves it.
     amend(PULL_REQUEST_KIND, change=lambda _each: None, number=_NUMBER)
@@ -77,7 +89,7 @@ def _taken(run: OperationRequest) -> None:
         lease_expires_at=timezone.now() + automation.WORKING_LEASE,
     )
     run.refresh_from_db()
-    automation.finished(run)
+    automation.finished(run, automation.released(BUILT))
 
 
 def _pull(at: str, branch: str) -> dict:

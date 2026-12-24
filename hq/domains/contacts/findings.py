@@ -3,6 +3,7 @@
 from hq.platform.application.findings.model import FindingRule
 from hq.platform.application.findings.steps import Do, Yours
 from hq.platform.application.records.findings import Backlog, backlog
+from hq.platform.application.security import internal_principal
 
 from . import inbox
 
@@ -12,7 +13,7 @@ def _unread() -> int:
     left them. An unreachable store reports nothing outstanding: the outage is
     its connection's to report."""
 
-    return inbox.unread()[0]
+    return inbox.unread(internal_principal("contacts"))[0]
 
 
 RULES: tuple[FindingRule, ...] = (

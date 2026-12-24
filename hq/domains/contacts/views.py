@@ -18,7 +18,7 @@ from django.urls import reverse_lazy
 from django.utils.text import Truncator
 from django.views.generic import FormView, TemplateView
 
-from hq.domains.contacts.services import DELETE, REVIEW, change_gap, find_submission
+from hq.domains.contacts.services import DELETE, REVIEW, find_submission
 from hq.domains.control_plane.provider_adapters.cloudflare import SubmissionStatus
 from hq.platform.application.action_links import Press
 from hq.platform.application.asks import WAITING
@@ -163,7 +163,7 @@ class ContactListView(RecordListMixin, TemplateView):
         aged = ended(f"Showing contacts as of {when_at(current.observed_at)}") if current.observed_at else None
         waiting = _waiting_note(current)
         return (
-            Notice("", Listed(current.problem, aged, join="spaced")) if current.problem else None,
+            Notice("", Listed(ended(current.problem), aged, join="spaced")) if current.problem else None,
             Notice("", waiting, tone="info") if waiting else None,
             *(self.listed(current) if current.counts.total() else (Empty("No messages yet."),)),
         )
@@ -181,7 +181,6 @@ class ContactListView(RecordListMixin, TemplateView):
         tabs = {"": ("All", current.counts.total())} | {
             value: (label, current.counts.get(value, 0)) for value, label in SubmissionStatus.choices
         }
-        gap = change_gap(current)
         return (
             Switch(
                 "Message status",
@@ -207,7 +206,6 @@ class ContactListView(RecordListMixin, TemplateView):
                     Row(
                         tuple(column.cell(each) for column in _MESSAGE_COLUMNS),
                         actions=_row_actions(each),
-                        gap=gap,
                         emphasized=each.get("status") == "unread",
                     )
                     for each in self.records
@@ -266,7 +264,7 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def get_page_actions(self):
-        return (PageAction("Reply by email", self.reply), *(() if change_gap() else _page_actions(self.record)))
+        return (PageAction("Reply by email", self.reply), *_page_actions(self.record))
 
     @cached_property
     def reply(self) -> str:
@@ -298,7 +296,7 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
             ),
             Section(
                 "Your notes",
-                Form(self.review, "Save note", gap=change_gap()),
+                Form(self.review, "Save note"),
             )
             if runs_here(REVIEW)
             else None,
@@ -349,7 +347,6 @@ class ContactDeleteView(CommandPress):
                         (Cell(quoted=Truncator(submission.get("message", "")).chars(200), muted=True),),
                         PageAction.of(Press(DELETE, str(pk), confirms=True)),
                         page_url(Kind.MESSAGE, str(pk)),
-                        gap=change_gap(),
                     ),
                 ),
                 **page_context(

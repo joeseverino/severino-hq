@@ -66,16 +66,8 @@ textarea.code {
 
 /* ----- This connection -------------------------------------------------- */
 
-/* The panel is the connection region, read in a dialog and on a page of its
-   own, its parts a stack gap apart. Margins rather than a grid's gap, so the
-   bottom margin a flow of its sections keeps collapses into the gap instead
-   of adding to it. */
-[data-fragment-name="connection"] > * { margin-block: 0 var(--stack-gap); }
-[data-fragment-name="connection"] > :last-child { margin-block-end: 0; }
-/* The dialog's shell is the panel before it arrives, so it is the same box;
-   its line's own margins, which the panel's stack takes, are kept in its
-   padding. */
-.conn-pending { padding: calc(var(--space-10) + 1em) 0; }
+/* The dialog's shell is the panel before it arrives, so it is the same box. */
+.conn-pending { padding: var(--space-10) 0; }
 
 .conn-headline { display: inline-flex; align-items: center; font-size: var(--text-lg); font-weight: 650; margin: 0; }
 .conn-sub { margin: 0; color: var(--muted); font-size: var(--text-xs); text-align: center; }
@@ -214,7 +206,6 @@ textarea.code {
    where it ends, the tick on the line. Its section is the box its narrow
    layout asks of (layout.css). */
 .check-ladder.is-route { gap: 0; }
-.check-ladder.is-route:not(:last-child) { margin-block-end: var(--stack-gap); }
 .check-ladder.is-route > .ladder-rung {
   --hop-line: 1.25rem;
   --hop-pad: var(--space-3);

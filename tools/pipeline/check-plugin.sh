@@ -123,12 +123,15 @@ if [ -n "$own" ]; then
     exit
 fi
 # The view check reads every routed view's source, the plugin's included, the
-# POST walk holds each routed view that takes a post to the shared write views,
-# and the index check every model's indexes. A package keeps no copy of any of
-# them. Its pages and routes are read where it reaches the host's
-# (installed_pages), the host's own crawl being the host suite's.
+# page walk holds each routed view to a capability of the package's own and
+# each post to the shared write views, the index check reads every model's
+# indexes, and InstalledProviderTests asks each provider over the package's
+# demo. A package keeps no copy of any of them. Its pages and routes are read
+# where it reaches the host's (installed_pages), the host's own crawl being
+# the host suite's.
 "$python" "$hq_root/manage.py" test "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.installed_pages \
-    hq.platform.application.tests.test_architecture_pages.PageReadCapabilityTests.test_a_page_that_takes_a_post_names_the_commands_it_runs \
+    hq.platform.application.tests.test_composed.InstalledProviderTests \
+    hq.platform.application.tests.test_architecture_pages.PageReadCapabilityTests \
     hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests \
     hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \
     hq.platform.core.tests.test_indexes

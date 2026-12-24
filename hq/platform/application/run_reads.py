@@ -27,6 +27,7 @@ from .answers.managed import (
     RequestedActor,
     RequestedInterface,
 )
+from .answers.page import ResourceCollection
 from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
 from .call_envelope import FiledIn
 from .conditions import READY
@@ -309,11 +310,10 @@ def get_run(run_id: str) -> RunItem:
     }
 
 
-def list_work(*, query: str | None = None, limit: int = 50) -> dict[str, Any]:
+def list_work(*, query: str | None = None, limit: int = 50) -> ResourceCollection:
     """HQ's jobs and the automation runs it queued, as one list, a page at a time."""
 
-    page = page_of(work(query or ""), limit)
-    return {**page, "items": [work_item(run) for run in hydrated(page["items"])]}
+    return page_of(work(query or ""), limit, together=lambda rows: [work_item(run) for run in hydrated(rows)])
 
 
 def get_work(work_id: str) -> WorkItem:
@@ -457,7 +457,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ),
                 counted=False,
             ),
-            detail=DetailRead(get_work, WorkItem, example="ce95e75a-c9b7-502f-9d9c-244f9f733b66"),
+            detail=DetailRead(get_work, example="ce95e75a-c9b7-502f-9d9c-244f9f733b66"),
             identifier="id",
             web_route="jobs:list",
         ),
@@ -467,7 +467,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every operation HQ queued, a playbook's run, a scan or work the controller takes: its machines, who "
             "asked and approved it, its state and each task's outcome.",
             Capability.READ,
-            detail=DetailRead(get_run, RunItem, example="ce95e75a-c9b7-502f-9d9c-244f9f733b66"),
+            detail=DetailRead(get_run, example="ce95e75a-c9b7-502f-9d9c-244f9f733b66"),
             identifier="id",
             web_route="jobs:list",
         ),

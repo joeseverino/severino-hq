@@ -32,7 +32,7 @@ type cfWorkersDevSwitches struct {
 }
 
 // cloudflareWorkersDevClose turns the Worker's workers.dev address and Preview URLs off where either is on.
-func (r *Registry) cloudflareWorkersDevClose(ctx context.Context, spec runtime.CloudflareWorkersDevSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) cloudflareWorkersDevClose(ctx context.Context, spec runtime.CloudflareWorkersDevSpec, _ struct{}) (Result, error) {
 	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "")
 	live, err := cloudflareOptional[cfapi.WorkersSubdomain](cloudflareResult(client.WorkerScriptGetSubdomainWithResponse(ctx, spec.AccountID, spec.Worker)))
 	if err != nil {
@@ -42,28 +42,12 @@ func (r *Registry) cloudflareWorkersDevClose(ctx context.Context, spec runtime.C
 	if !live.Enabled && !live.PreviewsEnabled {
 		return result(false, status, "Reconciled", "Its workers.dev address and Preview URLs are off.", "Worker unchanged."), nil
 	}
-	if apply {
-		set, err := cloudflareOptional[cfapi.WorkersSubdomain](cloudflareResult(client.WorkerScriptPostSubdomainWithResponse(ctx, spec.AccountID, spec.Worker, cfWorkersDevSwitches{})))
-		if err != nil {
-			return Result{}, err
-		}
-		status = runtime.CloudflareWorkersDevStatus{Enabled: set.Enabled, PreviewsEnabled: set.PreviewsEnabled}
+	set, err := cloudflareOptional[cfapi.WorkersSubdomain](cloudflareResult(client.WorkerScriptPostSubdomainWithResponse(ctx, spec.AccountID, spec.Worker, cfWorkersDevSwitches{})))
+	if err != nil {
+		return Result{}, err
 	}
+	status = runtime.CloudflareWorkersDevStatus{Enabled: set.Enabled, PreviewsEnabled: set.PreviewsEnabled}
 	return result(true, status, "Reconciled", "Its workers.dev address and Preview URLs were turned off.", "Worker taken off workers.dev."), nil
-}
-
-// accessDestinationHost is the hostname one destination names, as accessDestinationHosts reads it.
-func accessDestinationHost(destination map[string]any) string {
-	kind, _ := destination["type"].(string)
-	host, _ := destination["hostname"].(string)
-	if kind == "public" {
-		uri, _ := destination["uri"].(string)
-		if _, after, found := strings.Cut(uri, "://"); found {
-			uri = after
-		}
-		host, _, _ = strings.Cut(uri, "/")
-	}
-	return hostname(host)
 }
 
 // accessAnswerOnly are the fields Get an Access application answers that
@@ -103,7 +87,10 @@ func withoutNames(app map[string]any, removed []string) (map[string]any, []strin
 	destinations, _ := app["destinations"].([]any)
 	for _, each := range destinations {
 		destination, _ := each.(map[string]any)
-		host := accessDestinationHost(destination)
+		kind, _ := destination["type"].(string)
+		uri, _ := destination["uri"].(string)
+		name, _ := destination["hostname"].(string)
+		host := accessDestinationHost(kind, uri, name)
 		if host != "" && gone(host) {
 			changed = true
 			continue
@@ -112,7 +99,7 @@ func withoutNames(app map[string]any, removed []string) (map[string]any, []strin
 		if host != "" && !slices.Contains(names, host) {
 			names = append(names, host)
 		}
-		if uri, _ := destination["uri"].(string); successor == "" && destination["type"] == "public" {
+		if successor == "" && kind == "public" {
 			successor = uri
 		}
 	}
@@ -153,7 +140,7 @@ func withoutNames(app map[string]any, removed []string) (map[string]any, []strin
 }
 
 // cloudflareAccessNamesRemove takes the declared names off the application where it still names one.
-func (r *Registry) cloudflareAccessNamesRemove(ctx context.Context, spec runtime.CloudflareAccessNamesSpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) cloudflareAccessNamesRemove(ctx context.Context, spec runtime.CloudflareAccessNamesSpec, _ struct{}) (Result, error) {
 	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "")
 	raw, err := cloudflareResult(client.AccessApplicationsGetAnAccessApplicationWithResponse(ctx, spec.AccountID, spec.AppID))
 	if err != nil {
@@ -161,7 +148,7 @@ func (r *Registry) cloudflareAccessNamesRemove(ctx context.Context, spec runtime
 	}
 	app := map[string]any{}
 	if err := json.Unmarshal(raw, &app); err != nil {
-		return Result{}, &ProviderError{Message: "cloudflare answered an Access application HQ cannot read", Err: err}
+		return Result{}, &ProviderError{Message: "Cloudflare answered an Access application HQ cannot read", Err: err}
 	}
 	removed := make([]string, 0, len(spec.Removed))
 	for _, name := range spec.Removed {
@@ -178,10 +165,8 @@ func (r *Registry) cloudflareAccessNamesRemove(ctx context.Context, spec runtime
 	if refused != nil {
 		return Result{}, refused
 	}
-	if apply {
-		if _, err := cloudflareResult(client.AccessApplicationsUpdateAnAccessApplicationWithResponse(ctx, spec.AccountID, spec.AppID, updated)); err != nil {
-			return Result{}, err
-		}
+	if _, err := cloudflareResult(client.AccessApplicationsUpdateAnAccessApplicationWithResponse(ctx, spec.AccountID, spec.AppID, updated)); err != nil {
+		return Result{}, err
 	}
 	return result(true, status, "Reconciled", "The names were taken off the application.", "Access application names removed."), nil
 }

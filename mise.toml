@@ -76,6 +76,13 @@ UV_LOCKED = "1"
 # in the image.
 GOTOOLCHAIN = "local"
 
+# What a gate's `sources` name beside the files it checks, each a brace pattern
+# mise's --affected matches as one: the pins and tasks every gate runs by,
+# and the environment a Python one runs in.
+[vars]
+pins = "{mise.toml,mise.lock,mise-tasks/*.toml,tools/pipeline/toolchain.env}"
+python = "{pyproject.toml,uv.lock}"
+
 [tools]
 node = "26.15.1"
 # The controller's Go is the release go.mod's toolchain line names, its one
@@ -230,8 +237,7 @@ run = 'eval "set -- ${usage_files:-}"; mode=$([ "${usage_fix:-}" = true ] && ech
 env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,testserver", SEVERINO_HQ_PLUGINS = false }
 timeout = "30m"
 depends = [{ task = "setup:browser", args = ["webkit"] }, "setup:lint-tools"]
-usage = 'flag "--fallback-face" help="Draw every page in the system face, as a reader sees it before Inter loads"'
-run = "HQ_BROWSER_FACE=${usage_fallback_face:+fallback} uv run --group browser python -m tools.gate.verdict \"$MISE_TASK_NAME\" python manage.py test {{ vars.labels }} --noinput --parallel auto"
+run = "uv run --group browser python -m tools.gate.verdict \"$MISE_TASK_NAME\" python manage.py test {{ vars.labels }} --noinput --parallel auto"
 
 # A read-only measurement (mise-tasks/audit.toml): mise runs it in its OS
 # sandbox (Seatbelt, Landlock), so whatever words it is handed, it writes only

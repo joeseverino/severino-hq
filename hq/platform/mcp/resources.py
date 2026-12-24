@@ -18,9 +18,10 @@ from mcp.shared.uri_template import UriTemplate
 
 from hq.platform.application import resources as registry
 from hq.platform.application.access import Access, holding
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.held_answer import HELD
 from hq.platform.application.projection import page_of
-from hq.platform.application.resources import ResourceCollection, ResourceSpec
+from hq.platform.application.resources import ResourceSpec
 from hq.platform.application.security import Capability, Principal
 
 SCHEME = "hq"
@@ -66,7 +67,7 @@ class View:
         return VIEW.expand({"view": self.name})
 
 
-def action_queue(principal: Principal) -> dict[str, Any]:
+def action_queue(principal: Principal) -> ResourceCollection:
     """The whole queue, as its kind's list fields keep each item: what a
     person reads it by, and its page in HQ."""
 

@@ -72,7 +72,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
     def get_page_actions(self):
         listing = reverse("core:audit_list")
         awaiting = self._awaiting()
-        waiting = len(awaiting_ids())
+        waiting = len(awaiting_ids(web_principal(self.request.user)))
         # The way to what waits is offered while something does, and on its
         # own view so there is a way back.
         actions: list[PageAction] = []

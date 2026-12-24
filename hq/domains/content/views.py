@@ -60,13 +60,12 @@ class _ContentSectionView(ListPageMixin, TemplateView):
     """One half of the registry, as a table.
 
     The registry is cut once, in ``content.models``. A section states which half
-    it is and its heading; the rest of the table is the content list's own, read
+    it is and its title; the rest of the table is the content list's own, read
     within the section's types, so the two cannot drift apart.
     """
 
     resource = "content"
     content_types: frozenset[str] = frozenset()
-    heading = ""
     # What the head's button and the empty list call a new item here, and
     # the type its form opens on.
     # The words its new-item button says, a variant of content.create.
@@ -75,10 +74,6 @@ class _ContentSectionView(ListPageMixin, TemplateView):
     table_empty = "No writeups or pages yet."
     table_selectable = True
     table_search_placeholder = "Search titles, topics, tags, and notes…"
-
-    @override
-    def get_page_title(self):
-        return self.heading
 
     @override
     def get_page_actions(self):
@@ -159,7 +154,7 @@ class _ContentSectionView(ListPageMixin, TemplateView):
 
 class WriteupListView(_ContentSectionView):
     content_types = WRITEUP_TYPES
-    heading = "Writeups"
+    page_title = "Writeups"
     new_variant = "writeup"
     new_type = ContentItem.Type.ARTICLE.value
     table_empty = "No writeups yet."
@@ -167,7 +162,7 @@ class WriteupListView(_ContentSectionView):
 
 class PageListView(_ContentSectionView):
     content_types = PAGE_TYPES
-    heading = "Pages"
+    page_title = "Pages"
     new_variant = "page"
     new_type = ContentItem.Type.PAGE.value
     table_empty = "No pages yet."
@@ -182,7 +177,7 @@ class ContentListView(_ContentSectionView):
     """
 
     content_types = frozenset(ContentItem.Type)
-    heading = "Content"
+    page_title = "Content"
 
 
 CONTENT_TRAIL = (("Content", reverse_lazy("content:list")),)

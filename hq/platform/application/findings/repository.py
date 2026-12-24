@@ -13,10 +13,12 @@ from typing import Any
 
 from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDABOT, LEAKED_CREDENTIALS, JobFailure
+from hq.domains.projects.models import Project
 from hq.platform.application.routes import reverse
 
-from ..action_links import read_link
+from ..action_links import Press, read_link
 from ..checks import Check
+from ..dependency_updates import DEPENDENCY_UPDATES, RUN_NOW, Updater, updated_by
 from ..derivations import reached
 from ..github_estate import (
     ALERT_PAGES,
@@ -40,7 +42,7 @@ from ..moments import Span, length, moment
 from ..tone import Tone
 from ..ui import counted, ended
 from ..web_addresses import web_url
-from .model import Finding, FindingEstate, FindingRule, Level, Notice, opens
+from .model import Finding, FindingEstate, FindingRule, Follows, Level, Notice, opens
 from .standard import Help, Measured, Per, Standard
 from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
@@ -130,7 +132,14 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
 FAILS = Level(Tone.SERIOUS, "a workflow's latest run on the default branch fails, or a check on its newest commit")
 
 
-def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
+def _failed_deploy(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The finding of each deploy whose failure is what fails the repository ``finding`` is about, by its key."""
+
+    repo = repositories()[finding.part]
+    return failed_on(estate, repo.head.get("sha", ""), tuple(run.url for run in repo.failing_runs))
+
+
+def _failing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     if not repo.failing:
         return
     checks = repo.checks
@@ -151,7 +160,6 @@ def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
         primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
         offers=() if one else runs,
         steps=tuple(dict.fromkeys(step for job in jobs if job in failures and (step := _next_step(failures[job])))),
-        follows=failed_on(estate, sha, tuple(run.url for run in runs)),
     )
     yield finding, f"Was failing on {repo.default_branch}"
 
@@ -216,11 +224,15 @@ def _alert_parts(repo: Repository) -> tuple[tuple[ReadingPart, str], ...]:
     return tuple(found)
 
 
-def _updates_url(repo: Repository) -> str:
-    """The Updates section of the project the repository is, when one is."""
+def _updates_press(repo: Repository, project: Project) -> Press | None:
+    """HQ's dependency update run where it covers ``project``, or the switch
+    that has it cover one nothing else updates, as the project's page offers
+    them; None for a repository its own Renovate or Dependabot updates."""
 
-    project = domains.by_repository().get(repository_key(repo.name))
-    return f"{project.get_absolute_url()}#updates" if project else ""
+    updater = updated_by(project.dependency_updates, repo)
+    if updater is Updater.HQ:
+        return Press(RUN_NOW, project.slug)
+    return Press(DEPENDENCY_UPDATES, project.slug, variant="on") if updater is Updater.NONE else None
 
 
 HIGH = Level(Tone.ATTENTION, "a high severity alert is open")
@@ -232,13 +244,17 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     if not kinds:
         return
     one, many = repo.serious_said
-    unmatched = sum(1 for alert in repo.unmatched_alerts if alert.get("severity") in SERIOUS_ALERTS)
+    unanswered = [alert for alert in repo.unmatched_alerts if alert.get("severity") in SERIOUS_ALERTS]
     unfixed = sum(
         1
         for alert in repo.record.dependabot_alerts or ()
         if alert.get("severity") in SERIOUS_ALERTS and not alert.get("first_patched_version")
     )
-    updates = _updates_url(repo) if unmatched else ""
+    project = domains.by_repository().get(repository_key(repo.name)) if unanswered else None
+    updates = f"{project.get_absolute_url()}#updates" if project else ""
+    # A run opens an update only of a dependency a released version fixes.
+    fixable = any(alert.get("first_patched_version") for alert in unanswered)
+    press = _updates_press(repo, project) if project and fixable else None
     parts = _alert_parts(repo)
     finding = _about(
         repo,
@@ -247,9 +263,9 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
         gist=ended("; ".join(f"{counts} from {part.label}" for part, counts in parts)),
         evidence=(
             *((part.label, counts) for part, counts in parts),
-            *((("No update open", str(unmatched)),) if unmatched else ()),
+            *((("No update open", str(len(unanswered))),) if unanswered else ()),
         ),
-        steps=tuple(_SETTLES[part] for part, _counts in parts),
+        steps=tuple(press if press and part is DEPENDABOT else _SETTLES[part] for part, _counts in parts),
         primary=opens("Open updates", updates) if updates else opens("Open alerts", kinds[0].url),
         offers=kinds if updates or len(kinds) > 1 else (),
         # Every one a Dependabot alert no version fixes yet.
@@ -293,7 +309,12 @@ def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     derive = COMMANDS.get(check.id)
     if derive is None:
         return Help(why=REASONS[check.id], offers=settings)
-    runs = tuple(ByHand(label, command, Why.NOT_GRANTED) for repo in missing for label, command in derive(repo))
+    # A setting is GitHub's API's, whose write the App is not given; an edit of a file is not.
+    runs = tuple(
+        ByHand(label, command, Why.NOT_GRANTED if command.startswith("gh ") else Why.NO_COMMAND)
+        for repo in missing
+        for label, command in derive(repo)
+    )
     called = tuple(
         Do(
             f"{repo.short}: check that this workflow pins its own actions, then require pinning.",
@@ -370,6 +391,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ has no command that fixes a failing run.",
         ),
+        follows=(Follows("deploy-running", _failed_deploy),),
         reads=REPOSITORY_KIND,
         domain=PROJECTS,
         gathered=True,
@@ -399,7 +421,7 @@ RULES: tuple[FindingRule, ...] = (
         _each(_alerts),
         remedy=Yours(
             Do("Upgrade, fix or revoke what each alert names.", label="Fix alerts"),
-            "HQ has no command that acts on these alerts.",
+            "No update HQ can ask for settles these.",
         ),
         reads=REPOSITORY_KIND,
         domain=PROJECTS,

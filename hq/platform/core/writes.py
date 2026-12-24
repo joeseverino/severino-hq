@@ -91,6 +91,12 @@ class PostedOnce(_FormView):
                 raise
             return self._replay(answer)
 
+    def press(self, form: BaseForm) -> Press | None:
+        """What sending ``form`` asks, as far as its address says; None for a
+        view that names no one command."""
+
+        return None
+
     @cached_property
     def form(self) -> Any:
         """The form its page draws: the one refused, with why, else as it is first asked."""
@@ -217,6 +223,12 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
     @property
     def adding(self) -> bool:
         return getattr(self, "object", None) is None
+
+    @override
+    def press(self, form: BaseForm) -> Press | None:
+        if self.adding and self.creates:
+            return Press(self.creates, given=self.request.GET.dict())
+        return Press(self.updates, "" if self.one_row else str(self.stored_identity()))
 
     @property
     def runs(self) -> Runs:
@@ -460,6 +472,13 @@ class CapabilityCommandMixin(PostedOnce):
         """The record it runs on, or None for a command that takes none."""
 
         return self.kwargs[self.target_argument] if self.target_argument else None
+
+    @override
+    def press(self, form: BaseForm) -> Press | None:
+        if not self.submits:
+            return None
+        target = self.target()
+        return Press(self.submits, "" if target is None else str(target), self.request.GET.dict())
 
     def payload(self, form: BaseForm) -> dict[str, Any]:
         """What the form sends its capability: its values as the command takes them."""

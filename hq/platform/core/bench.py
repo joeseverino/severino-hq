@@ -40,7 +40,13 @@ from hq.domains.receipts.models import Receipt
 from hq.platform.application.conditions import READY
 from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.application.security import API_INTERFACE, CONTROLLER_INTERFACE, WEB_INTERFACE, Principal
+from hq.platform.application.security import (
+    API_INTERFACE,
+    CONTROLLER_INTERFACE,
+    WEB_INTERFACE,
+    Principal,
+    web_principal,
+)
 from hq.platform.core.example_estate import automation, doors
 from hq.platform.core.models import AuditLog
 from hq.platform.search_index.services import reproject
@@ -811,7 +817,9 @@ def _runs(scale: float, user) -> None:
     """Automation runs on ``lab-1`` in each state, as the example estate's server has
     (``example_estate.automation``), of the example procedures it adopts."""
 
-    automation.runs(user, server="lab-1", read_on="lab-2", waiting_on="lab-3", past=_count(scale, 120))
+    automation.adopted(web_principal(user))
+    automation.logins()
+    automation.unsettled(user, server="lab-1", read_on="lab-2", waiting_on="lab-3", past=_count(scale, 120))
 
 
 def seed(scale: float = 1.0, owner: Any = None) -> Seeded:

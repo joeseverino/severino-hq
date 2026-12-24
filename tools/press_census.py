@@ -1,10 +1,9 @@
-"""Every press HQ offers for a finding, each a record's page draws in its
-head of a command a workflow's step takes, and each adopted playbook's own
-run from its command's page, what pressing it leaves behind, and which workflow files that work: on the stress estate, the data
-sets named, or on a copy of a real database (``--path``), which it never
-writes to.
-
-    python manage.py press_census [<seed>...] [--every-seed] [--path <database>] [--user <name>]
+"""The press census (``mise run audit:presses``): every press HQ offers for a
+finding, on each rule's own examples and on the data sets asked or a copy of a
+real database, which it never writes to, with each a record's page draws in its
+head of a command a workflow's step takes, and each adopted playbook's own run
+from its command's page: what pressing it leaves behind, and which workflow
+files that work.
 
 Each press a finding offers is pressed as its link submits it (a form as its
 page opens holding, its confirmation ticked), inside a transaction rolled back
@@ -17,7 +16,6 @@ none is of its operation (``OperationRequest.instance``), and no workflow's way 
 
 import logging
 import uuid
-from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +25,6 @@ from django import forms
 from django.contrib import messages
 from django.contrib.messages import get_messages
 from django.core.management import call_command
-from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.test import Client
 from django.test.utils import setup_databases, setup_test_environment, teardown_databases
@@ -47,13 +44,16 @@ from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.steps import OfferedPress, Plays, Runs
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.references import Kind
+from hq.platform.application.resource_capabilities import kind_converges
 from hq.platform.application.security import web_principal
+from hq.platform.application.tests.finding_estates import as_examples_are, firing, standing
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.application.workflow_contracts import ActionLink
-from hq.platform.core import seeds
+from hq.platform.core import example_estate, seeds
 from hq.platform.core.database_copy import on_a_copy
 from hq.platform.core.example_estate import doors
 from hq.platform.core.management.commands.findings_profile import _user
+from tools.task import usage
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,150 +84,6 @@ class Left:
         return not self.refusal and bool(self.operations or self.held or self.declarations or self.reads)
 
 
-class Command(BaseCommand):
-    help = "Every press offered for a finding, what pressing it leaves, and which workflow files that work."
-    requires_system_checks = ()
-
-    @override
-    def add_arguments(self, parser):
-        parser.add_argument("seeds", nargs="*", help="Data sets to press on, by name (seeds.SEEDS); busy without")
-        parser.add_argument("--every-seed", action="store_true", help="Press on every data set HQ has")
-        parser.add_argument("--path", help="A database file to copy and press on, in place of the data sets")
-        parser.add_argument(
-            "--user", help="Whose presses on --path, by username; the operator who signed in last without"
-        )
-
-    @override
-    def handle(self, *args, **options):
-        # A page answered here carries the context it drew, which a form press is read from.
-        setup_test_environment()
-        self._rules()
-        self._sequences()
-        self._presses(self._estates(options))
-
-    def _estates(self, options: dict[str, Any]) -> Iterator[tuple[str, Any]]:
-        if options["path"]:
-            with on_a_copy(Path(options["path"])):
-                call_command("migrate", verbosity=0)
-                yield Path(options["path"]).name, _user(options["user"])
-            return
-        names = list(seeds.SEEDS) if options["every_seed"] else options["seeds"] or ["busy"]
-        databases = setup_databases(verbosity=0, interactive=False)
-        try:
-            # The shell's door with nobody bound, as the seed walk's tests hold it:
-            # each set binds who made each of its writes, and each press its own request.
-            with doors.seeding("press_census"):
-                yield from seeds.each_built(names)
-        finally:
-            teardown_databases(databases, verbosity=0)
-
-    def _table(self, title: str, header: tuple[str, ...], rows: list[tuple[str, ...]]) -> None:
-        self.stdout.write(f"\n## {title} ({len(rows)})\n")
-        self.stdout.write(" | ".join(header))
-        self.stdout.write(" | ".join("---" for _ in header))
-        for row in rows:
-            self.stdout.write(" | ".join(each or "-" for each in row))
-
-    def _rules(self) -> None:
-        raised = _raised_by()
-        rows = []
-        for rule in rules.finding_rules():
-            remedy = rule.remedy
-            capability = remedy.capability if isinstance(remedy, Runs) else ""
-            rows.append(
-                (
-                    rule.name,
-                    type(remedy).__name__,
-                    capability,
-                    _effect(capability),
-                    "finding_run" if isinstance(remedy, Plays) else raised.get(rule.name, ""),
-                )
-            )
-        self._table(
-            "Finding rules, by remedy",
-            ("rule", "remedy", "capability", "effect", "sequence"),
-            sorted(rows, key=lambda row: (row[1], row[0])),
-        )
-
-    def _sequences(self) -> None:
-        rows: list[tuple[str, ...]] = [
-            (spec.name, step.title, step.by, step.takes, _effect(step.takes))
-            for spec in sequences.declared()
-            for step in spec.steps
-            if step.takes
-        ]
-        self._table(
-            "Sequence steps a press takes (StepSpec.takes)",
-            ("sequence", "step", "by", "capability", "effect"),
-            rows,
-        )
-
-    def _presses(self, estates: Iterator[tuple[str, Any]]) -> None:
-        raised: set[str] = set()
-        rows: dict[tuple[str, ...], list[str]] = {}
-        uncovered: dict[tuple[str, ...], list[str]] = {}
-        for name, owner in estates:
-            found = estate_findings(principal=web_principal(owner))
-            tally = Counter(finding.rule for finding in found)
-            self.stdout.write(f"{name}: {len(found)} findings, {len(tally)} rules")
-            pressed: dict[tuple[str, str, str], Left] = {}
-            raised.update(tally)
-            drawn: list[tuple[str, ActionLink | _Head]] = [
-                (finding.rule, link)
-                for finding in found
-                for link in (step.link for step in finding.steps if isinstance(step, OfferedPress))
-            ]
-            drawn.extend(_record_presses(owner))
-            drawn.extend(_command_presses())
-            for rule, link in drawn:
-                if not link.capability:
-                    continue
-                if link.refusal:
-                    row = (
-                        rule,
-                        link.capability,
-                        link.effect,
-                        link.method,
-                        f"drawn refused: {link.refusal}",
-                        "",
-                    )
-                    rows.setdefault(row, []).append(name)
-                    continue
-                once = (link.capability, str(link.target), link.url)
-                if once not in pressed:
-                    pressed[once] = _press(link, owner)
-                left = pressed[once]
-                row = (rule, link.capability, link.effect, link.method, left.said, ", ".join(left.filed))
-                rows.setdefault(row, []).append(name)
-                if left.starts_work and not left.filed:
-                    uncovered.setdefault(row[:5], []).append(name)
-        self._table(
-            "Presses offered for a finding, in a record's head or on a playbook's command page, each pressed as its "
-            "link submits it and rolled back",
-            ("rule", "capability", "effect", "method", "pressing it", "filed under", "data sets"),
-            [(*row, _sets(names)) for row, names in sorted(rows.items())],
-        )
-        self._table(
-            "Rules whose remedy runs a command that no data set here raised",
-            ("rule", "remedy", "capability", "effect"),
-            [
-                (
-                    rule.name,
-                    type(rule.remedy).__name__,
-                    getattr(rule.remedy, "capability", ""),
-                    _effect(getattr(rule.remedy, "capability", "")),
-                )
-                for rule in rules.finding_rules()
-                if isinstance(rule.remedy, Runs | Plays) and rule.name not in raised
-            ],
-        )
-        self._table(
-            "Presses that start work no sequence files",
-            ("rule", "capability", "effect", "method", "pressing it", "data sets"),
-            [(*row, _sets(names)) for row, names in sorted(uncovered.items())],
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class _Head:
     """A press a record's page draws in its head, as the census presses it."""
@@ -238,6 +94,152 @@ class _Head:
     method: str
     refusal: str
     effect: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Estate:
+    """An estate HQ holds while it is read: its name, whose presses are
+    pressed, and each press offered there with the rule or the page offering it."""
+
+    name: str
+    owner: Any
+    offered: list[tuple[str, ActionLink | _Head]]
+
+
+def main() -> None:
+    """The census of what the task was asked (``mise tasks info audit:presses``)."""
+
+    # A page answered here carries the context it drew, which a form press is read from.
+    setup_test_environment()
+    _rules()
+    _sequences()
+    _presses(_estates())
+
+
+def _estates() -> Iterator[_Estate]:
+    asked = usage()
+    if path := asked.text("path"):
+        with on_a_copy(Path(path)):
+            call_command("migrate", verbosity=0)
+            yield _whole(Path(path).name, _user(asked.text("user")))
+        return
+    names = list(seeds.SEEDS) if asked.switch("every_seed") else asked.repeated("seeds")
+    databases = setup_databases(verbosity=0, interactive=False)
+    try:
+        # The shell's door with nobody bound, as the seed walk's tests hold it:
+        # each set binds who made each of its writes, and each press its own request.
+        with doors.seeding("press_census"):
+            yield from _examples()
+            for name, owner in seeds.each_built(names):
+                yield _whole(name, owner)
+    finally:
+        teardown_databases(databases, verbosity=0)
+
+
+def _examples() -> Iterator[_Estate]:
+    """Each example that raises a rule, by the name ``dev:look`` draws it by, with the presses that rule's findings offer."""
+
+    with as_examples_are():
+        for rule, fires in firing().items():
+            for at, example in enumerate(fires, 1):
+                with standing(example):
+                    owner = example_estate.example_owner()
+                    yield _Estate(f"finding/{rule}/{at}", owner, _offered(owner, rule))
+
+
+def _whole(name: str, owner: Any) -> _Estate:
+    """A data set's estate, with every press offered on it."""
+
+    return _Estate(name, owner, [*_offered(owner), *_record_presses(owner), *_command_presses()])
+
+
+def _offered(owner: Any, rule: str = "") -> list[tuple[str, ActionLink | _Head]]:
+    """Each press the findings ``owner`` is told of offer, those of ``rule`` alone where it is given."""
+
+    return [
+        (finding.rule, step.link)
+        for finding in estate_findings(principal=web_principal(owner), rule=rule)
+        for step in finding.steps
+        if isinstance(step, OfferedPress)
+    ]
+
+
+def _table(title: str, header: tuple[str, ...], rows: list[tuple[str, ...]]) -> None:
+    print(f"\n## {title} ({len(rows)})\n")
+    print(" | ".join(header))
+    print(" | ".join("---" for _ in header))
+    for row in rows:
+        print(" | ".join(each or "-" for each in row))
+
+
+def _rules() -> None:
+    raised = _raised_by()
+    rows = []
+    for rule in rules.finding_rules():
+        remedy = rule.remedy
+        capability = remedy.capability if isinstance(remedy, Runs) else ""
+        rows.append(
+            (
+                rule.name,
+                type(remedy).__name__,
+                capability,
+                _effect(capability),
+                "finding_run" if isinstance(remedy, Plays) else raised.get(rule.name, ""),
+            )
+        )
+    _table(
+        "Finding rules, by remedy",
+        ("rule", "remedy", "capability", "effect", "sequence"),
+        sorted(rows, key=lambda row: (row[1], row[0])),
+    )
+
+
+def _sequences() -> None:
+    rows: list[tuple[str, ...]] = [
+        (spec.name, step.title, step.by, step.takes, _effect(step.takes))
+        for spec in sequences.declared()
+        for step in spec.steps
+        if step.takes
+    ]
+    _table(
+        "Sequence steps a press takes (StepSpec.takes)",
+        ("sequence", "step", "by", "capability", "effect"),
+        rows,
+    )
+
+
+def _presses(estates: Iterator[_Estate]) -> None:
+    rows: dict[tuple[str, ...], list[str]] = {}
+    uncovered: dict[tuple[str, ...], list[str]] = {}
+    for estate in estates:
+        pressed: dict[tuple[str, str, str], Left] = {}
+        for rule, link in estate.offered:
+            if not link.capability:
+                continue
+            if link.refusal:
+                said, filed = f"drawn refused: {link.refusal}", ""
+                left = None
+            else:
+                once = (link.capability, str(link.target), link.url)
+                if once not in pressed:
+                    pressed[once] = _press(link, estate.owner)
+                left = pressed[once]
+                said, filed = left.said, ", ".join(left.filed)
+            row = (rule, link.capability, link.effect, link.method, said, filed)
+            rows.setdefault(row, []).append(estate.name)
+            if left and left.starts_work and not left.filed:
+                uncovered.setdefault(row[:5], []).append(estate.name)
+    _table(
+        "Presses offered for a finding, in a record's head or on a playbook's command page, each pressed as its "
+        "link submits it and rolled back",
+        ("rule", "capability", "effect", "method", "pressing it", "filed under", "estates"),
+        [(*row, _sets(names)) for row, names in sorted(rows.items())],
+    )
+    _table(
+        "Presses that start work no sequence files",
+        ("rule", "capability", "effect", "method", "pressing it", "estates"),
+        [(*row, _sets(names)) for row, names in sorted(uncovered.items())],
+    )
 
 
 def _record_presses(owner: Any) -> Iterator[tuple[str, _Head]]:
@@ -349,6 +351,10 @@ def _submitted(link: Any, owner: Any) -> str:
     sent: dict[str, Any] = {}
     for field in form:
         value = field.value()
+        if field.name == getattr(form, "switch", None):
+            # A switch's page offers the state it is not in.
+            sent[field.html_name] = "false" if value else "true"
+            continue
         if value is True or (isinstance(field.field, forms.BooleanField) and field.field.required):
             sent[field.html_name] = "on"
         elif value not in (None, False, "", []):
@@ -372,12 +378,17 @@ class _Rows:
 
 
 def _held() -> _Rows:
-    """The operations, the held requests waiting, each declaration's generation and each read asked, now."""
+    """The operations, the held requests waiting, the generation of each declaration the controller converges and
+    each read asked, now."""
 
     return _Rows(
         frozenset(OperationRequest.objects.values_list("pk", flat=True)),
         ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING).count(),
-        dict(ManagedResource.objects.values_list("key", "generation")),
+        {
+            key: generation
+            for key, kind, generation in ManagedResource.objects.values_list("key", "kind", "generation")
+            if kind_converges(kind)
+        },
         frozenset(ReadRequest.objects.values_list("pk", "requested_at")),
     )
 
@@ -398,11 +409,15 @@ def _filed(operations: frozenset[Any], before: dict[str, tuple[Any, ...]]) -> tu
 
 
 def _ways() -> dict[str, tuple[Any, ...]]:
-    """How each step of every instance of every workflow stands now, by the instance's name."""
+    """How each step of every instance of every workflow stands now, and since when, by the
+    instance's name: a read asked again stands as it did, from a later moment."""
 
     with projection_scope():
         return {
-            f"{spec.name}:{key}": tuple((step.title, step.standing.state) for step in spec.of(subject, key).steps)
+            f"{spec.name}:{key}": tuple(
+                (step.title, step.standing.state, step.standing.since, step.standing.ended)
+                for step in spec.of(subject, key).steps
+            )
             for spec in sequences.declared()
             for key, subject in spec.now(instances.composer()).items()
         }

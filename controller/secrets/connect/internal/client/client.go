@@ -109,14 +109,6 @@ func Privileged(port int) error {
 	return nil
 }
 
-// AnyPort is for a test's in-process server, which cannot listen below 1024.
-func AnyPort(port int) error {
-	if port < 1 || port > 65535 {
-		return ErrEndpoint
-	}
-	return nil
-}
-
 // requireLoopback is the rule the dialer enforces on the address it is about
 // to connect to, whatever the configured endpoint said: IPv4 loopback, on a
 // port the client's rule allows.

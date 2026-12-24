@@ -6,7 +6,7 @@ from django.db.models import Q
 
 from hq.domains.expenses.models import Expense
 from hq.domains.receipts import services as receipts
-from hq.domains.receipts.services import ReceiptRecord, ReceiptRow
+from hq.domains.receipts.services import ReceiptRow
 from hq.platform.application.contracts import Effect
 from hq.platform.application.domains import records_of
 from hq.platform.application.integration_specs import (
@@ -105,7 +105,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Receipt metadata without file contents, storage paths, or URLs.",
             Capability.READ,
             listing=ListRead(receipts.list_receipts, ReceiptQuery, ReceiptRow, sorts=SORTS, toggles=(UNLINKED,)),
-            detail=DetailRead(receipts.get_receipt, ReceiptRecord, example=1),
+            detail=DetailRead(receipts.get_receipt, example=1),
             identifier="id",
             identifier_type=RecordId,
             search=SearchDefinition.of(

@@ -377,23 +377,6 @@ class ReadAgainTests(AdoptionTestCase):
         made = AuditLog.objects.get(object_id=str(self.runs.get().pk), action=AuditLog.Action.CREATED)
         self.assertEqual(made.metadata.get("operation"), ADOPT, "its page's chain is the adoption's")
 
-    def test_a_machine_another_run_holds_leaves_the_read_unasked_and_the_adoption_says_why(self):
-        with self.machines:
-            self.adopt(self.proposed(catalog(*self.ADOPTED)))
-            asked = run_capability(
-                "automation.example.other.run",
-                {"hosts": [APP], "parameters": {}},
-                principal=OPERATOR,
-                idempotency_key="example-run-other",
-            ).answer
-            self.assertTrue(asked.get("queued"), asked)
-
-            answer = self.adopt(self.proposed(self.NEWER), key="example-adopt-2")
-
-        self.assertTrue(answer["adopted"], answer)
-        self.assertNotEqual(answer["message"], "Adopted.", "it says why the read was not asked")
-        self.assertEqual([run.resource.key for run in self.runs], ["automation-example-other"])
-
     def test_an_adopter_who_may_not_run_the_read_adopts_and_asks_for_nothing(self):
         adopts_only = Principal("example-adopter", "web", frozenset({Capability.ADOPT_PLAYBOOKS}))
         with self.machines:

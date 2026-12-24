@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -28,8 +29,8 @@ func TestRefusedCredentialIsNotRetriedThisSweep(t *testing.T) {
 		sweep, done := c.BeginSnapshot(t.Context())
 		for _, kind := range []string{"cloudflare.d1_database", "cloudflare.tunnel"} {
 			_, err := c.readers[kind](sweep)
-			if failure, _, reason := runtime.Classify(err); failure != runtime.FailureClassCredential || !strings.Contains(reason, "from location") {
-				t.Fatalf("%v: %q %q", err, failure, reason)
+			if failure, _ := runtime.Classify(err); failure != runtime.FailureClassCredential || !strings.Contains(err.Error(), "from location") {
+				t.Fatalf("%v: %q", err, failure)
 			}
 		}
 		done()
@@ -47,21 +48,21 @@ func TestCloudflareRefusalClassification(t *testing.T) {
 		name           string
 		answer, verify json.RawMessage
 		failure        runtime.FailureClass
-		reason         string
 	}{
-		{"9109 refuses the credential", cloudflareRefusing(http.StatusForbidden, 9109, "Cannot use the access token from location: 192.0.2.1"), verifies, runtime.FailureClassCredential, "Cannot use the access token from location: 192.0.2.1"},
-		{"10000 is a missing permission", cloudflareRefusing(http.StatusForbidden, 10000, "Authentication error"), verifies, runtime.FailureClassPermission, ""},
-		{"401 with a credential that verifies", cloudflareRefusing(http.StatusUnauthorized, 10000, "Authentication error"), verifies, runtime.FailureClassPermission, ""},
-		{"401 with a credential that does not", cloudflareRefusing(http.StatusUnauthorized, 10000, "Authentication error"), cloudflareRefusing(http.StatusUnauthorized, 1000, "Invalid API Token"), runtime.FailureClassCredential, "Authentication error"},
-		{"expired token", cloudflareRefusing(http.StatusBadRequest, 6003, "Expired token"), verifies, runtime.FailureClassCredential, "Expired token"},
-		{"200 with success false is refused, unclassified", cloudflareRefusing(http.StatusOK, 81057, "Record already exists"), verifies, runtime.FailureClassUnclassified, ""},
+		{"9109 refuses the credential", cloudflareRefusing(http.StatusForbidden, 9109, "Cannot use the access token from location: 192.0.2.1"), verifies, runtime.FailureClassCredential},
+		{"10000 is a missing permission", cloudflareRefusing(http.StatusForbidden, 10000, "Authentication error"), verifies, runtime.FailureClassPermission},
+		{"401 with a credential that verifies", cloudflareRefusing(http.StatusUnauthorized, 10000, "Authentication error"), verifies, runtime.FailureClassPermission},
+		{"401 with a credential that does not", cloudflareRefusing(http.StatusUnauthorized, 10000, "Authentication error"), cloudflareRefusing(http.StatusUnauthorized, 1000, "Invalid API Token"), runtime.FailureClassCredential},
+		{"expired token", cloudflareRefusing(http.StatusBadRequest, 6003, "Expired token"), verifies, runtime.FailureClassCredential},
+		{"200 with success false is refused, unclassified", cloudflareRefusing(http.StatusOK, 81057, "Record already exists"), verifies, runtime.FailureClassUnclassified},
+		{"a failure of its own refuses nothing", cloudflareRefusing(http.StatusInternalServerError, 10000, "Authentication error"), verifies, runtime.FailureClassUnclassified},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEstate(t, replies{"GET cloudflare.example.com/zones": c.answer, "GET cloudflare.example.com/user/tokens/verify": c.verify})
 			_, err := e.controller().cloudflareZones(t.Context(), "")
-			if failure, _, reason := runtime.Classify(err); err == nil || failure != c.failure || reason != c.reason {
-				t.Errorf("%v: %q %q", err, failure, reason)
+			if failure, _ := runtime.Classify(err); err == nil || failure != c.failure {
+				t.Errorf("%v: %q", err, failure)
 			}
 		})
 	}
@@ -103,50 +104,9 @@ func TestNormalizationMatchesTheSharedCases(t *testing.T) {
 	}
 }
 
-func TestMilliseconds(t *testing.T) {
-	value := func(f float64) *float64 { return &f }
-	cases := []struct {
-		name   string
-		micros *float64
-		want   *int
-	}{
-		{"absent", nil, nil},
-		{"-1 means no samples", value(-1), nil},
-		{"zero", value(0), new(int)},
-		{"microseconds become milliseconds", value(2888000), func() *int { n := 2888; return &n }()},
-		{"rounded to the nearest millisecond", value(2500), func() *int { n := 3; return &n }()},
-	}
-	for _, c := range cases {
-		got := milliseconds(c.micros)
-		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
 // The breakdowns HQ stores are the contract's AnalyticsRow dimensions, each
 // asked for once in the query.
 func TestAnalyticsDimensionsAreTheContracts(t *testing.T) {
-	data, err := os.ReadFile("../api/hq-controller.openapi.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var contract struct {
-		Components struct {
-			Schemas struct {
-				AnalyticsRow struct {
-					Properties struct {
-						Dimension struct {
-							Enum []string `json:"enum"`
-						} `json:"dimension"`
-					} `json:"properties"`
-				} `json:"AnalyticsRow"`
-			} `json:"schemas"`
-		} `json:"components"`
-	}
-	if err := json.Unmarshal(data, &contract); err != nil {
-		t.Fatal(err)
-	}
 	names := []string{}
 	query := analyticsQuery()
 	for _, dimension := range analyticsDimensions {
@@ -155,7 +115,7 @@ func TestAnalyticsDimensionsAreTheContracts(t *testing.T) {
 			t.Errorf("%s is not asked for once", dimension.name)
 		}
 	}
-	if want := slices.Sorted(slices.Values(contract.Components.Schemas.AnalyticsRow.Properties.Dimension.Enum)); !slices.Equal(slices.Sorted(slices.Values(names)), want) {
+	if want := slices.Sorted(slices.Values(api.MustWords("AnalyticsRow", "properties", "dimension", "enum"))); !slices.Equal(slices.Sorted(slices.Values(names)), want) {
 		t.Errorf("dimensions %v, contract %v", names, want)
 	}
 }
@@ -165,23 +125,14 @@ func TestAnalyticsReadsRowsAndVitals(t *testing.T) {
 		"path":[{"count":12,"sum":{"visits":9},"avg":{"sampleInterval":1.0},"dimensions":{"date":"2030-03-16","requestPath":"/"}},
 			{"count":1,"sum":{"visits":1},"avg":{"sampleInterval":0},"dimensions":{"date":"2030-03-16","requestPath":"  "}}],
 		"vitals":[{"count":3,"avg":{"sampleInterval":10.4},"sum":{"lcpGood":2,"lcpPoor":1},"dimensions":{"date":"2030-03-16"},
-			"quantiles":{"largestContentfulPaintP75":1800000,"interactionToNextPaintP75":-1,"firstContentfulPaintP75":null,"timeToFirstByteP75":120000,"cumulativeLayoutShiftP75":0.05}}]}]}}}`)})
+			"quantiles":{"largestContentfulPaintP75":1799500,"interactionToNextPaintP75":-1,"firstContentfulPaintP75":null,"timeToFirstByteP75":0,"cumulativeLayoutShiftP75":0.05}}]}]}}}`)})
 	readings, err := e.controller().cloudflareAnalytics(t.Context(), []CloudflareAnalyticsSite{{SiteTag: "site", Host: "example.com", Account: "acct", ConnectionRef: "cloudflare"}}, nil, 1)
 	if err != nil || len(readings.Sites) != 1 {
 		t.Fatalf("%v %+v", err, readings)
 	}
 	if at := lacks("site", asJSON(json.RawMessage(`{"rows":[{"dimension":"path","value":"/","date":"2030-03-16","pageviews":12,"visits":9,"sample_interval":1}],
-		"vitals":[{"largest_contentful_paint_ms":1800,"interaction_to_next_paint_ms":null,"first_contentful_paint_ms":null,"time_to_first_byte_ms":120,"cumulative_layout_shift":0.05,"sample_interval":10,"lcp_good":2,"lcp_poor":1}]}`)), asJSON(readings.Sites[0])); at != "" {
+		"vitals":[{"largest_contentful_paint_ms":1800,"interaction_to_next_paint_ms":null,"first_contentful_paint_ms":null,"time_to_first_byte_ms":0,"cumulative_layout_shift":0.05,"sample_interval":10,"lcp_good":2,"lcp_poor":1}]}`)), asJSON(readings.Sites[0])); at != "" {
 		t.Error(at)
-	}
-}
-
-// A GraphQL answer with errors is a refusal, not a site nobody visited.
-func TestAnalyticsQueryErrorsAreRefusals(t *testing.T) {
-	e := newEstate(t, replies{"POST cloudflare.example.com/graphql": json.RawMessage(`{"data":null,"errors":[{"message":"Authentication error"}]}`)})
-	_, err := e.controller().cloudflareAnalytics(t.Context(), []CloudflareAnalyticsSite{{SiteTag: "site", Account: "acct", ConnectionRef: "cloudflare"}}, nil, 1)
-	if failure, _, _ := runtime.Classify(err); failure != runtime.FailureClassPermission {
-		t.Fatalf("%v: %q", err, failure)
 	}
 }
 

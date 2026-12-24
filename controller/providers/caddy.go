@@ -24,9 +24,8 @@ const caddyRole = "caddy"
 
 // Why a route carries no certificate, when the edge could not say.
 const (
-	caddyNoCertificateOperation = "the edge target does not report its certificates; " + edge.Redeploy
-	caddySomeUnreported         = "the edge loads %d certificates from files and its target reports %d; " + edge.Redeploy
-	caddyManagesCertificate     = "Caddy manages this name's certificate itself, and the edge reports only the certificate it loads from a file"
+	caddySomeUnreported     = "the edge loads %d certificates from files and its target reports %d"
+	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the edge reports only the certificate it loads from a file"
 )
 
 const caddyFileHeader = "# Written by Severino HQ. Edits here are replaced on the next reconcile;\n" +
@@ -204,20 +203,13 @@ func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConf
 	}
 	leaves, err := r.Commands.SSH(ctx, ref, edge.OperationCertificates, nil)
 	if err != nil {
-		older, unanswered := r.Commands.SSH(ctx, ref, edge.OperationCertificate, nil)
-		if unanswered != nil {
-			return nil, "its certificates were not read: " + err.Error()
-		}
-		leaves = older
+		return nil, "its certificates were not read: " + err.Error()
 	}
 	certificates, err := pemCertificates(leaves)
 	if err != nil {
 		return nil, "its certificate did not parse: " + err.Error()
 	}
-	switch {
-	case len(certificates) == 0:
-		return nil, caddyNoCertificateOperation
-	case len(certificates) < len(loaded):
+	if len(certificates) < len(loaded) {
 		return certificates, fmt.Sprintf(caddySomeUnreported, len(loaded), len(certificates))
 	}
 	return certificates, ""
@@ -335,16 +327,13 @@ func renderCaddyRoutes(routes []runtime.CaddyRouteInFile, certificateDirectory s
 }
 
 // caddyReconcile converges the complete route file one resolved resource
-// stands for. The file is rendered, and so checked, in a plan as well.
-func (r *Registry) caddyReconcile(ctx context.Context, spec runtime.CaddyRouteSpec, _ Object, apply bool) (Result, error) {
+// stands for.
+func (r *Registry) caddyReconcile(ctx context.Context, spec runtime.CaddyRouteSpec, _ Object) (Result, error) {
 	rendered, err := renderCaddyRoutes(spec.Routes, spec.CertificateDirectory)
 	if err != nil {
 		return Result{}, err
 	}
 	status := runtime.CaddyRouteStatus{Routes: len(spec.Routes)}
-	if !apply {
-		return Result{Changed: true, Status: status, Conditions: []Condition{}, Message: "Would write the routes this edge serves."}, nil
-	}
 	if _, err := r.Commands.SSH(ctx, spec.ConnectionRef, edge.OperationRoutesWrite, []byte(rendered)); err != nil {
 		return Result{}, err
 	}

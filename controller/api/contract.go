@@ -134,3 +134,15 @@ func MustAdmit(schema string, path ...string) func(string) bool {
 	limit := MustLimit(schema, append(slices.Clip(path), "maxLength")...)
 	return func(value string) bool { return len(value) <= limit && pattern.MatchString(value) }
 }
+
+// tailnetRanges are what a tailnet numbers its machines from.
+var tailnetRanges = MustPrefixes("TailnetRange", "enum")
+
+// PublicAddress is whether ip is one the internet routes: none of this
+// machine's own, a private network's or a tailnet's, an IPv4 address written
+// as IPv6 included.
+func PublicAddress(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() &&
+		!slices.ContainsFunc(tailnetRanges, func(p netip.Prefix) bool { return p.Contains(ip) })
+}

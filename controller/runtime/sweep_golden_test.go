@@ -50,7 +50,7 @@ func TestASweepDoesWhatEachGoldenVerdictSays(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w, b, p := newWorker()
 			b.Responses["sweep-due"] = verdict
-			if _, err := w.Run(t.Context(), true); err != nil {
+			if _, err := w.Run(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			if !verdict.Due {

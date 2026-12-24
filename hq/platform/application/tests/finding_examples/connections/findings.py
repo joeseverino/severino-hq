@@ -18,6 +18,13 @@ TAILNET = {
     )
 }
 RECONCILE = "infrastructure.resource.reconcile"
+# A refused credential as the controller reports it: HQ's sentence, the provider's words behind it.
+BLOCKED = (
+    "Cloudflare refused HQ's credential",
+    "HTTP 403: Cannot use the access token from location: 192.0.2.1",
+)
+# The controller every estate has, which the report under test leaves out.
+LEFT_OUT = on("Tailscale", "No longer reported")
 
 
 def ssh(*, reachable: bool, raises: tuple[Says, ...] = ()) -> Example:
@@ -97,17 +104,28 @@ EXAMPLES = (
                             ),
                         ),
                     ),
+                    LEFT_OUT,
                 ),
             ),
-            # A credential refused says refused, in the provider's words.
+            # A credential refused says refused, the provider's words with its evidence.
             Example(
-                readings={"cloudflare.alert": stored(reachable=False, refusal=CREDENTIAL_REFUSAL, error="x")},
+                readings={
+                    "cloudflare.alert": stored(
+                        reachable=False, refusal=CREDENTIAL_REFUSAL, error=BLOCKED[0], detail=BLOCKED[1]
+                    )
+                },
                 given=lambda: connection("cloudflare_api", "example-cf"),
-                raises=(on("Cloudflare API", "Credential refused"),),
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Credential refused"),
+                        evidence=(("Error", BLOCKED[0]), ("Said", BLOCKED[1]), ("Last checked", "just now")),
+                    ),
+                ),
             ),
             # An address that is not the API is said to be one.
             Example(
-                given=signed_in, raises=(on("Nginx Proxy Manager", "The address is not Nginx Proxy Manager's API"),)
+                given=signed_in,
+                raises=(on("Nginx Proxy Manager", "The address is not Nginx Proxy Manager's API"), LEFT_OUT),
             ),
         ),
         quiet=(ssh(reachable=True),),

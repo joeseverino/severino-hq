@@ -22,7 +22,7 @@ def contributor(name, *, dashboard):
         id=f"example.{name}",
         label=f"Example {name}",
         origin="extension",
-        navigation=(NavigationItem(f"Example {name}", "dashboard", "", 900),),
+        navigation=(NavigationItem("dashboard", 900),),
         integration=PluginIntegration(dashboard=dashboard),
     )
 

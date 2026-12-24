@@ -195,6 +195,11 @@ class ListWidget(forms.Widget):
     # about something HQ is watching, and gives no way to tell which is which.
     notes: Mapping[str, str] = frozendict()
 
+    # Each row is named by the label's own id (``render``), so the label points at no one input.
+    @override
+    def id_for_label(self, id_):
+        return ""
+
     @override
     def value_from_datadict(self, data, files, name):
         if isinstance(data, MultiValueDict):

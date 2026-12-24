@@ -205,9 +205,7 @@ def _part_edit(part: Any, *, read_only: bool, here: str) -> tuple[PageAction, ..
     """The edit its declaration offers, which comes back to ``here``."""
 
     claim = None if read_only else part.claim
-    edit = (
-        claim.offered.edit(claim.resource_key, **({"next": here} if here else {})) if claim and claim.offered else None
-    )
+    edit = claim.offered.edit_in_row(claim.resource_key, here) if claim and claim.offered else None
     return (edit,) if edit else ()
 
 

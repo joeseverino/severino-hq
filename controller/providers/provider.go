@@ -4,6 +4,7 @@ package providers
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -34,19 +35,17 @@ func decodeAs[T any](raw []byte, message string) (T, error) {
 	return out, nil
 }
 
-// readRefused is why what could not be read, by its class: the credential
-// refused, or the permission it needs. Any other failure keeps its own words.
+// readRefused is why what could not be read, with the permission it needs where
+// one was refused.
 func readRefused(err error, what, needs string) error {
-	switch failure, _, _ := runtime.Classify(err); failure {
-	case runtime.FailureClassCredential:
-		return &ProviderError{Message: what + ": credential refused", Failure: failure, Err: err}
-	case runtime.FailureClassPermission:
-		return &ProviderError{Message: what + " needs " + needs, Failure: failure, Err: err}
+	if refused, ok := errors.AsType[*ProviderError](err); !ok {
+		return &ProviderError{Message: what, Err: err}
+	} else if refused.Failure == runtime.FailureClassPermission {
+		lacking := *refused
+		lacking.Message += ": it needs " + needs
+		err = &lacking
 	}
-	if _, ok := errors.AsType[*ProviderError](err); ok {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return &ProviderError{Message: what, Err: err}
+	return fmt.Errorf("%s: %w", what, err)
 }
 
 // recast is an answer as the contract's type that names the same JSON.
@@ -89,33 +88,32 @@ type Transport interface {
 // resource's spec and observed payloads, opaque in the bridge contract. Handlers
 // are written against their kind's types and registered through act, which
 // decodes once, here at the boundary.
-type Action func(context.Context, Object, Object, bool) (Result, error)
+type Action func(context.Context, Object, Object) (Result, error)
 
 // act registers handler for one of the actions the contract names. The spec
 // decodes into S, the contract's type for the kind's, and the observed payload
 // into O. A spec that does not decode is refused with the decoder's own error.
 // An observed payload is what HQ stored of an earlier read, so one that does
 // not decode is read as far as it goes, as an unobserved resource is.
-func act[S, O any](r *Registry, action runtime.ResourceAction, handler func(context.Context, S, O, bool) (Result, error)) {
-	actRefusing(r, action, handler, "", false)
+func act[S, O any](r *Registry, action runtime.ResourceAction, handler func(context.Context, S, O) (Result, error)) {
+	actRefusing(r, action, handler, "")
 }
 
 // actRefusing is act with a spec that does not decode refused in invalid's
-// words, and, when planReadsNoSpec, refused only when applying, for an action
-// whose plan answers without reading the spec.
-func actRefusing[S, O any](r *Registry, action runtime.ResourceAction, handler func(context.Context, S, O, bool) (Result, error), invalid string, planReadsNoSpec bool) {
+// words.
+func actRefusing[S, O any](r *Registry, action runtime.ResourceAction, handler func(context.Context, S, O) (Result, error), invalid string) {
 	name, verb, _ := strings.Cut(string(action), ":")
 	kind := runtime.ResourceKind(name)
 	mustSpec(kind, reflect.TypeFor[S]())
-	r.action(kind, verb, func(ctx context.Context, rawSpec, rawObserved Object, apply bool) (Result, error) {
+	r.action(kind, verb, func(ctx context.Context, rawSpec, rawObserved Object) (Result, error) {
 		spec, err := decodePayload[S](rawSpec)
-		if err != nil && (apply || !planReadsNoSpec) {
+		if err != nil {
 			if invalid != "" {
 				return Result{}, &ProviderError{Message: invalid}
 			}
 			return Result{}, err
 		}
-		return handler(ctx, spec, lastSeen[O](rawObserved), apply)
+		return handler(ctx, spec, lastSeen[O](rawObserved))
 	})
 }
 
@@ -139,6 +137,9 @@ type Registry struct {
 	// Supplied is every connection this run was given, each a typed value.
 	Supplied runtime.Connections
 	HTTP     Transport
+	// Roots is what a server's certificate is trusted by (runtime.Roots);
+	// nil is the system's alone.
+	Roots    *x509.CertPool
 	Now      func() time.Time
 	Commands *Commands
 	TLS      TLSDialer
@@ -146,10 +147,6 @@ type Registry struct {
 	Resolve func(ctx context.Context, host string) (string, error)
 	// Dial reports whether a TCP connection to address:port is accepted.
 	Dial func(ctx context.Context, address string, port int) bool
-	// PublishedContainers is the containers the sweep found, with their ports.
-	PublishedContainers func(context.Context) ([]PublishedContainer, error)
-	// Portainer is the Portainer access the dashboard glance reads containers through.
-	Portainer PortainerSource
 	// Units acts on the systemd unit a container's label names; nil reaches
 	// no machine, and a container a unit runs is then left alone.
 	Units UnitControl
@@ -194,9 +191,9 @@ type Registry struct {
 	// githubLedger is what this sweep has spent of each GitHub App
 	// installation's hourly allowance (github_limit.go).
 	githubLedger *githubLedger
-	// refusedCredentials holds, for this sweep, each Cloudflare credential prefix
-	// refused outright and why; nil outside a sweep.
-	refusedCredentials map[string]string
+	// refusedCredentials holds, for this sweep, each Cloudflare credential
+	// refused outright, by its ref, and its refusal; nil outside a sweep.
+	refusedCredentials map[string]error
 	// zoneIDs maps a Cloudflare zone name to its id for the controller's life.
 	zoneIDs map[string]string
 	// analyticsSites keeps each measured site's account and host between
@@ -209,9 +206,9 @@ type cachedRead struct {
 	err   error
 }
 
-func New(env runtime.Environment, held runtime.Connections, transport Transport) *Registry {
+func New(env runtime.Environment, held runtime.Connections, transport Transport, roots *x509.CertPool) *Registry {
 	r := &Registry{
-		Env: env, Supplied: held, HTTP: transport, Commands: &Commands{Env: env, Supplied: held}, TLS: NetTLSDialer{CAFile: env.CAFile}, Now: time.Now,
+		Env: env, Supplied: held, HTTP: transport, Roots: roots, Commands: &Commands{Env: env, Supplied: held}, TLS: NetTLSDialer{Roots: roots}, Now: time.Now,
 		actions: map[actionKey]Action{}, readers: map[string]Reader{}, turns: map[string]readTurn{}, held: map[string]heldSource{}, probes: map[runtime.ConnectionProvider]Probe{}, zoneIDs: map[string]string{},
 	}
 	r.admitAdGuard()
@@ -330,7 +327,7 @@ func (r *Registry) probe(provider runtime.ConnectionProvider, handler Probe) {
 // nor leaves its own reads there.
 func (r *Registry) BeginSnapshot(ctx context.Context) (context.Context, func()) {
 	r.snapshotMu.Lock()
-	r.refusedCredentials = map[string]string{}
+	r.refusedCredentials = map[string]error{}
 	r.githubLedger = nil
 	r.snapshotMu.Unlock()
 	return context.WithValue(ctx, snapshotKey{}, &snapshot{reads: map[string]*cachedRead{}}), func() {
@@ -457,11 +454,23 @@ func oneRecord[P, T any](ctx context.Context, read func(context.Context, P) (T, 
 
 type refusalKey struct{}
 
-// refusals is one kind's ledger of refused parts. A reader may refuse from
-// several goroutines at once, so appends are locked.
+// refusals is one kind's ledger of refused parts, and of the subjects left
+// unread for a spent allowance. A reader may refuse from several goroutines at
+// once, so appends are locked.
 type refusals struct {
 	mu      sync.Mutex
 	entries []runtime.RefusedPart
+	unread  []string
+}
+
+// leave reports that a kind's subjects were left unread because the allowance
+// they spend ran low: nothing refused them, and the next pass reads them.
+func leave(ctx context.Context, subjects ...string) {
+	if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
+		ledger.mu.Lock()
+		defer ledger.mu.Unlock()
+		ledger.unread = append(ledger.unread, subjects...)
+	}
 }
 
 func refuse(ctx context.Context, part runtime.ReadingPartName, ref, scope string, err error) {
@@ -474,13 +483,14 @@ func refuseAt(ctx context.Context, part runtime.ReadingPartName, ref, scope, add
 	if ledger == nil {
 		return
 	}
-	failure, _, _ := runtime.Classify(err)
+	failure, _ := runtime.Classify(err)
 	reason, detail := runtime.Said(err)
 	ledger.mu.Lock()
 	defer ledger.mu.Unlock()
 	ledger.entries = append(ledger.entries, runtime.RefusedPart{
 		Part: part, ConnectionRef: ref, Scope: scope, Refusal: failure, Address: address,
 		Reason: runtime.Clip(reason, runtime.ReasonLimit), Detail: runtime.Clip(detail, runtime.ReasonLimit),
+		RetryAt: runtime.RetryAt(err),
 	})
 }
 

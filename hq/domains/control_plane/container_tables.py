@@ -159,20 +159,15 @@ def every_container(found: Sequence[Any]) -> DataTable:
 
 def _hardening(posture: Any) -> Cell:
     """What its hardening checks found: the one that lets it control its
-    machine, else how many are left to fix, else how many pass."""
+    machine, else how many pass, with what the rest would add in its tip."""
 
     if posture.serious:
         return Cell.toned("Can control its machine", "serious", tip=posture.serious_unmet)
-    if posture.unmet:
-        return Cell(
-            f"{len(posture.unmet)} to fix",
-            tip="\n".join(result.check.unmet for result in posture.unmet),
-            sort=str(posture.met),
-        )
     if posture.measured:
         passing = measured(posture.measured, "pass")
         said = f"All {passing}" if posture.met == posture.measured else f"{posture.met} of {passing}"
-        return Cell(said, muted=True, sort=str(posture.met))
+        tip = "\n".join(result.check.unmet for result in posture.unmet)
+        return Cell(said, muted=True, tip=tip, sort=str(posture.met))
     return Cell()
 
 

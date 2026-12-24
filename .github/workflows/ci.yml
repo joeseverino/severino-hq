@@ -73,18 +73,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Read the pinned mise
-        id: mise
-        run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       # The cosign mise.lock records, which the host verifies with too.
       - name: Install the pinned cosign
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        env:
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        uses: ./.github/actions/host-tool
         with:
-          version: ${{ steps.mise.outputs.version }}
-          install_args: cosign
-          cache: false
+          host: .
+          tool: cosign
       - name: Log in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -129,18 +123,11 @@ jobs:
           # A pull request's merge commit and its first parent, the base it
           # merges into; a trial's whole history, down to where it left main.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
-      - name: Read the pinned mise
-        id: mise
-        run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       # mise alone: --affected reads the task definitions and installs nothing.
       - name: Install the pinned mise
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        env:
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        uses: ./.github/actions/host-tool
         with:
-          version: ${{ steps.mise.outputs.version }}
-          install: false
-          cache: false
+          host: .
       - name: The legs this change reaches
         id: legs
         env:
@@ -625,17 +612,11 @@ jobs:
       # A promotion runs Trivy and cosign, so it installs those rather than
       # the toolchain the build and its checks need. Both are lazy in
       # mise.toml, so a build installs them here too.
-      - name: Read the pinned mise
-        id: mise
-        run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       - name: Install the pinned Trivy and cosign
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        env:
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        uses: ./.github/actions/host-tool
         with:
-          version: ${{ steps.mise.outputs.version }}
-          install_args: trivy cosign
-          cache: false
+          host: .
+          tool: trivy cosign
       # Before the build too, which reads the layer cache: a package that may be private.
       - name: Log in to GHCR
         env:
@@ -672,24 +653,18 @@ jobs:
           RUNNER_IMAGE: ${{ steps.build.outputs.runner }}
         run: |
           set -euo pipefail
-          # Each digest is the one its push reports, since GHCR may not yet
-          # answer a read of a tag it has just accepted.
-          pushed() {
-            docker push "$1" | tee /dev/stderr \
-              | sed -n 's/.*digest: \(sha256:[0-9a-f]\{64\}\).*/\1/p' | tail -n 1
-          }
           # The worker's image first: Compose looks it up once the host
           # image is there (tools/pipeline/host-image.sh).
-          runner=$(pushed "$RUNNER_IMAGE")
-          echo "runner=${RUNNER_IMAGE%:*}@${runner:?the push reported no digest}" >> "$GITHUB_OUTPUT"
-          digest=$(pushed "$IMAGE")
-          echo "digest=${IMAGE%:*}@${digest:?the push reported no digest}" >> "$GITHUB_OUTPUT"
+          runner=$(tools/pipeline/docker-image.sh push "$RUNNER_IMAGE")
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          digest=$(tools/pipeline/docker-image.sh push "$IMAGE")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           # `latest` follows main and nothing else. A pull request publishes
           # an image so it can be checked and composed; it does not get to move
           # the tag that says what the host currently is.
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             docker tag "$IMAGE" "${IMAGE%:*}:latest"
-            docker push "${IMAGE%:*}:latest"
+            tools/pipeline/docker-image.sh push "${IMAGE%:*}:latest"
           fi
       # An admitted extension wheel carries a signature naming the workflow
       # that produced it, and the composition refuses to install one that does
@@ -700,35 +675,16 @@ jobs:
       # a signature over a pointer proves nothing about what it points at now.
       - name: Promote the images its pull request proved
         # The same manifest under this commit's tag, so the tag names the
-        # digest that is signed: from one source, `imagetools create
-        # --prefer-index=false` pushes the bytes it fetched by digest, an index
-        # or a single manifest alike, where the default wraps a single manifest
-        # in a new index. The digest each push reports must be that digest;
-        # it is taken from the push itself, since GHCR may not yet answer a
-        # read of a tag it has just accepted. Only the host image carries
-        # `latest`.
+        # digest that is signed. Only the host image carries `latest`.
         id: promote
         if: env.PROVEN != ''
         run: |
           set -euo pipefail
-          promote() {
-            local proven=$1 tag pushed
-            shift
-            for tag do
-              docker buildx imagetools create --prefer-index=false \
-                --metadata-file "$RUNNER_TEMP/promote.json" \
-                --tag "${proven%@*}:$tag" "$proven"
-              pushed=$(jq -r '."containerimage.descriptor".digest' "$RUNNER_TEMP/promote.json")
-              if [ "$pushed" != "${proven#*@}" ]; then
-                echo "::error::${proven%@*}:$tag was pushed as $pushed, not ${proven#*@}"
-                exit 1
-              fi
-            done
-          }
-          promote "$PROVEN_RUNNER" "sha-${HEAD_SHA::12}"
-          promote "$PROVEN" "sha-${HEAD_SHA::12}" latest
-          echo "digest=$PROVEN" >> "$GITHUB_OUTPUT"
-          echo "runner=$PROVEN_RUNNER" >> "$GITHUB_OUTPUT"
+          tag="sha-${HEAD_SHA::12}"
+          runner=$(tools/pipeline/docker-image.sh promote "$PROVEN_RUNNER" "${PROVEN_RUNNER%@*}:$tag")
+          digest=$(tools/pipeline/docker-image.sh promote "$PROVEN" "${PROVEN%@*}:$tag" "${PROVEN%@*}:latest")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
       - name: Sign
         # On a promotion too: Compose composes only images signed by this
         # workflow on main, and the pull request's signature is not that.

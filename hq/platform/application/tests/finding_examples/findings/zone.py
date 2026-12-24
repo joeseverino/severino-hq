@@ -45,9 +45,20 @@ def certificate(kind: str = "tls.certificate"):
     return given
 
 
+def managing_the_domain() -> None:
+    certificate()()
+    declare("example-com", ZONE, {"zone": "example.com", "connection_ref": "example-dns"})
+
+
 def includes(count: int) -> dict:
     senders = " ".join(f"include:_spf{number}.example.net" for number in range(count))
     return record("example.com", "TXT", f'"v=spf1 {senders} -all"', proxied=False)
+
+
+def authored(read: dict) -> dict:
+    """A record as HQ declares it: what was ``read``, less the connection that read it."""
+
+    return {name: value for name, value in read.items() if name != "connection_ref"}
 
 
 def dmarc(policy: str) -> dict:
@@ -134,6 +145,18 @@ EXAMPLES = (
                     ),
                 ),
             ),
+            # On a domain HQ manages, the record's form opens filled.
+            records(
+                caa("digicert.com"),
+                given=managing_the_domain,
+                raises=(
+                    Raised(
+                        on("example.com", "CAA records refuse letsencrypt.org"),
+                        presses=("infrastructure.resource.create",),
+                        steps=(),
+                    ),
+                ),
+            ),
         ),
         quiet=(
             # iodef names where to report a violation, never who may issue.
@@ -194,7 +217,7 @@ EXAMPLES = (
             records(
                 SPF,
                 dmarc("none"),
-                given=lambda: declare("example-dmarc", RECORD, dmarc("none"), enabled=True),
+                given=lambda: declare("example-dmarc", RECORD, authored(dmarc("none")), enabled=True),
                 raises=(
                     Raised(
                         on("example.com"),

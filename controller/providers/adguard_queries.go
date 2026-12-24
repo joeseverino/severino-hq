@@ -109,12 +109,12 @@ func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), 
 	for page := 0; page < 10 && !full; page++ {
 		answer, err := read(cursor)
 		if err != nil {
-			return nil, fmt.Errorf("adguard query log: %w", err)
+			return nil, fmt.Errorf("query log: %w", err)
 		}
 		for _, entry := range deref(answer.Data) {
 			when, err := time.Parse(time.RFC3339Nano, deref(entry.Time))
 			if err != nil {
-				return nil, &ProviderError{Message: "adguard query log entry has no valid time", Err: err}
+				return nil, &ProviderError{Message: "AdGuard query log entry has no valid time", Err: err}
 			}
 			if when.Before(cutoff) {
 				full = true
@@ -140,13 +140,8 @@ func summarizeQueries(read func(olderThan string) (adguardapi.QueryLog, error), 
 	if full {
 		hours = 24
 	}
-	keys := []string{}
-	for name := range tallies {
-		keys = append(keys, name)
-	}
-	slices.Sort(keys)
 	records := []runtime.AdGuardQuerySummaryRecord{}
-	for _, name := range keys {
+	for _, name := range sortedKeys(tallies) {
 		records = append(records, tallies[name].record(name, ref, hours, anonymized))
 	}
 	return records, nil
@@ -165,10 +160,10 @@ func (r *Registry) adguardQueries(ctx context.Context) ([]runtime.AdGuardQuerySu
 		}
 		config, err := json200(client.GetQueryLogConfigWithResponse(ctx))
 		if err != nil {
-			return nil, fmt.Errorf("adguard query log settings: %w", err)
+			return nil, fmt.Errorf("query log settings: %w", err)
 		}
 		if config.Enabled != nil && !*config.Enabled {
-			return nil, &ProviderError{Message: "adguard query log is off, so which names are used is unknown"}
+			return nil, &ProviderError{Message: "AdGuard query log is off, so which names are used is unknown"}
 		}
 		rewrites, err := adguardRewrites(ctx, client)
 		if err != nil {
@@ -183,7 +178,7 @@ func (r *Registry) adguardQueries(ctx context.Context) ([]runtime.AdGuardQuerySu
 		anonymized := config.AnonymizeClientIp != nil && *config.AnonymizeClientIp
 		if anonymized {
 			// The operator's privacy setting leaves the addresses out, so AdGuard does not offer them.
-			refuse(ctx, runtime.PartClients, ref, "", &ProviderError{Message: "adguard anonymizes client addresses", Failure: runtime.FailureClassUnoffered})
+			refuse(ctx, runtime.PartClients, ref, "", &ProviderError{Message: "AdGuard anonymizes client addresses", Failure: runtime.FailureClassUnoffered})
 		}
 		return summarizeQueries(page, domains, ref, now, anonymized)
 	})

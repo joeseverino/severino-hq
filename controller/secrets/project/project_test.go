@@ -1,7 +1,6 @@
 package project
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
@@ -405,30 +404,6 @@ func TestAVaultWithNoConnectionsRendersAnEmptyInventory(t *testing.T) {
 		if _, err := out.Document.Encode(); err != nil {
 			t.Fatalf("the empty inventory does not encode: %v", err)
 		}
-	}
-}
-
-// Where connections are installed, a read that resolves none is a wrong or
-// emptied vault until shown otherwise: the application environment renders,
-// and the connections are withheld as a refusal of the vault's content.
-func TestAVaultWithNoConnectionsNeverReplacesInstalledOnes(t *testing.T) {
-	in := input(t, item{ID: id(2), Fields: []field{f("username", "someone")}})
-	in.HoldsConnections = true
-	out, err := Project(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !errors.Is(out.Withheld, ErrContent) || !strings.Contains(out.Withheld.Error(), "resolved none") {
-		t.Fatalf("withheld with %v", out.Withheld)
-	}
-	if !bytes.Contains(out.AppEnv, []byte("DJANGO_SECRET_KEY=")) || out.Document.Connections != nil || out.SSH != nil {
-		t.Fatal("the application environment was not rendered alone")
-	}
-	// A vault that does hold connections replaces the installed ones as always.
-	held := input(t, apiToken(1, "example", "EXAMPLE"))
-	held.HoldsConnections = true
-	if out, err := Project(held); err != nil || out.Withheld != nil || len(out.Document.Connections) != 1 {
-		t.Fatalf("a vault with a connection was not rendered: %v %v", err, out.Withheld)
 	}
 }
 

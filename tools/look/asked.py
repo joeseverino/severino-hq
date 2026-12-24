@@ -36,6 +36,7 @@ from tools.browser.widths import (
 )
 from tools.look import runs
 from tools.look.demo import demo_pages, is_demo
+from tools.look.findings import findings_named, is_finding
 from tools.look.posts import is_post, post_names
 from tools.look.reference import (
     REFERENCE,
@@ -47,9 +48,6 @@ from tools.task import PREFIX, TEMPLATE, Usage, estate_name, is_estate, usage
 # imported, so a base whose constructors this tree's catalog does not fit still
 # looks at every other page: it is read only for a name nothing else is.
 lazy from hq.platform.core.tests.browser import catalog
-
-# A composed look's base composes the set its commit can load, picked there.
-lazy from tools.look import reach
 lazy from tools.look.look import Look
 
 # Each run's shots go to a folder of their own under here (`runs`).
@@ -234,7 +232,9 @@ def catalog_pages(asked) -> dict[str, str]:
     entry is the one name ``_pages`` hands on that is no other kind."""
 
     known = {*_named(), *post_names()}
-    entries = {name for name in asked if not any(drawn(name) for drawn in (is_estate, is_demo, is_example))} - known
+    entries = {
+        name for name in asked if not any(drawn(name) for drawn in (is_estate, is_demo, is_example, is_finding))
+    } - known
     if not entries:
         return {}
     return {name: catalog.page(name) for name in catalog.PAGES if name in entries}
@@ -261,7 +261,11 @@ def _pages(asked: tuple[str, ...], records: task.Records | None) -> list[str]:
 
     saved = demo_pages(tuple(filter(is_demo, asked)), _asked().text("seed")) if any(map(is_demo, asked)) else []
     saved += [page for name in filter(is_example, asked) for page in _examples_named(name)]
-    asked = tuple(name for name in asked if not is_demo(name) and not is_example(name))
+    try:
+        saved += [page for name in filter(is_finding, asked) for page in findings_named(name)]
+    except task.PageRefused as refused:
+        raise AssertionError(f"{refused}\n{_rerun(refused.instead)}") from None
+    asked = tuple(name for name in asked if not any(drawn(name) for drawn in (is_demo, is_example, is_finding)))
     if not asked:
         return saved
     named, posts = _named(), post_names()
@@ -361,22 +365,6 @@ class Asked:
     undrawn: tuple[str, ...] = ()
 
 
-def _reached(names: tuple[str, ...]) -> tuple[list[str], tuple[str, ...]]:
-    """(the catalog entries the ``catalog:`` names of ``names`` reach, each once, those names that reach
-    none), each said with why: a name that reaches nothing is undrawn, never left out unsaid."""
-
-    entries: list[str] = []
-    unreached: list[str] = []
-    for name in names:
-        if name.startswith(task.CATALOG):
-            reached = reach.reach(name.removeprefix(task.CATALOG))
-            print(f"{task.CATALOG}{reached.said}", flush=True)
-            entries += reached.entries
-            if not reached.entries:
-                unreached.append(name)
-    return list(dict.fromkeys(entries)), tuple(unreached)
-
-
 def _checked(records: task.Records | None) -> Asked:
     """What the run was asked, or AssertionError naming what it refuses and
     what to type instead: the seed first, as a record's page is found in its
@@ -384,6 +372,8 @@ def _checked(records: task.Records | None) -> Asked:
     ``records`` is ``_pages``'."""
 
     given = _asked()
+    # The crowded set is the test tree's, registered as it is imported.
+    importlib.import_module("hq.platform.core.tests.crowding")
     try:
         seeds.get(given.text("seed"))
     except LookupError as unknown:
@@ -395,11 +385,6 @@ def _checked(records: task.Records | None) -> Asked:
         if name.removeprefix(task.TEMPLATE) in DRAWN_BY_NOTHING and name.startswith(task.TEMPLATE)
     )
     rest = tuple(name for name in names if name not in undrawn)
-    if records is not None:
-        # Without records ``_pages`` leaves a catalog: name to the run, which draws the entries it reaches.
-        entries, unreached = _reached(rest)
-        undrawn += unreached
-        rest = tuple(dict.fromkeys([*(name for name in rest if not name.startswith(task.CATALOG)), *entries]))
     pages = _served(rest, records) if rest or not undrawn else []
     pages = _on_the_estate(rest, pages)
     if (rule := Look.rule_asked()) and rule not in _rules():

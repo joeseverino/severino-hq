@@ -12,14 +12,16 @@ from datetime import datetime
 from typing import Any
 
 from django.utils.text import Truncator
+lazy from django.db.models import QuerySet
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_spec import ReadoutRow
-from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
+from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows, resource_home
 
 from .asks import APPLIES_SHORTLY
+from .checks import broken
 from .display_words import as_members
 from .entity_links import entity_link, kind_label, record_name
 from .infrastructure import (
@@ -35,17 +37,20 @@ from .infrastructure import (
 from .projection import iso, page_of, projected, read_once
 from .quoted import Quoted
 from .record_errors import RecordNotFound
+from .record_needs import acting
 from .resource_capabilities import ResourceCapabilities, kind_converges, resource_capabilities
 from .resource_operations import resource_history
 from .tone import Tone
 lazy from . import machines
 lazy from .answers.managed import HealthPart, ManagedResourceListed, ManagedResourceRecord
+lazy from .answers.page import ResourceCollection
 lazy from .certificates import served
 lazy from .conditions import DEGRADED, DRIFTED, held_since
 lazy from .connections.reachable import connection_readings
 lazy from .held_answer import pending
 lazy from .history import asking
-lazy from .security import internal_principal
+lazy from .pages import Offering
+lazy from .security import Principal, operator_capabilities
 lazy from .services import certificate_use
 lazy from .whereabouts import machine_link, whereabouts
 
@@ -198,10 +203,13 @@ def record_status(resource, *, health: HealthPart | None = None) -> RecordStatus
     applies = kind_converges(resource.kind)
     state = ResourceState(health["state"])
     if state is ResourceState.PENDING:
+        held = broken(acting(OperationRequest.Action.RECONCILE), resource) if applies else None
         return RecordStatus(
             RecordState.PENDING,
             health["label"],
-            APPLIES_SHORTLY
+            held.said
+            if held
+            else APPLIES_SHORTLY
             if applies and applies.automatic
             else f"Press {OperationRequest.Action.RECONCILE.label} to apply it.",
             None,
@@ -264,9 +272,24 @@ def listed(resource: ManagedResource, machines=None, at=None, targets=None) -> M
     }
 
 
-def list_managed_resources(*, limit: int = 50, kind: str | None = None) -> dict[str, Any]:
+def untold_resources(principal: Principal) -> QuerySet[ManagedResource] | None:
+    """The records that live on a page of their own (``ProviderSpec.home``)
+    that refuses ``principal``, who is told of them nowhere; None where none is."""
+
+    if operator_capabilities() <= principal.capabilities:
+        return None
+    tells = Offering(None, principal).tells
+    housed = [name for name, provider in PROVIDERS.items() if provider.home is not None]
+    records = ManagedResource.objects.filter(kind__in=housed)
+    refused = [each.pk for each in records if not tells(resource_home(each))]
+    return records.filter(pk__in=refused) if refused else None
+
+
+def list_managed_resources(*, principal: Principal, limit: int = 50, kind: str | None = None) -> ResourceCollection:
     """List canonical public infrastructure state without provider credentials, by kind then key."""
     resources = ManagedResource.objects.all()
+    if (untold := untold_resources(principal)) is not None:
+        resources = resources.exclude(pk__in=untold.values("pk"))
     if kind:
         resources = resources.filter(kind=kind)
     sourced = [name for name, provider in PROVIDERS.items() if provider.sourced is not None]
@@ -342,21 +365,23 @@ def page_name(resource: ManagedResource) -> str:
     return record_name(resource.kind, resource.spec, resource.key)
 
 
-def get_managed_resource(key: str) -> ManagedResourceRecord:
+def get_managed_resource(key: str, *, principal: Principal) -> ManagedResourceRecord:
     """One managed record whole, what HQ derives from it, and its operations."""
 
     try:
         resource = stored(key)
     except ManagedResource.DoesNotExist as exc:
         raise RecordNotFound("That record was not found.") from exc
-    return resource_context(resource).record()
+    if (untold := untold_resources(principal)) is not None and untold.filter(pk=resource.pk).exists():
+        raise RecordNotFound("That record was not found.")
+    return resource_context(resource, principal).record()
 
 
 @projected
-def awaiting_approval(key: str) -> tuple[Any, ...]:
-    """The changes to the record ``key`` a credential asked for that wait for an operator."""
+def awaiting_approval(key: str, reader: Principal) -> tuple[Any, ...]:
+    """The changes to the record ``key`` a credential asked for that wait for an operator, as ``reader`` may read them."""
 
-    return tuple(held for held in pending(principal=internal_principal("resource-context")) if held.resource_key == key)
+    return tuple(held for held in pending(principal=reader) if held.resource_key == key)
 
 
 @projected
@@ -372,8 +397,8 @@ def capabilities_of(resource: ManagedResource) -> ResourceCapabilities:
     return read_once(f"infrastructure.capabilities:{resource.key}", lambda: resource_capabilities(resource))
 
 
-def resource_context(resource: ManagedResource) -> ResourceContext:
-    """Every fact HQ derives about one resource, derived once."""
+def resource_context(resource: ManagedResource, reader: Principal) -> ResourceContext:
+    """Every fact HQ derives about one resource, as ``reader`` may read it, derived once."""
 
     resolved, checked, error = _resolved(resource)
     return ResourceContext(
@@ -382,7 +407,7 @@ def resource_context(resource: ManagedResource) -> ResourceContext:
         provider_machine=provider_machine(resource),
         service_links=service_links(resource),
         readout_rows=readout_rows(resource),
-        awaiting_approval=awaiting_approval(resource.key),
+        awaiting_approval=awaiting_approval(resource.key, reader),
         resolved_spec=resolved,
         checked=checked,
         resolution_error=error,

@@ -8,10 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 
-	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -131,24 +130,13 @@ func readDocument[T any](what, path string) ([]T, error) {
 	refused := func(message string, err error) ([]T, error) {
 		return nil, &runtime.ProviderError{Message: what + " " + message, Err: err}
 	}
-	// Never blocking on a name that is not a plain file, a pipe among them.
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	// Root's own, or the copy given to the account that reads it.
+	data, err := ownfile.Read(path, os.Geteuid(), 0o022, heldMaxBytes)
 	if errors.Is(err, fs.ErrNotExist) {
 		return refused("was not given to this controller", err)
 	}
 	if err != nil {
-		return refused("could not be opened", err)
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return refused("is not a file", err)
-	}
-	data, err := bounded.Read(file, heldMaxBytes, &runtime.ProviderError{Message: what + " is larger than one can be"})
-	if larger, ok := errors.AsType[*runtime.ProviderError](err); ok {
-		return nil, larger
-	}
-	if err != nil {
-		return refused("could not be read", err)
+		return refused("could not be read: "+err.Error(), err)
 	}
 	var document held[T]
 	err = jsonv2.Unmarshal(data, &document, jsonv2.RejectUnknownMembers(true))

@@ -87,8 +87,8 @@ class EstatePages:
         return drawn[0] if drawn else None
 
     def entries(self) -> Iterator[tuple[str, Drawn]]:
-        for name, drawing in drawings().items():
-            yield name, Drawn(drawing.templates)
+        for name, templates in drawings().items():
+            yield name, Drawn(templates)
 
     def linked(self) -> Iterator[str]:
         # What an earlier question read first, then the rest as it is read.

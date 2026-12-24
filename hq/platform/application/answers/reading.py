@@ -2,7 +2,7 @@
 item and record, and each record a type holds, with the query that filters
 them by their own fields."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from difflib import get_close_matches
 from enum import Enum
@@ -129,31 +129,31 @@ _SCALARS = (str, int, float, Enum)
 _LISTS = (list, tuple, set, frozenset)
 
 
+def _filterable(kind: str) -> Iterator[tuple[str, Any, bool]]:
+    """Each field of ``kind``'s record model a value is compared to, with the
+    type the value is held to and whether the field lists such values."""
+
+    for name, field in OBSERVATIONS[kind].record.model_fields.items():
+        lists = get_origin(field.annotation) in _LISTS
+        typed = _compared(get_args(field.annotation)[0] if lists else field.annotation)
+        if typed is not None:
+            yield name, typed, lists
+
+
 @cache
 def record_filter(kind: str) -> RecordFilter:
-    """The filter of ``kind``'s records, one optional field for each field of
-    its record model a value is compared to."""
+    """The filter of ``kind``'s records, one optional field for each it is filtered by."""
 
     record = OBSERVATIONS[kind].record
-    fields: dict[str, Any] = {}
-    listed: set[str] = set()
-    for name, field in record.model_fields.items():
-        typed = _compared(field.annotation)
-        if (
-            typed is None
-            and get_origin(field.annotation) in _LISTS
-            and (typed := _compared(get_args(field.annotation)[0]))
-        ):
-            listed.add(name)
-        if typed is not None:
-            fields[name] = (typed | None, None)
+    found = tuple(_filterable(kind))
+    fields: dict[str, Any] = {name: (typed | None, None) for name, typed, _ in found}
     defaults = {
         name: to_jsonable_python(field.get_default(call_default_factory=True))
         for name, field in record.model_fields.items()
         if name in fields and not field.is_required()
     }
     model = create_model(f"{record.__name__}Filter", __base__=Closed, **fields)
-    return RecordFilter(model, frozenset(listed), frozendict(defaults))
+    return RecordFilter(model, frozenset(name for name, _, lists in found if lists), frozendict(defaults))
 
 
 def _filtered(where: Any, info: ValidationInfo) -> dict[str, Any] | None:
@@ -204,7 +204,7 @@ _LISTED = tuple(kind for kind, spec in OBSERVATIONS.items() if not spec.withheld
 # The fields any kind's records are filtered by, and no other, each a value as
 # sent: the most the document can say, since a query parameter's schema cannot
 # depend on another's value. Which of them a kind takes is `_filtered`'s.
-_FILTERED_BY = OneOf(sorted({name for kind in _LISTED for name in record_filter(kind).model.model_fields}))
+_FILTERED_BY = OneOf(sorted({name for kind in _LISTED for name, _, _ in _filterable(kind)}))
 _Where = Annotated[
     dict[Annotated[str, _FILTERED_BY], str | float | bool | None] | None, Checked(_filtered, mode="before")
 ]

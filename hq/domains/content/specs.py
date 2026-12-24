@@ -1,18 +1,10 @@
 """The content resource, declared on its domain in application/domains.py."""
 
-from typing import TypedDict
-
 from django.db.models import Q
 
 from hq.domains.content import services as content
 from hq.domains.content.services import ContentRow
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application.answer_fields import (
-    LinkedAssets,
-    LinkedDocs,
-    LinkedProjects,
-    RecordedExpenses,
-)
 from hq.platform.application.integration_specs import (
     DetailRead,
     ListFilter,
@@ -62,21 +54,6 @@ SORTS = (
 )
 
 
-class ContentLinks(TypedDict):
-    """The records a writeup or page is linked to."""
-
-    projects: LinkedProjects
-    assets: LinkedAssets
-    expense_ids: RecordedExpenses
-    documentation: LinkedDocs
-
-
-class ContentRecord(ContentRow):
-    """One writeup, video or page with the records it is linked to."""
-
-    relationships: ContentLinks
-
-
 def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
@@ -92,7 +69,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 filters=FILTERS,
                 toggles=(NO_DOCS,),
             ),
-            detail=DetailRead(content.get_content, ContentRecord, example="restored-backups"),
+            detail=DetailRead(content.get_content, example="restored-backups"),
             identifier="slug",
             search=SearchDefinition.of(
                 ContentItem,

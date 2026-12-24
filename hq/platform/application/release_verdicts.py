@@ -4,7 +4,7 @@ and whether anything is worse: the one verdict the releases' pages, the
 """
 
 from dataclasses import dataclass
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, TypedDict
 
 from django.utils.text import get_text_list
 
@@ -119,7 +119,7 @@ class Verdict:
         return ended(f"{said or 'Nothing moved'} since {before}")
 
     @property
-    def record(self) -> dict[str, Any]:
+    def record(self) -> VerdictRecord:
         return {
             "said": self.said,
             "sentence": self.sentence,

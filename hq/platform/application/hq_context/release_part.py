@@ -1,20 +1,19 @@
 """What HQ runs: the commit it was built from, the image that carries it, and
 where its repository stands against that."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, TypedDict
 
 from django.conf import settings
 
 from .. import deploy_outcomes
 from ..absence import Absent, NotRead, Unreadable
 from ..card_items import Answer
+from ..describe import Describe
 from ..display_words import Code
 from ..labels import Commit, Listed, capfirst, dotted, say, short_commit
 from ..linked import Linked
-from ..projection import iso
 from ..quoted import Quoted
 from ..tables import Cell, Fact
 from ..tone import Phrase, Tone
@@ -65,10 +64,6 @@ class Release:
     @property
     def head(self) -> str:
         return str(((self.repository.head if self.repository is not None else None) or {}).get("sha", ""))
-
-    @property
-    def production(self) -> Mapping[str, Any]:
-        return (self.repository.production if self.repository is not None else None) or {}
 
     @property
     def deployed(self) -> str:
@@ -223,22 +218,35 @@ def release_tile(release: Release) -> Fact:
     )
 
 
-def release_json(release: Release) -> dict[str, Any]:
-    repository = release.repository
+class ComposedExtension(TypedDict):
+    name: Annotated[str, Describe("The extension's name.")]
+    version: Annotated[str, Describe("The version of it that runs.")]
+
+
+class RunningRelease(TypedDict):
+    """The release HQ runs, against the one production runs; `releases` lists each."""
+
+    revision: Annotated[str, Describe("The commit it is released as, in full; empty for a build that names none.")]
+    source: Annotated[str, Describe("The address of the repository it is built from; empty when not known.")]
+    verification: Annotated[
+        str, Describe("Whether production's last deploy found its image's signature good, in a few words.")
+    ]
+    behind: Annotated[
+        bool | None,
+        Describe("Whether the repository's default branch holds a commit production does not; null when not read."),
+    ]
+    runs_deployed: Annotated[
+        bool | None,
+        Describe("Whether it is the release production runs; null while HQ cannot tell, such as during a deploy."),
+    ]
+    extensions: Annotated[list[ComposedExtension], Describe("Each extension built into it; empty for none.")]
+
+
+def running_release(release: Release) -> RunningRelease:
     return {
         "revision": release.commit,
         "source": release.source,
-        "standing": release.standing or None,
-        "image": release.image,
-        "digest": release.digest,
-        "built": iso(release.built),
         "verification": release.verification,
-        "vulnerabilities": release.vulnerabilities,
-        "vulnerabilities_unread": str(release.vulnerabilities_unread or "") or None,
-        "repository": repository.name if repository is not None else None,
-        "default_branch": repository.default_branch if repository is not None else None,
-        "head": release.head,
-        "deployed": release.deployed,
         "behind": release.behind,
         "runs_deployed": release.runs_deployed,
         "extensions": [{"name": name, "version": version} for name, version in release.extensions],

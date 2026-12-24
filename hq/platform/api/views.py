@@ -19,9 +19,11 @@ from django.urls import URLPattern
 from django.views.decorators.csrf import csrf_exempt
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     GetPydanticSchema,
     ValidationError as PydanticValidationError,
+    with_config,
 )
 
 from hq.platform.application import agent_admission, uploads
@@ -36,6 +38,7 @@ from hq.platform.application.access import (
 from hq.platform.application.agent_access import AgentRefusal
 from hq.platform.application.agent_limits import Limited
 from hq.platform.application.answer_fields import Outcome, Pinned, SchemaVersion
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.approvals import is_held
 from hq.platform.application.call_envelope import ENVELOPE_SCHEMA, read_body
 from hq.platform.application.capabilities import (
@@ -68,7 +71,6 @@ from hq.platform.application.refusal_status import Refusal, RefusalEnvelope, cap
 from hq.platform.application.request.identity import signed_in
 from hq.platform.application.resources import (
     ResourceCatalog,
-    ResourceCollection,
     describe_resources,
     get_resource as get_application_resource,
     list_resource as list_application_resource,
@@ -764,7 +766,13 @@ def _selection(request: APIRequest) -> list[str] | None:
     return split_list(asked[0]) if asked else None
 
 
-@_endpoint(("GET",), title="List a resource", requires=READS_A_LIST, data=ResourceCollection, codes=RESOURCE_CODES)
+# What the generic list answers; each resource's own route names its page's keys.
+@with_config(ConfigDict(extra="allow"))
+class AnyPage(ResourceCollection):
+    """One page of any list. A list with keys of its own answers those too, as its resource's own route in this document says."""
+
+
+@_endpoint(("GET",), title="List a resource", requires=READS_A_LIST, data=AnyPage, codes=RESOURCE_CODES)
 def resource_list(request: APIRequest, name: str) -> HttpResponse:
     """One resource's records, narrowed by the query its schema checks."""
 
@@ -864,7 +872,7 @@ def capability_data(spec: CapabilitySpec) -> Any | None:
     the ``ok`` the envelope says beside it; None where its result names no
     shape (``answer_type``)."""
 
-    answer = answer_type(spec)
+    answer = answer_type(spec.handler)
     if answer is None:
         return None
     members = tuple(_without_outcome(member) for member in get_args(answer) or (answer,))

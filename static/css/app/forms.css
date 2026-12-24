@@ -20,7 +20,6 @@
   text-align: start;
 }
 .form > :not(.field), .form > .field:has(textarea), .form > .field:has(> div > * + *), .form .field:is(.is-wide, .command-confirm) { grid-column: 1 / -1; }
-.form > .field { margin-bottom: 0; }
 /* A form that asks one question (`is-question`, partials/_form.html) draws its
    button on the field's line wherever the field keeps 18rem beside it, as a
    search or lookup form does. The field adds no box of its own, so the
@@ -60,13 +59,12 @@
    than the name over them. */
 .field > div:not(.choice-cards) label:has(> :is(input[type=checkbox], input[type=radio])) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: baseline; column-gap: var(--space-3); min-block-size: var(--target-min); font-weight: 400; }
 .field > div:not(.choice-cards) label > :is(input[type=checkbox], input[type=radio]) { margin: 0; }
-.field { margin-bottom: var(--space-7); }
+.field + .field:where(:not(.compact, .form > *)) { margin-block-start: var(--space-7); }
 /* A control inside a table cell or a row, where the gap that separates stacked
    form fields is just a taller row. `.field` has to stay the wrapper: the
    control styling hangs off `.field select`, so dropping it to kill the margin
    drops the border and padding with it and the control falls back to the
    browser's own. Same modifier convention as .btn.compact. */
-.field.compact { margin-bottom: 0; }
 .field label { display: block; font-weight: 600; margin-bottom: var(--space-2); font-size: var(--text-sm); }
 .field input, .field select, .field textarea { width: 100%; }
 /* A list box is as wide as its field, so a long option wraps inside it
@@ -385,7 +383,6 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4);
   padding: var(--surface-inset, var(--space-5));
-  margin: 0 0 var(--space-6);
   /* What its folded choices open under (below). */
   anchor-name: --filter-bar; anchor-scope: --filter-bar;
 }
@@ -460,7 +457,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .filter-bar-summary { margin: 0 0 0 auto; align-self: center; color: var(--muted); font-size: var(--text-sm); }
 .filter-bar-summary strong { color: var(--ink); }
 /* In a dialog the bar asks the question whose answer stands under it. */
-.modal .filter-bar { margin-bottom: var(--space-2); }
+.modal-panel > search + * { margin-block-start: var(--space-2); }
 
 /* ── Ask ─────────────────────────────────────────────────────────── */
 

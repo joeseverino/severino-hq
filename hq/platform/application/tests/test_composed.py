@@ -2,6 +2,7 @@
 and what a process builds on first use is built once, however many threads ask at once."""
 
 import threading
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
@@ -10,14 +11,15 @@ from typing import Any
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 
 from hq.platform.application import composed_providers, plugins
-from hq.platform.application.calendar import CalendarEvent, CalendarSource, gather
+from hq.platform.application.calendar import CalendarEvent, CalendarSource, calendar_sources, gather
 from hq.platform.application.card_items import Counted
 from hq.platform.application.composed_providers import _identity
 from hq.platform.application.dashboard import dashboard_highlights, work_queue
 from hq.platform.application.derivation_testing import frozen
-from hq.platform.application.derivations import counting
+from hq.platform.application.derivations import counting, forget
 from hq.platform.application.domains import (
     domain_attention_items,
     domain_dashboard_sections,
@@ -26,6 +28,7 @@ from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import Finding, Level
 from hq.platform.application.findings.steps import Do
 from hq.platform.application.plugin_testing import (
+    HALF_A_YEAR,
     ComposedPluginTestCase,
     installed,
     providers_derived_again,
@@ -41,12 +44,17 @@ from hq.platform.application.security import cli_principal
 from hq.platform.application.tables import Fact
 from hq.platform.application.tone import Tone
 from hq.platform.application.ui import DomainOverview
+from hq.platform.core import page_costs, seeds
+from hq.platform.core.example_estate import example_owner
+from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import UpstreamReading
 from hq.platform.core.testing import operator
 
 from .test_derivations import MOMENT
 
 WINDOW = (date(2026, 1, 1), date(2026, 12, 31))
+# The tables a stored answer and its freshness are kept in.
+STORE = ('"hq_derived"', '"core_revision"')
 ITEM = Finding(
     rule="alpha-wrong",
     crossed=Level(Tone.SERIOUS),
@@ -101,13 +109,8 @@ class ComposedTests(ComposedPluginTestCase, TestCase):
             work_queue()
             domain_dashboard_sections(cli_principal())
             dashboard_highlights(cli_principal())
-            gather(*WINDOW)
+            gather(*WINDOW, reader=cli_principal())
             plugin_attention_items(reader=self.reader)
-
-    def test_every_installed_plugin_is_answered_from_what_is_stored(self):
-        for plugin in installed_plugins():
-            with self.subTest(plugin=plugin.id):
-                self.assertEqual(providers_derived_again(plugin.id, window=WINDOW), [])
 
     def test_a_write_to_a_table_one_provider_reads_derives_only_what_reads_it(self):
         self._compose()
@@ -150,6 +153,33 @@ class ComposedTests(ComposedPluginTestCase, TestCase):
             found = providers_derived_again(manifest.id)
 
         self.assertTrue(found)
+
+
+class InstalledProviderTests(TestCase):
+    """What the composed set declares, read over the showcase, where each extension plants its demo."""
+
+    @classmethod
+    def setUpTestData(cls):
+        with throwaway_media():
+            seeds.plant("showcase", example_owner())
+
+    def test_every_installed_plugin_is_answered_from_what_is_stored(self):
+        for plugin in installed_plugins():
+            with self.subTest(plugin=plugin.id):
+                self.assertEqual(providers_derived_again(plugin.id), [])
+
+    def test_every_calendar_source_names_an_event_once_and_reads_its_rows_together(self):
+        today = timezone.localdate()
+        named: Counter[str] = Counter()
+        for _domain, source in calendar_sources():
+            forget()
+            with self.subTest(source=source.id), projection_scope(), page_costs.sending() as sent:
+                named.update(event.id for event in source.events(today - HALF_A_YEAR, today + HALF_A_YEAR))
+                # Keeping its answer is the store's own work, a few statements for each thing kept.
+                again = [sql for sql in page_costs.repeats(sent) if not any(table in sql for table in STORE)]
+                self.assertEqual(again, [], "One statement for each event: read the window's rows in one.")
+
+        self.assertEqual([event for event, times in named.items() if times > 1], [])
 
 
 # Only a bound on a thread that never arrives; nothing waits it out.

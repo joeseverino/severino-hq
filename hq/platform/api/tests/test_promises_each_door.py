@@ -725,6 +725,25 @@ class WithheldTests(TestCase):
             whole = At(self, SHELL, OPERATOR)("list_resource", name="connections")
             self.assertIn(held.id, json.dumps(whole))
 
+    @GROUPS_GIVE_ROLES
+    def test_one_persons_rule_changes_nothing_another_person_on_the_same_client_is_offered(self):
+        managing_everything()
+        declare("example-rewrite", "adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.10"})
+        command = "infrastructure.resource.update"
+        people = []
+        for sub in (PERSON, "example-other"):
+            bind_sign_in(person(username=sub), sign_in_subject(ISSUER, sub))
+            people.append(Caller(ASKER.client, ASKER.scope, {"sub": sub, **resolving()}))
+        ruled, other = people
+        blocked = subject_of(ruled.client, sign_in_subject(ISSUER, PERSON))
+        CapabilityRule.objects.create(subject=blocked, capability=command, rule=CapabilityRule.Rule.DENY)
+        for door in each_door(self, ruled, "get_topology"):
+            for reader, offered in ((ruled, False), (other, True)):
+                with self.subTest(offered=offered):
+                    answer = door.as_(reader)("get_topology", focus="resource:example-rewrite")
+                    self.assertNotIn("error", answer)
+                    self.assertEqual(command in json.dumps(answer), offered)
+
     def test_kind_and_kinds_sent_together_each_narrow_the_list(self):
         declare("example-machine", "machine", {"name": "example"})
         declare("example-network", "network")

@@ -96,11 +96,6 @@ func (c *Checker) Check(ctx context.Context) int {
 	return CheckReady
 }
 
-func (c *Checker) output(ctx context.Context, name string, args ...string) (string, error) {
-	out, err := c.Command(ctx, name, args...).Output()
-	return strings.TrimSpace(string(out)), err
-}
-
 // hostRelative and edgeRelative are HostProgram's and EdgeProgram's paths in
 // the tree.
 var (
@@ -146,21 +141,15 @@ func (c *Checker) verified(ctx context.Context) {
 }
 
 // lastRun is how unit's last run ended, when it started after since and has
-// finished: "success" as systemd counts it, "failure", "skipped" when its
-// condition kept it from running, "missing" when the host has no such unit,
-// or "" for no such run; and the status it left (STATUS=), which systemd
-// keeps until it next starts.
+// finished: "success" as systemd counts it, "failure", or "" for no such run,
+// of a unit its condition kept from running or the host does not have among
+// them; and the status it left (STATUS=), which systemd keeps until it next
+// starts.
 func (c *Checker) lastRun(ctx context.Context, unit string, since time.Time) (outcome, said string) {
 	state, err := c.Units.Unit(ctx, unit)
 	started, exited := state.ExecMainStart, state.ExecMainExit
 	switch {
-	case err != nil:
-		return "", ""
-	case state.LoadState == "not-found":
-		return "missing", ""
-	case !state.ConditionResult:
-		return "skipped", ""
-	case !started.After(since) || exited.Before(started) || state.ActiveState == "activating":
+	case err != nil, !state.ConditionResult, !started.After(since) || exited.Before(started) || state.ActiveState == "activating":
 		return "", ""
 	case state.Result == "success":
 		return "success", state.StatusText
@@ -171,9 +160,9 @@ func (c *Checker) lastRun(ctx context.Context, unit string, since time.Time) (ou
 // signers: each caller's signer account, its key's directory and its
 // socket's directory are as the release's install made them, and its probe
 // has run since and says what holds its key, or why not and the command that
-// fixes it. A provision or renew changes the key's directory, which starts
-// the probe again (SignProbePathUnit). A host whose release predates the
-// probe gets all of it with this deploy.
+// fixes it, a directory above the key that shuts the signer out among them. A
+// provision or renew changes the key's directory, which starts the probe again
+// (SignProbePathUnit).
 func (c *Checker) signers(ctx context.Context) {
 	installed, err := os.Stat(filepath.Join(c.Lib, ".source"))
 	if err != nil {
@@ -182,10 +171,6 @@ func (c *Checker) signers(ctx context.Context) {
 	for _, caller := range SignCallers {
 		unit := SignProbeOf(caller)
 		outcome, said := c.lastRun(ctx, unit, installed.ModTime())
-		if outcome == "missing" {
-			c.skip("%s is not installed yet; this release installs it, and %s's signer with it", unit, caller)
-			continue
-		}
 		c.signer(caller)
 		switch {
 		case outcome == "success" && said != "":
@@ -222,12 +207,12 @@ func (c *Checker) webKey(ctx context.Context) {
 		c.bad("%v; 'sudo hq-host install --config FILE' installs one this release reads", err)
 		return
 	}
-	shown, err := c.output(ctx, "docker", "inspect", "--format", webKeyShown, hostcore.Container)
+	shown, err := c.Command(ctx, "docker", "inspect", "--format", webKeyShown, hostcore.Container).Said()
 	if err != nil {
 		c.skip("the running web cannot be inspected here, so its key holder is not compared with %s's", c.HostConfig)
 		return
 	}
-	held, mounted := "", false
+	held, mounted := "unstated", false
 	for field := range strings.FieldsSeq(shown) {
 		if mode, ok := strings.CutPrefix(field, ClientKeyEnv+"="); ok {
 			held = mode
@@ -236,8 +221,6 @@ func (c *Checker) webKey(ctx context.Context) {
 	}
 	want := ClientKeyOf(config, SignWebDir)
 	switch {
-	case held == "":
-		c.skip("the running web is told no key holder: its release predates the choice, and a deploy of this one starts one that is")
 	case held == want.mode && (want.dir == "" || mounted):
 		c.ok("the running web holds its sign-in key as %s names (%s)", c.HostConfig, held)
 	default:
@@ -267,53 +250,12 @@ func (c *Checker) signer(caller string) {
 	}
 	keys := filepath.Join(c.SignKeys, caller)
 	c.held(keys, uid, -1, 0o700, account+"'s alone", install)
-	c.reached(keys, account, uid, groups)
 	gid, err := c.GroupID(group)
 	if err != nil {
 		c.bad("the group %s cannot be read (%v); %s", group, err, install)
 		return
 	}
 	c.held(filepath.Join(c.SignSockets, caller), c.RootUID, int64(gid), 0o750, "root's, entered by "+group+" alone", install)
-}
-
-// reached: account (uid, in groups) may enter each directory above path, as
-// the kernel decides it from each one's owner, group and mode, read here
-// without becoming the account. The first that shuts it out fails.
-func (c *Checker) reached(path, account string, uid uint32, groups []string) {
-	var gids []uint32
-	for _, name := range groups {
-		if gid, err := c.GroupID(name); err == nil {
-			gids = append(gids, gid)
-		}
-	}
-	var above []string
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		above = append(above, dir)
-		if dir == filepath.Dir(dir) {
-			break
-		}
-	}
-	for _, dir := range slices.Backward(above) {
-		info, err := os.Stat(dir)
-		if err != nil {
-			return
-		}
-		stat := info.Sys().(*syscall.Stat_t)
-		search := os.FileMode(0o001)
-		switch {
-		case uid == 0:
-			continue
-		case stat.Uid == uid:
-			search = 0o100
-		case slices.Contains(gids, stat.Gid):
-			search = 0o010
-		}
-		if info.Mode().Perm()&search == 0 {
-			c.bad("%s cannot enter %s (%s, owner %d, group %d), above its key's directory; 'sudo %s install' opens it",
-				account, dir, info.Mode(), stat.Uid, stat.Gid, HostProgram)
-			return
-		}
-	}
 }
 
 // held: path is a directory owner owns, of group where it is not -1, with
@@ -337,7 +279,7 @@ func (c *Checker) held(path string, owner uint32, group int64, mode os.FileMode,
 // without it, so an absent table (a firewall reload flushes it) is waiting for
 // the next run, and only a different one is a fault.
 func (c *Checker) egress(ctx context.Context) {
-	tables, err := c.output(ctx, "sudo", "-n", "nft", "list", "tables")
+	tables, err := c.Command(ctx, "sudo", "-n", "nft", "list", "tables").Said()
 	if err != nil {
 		c.skip("the Renovate egress table cannot be read without root here; each run refuses to start without it")
 		return
@@ -346,7 +288,7 @@ func (c *Checker) egress(ctx context.Context) {
 		c.ok("the Renovate egress table is not loaded; each run loads it before it starts")
 		return
 	}
-	listed, err := c.output(ctx, "sudo", "-n", "nft", "list", "table", "inet", EgressTable)
+	listed, err := c.Command(ctx, "sudo", "-n", "nft", "list", "table", "inet", EgressTable).Said()
 	switch {
 	case err != nil:
 		c.bad("the Renovate egress table %s cannot be listed", EgressTable)
@@ -441,7 +383,7 @@ func SystemGroupID(name string) (uint32, error) {
 // install replaces, so it decides nothing; a program that is not the one the
 // install put there is a fault.
 func (c *Checker) workerd(ctx context.Context) {
-	reports, err := c.output(ctx, c.Workerd, "--version")
+	reports, err := c.Command(ctx, c.Workerd, "--version").Said()
 	if err != nil || reports != WorkerdReports {
 		c.skip("%s is not workerd %s; this release's install puts it there", c.Workerd, WorkerdVersion)
 		return

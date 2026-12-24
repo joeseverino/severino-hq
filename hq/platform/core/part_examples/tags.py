@@ -8,9 +8,6 @@ lazy from decimal import Decimal
 lazy from uuid import UUID
 
 from django import forms
-lazy from django.contrib.auth import get_user_model
-lazy from django.http import HttpRequest
-lazy from django.test import RequestFactory
 
 from hq.platform.application.doors import NOBODY, Attribution
 from hq.platform.application.tables import Fact
@@ -18,7 +15,6 @@ from hq.platform.core.part_examples import table
 from hq.platform.core.template_parts import Example, Part
 lazy from hq.domains.control_plane.models import ApprovalRequest, ApprovalState
 lazy from hq.platform.application import capability_policy, tables
-lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
 lazy from hq.platform.application.approval_review import (
     SUMMARY,
     ChangePreview,
@@ -50,7 +46,7 @@ lazy from hq.platform.application.tables import Cell, DataTable, Field, quiet
 lazy from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.core.models import AgentIdentity
 lazy from hq.platform.core.part_examples.moment import DRAWN_AT
-lazy from hq.platform.core.part_examples.records import RUN_IN_THE_WAY, absences
+lazy from hq.platform.core.part_examples.records import absences
 
 # The fields of an example record, as a change sets them and as two records hold them.
 _CHANGED_AFTER = {
@@ -255,14 +251,6 @@ def _edited_rows(name: str, first: str, second: str, address: str) -> Example:
 
 
 # What each part's default entry, its Part.example, is given (catalog.default_name).
-def _signed_in_request() -> HttpRequest:
-    """A viewer signed in with no role, for a part that asks what its viewer may see."""
-
-    request = RequestFactory().get("/example/")
-    request.user = get_user_model()(username="example-owner")
-    return request
-
-
 BUTTON_ROW_STATES = {
     # A press, what it does, and a fold beside them, open onto the row's whole width.
     "with-a-fold-open": Example(
@@ -424,61 +412,6 @@ PAGE_ACTION_STATES = {
 }
 
 
-def _gap() -> dict[str, WriteGap]:
-    """A row whose connection cannot make its change, its action a gap."""
-
-    return {
-        "gap": WriteGap(
-            "HQ only reads through Example connection example-main. A change through it also needs Example Write.",
-            ONLY_READS,
-            "Needs manages: 1, Example Apps and Policies Write (account), Example Zone Read (zone) and Example Write",
-            "/example/connections/",
-        )
-    }
-
-
-# A change its connection cannot make, where a confirmation would offer it:
-# what it needs, linked to its setup.
-WRITE_GAP = Example(
-    '{% section "Example change" %}<p>Example change to example.com.</p>{% button_row %}'
-    '{% include "partials/_write_gap.html" %}{% endbutton_row %}{% endsection %}',
-    _gap,
-)
-
-
-WRITE_GAP_STATES = {
-    # In a row's controls, as a list of messages draws it beside what each says.
-    "in-a-row": Example(
-        '{% section "Example messages" %}{% data_table table %}{% endsection %}',
-        lambda: {
-            "table": DataTable(
-                "Example messages",
-                (
-                    Field("From", kind="identifier"),
-                    Field("Subject"),
-                    Field("Received", kind="status"),
-                ),
-                (
-                    tables.Row(
-                        tuple(
-                            map(
-                                Cell,
-                                (
-                                    "example-01",
-                                    "An example subject a reader asked about the example service",
-                                    "2 hours ago",
-                                ),
-                            )
-                        ),
-                        gap=_gap()["gap"],
-                    ),
-                ),
-            )
-        },
-    ),
-}
-
-
 def _approved(work: Standing, *, runs: bool = False) -> dict[str, Any]:
     """A request ``example-person`` approved, its run standing as ``work`` says."""
 
@@ -502,11 +435,6 @@ APPROVAL_CARD_STATES = {
         '{% include "partials/_approval_card.html" %}',
         lambda: _approval(ApprovalRequest.State.PENDING, refused=MOVED),
     ),
-    # A run holds what it would run on: Approve refused, its panel linking that run.
-    "behind-a-run": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approval(ApprovalRequest.State.PENDING, refused=RUN_IN_THE_WAY, runs=True),
-    ),
     # Adopting the playbooks that wait would move what it is measured against.
     "ending": Example(
         '{% include "partials/_approval_card.html" %}',
@@ -520,6 +448,13 @@ APPROVAL_CARD_STATES = {
     "applied": Example(
         '{% include "partials/_approval_card.html" %}',
         lambda: _approved(Standing(DONE, "Flushed the cache on example-host-01", url="/jobs/runs/example/")),
+    ),
+    # Approved while another run is on its machine, so its own waits, naming that one.
+    "run-waiting": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approved(
+            Standing(QUEUED, "Runs after “Clear a queue” on example-host-01.", url="/jobs/runs/example/"), runs=True
+        ),
     ),
     # A run's parameters have no state: how the run stands is the card's Run fact, which opens it.
     "run-running": Example(
@@ -895,12 +830,13 @@ ROW_ACTIONS_STATES = {
 }
 
 
-def _hosts(note: str = "", *, away: str = "example-host-two", packed: bool = False) -> DataTable:
+def _hosts(note: str = "", *, away: str = "example-host-two", packed: bool = False, backup: str = "") -> DataTable:
     return DataTable.of(
         "Example hosts",
         (
             Field("Host", value=lambda name: Cell(name, f"/example/{name}/")),
             Field("State", value=lambda name: Cell.state(MachineState.AWAY if name == away else MachineState.ONLINE)),
+            *((Field("Backed up", kind="status", value=lambda _: Cell(backup)),) if backup else ()),
             Field("Cost", kind="numeric", value=lambda name: Cell(amount=Decimal(len(name)))),
         ),
         ("example-host-01", "example-host-two"),
@@ -1245,8 +1181,9 @@ DATA_TABLE_STATES = {
         "{% data_table table %}",
         context=lambda: {"table": _hosts(note="Each cost is the example host's monthly bill, before tax.")},
     ),
-    # A state every row shares, said once above them, its column gone.
-    "shared": Example("{% data_table table %}", context=lambda: {"table": _hosts(away="")}),
+    # A state and a word every row shares, said once above them, their columns
+    # gone: the word by its column's heading, the state by its own mark.
+    "shared": Example("{% data_table table %}", context=lambda: {"table": _hosts(away="", backup="Every night")}),
     # Each column as wide as its values, the room past them at the row's end.
     "packed": Example("{% data_table table %}", context=lambda: {"table": _hosts(packed=True)}),
     # A column of meters, each saying its label, so the column stands.

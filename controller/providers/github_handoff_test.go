@@ -124,6 +124,7 @@ func TestARefusedHandOffMintsNothing(t *testing.T) {
 		"a repository of another owner":      {e: planned("example", nil, "example-org/site")},
 		"a repository that is a path":        {e: planned("example", nil, "example/app/extra")},
 		"an owner that is no login":          {e: planned("Example!", nil, "Example!/app")},
+		"a name HQ would not take back":      {e: planned("Example", nil, "Example/app")},
 		"an owner of nothing":                {e: planned("example", nil)},
 		"branches across two repositories":   {e: planned("example", []string{"renovate/app-2.x"}, "example/app", "example/tool")},
 		"a branch Renovate does not name":    {e: planned("example", []string{"renovate/../main"}, "example/app")},

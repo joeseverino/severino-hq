@@ -2,10 +2,9 @@
 The closing row of every form HQ draws, so each ends the same way: its one
 primary verb (`verb`, from the view: the create command's words, or Save
 changes), Cancel back to `cancel_url`, and `note`, what saving does where the
-page says so. Where the connection cannot make the change (`gap`, an
-`adoption.WriteGap`), what it needs and why stand in the verb's place
-(partials/_write_gap.html). A press the command would refuse whatever the
-form holds (`submit`, its `PageAction`) stands there too, saying why.
+page says so. A press the command would refuse whatever the form holds
+(`submit`, its `PageAction`) stands in the verb's place, saying why, and
+nothing then says what saving does.
 
 A switch is pressed as the words that set it (`choices`, each a value and its
 words, posted as `choice_field`), and only the one of a single choice is
@@ -19,12 +18,11 @@ the bottom of the screen once the form has changed.
   {% if submit.refusal %}{% include "partials/_page_action.html" with action=submit only %}
   {% elif choices %}
     {% for value, words in choices %}{% if forloop.length == 1 %}{% button words submit=True name=choice_field value=value look="primary" %}{% else %}{% button words submit=True name=choice_field value=value %}{% endif %}{% endfor %}
-  {% elif gap %}{% include "partials/_write_gap.html" with gap=gap only %}
   {% else %}
     {% button verb submit=True look="primary" %}
   {% endif %}
   {% if cancel_url %}{% button "Cancel" cancel_url data_live_cancel=True data_fragment_target=in_place|default:False %}{% endif %}
-  {% if note %}{% muted css="form-actions-note" %}{{ note }}{% endmuted %}{% endif %}
+  {% if note and not submit.refusal %}{% muted css="form-actions-note" %}{{ note }}{% endmuted %}{% endif %}
   {% if in_place %}
     {% muted css="form-actions-note" data_fragment_status=True %}{% endmuted %}
   {% endif %}

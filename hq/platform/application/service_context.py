@@ -13,12 +13,11 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-lazy from django import urls
-
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import capfirst, dotted
-from hq.platform.application.routes import reverse
+lazy from hq.domains.control_plane.models import ApprovalRequest
 lazy from hq.domains.projects.models import Project
+lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.network import split_host_port
 
 from .absence import Unreadable
@@ -39,14 +38,15 @@ lazy from .command_routes import command_url
 lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
+lazy from .held_answer import reads_every_hold
 lazy from .infrastructure import ResourceState
 lazy from .npm_sections import access
-lazy from .pages import PageBadge, principal_opens
+lazy from .pages import PageBadge, page_reader, reads_page
 lazy from .path_dependencies import consequence_of
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
-lazy from .security import Capability, Principal
+lazy from .security import Principal
 lazy from .service_facets import CERTIFICATE_FACET
 lazy from .work_runs import WorkRun, listed_with_actions
 
@@ -84,30 +84,32 @@ def _activity(service, _project) -> Section | None:
     "what changed".
     """
 
-    return recent_changes(record_timeline(*(claim.resource_key for claim in service.claims)), limit=6)
+    return recent_changes(record_timeline(*(claim.resource_key for claim in service.claims)), limit=6, hide_who=True)
 
 
 def recent_changes(
-    of: QuerySet[AuditLog], *, limit: int, principal: Principal | None = None, label: str = "Recent changes"
+    of: QuerySet[AuditLog], *, limit: int, hide_who: bool = False, label: str = "Recent changes"
 ) -> Section | None:
     """The latest audit entries ``of`` a record's story (``records.timeline``),
     as a section drawn as the audit log draws its rows; None when there are
     none. Every page that shows what changed on its thing asks it: a
     service's, a machine's of its declarations, and a record's
-    (``RecordPageMixin.closing``), its ``label`` saying what ``of`` covers. Who
-    did each is shown only to a ``principal`` who may read the audit log."""
+    (``RecordPageMixin.closing``), its ``label`` saying what ``of`` covers. What a
+    held request asked is its own page's to say, so its entries are told to whoever reads that."""
 
+    reader = page_reader()
+    if reader is None or not reads_every_hold(reader):
+        of = of.exclude(object_type=audited_labels()[ApprovalRequest])
     lines = history.recent(limit=limit, of=of)
     if not lines:
         return None
-    hide_who = principal is None or not principal.permits(Capability.READ_AUDIT_LOG)
     return Section(label, History(tuple(lines), hide_who=hide_who))
 
 
-def record_changes(row: Model, principal: Principal | None) -> Section | None:
+def record_changes(row: Model) -> Section | None:
     """The latest changes to the record ``row``, on its own page; the audit log holds the rest."""
 
-    return recent_changes(row_timeline(row), limit=8, principal=principal)
+    return recent_changes(row_timeline(row), limit=8)
 
 
 # The id of the section of a page's latest runs (``recent_work``).
@@ -117,20 +119,12 @@ RUNS_SECTION = "runs"
 def recent_work(
     runs: Sequence[WorkRun], *, by_machine: bool, more_url: str, principal: Principal | None = None
 ) -> Section | None:
-    """The latest ``runs`` as a section, each state in its word and tone; None when there are none.
+    """The latest ``runs`` as a section, each state in its word and tone; None
+    when there are none, and for a ``principal`` Runs refuses."""
 
-    Who asked and the evidence are Runs' to show, so only a ``principal`` who
-    may open Runs reads them here.
-    """
-
-    shows = principal is not None and principal_opens(principal, urls.resolve(reverse("jobs:list")).func)
-    opens = (
-        bool(runs and runs[0].url)
-        and principal is not None
-        and principal_opens(principal, urls.resolve(runs[0].url).func)
-    )
-    if principal is not None:
-        runs = listed_with_actions(runs, principal)
+    if principal is None or not reads_page(principal, "jobs:list"):
+        return None
+    runs = listed_with_actions(runs, principal)
     if not runs:
         return None
     columns = (
@@ -140,10 +134,10 @@ def recent_work(
     )
     rows = (
         Row(
-            _run_record(run, by_machine=by_machine, opens=opens, shows=shows),
+            _run_record(run, by_machine=by_machine),
             actions=run.actions,
             # The page or the Machines column names each run's machines.
-            evidence=(replace(run.evidence, machines_said=True) or None) if shows else None,
+            evidence=replace(run.evidence, machines_said=True) or None,
             # What keeps it open as it is drawn again.
             id=f"run-{run.id}",
         )
@@ -164,10 +158,7 @@ def operation_history(runs: Sequence[WorkRun]) -> Section | None:
 
     if not runs:
         return None
-    rows = (
-        Row((Cell(run.title), *_run_cells(run, shows=True)), evidence=run.evidence or None, id=f"run-{run.id}")
-        for run in runs
-    )
+    rows = (Row((Cell(run.title), *_run_cells(run)), evidence=run.evidence or None, id=f"run-{run.id}") for run in runs)
     table = listed(("Action", "State", "Started", "Duration", "Result", "By"), rows)
     return Section("History", table, follows=_following(runs))
 
@@ -178,30 +169,29 @@ def _following(runs: Sequence[WorkRun]) -> str:
     return "run" if any(run.live for run in runs) else ""
 
 
-def _run_cells(run: WorkRun, *, shows: bool) -> tuple[Cell, ...]:
+def _run_cells(run: WorkRun) -> tuple[Cell, ...]:
     """What a run's row says after what it was: its state, when it was asked,
-    how long it took, how it ended, and who asked where its reader ``shows`` that."""
+    how long it took, how it ended, and who asked."""
 
     return (
         Cell.state(run.word),
         Cell(when(run.created_at), muted=True),
         Cell(Span(timedelta(seconds=run.duration)) if run.duration is not None else ""),
         Cell(run.note),
-        Cell(run.by.words if shows else ""),
+        Cell(run.by.words),
     )
 
 
-def _run_record(run: WorkRun, *, by_machine: bool, opens: bool, shows: bool) -> tuple[Cell, ...]:
-    """One run's row, led by its link to its own page where its reader ``opens``
-    it: by the playbook on a machine's page, else by when it was asked."""
+def _run_record(run: WorkRun, *, by_machine: bool) -> tuple[Cell, ...]:
+    """One run's row, led by its link to its own page: by the playbook on a
+    machine's page, else by when it was asked."""
 
     if by_machine:
-        # Read without the run's page, the playbook leads to the command it is run through.
-        return (Cell(run.title, run.url if opens else command_url(run.kind)), *_run_cells(run, shows=shows))
-    state, _asked, *rest = _run_cells(run, shows=shows)
+        return (Cell(run.title, run.url or command_url(run.kind)), *_run_cells(run))
+    state, _asked, *rest = _run_cells(run)
     # Its playbook is the page's, so a preview is said beside when it was asked.
     previewed = Cell(str(PREVIEW.title)) if run.preview else None
-    asked = Cell(when(run.created_at), run.url if opens else "", parts=Listed(previewed))
+    asked = Cell(when(run.created_at), run.url, parts=Listed(previewed))
     return (asked, machines_cell(run.evidence.hosts), state, *rest)
 
 
@@ -356,7 +346,7 @@ def _project(service) -> Fact | None:
     if link is None:
         return None
 
-    project = Project.objects.filter(slug=service.project["slug"]).only("repository_url", "last_push_at").first()
+    project = Project.objects.filter(slug=service.project["slug"]).only("repository_url").first()
     repo = repository_for(project.repository_url) if project and project.repository_url else None
     parts = (
         *(

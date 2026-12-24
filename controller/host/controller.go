@@ -93,8 +93,8 @@ type Controller struct {
 type Pass int
 
 const (
-	// Plan looks at what is queued and changes nothing.
-	Plan Pass = iota
+	// Probe asks every connection whether it answers, and changes nothing.
+	Probe Pass = iota
 	// Apply executes queued work and sweeps.
 	Apply
 	// Glance reads only the dashboard panels HQ is waiting on, beside any
@@ -110,7 +110,7 @@ const (
 )
 
 func (p Pass) String() string {
-	return [...]string{Plan: "plan", Apply: "apply", Glance: "glance", Listen: "listen"}[p]
+	return [...]string{Probe: "probe", Apply: "apply", Glance: "glance", Listen: "listen"}[p]
 }
 
 // partial is whether the pass is given less than a controller pass: no
@@ -285,7 +285,7 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	return err
 }
 
-// passLimits bound a pass, a glance and a rehearsal's plan. They leave room
+// passLimits bound a pass, a glance and a rehearsal's probe. They leave room
 // for a large first read, a change over SSH, op beside it, and the 64 MB its
 // scratch may hold; what leaks past them ends the container, not the host.
 var passLimits = limits{memory: "256m", processes: 128}
@@ -295,7 +295,7 @@ var passLimits = limits{memory: "256m", processes: 128}
 var listenerLimits = limits{memory: "128m", processes: 64}
 
 // passContainer is what every container of image's controller is, a
-// rehearsal's plan among them: its connections and their identities, from
+// rehearsal's probe among them: its connections and their identities, from
 // the directory lent. It reads this host and the tailnet as the host does.
 func passContainer(image, lent string) container {
 	box := container{image: image, program: ControllerProgram, hostNetwork: true, limits: passLimits, scratch: "64m"}

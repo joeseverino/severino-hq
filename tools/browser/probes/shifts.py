@@ -26,7 +26,7 @@ CLS_LIMIT = 0.1
 # happened, is the page's. A browser that keeps no such record (WebKit) has
 # nothing to say; Chromium's legs of the gates read it. A shift until the
 # frame after the page's face arrived is the face's: the gates wait for it
-# (`serving.in_the_face`) where a reader's browser draws it from the first paint
+# (`serving.static_file`) where a reader's browser draws it from the first paint
 # or never, so that move is the gate's own and left out. The record is read at
 # once: with script off Chromium runs no timer and calls back no observer, so a
 # probe that waits on either never returns.

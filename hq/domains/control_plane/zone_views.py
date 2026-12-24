@@ -44,11 +44,9 @@ from hq.platform.application.relationships import relationships_for
 from hq.platform.application.resource_capabilities import (
     CREATE_CAPABILITY,
     MAIL_POLICY,
-    REMOVAL_CAPABILITY,
     UPDATE_CAPABILITY,
     Offered,
     declaration_actions,
-    public_dns_enabled,
 )
 from hq.platform.application.resources import every_item
 from hq.platform.application.security import web_principal
@@ -230,13 +228,21 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
         return super().form_valid(form)
 
     @override
+    def press(self, form):
+        resource = self.policies[form.SECTION].resource
+        return (
+            Press(UPDATE_CAPABILITY, resource.key)
+            if resource
+            else Press(CREATE_CAPABILITY, given={"kind": RECORD_KIND})
+        )
+
+    @override
     def capability(self, form):
-        return UPDATE_CAPABILITY if self.policies[self.section].resource else CREATE_CAPABILITY
+        return self.press(form).capability
 
     @override
     def target(self):
-        resource = self.policies[self.section].resource
-        return resource.key if resource else None
+        return self.press(self.get_form()).subject or None
 
     @override
     def payload(self, form):
@@ -420,16 +426,11 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
 
         domain, reader, here = self.record, web_principal(self.request.user), self.request.get_full_path()
         name, declared = domain["name"], domain["declaration"]
-        # A page full of buttons that always fail is worse than one that says so once.
-        writes = public_dns_enabled()
         found, read_with = _page_relationships(domain, relationships_for(Kind.ZONE.of(name), principal=reader))
         rows = [(record, _record_actions(record, here)) for record in domain["records"]]
         return (
             self._domains(),
             Problems(),
-            None
-            if writes
-            else Notice("Read-only records", "Public DNS changes are off in HQ's settings.", tone="info"),
             None if declared else self._undeclared(),
             Section(name, Band(_insight_facts(domain, reader)), id="overview"),
             *(
@@ -476,7 +477,7 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
                         ),
                         primary=True,
                     )
-                    if declared and writes
+                    if declared
                     else None,
                 ),
             ),
@@ -612,11 +613,8 @@ def _record_actions(record, here: str) -> tuple[PageAction, ...]:
     to this page, and Remove."""
 
     key = record["declaration"]
-    offered = (
-        Offered(edits=record["edits"]).edit(key, next=here),
-        PageAction.of(Press(REMOVAL_CAPABILITY, key)) if record["removes"] else None,
-    )
-    return tuple(filter(None, offered))
+    offered = Offered(record["edits"], record["removes"])
+    return tuple(filter(None, (offered.edit_in_row(key, here), offered.remove(key))))
 
 
 class ZoneAdoptView(CommandPress):

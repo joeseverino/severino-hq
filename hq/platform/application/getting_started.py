@@ -20,7 +20,7 @@ lazy from .findings.controller import pocket_id_reading
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog
 lazy from .page_reads import here
-lazy from .pocket_id_manager import registration
+lazy from .pocket_id_manager import manager_url, registration
 lazy from .ui import ended
 
 
@@ -71,7 +71,7 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             "pocket-id-manager",
             "Register HQ's manager client in Pocket ID",
             "HQ then writes its API there: a permission for each command and each agent's grant.",
-            reverse("control_plane:connections") + "#pocket-id",
+            manager_url(),
             manager.registered,
         )
         if manager and manager.key_id

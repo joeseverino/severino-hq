@@ -21,6 +21,11 @@ const (
 
 	// SecretDir is the root-only, noswap tmpfs the renderer installs into.
 	SecretDir = "/run/severino-hq-secrets" //nolint:gosec // G101: a directory's path
+	// IdentityLockName is the lock in SecretDir on what the renderer installs,
+	// which a launcher holds shared while it copies it, and IdentityLockWait
+	// how long either waits for the other.
+	IdentityLockName = "ssh.lock"
+	IdentityLockWait = time.Minute
 	// AppEnvName is the application environment's file name, in the web's
 	// secret directory on the host and in /run/secrets in the container.
 	AppEnvName = "severino_hq_env"
@@ -32,9 +37,4 @@ const (
 	// rehearsal starts each so in its unit's sandbox, where a path the
 	// sandbox hides fails the release before it is installed.
 	DryRun = "dry-run"
-
-	// RequestWait bounds the wait for a request on a socket root's units answer
-	// (package unit, package sign), so a caller that connects and says nothing
-	// holds no instance of the service open.
-	RequestWait = 5 * time.Second
 )

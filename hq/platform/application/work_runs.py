@@ -375,7 +375,7 @@ def on_hosts(hosts: Iterable[str]) -> Q:
     canonical names: by subquery, so a run on two of them is one row. A job
     acts on none, and its id is never a run's."""
 
-    return Q(pk__in=OperationHost.objects.filter(host__in=hosts).values("operation"))
+    return Q(pk__in=OperationHost.objects.filter(host__in=hosts, delegated=False).values("operation"))
 
 
 @projected
@@ -449,14 +449,12 @@ def _untaken(operation: OperationRequest, seen: JobState) -> str:
 
 
 def _held(operation: OperationRequest, seen: JobState) -> str:
-    """Why queued work a controller does is offered to no claim
-    (``controller.held``), "" for any other. Read once for a page."""
+    """Why queued work is offered to no claim (``controller.held``), "" for any
+    other. Read once for a page."""
 
-    if seen != JobState.QUEUED or operation.action in AUTOMATION_WORK:
+    if seen != JobState.QUEUED:
         return ""
-    return read_once("work_runs.held", lambda: held(OperationRequest.objects.exclude(action__in=AUTOMATION_WORK))).get(
-        str(operation.pk), ""
-    )
+    return read_once("work_runs.held", lambda: held(OperationRequest.objects.all())).get(str(operation.pk), "")
 
 
 def run_rows(operations: Iterable[OperationRequest]) -> list[WorkRun]:
@@ -513,7 +511,9 @@ def run_url(operation_id: str) -> str:
 def run_hosts() -> list[str]:
     """Each machine a run has acted on, by its canonical name, A to Z: a scan acts on none."""
 
-    return list(OperationHost.objects.order_by("host").values_list("host", flat=True).distinct())
+    return list(
+        OperationHost.objects.filter(delegated=False).order_by("host").values_list("host", flat=True).distinct()
+    )
 
 
 def asked_with(correlations: Iterable[str]) -> Q:
@@ -825,7 +825,7 @@ def cancel_action(
 
     if not (
         state == OperationRequest.State.QUEUED
-        and held_answer.reads_every_hold(principal)
+        and held_answer.is_no_credential(principal)
         and principal.permits(Capability.READ, *_authority(kind, playbook, effect))
     ):
         return None
@@ -838,15 +838,6 @@ def operation_cancel(operation: OperationRequest, principal: Principal | None) -
     return (
         None if principal is None else cancel_action(str(operation.pk), *_named(operation), operation.state, principal)
     )
-
-
-def holder_cancel(holding: dict[str, Any], principal: Principal | None) -> PageAction | None:
-    """The button that cancels the run in the way, read as it stands now, for a ``principal`` who may."""
-
-    if principal is None:
-        return None
-    holder = OperationRequest.objects.select_related("resource").filter(pk=str(holding["id"])).first()
-    return None if holder is None else operation_cancel(holder, principal)
 
 
 def listed_with_actions(runs: Iterable[WorkRun], principal: Principal) -> list[WorkRun]:

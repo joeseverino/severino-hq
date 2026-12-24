@@ -7,15 +7,17 @@ agent watching one (``hq://pull_requests/{key}``) is told the moment a read
 of its checks is stored.
 """
 
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, TypedDict
 
 from hq.domains.control_plane.observations.github import PullRequestRecord as Stored
 
 from .answer_fields import PullDraft, PullTitle, PullUrl
+from .answers.page import ResourceCollection
 from .describe import Describe
-from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
+from .integration_specs import DetailRead, ListRead, ResourceSpec
 from .projection import page_of, projection_scope
 from .record_errors import one_of
+from .records.saves import row
 from .resources import BoundedQuery
 from .security import Capability
 lazy from .github_estate import pull_checks_of, repositories
@@ -59,9 +61,9 @@ class PullRequestRow(TypedDict):
     title: PullTitle
     url: PullUrl
     author: Annotated[str, Describe("The login that opened it.")]
-    branch: Annotated[str, Describe("Its head branch.")]
-    head: Annotated[str, Describe("The commit its checks ran on.")]
     draft: PullDraft
+    head: Annotated[str, Describe("The commit its checks ran on.")]
+    branch: Annotated[str, Describe("Its head branch.")]
     checks: Annotated[str, Describe("How its head's checks stand, as every page says it: `Checks failed`.")]
     failing: Annotated[str, Describe("The failing checks by name, while they fail.")]
     why: Annotated[str, Describe("Why, in the failing tool's own words.")]
@@ -79,25 +81,17 @@ def _key(pull: Stored) -> str:
     return f"{pull.repository.replace('/', '.', 1)}.{pull.number}"
 
 
-def _row(pull: Stored) -> dict[str, Any]:
+def _row(pull: Stored) -> PullRequestRow:
     checks = pull_checks_of(pull)
-    return {
-        "key": _key(pull),
-        **pull.model_dump(include={"repository", "number", "title", "url", "author", "branch", "head", "draft"}),
-        "checks": checks.badge,
-        "failing": checks.failing,
-        "why": checks.why,
-    }
+    return row(pull, PullRequestRow, key=_key(pull), checks=checks.badge, failing=checks.failing, why=checks.why)
 
 
-def _record(pull: Stored) -> dict[str, Any]:
+def _record(pull: Stored) -> PullRequestRecord:
+    failures = pull.checks.failures if pull.checks is not None else {}
     return {
         **_row(pull),
-        "jobs": [run.model_dump(mode="json", include=set(typed_keys(JobRow))) for run in pull.check_runs],
-        "failures": {
-            name: failure.model_dump(mode="json", include=set(typed_keys(FailureRow)))
-            for name, failure in (pull.checks.failures if pull.checks is not None else {}).items()
-        },
+        "jobs": [row(run, JobRow) for run in pull.check_runs],
+        "failures": {name: row(failure, FailureRow) for name, failure in failures.items()},
     }
 
 
@@ -105,14 +99,14 @@ def _pulls() -> list[Stored]:
     return [pull for repository in repositories().values() for pull in repository.pull_requests]
 
 
-def list_pull_requests(*, limit: int = 50) -> dict[str, Any]:
+def list_pull_requests(*, limit: int = 50) -> ResourceCollection:
     """Every open pull request the App reads, repository by repository."""
 
     with projection_scope():
         return page_of(_pulls(), limit, each=_row)
 
 
-def get_pull_request(key: str) -> dict[str, Any]:
+def get_pull_request(key: str) -> PullRequestRecord:
     with projection_scope():
         return _record(one_of(_pulls(), lambda pull: _key(pull) == key, "No open pull request answers to that key."))
 
@@ -125,7 +119,7 @@ def spec() -> ResourceSpec:
         "failing job failed, with each annotation's path and line. Read-only.",
         Capability.READ,
         listing=ListRead(list_pull_requests, BoundedQuery, PullRequestRow),
-        detail=DetailRead(get_pull_request, PullRequestRecord, example="example.photo-library.42"),
+        detail=DetailRead(get_pull_request, example="example.photo-library.43"),
         identifier="key",
         web_route="projects:list",
     )

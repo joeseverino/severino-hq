@@ -18,12 +18,10 @@ from hq.domains.contacts.services import (
     list_contact_submissions,
 )
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
-from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.infrastructure import managed
-from hq.platform.application.markup_testing import elements
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.consent import consented
@@ -66,7 +64,7 @@ def _principal(*capabilities):
     return Principal(actor="op", interface="web", capabilities=frozenset(capabilities))
 
 
-OPERATOR = _principal(Capability.MANAGE_CONTACTS)
+OPERATOR = _principal(Capability.READ, Capability.MANAGE_CONTACTS)
 
 
 class InboxReadingTests(TestCase):
@@ -77,9 +75,9 @@ class InboxReadingTests(TestCase):
             _row(1, name="example two", status="spam"),
         )
 
-        self.assertEqual(inbox.unread(), (1, "ok"))
-        self.assertEqual([row["id"] for row in inbox.recent()], [3, 2, 1])
-        self.assertEqual([row["id"] for row in inbox.search("EXAMPLE", limit=8)], [3, 1])
+        self.assertEqual(inbox.unread(OPERATOR), (1, "ok"))
+        self.assertEqual([row["id"] for row in inbox.recent(OPERATOR)], [3, 2, 1])
+        self.assertEqual([row["id"] for row in inbox.search("EXAMPLE", limit=8, reader=OPERATOR)], [3, 1])
         self.assertEqual(
             [row["id"] for row in list_contact_submissions(query="example")["items"]],
             [3, 2, 1],
@@ -94,16 +92,16 @@ class InboxReadingTests(TestCase):
         self.assertEqual(get_contact_submission(1), before)
 
     def test_a_failed_read_keeps_the_rows_and_says_so(self):
-        _read(_row(1), reachable=False, error="cloudflare refused the request")
+        _read(_row(1), reachable=False, error="Cloudflare refused the request")
 
-        self.assertEqual(inbox.unread(), (1, "unavailable"))
+        self.assertEqual(inbox.unread(OPERATOR), (1, "unavailable"))
         operator(self.client, "op")
         response = self.client.get(reverse("contacts:list"))
-        self.assertContains(response, "cloudflare refused the request")
+        self.assertContains(response, "Cloudflare refused the request")
         self.assertContains(response, "Jane Doe")
 
         ProviderInventory.objects.all().delete()
-        self.assertEqual(inbox.unread(), (0, "unknown"))
+        self.assertEqual(inbox.unread(OPERATOR), (0, "unknown"))
 
     def test_the_database_is_the_only_one_or_the_one_its_setting_names(self):
         _read(_row(1), _row(2, database="uuid-2"))
@@ -162,45 +160,6 @@ class ContactViewTests(TestCase):
                     self.assertEqual(review["assigned_to"], sent.get("assigned_to", ""))
 
 
-class ReadOnlyConnectionTests(TestCase):
-    """A page never offers a change the messages' connection cannot make: where
-    each review and delete control would be, it says what the change needs and
-    links the step that sets it up."""
-
-    def setUp(self):
-        operator(self.client, "joe")
-        _read(_row(1))
-        self.setup = f"{reverse('control_plane:connections')}?open=setup-cloudflare-api#setup-cloudflare-api"
-
-    def pages(self):
-        for name in ("list", "detail", "delete"):
-            url = reverse(f"contacts:{name}", args=[] if name == "list" else [1])
-            yield url, self.client.get(url).content.decode()
-
-    def test_a_page_offers_a_change_only_through_a_connection_that_can_make_it(self):
-        changes = [reverse(f"contacts:{name}", args=[1]) for name in ("set_status", "delete")]
-        for manages, missing in ((None, "a Cloudflare API connection"), (False, "manages: 1")):
-            if manages is not None:
-                connection("cloudflare_api", REF, manages=manages)
-            for url, page in self.pages():
-                with self.subTest(url=url, missing=missing):
-                    for change in changes:
-                        self.assertNotIn(f'formaction="{change}"', page)
-                        self.assertNotIn(f'href="{change}"', page)
-                    offered = [button.words for button in elements(page, "button") if "disabled" not in button.attrs]
-                    self.assertNotIn("Save note", offered)
-                    self.assertIn(f'href="{self.setup}"', page)
-                    self.assertIn(missing, page)
-                    if manages is False:
-                        self.assertIn(Cloudflare.D1_EDIT, page)
-
-        connection("cloudflare_api", REF, manages=True)
-        for url, page in self.pages():
-            with self.subTest(url=url, manages=True):
-                self.assertNotIn(f'href="{self.setup}"', page)
-                self.assertTrue([change for change in changes if f'formaction="{change}"' in page])
-
-
 class QueuedChangeTests(TestCase):
     def setUp(self):
         _read(_row(2), _row(1, status="read"))
@@ -236,9 +195,9 @@ class QueuedChangeTests(TestCase):
         ManagedResource.objects.filter(kind=inbox.DECLARATION).update(
             generation=2,
             observed_generation=1,
-            conditions=[{"type": "Degraded", "status": True, "message": "cloudflare refused the request"}],
+            conditions=[{"type": "Degraded", "status": True, "message": "Cloudflare refused the request"}],
         )
-        self.assertEqual(inbox.current().refused, "cloudflare refused the request")
+        self.assertEqual(inbox.current().refused, "Cloudflare refused the request")
 
     def test_a_review_the_consent_refuses_writes_nothing_before_it_is_refused(self):
         from dataclasses import replace
@@ -331,9 +290,10 @@ class WithheldSpecTests(TestCase):
         shown = {}
         client = ContractClient()
         with override_settings(OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE), _serving():
+            told = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read manage_contacts')}"}
             asked = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
             for path in ("infrastructure/", f"infrastructure/{key}/"):
-                answer = client.get(f"/api/v2/resources/{path}", **asked)
+                answer = client.get(f"/api/v2/resources/{path}", **told)
                 self.assertEqual(answer.status_code, 200)
                 shown[f"API {path}"] = answer.content.decode()
             self.assertNotEqual(client.get("/api/v2/resources/contact.submissions/", **asked).status_code, 200)

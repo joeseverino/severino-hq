@@ -7,7 +7,6 @@ why, and on what), never as a record or a field of one, so a record count, a
 credential's sight, a subject's facts and a request path all see one refusal.
 """
 
-import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from ipaddress import ip_address
@@ -16,7 +15,6 @@ from typing import TYPE_CHECKING, Annotated, Any, NotRequired, TypedDict
 from pydantic import TypeAdapter
 
 from hq.platform.application.describe import Describe, listed
-lazy from hq.platform.application.entity_links import provider_label
 lazy from hq.platform.application.ui import counted
 
 from .names import in_zone, normalized_hostname
@@ -40,19 +38,6 @@ WHOLE = ""
 _REASON_LENGTH = 300
 _SCOPE_LENGTH = 253
 _REF_LENGTH = 160
-
-# A reason that is only the status a service answered ("the service answered
-# 403"), after whatever led to it: the service gave no words of its own.
-_STATUS = re.compile(r"(?P<lead>.*:\s+)?the service answered (?P<code>[1-5]\d\d)")
-# What each status means to the owner, by code or by its hundred.
-_STATUS_MEANS = {
-    401: "{who}'s credential was refused",
-    403: "closed to {who}",
-    404: "hidden from {who}",
-    429: "{who} was asked to slow down; the next read tries again",
-    500: "the service failed to answer; the next read tries again",
-    400: "the service refused the read",
-}
 
 
 def parts_of(kind: str) -> Mapping[str, ReadingPart]:
@@ -94,11 +79,9 @@ class RefusedPart:
     @property
     def passing(self) -> bool:
         """Whether the next read may answer what this one did not: it failed,
-        rather than being refused a permission, not offered, or told no."""
+        rather than being refused a permission or not offered."""
 
-        status = _STATUS.fullmatch(self.reason.rstrip("."))
-        told_no = status is not None and status["code"].startswith("4") and status["code"] != "429"
-        return bool(self.reason) and self.refusal not in (*REFUSALS, UNOFFERED) and not told_no
+        return bool(self.reason) and self.refusal not in (*REFUSALS, UNOFFERED)
 
     @property
     def missing(self) -> tuple[str, ...]:
@@ -108,17 +91,9 @@ class RefusedPart:
 
     @property
     def said(self) -> str:
-        """Why it was not read, in words: the provider's reason, and a bare
-        HTTP status said as what it means."""
+        """Why it was not read, in the words the controller reported."""
 
-        reason = (self.reason or "the read failed").rstrip(".")
-        status = _STATUS.fullmatch(reason)
-        if status is None:
-            return reason
-        read_by = OBSERVATIONS[self.kind].provider if self.kind in OBSERVATIONS else ""
-        provider = self.part.provider or read_by or ""
-        meaning = _STATUS_MEANS.get(int(status["code"]), _STATUS_MEANS.get(int(status["code"]) // 100 * 100, ""))
-        return (status["lead"] or "") + meaning.format(who=f"HQ's {provider_label(provider) or 'connection'}")
+        return (self.reason or "the read failed").rstrip(".")
 
     @property
     def phrase(self) -> str:

@@ -6,9 +6,9 @@ set the worker up, in docs/Deployment.md's order, since HQ cannot read why
 the host declined to start one.
 """
 
-from .findings.model import Finding, FindingEstate, FindingRule, Level, matter_key, opens
+from .findings.model import Finding, FindingEstate, FindingRule, Follows, Level, matter_key, opens
 from .findings.steps import ByHand, Do, Why, Yours
-from .findings.unit import HQ_HOST, WORKER_READ, stopped_reporting, unit_causes
+from .findings.unit import HQ_HOST, WORKER_READ, follows_unit, stopped_reporting
 from .security import Principal
 from .tone import Tone
 lazy from .automation_runs import READ_PROFILE
@@ -47,14 +47,16 @@ def worker_problems(principal: Principal) -> tuple[Told, ...]:
 
 
 def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
-    """The read profile's worker absent, which leaves every playbook waiting;
-    else each other profile's worker absent alone."""
+    """Each profile's worker absent."""
 
-    absent = [worker for worker in profile_workers() if worker.standing.absent]
-    # The read profile's worker comes first, and its absence is every other's.
-    if absent and absent[0].profile == READ_PROFILE:
-        absent = absent[:1]
-    return tuple(_worker_absent(estate, worker) for worker in absent)
+    absent = (_worker_absent(estate, worker) for worker in profile_workers() if worker.standing.absent)
+    return tuple(sorted(absent, key=lambda finding: finding.said))
+
+
+def _read_worker(finding: Finding, _estate: FindingEstate) -> tuple[str, ...]:
+    """The read profile's worker absent, by its key, which leaves every other profile's waiting."""
+
+    return () if finding.part == READ_PROFILE else (matter_key(RULE, "", READ_PROFILE),)
 
 
 _NEVER_REPORTED = Level(Tone.ATTENTION, "playbooks are not set up, or one profile's worker has never reported")
@@ -76,7 +78,6 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
             evidence=(("Last seen", "never"),),
             steps=(*_ENTRY, _START) if read else (_START,),
             primary=playbooks,
-            follows=unit_causes(estate, AUTOMATION_UNIT),
         )
     return stopped_reporting(
         estate,
@@ -104,5 +105,6 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot change its own machine's setup.",
         ),
+        follows=(Follows(RULE, _read_worker, quiet=True), *follows_unit(lambda _finding: AUTOMATION_UNIT)),
     ),
 )

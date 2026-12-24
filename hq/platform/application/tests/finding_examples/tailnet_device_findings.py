@@ -91,6 +91,19 @@ EXAMPLES = (
                 {"name": "example-edge", "key_expires": expiring_in(3)},
                 raises=(Raised(on("example-edge", "Leaves the tailnet in 3\xa0days"), severity=Tone.SERIOUS),),
             ),
+            # A device HQ declares has its record's form beside signing in, not Tailscale's console.
+            devices(
+                {"node_id": "nEDGE", "name": "example-edge", "key_expires": expiring_in(30)},
+                given=lambda: declare(
+                    "example-edge-tailnet", DEVICES, {"node_id": "nEDGE", "name": "example-edge"}, enabled=True
+                ),
+                raises=(
+                    Raised(
+                        on("example-edge", "Leaves the tailnet in 30\xa0days"),
+                        steps=(Do("Sign in to Tailscale again on example-edge.", label="Sign in again"),),
+                    ),
+                ),
+            ),
             # Already past: the machine has left.
             devices(
                 {"name": "example-edge", "key_expires": expiring_in(-2)},

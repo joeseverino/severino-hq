@@ -14,6 +14,7 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.core import seeds
+from hq.platform.core.example_estate import failures
 from hq.platform.core.example_estate.testing import throwaway_media
 
 from ..derivation_testing import frozen
@@ -101,9 +102,10 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        # The example estate, so most kinds hold more than one row.
-        with throwaway_media(), seeds.built("standard"):
-            pass
+        # The example estate, so most kinds hold more than one row, and a second error beside its one.
+        with throwaway_media(), seeds.built("standard") as owner:
+            ((*request, _age, view),) = failures.FAILURES
+            failures.raised(owner, ((*request, timedelta(hours=2), view),))
 
     def test_every_paged_kind_names_the_page_past_a_full_one(self):
         paged = {

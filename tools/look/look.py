@@ -9,7 +9,6 @@ to use it is in docs/Development.md, under "Browser layout".
 import os
 import re
 import shlex
-import subprocess
 import time
 import traceback
 from concurrent.futures import Future
@@ -28,7 +27,6 @@ lazy from playwright.sync_api import Error as BrowserError
 
 from demo.serve import serving
 from hq.platform.application import fragments
-from hq.platform.application.ui import counted
 from hq.platform.core import seeds
 from hq.platform.core.isolation_testing import clock_from
 from hq.platform.core.outside_requests import connections_of_its_own
@@ -36,12 +34,14 @@ from hq.platform.core.stalls import stall_watch
 from hq.platform.core.tests.browser.estate_pages import navigation
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
-from tools.browser.gate import ACTION_WITHIN, MACHINE, BrowserGate, add_css, findings_in
+from tools.browser.gate import ACTION_WITHIN, MACHINE, BrowserGate, findings_in
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.policy import LIFTED
+from tools.browser.shots import add_css
 from tools.browser.stress import stress_pages
 from tools.browser.survey import example_page, examples, survey_checks
 from tools.demo_pages import LANDED
+from tools.gate.verdict import DETAIL, RERUN
 from tools.look import changed
 from tools.look.asked import (
     _ASKED,
@@ -57,7 +57,6 @@ from tools.look.asked import (
     _shown,
     catalog_pages,
     declared_flags,
-    entries_named,
     refuse,
     this_run,
 )
@@ -66,12 +65,12 @@ from tools.look.base import (
     BASE_UNFIT,
     DRAWN_ONLY_HERE,
     BaseUnfit,
-    _commit,
     _its_own,
     drawn_at_base,
     look_at,
 )
 from tools.look.demo import demo_address, is_demo, site
+from tools.look.findings import draw_findings, is_finding
 from tools.look.posts import Posted, is_post, posted
 from tools.look.records import EstatePages
 from tools.look.reference import draw_whole_reference, render_reference
@@ -88,7 +87,7 @@ from tools.look.report import (
     write_looked,
 )
 from tools.look.states import VIEWER, States, _address, _shot
-from tools.task import estate_name, estate_path, is_estate
+from tools.task import commit_named, estate_name, estate_path, is_estate
 lazy from hq.platform.core.example_estate.agents import example_viewer
 lazy from hq.platform.core.example_estate.testing import as_production, sign_in
 
@@ -97,21 +96,10 @@ lazy from hq.platform.core.example_estate.testing import as_production, sign_in
 # looks at every other page: it is read only for a name nothing else is.
 lazy from hq.platform.core.tests.browser import catalog
 
-# A composed look's base composes the set its commit can load, picked there.
-
 # A run with a rule writes its whole report here, in its own folder, and prints
 # only its verdict and, against a base, its new findings, so a long report is
 # never cut short where it is read.
 REPORT = "report.txt"
-
-
-# The files a gate running the look hands it (tools/gate/verdict.py names
-# them too), where a run says what it judged and what reruns what it failed:
-# mise-tasks/dev/look runs a survey so, kept as `look-survey-<engine>`.
-GATE_DETAIL = "HQ_GATE_DETAIL"
-
-
-GATE_RERUN = "HQ_GATE_RERUN"
 
 
 # A rule's verdict when it judged no page at any width: none matched, or none drew.
@@ -127,9 +115,7 @@ DRAWN_WITH = (
     "dialog",
     "dark",
     "device",
-    "fallback_face",
     "open",
-    "open_folds",
     "expand",
     "no_script",
     "composed",
@@ -198,9 +184,6 @@ class Look(States):
     """The layout gate's rules and pages, with the example estate's way of
     loading a page whose parts arrive after it."""
 
-    # Whether the page open is the API reference with its viewer drawn, as
-    # ``open`` finds it.
-    on_reference = False
     # The pages whose tables were read at every width (``at_every_width``).
     tables_swept: frozenset[str] = frozenset()
     # A look's record is its findings and shots; a trace would snapshot the
@@ -222,8 +205,6 @@ class Look(States):
     base_kept: list[str]
     # Why a base asked for was not looked at (`BASE_UNFIT`), or "".
     base_unfit = ""
-    # How many catalog entries both trees draw alike and neither shoots (`unchanged_left_out`).
-    left_alike = 0
     # Each estate page asked for by its address.
     addresses: dict[str, str]
     # Where the saved demo is served, when a demo page is asked.
@@ -258,9 +239,8 @@ class Look(States):
             asked.probe_arg,
         )
         if ref := _asked().text("base"):
-            narrow = cls.unchanged_left_out if _asked().switch("only_shots") else None
             try:
-                cls.base_look = cls.enterClassContext(look_at(ref, cls.rule_asked(), cls.clock_at, narrow))
+                cls.base_look = cls.enterClassContext(look_at(ref, cls.rule_asked(), cls.clock_at))
             except AssertionError as refused:
                 cls.refuse(str(refused))
             except BaseUnfit as unfit:
@@ -282,27 +262,6 @@ class Look(States):
                 self.base, self.base_measured, self.base_errors, self.base_kept = self.base_look.result()
         except BaseUnfit as unfit:
             self.go_without_base(unfit)
-
-    @classmethod
-    def unchanged_left_out(cls, tree, python, env, commit) -> str:
-        """The pages both sides draw: those asked, less each catalog entry the
-        two trees draw alike (`changed.unchanged`), which neither shoots."""
-
-        entries = [name for name in cls.asked if name in catalog.CATALOG]
-        here_env = env | {"SEVERINO_DATABASE_PATH": str(tree.parent / "here.sqlite3")}
-        # This checkout's catalog failing is this run's to fail, never the base's to be judged without.
-        try:
-            here = changed.markup(entries, python, Path(settings.BASE_DIR), here_env, cls.clock_at)
-        except subprocess.CalledProcessError as broke:
-            said = (broke.stderr.strip().splitlines() or ["it said nothing"])[-1]
-            raise AssertionError(f"this checkout's catalog could not be drawn: {said}") from None
-        there = changed.markup(entries, python, tree, env, cls.clock_at)
-        alike = changed.unchanged(entries, here, there, tree, commit)
-        cls.left_alike = len(alike)
-        cls.asked = [name for name in cls.asked if name not in alike]
-        # Beside the entries kept, each word asked that names none (estate/all), as asked.
-        named = [word for word in _asked().repeated(_ASKED) if not entries_named(word)]
-        return shlex.join([*(name for name in cls.asked if name in catalog.CATALOG), *named])
 
     @classmethod
     def refuse(cls, said: str) -> NoReturn:
@@ -341,6 +300,7 @@ class Look(States):
         cls.examples = {name: example for name, (_, example, _) in examples().items() if name in pages}
         rendered = stress_pages(pages) | entries
         rendered |= {name: example_page(example) for name, example in cls.examples.items()}
+        rendered |= draw_findings(filter(is_finding, pages))
         if set(pages) & set(REFERENCE_PAGES):
             rendered |= render_reference()
         # Last: the stress estates are rolled back, the example estate is
@@ -474,11 +434,9 @@ class Look(States):
         # The viewer mounts on its root wherever a page carries one: the
         # reference HQ serves and the gate's copy in the operator's dark theme.
         reference = self.page.locator(self.css(SELECTORS["reference"])).count() > 0
-        self.on_reference = reference and self.runs_script
-        if self.on_reference:
+        if reference and self.runs_script:
             draw_whole_reference(self.page)
-        # On every load, so each state shot again from a fresh page (a tag of
-        # the reference opened) draws under it too.
+        # On every load, so each width draws under it too.
         if self.sheet:
             add_css(self.page, self.sheet)
             self.settle()
@@ -530,7 +488,7 @@ class Look(States):
         failed = [*(printed[:-1] or found_lines(self.errors)), printed[-1]] if errors_failed else []
         if rule:
             judged, said, rule_failed = closing(rule, found, self.base, ref)
-            head = _commit("HEAD") + (f" against {ref} at {_commit(ref)}" if self.base is not None else "")
+            head = commit_named() + (f" against {ref} at {commit_named(ref)}" if self.base is not None else "")
             head += f"\n{self.base_unfit}" if self.base_unfit else ""
             kept = this_run() / REPORT
             kept.write_text(f"{head}\n{judged}\n{report}\n", encoding="utf-8")
@@ -577,10 +535,9 @@ class Look(States):
 
         looked = [(name, width, _shot(name, width)) for name, width in found]
         moved = changed.changed(looked, this_run() / BASE_OUT)
-        said = f"{_commit('HEAD')} against {ref} at {_commit(ref)}"
-        alike = f"{counted(self.left_alike, 'catalog entry', 'catalog entries')} left unshot: markup, policy and sheets alike"
-        folder = changed.write(moved, len(looked), this_run(), f"{said}; {alike}")
-        drew = f"{len(moved)} of {len(looked)} shots drew differently ({alike}): {_shown(folder)}/"
+        said = f"{commit_named()} against {ref} at {commit_named(ref)}"
+        folder = changed.write(moved, len(looked), this_run(), said)
+        drew = f"{len(moved)} of {len(looked)} shots drew differently: {_shown(folder)}/"
         return [*map(changed.line, moved), drew]
 
     def tell_the_gate(self, rule, verdict, blamed):
@@ -591,7 +548,7 @@ class Look(States):
         run is this run's to judge, so it says nothing."""
 
         asked = _asked()
-        if not (into := os.environ.get(GATE_DETAIL)) or asked.text(_FINDINGS):
+        if not (into := os.environ.get(DETAIL)) or asked.text(_FINDINGS):
             return
         # A base it could not look at drew nothing it judged.
         drawn = self.drawn_with({"base"} if self.base_unfit else set())
@@ -606,7 +563,7 @@ class Look(States):
         Path(into).write_text("\n".join(lines) + "\n", encoding="utf-8")
         pages = list(dict.fromkeys(blamed)) or list(asked.repeated(_ASKED))
         again = ["mise run dev:look", f"--rule {rule}", f"--engine {self.engine()}", *drawn, shlex.join(pages)]
-        if rerun := os.environ.get(GATE_RERUN):
+        if rerun := os.environ.get(RERUN):
             Path(rerun).write_text(" ".join(again) + "\n", encoding="utf-8")
 
     def engine(self) -> str:
@@ -704,8 +661,6 @@ class Look(States):
             said += self.with_each_popover(name, width, rule)
         said += self.with_every_fold_open(name, width, rule, said)
         said += self.with_each_dialog(name, width, rule, said)
-        if self.on_reference and _asked().switch("open"):
-            said += self.with_each_tag_opened(name, width, rule, said)
         # Last, since the sweep leaves every fold open: the next width loads afresh.
         said += self.at_every_width(name, width, rule)
         return said

@@ -26,9 +26,7 @@ var DependencyHandoffName = host.DependencyUpdates.HandoffName()
 const dependencyHandedOff = "handed_off"
 
 var (
-	githubRunOwner      = api.MustPattern("GitHubDependencyRunRecord", "properties", "owner")
-	githubRunRepository = api.MustPattern("GitHubDependencyRunRecord", "properties", "repositories", "items")
-	githubRunBranch     = api.MustPattern("Branch", "properties", "branch")
+	githubRunBranch = api.MustPattern("Branch", "properties", "branch")
 )
 
 func (r *Registry) admitGitHubDependencyRun() {
@@ -99,8 +97,10 @@ func newerThan(started, held string) bool {
 // owner that names any names one repository.
 func checkDependencyPlan(plan runtime.DependencyUpdatesPlan) error {
 	for _, owner := range plan.Owners {
-		if err := checkRunRepositories(owner.Owner, owner.Repositories); err != nil {
+		if named, err := repositoriesOwner(owner.Repositories); err != nil {
 			return err
+		} else if named != owner.Owner {
+			return &ProviderError{Message: fmt.Sprintf("%q are not repositories of %q", owner.Repositories, owner.Owner)}
 		}
 		if len(owner.Branches) > 0 && len(owner.Repositories) != 1 {
 			return &ProviderError{Message: owner.Owner + " names branches across more than one repository"}
@@ -114,19 +114,15 @@ func checkDependencyPlan(plan runtime.DependencyUpdatesPlan) error {
 	return nil
 }
 
-func checkRunRepositories(owner string, repositories []string) error {
-	if !githubRunOwner.MatchString(owner) {
-		return &ProviderError{Message: fmt.Sprintf("%q is not a GitHub account", owner)}
+// repositoriesOwner is the one account repositories are under. Any a hand-off
+// would be refused for (host.RepositoriesOwner) is refused before a token is
+// minted, and so is one not in lowercase, as HQ takes a run's record.
+func repositoriesOwner(repositories []string) (string, error) {
+	owner, err := host.RepositoriesOwner(repositories)
+	if err != nil || slices.ContainsFunc(repositories, func(name string) bool { return name != strings.ToLower(name) }) {
+		return "", &ProviderError{Message: fmt.Sprintf("%q are not one GitHub account's repositories, in lowercase", repositories), Err: err}
 	}
-	if len(repositories) == 0 {
-		return &ProviderError{Message: owner + " names no repository"}
-	}
-	for _, name := range repositories {
-		if !githubRunRepository.MatchString(name) || !strings.HasPrefix(name, owner+"/") {
-			return &ProviderError{Message: fmt.Sprintf("%q is not a repository of %s", name, owner)}
-		}
-	}
-	return nil
+	return owner, nil
 }
 
 // handOffDependencyRuns hands off the planned run, answering a record per

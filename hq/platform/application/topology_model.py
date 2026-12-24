@@ -7,7 +7,7 @@ every module that adds edges gives them the same stable id and phrase.
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-from typing import Annotated
+from typing import Annotated, Literal
 
 from hq.domains.control_plane.models import Applied
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -30,36 +30,45 @@ class RelationKind:
     """What an edge kind says from each end, and where it ranks on a page.
 
     ``phrase`` reads from the source, ``inverse`` from the target. A lower
-    ``rank`` is shown first.
+    ``rank`` is shown first. ``stops`` is the end that stops when the other
+    does, "" where neither does.
     """
 
     phrase: str
     inverse: str
     rank: int
+    stops: Literal["source", "target", ""]
 
 
 # Every structural edge kind, stated once. Reading edges take their phrase from
 # the reading's ``relation`` and their rank from its facet.
 RELATIONS: dict[str, RelationKind] = {
-    "runs_on": RelationKind("Runs on", "Serves", 10),
-    "runs": RelationKind("Runs", "Runs on", 15),
-    "talks_to": RelationKind("Talks to", "Talks to", 20),
-    "contains": RelationKind("Names", "In domain", 30),
-    "redirects_to": RelationKind("Redirects to", "Redirected from", 25),
-    "reaches": RelationKind("Reads", "Read through", 70),
+    "runs_on": RelationKind("Runs on", "Serves", 10, "source"),
+    "runs": RelationKind("Runs", "Runs on", 15, "target"),
+    "talks_to": RelationKind("Shares a network with", "Shares a network with", 20, ""),
+    "contains": RelationKind("Names", "In domain", 30, "target"),
+    "redirects_to": RelationKind("Redirects to", "Redirected from", 25, "source"),
+    "reaches": RelationKind("Reads", "Read through", 70, ""),
     # A target a connection names as an estate node, kept apart from it by
     # its gate: the inverse is the fact a folded target leaves on that node.
-    "stands_for": RelationKind("Stands for", "Reached as", 71),
+    "stands_for": RelationKind("Stands for", "Reached as", 71, ""),
+    # A connection to the container its endpoint is.
+    "answered_by": RelationKind("Answered by", "Answers connection", 40, "source"),
+    # A name to the container a request for it passes through (``machines.PASSES_THROUGH``).
+    "routes": RelationKind("Routed by", "Routes", 41, "source"),
+    "resolves": RelationKind("Resolved by", "Resolves", 42, "source"),
+    # HQ's own service to the one at its issuer's name.
+    "signs_in": RelationKind("Signs people in through", "Signs people in to", 43, "source"),
     # A certificate to each connection one of its installs goes through.
-    "installs": RelationKind("Installed through", "Installs", 50),
+    "installs": RelationKind("Installed through", "Installs", 50, ""),
     # A service to each record HQ keeps that names it: a DNS record, a proxy
     # host or a route is a thing of its own, and may serve several names.
-    "served_through": RelationKind("Served through", "Serves", 80),
-    "carries": RelationKind("Holds", "Held on", 85),
-    "used_by": RelationKind("Reads", "Read through", 85),
-    "enables": RelationKind("Can read", "Read through", 85),
-    "governs": RelationKind("Can change", "Changed through", 85),
-    "reading": RelationKind("", "Reads", 88),
+    "served_through": RelationKind("Served through", "Serves", 80, "source"),
+    "carries": RelationKind("Holds", "Held on", 85, "target"),
+    "used_by": RelationKind("Reads", "Read through", 85, ""),
+    "enables": RelationKind("Can read", "Read through", 85, "target"),
+    "governs": RelationKind("Can change", "Changed through", 85, ""),
+    "reading": RelationKind("", "Reads", 88, ""),
 }
 
 # Where a reading's relation ranks, by the facet it supplies. What serves a
@@ -238,6 +247,13 @@ class TopologyRecord:
         if self.kind == Kind.RESOURCE and not self.kind_key:
             raise ValueError(f"Record {self.id!r} names no kind it is a record of (kind_key).")
 
+    @property
+    def key(self) -> str:
+        """The record's key, which a command on it names, where ``label`` may
+        be the name of the real thing (a container's); "" on any other node."""
+
+        return Kind.RESOURCE.identity_in(self.id)
+
 
 @dataclass(frozen=True, slots=True)
 class TopologyNode(TopologyRecord):
@@ -285,6 +301,15 @@ class TopologyEdge:
         str,
         Describe(f"What its reading supplies: {listed(READING_RANKS)}; empty for an overlay that supplies none."),
     ] = ""
+
+    @property
+    def dependent(self) -> str:
+        """The end that stops when the other does (``RelationKind.stops``), or ""."""
+
+        relation = RELATIONS.get(self.kind)
+        # A kind HQ does not declare reads as one its source depends on.
+        stops = relation.stops if relation else "source"
+        return {"source": self.source, "target": self.target, "": ""}[stops]
 
 
 def edge_state(edge: TopologyEdge) -> Urgency | None:

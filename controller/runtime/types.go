@@ -5,8 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // MustRecord panics unless T is the record the contract names for the kind:
@@ -39,7 +42,6 @@ type Result struct {
 type ProviderError struct {
 	Message    string
 	Failure    FailureClass
-	Reason     string // the provider's own words for a refused credential
 	Status     any    // a partial status an action reports with its failure
 	HTTPStatus int    // the provider's non-2xx answer, when it gave one
 	Body       []byte // that answer's body, bounded; some providers explain a refusal there
@@ -48,6 +50,9 @@ type ProviderError struct {
 	// controller's own budget for it: nothing is wrong, the last reading
 	// stands and the next sweep reads again.
 	Limited bool
+	// RetryAt is the moment the provider named for asking again, zero where
+	// it named none.
+	RetryAt time.Time
 }
 
 func (e *ProviderError) Error() string {
@@ -73,6 +78,32 @@ func (e *ProviderError) Told(words string) *ProviderError {
 	return &told
 }
 
+// Of is what a provider's answer means, by its status: the one place HQ words
+// one. who is the provider's name and asked what was asked of it; needs is
+// what HQ knows a refusal takes to lift, "" for nothing. The status and what
+// the provider said are the detail behind the sentence (Told).
+func (e *ProviderError) Of(who, asked, needs, said string) *ProviderError {
+	answer := *e
+	switch {
+	case e.HTTPStatus >= 500 || strings.HasPrefix(strings.ToLower(said), "internal error"):
+		answer.Message = who + " failed to answer " + asked
+	case e.HTTPStatus == http.StatusTooManyRequests:
+		answer.Message = who + " asked HQ to slow down"
+	default:
+		if e.Failure == FailureClassCredential {
+			asked = "HQ's credential"
+		}
+		answer.Message = who + " refused " + asked
+		if needs != "" {
+			answer.Message += ": " + needs
+		}
+	}
+	if e.HTTPStatus != 0 {
+		said = strings.TrimSuffix(fmt.Sprintf("HTTP %d: %s", e.HTTPStatus, said), ": ")
+	}
+	return answer.Told(said)
+}
+
 // Refusal is the failure as a refusal, or unclassified when it is not one.
 func (e *ProviderError) Refusal() Refusal {
 	switch e.Failure {
@@ -85,14 +116,14 @@ func (e *ProviderError) Refusal() Refusal {
 }
 
 // Classify is the one place an error becomes the contract's failure fields:
-// its class, its refusal, and the provider's reason for a refused credential.
-// An error with no ProviderError in its chain is unclassified.
-func Classify(err error) (FailureClass, Refusal, string) {
+// its class and its refusal. An error with no ProviderError in its chain is
+// unclassified.
+func Classify(err error) (FailureClass, Refusal) {
 	var provider *ProviderError
 	if !errors.As(err, &provider) {
-		return FailureClassUnclassified, RefusalUnclassified, ""
+		return FailureClassUnclassified, RefusalUnclassified
 	}
-	return provider.Failure, provider.Refusal(), provider.Reason
+	return provider.Failure, provider.Refusal()
 }
 
 // Words is a failure HQ states in its own words, matched with errors.Is. As a
@@ -119,27 +150,46 @@ func Said(err error) (reason, detail string) {
 	return whole, ""
 }
 
-// HTTPRefusal is a provider's non-2xx answer: 401 refuses the credential, 403 permission.
-func HTTPRefusal(code int) *ProviderError {
-	return &ProviderError{Message: fmt.Sprintf("the service answered %d", code), Failure: StatusFailure(code), HTTPStatus: code}
+// RetryAt is the moment the provider behind err named for asking again, zero
+// where it named none.
+func RetryAt(err error) time.Time {
+	if provider, ok := errors.AsType[*ProviderError](err); ok {
+		return provider.RetryAt
+	}
+	return time.Time{}
 }
 
-// StatusFailure is what a 401 or 403 from a provider says went wrong: 401
-// refuses the credential, 403 the permission. Other statuses say nothing.
-func StatusFailure(code int) FailureClass {
-	switch code {
-	case 401:
-		return FailureClassCredential
-	case 403:
-		return FailureClassPermission
+// RetryAfter is the moment an answer's Retry-After header asks to wait until,
+// in either of its forms (RFC 9110 10.2.3), zero where it asks for no wait.
+func RetryAfter(header http.Header, now time.Time) time.Time {
+	asked := header.Get("Retry-After")
+	if seconds, err := strconv.Atoi(asked); err == nil && seconds >= 0 {
+		return now.Add(time.Duration(seconds) * time.Second).UTC()
 	}
-	return FailureClassUnclassified
+	if at, err := http.ParseTime(asked); err == nil {
+		return at.UTC()
+	}
+	return time.Time{}
+}
+
+// RefusedAnswer is a provider's non-2xx answer, with the moment its header
+// names for asking again.
+func RefusedAnswer(response *http.Response) *ProviderError {
+	refusal := HTTPRefusal(response.StatusCode)
+	refusal.RetryAt = RetryAfter(response.Header, time.Now())
+	return refusal
+}
+
+// HTTPRefusal is a provider's non-2xx answer: 401 refuses the credential, 403
+// the permission, and another status says nothing of either.
+func HTTPRefusal(code int) *ProviderError {
+	failure := map[int]FailureClass{401: FailureClassCredential, 403: FailureClassPermission}[code]
+	return (&ProviderError{Failure: failure, HTTPStatus: code}).Of("the service", "the request", "", "")
 }
 
 // Bridge is HQ as the worker sees it: one method per action of the contract
 // the worker calls, and nothing else.
 type Bridge interface {
-	Peek(ctx context.Context, capabilities []string) (Pending, error)
 	Claim(ctx context.Context, controllerID string, capabilities []string) (Pending, error)
 	Material(ctx context.Context, resource string) (Material, error)
 	Report(ctx context.Context, controllerID, operation string, report ControllerReport) error
@@ -155,11 +205,10 @@ type Bridge interface {
 }
 
 // Providers owns external I/O. The worker owns order, claims and reports.
-// Implementations must not write during Execute when apply is false.
 type Providers interface {
 	Capabilities() []Capability
 	NeedsMaterial(ResourceKind) bool
-	Execute(context.Context, Resource, string, bool) (Result, error)
+	Execute(context.Context, Resource, string) (Result, error)
 	Connections(context.Context, []string) ([]ConnectionRecord, error)
 	// Inventory reads the kinds HQ named, each of its subjects only in part,
 	// and reports each of its carry kinds as carried, asking nothing of its
@@ -195,7 +244,7 @@ func (u Unopenable) Open(string, string, string) ([]byte, error) { return nil, u
 
 func isNetworkFailure(c ConnectionRecord) bool { return !c.OK && c.Failure == FailureClassNetwork }
 
-func planHealth(connections []ConnectionRecord) (bool, []string) {
+func probeHealth(connections []ConnectionRecord) (bool, []string) {
 	tried, network := 0, 0
 	warnings := []string{}
 	for _, connection := range connections {

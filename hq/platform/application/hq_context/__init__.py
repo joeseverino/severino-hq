@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 from hq.platform.application.labels import dotted
 
+from ..answers.page import ResourceCollection
 from ..card_items import Answer
-from ..describe import Describe
+from ..describe import Describe, listed
 from ..integration_specs import ListRead, ResourceSpec
 from ..labels import Listed, capfirst
 from ..projection import page_of, projection_scope
@@ -21,9 +22,9 @@ from ..resources import EmptyQuery
 from ..tables import Cell, Fact
 from ..tone import Phrase, Tone
 from ..ui import counted, urgencies
-from .release_part import Release, release, release_json, release_tile, repository as repository_of
-from .sight_part import KEYLESS, HqSight, sight, sight_json, sight_tile
-from .work_part import Renderer, Work, WorkUnit, work, work_json
+from .release_part import Release, RunningRelease, release, release_tile, repository as repository_of, running_release
+from .sight_part import KEYLESS, HqSight, ReadingCounts, reading_counts, sight, sight_tile
+from .work_part import OwnWork, Renderer, Work, WorkUnit, own_work, work
 lazy from .. import automation_findings, hq_self, releases
 lazy from ..attention import queue_findings
 lazy from ..controller_page import controller_keys
@@ -35,7 +36,6 @@ lazy from ..hq_self import hq_hostnames, own_machine, site_label
 lazy from ..page_reads import here
 lazy from ..problems import About, grouped, problems_by_part
 lazy from ..records import commands as records
-lazy from ..request import context as request_context
 lazy from ..request.path import request_path
 lazy from ..security import Capability, Principal
 
@@ -270,48 +270,53 @@ def _reach_tile(found: HQContext) -> Fact | None:
     return Fact("Reached through", said, icon="network")
 
 
-def _where_json(found: HQContext) -> dict[str, Any]:
-    container = found.container
-    if container is None:
-        return {"machine": found.machine.name if found.machine is not None else None, "container": None}
-    runtime = container.runtime
-    posture = container.posture
-    return {
-        "machine": container.machine.name,
-        "container": container.address,
-        "uptime": container.uptime,
-        "health": (runtime and runtime.health) or (check.said if (check := container.running.check) else ""),
-        "restarts": runtime.restart_count if runtime else None,
-        "posture": {"met": posture.met, "measured": posture.measured},
-    }
+class RunsOn(TypedDict):
+    machine: Annotated[str | None, Describe("The machine it runs on, by its name in `machines`; null when not known.")]
+    container: Annotated[
+        str | None,
+        Describe("Its container, by its address in `containers`; null when no read of containers holds it."),
+    ]
 
 
-def serialize_hq(found: HQContext) -> dict[str, Any]:
+class HQPage(ResourceCollection):
+    """HQ's open problems, beside what it runs, where, and what it does itself."""
+
+    label: Annotated[str, Describe("The name this installation of HQ goes by.")]
+    status: Annotated[
+        str,
+        Describe(
+            f"How HQ is doing: {listed(Tone)}, that of its worst open problem an operator has to act on, "
+            f"and `{Tone.GOOD}` with none."
+        ),
+    ]
+    release: RunningRelease
+    where: RunsOn
+    work: OwnWork
+    sees: ReadingCounts
+
+
+def serialize_hq(found: HQContext) -> HQPage:
     """HQ as every adapter returns it: its open problems are the items."""
 
-    path = found.request_path
-    problems = [HQS_PROBLEM.of(item) for item in found.problems]
+    container, machine = found.container, found.machine
     return {
-        **page_of(problems),
+        **page_of([HQS_PROBLEM.of(item) for item in found.problems]),
         "label": found.label,
         "status": found.status[0],
-        "summary": found.status[1],
-        "release": release_json(found.release),
-        "where": _where_json(found),
-        "reached": (
-            {"channel": path.connection.channel.label, "proof": path.proof, "hostname": path.path.hostname}
-            if path is not None
-            else None
-        ),
-        "work": work_json(found.work),
-        "sees": sight_json(found.sight),
+        "release": running_release(found.release),
+        "where": {
+            "machine": machine.name if machine is not None else None,
+            "container": container.address if container is not None else None,
+        },
+        "work": own_work(found.work),
+        "sees": reading_counts(found.sight),
     }
 
 
-def read_hq(*, principal: Principal) -> dict[str, Any]:
-    """The ``hq`` resource: HQ as its own page says it, for the calling request and its principal."""
+def read_hq(*, principal: Principal) -> HQPage:
+    """The ``hq`` resource: HQ as its own page says it to its principal."""
 
-    return serialize_hq(hq_context(request_context.current(), principal=principal))
+    return serialize_hq(hq_context(principal=principal))
 
 
 class RecordCount(TypedDict):
@@ -321,7 +326,7 @@ class RecordCount(TypedDict):
     count: Annotated[int, Describe("How many records it holds that any reader may see.")]
 
 
-def read_health() -> dict[str, Any]:
+def read_health() -> ResourceCollection:
     """The ``health`` resource: each record domain's count, read from the
     database, so an answer proves HQ and its database answer."""
 
@@ -347,7 +352,7 @@ def resources() -> tuple[ResourceSpec, ...]:
         ResourceSpec(
             "hq",
             "HQ",
-            "HQ itself: its release and branch, machine and container, units, what it reads and open problems.",
+            "HQ itself: its release, machine and container, its own work, how current its readings are and open problems.",
             Capability.READ,
             listing=ListRead(read_hq, EmptyQuery, HQS_PROBLEM.shape),
             web_route="hq_self",

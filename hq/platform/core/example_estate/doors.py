@@ -6,7 +6,7 @@ Each binding is one request of its own, under an id of its own, as a browser's
 or an agent's call is.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 from uuid import uuid7
@@ -75,10 +75,10 @@ def stamp(door: AbstractContextManager[None]) -> dict[str, Any]:
     }
 
 
-def settled(claims: tuple[str, str], status: dict[str, Any]) -> bool:
+def settled(claims: tuple[str, str], status: dict[str, Any], *, works: Callable[[], None] = lambda: None) -> bool:
     """The controller's claim of the operation ``claims`` names, reported done
-    with ``status`` through its real report, which queues what follows it;
-    whether one waited."""
+    with ``status``, once it ``works``, through its real report, which queues
+    what follows it; whether one waited."""
 
     from hq.domains.control_plane.models import OperationRequest
     from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
@@ -87,6 +87,7 @@ def settled(claims: tuple[str, str], status: dict[str, Any]) -> bool:
         claimed = claim_next_operation(CONTROLLER, capabilities=(claims,))["operation"]
     if claimed is None:
         return False
+    works()
     generation = OperationRequest.objects.get(pk=claimed["id"]).input["generation"]
     with controller("report"):
         report_operation(

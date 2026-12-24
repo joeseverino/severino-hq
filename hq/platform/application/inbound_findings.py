@@ -11,7 +11,7 @@ from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 
 from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 from .findings.steps import ByHand, Do, Why, Yours
-from .findings.unit import stopped_reporting
+from .findings.unit import follows_unit, stopped_reporting
 from .labels import say
 from .moments import when
 from .tone import Tone
@@ -68,7 +68,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
                 ByHand(
                     "Deploy Worker",
                     "gh workflow run deploy-worker.yml --ref main",
-                    Why.NOT_GRANTED,
+                    Why.NO_COMMAND,
                 ),
             ),
             primary=opens("Open events", reverse("control_plane:events")),
@@ -93,7 +93,7 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
             ),
             steps=(
                 Do(f"Set the Worker's {route.secret} to the one {route.named} uses.", label="Set Worker secret"),
-                ByHand("Upload secret", "mise run worker:deploy --with-secrets", Why.NOT_GRANTED),
+                ByHand("Upload secret", "mise run worker:deploy --with-secrets", Why.NO_COMMAND),
             ),
             primary=opens("Open events", reverse("control_plane:events")),
             observed_at=worker.standing.sight.observed_at,
@@ -118,6 +118,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot tell why the listener does not reach the Worker.",
         ),
+        follows=follows_unit(lambda finding: READERS[InboundSource(finding.part)]),
     ),
     FindingRule(
         BEHIND,
@@ -146,7 +147,7 @@ RULES: tuple[FindingRule, ...] = (
         reads=WORKER_KIND,
         remedy=Yours(
             Do("Set the Worker's secret for the route to the one its sender uses.", label="Set Worker secret"),
-            "HQ has no credential that can set Worker secrets.",
+            "HQ has no command that sets a Worker's secret.",
         ),
         clears="the route accepts a request again",
         tools=("cloudflare_events",),

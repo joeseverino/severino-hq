@@ -1,18 +1,28 @@
 """Content commands shared by the web, MCP, and CLI adapters."""
 
 from dataclasses import dataclass
-from functools import partial
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, TypedDict
 lazy from urllib.parse import urlsplit
 
 from pydantic import Field
 
 from hq.domains.content.models import ContentItem
-from hq.platform.application.answer_fields import AddedAt, PageUrl, RecordSlug, UpdatedAt
+from hq.platform.application.answer_fields import (
+    AddedAt,
+    LinkedAssets,
+    LinkedDocs,
+    LinkedProjects,
+    PageUrl,
+    RecordedExpenses,
+    RecordSlug,
+    UpdatedAt,
+)
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.command_fields import Describe, Names
 from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.projection import addressable, listing
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, PublishedUrl, RecordId
+from hq.platform.application.records.links import slugs
 from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.sensitivity import safe_doc_ids
@@ -74,23 +84,27 @@ class ContentCommand:
     ] = ()
 
 
-def serialize_content(item: ContentItem, *, relationships: bool = True) -> dict[str, Any]:
-    fields = row(item, ContentRow, url=entity_link(Kind.WRITEUP, item.slug).url, tags=item.tag_list)
-    if relationships:
-        fields["relationships"] = {
-            "projects": list(item.related_projects.order_by("slug").values_list("slug", flat=True)),
-            "assets": list(item.related_assets.order_by("slug").values_list("slug", flat=True)),
+def _row(item: ContentItem) -> ContentRow:
+    return row(item, ContentRow, url=entity_link(Kind.WRITEUP, item.slug).url, tags=item.tag_list)
+
+
+def serialize_content(item: ContentItem) -> ContentRecord:
+    return {
+        **_row(item),
+        "relationships": {
+            "projects": slugs(item.related_projects),
+            "assets": slugs(item.related_assets),
             "expense_ids": list(item.related_expenses.order_by("id").values_list("id", flat=True)),
             "documentation": safe_doc_ids(item.related_documentation),
-        }
-    return fields
+        },
+    }
 
 
-def list_content(*, limit: int = 50) -> dict[str, Any]:
-    return listing(ContentItem, partial(serialize_content, relationships=False), limit=limit)
+def list_content(*, limit: int = 50) -> ResourceCollection:
+    return listing(ContentItem, _row, limit=limit)
 
 
-def get_content(slug: str) -> dict[str, Any]:
+def get_content(slug: str) -> ContentRecord:
     """One writeup, video or page by its slug, with the records it is linked to."""
 
     return addressable(ContentItem, serialize_content, slug)
@@ -114,3 +128,18 @@ class ContentRow(TypedDict):
     notes: Notes
     created_at: AddedAt
     updated_at: UpdatedAt
+
+
+class ContentLinks(TypedDict):
+    """The records a writeup or page is linked to."""
+
+    projects: LinkedProjects
+    assets: LinkedAssets
+    expense_ids: RecordedExpenses
+    documentation: LinkedDocs
+
+
+class ContentRecord(ContentRow):
+    """One writeup, video or page with the records it is linked to."""
+
+    relationships: ContentLinks

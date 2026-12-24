@@ -52,7 +52,7 @@ func pocketIDPaged[T any](what string, fetch func(page, limit *int) ([]T, int, e
 				return
 			}
 		}
-		yield(*new(T), &ProviderError{Message: fmt.Sprintf("pocket id lists more than %d pages of %s", pocketIDMaxPages, what)})
+		yield(*new(T), &ProviderError{Message: fmt.Sprintf("Pocket ID lists more than %d pages of %s", pocketIDMaxPages, what)})
 	}
 }
 
@@ -103,32 +103,22 @@ func pocketIDSaid(body []byte) string {
 }
 
 // pocketIDAt is the generated client for Pocket ID at issuer, sending token
-// as its bearer, with each refusal said in Pocket ID's own words.
+// as its bearer.
 func (r *Registry) pocketIDAt(issuer, token string) *pocketidapi.ClientWithResponses {
-	doer := vendorDoer{r: r, headers: map[string]string{"Authorization": "Bearer " + token}}
-	doer.exchange = func(ctx context.Context, address, method string, headers map[string]string, payload any) (runtime.Answer, error) {
-		answer, err := r.HTTP.Exchange(ctx, address, method, headers, payload)
-		if refused, ok := errors.AsType[*ProviderError](err); ok && refused.HTTPStatus != 0 {
-			message := fmt.Sprintf("pocket id refused %s %s (%d)", method, strings.TrimPrefix(address, issuer), refused.HTTPStatus)
-			if said := pocketIDSaid(refused.Body); said != "" {
-				message += ": " + said
-			}
-			return answer, &ProviderError{Message: message, Failure: refused.Failure, HTTPStatus: refused.HTTPStatus}
-		}
-		return answer, err
-	}
+	doer := vendorDoer{r: r, vendor: "Pocket ID", said: pocketIDSaid, headers: map[string]string{"Authorization": "Bearer " + token}}
 	return &pocketidapi.ClientWithResponses{ClientInterface: &pocketidapi.API{Server: issuer + "/", Client: doer}}
 }
 
 // errPocketIDUnregistered is Pocket ID refusing the manager's assertion: no
 // client registered by that id holds the key that signed it.
-var errPocketIDUnregistered = errors.New("pocket id does not take HQ's key")
+var errPocketIDUnregistered = errors.New("HQ's key is not one Pocket ID takes")
 
 // pocketIDToken is a client-credentials token for Pocket ID's own API, read
 // once a sweep, the manager client proved by an assertion signed with the
 // manager's key (pocketIDManagerKey), never a secret.
 func (r *Registry) pocketIDToken(ctx context.Context, key pocketIDManagerKey, manager, issuer string) (string, error) {
-	return r.clientCredentials(ctx, "pocket id", issuer+" "+manager, issuer+"/api/oidc/token", func() (url.Values, error) {
+	needs := fmt.Sprintf("the client %s must hold %s As itself on Pocket ID's API", manager, runtime.PocketIDManagerScopes)
+	token, err := r.clientCredentials(ctx, "Pocket ID", issuer+" "+manager, issuer+"/api/oidc/token", needs, pocketIDSaid, func() (url.Values, error) {
 		assertion, err := key.assertion(ctx, r.Now())
 		return url.Values{
 			"client_id":             {manager},
@@ -137,14 +127,12 @@ func (r *Registry) pocketIDToken(ctx context.Context, key pocketIDManagerKey, ma
 			"resource":              {issuer + "/api"},
 			"scope":                 {string(runtime.PocketIDManagerScopes)},
 		}, err
-	}, func(code int) error {
-		// An unknown client or key is invalid_client, 401 (RFC 6749 5.2).
-		if code == http.StatusUnauthorized {
-			return errPocketIDUnregistered
-		}
-		reason := fmt.Sprintf("pocket id refused HQ's manager client %s (%d): it must hold %s As itself on Pocket ID's API", manager, code, runtime.PocketIDManagerScopes)
-		return &ProviderError{Message: reason, Failure: runtime.FailureClassCredential, Reason: reason, HTTPStatus: code}
 	})
+	// An unknown client or key is invalid_client, 401 (RFC 6749 5.2).
+	if httpStatus(err) == http.StatusUnauthorized {
+		return "", errPocketIDUnregistered
+	}
+	return token, err
 }
 
 // pocketIDFind is the one API whose resource is HQ's, or none.
@@ -160,7 +148,7 @@ func pocketIDFind(ctx context.Context, client *pocketidapi.ClientWithResponses, 
 		case api.Resource != resource:
 			continue
 		case matched != nil:
-			return nil, &ProviderError{Message: "pocket id holds more than one API whose resource is " + resource}
+			return nil, &ProviderError{Message: "Pocket ID holds more than one API whose resource is " + resource}
 		}
 		matched = new(api)
 	}
@@ -297,7 +285,7 @@ func pocketIDAllowlisted(settings []pocketidapi.AppConfigVariableDto) ([]string,
 		}
 		var allowlisted []string
 		if err := json.Unmarshal([]byte(setting.Value), &allowlisted); err != nil {
-			return nil, &ProviderError{Message: "pocket id's metadata document allowlist is not a list of URLs"}
+			return nil, &ProviderError{Message: "Pocket ID's metadata document allowlist is not a list of URLs"}
 		}
 		return slices.Sorted(slices.Values(allowlisted)), nil
 	}
@@ -329,18 +317,15 @@ func pocketIDUnusable(applied runtime.PocketIDAPIStatus, unusable *errPocketIDSi
 // pocketIDReconcile makes HQ's API as declared: made where Pocket ID has none,
 // its permission list replaced when it differs, and each grant written where
 // it differs, a client the last apply granted and the declaration no longer
-// names keeping only own_device. Planned, it says what applying would change.
+// names keeping only own_device.
 // It signs as the manager with the manager's key (pocketIDManagerKeyOf), and
 // reports that key's public half and what holds it, which the operator
 // registers; until Pocket ID takes it, it writes nothing and says so. A key
 // the host's signer cannot use is reported with the command that fixes it.
-func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDAPISpec, applied runtime.PocketIDAPIStatus, apply bool) (Result, error) {
-	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: spec.Origin, manager: spec.Manager, issuer: spec.Issuer}, apply)
+func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDAPISpec, applied runtime.PocketIDAPIStatus) (Result, error) {
+	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: spec.Origin, manager: spec.Manager, issuer: spec.Issuer})
 	if err != nil {
 		return Result{}, err
-	}
-	if key == nil {
-		return result(true, applied, "Planned", "HQ holds no key for Pocket ID yet; applying makes one.", ""), nil
 	}
 	public, err := key.public(ctx)
 	if unusable, ok := errors.AsType[*errPocketIDSigner](err); ok {
@@ -380,9 +365,6 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 	changes := []string{}
 	if api == nil {
 		changes = append(changes, "made the API")
-		if !apply {
-			return result(true, applied, "Planned", "HQ's API is not in Pocket ID; applying makes it.", ""), nil
-		}
 		made, err := json201(client.POSTApiAdminApisWithResponse(ctx, pocketidapi.APICreateDto{Name: spec.Name, Resource: spec.Resource}))
 		if err != nil {
 			return Result{}, err
@@ -394,9 +376,6 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 	// so the change records the one before and when it moved.
 	if signing := string(spec.Signing); api.AccessTokenSigningAlg != signing {
 		changes = append(changes, "signs its tokens with "+signing)
-		if !apply {
-			return result(true, applied, "Planned", "Pocket ID signs HQ's API's tokens with another algorithm; applying sets "+signing+".", ""), nil
-		}
 		before, since := api.AccessTokenSigningAlg, r.Now().UTC().Format(time.RFC3339)
 		alg := pocketidapi.PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg(signing)
 		written, err := json200(client.PATCHApiAdminApisIDWithResponse(ctx, api.ID, pocketidapi.PATCHApiAdminApisIDJSONRequestBody{AccessTokenSigningAlg: &alg}))
@@ -409,9 +388,6 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 	permissions := pocketIDPermissions(spec)
 	if !pocketIDListed(api, permissions) {
 		changes = append(changes, "wrote its permissions")
-		if !apply {
-			return result(true, applied, "Planned", "Pocket ID lists other permissions; applying writes HQ's.", ""), nil
-		}
 		written, err := json200(client.PUTApiAdminApisIDPermissionsWithResponse(ctx, api.ID, pocketidapi.APIPermissionsUpdateDto{Permissions: &permissions}))
 		if err != nil {
 			return Result{}, err
@@ -424,13 +400,11 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 	}
 	if agent := pocketIDAgentPermissions(ids); !pocketIDDocumentsAdmitted(api, agent) {
 		changes = append(changes, "admitted metadata-document agents")
-		if apply {
-			written, err := json200(client.PUTApiAdminApisIDCimdAccessWithResponse(ctx, api.ID, pocketidapi.APICimdAccessUpdateDto{Enabled: new(true), PermissionIds: &agent}))
-			if err != nil {
-				return Result{}, err
-			}
-			api = &written
+		written, err := json200(client.PUTApiAdminApisIDCimdAccessWithResponse(ctx, api.ID, pocketidapi.APICimdAccessUpdateDto{Enabled: new(true), PermissionIds: &agent}))
+		if err != nil {
+			return Result{}, err
 		}
+		api = &written
 	}
 	clients, err := pocketIDClients(ctx, client)
 	if err != nil {
@@ -458,15 +432,13 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 			continue
 		}
 		changes = append(changes, "granted "+id)
-		if apply {
-			if _, err := json200(client.PUTApiAdminApisIDClientsClientIDWithResponse(ctx, api.ID, id, want)); err != nil {
-				return Result{}, err
-			}
-			access := held[id]
-			access.UserDelegatedAccess, access.UserDelegatedPermissionIds = *want.UserDelegatedAccess, want.UserDelegatedPermissionIds
-			access.ClientAccess, access.ClientPermissionIds = *want.ClientAccess, want.ClientPermissionIds
-			held[id] = access
+		if _, err := json200(client.PUTApiAdminApisIDClientsClientIDWithResponse(ctx, api.ID, id, want)); err != nil {
+			return Result{}, err
 		}
+		access := held[id]
+		access.UserDelegatedAccess, access.UserDelegatedPermissionIds = *want.UserDelegatedAccess, want.UserDelegatedPermissionIds
+		access.ClientAccess, access.ClientPermissionIds = *want.ClientAccess, want.ClientPermissionIds
+		held[id] = access
 	}
 	status := keyed
 	status.Signing = api.AccessTokenSigningAlg
@@ -490,11 +462,6 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 		return Result{}, err
 	}
 	status = reading.into(status)
-	if !apply {
-		planned := reading.into(keyed)
-		planned.Accepted, planned.Documents, planned.Allowlisted, planned.Names, planned.Public = status.Accepted, status.Documents, status.Allowlisted, status.Names, status.Public
-		return result(len(changes) > 0, planned, "Planned", strings.Join(changes, "; "), ""), nil
-	}
 	if took {
 		changes = append(changes, "took HQ's key")
 	}

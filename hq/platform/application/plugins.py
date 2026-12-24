@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, asdict, dataclass, replace
 from enum import StrEnum
 from importlib import import_module
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired, TypedDict, get_args
 
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.text import Truncator
@@ -21,6 +21,7 @@ from .answer_clock import unstored
 from .card_items import Counted
 from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, provided_under
 from .derivations import forget
+from .describe import Describe
 from .labels import Listed
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
@@ -50,7 +51,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 54
+PLUGIN_API_VERSION = 55
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -104,11 +105,9 @@ def _distinct(values: tuple[str, ...], _: Any) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class NavigationItem:
-    label: str
+    """A page's place in the menu, which calls it what the page calls itself (``domains.page_name``)."""
+
     route: str
-    # Empty only for a host page outside any URL namespace; a plugin's item
-    # names its own (``PluginManifest.navigation``).
-    namespace: str
     order: int = 500
     # Empty renders inline in the primary nav; a name collects this item into
     # the matching dropdown. Defaults to inline so a surface stays reachable in
@@ -118,13 +117,10 @@ class NavigationItem:
 
     def __post_init__(self) -> None:
         if violations := _violations(self, NAVIGATION_CHECKS):
-            raise DeclarationRefused(f"Navigation item {self.label!r}", violations)
+            raise DeclarationRefused(f"Navigation item {self.route!r}", violations)
 
 
-NAVIGATION_CHECKS: tuple[Check, ...] = (
-    ("label", _filled, "is blank"),
-    ("route", lambda route, _: bool(route), "is empty"),
-)
+NAVIGATION_CHECKS: tuple[Check, ...] = (("route", _filled, "is blank"),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,13 +164,7 @@ class PluginIntegration:
     # (``findings.rules``): their findings reach every door that reads
     # findings, the queue among them, raised under this domain.
     findings: Callable[[], Iterable[FindingRule]] | None = None
-    # The page where the domain's queue items are decided together, when
-    # there is one: the queue's heading for the domain links there.
-    attention_url: Callable[[], str] | None = None
     search: Callable[[], Iterable[Any]] | None = None
-    # Whether the extension can serve at all; readiness ANDs every answer. A
-    # missing secret or setting is shown through a finding, never as false.
-    health: Callable[[], bool] | None = None
     # Calendar sources: each a ``CalendarSource`` naming what the domain
     # already knows the date of.
     calendars: Callable[[], Iterable[Any]] | None = None
@@ -269,7 +259,6 @@ MANIFEST_CHECKS: tuple[Check, ...] = (
         lambda urlconf, manifest: bool(urlconf) == bool(manifest.url_prefix),
         "is set with url_prefix, or neither is",
     ),
-    ("navigation", lambda items, _: all(item.namespace for item in items), "has an item that names no namespace"),
     (
         "navigation_groups",
         lambda groups, manifest: {group.name for group in groups} <= {item.group for item in manifest.navigation},
@@ -543,7 +532,7 @@ def source_cards(
     url: str,
     provider: Callable[[], Iterable[dict[str, Any]]],
     reader: Principal | None = None,
-) -> tuple[dict[str, Any], ...]:
+) -> tuple[DashboardCard, ...]:
     """A source's dashboard cards, or one card saying it could not be read:
     what it raised, to a ``reader`` who may read what Errors keeps."""
 
@@ -622,7 +611,7 @@ def _refused_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding,
     return shown
 
 
-def checked_cards(source_id: str, cards: tuple[Any, ...]) -> tuple[dict[str, Any], ...]:
+def checked_cards(source_id: str, cards: tuple[Any, ...]) -> tuple[DashboardCard, ...]:
     """``cards`` held to the card contract, each count said in its words: its
     label agreeing with its value, as every surface and transport reads it."""
 
@@ -656,11 +645,11 @@ def _tone_of_words(said: object) -> str:
     return words_and_tone(said)[1] if isinstance(said, str) else ""
 
 
-def carried(card: Mapping[str, Any]) -> dict[str, Any]:
+def carried(card: DashboardCard) -> DashboardCard:
     """A card as a transport carries it: a run under its figure (a ``Listed``)
     as its text, which the dashboard draws part by part."""
 
-    return {**card, "detail": str(card["detail"])} if "detail" in card else dict(card)
+    return {**card, "detail": str(card["detail"])} if "detail" in card else card
 
 
 def checked_overview(source_id: str, overview: Any) -> DomainOverview | None:
@@ -682,11 +671,26 @@ SOURCE_CHECKS: dict[str, Callable[[str, Any], Any]] = {
 # A card that counts things gives a ``Counted`` as its label and no value, so a
 # line that sets the label after the count says "1 Draft", never "1 Drafts".
 # Its value and its detail carry their tone in their words, a ``Phrase``.
-CARD_REQUIRED_KEYS = frozenset({"id", "label", "url"})
-CARD_OPTIONAL_KEYS = frozenset({"value", "detail", "trend"})
-# Direction of travel, not a judgment: whether "up" is good is the domain's
-# business, which the tone of its words says.
-CARD_TREND_VALUES = frozenset({"up", "down", "flat"})
+type CardTrend = Literal["up", "down", "flat"]
+
+
+class DashboardCard(TypedDict):
+    """A headline reading on the dashboard, and the page it links to."""
+
+    id: Annotated[str, Describe("The card's id, unique on the dashboard.")]
+    label: Annotated[str, Describe("What it reads.")]
+    url: Annotated[str, Describe("The page it links to.")]
+    value: Annotated[int | str, Describe("The reading: a count, or an amount or a state in words.")]
+    detail: NotRequired[Annotated[str, Describe("What stands under the reading.")]]
+    trend: NotRequired[
+        Annotated[
+            CardTrend,
+            Describe("Its direction of travel, which does not say whether that is good."),
+        ]
+    ]
+
+
+CARD_TREND_VALUES = get_args(CardTrend.__value__)
 
 
 def plugin_dashboard_sections() -> tuple[dict[str, Any], ...]:
@@ -738,11 +742,11 @@ def plugin_overviews() -> tuple[dict[str, Any], ...]:
 
 def _validate_dashboard_cards(cards: Iterable[object]) -> None:
     for card in cards:
-        if not isinstance(card, dict) or not card.keys() >= CARD_REQUIRED_KEYS:
+        if not isinstance(card, dict) or not card.keys() >= DashboardCard.__required_keys__ - {"value"}:
             raise ImproperlyConfigured("Plugin dashboard cards require id, label, and url.")
         # Unknown keys are rejected rather than ignored: a typo'd optional key
         # would otherwise silently render nothing at all.
-        unknown = card.keys() - CARD_REQUIRED_KEYS - CARD_OPTIONAL_KEYS
+        unknown = card.keys() - DashboardCard.__annotations__.keys()
         if unknown:
             raise ImproperlyConfigured(f"Unknown dashboard card keys: {', '.join(sorted(unknown))}.")
         if isinstance(card["label"], Counted) == ("value" in card):
@@ -755,7 +759,7 @@ def _validate_dashboard_cards(cards: Iterable[object]) -> None:
         trend = card.get("trend")
         if trend is not None and trend not in CARD_TREND_VALUES:
             raise ImproperlyConfigured(
-                f"Dashboard card trend must be one of {', '.join(sorted(CARD_TREND_VALUES))}; got {trend!r}."
+                f"Dashboard card trend must be one of {', '.join(CARD_TREND_VALUES)}; got {trend!r}."
             )
 
 
@@ -851,13 +855,6 @@ def plugin_connection_specs() -> tuple[Any, ...]:
 
 def plugin_search_definitions() -> tuple[Any, ...]:
     return _provided("search")
-
-
-def plugin_health() -> dict[str, bool]:
-    return {
-        plugin.id: bool(integration.health()) if integration.health else True
-        for plugin, integration in installed_integrations()
-    }
 
 
 def plugin_capabilities(kind: str) -> frozenset[str]:

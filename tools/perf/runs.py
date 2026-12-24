@@ -1,30 +1,15 @@
-"""A perf run as it is kept: var/perf/<run>.json, rewritten as each measurement finishes.
+"""A perf run as it is kept: var/perf/<run>.json, rewritten as each measurement finishes."""
 
-Each side's report carries its plan, failures and load, so a later run asking
-the same of the same commit can take it instead of measuring again.
-"""
-
-import copy
 import json
 import os
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 Report = dict[str, Any]
-# How a report's numbers are computed from what it measured. A kept report is taken
-# only under the same, so a number never stands beside one computed another way:
-# raise it when a computation changes.
-FORMAT = 5
 # What `manage.py page_costs` counts of each page, each a key of its `server` numbers.
 QUERIES = ("queries", "repeated_queries")
-# How far apart, in one-minute load average, a kept report's load and this run's may be for it to
-# stand in. Cold start swings most with load, by more than a change moves it: within 2, a kept
-# base stands in on a machine as quiet or as busy as when it was measured, and one measured idle
-# never stands beside a tip measured with the cores oversubscribed, or the other way round.
-LOAD_BOUND = 2.0
 
 
 def name(here: str, base: str | None, target: str, at: datetime) -> str:
@@ -81,7 +66,6 @@ def side(commit: str, plan: dict[str, Any]) -> Report:
         "requests": plan["requests"],
         "widths": plan["widths"],
         "plan": plan,
-        "format": FORMAT,
         "measured_at": now(),
         "finished_at": None,
         "failures": [],
@@ -89,77 +73,7 @@ def side(commit: str, plan: dict[str, Any]) -> Report:
     }
 
 
-def complete(report: Report) -> bool:
-    return bool(report.get("finished_at")) and not report.get("failures")
-
-
-def _reports(out: Path) -> Iterator[tuple[str, Report]]:
-    for path in sorted(out.glob("*.json")):
-        try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except OSError, ValueError:  # noqa: S112 - a file that is no run report is no report
-            continue
-        if not isinstance(doc, dict):
-            continue
-        for key in ("base", "here"):
-            if isinstance(report := doc.get(key), dict):
-                yield path.stem, report
-
-
-def _covers(kept: dict[str, Any], plan: dict[str, Any]) -> bool:
-    """Whether a report kept under ``kept`` was asked all ``plan`` asks: the same of every page, of
-    each page ``plan`` names."""
-
-    def alike(asked: dict[str, Any]) -> dict[str, Any]:
-        return {key: value for key, value in asked.items() if key != "pages"}
-
-    return alike(kept) == alike(plan) and set(plan["pages"]) <= set(kept.get("pages", ()))
-
-
-def _taking(report: Report, plan: dict[str, Any]) -> Report:
-    """``report`` holding only the pages ``plan`` names, in its order, as measured under ``plan``."""
-
-    entries = {entry["page"]: entry for entry in report["pages"]}
-    return {**report, "plan": plan, "pages": [entries[page] for page in plan["pages"]]}
-
-
 def load() -> float:
     """The machine's one-minute load average, the load a side's numbers are measured under."""
 
     return round(os.getloadavg()[0], 2)
-
-
-def alike(kept: Any, now: float) -> bool:
-    """Whether a report measured at load ``kept`` may stand beside numbers measured at ``now``; a
-    report that kept no load stands beside nothing."""
-
-    return isinstance(kept, int | float) and abs(kept - now) <= LOAD_BOUND
-
-
-def saved(out: Path, commit: str, plan: dict[str, Any], at_load: float) -> tuple[str, Report] | None:
-    """The latest complete report of ``commit`` in this ``FORMAT``, measured under a plan covering
-    ``plan`` and a load alike ``at_load``, holding just its pages, and the run it is in."""
-
-    found = [
-        (run, report)
-        for run, report in _reports(out)
-        if report.get("commit") == commit and report.get("format") == FORMAT and isinstance(report.get("plan"), dict)
-        if complete(report)
-        if _covers(report["plan"], plan)
-        if alike(report.get("load"), at_load)
-    ]
-    latest = max(found, key=lambda pair: pair[1]["finished_at"], default=None)
-    return latest and (latest[0], _taking(latest[1], plan))
-
-
-def stand_in(measured: Report, kept: Report) -> None:
-    """``measured``, a base this run asked for server time alone, given ``kept``'s other numbers,
-    each one ``report.measure_costs`` writes, so no number of this run's is ever ``kept``'s."""
-
-    for name in ("cold_start", "memory", "load"):
-        measured[name] = copy.deepcopy(kept[name])
-    entries = {entry["page"]: entry for entry in kept["pages"]}
-    for entry in measured["pages"]:
-        was = entries[entry["page"]]
-        entry["browser"] = copy.deepcopy(was.get("browser", {}))
-        entry["server"].update({key: was["server"][key] for key in QUERIES if key in was.get("server", {})})

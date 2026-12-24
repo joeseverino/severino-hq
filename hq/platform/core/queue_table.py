@@ -15,7 +15,7 @@ from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepC
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.display_words import Code
-from hq.platform.application.findings.derived import rule_of
+from hq.platform.application.findings.model import rule_of
 from hq.platform.application.findings.rules import rule_origin
 from hq.platform.application.findings.told import Told
 from hq.platform.application.labels import Listed
@@ -191,7 +191,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     mark = Cell.state(
         item["urgency"],
         css="is-mark visually-hidden" if quiet else "is-mark",
-        tip=f"{item['urgency']}. {ended(_why(item))} ⌘-click for more.",
+        tip=f"{item['urgency']}. {ended(_why(item))}",
     )
     standing = Standing.of(stands) if (stands := item.get("standing")) else None
     # A step's own claim of its subject ("Renewal due") ends in the mark's words; a workflow's title never does.
@@ -267,7 +267,7 @@ def raised_by(item: Mapping[str, Any]) -> dict[str, Any]:
             else ()
         ),
         Fact("Key", Code(item["key"])),
-        *((Fact("Stands in for", codes(rule["subsumes"])),) if rule else ()),
+        *((Fact("Stands in for", codes(rule["stands_for"])),) if rule else ()),
     )
     return {"item": item, "facts": facts}
 

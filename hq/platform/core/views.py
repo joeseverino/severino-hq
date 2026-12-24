@@ -459,7 +459,11 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         return Band(
             (
                 Fact("Rules", len(self.held)),
-                Fact("Held for approval", len(awaiting_ids()) or None, url=with_query(log, {"awaiting": 1})),
+                Fact(
+                    "Held for approval",
+                    len(awaiting_ids(web_principal(self.request.user))) or None,
+                    url=with_query(log, {"awaiting": 1}),
+                ),
                 Fact(
                     f"Refused in {the_last(agent_activity.RECENT)}",
                     sum(standing.activity.refused for standing in standings),
@@ -662,7 +666,9 @@ class SearchView(PageMixin, TemplateView):
     def body(self):
         with projection_scope():
             places, records = self._found()
-        contacts = inbox.search(self.q, limit=self.result_limit) if self.q else []
+        contacts = (
+            inbox.search(self.q, limit=self.result_limit, reader=web_principal(self.request.user)) if self.q else []
+        )
         total = self._matches(places, records) + len(contacts)
         results = self._results(records["groups"], contacts)
         return (
@@ -868,7 +874,7 @@ class PublicAddressView(View):
             context["facts"] = address_facts(reading) if reading else ()
         except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
             recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
-            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said
+            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).message
         return render(request, self.template_name, context | lookup_action(address, context["reading"]))
 
 

@@ -30,12 +30,13 @@ from ..connections.credential_findings import UNREPORTED
 from ..connections.rows import FORGET
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
-from ..infrastructure import DRIFT_LABEL, enabled_resources
+from ..infrastructure import AUTHORED_KINDS, DRIFT_LABEL, enabled_resources
+from ..instances import explained_by
 from ..labels import capfirst, field_label, lower_first, plural, prose, say
 from ..moments import Span, length, when, when_exact
 from ..projection import projected
-from ..reading_facts import refusals
-from ..references import Kind
+from ..reading_facts import OnEachConnection, refusals
+from ..resource_capabilities import UPDATE_CAPABILITY
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
 from ..ui import agreed, counted, ended
@@ -45,21 +46,22 @@ from .model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Follows,
     Held,
+    Joined,
     Level,
     LookInto,
-    Said,
     distinct,
     fact_values,
-    per_connection,
+    matter_key,
     reconcile_remedy,
 )
 from .steps import ByHand, Do, Fix, Runs, Why, Yours
+from .unit import FAILED as UNIT_FAILED, unit_failure
 lazy from ..certificates import served
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, records_of
-lazy from ..instances import spoken_for
 lazy from ..inventory import still_listed
 lazy from ..moments import moment
 lazy from ..topology_estate import machine_nodes
@@ -89,15 +91,12 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
     """
 
     found = []
-    # A machine whose whole environment read empty is one claim about the
-    # environment (``_environment_read_empty``), never one per container.
-    emptied = {resource.key for part in emptied_through(CONTAINER_KIND, "") for resource in part.resources}
     resources = {resource.key: resource for resource in enabled_resources()}
     records = tuple(estate.records())
     for held in records:
         node = held.record
-        key = Kind.RESOURCE.identity_in(node.id)
-        if key in emptied or not _left_behind(estate, node):
+        key = node.key
+        if not _left_behind(estate, node):
             continue
         if (resource := resources.get(key)) is not None and still_listed(resource):
             continue
@@ -146,6 +145,22 @@ _AGENT_TYPES = frozenset({"agent", "edge agent"})
 _CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 
 
+def _emptied_with(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The finding of the environment whose empty read missed the container
+    ``finding`` is about, by its key: one claim about the environment, never
+    one per container."""
+
+    if (thing := estate.things.get((finding.subject, finding.part))) is None:
+        return ()
+    key = thing.key
+    return tuple(
+        matter_key(READ_EMPTY, machine_nodes()(emptied.part), environment.name if environment else "")
+        for emptied in emptied_through(CONTAINER_KIND, "")
+        if any(resource.key == key for resource in emptied.resources)
+        for environment in (_environment_on(emptied),)
+    )
+
+
 def _environment_on(emptied: Emptied) -> EnvironmentRecord | None:
     """The Portainer environment the last read filed for ``emptied``'s machine, or none."""
 
@@ -187,6 +202,12 @@ def _restart(machine: str, environment: EnvironmentRecord | None) -> tuple[ByHan
         commands[0] if not reader else f"sh -c '{' && '.join(commands)}'",
         Why.CHANNEL,
     )
+
+
+READ_EMPTY = "environment-read-empty"
+# When the sweep itself is the fault, every record of the kind looks missed.
+# Saying it once about the kind beats saying it about each.
+_OF_ITS_KIND = Follows("kind-never-swept", Joined.ITS_KIND, quiet=True)
 
 
 def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -248,7 +269,7 @@ def _skipped_remedies(node: TopologyRecord) -> tuple[Press, ...]:
     """
 
     if node.kind_key == CONTAINER_KIND:
-        return (Press("infrastructure.resource.update", node.label, intent="Mark as occasional"),)
+        return (Press(UPDATE_CAPABILITY, node.key, intent="Mark as occasional"),)
     provider = PROVIDERS.get(node.kind_key)
     if provider is not None and provider.declaration_only:
         return ()
@@ -351,7 +372,7 @@ def _controller(machine: str) -> LookInto:
 
 
 def _keep_live(node: TopologyRecord) -> Press:
-    return Press("infrastructure.resource.accept_observed", node.label)
+    return Press("infrastructure.resource.accept_observed", node.key)
 
 
 def drift_evidence(node: TopologyRecord) -> tuple[tuple[str, str], ...]:
@@ -379,15 +400,33 @@ def _faults(estate: FindingEstate, otherwise: tuple[str, str]) -> Iterator[tuple
     """Each record HQ manages whose own condition says it is wrong, with what
     it says as a claim and a reason (``_fault_said``). Only a fault is drawn
     serious; a reading out of date, a change on its way and a deploy held for
-    a reviewer say none, so their words never title a finding. A fault the
-    record's way explains, while that way raises its own finding, is the
-    way's to speak of (``sequences.spoken_for``)."""
+    a reviewer say none, so their words never title a finding."""
 
-    resources = {resource.key: resource for resource in enabled_resources()}
-    for key, held in estate.by_key().items():
-        serious = held.record.managed and held.record.status == Tone.SERIOUS
-        if serious and ((resource := resources.get(key)) is None or not spoken_for(resource)):
+    for held in estate.by_key().values():
+        if held.record.managed and held.record.status == Tone.SERIOUS:
             yield held, *_fault_said(held.record, otherwise)
+
+
+_REPORTS_ERROR = Level(Tone.SERIOUS, "the service reports an error")
+# A failed unit's record is as urgent as its failure is (``unit_failure``).
+_RUN_FAILED = Level(Tone.ATTENTION, "a job that runs again by itself reports its last run failed")
+
+
+def _fault_level(estate: FindingEstate, node: TopologyRecord) -> Level:
+    failed = unit_failure(estate, node)
+    return _RUN_FAILED if failed is not None and failed.own_severity != Tone.SERIOUS else _REPORTS_ERROR
+
+
+def _failed_unit(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The finding of the failed unit whose record ``finding`` is about, by its key."""
+
+    thing = estate.things.get((finding.subject, finding.part))
+    failed = unit_failure(estate, thing) if thing is not None else None
+    return (matter_key(UNIT_FAILED, failed.subject, failed.part),) if failed is not None else ()
+
+
+# A fault the record's way explains is that way's finding's to say, while it raises one.
+_OF_ITS_RENEWAL = Follows("certificate-renewal", explained_by, quiet=True)
 
 
 def _fault_said(node: TopologyRecord, otherwise: tuple[str, str]) -> tuple[str, str]:
@@ -409,23 +448,6 @@ def _fault_said(node: TopologyRecord, otherwise: tuple[str, str]) -> tuple[str, 
     if len(first) > 110:
         return otherwise[0], said
     return first, prose(*rest) or otherwise[1]
-
-
-def _fault_evidence(node: TopologyRecord) -> tuple[tuple[str, str], ...]:
-    return (
-        ("What", _what(node, node_name(node))),
-        ("Status", node.status_label or node.status),
-        *drift_evidence(node),
-    )
-
-
-def _what(node: TopologyRecord, name: str) -> str:
-    """A record named its kind, then its name, unless the name already says
-    the kind."""
-
-    if not node.kind_key or kind_label(node.kind_key).casefold() in name.casefold():
-        return name
-    return f"{kind_label(node.kind_key)} {name}"
 
 
 def _fault_remedies(node: TopologyRecord) -> tuple[Press, ...]:
@@ -478,20 +500,31 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
         for held, claim, explanation in _faults(estate, ("Reports an error", ""))
         if held.record.applied is not Applied.CHECKED or _reports_itself(held.record)
     ]
-    reports = {Kind.RESOURCE.identity_in(held.record.id) for held, *_ in faults if _reports_itself(held.record)}
+    reports = {held.record.key for held, *_ in faults if _reports_itself(held.record)}
     doing = doing_itself(ManagedResource.objects.filter(key__in=reports)) if reports else frozenset()
     return tuple(
         Finding(
             **held.placed,
             claim=claim,
+            crossed=_fault_level(estate, node),
             gist=explanation,
-            evidence=_fault_evidence(node),
+            evidence=drift_evidence(node),
             steps=_fault_remedies(node),
             remedy=_fixed_where_reported(node),
         )
         for held, claim, explanation in faults
-        if Kind.RESOURCE.identity_in((node := held.record).id) not in doing
+        if (node := held.record).key not in doing
     )
+
+
+def _editable(node: TopologyRecord) -> bool:
+    """Whether a person writes the record's config, where HQ does not write it from its own settings."""
+
+    return node.kind_key in AUTHORED_KINDS
+
+
+def _to_edit(_finding: Finding, node: TopologyRecord | None) -> str:
+    return node.key if node and _editable(node) else ""
 
 
 def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -509,14 +542,12 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim=claim,
             gist=explanation,
-            evidence=_fault_evidence(node),
-            # Applying again is the one thing already known not to work. Where
-            # the live record was changed, the choice is which side to keep.
-            steps=(
-                _keep_live(node),
-                Press("infrastructure.resource.update", node.label),
-            )
-            if node.status_label == DRIFT_LABEL
+            evidence=drift_evidence(node),
+            # Applying again is the one thing already known not to work, so its
+            # declaration is changed. Where the live record was, the choice is
+            # which side to keep.
+            steps=(_keep_live(node), Press(UPDATE_CAPABILITY, node.key))
+            if node.status_label == DRIFT_LABEL and _editable(node)
             else (),
         )
         for held, claim, explanation in _faults(estate, ("Still differs after HQ applied it", ""))
@@ -555,7 +586,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
     """A record whose kind HQ reads that reports no state of its own, or whose
     last reading is out of date, so HQ can vouch for it neither way. One the sweep missed, never found, read without
     the settings HQ set, or of a kind not read lately is those rules' to say,
-    which subsume this."""
+    which this follows from."""
 
     return tuple(
         Finding(
@@ -625,30 +656,18 @@ def _settings(node: TopologyRecord) -> str:
     )
 
 
-def _work_that_keeps_failing(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A connection HQ can open and cannot use.
+def lost_with(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The findings that say the connection ``finding`` is about is no longer
+    reported, by their keys: its own, or its controller's, which reports none."""
 
-    A connection can pass every probe while all work sent through it refuses,
-    and the page says "reachable" the whole time. The code that sends the work
-    catches the failures, so they never become an operation anybody sees and
-    repeat every pass for as long as nobody reads a log.
-    """
-
-    machines = _controller_machines(estate)
-    return per_connection(
-        estate,
-        "work-unfinished",
-        shown_as="Keeps failing",
-        says=lambda node, unfinished: _keeps_failing(node, unfinished, machines.get(node.id, "")),
-    )
+    held = estate.things.get((finding.subject, ""))
+    if held is None or not fact_values(held, UNREPORTED):
+        return ()
+    carriers = (edge.source for edge in estate.topology.edges if edge.kind == "carries" and edge.target == held.id)
+    return tuple(matter_key(LOST, node_id) for node_id in (held.id, *carriers))
 
 
-def _keeps_failing(node: TopologyRecord, unfinished: tuple[str, ...], machine: str) -> Said:
-    return {
-        "claim": "Work through it keeps failing",
-        "gist": ended(get_text_list(list(unfinished), "and")),
-        "look_into": _controller(machine),
-    }
+LOST = "connections-lost"
 
 
 def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -739,6 +758,16 @@ def _controller_machines(estate: FindingEstate) -> dict[str, str]:
         for edge in estate.topology.edges
         if edge.kind == "carries" and edge.source in by_id
     }
+
+
+# A connection HQ can open and cannot use: it passes every probe while the work
+# sent through it refuses, every pass, for as long as nobody reads a log.
+_WORK_THAT_KEEPS_FAILING = OnEachConnection(
+    "work-unfinished",
+    "Keeps failing",
+    gist=lambda unfinished: ended(get_text_list(list(unfinished), "and")),
+    look_into=lambda estate, node: _controller(_controller_machines(estate).get(node.id, "")),
+)
 
 
 # HQ's two clients and the claim-mapping policies in Pocket ID, as the
@@ -972,7 +1001,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
     ),
     FindingRule(
-        "connections-lost",
+        LOST,
         "A connection is no longer reported",
         (Level(Tone.SERIOUS, "the controller leaves out a connection it reported before"),),
         _connections_lost,
@@ -989,10 +1018,11 @@ RULES: tuple[FindingRule, ...] = (
         "work-that-keeps-failing",
         "Work that keeps failing",
         (Level(Tone.ATTENTION, "work through a connection that answers keeps failing"),),
-        _work_that_keeps_failing,
+        _WORK_THAT_KEEPS_FAILING,
+        claim="Work through it keeps failing",
         remedy=Yours(
             Do("Read the controller's log and fix the error it reports.", label="Read controller log"),
-            "HQ cannot read the controller's log.",
+            "HQ reads that the work fails, not why.",
         ),
     ),
     FindingRule(
@@ -1005,10 +1035,9 @@ RULES: tuple[FindingRule, ...] = (
             READ_NOW_CAPABILITY,
             otherwise=Yours(Do("Check the controller is running.", label="Check controller"), RUNS_DECLARED_UNITS),
         ),
-        subsumes=("kind-never-swept",),
     ),
     FindingRule(
-        "environment-read-empty",
+        READ_EMPTY,
         "Docker lists no containers",
         (Level(Tone.SERIOUS, "a Docker environment that had containers lists none"),),
         _environment_read_empty,
@@ -1020,6 +1049,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ restarts containers through Portainer, which cannot reach Docker there.",
         ),
         tools=("portainer",),
+        follows=(_OF_ITS_KIND,),
     ),
     FindingRule(
         "skipped-by-a-sweep",
@@ -1033,7 +1063,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
             "HQ cannot tell whether it was removed on purpose.",
         ),
-        subsumes=("resource-unchecked",),
+        follows=(_OF_ITS_KIND, Follows(READ_EMPTY, _emptied_with, quiet=True)),
         unattended=True,
     ),
     FindingRule(
@@ -1048,26 +1078,36 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ cannot fix a connection that does not answer.",
             ),
         ),
-        # When the sweep itself is the fault, every record of the kind looks
-        # skipped. Saying it once about the kind beats saying it about each.
-        subsumes=("skipped-by-a-sweep", "never-observed", "environment-read-empty", "resource-unchecked"),
+        follows=(Follows("controller-sweep-stale", Joined.ITS_KIND, quiet=True),),
     ),
     FindingRule(
         "reporting-a-fault",
         "Errors reported",
-        (Level(Tone.SERIOUS, "the service reports an error"),),
+        (_REPORTS_ERROR, _RUN_FAILED),
         _reporting_a_fault,
         remedy=Yours(_FIX_THE_ERROR, "HQ cannot tell what to change from the error."),
+        follows=(
+            # Each says the same fault with more: the consumer's name, or why the unit failed and how to start it.
+            Follows("unreachable-consumer", Joined.SAME_RECORD, quiet=True),
+            Follows(UNIT_FAILED, _failed_unit, quiet=True),
+            _OF_ITS_RENEWAL,
+            Follows("deploy-running", explained_by, quiet=True),
+        ),
     ),
     FindingRule(
         "reconciled-but-still-wrong",
         "Differs from HQ's config",
         (Level(Tone.SERIOUS, "HQ applied its config and the service still differs"),),
         _reconciled_but_still_wrong,
-        remedy=Yours(
-            Do("Change HQ's config to one the service accepts, then apply again.", label="Change config"),
-            "HQ cannot tell which setting was refused.",
+        remedy=Runs(
+            UPDATE_CAPABILITY,
+            target_of=_to_edit,
+            otherwise=Yours(
+                Do("Read the error on its page, then fix what it names.", label="Read error"),
+                "HQ writes its config itself, so there is none to change.",
+            ),
         ),
+        follows=(_OF_ITS_RENEWAL,),
     ),
     FindingRule(
         "weakly-verified",
@@ -1081,7 +1121,6 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ cannot read this setting from the service.",
             ),
         ),
-        subsumes=("resource-unchecked",),
     ),
     FindingRule(
         "fact-not-saved",
@@ -1113,7 +1152,7 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ cannot tell whether it exists under another name.",
             ),
         ),
-        subsumes=("resource-unchecked",),
+        follows=(_OF_ITS_KIND,),
         unattended=True,
     ),
     FindingRule(
@@ -1127,6 +1166,14 @@ RULES: tuple[FindingRule, ...] = (
             otherwise=Yours(
                 Do("Apply HQ's config to it to read it back.", label="Apply config"),
                 "HQ does not change this type. Change it at its source.",
+            ),
+        ),
+        follows=(
+            _OF_ITS_KIND,
+            *(
+                Follows(rule, Joined.SAME_RECORD, quiet=True)
+                # A renewal says how its certificate stands, however old the reading.
+                for rule in ("weakly-verified", "never-observed", "certificate-renewal")
             ),
         ),
     ),

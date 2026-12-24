@@ -2,9 +2,12 @@
 
 from typing import Annotated, Any, NotRequired, TypedDict
 
-from ..describe import Describe
+from ..describe import Describe, listed
 from ..json_schemas import Written
 from ..path_model import Certificate, Evidence, HopCheck
+from ..request.channel import CHANNELS
+from ..request.headers import HeaderState
+from .page import ResourceCollection
 from .parts import CheckPart, WrittenLink, WrittenSource
 
 
@@ -88,3 +91,62 @@ class HopRow(TypedDict):
     layers: NotRequired[
         Annotated[list[CheckPart], Describe(f"The checks of the request standard decided at the hop. {_WALKED}")]
     ]
+
+
+type AddressNetwork = Annotated[
+    str,
+    Describe(
+        f"The network the address is on, {listed(channel.id for channel in CHANNELS)}: `elsewhere` is a range HQ "
+        "does not accept, and `opaque` a request whose proxies passed on no address of the caller."
+    ),
+]
+
+
+class CallerPart(TypedDict):
+    """The calling request as it reached HQ; how each hop was judged is in `items`."""
+
+    address: Annotated[str, Describe("The address HQ judges the caller by.")]
+    channel: AddressNetwork
+    transport: Annotated[str, Describe("What encrypts the request, and over which stretch, in words.")]
+    forwarded: Annotated[bool, Describe("Whether a proxy forwarded it.")]
+    untrusted_forwarding: Annotated[
+        bool, Describe("Whether something HQ does not trust says it forwarded it, so HQ ignores the caller it names.")
+    ]
+    carried_over: Annotated[
+        str,
+        Describe(
+            "How the tailnet carries the device's link: direct on your network, direct over the internet, or "
+            "relayed; empty when nothing read says."
+        ),
+    ]
+    measured_by: Annotated[str, Describe("The machine whose tailnet client `carried_over` was read from, in words.")]
+
+
+class CallerAddressPart(TypedDict):
+    value: Annotated[str, Describe("The address, with the ports it was seen on where one is known.")]
+    kind: AddressNetwork
+    source: Annotated[str, Describe("How HQ knows it, such as `This request` or `Issued by Tailscale`.")]
+
+
+class HeaderPart(TypedDict):
+    name: Annotated[str, Describe("The header's name.")]
+    value: Annotated[str, Describe("Its value; for one that may hold a credential, only how long it is.")]
+    state: Annotated[
+        str,
+        Describe(
+            f"What HQ did with it, {listed(HeaderState)}: a declined one HQ will not believe, and an ignored one it "
+            "does not read."
+        ),
+    ]
+
+
+class RequestPathPage(ResourceCollection):
+    """The hops the calling request took to HQ, beside what the request itself showed; none for a caller that made none."""
+
+    unread: Annotated[
+        list[str], Describe("What HQ could not read of the path, each a sentence; empty when the path is whole.")
+    ]
+    hostname: Annotated[str, Describe("The hostname the request asked for; empty for no request.")]
+    connection: Annotated[CallerPart | None, Describe("What HQ makes of the caller; null for no request.")]
+    addresses: Annotated[list[CallerAddressPart], Describe("Every address HQ knows the calling device by.")]
+    headers: Annotated[list[HeaderPart], Describe("Each header the request carried, those HQ read first.")]

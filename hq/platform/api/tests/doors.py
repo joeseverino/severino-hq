@@ -24,7 +24,6 @@ from urllib.parse import urlencode
 
 import httpx2
 from asgiref.sync import async_to_sync
-from django.db import transaction
 from django.test import Client, override_settings
 from mcp import Client as MCPClient
 from mcp.client.streamable_http import streamable_http_client
@@ -37,6 +36,7 @@ from hq.platform.application import automation_adoption, tokens
 from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION, Principal, cli_principal
 from hq.platform.core.doorway import BoundDoor
 from hq.platform.core.management.commands.hq_call import answered
+from hq.platform.core.testing import thrown_away
 from hq.platform.mcp.security import MCPBoundary, TailnetGate
 from hq.platform.mcp.server import ToolServer, mcp
 from hq_sdk.capabilities import execute_capability as sdk_execute
@@ -315,9 +315,8 @@ class At:
     @contextmanager
     def _within(self) -> Iterator[At]:
         fresh = mock.patch.object(automation_adoption._THIS_PROCESS, "known", None)
-        with self.case.subTest(door=self.name), fresh, transaction.atomic():
+        with self.case.subTest(door=self.name), fresh, thrown_away():
             yield self
-            transaction.set_rollback(True)
 
     def __enter__(self) -> At:
         self._entered = self._within()

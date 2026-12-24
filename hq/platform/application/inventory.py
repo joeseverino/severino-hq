@@ -67,13 +67,13 @@ def record_token(kind: str, identity: tuple[str, ...]) -> str:
     return hashlib.sha256("\x1f".join((kind, *identity)).encode()).hexdigest()[:16]
 
 
-def begin_pass(controller_id: str, *, whole: list[str]) -> None:
-    """Note that ``controller_id``'s pass begins now, as it asks which
+def begin_pass(controller_id: str, began: datetime, *, whole: list[str]) -> None:
+    """Note that ``controller_id``'s pass ``began`` then, as it asks which
     readings are due, and the kinds on a clock of their own it was told to
     read in full: everything it reports before its next pass begins was read
     no earlier."""
 
-    readings.record(_BEGUN + controller_id, {"whole": whole})
+    readings.record(_BEGUN + controller_id, {"whole": whole}, observed_at=began)
 
 
 _BEGUN = "controller-pass."
@@ -202,7 +202,7 @@ def keep_stated(readings: Mapping[str, Mapping[str, Any]], *, read_at: datetime)
     """Keep each reading a run stated whose kind a run reads (``read_by``
     "run"), one record per machine, named by the machine's name in the run.
 
-    A run states only of its own machines (``controller._hold_stated``), so
+    A run states only of its own machines (``run_outcome.hold_stated``), so
     a worker misstates only the machines of the runs it claims, and only the
     kinds a run reads. A record its kind's schema refuses is left out, never
     kept as a zero.

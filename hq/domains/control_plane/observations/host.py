@@ -113,7 +113,6 @@ FAILURE_CLASSES = {
 RenderState = Literal["read", "unreadable"]
 RENDER_READ, RENDER_UNREADABLE = get_args(RenderState)
 RenderReason = Literal["", "missing", "unreadable", "oversized", "invalid"]
-RENDER_REASONS = tuple(reason for reason in get_args(RenderReason) if reason)
 # The longest a renderer whose vault is unchanged goes without reading it in full.
 FULL_READ_EVERY = timedelta(hours=24)
 

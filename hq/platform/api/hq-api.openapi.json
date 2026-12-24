@@ -51,6 +51,7 @@
               "subject.reason",
               "subject.recommended",
               "subject.refusal",
+              "subject.fix_url",
               "subject.settles",
               "subject.held",
               "url",
@@ -67,6 +68,7 @@
               "presses.reason",
               "presses.recommended",
               "presses.refusal",
+              "presses.fix_url",
               "presses.settles",
               "presses.held",
               "steps",
@@ -91,6 +93,7 @@
               "links.reason",
               "links.recommended",
               "links.refusal",
+              "links.fix_url",
               "links.settles",
               "links.held",
               "instance",
@@ -217,7 +220,7 @@
       },
       "ApprovalsIdIdentifier": {
         "description": "The record's `id`, as each item of the list carries it.",
-        "example": "dd98d8b4-f6a2-5938-b0ce-4dd21534a343",
+        "example": "77bf8f63-69bd-50fa-b54a-25a341609f18",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -300,7 +303,7 @@
       },
       "AssetsSlugIdentifier": {
         "description": "The record's `slug`, as each item of the list carries it.",
-        "example": "usb-microphone",
+        "example": "hallway-switch",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -438,6 +441,7 @@
               "actions.reason",
               "actions.recommended",
               "actions.refusal",
+              "actions.fix_url",
               "actions.settles",
               "actions.held",
               "dependencies",
@@ -501,6 +505,7 @@
               "reads.ability.action.reason",
               "reads.ability.action.recommended",
               "reads.ability.action.refusal",
+              "reads.ability.action.fix_url",
               "reads.ability.action.settles",
               "reads.ability.action.held",
               "reads.newest",
@@ -536,6 +541,7 @@
               "changes.action.reason",
               "changes.action.recommended",
               "changes.action.refusal",
+              "changes.action.fix_url",
               "changes.action.settles",
               "changes.action.held",
               "family_label",
@@ -560,6 +566,7 @@
               "sight.provider",
               "sight.label",
               "sight.credential_refusal",
+              "sight.credential_refusal_detail",
               "sight.tally",
               "sight.tally.count",
               "sight.tally.state",
@@ -597,6 +604,7 @@
               "read_now.reason",
               "read_now.recommended",
               "read_now.refusal",
+              "read_now.fix_url",
               "read_now.settles",
               "read_now.held",
               "read_requested_at",
@@ -668,7 +676,34 @@
               "status",
               "serves",
               "image",
+              "image.reference",
+              "image.registry",
+              "image.repository",
+              "image.tag",
+              "image.digest",
+              "image.image_id",
+              "image.pinned",
+              "image.built",
+              "image.source",
               "standing",
+              "standing.state",
+              "standing.summary",
+              "standing.newer",
+              "standing.latest",
+              "standing.release",
+              "standing.release.tag",
+              "standing.release.url",
+              "standing.release.published",
+              "standing.advisories",
+              "standing.advisories.id",
+              "standing.advisories.severity",
+              "standing.advisories.summary",
+              "standing.advisories.url",
+              "standing.advisories.vulnerabilities",
+              "standing.unmatched_advisories",
+              "standing.unread",
+              "standing.registry_read_at",
+              "standing.upstream_read_at",
               "project",
               "project.name",
               "project.slug",
@@ -719,6 +754,47 @@
               "posture.checks.mechanism",
               "posture.checks.rules",
               "supply_chain",
+              "supply_chain.source",
+              "supply_chain.source_known_by",
+              "supply_chain.provenance",
+              "supply_chain.provenance.format",
+              "supply_chain.provenance.revision",
+              "supply_chain.provenance.builder",
+              "supply_chain.provenance.built_at",
+              "supply_chain.provenance.built_on",
+              "supply_chain.provenance.commit_url",
+              "supply_chain.packages",
+              "supply_chain.sbom",
+              "supply_chain.attestations_unread",
+              "supply_chain.vulnerabilities_read_at",
+              "supply_chain.vulnerabilities",
+              "supply_chain.vulnerabilities.id",
+              "supply_chain.vulnerabilities.severity",
+              "supply_chain.vulnerabilities.summary",
+              "supply_chain.vulnerabilities.url",
+              "supply_chain.vulnerabilities.package",
+              "supply_chain.vulnerabilities.installed",
+              "supply_chain.vulnerabilities.fixed",
+              "supply_chain.urgent",
+              "supply_chain.standard",
+              "supply_chain.standard.met",
+              "supply_chain.standard.measured",
+              "supply_chain.standard.unread",
+              "supply_chain.standard.checks",
+              "supply_chain.standard.checks.id",
+              "supply_chain.standard.checks.label",
+              "supply_chain.standard.checks.state",
+              "supply_chain.standard.checks.serious",
+              "supply_chain.standard.checks.detail",
+              "supply_chain.standard.checks.evidence",
+              "supply_chain.standard.checks.unread",
+              "supply_chain.standard.checks.why",
+              "supply_chain.standard.checks.fix",
+              "supply_chain.standard.checks.read_with",
+              "supply_chain.standard.checks.read_with_url",
+              "supply_chain.standard.checks.boundary",
+              "supply_chain.standard.checks.mechanism",
+              "supply_chain.standard.checks.rules",
               "*"
             ],
             "type": "string"
@@ -815,6 +891,7 @@
               "provider",
               "label",
               "credential_refusal",
+              "credential_refusal_detail",
               "tally",
               "tally.count",
               "tally.state",
@@ -1076,7 +1153,7 @@
       },
       "ErrorIdIdentifier": {
         "description": "The record's `error_id`, as each item of the list carries it.",
-        "example": "c53d1f241bb09d9fa8cd94b824d6b58c",
+        "example": "c2cfb816eef73708fc2d71fa36d3fe3e",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1343,7 +1420,7 @@
       },
       "HostnameIdentifier": {
         "description": "The record's `hostname`, as each item of the list carries it.",
-        "example": "docs.example.com",
+        "example": "photos.example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1353,7 +1430,7 @@
       },
       "HostnameLookup": {
         "description": "The `hostname` to read it for.",
-        "example": "docs.example.com",
+        "example": "photos.example.com",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -1499,7 +1576,7 @@
       },
       "KeyIdentifier": {
         "description": "The record's `key`, as each item of the list carries it.",
-        "example": "example.photo-library.42",
+        "example": "example.photo-library.43",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -2074,7 +2151,7 @@
       },
       "PlaybookScansIdIdentifier": {
         "description": "The record's `id`, as each item of the list carries it.",
-        "example": 3,
+        "example": 2,
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -2109,6 +2186,7 @@
               "subject.reason",
               "subject.recommended",
               "subject.refusal",
+              "subject.fix_url",
               "subject.settles",
               "subject.held",
               "url",
@@ -2236,9 +2314,9 @@
               "title",
               "url",
               "author",
-              "branch",
-              "head",
               "draft",
+              "head",
+              "branch",
               "checks",
               "failing",
               "why",
@@ -2272,9 +2350,9 @@
               "title",
               "url",
               "author",
-              "branch",
-              "head",
               "draft",
+              "head",
+              "branch",
               "checks",
               "failing",
               "why",
@@ -3230,6 +3308,7 @@
               "findings.subject.reason",
               "findings.subject.recommended",
               "findings.subject.refusal",
+              "findings.subject.fix_url",
               "findings.subject.settles",
               "findings.subject.held",
               "findings.presses",
@@ -3244,6 +3323,7 @@
               "findings.presses.reason",
               "findings.presses.recommended",
               "findings.presses.refusal",
+              "findings.presses.fix_url",
               "findings.presses.settles",
               "findings.presses.held",
               "findings.steps",
@@ -3268,6 +3348,7 @@
               "findings.links.reason",
               "findings.links.recommended",
               "findings.links.refusal",
+              "findings.links.fix_url",
               "findings.links.settles",
               "findings.links.held",
               "findings.instance",
@@ -3282,6 +3363,7 @@
               "unread.remedy",
               "unread.requires",
               "credential_refusal",
+              "credential_refusal_detail",
               "*"
             ],
             "type": "string"
@@ -3473,6 +3555,21 @@
           }
         }
       },
+      "AnalyticsPageSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AnalyticsPageSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "AnyCallBadRequest": {
         "content": {
           "application/json": {
@@ -3496,7 +3593,22 @@
             }
           }
         },
-        "description": "Not Found.",
+        "description": "Not Found. `not_found` says HQ holds no such record or the caller may not see it.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "AnyPageSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AnyPageSuccess"
+            }
+          }
+        },
+        "description": "Success.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControl"
@@ -3615,21 +3727,6 @@
           }
         }
       },
-      "BreakdownPageSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/BreakdownPageSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "CapabilityRequestCatalogSuccess": {
         "content": {
           "application/json": {
@@ -3701,7 +3798,7 @@
             }
           }
         },
-        "description": "Not Found.",
+        "description": "Not Found. `not_found` says HQ holds no such record or the caller may not see it.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControl"
@@ -4177,7 +4274,7 @@
             }
           }
         },
-        "description": "Not Found.",
+        "description": "Not Found. `not_found` says HQ holds no such record or the caller may not see it.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControl"
@@ -4487,21 +4584,6 @@
           }
         }
       },
-      "ResourceCollectionSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ResourceCollectionSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "ResourceReadMethodNotAllowed": {
         "content": {
           "application/json": {
@@ -4525,7 +4607,7 @@
             }
           }
         },
-        "description": "Not Found.",
+        "description": "Not Found. `not_found` says HQ holds no such record or the caller may not see it.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControl"
@@ -4893,21 +4975,6 @@
           }
         }
       },
-      "WorkRequestedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/WorkRequestedSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "YearSummarySuccess": {
         "content": {
           "application/json": {
@@ -5248,20 +5315,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ActionItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -5427,6 +5514,11 @@
           "effect": {
             "$ref": "#/components/schemas/Effect"
           },
+          "fix_url": {
+            "default": "",
+            "description": "The page that sets up what its command needs, where its refusal has one; else empty.",
+            "type": "string"
+          },
           "held": {
             "default": false,
             "description": "Whether a call of its command from this reader waits for an operator's approval rather than running.",
@@ -5470,7 +5562,7 @@
           },
           "settles": {
             "default": false,
-            "description": "Whether its refusal ends by itself while HQ watches, such as checks running or a run in the way, so nothing about it is the reader's to do. False when it would run.",
+            "description": "Whether its refusal ends by itself while HQ watches, such as checks running, so nothing about it is the reader's to do. False when it would run.",
             "type": "boolean"
           },
           "target": {
@@ -5495,6 +5587,7 @@
           "reason",
           "recommended",
           "refusal",
+          "fix_url",
           "settles",
           "held"
         ],
@@ -5509,6 +5602,9 @@
           },
           "effect": {
             "$ref": "#/components/schemas/Effect"
+          },
+          "fix_url": {
+            "$ref": "#/components/schemas/ActionLink/properties/fix_url"
           },
           "held": {
             "$ref": "#/components/schemas/ActionLink/properties/held"
@@ -5677,6 +5773,10 @@
         ],
         "type": "object"
       },
+      "AddressNetwork": {
+        "description": "The network the address is on, `tailnet`, `network`, `loopback`, `elsewhere` or `opaque`: `elsewhere` is a range HQ does not accept, and `opaque` a request whose proxies passed on no address of the caller.",
+        "type": "string"
+      },
       "AdminNotes": {
         "description": "The notes kept on it, for HQ only. Empty for none.",
         "format": "textarea",
@@ -5834,36 +5934,6 @@
         ],
         "type": "object"
       },
-      "AgendaItemPageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/AgendaItemPartial"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "AgendaItemPartial": {
         "additionalProperties": false,
         "description": "One thing on the calendar in the span, from whichever source holds it.",
@@ -5906,6 +5976,66 @@
         "maximum": 500,
         "minimum": 1,
         "type": "integer"
+      },
+      "AgendaPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "end": {
+                "description": "The span's last day, an ISO 8601 date.",
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/AgendaItemPartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "start": {
+                "description": "The span's first day, an ISO 8601 date.",
+                "type": "string"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "start",
+              "end"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
       },
       "AliasRecordPart": {
         "additionalProperties": false,
@@ -5994,6 +6124,80 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "AnalyticsPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "coverage": {
+                "$ref": "#/components/schemas/Coverage"
+              },
+              "days": {
+                "description": "How many days it covers, ending yesterday.",
+                "type": "integer"
+              },
+              "end": {
+                "description": "The last day it covers, an ISO 8601 date.",
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/BreakdownPartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "sample_interval": {
+                "description": "How many events each sampled one stands for, at the least precise figure: 1 is a count, more an estimate.",
+                "type": "integer"
+              },
+              "start": {
+                "description": "The first day it covers, an ISO 8601 date.",
+                "type": "string"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "days",
+              "start",
+              "end",
+              "sample_interval",
+              "coverage"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
         "type": "object"
       },
       "AnnotationRow": {
@@ -6123,6 +6327,60 @@
         "required": [
           "ok",
           "error"
+        ],
+        "type": "object"
+      },
+      "AnyPage": {
+        "description": "One page of any list. A list with keys of its own answers those too, as its resource's own route in this document says.",
+        "properties": {
+          "count": {
+            "description": "How many records this page holds.",
+            "type": "integer"
+          },
+          "items": {
+            "description": "The page's records, in the list's order, each of its list's item type; one the caller may not see is left out.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/PagePosition/properties/next"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/PagePosition/properties/previous"
+          },
+          "total": {
+            "$ref": "#/components/schemas/PagePosition/properties/total"
+          },
+          "truncated": {
+            "$ref": "#/components/schemas/PagePosition/properties/truncated"
+          }
+        },
+        "required": [
+          "total",
+          "truncated",
+          "next",
+          "previous",
+          "items",
+          "count"
+        ],
+        "type": "object"
+      },
+      "AnyPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AnyPage"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
         ],
         "type": "object"
       },
@@ -6331,20 +6589,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/AppUpdateRecordPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -7267,23 +7545,44 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/AssetRowPartial"
                 },
                 "type": "array"
               },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
               "totals": {
                 "$ref": "#/components/schemas/ListTotals"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "totals"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -7806,20 +8105,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/AuditItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -8074,36 +8393,6 @@
           "value",
           "visits",
           "pageviews"
-        ],
-        "type": "object"
-      },
-      "BreakdownPageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/BreakdownPartial"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
         ],
         "type": "object"
       },
@@ -8741,6 +9030,71 @@
         "description": "What the call did, in a sentence.",
         "type": "string"
       },
+      "CallerAddressPart": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/AddressNetwork"
+          },
+          "source": {
+            "description": "How HQ knows it, such as `This request` or `Issued by Tailscale`.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The address, with the ports it was seen on where one is known.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "kind",
+          "source"
+        ],
+        "type": "object"
+      },
+      "CallerPart": {
+        "additionalProperties": false,
+        "description": "The calling request as it reached HQ; how each hop was judged is in `items`.",
+        "properties": {
+          "address": {
+            "description": "The address HQ judges the caller by.",
+            "type": "string"
+          },
+          "carried_over": {
+            "description": "How the tailnet carries the device's link: direct on your network, direct over the internet, or relayed; empty when nothing read says.",
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/AddressNetwork"
+          },
+          "forwarded": {
+            "description": "Whether a proxy forwarded it.",
+            "type": "boolean"
+          },
+          "measured_by": {
+            "description": "The machine whose tailnet client `carried_over` was read from, in words.",
+            "type": "string"
+          },
+          "transport": {
+            "description": "What encrypts the request, and over which stretch, in words.",
+            "type": "string"
+          },
+          "untrusted_forwarding": {
+            "description": "Whether something HQ does not trust says it forwarded it, so HQ ignores the caller it names.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "address",
+          "channel",
+          "transport",
+          "forwarded",
+          "untrusted_forwarding",
+          "carried_over",
+          "measured_by"
+        ],
+        "type": "object"
+      },
       "CapabilityDescription": {
         "additionalProperties": false,
         "description": "One registry entry as every adapter describes it.",
@@ -9014,6 +9368,14 @@
           "resource"
         ],
         "type": "object"
+      },
+      "CardTrend": {
+        "enum": [
+          "up",
+          "down",
+          "flat"
+        ],
+        "type": "string"
       },
       "CategorySums": {
         "additionalProperties": false,
@@ -10000,6 +10362,24 @@
         "description": "The compose project it belongs to; empty for one started on its own.",
         "type": "string"
       },
+      "ComposedExtension": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The extension's name.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of it that runs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
       "ConditionPart": {
         "additionalProperties": false,
         "properties": {
@@ -10096,6 +10476,60 @@
         "required": [
           "ok",
           "data"
+        ],
+        "type": "object"
+      },
+      "ConnectionChecks": {
+        "additionalProperties": false,
+        "description": "What every connection is held to beside `standard`.",
+        "properties": {
+          "checks": {
+            "description": "Whether each credential is kept in a vault, and whether every connection has a current reading.",
+            "items": {
+              "$ref": "#/components/schemas/CheckPart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "type": "object"
+      },
+      "ConnectionCounts": {
+        "additionalProperties": false,
+        "description": "How many connections stand well, and the one read longest ago.",
+        "properties": {
+          "attention": {
+            "description": "How many need an operator to act.",
+            "type": "integer"
+          },
+          "healthy": {
+            "description": "How many work.",
+            "type": "integer"
+          },
+          "oldest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OldestReading",
+                "title": "Oldest reading"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one read longest ago; null when none has been read."
+          },
+          "unverified": {
+            "description": "How many HQ cannot say either of.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attention",
+          "healthy",
+          "unverified",
+          "oldest"
         ],
         "type": "object"
       },
@@ -10564,36 +10998,6 @@
         ],
         "type": "object"
       },
-      "ConnectionStandingRecordPageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/ConnectionStandingRecordPartial"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "ConnectionStandingRecordPartial": {
         "additionalProperties": false,
         "description": "One connection whole: what its credential sees and changes, how it is reached, and the fix.",
@@ -10899,6 +11303,88 @@
         },
         "type": "object"
       },
+      "ConnectionsPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/ConnectionStandingRecordPartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "not_connected": {
+                "description": "Each type of connection the reader may see that has none; `credentials` says it of each service.",
+                "items": {
+                  "$ref": "#/components/schemas/UnconnectedPart"
+                },
+                "type": "array"
+              },
+              "posture": {
+                "$ref": "#/components/schemas/ConnectionChecks"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "reading_everything_since": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When a refresh of every connection was asked for, an ISO 8601 date-time. Null when none is pending."
+              },
+              "standard": {
+                "$ref": "#/components/schemas/PostureStandard"
+              },
+              "summary": {
+                "$ref": "#/components/schemas/ConnectionCounts"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "summary",
+              "standard",
+              "posture",
+              "not_connected",
+              "reading_everything_since"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "ContactDeleted": {
         "additionalProperties": false,
         "description": "A message the contact inbox was asked to delete.",
@@ -11198,20 +11684,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ContactSubmissionRowPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -11379,8 +11885,7 @@
             "$ref": "#/components/schemas/ContainerRow/properties/compose_project"
           },
           "image": {
-            "description": "What it runs: reference, registry, repository, tag, digest, image id, whether pinned by digest, build time and source.",
-            "type": "object"
+            "$ref": "#/components/schemas/ImagePart"
           },
           "machine": {
             "$ref": "#/components/schemas/ContainerRow/properties/machine"
@@ -11430,8 +11935,7 @@
             "$ref": "#/components/schemas/ContainerRow/properties/serves"
           },
           "standing": {
-            "description": "Whether its image is current and safe: its state and summary, newer tags, the latest release, advisories, and when the registry and upstream were last read.",
-            "type": "object"
+            "$ref": "#/components/schemas/ImageStandingPart"
           },
           "state": {
             "$ref": "#/components/schemas/ContainerRow/properties/state"
@@ -11440,8 +11944,7 @@
             "$ref": "#/components/schemas/ContainerRow/properties/status"
           },
           "supply_chain": {
-            "description": "Where its image comes from: source, provenance, packages, SBOM, attestations, and known vulnerabilities with when they were read. It also says how it meets the supply chain standard.",
-            "type": "object"
+            "$ref": "#/components/schemas/SupplyChainPart"
           },
           "url": {
             "$ref": "#/components/schemas/ContainerRow/properties/url"
@@ -11484,20 +11987,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ContainerRecordPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -11533,7 +12056,7 @@
             "$ref": "#/components/schemas/ContainerRowPartial/properties/compose_project"
           },
           "image": {
-            "$ref": "#/components/schemas/ContainerRecord/properties/image"
+            "$ref": "#/components/schemas/ImagePartPartial"
           },
           "machine": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/machine"
@@ -11575,7 +12098,7 @@
             "$ref": "#/components/schemas/ContainerRowPartial/properties/serves"
           },
           "standing": {
-            "$ref": "#/components/schemas/ContainerRecord/properties/standing"
+            "$ref": "#/components/schemas/ImageStandingPartPartial"
           },
           "state": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/state"
@@ -11584,7 +12107,7 @@
             "$ref": "#/components/schemas/ContainerRowPartial/properties/status"
           },
           "supply_chain": {
-            "$ref": "#/components/schemas/ContainerRecord/properties/supply_chain"
+            "$ref": "#/components/schemas/SupplyChainPartPartial"
           },
           "url": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/url"
@@ -12110,20 +12633,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ContentRowPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -12475,6 +13018,50 @@
         ],
         "type": "object"
       },
+      "Coverage": {
+        "additionalProperties": false,
+        "description": "How much of a window HQ has read, a day of one site at a time.",
+        "properties": {
+          "complete": {
+            "description": "Whether every expected day has been read; false with no site.",
+            "type": "boolean"
+          },
+          "covered_days": {
+            "description": "How many of the expected days have been read.",
+            "type": "integer"
+          },
+          "end": {
+            "description": "The last day it judges, an ISO 8601 date.",
+            "type": "string"
+          },
+          "expected_days": {
+            "description": "One day for each site on each day of the window.",
+            "type": "integer"
+          },
+          "missing_days": {
+            "description": "How many of the expected days have not been read.",
+            "type": "integer"
+          },
+          "sites": {
+            "description": "How many sites are measured.",
+            "type": "integer"
+          },
+          "start": {
+            "description": "The first day it judges, an ISO 8601 date.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "sites",
+          "covered_days",
+          "expected_days",
+          "missing_days",
+          "complete"
+        ],
+        "type": "object"
+      },
       "Created": {
         "description": "Whether the call created the record, rather than changing one HQ held.",
         "type": "boolean"
@@ -12612,6 +13199,9 @@
           "credential_refusal": {
             "$ref": "#/components/schemas/CredentialRow/properties/credential_refusal"
           },
+          "credential_refusal_detail": {
+            "$ref": "#/components/schemas/CredentialRow/properties/credential_refusal_detail"
+          },
           "label": {
             "$ref": "#/components/schemas/CredentialRow/properties/label"
           },
@@ -12640,6 +13230,7 @@
           "provider",
           "label",
           "credential_refusal",
+          "credential_refusal_detail",
           "tally",
           "manages",
           "sights"
@@ -12650,20 +13241,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/CredentialRecordPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -12682,6 +13293,9 @@
         "properties": {
           "credential_refusal": {
             "$ref": "#/components/schemas/CredentialRowPartial/properties/credential_refusal"
+          },
+          "credential_refusal_detail": {
+            "$ref": "#/components/schemas/CredentialRowPartial/properties/credential_refusal_detail"
           },
           "label": {
             "$ref": "#/components/schemas/CredentialRowPartial/properties/label"
@@ -12729,6 +13343,10 @@
             "description": "Why the service refused the credential itself; empty when it did not.",
             "type": "string"
           },
+          "credential_refusal_detail": {
+            "description": "The service's own words for refusing it; empty when it gave none.",
+            "type": "string"
+          },
           "label": {
             "description": "The service's name, as a page heads it.",
             "type": "string"
@@ -12749,6 +13367,7 @@
           "provider",
           "label",
           "credential_refusal",
+          "credential_refusal_detail",
           "tally"
         ],
         "type": "object"
@@ -12758,6 +13377,9 @@
         "properties": {
           "credential_refusal": {
             "$ref": "#/components/schemas/CredentialRow/properties/credential_refusal"
+          },
+          "credential_refusal_detail": {
+            "$ref": "#/components/schemas/CredentialRow/properties/credential_refusal_detail"
           },
           "label": {
             "$ref": "#/components/schemas/CredentialRow/properties/label"
@@ -12773,6 +13395,50 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "DashboardCard": {
+        "additionalProperties": false,
+        "description": "A headline reading on the dashboard, and the page it links to.",
+        "properties": {
+          "detail": {
+            "description": "What stands under the reading.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The card's id, unique on the dashboard.",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it reads.",
+            "type": "string"
+          },
+          "trend": {
+            "$ref": "#/components/schemas/CardTrend",
+            "description": "Its direction of travel, which does not say whether that is good."
+          },
+          "url": {
+            "description": "The page it links to.",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "The reading: a count, or an amount or a state in words."
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "url",
+          "value"
+        ],
         "type": "object"
       },
       "DashboardMachineSelectRequest": {
@@ -12834,6 +13500,98 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/DashboardMachineSet"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "DashboardPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "cards": {
+                "description": "Each domain's headline readings, in the navigation's order.",
+                "items": {
+                  "$ref": "#/components/schemas/DashboardCard"
+                },
+                "type": "array"
+              },
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "generated_at": {
+                "description": "When it was asked for, an ISO 8601 date-time.",
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/ActionItemPartial"
+                },
+                "type": "array"
+              },
+              "kpis": {
+                "$ref": "#/components/schemas/Kpis"
+              },
+              "lists": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/OtherList"
+                },
+                "description": "The read that lists each of the dashboard's other lists; one this caller may not read is left out.",
+                "type": "object"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              },
+              "unread": {
+                "description": "Each part this caller may not read, and why; empty when none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "upstreams": {
+                "$ref": "#/components/schemas/Upstreams"
+              },
+              "year": {
+                "description": "The fiscal year the expense figures are of.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "generated_at",
+              "upstreams",
+              "year",
+              "kpis",
+              "cards",
+              "unread",
+              "lists"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -13387,8 +14145,8 @@
             "type": "string"
           },
           "removes": {
-            "description": "Whether HQ's record of it offers its removal.",
-            "type": "boolean"
+            "description": "How HQ's record of it is removed: `delete` at its provider, or `forget` HQ's record of it. Empty when no removal is offered.",
+            "type": "string"
           },
           "secondary": {
             "description": "Whether it states policy or proves ownership, such as a TXT or CAA record, over routing.",
@@ -14076,23 +14834,44 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/DocumentationRowPartial"
                 },
                 "type": "array"
               },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
               "totals": {
                 "$ref": "#/components/schemas/DocumentationTotals"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "totals"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -14718,20 +15497,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/DomainRowPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -15161,20 +15960,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/EstateFigurePartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -15668,23 +16487,44 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ExpenseRecordPartial"
                 },
                 "type": "array"
               },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
               "totals": {
                 "$ref": "#/components/schemas/ListTotals"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "totals"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -17024,6 +17864,82 @@
         },
         "type": "object"
       },
+      "HQPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/ProblemPartial"
+                },
+                "type": "array"
+              },
+              "label": {
+                "description": "The name this installation of HQ goes by.",
+                "type": "string"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "release": {
+                "$ref": "#/components/schemas/RunningRelease"
+              },
+              "sees": {
+                "$ref": "#/components/schemas/ReadingCounts"
+              },
+              "status": {
+                "description": "How HQ is doing: `serious`, `attention`, `neutral` or `good`, that of its worst open problem an operator has to act on, and `good` with none.",
+                "type": "string"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              },
+              "where": {
+                "$ref": "#/components/schemas/RunsOn"
+              },
+              "work": {
+                "$ref": "#/components/schemas/OwnWork"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "label",
+              "status",
+              "release",
+              "where",
+              "work",
+              "sees"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "HeaderAddressPart": {
         "additionalProperties": false,
         "properties": {
@@ -17060,6 +17976,29 @@
             "$ref": "#/components/schemas/HeaderAddressPart/properties/label"
           }
         },
+        "type": "object"
+      },
+      "HeaderPart": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The header's name.",
+            "type": "string"
+          },
+          "state": {
+            "description": "What HQ did with it, `read`, `declined` or `ignored`: a declined one HQ will not believe, and an ignored one it does not read.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value; for one that may hold a credential, only how long it is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "state"
+        ],
         "type": "object"
       },
       "HealthPart": {
@@ -17254,20 +18193,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/HeldRequestItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -17767,36 +18726,6 @@
         ],
         "type": "object"
       },
-      "HopRowPageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/HopRowPartial"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "HopRowPartial": {
         "additionalProperties": false,
         "description": "One hop of HQ's own path; a hop walked for the calling request adds what it showed there.",
@@ -18108,6 +19037,238 @@
           },
           "tag": {
             "$ref": "#/components/schemas/ImageAt/properties/tag"
+          }
+        },
+        "type": "object"
+      },
+      "ImagePart": {
+        "additionalProperties": false,
+        "description": "The image a container runs, as its machine and its registry say it.",
+        "properties": {
+          "built": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was built, an ISO 8601 date-time; null when not known."
+          },
+          "digest": {
+            "description": "The digest it runs, `sha256:` and its hash; empty when not known.",
+            "type": "string"
+          },
+          "image_id": {
+            "description": "Docker's id for it on that machine; empty when not read.",
+            "type": "string"
+          },
+          "pinned": {
+            "description": "Whether the container names it by its digest.",
+            "type": "boolean"
+          },
+          "reference": {
+            "description": "The image as the container names it.",
+            "type": "string"
+          },
+          "registry": {
+            "description": "The registry it is pulled from, by its host.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "Its repository in that registry.",
+            "type": "string"
+          },
+          "source": {
+            "description": "The repository it is built from; empty when not known.",
+            "type": "string"
+          },
+          "tag": {
+            "description": "The tag it runs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "registry",
+          "repository",
+          "tag",
+          "digest",
+          "image_id",
+          "pinned",
+          "built",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ImagePartPartial": {
+        "additionalProperties": false,
+        "description": "The image a container runs, as its machine and its registry say it.",
+        "properties": {
+          "built": {
+            "$ref": "#/components/schemas/ImagePart/properties/built"
+          },
+          "digest": {
+            "$ref": "#/components/schemas/ImagePart/properties/digest"
+          },
+          "image_id": {
+            "$ref": "#/components/schemas/ImagePart/properties/image_id"
+          },
+          "pinned": {
+            "$ref": "#/components/schemas/ImagePart/properties/pinned"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/ImagePart/properties/reference"
+          },
+          "registry": {
+            "$ref": "#/components/schemas/ImagePart/properties/registry"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/ImagePart/properties/repository"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ImagePart/properties/source"
+          },
+          "tag": {
+            "$ref": "#/components/schemas/ImagePart/properties/tag"
+          }
+        },
+        "type": "object"
+      },
+      "ImageStandingPart": {
+        "additionalProperties": false,
+        "description": "Whether an image is current and safe.",
+        "properties": {
+          "advisories": {
+            "description": "Each advisory its project published against this version.",
+            "items": {
+              "$ref": "#/components/schemas/PublishedAdvisoryPart"
+            },
+            "type": "array"
+          },
+          "latest": {
+            "description": "The tag its update would move it to; empty for none.",
+            "type": "string"
+          },
+          "newer": {
+            "description": "The newer tags its registry publishes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "registry_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its registry was last read, an ISO 8601 date-time; null before."
+          },
+          "release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleasePart",
+                "title": "Release part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release of that version; null when none was read."
+          },
+          "state": {
+            "description": "How it stands: `vulnerable`, `behind`, `current` or `unknown`.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "How it stands, in a few words.",
+            "type": "string"
+          },
+          "unmatched_advisories": {
+            "description": "How many of its project's advisories HQ could not match to a version.",
+            "type": "integer"
+          },
+          "unread": {
+            "description": "Why its registry could not be read; empty when it was.",
+            "type": "string"
+          },
+          "upstream_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its project's releases were last read, an ISO 8601 date-time; null before."
+          }
+        },
+        "required": [
+          "state",
+          "summary",
+          "newer",
+          "latest",
+          "release",
+          "advisories",
+          "unmatched_advisories",
+          "unread",
+          "registry_read_at",
+          "upstream_read_at"
+        ],
+        "type": "object"
+      },
+      "ImageStandingPartPartial": {
+        "additionalProperties": false,
+        "description": "Whether an image is current and safe.",
+        "properties": {
+          "advisories": {
+            "description": "Each advisory its project published against this version.",
+            "items": {
+              "$ref": "#/components/schemas/PublishedAdvisoryPartPartial"
+            },
+            "type": "array"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/ImageStandingPart/properties/latest"
+          },
+          "newer": {
+            "$ref": "#/components/schemas/ImageStandingPart/properties/newer"
+          },
+          "registry_read_at": {
+            "$ref": "#/components/schemas/ImageStandingPart/properties/registry_read_at"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleasePartPartial",
+                "title": "Release part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release of that version; null when none was read."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImageStandingPart/properties/state"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ImageStandingPart/properties/summary"
+          },
+          "unmatched_advisories": {
+            "$ref": "#/components/schemas/ImageStandingPart/properties/unmatched_advisories"
+          },
+          "unread": {
+            "$ref": "#/components/schemas/ImageStandingPart/properties/unread"
+          },
+          "upstream_read_at": {
+            "$ref": "#/components/schemas/ImageStandingPart/properties/upstream_read_at"
           }
         },
         "type": "object"
@@ -18478,20 +19639,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/InboundEventItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -19552,20 +20733,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/InstanceAnswerPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -19874,6 +21075,50 @@
           "field",
           "kept",
           "offered"
+        ],
+        "type": "object"
+      },
+      "Kpis": {
+        "additionalProperties": false,
+        "description": "HQ's headline figures.",
+        "properties": {
+          "active_projects": {
+            "description": "How many projects are active.",
+            "type": "integer"
+          },
+          "deductible_total": {
+            "description": "What of the fiscal year's expenses to date is estimated deductible, as decimal text.",
+            "type": "string"
+          },
+          "draft_content": {
+            "description": "How many pieces of content are drafts.",
+            "type": "integer"
+          },
+          "expenses_count": {
+            "description": "How many expenses the fiscal year holds to date.",
+            "type": "integer"
+          },
+          "expenses_total": {
+            "description": "What the fiscal year's expenses to date cost, as decimal text.",
+            "type": "string"
+          },
+          "published_content": {
+            "description": "How many pieces of content are published.",
+            "type": "integer"
+          },
+          "unread_contacts": {
+            "description": "How many contact messages are unread, as last read.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active_projects",
+          "draft_content",
+          "published_content",
+          "unread_contacts",
+          "expenses_total",
+          "expenses_count",
+          "deductible_total"
         ],
         "type": "object"
       },
@@ -20510,20 +21755,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/MachineRecordPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -21082,20 +22347,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ManagedResourceListedPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -22254,20 +23539,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/MatchPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -23042,6 +24347,35 @@
         "description": "The doc's path in the vault; empty for none.",
         "type": "string"
       },
+      "OldestReading": {
+        "additionalProperties": false,
+        "properties": {
+          "connection_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its ref; null for one no controller reports."
+          },
+          "label": {
+            "description": "The connection's name.",
+            "type": "string"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/ObservedAt"
+          }
+        },
+        "required": [
+          "label",
+          "connection_ref",
+          "observed_at"
+        ],
+        "type": "object"
+      },
       "OpenapiSuccess": {
         "properties": {
           "openapi": {
@@ -23607,6 +24941,25 @@
         },
         "type": "object"
       },
+      "OtherList": {
+        "additionalProperties": false,
+        "description": "A list the glance leaves to its resource's read.",
+        "properties": {
+          "filters": {
+            "description": "The query to list it with.",
+            "type": "object"
+          },
+          "resource": {
+            "description": "The resource whose list it is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "filters"
+        ],
+        "type": "object"
+      },
       "Outcome": {
         "description": "True when the answer holds `data`; false when it holds `error`.",
         "type": "boolean"
@@ -23652,6 +25005,118 @@
           },
           "relation": {
             "$ref": "#/components/schemas/OverlayPart/properties/relation"
+          }
+        },
+        "type": "object"
+      },
+      "OwnWork": {
+        "additionalProperties": false,
+        "description": "The work HQ does itself, on its machine and on its schedules.",
+        "properties": {
+          "credentials": {
+            "description": "What last writing each set of credentials to HQ's machine came to; empty when not read, which `readings` says of `host.render_status`.",
+            "items": {
+              "$ref": "#/components/schemas/RendererPart"
+            },
+            "type": "array"
+          },
+          "jobs": {
+            "description": "Each systemd unit HQ ships, as last read; empty when they were not, which `readings` says of `host.unit`.",
+            "items": {
+              "$ref": "#/components/schemas/UnitPart"
+            },
+            "type": "array"
+          },
+          "playbook_workers": {
+            "description": "The worker that runs playbooks for each privilege profile; empty where HQ runs none.",
+            "items": {
+              "$ref": "#/components/schemas/PlaybookWorkerPart"
+            },
+            "type": "array"
+          },
+          "scheduled": {
+            "description": "What HQ and its extensions do on a schedule.",
+            "items": {
+              "$ref": "#/components/schemas/ScheduledPart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs",
+          "credentials",
+          "scheduled",
+          "playbook_workers"
+        ],
+        "type": "object"
+      },
+      "PackageFindingPart": {
+        "additionalProperties": false,
+        "description": "A known vulnerability in one of the image's packages.",
+        "properties": {
+          "fixed": {
+            "description": "The versions of the package that fix it; empty when none is named.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AdvisoryPart/properties/id"
+          },
+          "installed": {
+            "description": "The version of the package the image holds.",
+            "type": "string"
+          },
+          "package": {
+            "description": "The package it is in.",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AdvisoryPart/properties/severity"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AdvisoryPart/properties/summary"
+          },
+          "url": {
+            "$ref": "#/components/schemas/AdvisoryPart/properties/url"
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "summary",
+          "url",
+          "package",
+          "installed",
+          "fixed"
+        ],
+        "type": "object"
+      },
+      "PackageFindingPartPartial": {
+        "additionalProperties": false,
+        "description": "A known vulnerability in one of the image's packages.",
+        "properties": {
+          "fixed": {
+            "$ref": "#/components/schemas/PackageFindingPart/properties/fixed"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AdvisoryPartPartial/properties/id"
+          },
+          "installed": {
+            "$ref": "#/components/schemas/PackageFindingPart/properties/installed"
+          },
+          "package": {
+            "$ref": "#/components/schemas/PackageFindingPart/properties/package"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AdvisoryPartPartial/properties/severity"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AdvisoryPartPartial/properties/summary"
+          },
+          "url": {
+            "$ref": "#/components/schemas/AdvisoryPartPartial/properties/url"
           }
         },
         "type": "object"
@@ -24605,20 +26070,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/PlaybookRowPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -24653,6 +26138,56 @@
             "$ref": "#/components/schemas/PlaybookRow/properties/title"
           }
         },
+        "type": "object"
+      },
+      "PlaybookWorkerPart": {
+        "additionalProperties": false,
+        "properties": {
+          "claimed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last took work, an ISO 8601 date-time; null before."
+          },
+          "machines": {
+            "description": "The machines its logins reach, by name.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profile": {
+            "description": "The privilege profile whose logins it is lent, such as `read`.",
+            "type": "string"
+          },
+          "seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last reached HQ, an ISO 8601 date-time; null when not known."
+          },
+          "state": {
+            "description": "Whether it reports to HQ: `online`, `silent`, `not set up` or `nothing yet`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "state",
+          "seen_at",
+          "claimed_at",
+          "machines"
+        ],
         "type": "object"
       },
       "PolicyCounts": {
@@ -24968,6 +26503,36 @@
           "connection_ref",
           "host",
           "name"
+        ],
+        "type": "object"
+      },
+      "PostureStandard": {
+        "additionalProperties": false,
+        "description": "HQ measured against its own security standard.",
+        "properties": {
+          "advanced": {
+            "description": "Whether advanced posture is on, which counts a check that is not met as a problem.",
+            "type": "boolean"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/MeasurementPart/properties/checks"
+          },
+          "measured": {
+            "$ref": "#/components/schemas/MeasurementPart/properties/measured"
+          },
+          "met": {
+            "$ref": "#/components/schemas/MeasurementPart/properties/met"
+          },
+          "unread": {
+            "$ref": "#/components/schemas/MeasurementPart/properties/unread"
+          }
+        },
+        "required": [
+          "met",
+          "measured",
+          "unread",
+          "checks",
+          "advanced"
         ],
         "type": "object"
       },
@@ -25403,7 +26968,7 @@
             "type": "string"
           },
           "settles": {
-            "description": "Whether that refusal ends by itself, such as a run in the way ending.",
+            "description": "Whether that refusal ends by itself, such as checks that finish.",
             "type": "boolean"
           }
         },
@@ -25490,36 +27055,6 @@
           "subject",
           "url",
           "since"
-        ],
-        "type": "object"
-      },
-      "ProblemPageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/ProblemPartial"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
         ],
         "type": "object"
       },
@@ -26015,31 +27550,6 @@
         ],
         "type": "object"
       },
-      "ProjectRefreshRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "additionalProperties": false,
-            "description": "What is acted on is the target; there is nothing else to say.",
-            "properties": {},
-            "type": "object"
-          },
-          "target": {
-            "$ref": "#/components/schemas/ProjectUpdateTarget"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "type": "object"
-      },
       "ProjectRow": {
         "additionalProperties": false,
         "description": "One project; `updates` only where its repository is on GitHub.",
@@ -26065,7 +27575,7 @@
                 "type": "null"
               }
             ],
-            "description": "When its repository was last pushed to, an ISO 8601 date-time; null until HQ has read it."
+            "description": "When its repository was last pushed to, an ISO 8601 date-time; null where the GitHub App does not read it."
           },
           "name": {
             "$ref": "#/components/schemas/ProjectName"
@@ -26128,20 +27638,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ProjectRowPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -26383,6 +27913,138 @@
         "minLength": 1,
         "type": "string"
       },
+      "ProvenancePart": {
+        "additionalProperties": false,
+        "description": "How its publisher says it was built: a statement, not a proof.",
+        "properties": {
+          "builder": {
+            "description": "What built it.",
+            "type": "string"
+          },
+          "built_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its build ended, an ISO 8601 date-time; null when not said."
+          },
+          "built_on": {
+            "description": "The images it was built on.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "commit_url": {
+            "description": "That commit's page; empty when there is none to link.",
+            "type": "string"
+          },
+          "format": {
+            "description": "The kind of statement, as its publisher names it.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The commit it was built from.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "revision",
+          "builder",
+          "built_at",
+          "built_on",
+          "commit_url"
+        ],
+        "type": "object"
+      },
+      "ProvenancePartPartial": {
+        "additionalProperties": false,
+        "description": "How its publisher says it was built: a statement, not a proof.",
+        "properties": {
+          "builder": {
+            "$ref": "#/components/schemas/ProvenancePart/properties/builder"
+          },
+          "built_at": {
+            "$ref": "#/components/schemas/ProvenancePart/properties/built_at"
+          },
+          "built_on": {
+            "$ref": "#/components/schemas/ProvenancePart/properties/built_on"
+          },
+          "commit_url": {
+            "$ref": "#/components/schemas/ProvenancePart/properties/commit_url"
+          },
+          "format": {
+            "$ref": "#/components/schemas/ProvenancePart/properties/format"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/ProvenancePart/properties/revision"
+          }
+        },
+        "type": "object"
+      },
+      "PublishedAdvisoryPart": {
+        "additionalProperties": false,
+        "description": "An advisory the image's project published against the version that runs.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/AdvisoryPart/properties/id"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AdvisoryPart/properties/severity"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AdvisoryPart/properties/summary"
+          },
+          "url": {
+            "$ref": "#/components/schemas/AdvisoryPart/properties/url"
+          },
+          "vulnerabilities": {
+            "description": "Each range of versions it covers, with the version that patches that range.",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "summary",
+          "url",
+          "vulnerabilities"
+        ],
+        "type": "object"
+      },
+      "PublishedAdvisoryPartPartial": {
+        "additionalProperties": false,
+        "description": "An advisory the image's project published against the version that runs.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/AdvisoryPartPartial/properties/id"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AdvisoryPartPartial/properties/severity"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AdvisoryPartPartial/properties/summary"
+          },
+          "url": {
+            "$ref": "#/components/schemas/AdvisoryPartPartial/properties/url"
+          },
+          "vulnerabilities": {
+            "$ref": "#/components/schemas/PublishedAdvisoryPart/properties/vulnerabilities"
+          }
+        },
+        "type": "object"
+      },
       "PublishedAt": {
         "anyOf": [
           {
@@ -26553,9 +28215,9 @@
           "title",
           "url",
           "author",
-          "branch",
-          "head",
           "draft",
+          "head",
+          "branch",
           "checks",
           "failing",
           "why",
@@ -26695,9 +28357,9 @@
           "title",
           "url",
           "author",
-          "branch",
-          "head",
           "draft",
+          "head",
+          "branch",
           "checks",
           "failing",
           "why"
@@ -26708,20 +28370,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/PullRequestRowPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -27226,6 +28908,35 @@
         },
         "type": "object"
       },
+      "ReadingCounts": {
+        "additionalProperties": false,
+        "description": "How current what HQ reads is, counted; `readings` lists each.",
+        "properties": {
+          "could_not_read": {
+            "description": "How many a connection tried and could not read.",
+            "type": "integer"
+          },
+          "never_read": {
+            "description": "How many nothing has read yet, leaving out those read only when asked.",
+            "type": "integer"
+          },
+          "out_of_date": {
+            "description": "How many of those are older than they should be.",
+            "type": "integer"
+          },
+          "read": {
+            "description": "How many types of reading HQ holds an answer to.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "read",
+          "out_of_date",
+          "could_not_read",
+          "never_read"
+        ],
+        "type": "object"
+      },
       "ReadingItem": {
         "additionalProperties": false,
         "properties": {
@@ -27312,20 +29023,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ReadingItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -28068,20 +29799,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ReceiptRowPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -28295,20 +30046,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/RecordCountPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -28390,20 +30161,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/RecordItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -28516,7 +30307,7 @@
         "type": "string"
       },
       "RefusalPointers": {
-        "description": "What gets past a refusal, each part where the refusal has it: `next`\nis the call that finds what was missing, `holding` the run in the way,\n`operation` the one the refused change asked for, and `admits` what the\nplaybook refused is written for.",
+        "description": "What gets past a refusal, each part where the refusal has it: `next`\nis the call that finds what was missing, `holding` the work already under way,\n`operation` the one the refused change asked for, and `admits` what the\nplaybook refused is written for.",
         "properties": {
           "admits": {
             "$ref": "#/components/schemas/PlaybookAdmits"
@@ -28557,13 +30348,6 @@
             "description": "The field the resource's records are addressed by.",
             "type": "string"
           },
-          "machines": {
-            "description": "The machines the run in the way is on.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "missing": {
             "description": "Each machine the runner has no connection to.",
             "items": {
@@ -28576,10 +30360,6 @@
           },
           "operation": {
             "$ref": "#/components/schemas/OperationItem"
-          },
-          "playbook": {
-            "description": "The playbook of the run in the way.",
-            "type": "string"
           },
           "refused": {
             "anyOf": [
@@ -28601,13 +30381,6 @@
           "scope": {
             "description": "The permission the token lacks.",
             "type": "string"
-          },
-          "shared": {
-            "description": "The machines asked for that the run in the way holds.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           },
           "unknown": {
             "description": "Each host named that is no machine HQ knows.",
@@ -29138,20 +30911,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ReleaseItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -29651,6 +31444,53 @@
         },
         "type": "object"
       },
+      "RendererPart": {
+        "additionalProperties": false,
+        "properties": {
+          "attempted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last ran, an ISO 8601 date-time; null when not known."
+          },
+          "name": {
+            "description": "The renderer's name, which says whose credentials it writes.",
+            "type": "string"
+          },
+          "result": {
+            "description": "How its last run went, in words, such as `Refreshed` or `Already current`.",
+            "type": "string"
+          },
+          "succeeded": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last confirmed the credentials current, an ISO 8601 date-time; null before."
+          },
+          "tone": {
+            "description": "How serious that is: `serious`, `attention`, `neutral` or `good`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "result",
+          "tone",
+          "attempted",
+          "succeeded"
+        ],
+        "type": "object"
+      },
       "ReportYearSummaryExportRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
@@ -29782,6 +31622,98 @@
         "description": "Where its code lives. Empty for none.",
         "type": "string"
       },
+      "RequestPathPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "addresses": {
+                "description": "Every address HQ knows the calling device by.",
+                "items": {
+                  "$ref": "#/components/schemas/CallerAddressPart"
+                },
+                "type": "array"
+              },
+              "connection": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CallerPart",
+                    "title": "Caller part"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What HQ makes of the caller; null for no request."
+              },
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "headers": {
+                "description": "Each header the request carried, those HQ read first.",
+                "items": {
+                  "$ref": "#/components/schemas/HeaderPart"
+                },
+                "type": "array"
+              },
+              "hostname": {
+                "description": "The hostname the request asked for; empty for no request.",
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/HopRowPartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              },
+              "unread": {
+                "description": "What HQ could not read of the path, each a sentence; empty when the path is whole.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count",
+              "unread",
+              "hostname",
+              "connection",
+              "addresses",
+              "headers"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "RequestTooLargeRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -29858,60 +31790,6 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ResourceCatalog"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
-      "ResourceCollection": {
-        "description": "One page of a list: every list holds these, and may hold metadata of its own.",
-        "properties": {
-          "count": {
-            "description": "How many records this page holds.",
-            "type": "integer"
-          },
-          "items": {
-            "description": "The page's records, in the list's order, each of its list's item type.",
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "next": {
-            "$ref": "#/components/schemas/PagePosition/properties/next"
-          },
-          "previous": {
-            "$ref": "#/components/schemas/PagePosition/properties/previous"
-          },
-          "total": {
-            "$ref": "#/components/schemas/PagePosition/properties/total"
-          },
-          "truncated": {
-            "$ref": "#/components/schemas/PagePosition/properties/truncated"
-          }
-        },
-        "required": [
-          "total",
-          "truncated",
-          "next",
-          "previous",
-          "items",
-          "count"
-        ],
-        "type": "object"
-      },
-      "ResourceCollectionSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ResourceCollection"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -30835,6 +32713,94 @@
         },
         "type": "object"
       },
+      "RunningRelease": {
+        "additionalProperties": false,
+        "description": "The release HQ runs, against the one production runs; `releases` lists each.",
+        "properties": {
+          "behind": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the repository's default branch holds a commit production does not; null when not read."
+          },
+          "extensions": {
+            "description": "Each extension built into it; empty for none.",
+            "items": {
+              "$ref": "#/components/schemas/ComposedExtension"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The commit it is released as, in full; empty for a build that names none.",
+            "type": "string"
+          },
+          "runs_deployed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it is the release production runs; null while HQ cannot tell, such as during a deploy."
+          },
+          "source": {
+            "description": "The address of the repository it is built from; empty when not known.",
+            "type": "string"
+          },
+          "verification": {
+            "description": "Whether production's last deploy found its image's signature good, in a few words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "source",
+          "verification",
+          "behind",
+          "runs_deployed",
+          "extensions"
+        ],
+        "type": "object"
+      },
+      "RunsOn": {
+        "additionalProperties": false,
+        "properties": {
+          "container": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its container, by its address in `containers`; null when no read of containers holds it."
+          },
+          "machine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The machine it runs on, by its name in `machines`; null when not known."
+          }
+        },
+        "required": [
+          "machine",
+          "container"
+        ],
+        "type": "object"
+      },
       "ScanChange": {
         "additionalProperties": false,
         "properties": {
@@ -30963,20 +32929,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ScanResultPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -31044,6 +33030,53 @@
         "required": [
           "ok",
           "data"
+        ],
+        "type": "object"
+      },
+      "ScheduledPart": {
+        "additionalProperties": false,
+        "properties": {
+          "every": {
+            "description": "How often it is done, in words, such as `Every 6 hours`.",
+            "type": "string"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was last done, an ISO 8601 date-time; null before."
+          },
+          "name": {
+            "description": "The scheduled work's name, such as `events.prune`.",
+            "type": "string"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is due again, an ISO 8601 date-time; null while it runs or nothing is owed."
+          },
+          "result": {
+            "description": "What its last run came to, in words, such as `Done` or `Not done yet`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "every",
+          "last_run",
+          "result",
+          "next_due"
         ],
         "type": "object"
       },
@@ -31434,20 +33467,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ServerErrorItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -31710,20 +33763,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ServiceItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -32863,6 +34936,135 @@
         },
         "type": "object"
       },
+      "SupplyChainPart": {
+        "additionalProperties": false,
+        "description": "Where an image comes from, and what is known against its packages.",
+        "properties": {
+          "attestations_unread": {
+            "description": "Why what its publisher attached could not be read; empty when it was.",
+            "type": "string"
+          },
+          "packages": {
+            "description": "How many packages the list its publisher attached names.",
+            "type": "integer"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProvenancePart",
+                "title": "Provenance part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it was built; null when its publisher says nothing."
+          },
+          "sbom": {
+            "description": "The format of that list; empty when none is attached.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Its source repository, `owner/name` on GitHub; empty when not known.",
+            "type": "string"
+          },
+          "source_known_by": {
+            "description": "What names that source; empty when nothing does.",
+            "type": "string"
+          },
+          "standard": {
+            "$ref": "#/components/schemas/MeasurementPart"
+          },
+          "urgent": {
+            "description": "The ids of the serious ones an update fixes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "vulnerabilities": {
+            "description": "Each vulnerability known in its packages.",
+            "items": {
+              "$ref": "#/components/schemas/PackageFindingPart"
+            },
+            "type": "array"
+          },
+          "vulnerabilities_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its packages were last checked, an ISO 8601 date-time; null before."
+          }
+        },
+        "required": [
+          "source",
+          "source_known_by",
+          "provenance",
+          "packages",
+          "sbom",
+          "attestations_unread",
+          "vulnerabilities_read_at",
+          "vulnerabilities",
+          "urgent",
+          "standard"
+        ],
+        "type": "object"
+      },
+      "SupplyChainPartPartial": {
+        "additionalProperties": false,
+        "description": "Where an image comes from, and what is known against its packages.",
+        "properties": {
+          "attestations_unread": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/attestations_unread"
+          },
+          "packages": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/packages"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProvenancePartPartial",
+                "title": "Provenance part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it was built; null when its publisher says nothing."
+          },
+          "sbom": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/sbom"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/source"
+          },
+          "source_known_by": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/source_known_by"
+          },
+          "standard": {
+            "$ref": "#/components/schemas/MeasurementPartPartial"
+          },
+          "urgent": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/urgent"
+          },
+          "vulnerabilities": {
+            "description": "Each vulnerability known in its packages.",
+            "items": {
+              "$ref": "#/components/schemas/PackageFindingPartPartial"
+            },
+            "type": "array"
+          },
+          "vulnerabilities_read_at": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/vulnerabilities_read_at"
+          }
+        },
+        "type": "object"
+      },
       "SweptKind": {
         "enum": [
           "adguard.client",
@@ -33364,6 +35566,17 @@
             ],
             "description": "Why the service refused the tailnet's credential; null when it did not."
           },
+          "credential_refusal_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The service's own words for refusing it; null when it gave none."
+          },
           "declaration": {
             "anyOf": [
               {
@@ -33488,7 +35701,8 @@
           "signers",
           "findings",
           "unread",
-          "credential_refusal"
+          "credential_refusal",
+          "credential_refusal_detail"
         ],
         "type": "object"
       },
@@ -33538,20 +35752,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/TailnetPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -33576,6 +35810,9 @@
           },
           "credential_refusal": {
             "$ref": "#/components/schemas/Tailnet/properties/credential_refusal"
+          },
+          "credential_refusal_detail": {
+            "$ref": "#/components/schemas/Tailnet/properties/credential_refusal_detail"
           },
           "declaration": {
             "$ref": "#/components/schemas/Tailnet/properties/declaration"
@@ -34167,7 +36404,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "The relation: `runs_on`, `runs`, `talks_to`, `contains`, `redirects_to`, `reaches`, `stands_for`, `installs`, `served_through`, `carries`, `used_by`, `enables`, `governs` or `reading`, the last for one a reading supports.",
+            "description": "The relation: `runs_on`, `runs`, `talks_to`, `contains`, `redirects_to`, `reaches`, `stands_for`, `answered_by`, `routes`, `resolves`, `signs_in`, `installs`, `served_through`, `carries`, `used_by`, `enables`, `governs` or `reading`, the last for one a reading supports.",
             "type": "string"
           },
           "label": {
@@ -34606,7 +36843,7 @@
             "type": "integer"
           },
           "direction": {
-            "description": "Which way it followed the edges, `inbound`, `outbound` or `both`: `outbound` goes from source to target, toward what the focus depends on, and `inbound` goes back, toward what depends on it.",
+            "description": "Which way it followed the edges, `inbound`, `outbound` or `both`: `inbound` goes to what stops when the focus does, `outbound` to what the focus stops without, and `both` along every edge. An edge whose ends run without each other, such as a shared network, is on `both` alone.",
             "type": "string"
           },
           "focus": {
@@ -34680,6 +36917,76 @@
         "required": [
           "ok",
           "error"
+        ],
+        "type": "object"
+      },
+      "UnconnectedPart": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "description": "Why it has none, in a sentence.",
+            "type": "string"
+          },
+          "family": {
+            "description": "The type of connection, by its name in `describe_connections`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "UnitPart": {
+        "additionalProperties": false,
+        "properties": {
+          "last_run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that last started, an ISO 8601 date-time; null when not known."
+          },
+          "next_run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it next runs, an ISO 8601 date-time; null for a unit on no schedule."
+          },
+          "result": {
+            "description": "How its last run went, in words, such as `Done` or `Failed: exit-code`.",
+            "type": "string"
+          },
+          "runs": {
+            "description": "What it starts: the work's name, or the unit it starts; empty for a unit that is the work.",
+            "type": "string"
+          },
+          "tone": {
+            "description": "How serious `result` is: `serious`, `attention`, `neutral` or `good`.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The systemd unit's name, as systemd addresses it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "runs",
+          "last_run",
+          "result",
+          "tone",
+          "next_run"
         ],
         "type": "object"
       },
@@ -35216,20 +37523,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/UpgradeRecordPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -35461,6 +37788,20 @@
         "required": [
           "certificate_name",
           "install_on"
+        ],
+        "type": "object"
+      },
+      "Upstreams": {
+        "additionalProperties": false,
+        "description": "How the sources outside HQ that the figures come from last answered.",
+        "properties": {
+          "contacts": {
+            "description": "The contact form's store: `ok` where the last read reached it, `unavailable` where it did not, `unknown` before the first.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contacts"
         ],
         "type": "object"
       },
@@ -35774,6 +38115,7 @@
           "HQ is not set up there yet, so nothing of HQ's can run it.",
           "It restores the way HQ reaches the machine, so HQ cannot do it through that way.",
           "HQ is not granted this.",
+          "HQ has no command that does this.",
           "No playbook HQ has adopted does it on this machine."
         ],
         "type": "string"
@@ -35919,20 +38261,40 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceCollection"
-              }
-            ],
+            "additionalProperties": false,
             "description": "The operation's result, in its response schema.",
             "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/WorkItemPartial"
                 },
                 "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
               }
-            }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -36050,49 +38412,6 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/WorkItemPartial"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
-      "WorkRequested": {
-        "additionalProperties": false,
-        "description": "Work asked of HQ, and the job doing it.",
-        "properties": {
-          "job": {
-            "description": "The id of the job doing it; absent when another job holds the work.",
-            "type": "string"
-          },
-          "message": {
-            "$ref": "#/components/schemas/AskedMessage"
-          },
-          "standing": {
-            "$ref": "#/components/schemas/StandingAnswer"
-          },
-          "started": {
-            "description": "Whether this call started the work; false when it was already running.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "standing",
-          "message",
-          "started"
-        ],
-        "type": "object"
-      },
-      "WorkRequestedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/WorkRequested"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -41638,6 +43957,7 @@
     },
     "/api/v2/capabilities/project.dependency_updates.run/": {
       "post": {
+        "description": "Ask Renovate for pull requests in every project that has dependency updates on.",
         "operationId": "projectDependencyUpdatesRunV2",
         "parameters": [
           {
@@ -41783,81 +44103,6 @@
           "hq.projects"
         ],
         "x-hq-capability": "project.dependency_updates.set",
-        "x-hq-effect": "remote_write"
-      }
-    },
-    "/api/v2/capabilities/project.refresh/": {
-      "post": {
-        "description": "Read a project's latest GitHub activity and published pages.",
-        "operationId": "projectRefreshV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectRefreshRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/WorkRequestedSuccess"
-          },
-          "202": {
-            "$ref": "#/components/responses/AwaitingApprovalAccepted"
-          },
-          "400": {
-            "$ref": "#/components/responses/TargetedChangeBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/ChangeForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ChangeNotFound"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "409": {
-            "$ref": "#/components/responses/ChangeConflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/ChangeTooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "write_projects"
-            ]
-          }
-        ],
-        "summary": "Refresh a project",
-        "tags": [
-          "hq.projects"
-        ],
-        "x-hq-capability": "project.refresh",
         "x-hq-effect": "remote_write"
       }
     },
@@ -42607,7 +44852,6 @@
                 "project.delete",
                 "project.dependency_updates.run",
                 "project.dependency_updates.set",
-                "project.refresh",
                 "project.update",
                 "receipt.delete",
                 "receipt.update",
@@ -43201,7 +45445,7 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/BreakdownPageSuccess"
+            "$ref": "#/components/responses/AnalyticsPageSuccess"
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"
@@ -44231,7 +46475,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgendaItemPageSuccess"
+                  "$ref": "#/components/schemas/AgendaPageSuccess"
                 }
               }
             },
@@ -44391,7 +46635,7 @@
     },
     "/api/v2/resources/connections/": {
       "get": {
-        "description": "Each connection with what its credential sees, how fresh each reading is, what was refused and the fix. It also gives the counts, the security posture and HQ's path.",
+        "description": "Each connection with what its credential sees, how fresh each reading is, what was refused and the fix. It also gives the counts and the security posture.",
         "operationId": "listConnectionsV2",
         "parameters": [
           {
@@ -44409,7 +46653,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConnectionStandingRecordPageSuccess"
+                  "$ref": "#/components/schemas/ConnectionsPageSuccess"
                 }
               }
             },
@@ -45308,7 +47552,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionItemPageSuccess"
+                  "$ref": "#/components/schemas/DashboardPageSuccess"
                 }
               }
             },
@@ -46253,7 +48497,7 @@
     },
     "/api/v2/resources/hq/": {
       "get": {
-        "description": "HQ itself: its release and branch, machine and container, units, what it reads and open problems.",
+        "description": "HQ itself: its release, machine and container, its own work, how current its readings are and open problems.",
         "operationId": "listHqV2",
         "parameters": [
           {
@@ -46271,7 +48515,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemPageSuccess"
+                  "$ref": "#/components/schemas/HQPageSuccess"
                 }
               }
             },
@@ -47733,12 +49977,6 @@
                   "target": "{$response.body#/data/items/0/slug}"
                 }
               },
-              "projectRefreshV2": {
-                "operationId": "projectRefreshV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/slug}"
-                }
-              },
               "projectUpdateV2": {
                 "operationId": "projectUpdateV2",
                 "requestBody": {
@@ -47823,12 +50061,6 @@
                 "operationId": "projectDependencyUpdatesSetV2",
                 "requestBody": {
                   "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/slug}"
-                }
-              },
-              "projectRefreshV2": {
-                "operationId": "projectRefreshV2",
-                "requestBody": {
                   "target": "{$response.body#/data/slug}"
                 }
               },
@@ -49094,7 +51326,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HopRowPageSuccess"
+                  "$ref": "#/components/schemas/RequestPathPageSuccess"
                 }
               }
             },
@@ -50309,7 +52541,7 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ResourceCollectionSuccess"
+            "$ref": "#/components/responses/AnyPageSuccess"
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"
@@ -50475,7 +52707,7 @@
             }
           },
           {
-            "description": "Which way a trace from focus follows the edges.",
+            "description": "Where a trace from focus goes: `inbound` to what stops when it does, `outbound` to what it stops without, `both` along every edge.",
             "in": "query",
             "name": "direction",
             "required": false,

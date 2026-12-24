@@ -358,16 +358,8 @@ func readKey(path string) (key, error) {
 // store puts k at path whole: over the key there when replace is set, else
 // only where there is none, in the directory the install made for it.
 func store(path string, k key, replace bool) error {
-	staged, err := atomicfile.Create(path, 0o600)
-	if err != nil {
-		return err
-	}
-	defer staged.Discard()
-	if _, err := staged.Write(k.bytes()); err != nil {
-		return err
-	}
 	if replace {
-		return staged.Replace()
+		return atomicfile.WriteFile(path, k.bytes(), 0o600)
 	}
-	return staged.Link()
+	return atomicfile.WriteNew(path, k.bytes(), 0o600)
 }

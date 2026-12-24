@@ -84,8 +84,6 @@ func (r *Registry) composition() Composition {
 	}
 }
 
-// GitHubDeliverySpec is a github.delivery declaration.
-
 // extensionDelivery is how far one extension's latest admission is from production.
 type extensionDelivery struct {
 	plugin, repository, workflow, running string
@@ -436,7 +434,7 @@ func (r *Registry) announce(ctx context.Context, c githubConnection, extension e
 // githubDeliveryReconcile reports each pending extension's stage on its
 // commit, and announces a newly live one. A composition that ended without
 // deploying is degraded and never retried here.
-func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec runtime.GitHubDeliverySpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec runtime.GitHubDeliverySpec, _ Object) (Result, error) {
 	c, err := r.githubConnection("")
 	if err != nil {
 		return Result{}, err
@@ -452,15 +450,13 @@ func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec runtime.Git
 			reporting = append(reporting, extension)
 		}
 	}
-	if apply {
-		for _, extension := range reporting {
-			if err := r.upsertCheck(ctx, c, extension, checkReport(extension, spec, image)); err != nil {
+	for _, extension := range reporting {
+		if err := r.upsertCheck(ctx, c, extension, checkReport(extension, spec, image)); err != nil {
+			return Result{}, err
+		}
+		if !extension.behind() {
+			if err := r.announce(ctx, c, extension, image); err != nil {
 				return Result{}, err
-			}
-			if !extension.behind() {
-				if err := r.announce(ctx, c, extension, image); err != nil {
-					return Result{}, err
-				}
 			}
 		}
 	}

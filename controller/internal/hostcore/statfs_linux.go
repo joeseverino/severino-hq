@@ -16,3 +16,11 @@ func Statfs(path string) (free, total uint64, err error) {
 	}
 	return stat.Bavail * size, stat.Blocks * size, nil
 }
+
+// NoExec is whether the mount that holds path runs no program, as statfs(2)
+// states it, whose flag for it is mount(2)'s.
+func NoExec(path string) (bool, error) {
+	var stat syscall.Statfs_t
+	err := syscall.Statfs(path, &stat)
+	return stat.Flags&syscall.MS_NOEXEC != 0, err
+}

@@ -7,12 +7,11 @@ list page, the topology, the domain cards and the API read this one list.
 
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from typing import Any
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 
 from .adoption import ADOPT, ADOPTABLE, FOUND, AdoptCommand, adopt, adopting
-from .answers.path import PathRecord
+from .answers.page import ResourceCollection
 from .answers.service import (
     AliasRecordPart,
     ExposurePart,
@@ -153,7 +152,7 @@ def serialize_service(service: Service) -> ServiceItem:
     )
 
 
-def list_services() -> dict[str, Any]:
+def list_services() -> ResourceCollection:
     """Every listed hostname, HQ's own and observed ones marked, and its wiring."""
 
     with projection_scope():
@@ -260,7 +259,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every service name and the state of its DNS, proxy and certificate.",
             Capability.READ,
             listing=ListRead(list_services, EmptyQuery, ServiceItem, fields=typed_keys(ServiceRow)),
-            detail=DetailRead(get_service, ServiceRecord, example="docs.example.com"),
+            detail=DetailRead(get_service, example="photos.example.com"),
             identifier="hostname",
             web_route="control_plane:services",
         ),
@@ -269,7 +268,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Service paths",
             "The path a request for a service's hostname takes, hop by hop, with each hop's reading and certificate.",
             Capability.READ,
-            detail=DetailRead(get_path, PathRecord, example="docs.example.com"),
+            detail=DetailRead(get_path, example="photos.example.com"),
             identifier="hostname",
             web_route="control_plane:services",
         ),

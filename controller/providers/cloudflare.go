@@ -67,7 +67,7 @@ func (r *Registry) cloudflareZoneID(ctx context.Context, zone string) (string, e
 	if id, found := r.zoneIDs[wanted]; found {
 		return id, nil
 	}
-	return "", &ProviderError{Message: fmt.Sprintf("the cloudflare credential cannot see zone %q", wanted)}
+	return "", &ProviderError{Message: fmt.Sprintf("the Cloudflare credential cannot see zone %q", wanted)}
 }
 
 func (r *Registry) cloudflareRecords(ctx context.Context, zoneID string) ([]cfRecord, error) {
@@ -242,7 +242,7 @@ func writtenRecord(raw json.RawMessage, err error) (*cfRecord, error) {
 }
 
 // cloudflareRecordReconcile makes one public DNS record match its declaration.
-func (r *Registry) cloudflareRecordReconcile(ctx context.Context, spec runtime.CloudflareDNSRecordSpec, observed runtime.CloudflareDNSRecordRecord, apply bool) (Result, error) {
+func (r *Registry) cloudflareRecordReconcile(ctx context.Context, spec runtime.CloudflareDNSRecordSpec, observed runtime.CloudflareDNSRecordRecord) (Result, error) {
 	zone, zoneID, live, err := r.cloudflareRecordTarget(ctx, spec, observed)
 	if err != nil {
 		return Result{}, err
@@ -253,20 +253,16 @@ func (r *Registry) cloudflareRecordReconcile(ctx context.Context, spec runtime.C
 	}
 	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "")
 	if live == nil {
-		if apply {
-			if live, err = writtenRecord(cloudflareResult(client.DNSRecordsForAZoneCreateDNSRecordWithResponse(ctx, zoneID, desired))); err != nil {
-				return Result{}, err
-			}
+		if live, err = writtenRecord(cloudflareResult(client.DNSRecordsForAZoneCreateDNSRecordWithResponse(ctx, zoneID, desired))); err != nil {
+			return Result{}, err
 		}
 		return result(true, recordStatus(zone, live), "Created", "DNS record was created.", "Public DNS record created."), nil
 	}
 	if recordCurrent(*live, desired) {
 		return result(false, recordStatus(zone, live), "Reconciled", "DNS record is current.", "Public DNS record unchanged."), nil
 	}
-	if apply {
-		if live, err = writtenRecord(cloudflareResult(client.DNSRecordsForAZoneUpdateDNSRecordWithResponse(ctx, zoneID, live.ID, desired))); err != nil {
-			return Result{}, err
-		}
+	if live, err = writtenRecord(cloudflareResult(client.DNSRecordsForAZoneUpdateDNSRecordWithResponse(ctx, zoneID, live.ID, desired))); err != nil {
+		return Result{}, err
 	}
 	return result(true, recordStatus(zone, live), "Reconciled", "DNS record was updated.", "Public DNS record updated."), nil
 }
@@ -290,7 +286,7 @@ func recordCurrent(live cfRecord, desired cfRecordPayload) bool {
 }
 
 // cloudflareRecordDelete removes only the record this declaration owns, by id.
-func (r *Registry) cloudflareRecordDelete(ctx context.Context, spec runtime.CloudflareDNSRecordSpec, observed runtime.CloudflareDNSRecordRecord, apply bool) (Result, error) {
+func (r *Registry) cloudflareRecordDelete(ctx context.Context, spec runtime.CloudflareDNSRecordSpec, observed runtime.CloudflareDNSRecordRecord) (Result, error) {
 	zone, zoneID, live, err := r.cloudflareRecordTarget(ctx, spec, observed)
 	if err != nil {
 		return Result{}, err
@@ -299,10 +295,8 @@ func (r *Registry) cloudflareRecordDelete(ctx context.Context, spec runtime.Clou
 	if live == nil {
 		return result(false, status, "Absent", "No such record in Cloudflare.", "Public DNS record was already absent."), nil
 	}
-	if apply {
-		if _, err := cloudflareRead(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "").DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, zoneID, live.ID)); err != nil {
-			return Result{}, err
-		}
+	if _, err := cloudflareRead(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "").DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, zoneID, live.ID)); err != nil {
+		return Result{}, err
 	}
 	return result(true, status, "Removed", "DNS record was removed.", "Public DNS record removed."), nil
 }

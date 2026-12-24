@@ -25,7 +25,8 @@ from .web_addresses import link_url
 lazy from . import domains
 lazy from .action_links import Press
 lazy from .moments import clock, month as month_name, weekday
-lazy from .pages import PageAction
+lazy from .pages import PageAction, reads_page
+lazy from .security import Principal
 lazy from .ui import ended
 
 logger = logging.getLogger("severino.calendar")
@@ -442,17 +443,20 @@ def gather(
     last: date,
     choices: Mapping[str, bool] | None = None,
     sources: tuple[tuple[str, CalendarSource], ...] = (),
+    *,
+    reader: Principal,
 ) -> tuple[tuple[tuple[str, tuple[SourceView, ...]], ...], tuple[Placed, ...]]:
     """The calendar list, grouped, and every event in the window.
 
     ``choices`` are the operator's own checks, by source id; a source they have
     not touched keeps its default. Events of unchecked sources are returned
     too: the grid leaves them out, and the day panel shows everything a day
-    holds. ``sources`` stand in for the declared ones, as an example's do.
+    holds. ``sources`` stand in for the declared ones, as an example's do. A
+    ``reader`` the calendar refuses is told of no declared one.
     """
 
     choices = choices or {}
-    declared = sources or calendar_sources()
+    declared = sources or (calendar_sources() if reads_page(reader, "calendar:month") else ())
     slots = _slots(source for _group, source in declared)
     groups: dict[str, list[SourceView]] = {}
     placed: list[Placed] = []
@@ -497,13 +501,14 @@ def _grid(month: date) -> tuple[date, date]:
 def calendar_month(
     month: date,
     *,
+    reader: Principal,
     choices: Mapping[str, bool] | None = None,
     today: date | None = None,
     sources: tuple[tuple[str, CalendarSource], ...] = (),
 ) -> CalendarMonth:
     today = today or timezone.localdate()
     first, last = _grid(month)
-    groups, placed = gather(first, last, choices, sources)
+    groups, placed = gather(first, last, choices, sources, reader=reader)
     # Earlier first, then longer, then all-day before timed, so long bars
     # claim the top lanes.
     shown = sorted(
@@ -598,11 +603,13 @@ def _piece(item: Placed, lane: list[Placed | None], index: int, day: date) -> Sp
 # ----- Day --------------------------------------------------------------------
 
 
-def calendar_day(day: date, *, choices: Mapping[str, bool] | None = None, today: date | None = None) -> CalendarDayView:
+def calendar_day(
+    day: date, *, reader: Principal, choices: Mapping[str, bool] | None = None, today: date | None = None
+) -> CalendarDayView:
     """Everything one day holds, by source, checked or not."""
 
     today = today or timezone.localdate()
-    groups, placed = gather(day, day, choices)
+    groups, placed = gather(day, day, choices, reader=reader)
     by_source: dict[str, list[CalendarEvent]] = {}
     for item in placed:
         if item.event.covers(day):

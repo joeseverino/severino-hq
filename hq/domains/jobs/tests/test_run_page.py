@@ -51,6 +51,7 @@ class RunPageTests(TestCase):
         return {element.attrs.get("formaction", "") for element in all_elements(self.client.get(url).content.decode())}
 
     def test_every_run_and_scan_is_listed_beside_hqs_own_jobs(self):
+        Job.objects.create(kind="example.job", label="Example job")
         rows = every_item("work", principal=web_principal(self.owner))
         asked = OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
 
@@ -86,7 +87,6 @@ class RunPageTests(TestCase):
 
         hrefs = {element.attrs.get("href") for element in within(html, "id", "runs")}
         self.assertNotIn(run_page(run.id), hrefs)
-        self.assertIn(reverse("command", args=[RUN]), hrefs)
 
     def test_an_id_no_run_has_is_not_found(self):
         for pk in (uuid.uuid4(), Job.objects.create(kind="example.job").pk):

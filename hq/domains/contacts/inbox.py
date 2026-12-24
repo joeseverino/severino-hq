@@ -22,14 +22,18 @@ from hq.platform.application.tables import Cell, Said
 from hq.platform.application.tone import Tally
 lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.facts import loaded, stored_snapshot
+lazy from hq.platform.application.pages import reads_page
 lazy from hq.platform.application.references import Kind
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.provider_inventory import ProviderInventory
+    from hq.platform.application.security import Principal
 
 READING = CONTACT_SUBMISSION_KIND
 DECLARATION = CONTACT_INBOX_KIND
 DECLARATION_KEY = "contact-inbox"
+# The page the messages are read on.
+PAGE = "contacts:list"
 RECENT_LIMIT = 4
 PREVIEW_LENGTH = 160
 # The fields a review changes, beside the status.
@@ -159,7 +163,9 @@ def _refusal(resource: ManagedResource | None) -> str:
 
 @projected
 def current() -> Inbox:
-    """The inbox as stored: its rows newest first, with HQ's changes laid over.
+    """The inbox as stored, whole, for its own page and commands: its rows
+    newest first, with HQ's changes laid over. Anywhere else is told of it
+    through ``_told``.
 
     Read once per projection: the header count, the dashboard card and the
     queue all ask, and must not disagree.
@@ -192,10 +198,16 @@ def current() -> Inbox:
     )
 
 
-def unread() -> tuple[int, str]:
+def _told(reader: Principal) -> Inbox:
+    """The inbox as ``reader`` may be told of it: one never read, for whoever its own page refuses."""
+
+    return current() if reads_page(reader, PAGE) else Inbox(NOT_READ)
+
+
+def unread(reader: Principal) -> tuple[int, str]:
     """The unread count and whether the last read reached D1. No network."""
 
-    inbox = current()
+    inbox = _told(reader)
     if inbox.state == NOT_READ:
         return 0, "unknown"
     return inbox.counts.get("unread", 0), "ok" if inbox.state == OK else "unavailable"
@@ -208,13 +220,13 @@ def line(row: dict[str, Any]) -> tuple[Said, ...]:
     return Cell.of(sender).beside(row.get("status", "")), moment(row.get("created_at"))
 
 
-def recent() -> list[dict[str, Any]]:
+def recent(reader: Principal) -> list[dict[str, Any]]:
     """The newest messages, as last read. No network."""
 
-    return list(current().rows[:RECENT_LIMIT])
+    return list(_told(reader).rows[:RECENT_LIMIT])
 
 
-def search(q: str, limit: int) -> list[dict[str, Any]]:
+def search(q: str, limit: int, *, reader: Principal) -> list[dict[str, Any]]:
     """Stored messages whose sender's name contains ``q``. No network.
 
     Only the name: the site-wide search lists a message by who sent it, and
@@ -224,4 +236,4 @@ def search(q: str, limit: int) -> list[dict[str, Any]]:
     wanted = q.strip().casefold()
     if not wanted:
         return []
-    return [row for row in current().rows if wanted in str(row.get("name", "")).casefold()][:limit]
+    return [row for row in _told(reader).rows if wanted in str(row.get("name", "")).casefold()][:limit]

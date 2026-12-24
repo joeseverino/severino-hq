@@ -1,10 +1,10 @@
 """Each resource types every read it serves, and each answer is of its type.
 
-A list's whole items are its item type and a read of one its record, both
-closed as the API document publishes them, so a key an answer holds that its
-type does not name fails here as much as one the type requires and the answer
-lacks. The answers are read on the data set the showcase serves, as JSON
-leaves HQ.
+A list's page is the type its reader is annotated with, its whole items its
+item type and a read of one its record, each closed, so a key an answer holds
+that its type does not name fails here as much as one the type requires and
+the answer lacks. The answers are read on the `standard` data set,
+as JSON leaves HQ.
 """
 
 import json
@@ -19,10 +19,11 @@ from jsonschema import Draft202012Validator
 
 from hq.domains.calendars.models import Entry
 from hq.domains.control_plane.models import ApprovalRequest
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.domains import extension_domains, resources_of
 from hq.platform.application.field_masks import WHOLE_RECORD
-from hq.platform.application.integration_specs import ListRead, ResourceSpec
+from hq.platform.application.integration_specs import ListRead, ResourceSpec, answer_type
 from hq.platform.application.integration_validation import validate_resource_spec
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.projection import page_of
@@ -31,6 +32,7 @@ from hq.platform.application.security import Capability, Principal
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.names import HQ_SOURCE
 from hq.platform.core.example_estate.testing import throwaway_media
+from hq.platform.mcp.tests.registry import registry_patched
 
 READER = Principal("example-reader", "api", frozenset(Capability))
 # What a list narrows by where its default answers nothing.
@@ -42,12 +44,12 @@ class _ExampleNote(TypedDict):
     title: str
 
 
-def _notes(*, limit: int = 50) -> dict[str, Any]:
+def _notes(*, limit: int = 50) -> ResourceCollection:
     return page_of([])
 
 
 def _validator(kind: Any) -> Draft202012Validator:
-    return Draft202012Validator(json_schema(kind, mode="serialization"))
+    return Draft202012Validator(json_schema(kind, mode="serialization") | {"additionalProperties": False})
 
 
 def _sent(value: Any) -> Any:
@@ -74,7 +76,7 @@ def _spec(item: type = dict, fields: tuple[str, ...] = (), **types: Any) -> Reso
 class RecordTypeTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        with throwaway_media(), seeds.built("showcase"):
+        with throwaway_media(), seeds.built("standard"):
             pass
 
     def test_each_answer_is_of_its_resources_type(self):
@@ -85,7 +87,10 @@ class RecordTypeTests(TestCase):
         for name, spec in registry.items():
             if not spec.listing:
                 continue
-            whole = list_resource(name, QUERIES.get(name, {}), principal=READER, fields=[WHOLE_RECORD])["items"]
+            page = list_resource(name, QUERIES.get(name, {}), principal=READER, fields=[WHOLE_RECORD])
+            whole = page["items"]
+            with self.subTest(resource=name):
+                self._page_is_described(spec.listing, _sent(page))
             declared = _validator(spec.listing.item)
             for item in whole:
                 with self.subTest(resource=name, item=item.get(spec.identifier or "")):
@@ -121,7 +126,7 @@ class RecordTypeTests(TestCase):
         for name, spec in registry.items():
             if not spec.detail:
                 continue
-            record = _validator(spec.detail.record)
+            record = _validator(answer_type(spec.detail.reader))
             for identifier in identifiers.get(name, ()):
                 with self.subTest(resource=name, identifier=identifier):
                     record.validate(_sent(get_resource(name, identifier, principal=READER)))
@@ -129,8 +134,25 @@ class RecordTypeTests(TestCase):
         # Each read of one was checked on a real record, so none passes unread.
         self.assertEqual(read, {name for name, spec in registry.items() if spec.detail})
 
+    def _page_is_described(self, read: ListRead, page: dict[str, Any]) -> None:
+        if read.totals is not None:
+            _validator(answer_type(read.totals)).validate(page.pop("totals"))
+        _validator(answer_type(read.reader) or ResourceCollection).validate(page)
+
 
 class RecordTypeContractTests(SimpleTestCase):
+    def test_a_list_answers_no_key_its_page_type_does_not_name(self):
+        def counted(*, limit: int = 50) -> ResourceCollection:
+            return {**page_of([]), "waiting": 2}  # type: ignore[typeddict-unknown-key]
+
+        listing = ListRead(counted, BoundedQuery, _ExampleNote)
+        spec = ResourceSpec("example.notes", "Notes", "Example notes.", Capability.READ, listing=listing)
+        with (
+            registry_patched({spec.name: spec}),
+            self.assertRaisesMessage(RuntimeError, "waiting"),
+        ):
+            list_resource(spec.name, principal=READER)
+
     def test_a_type_that_is_no_typed_dict_is_refused(self):
         with self.assertRaises(ImproperlyConfigured):
             validate_resource_spec(_spec(dict))

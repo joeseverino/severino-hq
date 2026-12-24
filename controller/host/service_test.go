@@ -14,27 +14,26 @@ import (
 var plumbing = []string{"Type", "ExecStart", "ExecStartPre", "Restart", "RestartSec", "NotifyAccess", "WatchdogSec", "SuccessExitStatus", "WorkingDirectory",
 	"TimeoutStartSec", "TimeoutStopSec", "RuntimeMaxSec", "StandardInput", "StandardOutput", "StandardError", "SystemCallErrorNumber"}
 
-// settings is what systemd ends with for each [Service] setting of the
-// shipped files named, the later over the earlier: a list, since a setting
-// given again adds to it and an empty one empties it.
-func settings(t *testing.T, files ...string) map[string]string {
+// settings is what systemd ends with for each [Service] setting of a shipped
+// unit or drop-in, the later over the earlier: a list, since a setting given
+// again adds to it and an empty one empties it.
+func settings(t *testing.T, unit string, shipped []string) map[string]string {
 	t.Helper()
+	read, err := unitSettings(shippedUnits, unit, shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ends := map[string]string{}
-	for _, name := range files {
-		assignments, err := sectionAssignments(filepath.Join(shippedUnits, name), "[Service]")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, assignment := range assignments {
-			key, value, _ := strings.Cut(assignment, "=")
-			switch {
-			case value == "":
-				ends[key] = ""
-			case ends[key] == "" || value == "yes" || value == "no" || slices.Contains([]string{"ProtectProc", "ProcSubset", "User", "Group"}, key):
-				ends[key] = value
-			default:
-				ends[key] += " " + value
-			}
+	for _, set := range read {
+		key, value := set.key, set.value
+		switch {
+		case set.section != "[Service]":
+		case value == "":
+			ends[key] = ""
+		case ends[key] == "" || value == "yes" || value == "no" || slices.Contains([]string{"ProtectProc", "ProcSubset", "User", "Group"}, key):
+			ends[key] = value
+		default:
+			ends[key] += " " + value
 		}
 	}
 	return ends
@@ -91,7 +90,7 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared := settings(t, "severino-hq-.service.d/10-start-limit.conf", "severino-hq-.service.d/20-sandbox.conf")
+	shared := settings(t, "severino-hq-.service.d/20-sandbox.conf", nil)
 	for key, want := range map[string]string{"NoNewPrivileges": "yes", "CapabilityBoundingSet": "", "PrivateNetwork": "yes", "RestrictAddressFamilies": "AF_UNIX",
 		"ProtectSystem": "strict", "ProtectHome": "tmpfs", "PrivateDevices": "yes", "PrivateTmp": "yes"} {
 		if got, set := shared[key]; !set || got != want {
@@ -103,7 +102,7 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 			continue
 		}
 		var given []string
-		for key, value := range settings(t, append([]string{unit}, dropInsOf(unit, shipped)...)...) {
+		for key, value := range settings(t, unit, shipped) {
 			if value != shared[key] && value != "root" && !strings.HasPrefix(key, "X-") && !slices.Contains(plumbing, key) {
 				given = append(given, key+"="+value)
 			}

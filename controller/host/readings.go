@@ -49,16 +49,15 @@ func Reported(dir string, shipped []string) ([]string, error) {
 func instancesNamed(dir string, shipped []string, keys ...string) ([]string, error) {
 	var named []string
 	for _, name := range shipped {
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		settings, err := fileSettings(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
 		}
-		for line := range strings.Lines(string(data)) {
-			key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
-			if !ok || !slices.Contains(keys, key) {
+		for _, set := range settings {
+			if !slices.Contains(keys, set.key) {
 				continue
 			}
-			for started := range strings.FieldsSeq(value) {
+			for started := range strings.FieldsSeq(set.value) {
 				if instance(started) && slices.Contains(shipped, template(started)) {
 					named = append(named, started)
 				}

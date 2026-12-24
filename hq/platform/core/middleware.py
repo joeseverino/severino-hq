@@ -205,10 +205,10 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
         if redirected is not None:
             # A script cannot follow a sign-in to another origin.
             return HttpResponse(status=401) if scripted(request) else redirected
-        refusal = page_refusal(request.user, view_func)
+        refusal = page_refusal(request.user, view_func, view_kwargs)
         if refusal is not None:
             # Django's own 403 page, which names no capability and shows nothing of the page's.
-            raise PermissionDenied(refusal.said)
+            raise PermissionDenied(refusal.message)
         return None
 
 

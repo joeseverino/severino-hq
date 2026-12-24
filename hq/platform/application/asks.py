@@ -250,6 +250,8 @@ class Ask:
     # Why it is refused now, "" while it is usable: its note says it, or
     # the part drawing it does (a step, a notice), never a title alone.
     refusal: str = ""
+    # Where what it needs is set up, linked after why it is refused.
+    fix_url: str = ""
     # The ``refresh`` part draws how the work ended, failure included.
     outcome: bool = False
     # Its work ended well and the reading that shows what it changed is not
@@ -451,10 +453,12 @@ class AskMixin:
                 return refusal_response(refuse(Code.WORK_FAILED, standing.note))
             return self.answered(request)
         result = execute_posted(*call, target=self.target())
-        asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).said))
+        asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).message))
         failed = asked.standing.state == FAILED
-        if (failed or not result.get("message")) and (note := asked.message or asked.standing.note):
-            (messages.error if failed else messages.success)(request, note)
+        if failed:
+            messages.error(request, asked.standing.note or asked.message)
+        elif not result.get("message") and (note := asked.message or asked.standing.note):
+            messages.success(request, note)
         return redirect(self.went_back(request))
 
 
@@ -510,12 +514,11 @@ def _asked() -> list[tuple[str, str, datetime]]:
 def _untried(asked: datetime) -> Standing:
     """How a read asked for at ``asked``, and not yet answered, stands: under
     way once the controller has arrived since, waiting while one is due, and
-    failed when none is arriving to take it. Readings in a database copied from
-    elsewhere are no controller of this HQ's (``WorkerStanding.here``)."""
+    failed when none is arriving to take it."""
 
     controller = ReadMoments.now().controller
     until = asked + read_request_lifetime()
-    if controller.here and controller.seen_at is not None and controller.seen_at > asked:
+    if controller.seen_at is not None and controller.seen_at > asked:
         return Standing(RUNNING, REFRESHING, since=asked, until=until)
     if untaken := controller.cannot("refresh"):
         return Standing(FAILED, untaken, since=asked, url=reverse(CONTROLLER_PAGE))

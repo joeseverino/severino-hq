@@ -8,6 +8,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from . import run_reads
+from .answers.page import ResourceCollection
 from .asks import StandingAnswer
 from .call_envelope import InstanceName
 from .describe import Describe
@@ -71,7 +72,7 @@ class PressAnswer(TypedDict):
     capability: Annotated[str, Describe("The command the person's next step is taken by.")]
     offered: Annotated[bool, Describe("Whether its row offers it to you now.")]
     refusal: Annotated[str, Describe("Why its row draws it refused; empty while it is offered or not drawn.")]
-    settles: Annotated[bool, Describe("Whether that refusal ends by itself, such as a run in the way ending.")]
+    settles: Annotated[bool, Describe("Whether that refusal ends by itself, such as checks that finish.")]
     call: Annotated[
         PressCall | None,
         Describe(
@@ -97,14 +98,16 @@ class InstanceAnswer(SequenceAnswer):
     ]
 
 
-def list_sequences(*, principal: Principal, limit: int = 50) -> dict[str, Any]:
+def list_sequences(*, principal: Principal, limit: int = 50) -> ResourceCollection:
     """Every subject of every declared workflow ``principal`` may read (``SequenceSpec.now``), workflow by workflow."""
 
     with projection_scope():
-        page = page_of([(spec, *each) for spec in declared() for each in spec.now(principal).items()], limit)
         rows = {item["instance"]: item for item in readable_queue(principal)}
-        said = [_answer(spec, key, way, spec.open().get, rows.get, principal) for spec, key, way in page["items"]]
-        return {**page, "items": said}
+        return page_of(
+            [(spec, *each) for spec in declared() for each in spec.now(principal).items()],
+            limit,
+            each=lambda one: _answer(one[0], one[1], one[2], one[0].open().get, rows.get, principal),
+        )
 
 
 def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
@@ -225,7 +228,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Read-only.",
             Capability.READ,
             listing=ListRead(list_sequences, BoundedQuery, InstanceAnswer),
-            detail=DetailRead(get_sequence, InstanceAnswer, example="certificate_renewal:wildcard-example-com"),
+            detail=DetailRead(get_sequence, example="certificate_renewal:wildcard-example-com"),
             identifier="key",
             pass_principal=True,
         ),

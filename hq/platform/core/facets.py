@@ -64,11 +64,6 @@ class Counts(Facet):
     def __post_init__(self):
         _non_negative(self, "seen", "created", "updated", "deleted", "skipped")
 
-    @property
-    def touched(self) -> int:
-        """Rows changed, as opposed to rows read."""
-        return sum(value or 0 for value in (self.created, self.updated, self.deleted))
-
 
 @dataclass(frozen=True, slots=True)
 class Timing(Facet):

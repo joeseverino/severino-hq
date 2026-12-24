@@ -1,19 +1,10 @@
 """Findings about a machine's edge: ports open to the internet, a perimeter nobody checked, a firewall that is not running, and reach nobody measured."""
 
 from ..labels import capfirst
+from ..reading_facts import OnEachConnection
 from ..tone import Tone
-from ..topology_model import TopologyNode
-from ..ui import ended
-from .model import (
-    NAME_KINDS,
-    Finding,
-    FindingEstate,
-    FindingRule,
-    Level,
-    Said,
-    connections_carrying,
-    per_connection,
-)
+from ..ui import agreed, ended
+from .model import NAME_KINDS, Finding, FindingEstate, FindingRule, Level
 from .steps import Do, Plays, Yours
 
 
@@ -61,74 +52,45 @@ def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _perimeter_open(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A port answering from the public internet that nothing means to publish.
-
-    Not a disagreement about configuration. The port was dialed from outside
-    and it answered, so this is the invariant already broken rather than a
-    prediction that it might be.
-    """
-
-    return per_connection(estate, "answers-publicly", shown_as="Open port", says=_open_ports)
+# A port that was dialed from outside and answered, which nothing means to
+# publish: the invariant already broken, never a prediction that it might be.
+_PERIMETER_OPEN = OnEachConnection(
+    "answers-publicly",
+    "Open port",
+    claim=lambda ports: f"Open to the internet on {agreed(len(ports), 'port')} {', '.join(ports)}",
+)
 
 
-def _open_ports(node: TopologyNode, ports: tuple[str, ...]) -> Said:
-    one = len(ports) == 1
-    return {
-        "claim": f"Open to the internet on {'port' if one else 'ports'} {', '.join(ports)}",
-    }
+def _sentence(said: tuple[str, ...]) -> str:
+    return ended(capfirst(" and ".join(said)))
 
 
-def _perimeter_unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A perimeter reading that tried nothing, which proves nothing either way."""
+# A perimeter reading that tried nothing proves nothing either way. Why, as
+# ``topology_facts.perimeter_unchecked`` words it, in a sentence.
+_PERIMETER_UNCHECKED = OnEachConnection(
+    "perimeter-unchecked",
+    "Not tested",
+    gist=_sentence,
+    words={
+        "no public address": "the machine reported no public address",
+        "no port to try": "the machine reported no port to try",
+    },
+)
 
-    found: list[Finding] = []
-    for node, reasons in connections_carrying(estate, "perimeter-unchecked"):
-        found.append(
-            Finding(
-                subject=node.id,
-                gist=ended(capfirst(" and ".join(_UNCHECKED.get(reason, reason) for reason in reasons))),
-                evidence=tuple(("Not tested", _UNCHECKED.get(reason, reason)) for reason in reasons),
-            )
-        )
-    return tuple(sorted(found, key=lambda finding: finding.said))
-
-
-# Why the test tried nothing, as ``topology_facts.perimeter_unchecked`` words
-# it, in a sentence.
-_UNCHECKED = {
-    "no public address": "the machine reported no public address",
-    "no port to try": "the machine reported no port to try",
-}
-
-
-def _firewall_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A firewall that is installed, configured, and not running.
-
-    Enabled and dead is the state with no symptom: the rules are on disk, the
-    unit is listed, and nothing is filtering. It survives a reboot as silence,
-    which is the one time it is most likely to happen.
-    """
-
-    found: list[Finding] = []
-    for node, (state, *_) in connections_carrying(estate, "firewall-unit"):
-        found.append(
-            Finding(
-                subject=node.id,
-                gist=ended(capfirst(_FIREWALL_STATES.get(state, state))),
-                evidence=(("Firewall", _FIREWALL_STATES.get(state, state)),),
-            )
-        )
-    return tuple(sorted(found, key=lambda finding: finding.said))
-
-
-# systemd's word for a unit that is not active, as a person says it.
-_FIREWALL_STATES = {
-    "inactive": "Stopped",
-    "failed": "Failed",
-    "activating": "Starting",
-    "deactivating": "Stopping",
-}
+# Enabled and dead is the state with no symptom: the rules are on disk, the
+# unit is listed, and nothing is filtering. systemd's word for a unit that is
+# not active, as a person says it.
+_FIREWALL_STOPPED = OnEachConnection(
+    "firewall-unit",
+    "Firewall",
+    gist=_sentence,
+    words={
+        "inactive": "Stopped",
+        "failed": "Failed",
+        "activating": "Starting",
+        "deactivating": "Stopping",
+    },
+)
 
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
@@ -136,7 +98,7 @@ RULES: tuple[FindingRule, ...] = (
         "perimeter-open",
         "Ports open to the internet",
         (Level(Tone.SERIOUS, "a port answers from the internet"),),
-        _perimeter_open,
+        _PERIMETER_OPEN,
         remedy=Yours(
             Do("Close them in the machine's firewall.", label="Close ports"),
             "HQ cannot change the firewall.",
@@ -146,7 +108,7 @@ RULES: tuple[FindingRule, ...] = (
         "perimeter-unchecked",
         "Open ports not tested",
         (Level(Tone.ATTENTION, "HQ cannot test a machine for ports open to the internet"),),
-        _perimeter_unchecked,
+        _PERIMETER_UNCHECKED,
         claim="Not tested for open ports",
         remedy=Yours(
             Do("Have the machine report its public addresses and ports.", label="Report addresses"),
@@ -157,7 +119,7 @@ RULES: tuple[FindingRule, ...] = (
         "firewall-stopped",
         "Firewall not running",
         (Level(Tone.SERIOUS, "a machine's firewall is not running, so its rules block nothing"),),
-        _firewall_stopped,
+        _FIREWALL_STOPPED,
         claim="Its firewall is not running",
         remedy=Plays(Do("Start the firewall, then check it stays running.", label="Start firewall")),
     ),

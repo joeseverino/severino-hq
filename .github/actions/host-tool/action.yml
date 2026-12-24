@@ -1,15 +1,15 @@
 name: Host tool
 description: >-
-  Put one tool a host checkout pins (mise.toml, verified against mise.lock) on
-  the PATH, for a job whose own checkout is not the host's: an extension's.
+  Put the named tools a host checkout pins (mise.toml, verified against
+  mise.lock) and its mise on the PATH, for a job that needs no whole toolchain.
 
 inputs:
   host:
     description: The host checkout, relative to the workspace.
     required: true
   tool:
-    description: The one tool to install, by the name mise.toml gives it.
-    required: true
+    description: The tools to install, by the names mise.toml gives them, a space between; none installs mise alone.
+    required: false
 
 runs:
   using: composite
@@ -22,34 +22,21 @@ runs:
         set -euo pipefail
         mise="$("$HOST/.github/actions/toolchain/mise-version.sh" "$HOST/mise.toml")"
         echo "mise=$mise" >> "$GITHUB_OUTPUT"
-    # mise's download of the tool, which it checks against the host's mise.lock
-    # before installing (as the toolchain action's downloads are).
-    - id: mise-downloads
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/mise/downloads-cas
-        key: mise-downloads-${{ inputs.tool }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/mise.lock', inputs.host)) }}
-    # Only the named tool: the host's other tools and its [env] are not this job's.
+    # Only the named tools, each checked against the host's mise.lock as it is
+    # downloaded: the host's other tools and its [env] are not this job's.
     - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       env:
         MISE_LOCKED_VERIFY_PROVENANCE: "1"
       with:
         version: ${{ steps.read.outputs.mise }}
         working_directory: ${{ inputs.host }}
+        install: ${{ inputs.tool != '' }}
         install_args: ${{ inputs.tool }}
         cache: false
         env: false
         add_shims_to_path: false
-    # Saved from the default branch only, which every branch reads.
-    - if: >-
-        github.ref_name == github.event.repository.default_branch &&
-        steps.mise-downloads.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/mise/downloads-cas
-        key: ${{ steps.mise-downloads.outputs.cache-primary-key }}
     - shell: bash
       working-directory: ${{ inputs.host }}
       env:
         TOOL: ${{ inputs.tool }}
-      run: dirname "$(mise which "$TOOL")" >> "$GITHUB_PATH" # zizmor: ignore[github-env] the directory of the tool mise installed from mise.lock
+      run: for tool in $TOOL; do at=$(mise which "$tool"); dirname "$at"; done >> "$GITHUB_PATH" # zizmor: ignore[github-env] the directories of the tools mise installed from mise.lock

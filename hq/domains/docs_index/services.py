@@ -27,6 +27,7 @@ from hq.platform.application.answer_fields import (
     RecordedExpenses,
     UpdatedAt,
 )
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.command_fields import Day, Describe, Names, NonEmpty
 from hq.platform.application.contracts import pascal
 from hq.platform.application.entity_links import EntityLink, entity_link
@@ -35,6 +36,7 @@ from hq.platform.application.labels import plural
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import InputError, RecordNotFound
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, RecordId
+from hq.platform.application.records.links import slugs
 from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind, Mention, Mentions
 from hq.platform.application.refusal_codes import Code
@@ -357,30 +359,32 @@ class DocumentationItem(DocumentationRow):
 _WITHHELD = ("obsidian_path", "github_path", "external_url", "notes")
 
 
-def serialize_documentation(
-    record: DocumentationRecord, *, relationships: bool = True, principal: Principal | None = None
-) -> dict[str, Any]:
+def _row(record: DocumentationRecord, *, principal: Principal | None) -> DocumentationRow:
     """``record`` as ``principal`` may read it; None is an AI-facing surface's reader."""
 
     shown = record.is_safe_for_ai_export or reads_whole(principal)
     withheld = {} if shown else dict.fromkeys(_WITHHELD, "")
-    fields = row(record, DocumentationRow, system=record.system_service, **withheld)
-    if relationships:
-        fields["url"] = entity_link(Kind.DOCUMENT, record.doc_id).url
-        fields["relationships"] = {
-            "projects": list(record.related_projects.order_by("slug").values_list("slug", flat=True)),
-            "assets": list(record.related_assets.order_by("slug").values_list("slug", flat=True)),
+    return row(record, DocumentationRow, system=record.system_service, **withheld)
+
+
+def serialize_documentation(record: DocumentationRecord, *, principal: Principal | None = None) -> DocumentationItem:
+    return {
+        **_row(record, principal=principal),
+        "url": entity_link(Kind.DOCUMENT, record.doc_id).url,
+        "relationships": {
+            "projects": slugs(record.related_projects),
+            "assets": slugs(record.related_assets),
             "expense_ids": list(record.related_expenses.order_by("id").values_list("id", flat=True)),
-        }
-    return fields
+        },
+    }
 
 
-def list_documentation(*, limit: int = 50, principal: Principal | None = None) -> dict[str, Any]:
+def list_documentation(*, limit: int = 50, principal: Principal | None = None) -> ResourceCollection:
     """The documentation records ``principal`` may read (``sensitivity``)."""
 
     return listing(
         readable_records(principal),
-        partial(serialize_documentation, relationships=False, principal=principal),
+        partial(_row, principal=principal),
         order=(),
         limit=limit,
     )
@@ -402,7 +406,7 @@ def list_totals(rows: QuerySet) -> DocumentationTotals:
     return {"by_status": by("status"), "by_type": by("doc_type")}
 
 
-def get_documentation(doc_id: str, *, principal: Principal | None = None) -> dict[str, Any]:
+def get_documentation(doc_id: str, *, principal: Principal | None = None) -> DocumentationItem:
     """One documentation record ``principal`` may read, by its doc ID, with the
     records it is linked to; one it may not is answered as none, as the list
     leaves it out."""

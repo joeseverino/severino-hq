@@ -97,7 +97,7 @@ class TailnetApiRefusedTests(TestCase):
         and its page and the tailnet's name the part that went unread."""
 
         device = {"name": "example-host", "online": True, "addresses": ["100.64.0.7"], "tags": ["tag:server"]}
-        unread = refused_part("settings", refusal="permission", reason="the service answered 403")
+        unread = refused_part("settings", refusal="permission", reason="Tailscale refused the tailnet device list")
         sweep(**{"tailscale.device": {"ok": True, "records": [device], "refused_parts": [unread]}})
 
         presence = get_resource("machines", "example-host", principal=cli_principal())["presence"]

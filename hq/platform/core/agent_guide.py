@@ -12,7 +12,6 @@ from hq.platform.application.findings.steps import ByHand
 from hq.platform.application.page_body import Empty, Section
 from hq.platform.application.pages import PageDialog, PageMixin
 from hq.platform.application.pieces import Partial
-from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Piece
 from hq.platform.application.web_addresses import web_url
@@ -67,11 +66,7 @@ def guide(user: Any) -> tuple[Section | Empty, ...]:
         return (Empty(OFF),)
     alone = "One that signs in as itself"
     itself = offered(pocket_id_manager.agent_steps(), web_principal(user))
-    steps = (
-        _steps(alone, itself)
-        if itself
-        else Cell("Register HQ's manager client", f"{reverse('control_plane:connections')}#pocket-id")
-    )
+    steps = _steps(alone, itself) if itself else Cell("Register HQ's manager client", pocket_id_manager.manager_url())
     return *_signed_in(address), Section(alone, steps, id="add-itself", folded=True, lede="A nightly job, a bot")
 
 

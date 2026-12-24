@@ -11,22 +11,28 @@ from . import AT, Example, Examples, Raised, managed, on
 CERTIFICATE = "wildcard-example-com"
 # What the map names it by: the name declared for it, apart from its key.
 NAMED = "example-wildcard"
+# What its own read says, which its renewal explains.
+EXPIRING = ("ExpiringSoon", "A certificate a site serves expires in 5 days.")
 
 
-def expiring(days: float, *faults: tuple[str, str]) -> Example:
+def expiring(days: float, *faults: tuple[str, str], **row) -> Example:
     """The certificate HQ issues, ``days`` from expiring, renewed 30 days
     before it does, holding a ``Degraded`` condition for each of ``faults``,
-    its reason and message."""
+    its reason and message, with ``row`` over its record."""
 
     expires = (AT + timedelta(days=days, hours=12)).isoformat()
-    spec = {"certificate_name": NAMED, "domains": ["*.example.com"], "renewal_window_days": 30}
+    spec = {
+        "certificate_name": NAMED,
+        "domains": ["*.example.com"],
+        "install_on": ["edge"],
+        "renewal_window_days": 30,
+    }
     conditions = [{"type": "Degraded", "status": True, "reason": reason, "message": said} for reason, said in faults]
 
     def given() -> None:
         managed(CERTIFICATE_KIND)
-        declare(
-            CERTIFICATE, CERTIFICATE_KIND, spec, status=certificate_served(not_after=expires), conditions=conditions
-        )
+        status = certificate_served(not_after=expires)
+        declare(CERTIFICATE, CERTIFICATE_KIND, spec, **{"status": status, "conditions": conditions, **row})
 
     return Example(given=given)
 

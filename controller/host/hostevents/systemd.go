@@ -22,7 +22,7 @@ const jobRemoved = "JobRemoved"
 // client's connection closes.
 func Systemd() Source {
 	return func(ctx context.Context) (Stream, error) {
-		conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
+		conn, err := systemd.Connect(dbus.WithContext(ctx))
 		if err != nil {
 			return nil, err
 		}

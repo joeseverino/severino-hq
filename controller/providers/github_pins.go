@@ -2,8 +2,6 @@ package providers
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"regexp"
 	"strings"
 
@@ -54,39 +52,19 @@ type githubUsesFound struct {
 // usesFiles is every workflow file's path and text, then every local
 // composite action's.
 func (g *githubRepository) usesFiles(ctx context.Context, branch string) ([][2]string, error) {
-	token, err := g.r.githubToken(ctx, g.c, []string{g.name}, githubRead)
+	answer, err := queried[struct {
+		Workflows githubTree `json:"workflows"`
+		Actions   struct {
+			Entries []struct {
+				Object githubTree `json:"object"`
+			} `json:"entries"`
+		} `json:"actions"`
+	}](ctx, g, githubRead, githubPinsQuery, map[string]any{"workflows": branch + ":.github/workflows", "actions": branch + ":.github/actions"}, "workflow files")
 	if err != nil {
 		return nil, err
 	}
-	raw, err := g.r.githubQuery(ctx, token, githubPinsQuery, map[string]any{
-		"owner": g.owner, "name": g.repo, "workflows": branch + ":.github/workflows", "actions": branch + ":.github/actions",
-	})
-	if err != nil {
-		return nil, err
-	}
-	answer, err := decodeAnswer[struct {
-		Data struct {
-			Repository *struct {
-				Workflows githubTree `json:"workflows"`
-				Actions   struct {
-					Entries []struct {
-						Object githubTree `json:"object"`
-					} `json:"entries"`
-				} `json:"actions"`
-			} `json:"repository"`
-		} `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}](raw, "GitHub workflow files")
-	if err == nil && (len(answer.Errors) > 0 || answer.Data.Repository == nil) {
-		err = (&ProviderError{Message: "GitHub refused the workflow files query"}).Told(fmt.Sprintf("%+v", answer.Errors))
-	}
-	if err != nil {
-		return nil, err
-	}
-	trees := []githubTree{answer.Data.Repository.Workflows}
-	for _, action := range answer.Data.Repository.Actions.Entries {
+	trees := []githubTree{answer.Workflows}
+	for _, action := range answer.Actions.Entries {
 		trees = append(trees, action.Object)
 	}
 	files := [][2]string{}
@@ -125,7 +103,8 @@ func (g *githubRepository) workflowUses(ctx context.Context, branch string) (git
 			if githubCommit.MatchString(at) {
 				continue
 			}
-			source := strings.Join(firstN(strings.Split(action, "/"), 2), "/")
+			parts := strings.Split(action, "/")
+			source := strings.Join(parts[:min(len(parts), 2)], "/")
 			key := source + "@" + at
 			sha, seen := resolved[key]
 			if !seen {
@@ -139,33 +118,24 @@ func (g *githubRepository) workflowUses(ctx context.Context, branch string) (git
 	return found, nil
 }
 
-func firstN(parts []string, n int) []string {
-	if len(parts) > n {
-		return parts[:n]
-	}
-	return parts
-}
-
 // commitOf is the commit a tag or branch of source names now, or "" when it
 // could not be read. Resolved once per action and ref in a sweep, under the
 // read-only token of the repository being read; only a commit that was read
 // is shared, since one repository's token failing says nothing of the next's.
 func (g *githubRepository) commitOf(ctx context.Context, source, at string) string {
-	raw, err := cached(ctx, "github.commit|"+source+"|"+at, func() (json.RawMessage, error) {
-		owner, repo, _ := strings.Cut(source, "/")
-		commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, owner, repo, at))
+	sha, _ := cached(ctx, "github.commit|"+source+"|"+at, func() (string, error) {
+		owner, repo, err := githubRepositoryName(source)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-		if !githubCommit.MatchString(commit.Sha) {
-			return nil, &ProviderError{Message: "the ref names no commit"}
+		commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, owner, repo, at))
+		if err == nil && !githubCommit.MatchString(commit.Sha) {
+			err = &ProviderError{Message: "the ref names no commit"}
 		}
-		return json.Marshal(commit.Sha)
+		if err != nil {
+			return "", err
+		}
+		return commit.Sha, nil
 	})
-	if err != nil {
-		return ""
-	}
-	var sha string
-	_ = json.Unmarshal(raw, &sha)
 	return sha
 }

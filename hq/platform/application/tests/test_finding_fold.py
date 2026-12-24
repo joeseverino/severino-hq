@@ -1,28 +1,33 @@
 """One item per cause, each saying why: what follows from a standing finding is said beneath it."""
 
+from dataclasses import replace
 from datetime import timedelta
 
+from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from hq.platform.application.contracts import Closed
-from hq.platform.core.testing import READER
+from hq.platform.core.testing import READER, operator
 
+from ..action_items import set_aside, with_aside_state
 from ..action_links import Press
 from ..attention import readable_by
 from ..automation_runs import capability_name
 from ..dashboard import finding_rows
-from ..findings.fold import beneath_causes, finding_key, one_per_cause
-from ..findings.model import Finding, Level, matter_key
+from ..findings import rules
+from ..findings.fold import beneath_causes, finding_key, one_per_cause, released
+from ..findings.model import Cause, Finding, Follows, Joined, Level, matter_key
 from ..findings.steps import Do, Plays, Yours
 from ..plugins import gather_attention
 from ..references import Kind
-from ..security import Capability
+from ..security import Capability, web_principal
 from ..tone import Tone
 from .procedures import APP, DB, Supply, manifest
 
 HOST = Kind.MACHINE.of("example-host")
 GATED = (Capability.MANAGE_INFRASTRUCTURE,)
+NOTED = Level(Tone.ATTENTION)
 
 
 def finding(rule: str, subject: str = HOST, **fields) -> Finding:
@@ -32,8 +37,8 @@ def finding(rule: str, subject: str = HOST, **fields) -> Finding:
 
 class BeneathCausesTests(SimpleTestCase):
     def test_a_loop_of_causes_leaves_its_first_finding_standing(self):
-        first = finding("example-first", follows=(matter_key("example-second", HOST),))
-        second = finding("example-second", follows=(matter_key("example-first", HOST),))
+        first = finding("example-first", follows=(Cause(matter_key("example-second", HOST)),))
+        second = finding("example-second", follows=(Cause(matter_key("example-first", HOST)),))
 
         (item,) = beneath_causes((first, second))
 
@@ -43,7 +48,7 @@ class BeneathCausesTests(SimpleTestCase):
     def test_a_reader_is_told_only_the_part_of_a_chain_it_may_read(self):
         def told(cause: tuple[str, ...], consequence: tuple[str, ...]) -> list:
             root = finding("example-mount", read_capabilities=cause)
-            follows = (matter_key("example-mount", HOST),)
+            follows = (Cause(matter_key("example-mount", HOST)),)
             failed = finding("example-failed", follows=follows, read_capabilities=consequence)
             return readable_by(
                 READER, list(finding_rows("hq.findings", "Findings", beneath_causes((failed, root)), {}))
@@ -60,6 +65,68 @@ class BeneathCausesTests(SimpleTestCase):
         read = timezone.now() - timedelta(hours=3)
 
         self.assertEqual(finding("example-read", observed_at=read, since=read + timedelta(hours=2)).since, read)
+
+
+class LeavingTests(TestCase):
+    """What becomes of what follows from a cause that leaves: set aside by a
+    person, held off the queue, or withheld from its reader."""
+
+    def setUp(self):
+        self.user = operator(username="example-operator")
+        self.cause = finding("example-unread", crossed=NOTED)
+        self.repeats = tuple(self.follower(f"example-{number}", quiet=True) for number in range(40))
+        # Quiet as they are, and one more serious than their cause.
+        self.urgent = self.follower("example-urgent", quiet=True, crossed=Level(Tone.SERIOUS))
+        self.said = self.follower("example-said", quiet=False)
+
+    def follower(self, name: str, *, quiet: bool, crossed: Level = NOTED) -> Finding:
+        follows = (Cause(finding_key(self.cause), quiet),)
+        return finding("example-unchecked", Kind.RESOURCE.of(name), crossed=crossed, follows=follows)
+
+    def left(self, *followers: Finding) -> list[str]:
+        """What is still on the queue, by key, once the one item it holds for the cause and ``followers`` is set aside."""
+
+        (item,) = rows = list(finding_rows("hq.findings", "Findings", beneath_causes((self.cause, *followers)), {}))
+        set_aside(self.user, [item["key"]], aside=True, current=rows)
+        found = with_aside_state(rows, web_principal(self.user))
+        return [finding_key(each["finding"]) for each in found if not each["dismissed"]]
+
+    def test_a_dismissed_cause_takes_with_it_only_what_says_it_again(self):
+        self.assertEqual(self.left(*self.repeats), [])
+        self.assertEqual(self.left(*self.repeats, self.urgent), [finding_key(self.urgent)])
+        self.assertEqual(self.left(*self.repeats, self.said), [finding_key(self.said)])
+
+    def test_a_cause_held_back_or_withheld_leaves_each_thing_that_follows_from_it(self):
+        gated = replace(self.cause, read_capabilities=GATED)
+        followers = [replace(each, read_capabilities=(Capability.READ,)) for each in (*self.repeats, self.said)]
+        (item,) = beneath_causes((gated, *followers))
+        keys = [finding_key(each) for each in followers]
+
+        self.assertEqual([finding_key(each) for each in released(item, lambda each: each.rule == gated.rule)], keys)
+        told = readable_by(READER, list(finding_rows("hq.findings", "Findings", (item,), {})))
+        self.assertEqual([finding_key(each["finding"]) for each in told], keys)
+
+    def test_a_cause_stands_at_the_worst_of_what_follows_from_it_and_says_no_line_for_what_repeats_it(self):
+        (item,) = beneath_causes((self.cause, *self.repeats, self.urgent, self.said))
+
+        self.assertEqual((item.severity, item.own_severity), (Tone.SERIOUS, Tone.ATTENTION))
+        self.assertEqual([label for label, _value in item.evidence].count("Causes"), 1)
+
+    def test_a_rule_following_one_no_rule_is_or_one_that_follows_it_is_refused(self):
+        def following(name: str, *causes: str):
+            return replace(
+                rules.RULES[0], name=name, follows=tuple(Follows(each, Joined.SAME_RECORD) for each in causes)
+            )
+
+        for said, declared in (
+            ("example-gone, which no rule is", (following("example-first", "example-gone"),)),
+            (
+                "follow each other",
+                (following("example-first", "example-second"), following("example-second", "example-first")),
+            ),
+        ):
+            with self.subTest(said), self.assertRaisesRegex(ImproperlyConfigured, said):
+                rules._consequences(declared)
 
 
 class OneCauseTests(TestCase):

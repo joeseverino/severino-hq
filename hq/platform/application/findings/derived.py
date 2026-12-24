@@ -31,7 +31,7 @@ from ..action_links import (
 )
 from ..contracts import Effect
 from ..derivations import derivation
-from ..derived_inputs import FINDINGS_READS, estate_variant
+from ..derived_inputs import FINDINGS_READS, estate_variant, shared_reader
 from ..entity_links import node_name
 from ..first_seen import recorded
 from ..integration_validation import required_capability_names
@@ -50,7 +50,7 @@ from ..ui import ended
 from . import (
     rules,
 )
-from .fold import Subsumed, beneath_causes, finding_key, finding_scopes
+from .fold import beneath_causes, finding_key, finding_scopes, joined, speaking
 from .model import (
     PLAYBOOK_INVESTIGATION,
     Finding,
@@ -196,9 +196,7 @@ def _playbooks(
         # An investigation is offered only where it reads what the finding names.
         if automation_runs.reads_what_is_named(manifest, finding.look_into.inputs):
             title = command_spec(name).label
-            # It only reads, so its form opens whatever else its machine is busy with.
-            opened = Press(name, intent=title, name=PLAYBOOK_INVESTIGATION).asked()
-            investigations.append(replace(opened, given=given))
+            investigations.append(Press(name, intent=title, name=PLAYBOOK_INVESTIGATION, given=given).asked())
     return fixes, investigations
 
 
@@ -501,20 +499,8 @@ def derive_findings(
     for declared in every:
         raised[declared.name] = found.get(declared.name, ()) if declared.gathered else rules.ran(declared, estate)
 
-    # A rule that fired takes its subsumed rules off the same subject, and off
-    # the whole kind when it speaks for one.
-    subsumed = Subsumed(every, raised)
     by_id = {node.id: node for node in topology.nodes}
-    # What a subject runs and the records it holds, by the name a finding
-    # names it by as its part.
-    parts = {
-        **{
-            (edge.source, part.label): part
-            for edge in topology.edges
-            if edge.kind == "runs" and (part := by_id.get(edge.target)) is not None
-        },
-        **records_by_part(topology),
-    }
+    speak = speaking(finding for found in raised.values() for finding in found)
     findings = []
     for declared in every:
         for finding in raised[declared.name]:
@@ -522,10 +508,11 @@ def derive_findings(
             if wanted is not None and wanted.name not in (declared.name, finding.rule):
                 continue
             node = by_id.get(finding.subject)
-            record = parts.get((finding.subject, finding.part))
-            if wanted is None and subsumed.silences(finding, declared, record or node):
-                continue
-            findings.append(_resolved(finding, principal, node, record))
+            thing = estate.things.get((finding.subject, finding.part))
+            about = thing or node
+            if finding.rule == declared.name:
+                finding = joined(finding, declared, about.kind_key if about else "", speak)
+            findings.append(_resolved(finding, principal, node, thing))
 
     return tuple(sorted(beneath_causes(findings), key=lambda f: (f.severity.rank, f.rule, f.subject)))
 
@@ -541,10 +528,11 @@ def estate_findings(*, principal: Principal, rule: str = "") -> tuple[Any, ...]:
 def raised_findings(*, principal: Principal, rule: str = "") -> tuple[Any, ...]:
     """Those findings with no reader asked about their presses, in one
     projection, so the topology and the gathered rules share each read: what
-    a count, a key and an answer kept for several readers are made of."""
+    a count, a key and an answer kept for several readers are made of, and so
+    derived once for every person who holds the same (``shared_reader``)."""
 
     with projection_scope():
-        return _estate_findings(principal, rule)
+        return _estate_findings(shared_reader(principal), rule)
 
 
 @derivation(
@@ -560,19 +548,16 @@ def _estate_findings(principal: Principal, rule: str) -> tuple[Any, ...]:
     gathered = gather_findings(_estate(topology, principal), principal=principal, rule=asked)
     raised = derive_findings(topology, principal=principal, rule=rule, gathered=gathered)
     seen = recorded() if raised else {}
-    # A notice says when in its own words; a detector may read when its condition began.
-    return tuple(
-        replace(finding, since=None if finding.notice else finding.since or seen.get(finding_key(finding)))
-        for finding in raised
-    )
 
+    def dated(finding: Finding) -> Finding:
+        """``finding``, and each beneath it, with when it was first seen: a
+        notice says when in its own words, and a detector may read when its
+        condition began."""
 
-def rule_of(item_key: str) -> str:
-    """The rule a queue item's key names when the item is a finding, read
-    back from ``finding_key`` behind its source; empty for any other item."""
+        since = None if finding.notice else finding.since or seen.get(finding_key(finding))
+        return replace(finding, since=since, consequences=tuple(map(dated, finding.consequences)))
 
-    _, found, rest = item_key.partition("finding:")
-    return rest.split(":", 1)[0] if found else ""
+    return tuple(map(dated, raised))
 
 
 # ----- what may be repaired without asking -------------------------------
@@ -581,8 +566,9 @@ def rule_of(item_key: str) -> str:
 # is wrong; the relationships around it say whether acting is sane. Three gates,
 # all read off the projection rather than guessed:
 #
-#   - if the whole kind is unreached, the sweep is the fault and fanning a
-#     reconcile across every record of it is an amplifier, not a repair;
+#   - if a cause of it stands (the whole kind is unread, say), that cause is
+#     what to settle, and repairing what follows from it, record by record, is
+#     an amplifier, not a repair;
 #   - if the connection that governs the kind is not currently reachable, the
 #     work would fail a minute later in a job result;
 #   - and a cap, because a class-wide condition fires on the whole class at once.
@@ -619,28 +605,23 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
         return ()
 
     topology = derive_topology(principal=principal)
-    raised = raised_findings(principal=principal)
-
-    # A kind the sweep never reached: the fault is the sweep. Repairing each
-    # record of it would queue the whole class against a provider that is not
-    # answering, which is the amplifier this guard exists to prevent.
-    unreached = {finding.scope for finding in raised if finding.rule == "kind-never-swept"}
     unreachable = _unreachable_kinds(topology)
     held = {(node.id, ""): node for node in topology.nodes} | records_by_part(topology)
 
     repairs = []
-    for finding in raised:
+    # Each that stands by itself: one with a standing cause is beneath it (``beneath_causes``).
+    for finding in raised_findings(principal=principal):
         rule = rules.rule_for(finding.rule)
         if rule is None or not rule.unattended or not finding.presses:
             continue
         node = held.get((finding.subject, finding.part))
         if node is None or node.kind_key not in automatic_kinds:
             continue
-        if node.kind_key in unreached or node.kind_key in unreachable:
+        if node.kind_key in unreachable:
             continue
         repairs.append(
             Repair(
-                resource_key=node.label,
+                resource_key=node.key,
                 rule=finding.rule,
                 reason=ended(f"Automatic repair of a problem HQ found: {finding.rule}"),
             )

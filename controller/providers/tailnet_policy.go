@@ -118,25 +118,14 @@ func (c tailnetClient) tailnetPolicy(ctx context.Context) (tailnetPolicyDocument
 func (c tailnetClient) tailnetPolicyVersion(ctx context.Context) (tailnetPolicyDocument, string, error) {
 	reply, err := c.GetPolicyFileWithResponse(ctx, ownTailnet)
 	if err != nil {
-		return nil, "", tailnetRefused("the tailnet policy", runtime.TailscaleScopePolicyFileRead, err)
+		return nil, "", tailnetFailed("the tailnet policy", runtime.TailscaleScopePolicyFileRead, err)
 	}
 	document, err := policyDocument(reply.Body)
 	return document, reply.HTTPResponse.Header.Get("ETag"), err
 }
 
-// policyPassesItsTests asks Tailscale to run the document's tests without
-// writing it, for a plan. An empty answer passes.
-func (c tailnetClient) policyPassesItsTests(ctx context.Context, document tailnetPolicyDocument) error {
-	verdict, err := json200(c.ValidateAndTestPolicyFileWithResponse(ctx, ownTailnet, json.RawMessage(document)))
-	if err != nil {
-		return fmt.Errorf("check the policy: %w", err)
-	}
-	return policyVerdict(verdict)
-}
-
-// policyVerdict is Tailscale's account of a policy it would not take, from
-// the validate endpoint's answer or a refused write's body; nil when it says
-// nothing failed.
+// policyVerdict is Tailscale's account of a policy it would not take, from a
+// refused write's body; nil when it says nothing failed.
 func policyVerdict(verdict tailscaleapi.PolicyVerdict) error {
 	if verdict.Message == "" && len(verdict.Data) == 0 {
 		return nil
@@ -163,23 +152,18 @@ func (c tailnetClient) writeTailnetPolicy(ctx context.Context, document tailnetP
 		req.Header.Set("If-Match", etag)
 		return nil
 	})
-	switch code := httpStatus(err); {
-	case code == 412:
+	switch httpStatus(err) {
+	case 412:
 		return errPolicyChanged
-	case code == 400:
-		answered, _ := errors.AsType[*ProviderError](err)
-		if verdict, err := decodeAs[tailscaleapi.PolicyVerdict](answered.Body, ""); err == nil {
+	case 400:
+		if verdict, err := decodeAs[tailscaleapi.PolicyVerdict](refusedBy(err).Body, ""); err == nil {
 			if refused := policyVerdict(verdict); refused != nil {
 				return refused
 			}
 		}
-		return &ProviderError{Message: "tailscale refused the policy (400)", HTTPStatus: code}
-	case code == 401 || code == 403:
-		return tailnetWriteFailed("the policy", runtime.TailscaleScopePolicyFile, err)
-	case code != 0:
-		return &ProviderError{Message: fmt.Sprintf("tailscale refused the policy (%d)", code), Failure: runtime.StatusFailure(code), HTTPStatus: code}
-	case err != nil:
-		return fmt.Errorf("write the tailnet policy: %w", err)
+	}
+	if err != nil {
+		return tailnetFailed("the policy", runtime.TailscaleScopePolicyFile, err)
 	}
 	return nil
 }
@@ -208,7 +192,7 @@ func currentPolicy(document tailnetPolicyDocument) Result {
 	return Result{Status: status, Conditions: []Condition{condition(runtime.ConditionReady, "Reconciled", "The policy is as HQ set it.")}, Message: "Tailnet policy is current."}
 }
 
-func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec runtime.TailscalePolicySpec, _ struct{}, apply bool) (Result, error) {
+func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec runtime.TailscalePolicySpec, _ struct{}) (Result, error) {
 	wanted := strings.TrimSpace(spec.Document)
 	if wanted == "" {
 		return Result{Status: struct{}{}, Message: "HQ holds no policy, so there is nothing to apply."}, nil
@@ -229,14 +213,7 @@ func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec runtime.Tail
 		return currentPolicy(document), nil
 	}
 	// What the document may open was decided by the person who approved it;
-	// whether it keeps its own tests is Tailscale's to check, here for a plan
-	// and on the write itself.
-	if !apply {
-		if err := client.policyPassesItsTests(ctx, document); err != nil {
-			return Result{}, err
-		}
-		return Result{Changed: true, Status: struct{}{}, Message: "The policy passes its own tests and would be applied."}, nil
-	}
+	// whether it keeps its own tests is Tailscale's to check, on the write.
 	if err := client.writeTailnetPolicy(ctx, document, etag); err != nil {
 		return Result{}, err
 	}
@@ -308,7 +285,7 @@ func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]runtime.Tailsc
 		Funnel:        new(funnelTargets(policy)),
 	}
 	if settings, err := tailnetJSON(client.GetTailnetSettingsWithResponse(ctx, ownTailnet)); err != nil {
-		refuse(ctx, runtime.PartSettings, "", "", tailnetRefused("the settings", runtime.TailscaleScopeFeatureSettingsRead, err))
+		refuse(ctx, runtime.PartSettings, "", "", tailnetFailed("the settings", runtime.TailscaleScopeFeatureSettingsRead, err))
 	} else {
 		record.Settings = &runtime.PolicySettings{
 			AclsExternallyManagedOn: settings.AclsExternallyManagedOn,
@@ -328,11 +305,11 @@ func (r *Registry) tailnetPolicyInventory(ctx context.Context) ([]runtime.Tailsc
 		}
 	}
 	if err != nil {
-		refuse(ctx, runtime.PartDNS, "", "", tailnetRefused("the DNS settings", runtime.TailscaleScopeDNSRead, err))
+		refuse(ctx, runtime.PartDNS, "", "", tailnetFailed("the DNS settings", runtime.TailscaleScopeDNSRead, err))
 	}
 	services, err := tailnetJSON(client.ListServicesWithResponse(ctx, ownTailnet))
 	if err != nil {
-		refuse(ctx, runtime.PartServices, "", "", tailnetRefused("the services", runtime.TailscaleScopeServicesRead, err))
+		refuse(ctx, runtime.PartServices, "", "", tailnetFailed("the services", runtime.TailscaleScopeServicesRead, err))
 	}
 	hosts := map[string]string{}
 	maps.Copy(hosts, policy.Hosts)
@@ -445,21 +422,14 @@ func (r *Registry) portsWorthAsking(ctx context.Context) []int {
 			seen[target.Port] = true
 		}
 	}
-	if r.PublishedContainers != nil {
-		if containers, err := r.PublishedContainers(ctx); err == nil {
-			for _, container := range containers {
-				for _, port := range container.Ports {
-					if port > 0 && port < 65536 {
-						seen[port] = true
-					}
+	if containers, err := r.portainerContainerRecords(ctx); err == nil {
+		for _, container := range containers {
+			for _, port := range container.Ports {
+				if port > 0 && port < 65536 {
+					seen[port] = true
 				}
 			}
 		}
 	}
-	ports := make([]int, 0, len(seen))
-	for port := range seen {
-		ports = append(ports, port)
-	}
-	slices.Sort(ports)
-	return ports
+	return slices.Sorted(maps.Keys(seen))
 }

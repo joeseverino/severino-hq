@@ -95,7 +95,7 @@ class _ExampleRecord(TypedDict):
     items: NotRequired[list[dict[str, Any]]]
 
 
-def _nested(_identifier):
+def _nested(_identifier) -> _ExampleRecord:
     return {
         "name": "example",
         "state": "good",
@@ -194,7 +194,7 @@ class _Costly:
         return 1
 
 
-def _costly_row(name):
+def _costly_row(name) -> _CostlyRecord:
     return row(_Costly(name), _CostlyRecord)
 
 
@@ -204,7 +204,7 @@ COSTLY = ResourceSpec(
     "Synthetic records whose fields cost a derivation each.",
     Capability.READ,
     listing=ListRead(lambda: page_of([_costly_row("one"), _costly_row("two")]), EmptyQuery, _CostlyRecord),
-    detail=DetailRead(_costly_row, _CostlyRecord),
+    detail=DetailRead(_costly_row),
     identifier="name",
 )
 

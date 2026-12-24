@@ -29,7 +29,7 @@ class Moved:
     worse: bool
 
     @property
-    def record(self) -> dict[str, Any]:
+    def record(self) -> MovedRecord:
         return {"said": self.said, "worse": self.worse}
 
 
@@ -81,7 +81,7 @@ def moves(page: str, figures: Mapping[str, float], before: Mapping[str, float] |
     )
 
 
-def rows(taken: KeptRelease | None, before: KeptRelease | None) -> list[dict[str, Any]]:
+def rows(taken: KeptRelease | None, before: KeptRelease | None) -> list[PageRecord]:
     """Each page the release's rehearsal drew, beside the previous release's drawing of it."""
 
     if taken is None:

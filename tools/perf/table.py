@@ -224,8 +224,6 @@ def _title(report: Report, base: Report | None) -> str:
     title += f", on {machine})" if machine else ")"
     if base:
         title += f", beside {base['commit']}, the two servers asked in turn"
-        if (theirs := base["plan"].get("machine")) != machine:
-            title += f", measured on {theirs or 'an unnamed machine'}"
     if memory := (report.get("memory") or {}).get("measured"):
         title += f"; memory is {memory}"
     if any(_live(each) for each in (report, base) if each):

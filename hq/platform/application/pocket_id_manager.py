@@ -32,9 +32,13 @@ from .findings.steps import ByHand, Do, Step, Why
 from .labels import dotted
 from .moments import when
 from .resource_operations import ACTION_CAPABILITY
+from .routes import reverse
 from .tables import Cell, Fact
 from .tone import Tone
 from .ui import counted
+
+# The manager client's section on Connections.
+MANAGER_SECTION = "pocket-id"
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +245,13 @@ def _steps(manager: str, origin: str, public_key: str) -> tuple[Do, ...]:
             label="Permissions",
         ),
     )
+
+
+def manager_url() -> str:
+    """The manager client on Connections, or that page alone before there is one."""
+
+    page = reverse("control_plane:connections")
+    return f"{page}#{MANAGER_SECTION}" if pocket_id_reading() else page
 
 
 def registration() -> Registration | None:

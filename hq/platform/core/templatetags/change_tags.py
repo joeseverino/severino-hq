@@ -10,7 +10,6 @@ from hq.platform.application.tables import Cell, DataTable, Field, Group, Row
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, Purpose, slotted
 lazy from hq.platform.application.approval_review import (
-    CHANGE_KINDS,
     ChangeGroup,
     ChangePreview,
     change_cell,
@@ -29,12 +28,6 @@ def _head(group: ChangeGroup, preview: ChangePreview) -> ChangeRow:
     words = group.summary.after if group.summary is not None else change_words(group.whole, preview)
     added = group.whole == "added"
     return ChangeRow(label=group.label, before="" if added else words, after=words if added else "", change=group.whole)
-
-
-def _status(kind: str, preview: ChangePreview) -> Cell:
-    """A row's kind of change under Status, nothing for a kind it has none of."""
-
-    return change_cell(kind, preview) if kind in CHANGE_KINDS else Cell(blank=True)
 
 
 def _side(row: ChangeRow, side: str, *, whole: bool) -> Cell:
@@ -58,7 +51,7 @@ def _cells(
 ) -> tuple[Cell, ...]:
     sides = (_side(row, "before", whole=whole),) if preview.compares else ()
     after = _side(row, "after", whole=whole)
-    tail = (_status(row.change, preview) if status else Cell(blank=True),) if preview.compares else ()
+    tail = (change_cell(row.change, preview) if status else Cell(blank=True),) if preview.compares else ()
     note = (Cell(row.note, muted=True),) if row.note else ()
     return (Cell(row.label, header=True, lines=note, **head), *sides, after, *tail)
 

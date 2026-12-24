@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"bufio"
 	"context"
 	"crypto"
 	"crypto/mldsa"
@@ -10,8 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +17,7 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
+	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -59,17 +57,16 @@ type pocketIDPublicKey struct {
 type pocketIDClaims struct{ origin, manager, issuer string }
 
 // pocketIDManagerKeyOf is the manager's key for claims, as the host chose
-// what holds it. In a file, where there is none yet, generate makes and keeps
-// one, and a plan leaves it absent (nil); the TPM's is made only on the
-// host, by `hq-host sign --provision controller`.
-func (r *Registry) pocketIDManagerKeyOf(claims pocketIDClaims, generate bool) (pocketIDManagerKey, error) {
+// what holds it. In a file, one is made and kept where there is none yet; the
+// TPM's is made only on the host, by `hq-host sign --provision controller`.
+func (r *Registry) pocketIDManagerKeyOf(claims pocketIDClaims) (pocketIDManagerKey, error) {
 	if claims.origin == "" {
 		return nil, &ProviderError{Message: "HQ names no address of its own, which its manager client's assertion names as issuer"}
 	}
 	switch socket, inTPM := strings.CutPrefix(r.Env.ClientKey, "tpm:"); {
 	case r.Env.ClientKey == "file":
-		key, err := r.pocketIDKey(claims.issuer, claims.manager, generate)
-		if err != nil || key == nil {
+		key, err := r.pocketIDKey(claims.issuer, claims.manager)
+		if err != nil {
 			return nil, err
 		}
 		return pocketIDFileKey{key: key, claims: claims}, nil
@@ -95,9 +92,9 @@ func (r *Registry) pocketIDKeyFile(issuer, client string) (string, error) {
 	return runtime.PocketIDKeyFile(r.Env.ACMEDir, issuer, client), nil
 }
 
-// pocketIDKey is the key client signs with at issuer. Where there is none
-// yet, generate makes and keeps one; a plan leaves it absent (nil).
-func (r *Registry) pocketIDKey(issuer, client string, generate bool) (*mldsa.PrivateKey, error) {
+// pocketIDKey is the key client signs with at issuer, made and kept where
+// there is none yet.
+func (r *Registry) pocketIDKey(issuer, client string) (*mldsa.PrivateKey, error) {
 	path, err := r.pocketIDKeyFile(issuer, client)
 	if err != nil {
 		return nil, err
@@ -108,8 +105,6 @@ func (r *Registry) pocketIDKey(issuer, client string, generate bool) (*mldsa.Pri
 		return mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
 	case !errors.Is(err, os.ErrNotExist):
 		return nil, &ProviderError{Message: "the Pocket ID key could not be read", Err: err}
-	case !generate:
-		return nil, nil
 	}
 	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
@@ -173,43 +168,20 @@ type pocketIDSigner struct {
 // the key and signs once.
 const pocketIDSignerBound = 10 * time.Second
 
-// pocketIDSignerAnswer is the signer's answer (package sign's Answer).
-type pocketIDSignerAnswer struct {
-	Assertion string          `json:"assertion"`
-	Issuer    string          `json:"issuer"`
-	Subject   string          `json:"subject"`
-	Audience  string          `json:"audience"`
-	Key       json.RawMessage `json:"key"`
-	HeldBy    string          `json:"held_by"`
-	Refused   string          `json:"refused"`
-	Command   string          `json:"command"`
-}
-
 // errPocketIDSigner is the host's signer giving no key or assertion, and the
 // command on the host that fixes it.
 type errPocketIDSigner struct{ said, command string }
 
 func (e *errPocketIDSigner) Error() string { return e.said }
 
-func (s pocketIDSigner) ask(ctx context.Context, request string) (pocketIDSignerAnswer, error) {
-	ctx, cancel := context.WithTimeout(ctx, pocketIDSignerBound)
-	defer cancel()
-	conn, err := new(net.Dialer).DialContext(ctx, "unix", s.socket)
-	if err != nil {
-		return pocketIDSignerAnswer{}, &errPocketIDSigner{
+func (s pocketIDSigner) ask(ctx context.Context, request string) (host.SignAnswer, error) {
+	var answer host.SignAnswer
+	switch err := runtime.AskLine(ctx, s.socket, pocketIDSignerBound, request, &answer); {
+	case errors.Is(err, runtime.ErrLineUnserved):
+		return answer, &errPocketIDSigner{
 			said:    fmt.Sprintf("HQ could not reach the host's TPM signer at %s: %v", s.socket, err),
 			command: "systemctl status severino-hq-sign-controller.socket",
 		}
-	}
-	defer conn.Close()
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	}
-	var answer pocketIDSignerAnswer
-	if _, err = io.WriteString(conn, request+"\n"); err == nil {
-		err = json.NewDecoder(bufio.NewReader(io.LimitReader(conn, 1<<16))).Decode(&answer)
-	}
-	switch {
 	case err != nil:
 		return answer, &errPocketIDSigner{said: "the host's TPM signer gave no answer: " + err.Error(), command: "journalctl -u 'severino-hq-sign-controller@*'"}
 	case answer.Refused != "":

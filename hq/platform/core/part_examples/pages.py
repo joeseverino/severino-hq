@@ -183,7 +183,7 @@ def _stacked() -> tuple[Section, ...]:
 
 
 def _refused() -> Ask:
-    return Ask("Update example", "/example/", refusal="Its connection is off.")
+    return Ask("Update example", "/example/", refusal="Its connection is off.", fix_url="/example/setup/")
 
 
 PAGE_BODIES = Example("{% page_bodies body %}", lambda: {"body": _stacked()})

@@ -9,7 +9,7 @@ nothing here names an extension (``test_domains`` holds it).
 
 import itertools
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cache, partial
 from typing import Any
 
@@ -22,6 +22,7 @@ from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, composed_variant
 from .host_sections import HOST_ORDER_MACHINERY, Viewed
 from .plugins import (
+    DashboardCard,
     NavigationGroup,
     NavigationItem,
     PluginIntegration,
@@ -37,7 +38,7 @@ from .routes import reverse, routed
 lazy from . import attention
 lazy from .github_public import RepositoryKey, repository_key
 lazy from .integrations import held_graph
-lazy from .security import Capability, Principal, could_hold
+lazy from .security import Principal
 
 
 # Runtime behavior is one typed, lazy ``PluginIntegration`` for both. The
@@ -93,12 +94,7 @@ def reader_variant(principal: Principal) -> tuple[Any, ...]:
     same things share one answer whoever and wherever they are.
     """
 
-    held = sorted(
-        str(item.value if isinstance(item, Capability) else item)
-        for item in principal.capabilities
-        if could_hold(principal.interface, (item,))
-    )
-    return (tuple(held), *composed_variant())
+    return (tuple(sorted(map(str, principal.held))), *composed_variant())
 
 
 @cache
@@ -252,7 +248,7 @@ def domain_navigation() -> tuple[NavigationItem, ...]:
     """The active URL configuration's navigation, in presentation order,
     before each request filters it by permission.
 
-    Sorted by ``(order, label)`` so a tie between a host section and an
+    Sorted by ``(order, page_name)`` so a tie between a host section and an
     extension resolves the same way every render rather than by registry
     ordering, which would make the bar depend on which extensions are
     installed.
@@ -266,38 +262,37 @@ def domain_navigation() -> tuple[NavigationItem, ...]:
 def _navigation(
     resolver: URLResolver, declarations: tuple[tuple[str, tuple[NavigationItem, ...]], ...]
 ) -> tuple[NavigationItem, ...]:
-    """Static labels and placement for one resolver and set of domain declarations."""
+    """Placement for one resolver and set of domain declarations."""
 
     # An extension placing a host page moves it. The first placement in
     # presentation order wins if several extensions place the same page.
     placed = {item.route for origin, items in declarations if origin == "extension" for item in items}
+    titles = _titles(resolver)
     ordered = sorted(
         (item for origin, items in declarations for item in items if origin != "host" or item.route not in placed),
-        key=lambda item: (item.order, item.label),
+        key=lambda item: (item.order, titles.get(item.route, "")),
     )
     entries: dict[str, NavigationItem] = {}
-    titles = _titles(resolver)
     for item in ordered:
-        entries.setdefault(item.route, replace(item, label=titles.get(item.route) or item.label))
+        entries.setdefault(item.route, item)
     return tuple(entries.values())
 
 
 @kept
 def _titles(resolver: URLResolver) -> Mapping[str, str]:
-    """Each routed page's own title, by its route's name; "" where the page says none until it is drawn."""
+    """What each routed page calls itself, by its route's name; "" where the page says so only once it is drawn."""
 
     titles: dict[str, str] = {}
     for found in routed(resolver):
         # The first route of a name answers for it, titled or not.
-        titles.setdefault(found.name, getattr(found.view, "page_title", ""))
+        titles.setdefault(found.name, getattr(found.view, "page_tab", "") or getattr(found.view, "page_title", ""))
     return titles
 
 
 def page_name(route: str) -> str:
-    """What the page at ``route`` is called wherever HQ lists it: the navigation's name for it, else its own title."""
+    """What the page at ``route`` calls itself: the name wherever HQ lists it."""
 
-    named = (item.label for item in domain_navigation() if item.route == route)
-    return next(named, "") or _titles(get_resolver(get_urlconf())).get(route, "")
+    return _titles(get_resolver(get_urlconf())).get(route, "")
 
 
 @derivation("attention.queue", reads=QUEUE_READS, vary=composed_variant)
@@ -338,7 +333,7 @@ def _queue_of(domain: str) -> Callable[[], tuple[Any, ...]]:
     return partial(attention.raised, domain)
 
 
-def domain_dashboard_cards(principal: Principal) -> tuple[dict[str, Any], ...]:
+def domain_dashboard_cards(principal: Principal) -> tuple[DashboardCard, ...]:
     """Every domain's headline reading as ``principal`` may read it, host
     sections and extensions alike, in nav order so the row reads in the same
     sequence as the sections above it. A domain reporting nothing takes no

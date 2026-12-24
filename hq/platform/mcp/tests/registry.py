@@ -7,7 +7,7 @@ registry (a tool's schema, its read, the catalog) answers the one registry.
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from hq.platform.application.integration_specs import DetailRead, ListRead, ResourceSpec
 from hq.platform.application.integration_testing import override_integration_graph
@@ -32,7 +32,7 @@ def example_kind(seen: list[str] | None = None) -> ResourceSpec:
     Each identifier its detail is read for is appended to ``seen``.
     """
 
-    def detail(identifier: str) -> dict[str, Any]:
+    def detail(identifier: str) -> ExampleRecord:
         if seen is not None:
             seen.append(identifier)
         return {"name": identifier, "state": "ok"}

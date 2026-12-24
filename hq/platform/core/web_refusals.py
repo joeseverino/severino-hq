@@ -9,13 +9,9 @@ lazy from django.core.exceptions import ValidationError
 lazy from django.forms import BaseForm
 
 from hq.platform.application.refusal_status import Refusal, refusal_of
-from hq.platform.application.security import Principal, web_principal
-lazy from hq.platform.application.automation_verdict import held_words
 lazy from hq.platform.application.input_errors import django_refusal
-lazy from hq.platform.application.printable import format_html
 lazy from hq.platform.application.refusal_codes import Code
 lazy from hq.platform.application.refusal_status import refuse
-lazy from hq.platform.core.templatetags.action_tags import offer_markup
 
 
 def refused(request: HttpRequest, answer: dict[str, Any], *, form: BaseForm | None = None) -> Refusal | None:
@@ -26,13 +22,10 @@ def refused(request: HttpRequest, answer: dict[str, Any], *, form: BaseForm | No
     if answer.get("ok"):
         return None
     refusal = refusal_of(answer)
-    # Only a signed-in reader is offered a cancel of the run in the way.
-    user = request.user
-    said = _said(refusal, web_principal(user) if user.is_authenticated else None)
     if form is None:
-        messages.error(request, said)
+        messages.error(request, refusal.message)
     elif not _placed(form, refusal.details):
-        form.add_error(None, said)
+        form.add_error(None, refusal.message)
     return refusal
 
 
@@ -41,19 +34,6 @@ def form_refusal(name: str, form: BaseForm) -> dict[str, Any]:
 
     asked = django_refusal(name, ValidationError(form.errors.as_data()))
     return refuse(Code.INVALID_INPUT, asked.message, asked.details)
-
-
-def _said(refusal: Refusal, principal: Principal | None) -> str:
-    """The refusal's sentence (``Refusal.said``) as a page says it: a run in the way is
-    linked, with its cancel where the reader may, where the API points at ``details.holding``."""
-
-    held = held_words(refusal.details, principal)
-    if held is None:
-        return refusal.said
-    said = format_html('{} <a href="{}">{}</a>', refusal.said, held.href, held.link)
-    if held.cancel is None:
-        return said
-    return format_html("{} {}", said, offer_markup(held.cancel, look=f"{held.cancel.look} compact"))
 
 
 def _placed(form: BaseForm, details: Any) -> bool:

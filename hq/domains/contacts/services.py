@@ -9,12 +9,13 @@ for D1.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from django.db import transaction
 from pydantic import Field
 
 from hq.domains.contacts import inbox
+from hq.domains.contacts.inbox import PREVIEW_LENGTH
 from hq.domains.control_plane.desired_state import write_desired
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.cloudflare import (
@@ -24,14 +25,16 @@ from hq.domains.control_plane.provider_adapters.cloudflare import (
     ContactStatus,
     SubmissionStatus,
 )
-from hq.platform.application.adoption import WriteGap, write_gap
-from hq.platform.application.answer_fields import CallMessage
+from hq.platform.application.answer_fields import CallMessage, PageUrl
+from hq.platform.application.answers.page import ResourceCollection
+from hq.platform.application.approval_subjects import Declaration
 from hq.platform.application.cadence import ask
 from hq.platform.application.checks import Need, Reading
 from hq.platform.application.command_fields import Describe, confirm
 from hq.platform.application.command_target import Target
 from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.projection import page_of
+from hq.platform.application.record_needs import WRITABLE
 from hq.platform.application.records.saves import written
 from hq.platform.application.resource_operations import queue_reconcile
 from hq.platform.application.ui import ended
@@ -63,13 +66,57 @@ class ContactReviewCommand:
     admin_notes: AdminNotes = ""
 
 
+class ContactSubmissionRow(TypedDict):
+    """One message as HQ last read it from the form's table, with a review it asked for laid over.
+
+    A field the table left empty may be absent; the message's own fields are
+    the contact form's, its metadata the visitor's browser's.
+    """
+
+    id: Annotated[int, Describe("The message's id in the form's table, which the review and delete commands take.")]
+    url: PageUrl
+    connection_ref: NotRequired[Annotated[str, Describe("The Cloudflare connection it was read through, by name.")]]
+    account_id: NotRequired[Annotated[str, Describe("The id of the Cloudflare account that holds the table.")]]
+    database_id: NotRequired[Annotated[str, Describe("The id of the D1 database that holds the table.")]]
+    database: NotRequired[Annotated[str, Describe("The name of the D1 database that holds the table.")]]
+    created_at: NotRequired[
+        Annotated[str | None, Describe("When it was sent, an ISO 8601 date-time; null when the table says nothing.")]
+    ]
+    updated_at: NotRequired[
+        Annotated[
+            str | None,
+            Describe("When the table last changed it, an ISO 8601 date-time; null when the table says nothing."),
+        ]
+    ]
+    name: NotRequired[Annotated[str, Describe("The name the visitor gave.")]]
+    email: NotRequired[Annotated[str, Describe("The email address the visitor gave.")]]
+    message: NotRequired[Annotated[str, Describe("What the visitor wrote, in full.")]]
+    status: NotRequired[ReviewStatus]
+    assigned_to: NotRequired[Assignee]
+    admin_notes: NotRequired[AdminNotes]
+    country: NotRequired[Annotated[str, Describe("The country it was sent from, as the site recorded it.")]]
+    ip_address: NotRequired[Annotated[str, Describe("The IP address it was sent from.")]]
+    browser: NotRequired[Annotated[str, Describe("The visitor's browser, as the site recorded it.")]]
+    device: NotRequired[Annotated[str, Describe("The type of device it was sent from, as the site recorded it.")]]
+    user_agent: NotRequired[Annotated[str, Describe("The visitor's browser's whole user agent string.")]]
+    source_url: NotRequired[Annotated[str, Describe("The page the form was sent from.")]]
+    turnstile: NotRequired[
+        Annotated[str, Describe("What the form's bot check found, as the site recorded it, such as `verified`.")]
+    ]
+    pending: Annotated[
+        bool,
+        Describe("Whether a review HQ asked for is not in the table yet; the fields it changes already show it."),
+    ]
+    message_preview: Annotated[str, Describe(f"The message's first {PREVIEW_LENGTH} characters, for a list to show.")]
+
+
 def _matches(row: dict[str, Any], status: str | None, wanted: str) -> bool:
     if status and row.get("status") != status:
         return False
     return not wanted or any(wanted in str(row.get(name) or "").casefold() for name in ("name", "email", "message"))
 
 
-def list_contact_submissions(*, status: str | None = None, query: str = "", limit: int = 100) -> dict[str, Any]:
+def list_contact_submissions(*, status: str | None = None, query: str = "", limit: int = 100) -> ResourceCollection:
     wanted = query.strip().casefold()
     matches = [row for row in inbox.current().rows if _matches(row, status, wanted)]
     return page_of(matches, limit)
@@ -102,20 +149,9 @@ MESSAGE = _message_by(_message)
 DELETED_MESSAGE = _message_by(numbered)
 
 
-def get_contact_submission(identifier: int) -> dict[str, Any]:
-    return MESSAGE.record(identifier)
-
-
-def change_gap(current: inbox.Inbox | None = None) -> WriteGap | None:
-    """Why HQ cannot change a message now, or None when it can.
-
-    Asked of the connection the messages were read through, the one a change
-    is made through, by the rule ``CHANGEABLE`` refuses by; a page offers its
-    review and delete controls only when this is None.
-    """
-
-    database = (current or inbox.current()).database
-    return write_gap(inbox.DECLARATION, {"connection_ref": database.connection_ref} if database else {})
+def get_contact_submission(identifier: int) -> ContactSubmissionRow:
+    # A message is as the reading's record holds it, which no type of HQ's builds.
+    return cast("ContactSubmissionRow", MESSAGE.record(identifier))
 
 
 def _unconfirmed(spec: dict[str, Any], current: inbox.Inbox) -> dict[str, Any]:
@@ -145,9 +181,12 @@ def _acts(subject: Any) -> bool:
     return not isinstance(subject, int) or find_submission(subject, inbox.current()) is not None
 
 
-def _through(_subject: Any) -> Reading:
-    gap = change_gap()
-    return Reading.met() if gap is None else Reading.unmet(gap.reason, detail=gap.refusal, fix_url=gap.setup_url)
+def _through(_subject: Any) -> Reading | bool:
+    """Whether the connection the messages were read through, which a change is made through, lets HQ make it."""
+
+    database = inbox.current().database
+    spec = {"connection_ref": database.connection_ref} if database else {}
+    return WRITABLE.test(Declaration(kind=inbox.DECLARATION, spec=spec))
 
 
 def _room(_subject: Any) -> bool:

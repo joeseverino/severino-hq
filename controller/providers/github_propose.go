@@ -25,11 +25,9 @@ import (
 //     answers that one and writes nothing, so its status names no commit of
 //     its own.
 
-// GitHubProposalSpec is a github.proposal declaration.
-
 // githubPropose opens the pull request a proposal names, or answers the one
 // already open from its branch.
-func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposalSpec, _ Object, apply bool) (Result, error) {
+func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposalSpec, _ Object) (Result, error) {
 	prefix := string(runtime.GitHubPullBranchProposal)
 	if !strings.HasPrefix(spec.Branch, prefix) || len(spec.Branch) == len(prefix) || strings.Contains(spec.Branch, "..") {
 		return Result{}, &ProviderError{Message: "a proposed change's branch is one of HQ's own, under " + prefix}
@@ -43,9 +41,6 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	}
 	if !(&githubRepository{r: r, name: spec.Repository}).optedIn() {
 		return Result{}, proposalRefused(runtime.GitHubProposalRefusalNotPlanned, "HQ's update plan does not name "+spec.Repository+".")
-	}
-	if !apply {
-		return Result{Changed: true, Message: "Would propose a change to " + spec.Path + " in " + spec.Repository + "."}, nil
 	}
 	c, err := r.githubConnection("")
 	if err != nil {

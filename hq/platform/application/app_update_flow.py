@@ -57,7 +57,17 @@ from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .action_links import Press
-lazy from .app_update_approval import REFUSED, made_in, merged_in, moves_in, pull_applied, rows_naming, waits_on
+lazy from .app_update_approval import (
+    REACHES,
+    REFUSED,
+    made_in,
+    merged_in,
+    moves_in,
+    pull_applied,
+    reached,
+    rows_naming,
+    waits_on,
+)
 lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
 lazy from .work_runs import run_rows, standing_of
@@ -246,7 +256,7 @@ MOVED = "Its branch has a commit HQ did not make"
 
 def _held(state: UpdateState) -> Read:
     """The person's step: what its press does, and while something holds
-    the press, what clears it in a few words, linked to the run in its way;
+    the press, what clears it in a few words, linked to the run that says why;
     nothing while its pull request's checks have not passed, which its
     Checks step says."""
 
@@ -529,7 +539,8 @@ def _weighed(scope: _Scope) -> tuple[Weighed, ...]:
         ("Data", {app: plan.data_said for app, plan in plans.items()}),
         ("Checks after", {app: plan.verified_said for app, plan in plans.items()}),
     )
-    return tuple(Weighed.of(label, _together(answers)) for label, answers in found if answers)
+    weighed = (*((label, _together(answers)) for label, answers in found if answers), *reached(scope.items))
+    return tuple(Weighed.of(label, answer) for label, answer in weighed)
 
 
 def _together(answers: Mapping[str, Answer]) -> Answer:
@@ -547,12 +558,15 @@ def _about(state: UpdateState) -> str:
 
 def _carries(state: UpdateState) -> Carried | None:
     """What the update carries as it is approved, or applied by hand; what
-    its instance carries already once its pull request is read no more."""
+    its instance carries already once its pull request is read no more, but
+    for what its pull reaches, which other merges and applies move."""
 
-    update = state.update
+    update, scope = state.update, _scope(state)
     if update is None and state.row is not None:
-        return carried(state.row).model_copy(update={"moves": moves_of(state)})
-    scope = _scope(state)
+        held = carried(state.row)
+        kept = [each for each in held.weighed if each.label not in REACHES]
+        now = [each for each in _weighed(scope) if each.label in REACHES] if state.row.ended_at is None else ()
+        return held.model_copy(update={"moves": moves_of(state), "weighed": (*kept, *now)})
     if update is None:
         assert state.managed is not None  # noqa: S101 - an update with no pull request moved is in a repository HQ manages
         commit = next((made for _pin, made in map(merged_as, scope.items) if made), "")
@@ -636,8 +650,6 @@ UPDATE = SequenceSpec(
         # Its image scan refused the new image: nothing is anyone's until its publisher builds a fixed one.
         "scan-refused": Example("app-update-scan-refused", _UPDATED, CHECKS, FAILED, APPROVE),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
-        # Another run working on its machine holds the press until it ends.
-        "approve-held": Example("update-approve-held", _UPDATED, APPROVE, IDLE, APPROVE, row="waiting"),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),
         # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.
@@ -658,7 +670,7 @@ UPDATE = SequenceSpec(
         ),
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
         "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY, row="run"),
-        # Approved, merged, and its apply queued behind the runs on its machine.
+        # Approved, merged, and its apply waiting behind the run on its machine.
         "apply-queued": Example("update-apply-queued", _UPDATED, APPLY, QUEUED, row="waiting"),
         # Applied, its Health check waits on HQ's next read of its containers.
         "health-unread": Example("update-applied-unread", _UPDATED, HEALTH, QUEUED, row="waiting"),

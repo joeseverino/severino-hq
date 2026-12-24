@@ -202,7 +202,9 @@ class DashboardView(PageMixin, TemplateView):
     def _calendar(self) -> Section | None:
         today = timezone.localdate()
         month = month_of(self.request.GET.get("month"), today)
-        calendar = calendar_month(month, choices=calendar_choices(self.request.user), today=today)
+        calendar = calendar_month(
+            month, reader=self.principal, choices=calendar_choices(self.request.user), today=today
+        )
         if calendar.empty:
             return None
         nav = {
@@ -279,10 +281,10 @@ class DashboardView(PageMixin, TemplateView):
         """The rows the controller last read: reading them asks no one, so the
         card is drawn with the page and nothing arrives after it."""
 
-        unread = inbox.unread()[0]
+        unread = inbox.unread(self.principal)[0]
         return Section(
             "Messages",
-            short_list("Messages", map(inbox.line, inbox.recent())),
+            short_list("Messages", map(inbox.line, inbox.recent(self.principal))),
             counted=False,
             aside=measured(unread, "unread") if unread else None,
             more=Linked("All messages", reverse("contacts:list")),

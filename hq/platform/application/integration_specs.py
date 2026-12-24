@@ -130,11 +130,16 @@ CONSENT_KEYWORD = "consented"
 CHANGE_KEYWORD = "change"
 
 
+# What the call asked outside HQ (``CapabilitySpec.asks``).
+ASKED_KEYWORD = "asked"
+
+
 # What the runner hands a handler beside its command, each only to one that
 # names it: the principal it acts for, or, for one that writes a declaration,
 # the consent in its place; the fields sent, for one that writes only those;
-# the change worked out, for one that writes it as it is.
-RUNNER_KEYWORDS = ("principal", CONSENT_KEYWORD, SENT_KEYWORD, CHANGE_KEYWORD)
+# the change worked out, for one that writes it as it is; what was asked
+# outside HQ, for one that answers with it.
+RUNNER_KEYWORDS = ("principal", CONSENT_KEYWORD, SENT_KEYWORD, CHANGE_KEYWORD, ASKED_KEYWORD)
 
 
 def declared(function: Callable[..., Any], keywords: Iterable[str]) -> frozenset[str]:
@@ -174,15 +179,17 @@ type Named = str | Mapping[str, str | tuple[str, ...]]
 class Refused:
     """Why a call would be refused now, in the words a person reads, and
     whether it ``settles``: ends by itself while HQ watches (checks running,
-    a run in the way), so nothing about it is the reader's to do, rather than
+    a certificate being issued), so nothing about it is the reader's to do, rather than
     waiting on someone (a grant, a step by hand). Each reason says which, so
     Needs you lists a press it refuses under what its reader does
-    (``decisions.doing``). ``details`` is what the call's refusal carries."""
+    (``decisions.doing``). ``details`` is what the call's refusal carries, and
+    ``fix_url`` where what it needs is set up."""
 
     said: str
     _: KW_ONLY
     settles: bool
     details: RefusalDetails | None = None
+    fix_url: str = ""
     code: Code = Code.PRECONDITION
 
     def answer(self) -> RefusalEnvelope:
@@ -310,12 +317,17 @@ class CapabilitySpec(Requires):
     # that does not hold, or that HQ could not read, refuses it in one sentence.
     needs: tuple[Need, ...] = ()
     # What a call would write, from its command (None as a press is drawn) and
-    # what it acts on; None where the command must be known to say. Where that
+    # what it acts on, or for a press of one that acts on no record the fields
+    # its address carries; None where the command must be known to say. Where that
     # cannot be worked out it raises why, asked in the same places as
     # ``needs``, as is what each declaration it writes must meet, and one that
     # would change nothing is refused. A held call is measured against it and
     # its card draws it. None for a command that writes the fields it is sent.
     change: Callable[[Any, Any], Change | Refused | None] | None = None
+    # What it asks outside HQ, from its command, before its transaction opens,
+    # so nobody waits for the write lock while a service answers and a
+    # transaction that runs again asks nothing twice.
+    asks: Callable[[Any], Any] | None = None
     # A call no rule may let an agent past a person for: a change wider than
     # any standing consent covers. Declared, every agent's call waits unless
     # its own rule allows it, and one this holds true of waits all the same.
@@ -377,6 +389,11 @@ class CapabilitySpec(Requires):
             if next((letter for letter in said if letter.isalpha()), "").islower():
                 raise ValueError(f"Capability {self.name!r} words {said!r} open lowercase; raise the first letter.")
         takes = declared(self.handler, RUNNER_KEYWORDS)
+        if (self.asks is not None) != (ASKED_KEYWORD in takes) or (self.asks is not None and self.effect.changes):
+            raise TypeError(
+                f"Capability {self.name!r} declares `asks` exactly when its handler takes `asked`, and only as a "
+                "read: a change held for approval runs inside the approval's transaction."
+            )
         object.__setattr__(self, "takes", takes - {"principal"} if CONSENT_KEYWORD in takes else takes)
 
     @property
@@ -439,17 +456,18 @@ class CapabilitySpec(Requires):
         return requested(self.words(), subject, again=again)
 
 
-def answer_type(spec: CapabilitySpec) -> Any | None:
-    """What ``spec`` answers when it runs, the TypedDict its handler's return
-    annotation names, or None where that names no precise shape.
+@cache
+def answer_type(handler: Callable[..., object]) -> Any | None:
+    """What ``handler`` answers, a capability's or a read's: the TypedDict its
+    return annotation names, or None where that names no precise shape.
 
-    The annotation is the one declaration of a capability's result. An
-    unresolvable one answers None, so an extension's result never fails the
-    document that lists it.
+    The annotation is the one declaration of the answer. An unresolvable one
+    answers None, so an extension's result never fails the document that
+    lists it.
     """
 
     try:
-        declared = inspect.signature(spec.handler, eval_str=True).return_annotation
+        declared = inspect.signature(handler, eval_str=True).return_annotation
         while isinstance(declared, TypeAliasType):
             declared = declared.__value__
     except Exception:  # noqa: BLE001 - whatever an extension's annotation raises, its answer is an object
@@ -777,13 +795,12 @@ def _asked_by(read: ListRead) -> type[BaseModel]:
 
 @dataclass(frozen=True, slots=True)
 class DetailRead:
-    """A resource's read of one record: the reader that answers it, the
-    TypedDict it answers, where it types one, and the identifier of a record
+    """A resource's read of one record: the reader that answers it, its
+    return annotation the TypedDict it answers, and the identifier of a record
     the showcase holds, which the API document gives as its example."""
 
     # Like a list's handler, checked at the call.
     reader: Callable[..., object]
-    record: type | None = None
     _: KW_ONLY
     example: str | int | None = None
 

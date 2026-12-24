@@ -9,12 +9,12 @@ from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
-from hq.domains.projects.services import DEPENDENCY_UPDATES, get_project
+from hq.domains.projects.services import get_project
 from hq.domains.projects.views import run_now_ask
 from hq.platform.application import cadence
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.command_routes import command_url
-from hq.platform.application.dependency_updates import KIND as RUN_KIND, asked_at
+from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES, KIND as RUN_KIND, asked_at
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.domains import records_of
 from hq.platform.application.markup_testing import all_elements, hrefs, select, within
@@ -109,7 +109,7 @@ class UpdatesSurfaceTests(SignedInTestCase):
             # Renovate's app runs no workflow here: its pull requests say it.
             (False, {"pull_requests": [github.UPDATE]}, "renovate", False),
             (False, {"pull_requests": [DEPENDABOT_PULL]}, "dependabot", False),
-            (False, {"pull_requests": [github.BUMP], **WORKFLOWS}, "none", True),
+            (False, {"pull_requests": [github.BUMP], "access": kept(), **WORKFLOWS}, "none", True),
             # Workflows not read are not said to hold no updater.
             (False, {}, None, False),
         ):

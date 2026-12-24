@@ -141,24 +141,43 @@ func checkGrants(grants []Grant) error {
 	return nil
 }
 
+// RepositoryName is the owner and the name in owner/name, where each half is
+// one GitHub could hold, so a path or an address built from them never climbs.
+func RepositoryName(repository string) (owner, name string, ok bool) {
+	owner, name, _ = strings.Cut(repository, "/")
+	for _, half := range []string{owner, name} {
+		if !githubName.MatchString(half) || half == "." || half == ".." {
+			return "", "", false
+		}
+	}
+	return owner, name, true
+}
+
 func checkRepositories(repositories []string) error {
+	_, err := RepositoriesOwner(repositories)
+	return err
+}
+
+// RepositoriesOwner is the one account a token's repositories are under, and
+// refuses a list no token is minted for: an empty one, one under no account
+// GitHub could hold or under two, or one naming a repository twice.
+func RepositoriesOwner(repositories []string) (string, error) {
 	if len(repositories) == 0 {
-		return errors.New("it names no repositories")
+		return "", errors.New("it names no repositories")
 	}
 	owner, _, _ := strings.Cut(repositories[0], "/")
 	if len(owner) > ownerLimit || !githubOwner.MatchString(owner) {
-		return errors.New("the owner is not a GitHub account name")
+		return "", errors.New("the owner is not a GitHub account name")
 	}
 	for _, repository := range repositories {
-		named, name, _ := strings.Cut(repository, "/")
-		if !strings.EqualFold(named, owner) || !githubName.MatchString(name) || name == "." || name == ".." {
-			return errors.New("a repository is not one of its owner's")
+		if named, _, ok := RepositoryName(repository); !ok || named != owner {
+			return "", errors.New("a repository is not one of its owner's")
 		}
 	}
-	if sorted := slices.Sorted(slices.Values(repositories)); len(slices.Compact(sorted)) != len(repositories) {
-		return errors.New("a repository is named twice")
+	if len(slices.Compact(folded(repositories))) != len(repositories) {
+		return "", errors.New("a repository is named twice")
 	}
-	return nil
+	return owner, nil
 }
 
 func checkGrantPath(path string) error {

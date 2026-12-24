@@ -6,6 +6,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import connection
 
 from .. import github_posture, supply_chain
+from ..cadence_testing import controller_arrived
 from ..checks import Break, Check, Reading, Standing
 from ..connections import security as connection_security
 from ..connections.catalog import connection_catalog
@@ -215,12 +216,12 @@ class ExamplesTests(TestCase):
 
 
 class UnreadCheckTests(TestCase):
-    # No heartbeat: only the readings say whether a controller has run.
     def test_an_unread_check_says_which_cause_holds_it(self):
         connection("tailscale", "example-tailnet")
         cases = {
             "no controller has run": lambda: None,
-            "no read has arrived": lambda: store("example.other"),
+            # Its heartbeat stands for the causes after it.
+            "no read has arrived": controller_arrived,
             "the last read failed": lambda: store(
                 "tailscale.policy", reachable=False, error="Tailscale refused the token."
             ),

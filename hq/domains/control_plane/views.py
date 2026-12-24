@@ -446,8 +446,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         record = self.record
-        if record["removal"]["pending"]:
-            return self._copies()
         key = record["key"]
         capabilities = self.capabilities
         drifted = bool(holding(record["conditions"], DRIFTED))
@@ -488,8 +486,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         if provider.material_capability:
             replaces = "replace" if record["status"].get("certificate_available") else ""
             actions.append(PageAction.of(Press(CERTIFICATE_UPLOAD, key, variant=replaces), primary=True))
-        if capabilities.offered.removes:
-            actions.append(PageAction.of(Press(REMOVAL_CAPABILITY, key, variant=capabilities.removal_variant)))
+        if remove := capabilities.offered.remove(key):
+            actions.append(remove)
         return (*actions, *self._copies())
 
     def _copies(self) -> tuple[PageAction, ...]:
@@ -621,7 +619,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         as who asked for it, from the audit row that opened it. Said here too,
         since this page is where an operator asks why a declaration has not moved."""
 
-        held = awaiting_approval(self.record["key"])
+        held = awaiting_approval(self.record["key"], web_principal(self.request.user))
         if not held:
             return None
         asked = asked_by(ApprovalRequest, held)

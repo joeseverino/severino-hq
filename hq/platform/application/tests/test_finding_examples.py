@@ -1,85 +1,42 @@
 """Every finding rule walked through its examples (``finding_examples``)."""
 
 from collections.abc import Iterable, Iterator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
-from importlib import import_module
 from itertools import zip_longest
 from typing import Any
 from unittest import mock
 from urllib.parse import urlsplit
 
-from django.db import transaction
 from django.http import QueryDict
 from django.test import TestCase, override_settings, tag
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import WHOLE, StoredPart
-from hq.platform.core.testing import connection
 
-from .. import hq_self
 from ..action_items import item_key
 from ..action_links import READ_NOW_CAPABILITY, read_now_payload
 from ..attention import finding_why, held_back, standings_of
 from ..dashboard import estate_rows, finding_rows, work_queue
 from ..decisions import doing
-from ..derivation_testing import frozen, uncached
+from ..derivation_testing import uncached
 from ..findings import derived, rules, rules_testing
-from ..findings.derived import _estate, estate_findings, finding_key, raised_findings, read_gate, rule_of
-from ..findings.model import Finding, FindingRule
-from ..findings.rules import RULE_MODULES, rule_for
+from ..findings.derived import _estate, estate_findings, finding_key, raised_findings, read_gate
+from ..findings.model import Finding, FindingRule, rule_of
+from ..findings.rules import rule_for
 from ..findings.steps import OfferedPress
-from ..host_sections import HOST_DOMAINS
-from ..inventory_testing import store
 from ..projection import projection_scope
 from ..security import cli_principal
 from ..tone import Tone
 from ..topology_model import Topology
-from .finding_examples import AT, Ago, Example, Examples, Raised, Stored
+from .finding_estates import as_examples_are, examples_of, rule_modules, standing
+from .finding_examples import Example, Raised, Stored
 from .finding_offers import every_door_offers_one_answer
-from .host_only import host_only
 
 # Where the queue keeps a finding of a rule about the estate rather than a section's records.
 ESTATE = "hq.infrastructure"
-LOOPBACK = ("127.0.0.1", "::1")
-
-
-def rule_modules() -> tuple[Any, ...]:
-    """Every module that declares rules: the platform's, then each host section's its descriptor names."""
-
-    sections = (descriptor for descriptor in HOST_DOMAINS if descriptor.integration.findings is not None)
-    return (*RULE_MODULES, *(import_module(f"{descriptor.apps[0]}.findings") for descriptor in sections))
-
-
-def examples_of(module: Any) -> tuple[Examples, ...]:
-    """A platform rule module's examples beside the rest under ``finding_examples``, a section's in its own tests."""
-
-    if not module.__name__.startswith("hq.platform.application."):
-        return import_module(f"{module.__package__}.tests.finding_examples").EXAMPLES
-    path = module.__name__.removeprefix("hq.platform.application.")
-    return import_module(f"hq.platform.application.tests.finding_examples.{path}").EXAMPLES
-
-
-def _written(value: Any) -> Any:
-    if isinstance(value, Ago):
-        return value.written()
-    if isinstance(value, dict):
-        return {key: _written(item) for key, item in value.items()}
-    if isinstance(value, list | tuple):
-        return [_written(item) for item in value]
-    return value
-
-
-def _store(readings) -> None:
-    for kind, reading in readings.items():
-        records, fields = (reading.records, reading.fields) if isinstance(reading, Stored) else (reading, {})
-        store(kind, *(_written(record) for record in records), **fields)
-
-
-def a_controller() -> None:
-    """The controller every example's estate is read by, on its own machine."""
-
-    connection("tailscale", "example-tailnet")
+# Each consequence and the cause that is never raised without it, since what is read says both or neither.
+TOGETHER = {("connection-not-answering", "connections-lost"), ("kind-never-swept", "controller-sweep-stale")}
 
 
 class Walked:
@@ -90,7 +47,6 @@ class Walked:
         # The operator the queue reads as, so the queue is answered from
         # the findings read here rather than deriving them again.
         operator = cli_principal()
-        hq_self.host_addresses.return_value = frozenset({*LOOPBACK, *example.hq_at})
         # Derived first, as a page derives them, so what the rule reads is
         # read inside the derivation that keeps it, where words copied
         # into fixed text are refused, rather than served it ready-made.
@@ -103,23 +59,6 @@ class Walked:
         queue = work_queue() if beside else ()
         self.queued = {each["key"] for item in queue for each in (item, *item["consequences"])}
         self.subjects = {node.id: node for node in self.topology.nodes}
-
-
-@contextmanager
-def standing(example: Example) -> Iterator[None]:
-    """``example``'s estate stored for the block to read, nothing derived of
-    it kept, and taken back after it."""
-
-    with transaction.atomic():
-        a_controller()
-        _store(example.readings)
-        with (
-            _entered(example.given() if example.given else None),
-            override_settings(**example.settings),
-            uncached(),
-        ):
-            yield
-        transaction.set_rollback(True)
 
 
 @contextmanager
@@ -182,12 +121,6 @@ def _unread(row: ProviderInventory) -> dict[str, dict[str, Any]]:
     }
 
 
-def _entered(held: object) -> AbstractContextManager[object]:
-    """What ``given`` returned, where it is what the estate is read inside."""
-
-    return held if isinstance(held, AbstractContextManager) else nullcontext()
-
-
 def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
     """What ``finding`` says, in the terms ``raised`` states it in: its
     reason, evidence, steps and lead only where ``raised`` names them."""
@@ -246,13 +179,7 @@ class EveryRuleTests(TestCase):
     that the reading would not raise, as if a failure read as nothing there."""
 
     def setUp(self):
-        self.enterContext(frozen(AT))
-        # An example states its whole estate, so no extension the suite
-        # composes adds to what a rule reads.
-        self.enterContext(host_only())
-        # Where HQ answers, set by each walk: one patch for them all, since
-        # ending one reads every module for a copy of it.
-        self.enterContext(mock.patch.object(hq_self, "host_addresses"))
+        self.enterContext(as_examples_are())
 
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
         for module in rule_modules():
@@ -264,6 +191,8 @@ class EveryRuleTests(TestCase):
     def test_every_example_of_every_rule(self):
         walked_beside = quieted = False
         self.kept_from = 0
+        # Each cause a rule declares (``Follows``), by how some example shows it.
+        shown: dict[str, set[tuple[str, str]]] = {"both": set(), "cause": set(), "consequence": set()}
         for module in rule_modules():
             # As HQ composes it: raised under the section that declares it.
             rules = {rule.name: rule_for(rule.name) for rule in module.RULES}
@@ -273,11 +202,12 @@ class EveryRuleTests(TestCase):
                 of_failure = {raised.said for example in examples.fires if _fails(example) for raised in example.raises}
                 spoke: set[str] = set()
                 beside: tuple[int, Example, set[str]] | None = None
-                for index, example in enumerate((*examples.fires, *examples.quiet)):
-                    fires = index < len(examples.fires)
+                for index, example in enumerate((*examples.fires, *examples.quiet), 1):
+                    fires = index <= len(examples.fires)
                     with self.subTest(rule=rule.name, example=index), standing(example):
                         walked = self._walk(rule, example, beside=fires)
                         others = _others(rule, walked.every)
+                        _show(shown, walked.every)
                         if fires:
                             with self.subTest(names="unserved"):
                                 quieted |= self._walk_unserved(rule, example, walked)
@@ -290,6 +220,10 @@ class EveryRuleTests(TestCase):
                     with self.subTest(rule=rule.name, example=beside[0], detector="raises"), standing(beside[1]):
                         self._walk_raising(rule, beside[1], beside[2])
                     walked_beside |= bool(beside[2])
+        for way, seen in shown.items():
+            with self.subTest(way=way):
+                missing = _declared() - seen
+                self.assertEqual(missing, TOGETHER if way == "cause" else set(), "an example shows each declared cause")
         self.assertTrue(walked_beside, "some rule raises beside another rule's findings")
         self.assertTrue(self.kept_from, "some reader is told a press is an operator's")
         self.assertTrue(quieted, "some rule's finding about a name is quiet once the name serves nothing")
@@ -435,6 +369,29 @@ def _others(rule: FindingRule, every: Iterable[Finding]) -> set[str]:
 
     keys = (finding_key(each) for finding in every for each in (finding, *finding.consequences))
     return {key for key in keys if rule_of(key) not in (rule.name, "check-could-not-run")}
+
+
+def _declared() -> set[tuple[str, str]]:
+    """Each cause the platform's rules declare, as the consequence's rule and the cause's."""
+
+    return {(rule.name, each.cause) for rule in rules.RULES for each in rule.follows}
+
+
+def _show(shown: dict[str, set[tuple[str, str]]], every: Iterable[Finding]) -> None:
+    """Note in ``shown`` each declared cause ``every`` holds with its consequence, and each of the two without the other."""
+
+    found = {finding_key(each): each for finding in every for each in finding.every}
+    both = {
+        (finding.rule, cause.rule): (finding, cause)
+        for finding in found.values()
+        for each in finding.follows
+        if (cause := found.get(each.key)) is not None
+    }
+    raised = {finding.rule for finding in found.values()}
+    shown["both"] |= both.keys()
+    for consequence, cause in _declared() - both.keys():
+        shown["cause"] |= {(consequence, cause)} if cause in raised else set()
+        shown["consequence"] |= {(consequence, cause)} if consequence in raised else set()
 
 
 def _section(finding: Finding) -> str:

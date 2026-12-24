@@ -51,7 +51,7 @@ def _may_cancel(operation: OperationRequest, principal: Principal) -> bool:
     """A person cancels any run they have the authority to ask for. An agent
     cancels only a run it asked for, and another's reads as no run at all."""
 
-    return held_answer.reads_every_hold(principal) or _asked_it(operation, principal)
+    return held_answer.is_no_credential(principal) or _asked_it(operation, principal)
 
 
 def _unclaimed(operation: OperationRequest) -> Reading:
@@ -122,7 +122,7 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
             needs=CANCELLABLE,
             execution_notes=(
                 "Find the run, and refuse one you may not ask for, or another agent's.",
-                "Mark it cancelled, so nothing runs, and the next run of its record or machines can be asked.",
+                "Mark it cancelled, so nothing runs, and the next run of its playbook or machines takes its turn.",
             ),
             label="Cancel run",
             # Read on a held cancel's card, after "example-agent wants to".

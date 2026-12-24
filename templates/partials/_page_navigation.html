@@ -7,7 +7,7 @@ when JavaScript is unavailable.
   <span class="visually-hidden">{{ navigation.label }}</span>
   <ol class="page-nav-list">
     {% for item in navigation.items %}
-      <li><a href="{{ item.url }}" data-page-nav-link>{{ item.label }}</a></li>
+      <li><a{{ item.url|href }} data-page-nav-link>{{ item.label }}</a></li>
     {% endfor %}
   </ol>
 </nav>

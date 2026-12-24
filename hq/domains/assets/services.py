@@ -3,21 +3,29 @@
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from functools import partial
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, TypedDict
 
 from pydantic import Field
 
 from hq.domains.assets.models import ASSET_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, Asset
-from hq.platform.application.answer_fields import PageUrl, RecordSlug, UpdatedAt
+from hq.platform.application.answer_fields import (
+    LinkedContent,
+    LinkedDocs,
+    LinkedExpenses,
+    PageUrl,
+    RecordSlug,
+    UpdatedAt,
+)
+from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.command_fields import Describe, Names, Refers
 from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.projection import addressable, listing
 from hq.platform.application.records.fields import Notes, OneOf, Slug
-from hq.platform.application.records.links import linked
+from hq.platform.application.records.links import newest_expenses, slugs
 from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind
+from hq.platform.application.sensitivity import safe_doc_ids
 lazy from hq.platform.application import zones
 
 # An asset's fields as its command writes them and its row reads them back, each said once.
@@ -94,24 +102,31 @@ class AssetCommand:
     infrastructure: Annotated[AssetInfrastructure, Field(title="This is")] = ""
 
 
-def serialize_asset(asset: Asset, *, relationships: bool = False) -> dict[str, Any]:
-    return linked(
-        row(asset, AssetRow, url=entity_link(Kind.ASSET, asset.slug).url),
-        asset,
-        relationships=relationships,
-        projects=asset.related_projects,
-    )
+def _row(asset: Asset) -> AssetRow:
+    return row(asset, AssetRow, url=entity_link(Kind.ASSET, asset.slug).url)
 
 
-def list_assets(*, limit: int = 50) -> dict[str, Any]:
-    return listing(Asset, serialize_asset, limit=limit)
+def serialize_asset(asset: Asset) -> AssetRecord:
+    return {
+        **_row(asset),
+        "relationships": {
+            "projects": slugs(asset.related_projects),
+            "documentation": safe_doc_ids(asset.documentation_records),
+            "content": slugs(asset.content_items),
+            "expense_ids": newest_expenses(asset.expenses),
+        },
+    }
 
 
-def get_asset(slug: str) -> dict[str, Any]:
+def list_assets(*, limit: int = 50) -> ResourceCollection:
+    return listing(Asset, _row, limit=limit)
+
+
+def get_asset(slug: str) -> AssetRecord:
     return addressable(Asset, serialize_asset, slug)
 
 
-save_asset = linked_saver("assets", partial(serialize_asset, relationships=True))
+save_asset = linked_saver("assets", serialize_asset)
 
 
 class AssetRow(TypedDict):
@@ -133,3 +148,18 @@ class AssetRow(TypedDict):
     notes: Notes
     infrastructure: AssetInfrastructure
     updated_at: UpdatedAt
+
+
+class AssetLinks(TypedDict):
+    """The records an asset is linked to."""
+
+    projects: Annotated[list[str], Describe("Slugs of the projects that use this asset, sorted.")]
+    content: LinkedContent
+    documentation: LinkedDocs
+    expense_ids: LinkedExpenses
+
+
+class AssetRecord(AssetRow):
+    """One asset with the records it is linked to."""
+
+    relationships: AssetLinks

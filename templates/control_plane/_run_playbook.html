@@ -1,6 +1,6 @@
 {% comment %}
 The body of a machine's "Run playbook" dialog: each playbook its
 reader may run on the machine (`automation_runs.playbooks_on`), linked to its
-Run page with the machine chosen, refused saying why while a run is in its way.
+Run page with the machine chosen.
 {% endcomment %}
-{% list %}{% for playbook, held in playbook_entries %}<li>{% if held %}{% include "partials/_page_action.html" with action=held extra="compact" only %}{% else %}<a href="{{ playbook.url }}">{{ playbook.title }}</a>{% endif %}</li>{% endfor %}{% endlist %}
+{% list %}{% for playbook in playbooks %}<li><a{{ playbook.url|href }}>{{ playbook.title }}</a></li>{% endfor %}{% endlist %}

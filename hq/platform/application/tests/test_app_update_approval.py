@@ -186,10 +186,10 @@ class ApproveUpdateTests(TestCase):
         shown = preview(ApprovalRequest.objects.get())
 
         self.assertEqual(shown.more_url, "https://github.com/example/alpha/pull/7/files")
+        self.assertEqual([(row.label, row.after) for row in shown.rows], [("app", "v1.2.1")])
         self.assertEqual(
-            {row.label: row.after for row in shown.rows},
+            {fact.label: fact.said.text for fact in shown.facts},
             {
-                "app": "v1.2.1",
                 "Interrupts resolving": "hq.example.com",
                 "Interrupts routing": "wiki.example.com",
                 "Interrupts serving": "wiki.example.com",
@@ -198,7 +198,79 @@ class ApproveUpdateTests(TestCase):
         # The press says so before it is made.
         operator(self.client)
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
-        self.assertIn("Interrupts resolving 1 name", page.context["view"].container.state.approval.said)
+        self.assertIn("Interrupts resolving hq.example.com", page.context["view"].container.state.approval.said)
+
+    def test_a_card_names_every_other_app_its_pull_releases_and_a_merge_of_one_more_stales_it(self):
+        from django.utils import timezone
+
+        from hq.platform.core.testing import declare, operator
+
+        from ..approval_review import change_said, preview
+        from ..attention import INFRASTRUCTURE, raised
+
+        # Two apps run beside the update's own, and the machine's last pull named web, never kuma.
+        machine = declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
+        spec = {"host": APP, "name": "web", "connection_ref": "example-portainer", "serves_ports": [8080]}
+        declare("example-box-web", "portainer.container", spec)
+        spec = {"domain_names": ["web.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.5"}
+        declare("example-web-proxy", "npm.proxy_host", {**spec, "forward_port": 8080})
+        names = ("app", "web", "kuma")
+        files = [{"host": APP, "name": name, "config_files": [f"/srv/apps/{name}/compose.yaml"]} for name in names]
+        store("portainer.compose_project", *files)
+        OperationRequest.objects.create(
+            resource=machine,
+            action=OperationRequest.Action.RUN,
+            state=OperationRequest.State.SUCCEEDED,
+            completed_at=timezone.now(),
+            requested_actor=PERSON.actor,
+            requested_interface=PERSON.interface,
+            idempotency_key="example-last-pull",
+            result={
+                "stated": receipt(apps=[{"project": name, "result": "ok", "changed": False} for name in names[:2]])
+            },
+        )
+
+        def on_main(head=MERGED, pulls=(), **pins):
+            images = [{"path": f"compose/{name}/compose.yaml", "image": image} for name, image in pins.items()]
+            compose = [f"compose/{name}/compose.yaml" for name in names]
+            github(compose=compose, compose_images=images, head={"sha": head}, updater=UPDATER, pull_requests=pulls)
+
+        def held():
+            return ApprovalRequest.objects.latest("created_at")
+
+        def facts():
+            return {fact.label: fact.said.text for fact in preview(held()).facts}
+
+        opened, others = [pull(moves=[moved()])], {"kuma": "example/kuma:2"}
+        on_main(pulls=opened, **others)
+        self.press(principal=AGENT)
+        self.assertEqual(str(change_said(held())), "app: v1.2.0 to v1.2.1")
+
+        # Web's own update merges on GitHub between the look and the press.
+        others["web"] = "example/web:1.1.0"
+        on_main(pulls=opened, **others)
+        self.assertEqual(decided(ApprovalRequest.objects.get()), ApprovalRequest.State.STALE)
+        self.press(principal=AGENT, key="example-approve-again")
+        reached = {"Also releases": "web 1.1.0", "Interrupts serving": "web.example.com"}
+        self.assertEqual(facts(), reached)
+        self.assertIn("also releases web", change_said(held()))
+
+        # The update's own merged on GitHub too, its apply says the same.
+        on_main(app=PINNED, **others)
+        payload = {"repository": "example/alpha", "app": "app", "head_sha": MERGED}
+        asked = run_capability(APPLY_UPDATE, payload, principal=AGENT, idempotency_key="example-apply").answer
+        self.assertEqual(asked["status"], "awaiting_approval", asked)
+        self.assertEqual(facts(), reached)
+        # So do the row and the page a person presses it on.
+        (row,) = (each for each in raised(INFRASTRUCTURE) if each.claim == "Update app")
+        self.assertIn("also releases web", row.gist)
+        operator(self.client)
+        page = self.client.get(row.primary.url, follow=True).content.decode().replace("<wbr>", "")
+        for words in (*reached, *reached.values()):
+            self.assertIn(words, page)
+        # Web taken back since it was asked, the page an open update is applied from says so.
+        on_main(app=PINNED, kuma=others["kuma"])
+        self.assertNotContains(self.client.get(row.primary.url, follow=True), "Also releases")
 
     def test_one_press_over_several_approves_each_as_drawn_and_one_whose_head_moved_is_refused_and_said(self):
         from django.contrib import messages

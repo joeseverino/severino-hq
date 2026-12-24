@@ -10,13 +10,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/host/hosttest"
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
 )
 
 // container is one container as docker would list it.
@@ -152,7 +150,7 @@ func TestRootActsOnlyOnAUnitTheMachineVouchesFor(t *testing.T) {
 	var cases []asked
 	for _, unit := range []string{"hermes.service", "example-apps.service"} {
 		for _, verb := range Verbs {
-			cases = append(cases, asked{line: Request(verb, unit) + "\n", ran: "systemctl " + verb + " -- " + unit})
+			cases = append(cases, asked{line: Request(verb, unit), ran: "systemctl " + verb + " -- " + unit})
 		}
 	}
 	// A shipped unit's start or restart is queued without waiting.
@@ -207,7 +205,7 @@ func TestRootActsOnlyOnAUnitTheMachineVouchesFor(t *testing.T) {
 			c.arrange(m, runner)
 		}
 
-		result := runner.Serve(context.Background(), strings.NewReader(c.line))
+		result := runner.Run(context.Background(), c.line)
 
 		ran := slices.DeleteFunc(m.Lines(), func(call string) bool { return !strings.HasPrefix(call, "systemctl ") })
 		if c.ran != "" && (result.Outcome != Done || !slices.Equal(ran, []string{c.ran})) ||
@@ -223,7 +221,7 @@ func TestAShippedUnitIsRefusedWhileADeployHoldsTheRelease(t *testing.T) {
 	m := estate(t)
 	runner := &Runner{Units: m, Command: m.Command, DeployLock: filepath.Join(t.TempDir(), "deploy.lock"),
 		Shipped: func() ([]string, error) { return []string{"example-job.timer"}, nil }}
-	release, err := host.Lock{Path: runner.DeployLock}.Exclusive(context.Background())
+	release, err := flock.Lock{Path: runner.DeployLock}.Exclusive(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,69 +251,17 @@ func TestServeAnswersOneLineOfJSON(t *testing.T) {
 	}
 }
 
-func nonblocking(t *testing.T, file *os.File) bool {
-	t.Helper()
-	flags, err := unix.FcntlInt(file.Fd(), unix.F_GETFL, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return flags&unix.O_NONBLOCK != 0
-}
-
-// Reading the peer leaves the connection as systemd handed it, so a request
-// that arrives after the check is still waited for and read.
-func TestAdmittingASocketLeavesItBlockingForTheRequest(t *testing.T) {
-	client, stdin := hosttest.Connection(t)
-	if nonblocking(t, stdin) {
-		t.Fatal("the connection was not handed over blocking")
-	}
-	// This test's account is refused unless it is root; what matters here is
-	// what reading the peer leaves behind.
-	_ = admit(stdin)
-	if nonblocking(t, stdin) {
-		t.Fatal("reading the peer made the connection nonblocking")
-	}
-	m := estate(t)
-	in := &firstRead{File: stdin, started: make(chan struct{})}
-	served := make(chan Result)
-	go func() {
-		runner := &Runner{EUID: 0, Units: m, Command: m.Command}
-		served <- runner.Serve(t.Context(), in)
-	}()
-	<-in.started
-	if _, err := client.Write([]byte("stop hermes.service\n")); err != nil {
-		t.Fatal(err)
-	}
-	if result := <-served; result.Outcome != Done {
-		t.Fatalf("%+v", result)
-	}
-}
-
-// firstRead says when its reader first asks for the request, so the request
-// can be written after the read has begun.
-type firstRead struct {
-	*os.File
-	started chan struct{}
-	once    sync.Once
-}
-
-func (r *firstRead) Read(p []byte) (int, error) {
-	r.once.Do(func() { close(r.started) })
-	return r.File.Read(p)
-}
-
 // A socket's peer is the boundary: one from this test's own account, which
 // is neither root nor HQ's, is refused before the request is read.
 func TestASocketPeerOfAnotherAccountIsRefused(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("run as root, the peer is root")
 	}
-	_, file := hosttest.Connection(t)
-	if err := admit(file); err == nil {
-		t.Fatal("a peer of another account was admitted")
-	}
-	if err := admit(strings.NewReader("stop hermes.service")); err != nil {
-		t.Fatalf("a carrier that is not a socket was refused: %v", err)
+	_, stdin := hosttest.Connection(t)
+	var out strings.Builder
+	Main(t.Context(), 0, stdin, &out, nil)
+	if !strings.Contains(out.String(), "may not ask") {
+		t.Fatalf("a peer of another account was answered %q", out.String())
 	}
 }
 
@@ -330,19 +276,16 @@ func FuzzRequest(f *testing.F) {
 		"", "stop", "stop hermes.service extra", "stop  hermes.service", "stop\thermes.service", "kill hermes.service",
 		"stop hermes", "stop hermes.socket", "stop getty@tty1.service", "stop ../hermes.service", "stop --now", "stop -hermes.service",
 		"stop hermes.service\r\n", "start example-job@.service", "enable example-job.service.d/limits.conf",
-		"stop " + strings.Repeat("a", RequestLimit) + ".service", "stop " + strings.Repeat("a", RequestLimit-14) + ".service\n",
+		"stop " + strings.Repeat("a", 256) + ".service", "stop " + strings.Repeat("a", 242) + ".service\n",
 	} {
 		f.Add([]byte(line))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		line, err := ReadRequest(bytes.NewReader(data))
+		line, err := callers.Request(bytes.NewReader(data))
 		if err != nil {
-			if _, typed := errors.AsType[refusal](err); !typed {
-				t.Fatalf("an untyped refusal: %v", err)
-			}
 			return
 		}
-		if strings.Contains(line, "\n") || len(line) >= RequestLimit || !bytes.HasPrefix(data, []byte(line)) {
+		if strings.Contains(line, "\n") || len(line) >= 256 || !bytes.HasPrefix(data, []byte(line)) {
 			t.Fatalf("read %q from %q", line, data)
 		}
 		ran := false

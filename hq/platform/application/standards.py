@@ -63,7 +63,7 @@ class CheckResult:
         return self.check.scope
 
     @property
-    def tone(self) -> str:
+    def tone(self) -> Tone:
         if self.passes:
             return Tone.GOOD
         if self.state == Standing.UNMET and self.enforced:

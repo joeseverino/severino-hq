@@ -346,11 +346,10 @@ class TopologyView(PageMixin, TemplateView):
         by_id = {node.id: node for node in topology.nodes}
         hops = dict(trace.hops) if trace else {}
         neighbors: dict[str, set[str]] = {node.id: set() for node in topology.nodes}
-        # An edge is a verb with a direction. Collapsing it to an undirected
-        # neighbor set answers "is this related" and throws away "how" and
-        # "which way", which is the only part an operator is actually reading.
-        # Both ends get a row so a node can state its relationships from where
-        # it stands, without the reader re-deriving the arrow.
+        # Collapsing an edge to an undirected neighbor set answers "is this
+        # related" and throws away "how" and which end depends on which, the
+        # only part an operator is actually reading. Both ends get a row, so a
+        # node states its relationships from where it stands.
         relations: dict[str, list[dict[str, Any]]] = {node.id: [] for node in topology.nodes}
         for edge in topology.edges:
             if edge.source not in neighbors or edge.target not in neighbors:
@@ -367,7 +366,7 @@ class TopologyView(PageMixin, TemplateView):
             relation = RELATIONS.get(edge.kind)
             relations[edge.source].append(
                 {
-                    "direction": "out",
+                    "direction": _toward(edge, edge.target),
                     "rank": relation_rank(edge),
                     "label": edge.label,
                     "other": by_id[edge.target],
@@ -378,7 +377,7 @@ class TopologyView(PageMixin, TemplateView):
             )
             relations[edge.target].append(
                 {
-                    "direction": "in",
+                    "direction": _toward(edge, edge.source),
                     "rank": relation_rank(edge),
                     # Said from where this node stands: a machine "Serves" a
                     # service that "Runs on" it.
@@ -396,7 +395,7 @@ class TopologyView(PageMixin, TemplateView):
             rows = sorted(
                 relations[node.id],
                 key=lambda row: (
-                    row["direction"],
+                    ("in", "out", "").index(row["direction"]),
                     row["rank"],
                     row["label"],
                     row["other"].label.casefold(),
@@ -490,6 +489,13 @@ class TopologyNodeView(TemplateView):
             raise Http404("No such node.")
         context.update(item=items[0])
         return context
+
+
+def _toward(edge, other: str) -> str:
+    """How ``edge`` stands to its ``other`` end: "in" from one that depends on
+    this end, "out" to one this end depends on, "" where neither does."""
+
+    return {"": "", other: "in"}.get(edge.dependent, "out")
 
 
 def _traffic(node) -> Fact:

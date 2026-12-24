@@ -43,7 +43,6 @@ AFTER = {
         "hq.platform.application.avatars",
         "hq.platform.application.oci_registry",
         "hq.domains.control_plane.dns_lookup",
-        "hq.domains.content.content_sync",
     ),
 }
 # What the timed run writes on stderr before a path's loads, the path's name after it.

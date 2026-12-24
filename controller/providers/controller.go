@@ -88,7 +88,7 @@ func (c *Controller) locked(kind runtime.ResourceKind, action string) (string, b
 // Execute runs one action. A locked action is refused with the registry's own
 // reason; a write goes only through connections that declare manages, or on
 // this controller's own machine for a kind the registry says acts there.
-func (c *Controller) Execute(ctx context.Context, resource runtime.Resource, action string, apply bool) (runtime.Result, error) {
+func (c *Controller) Execute(ctx context.Context, resource runtime.Resource, action string) (runtime.Result, error) {
 	if reason, locked := c.locked(resource.Kind, action); locked {
 		return runtime.Result{}, &ProviderError{Message: reason}
 	}
@@ -96,16 +96,14 @@ func (c *Controller) Execute(ctx context.Context, resource runtime.Resource, act
 	if !ok {
 		return runtime.Result{}, &ProviderError{Message: string(resource.Kind) + "/" + action, Err: ErrUnsupported}
 	}
-	if apply {
-		if err := c.refuseUnlessManaged(resource.Kind, resource.Spec); err != nil {
-			return runtime.Result{}, err
-		}
+	if err := c.refuseUnlessManaged(resource.Kind, resource.Spec); err != nil {
+		return runtime.Result{}, err
 	}
 	observed := resource.Observed
 	if observed == nil {
 		observed = Object{}
 	}
-	return handler(ctx, resource.Spec, observed, apply)
+	return handler(ctx, resource.Spec, observed)
 }
 
 func (c *Controller) sshRefs() map[string]bool {
@@ -211,7 +209,7 @@ func (c *Controller) probeSSH(ctx context.Context, ref string) (ProbeResult, err
 }
 
 func failureOf(err error) runtime.FailureClass {
-	failure, _, _ := runtime.Classify(err)
+	failure, _ := runtime.Classify(err)
 	return failure
 }
 
@@ -307,21 +305,17 @@ func (c *Controller) readKind(ctx context.Context, reader Reader) runtime.KindRe
 	ledger := &refusals{}
 	records, err := reader(context.WithValue(ctx, refusalKey{}, ledger))
 	if errors.Is(err, errCarried) {
-		return runtime.KindReport{OK: true, Records: []any{}, Carried: true, RefusedParts: ledger.entries}
+		return runtime.KindReport{OK: true, Records: []any{}, Carried: true, RefusedParts: ledger.entries, LeftUnread: ledger.unread}
 	}
 	if err != nil {
-		_, refusal, reason := runtime.Classify(err)
+		_, refusal := runtime.Classify(err)
 		said, detail := runtime.Said(err)
-		report := runtime.KindReport{OK: false, Records: []any{}, Error: runtime.ReportText(said), Detail: runtime.ReportText(detail), Refusal: refusal}
-		if refusal == runtime.RefusalCredential && reason != "" {
-			report.Error, report.Detail = runtime.ReportText(reason), ""
-		}
-		return report
+		return runtime.KindReport{OK: false, Records: []any{}, Error: runtime.ReportText(said), Detail: runtime.ReportText(detail), Refusal: refusal, RetryAt: runtime.RetryAt(err)}
 	}
 	if records == nil {
 		records = []any{}
 	}
-	return runtime.KindReport{OK: true, Records: records, RefusedParts: ledger.entries}
+	return runtime.KindReport{OK: true, Records: records, RefusedParts: ledger.entries, LeftUnread: ledger.unread}
 }
 
 // Inventory is what each provider holds of the kinds read names, each of its

@@ -13,7 +13,6 @@ from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.recorder import MigrationRecorder
 from django.http import JsonResponse
 
-from hq.platform.application.plugins import plugin_health
 from hq.platform.core.static import collected
 from hq.platform.core.write_bounds import NOTHING, writes
 
@@ -51,7 +50,7 @@ def health_live(_request):
 
 @writes(NOTHING)
 @login_not_required
-def health_ready(request):
+def health_ready(_request):
     """Prove HQ can safely serve traffic without disclosing configuration."""
 
     checks = {}
@@ -74,17 +73,6 @@ def health_ready(request):
     # The image carries its assets and a start collects none, so an image
     # built without them is not ready. Read once, when the storage loads.
     checks["assets"] = settings.STATIC_LIVE or collected()
-    # Aggregated for anonymous callers, itemized for signed-in ones.
-    #
-    # This endpoint answers without a credential, because a container
-    # healthcheck cannot sign in. A probe only needs to know whether HQ can
-    # serve traffic at all; which extension is unhealthy is an operator's
-    # question, and is answered to operators.
-    plugins = plugin_health()
-    if plugins:
-        checks["plugins"] = all(plugins.values())
-        if request.user.is_authenticated:
-            checks.update({f"plugin:{key}": value for key, value in plugins.items()})
     ready = all(checks.values())
     return JsonResponse(
         {"status": "ok" if ready else "unavailable", "checks": checks},

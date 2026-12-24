@@ -30,7 +30,7 @@ says its state.
       </div>
       <div class="insight-said">
       <h{{ level|default:3 }} class="insight-title">
-        {% if item.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
+        {% if item.url %}<a{{ item.url|href }}>{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
       </h{{ level|default:3 }}>
       {% headed %}
       {% if item.body %}<p class="insight-body">{{ item.body }}</p>{% endif %}

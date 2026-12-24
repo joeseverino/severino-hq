@@ -1,7 +1,6 @@
 """What the gates answer the browser with: the origin, the static files and the face they are drawn in."""
 
 import mimetypes
-import os
 import re
 from functools import cache
 from pathlib import Path
@@ -25,25 +24,6 @@ NONCE = "hq-browser-gate"
 # a reader whose font arrived in time sees.
 _LATE_FACE = re.compile(rb"font-display:\s*optional")
 
-# A reader whose Inter came late reads the page in the next face of the
-# stylesheet's own stack (`--font`, tokens.css): the platform's system face.
-# `HQ_BROWSER_FACE=fallback` (the browser tasks' `--fallback-face`) withholds
-# Inter's face, so every page is drawn that way and a layout that holds only
-# at Inter's widths fails.
-_INTER = re.compile(rb"@font-face\s*\{[^}]*font-family:\s*Inter;[^}]*\}")
-
-
-def in_the_face(css):
-    """``css`` as the gate draws it: in Inter, waited for, or with Inter's
-    face withheld, in the next face of the stack."""
-
-    face = os.environ.get("HQ_BROWSER_FACE") or "inter"
-    if face not in {"inter", "fallback"}:
-        raise ValueError("HQ_BROWSER_FACE must be inter or fallback.")
-    if face == "fallback":
-        css = _INTER.sub(b"", css)
-    return _LATE_FACE.sub(b"font-display: block", css)
-
 
 @cache
 def static_file(name):
@@ -56,5 +36,5 @@ def static_file(name):
     content_type = mimetypes.guess_type(asset)[0] or "application/octet-stream"
     body = Path(asset).read_bytes()
     if content_type == "text/css":
-        body = in_the_face(body)
+        body = _LATE_FACE.sub(b"font-display: block", body)
     return content_type, body

@@ -10,6 +10,7 @@ from pathlib import Path
 from playwright.sync_api import Page, sync_playwright
 
 from demo.serve import serving
+from tools.browser.shots import add_css
 from tools.demo_pages import Visit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +48,7 @@ SHOTS = (
     Shot("dashboard.png", "/", width=1440),
     Shot("service.png", "/infrastructure/services/hq.example.com/", width=1440),
     Shot("ai/agents.png", "/agents/", frame=("header.site-header", "summary:has-text('Defaults')")),
-    Shot("ai/audit.png", "/audit/", frame=("main .page-head", "main tr:has-text('Access denied')"), below=0),
+    Shot("ai/audit.png", "/audit/", frame=("main .page-head", "main tr:has-text('was refused')"), below=0),
     Shot(
         "ai/approvals.png",
         "/audit/?awaiting=1",
@@ -63,14 +64,7 @@ def _open(page: Page, waiting: Visit, origin: str, shot: Shot) -> None:
     if shot.follow:
         waiting.goto(f"{origin}{page.locator(shot.follow).first.get_attribute('href')}")
     # The docs picture HQ itself, so the demo's own corner chip stays out of them.
-    # A constructed sheet, which the page's style-src-elem does not govern.
-    page.evaluate(
-        """() => {
-          const sheet = new CSSStyleSheet();
-          sheet.replaceSync(".demo-foot { display: none; }");
-          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-        }"""
-    )
+    add_css(page, ".demo-foot { display: none; }")
 
 
 def _clip(page: Page, shot: Shot) -> dict[str, float] | None:

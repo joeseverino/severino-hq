@@ -11,10 +11,10 @@
    share a row while both keep a readable width and wrap to a column when
    they cannot, at whatever width the page or card gives them: no breakpoint,
    no per-page columns. */
-.split { margin: 0 0 var(--stack-gap); display: flex; flex-wrap: wrap; gap: var(--layout-gap); }
+.split { display: flex; flex-wrap: wrap; gap: var(--layout-gap); }
 /* min-width:0 so a child that scrolls its own overflow (a wide table in its
    scroll wrapper) cannot force the column open and push the page sideways. */
-.split > * { flex: 1 1 16rem; margin: 0; min-width: 0; }
+.split > * { flex: 1 1 16rem; min-width: 0; }
 .split > :first-child { flex: 2 1 28rem; }
 /* The flow: a run of sibling sections or cards, as many to a row as keep
    each at least --flow-basis wide, and one to a row where that is the whole
@@ -29,7 +29,7 @@
    sets a narrower basis on its flow. */
 .section-flow {
   --flow-basis: 22rem; --tracks-floor: var(--flow-basis); --tracks-gutter: var(--layout-gap);
-  display: flex; flex-wrap: wrap; gap: var(--layout-gap); margin: 0 0 var(--stack-gap);
+  display: flex; flex-wrap: wrap; gap: var(--layout-gap);
 }
 /* A table of two columns or three, a chart or a route needs that width before it shares
    a row, so a flow holding one asks it of every member: a floor on the one
@@ -37,7 +37,7 @@
 .section-flow:has(> .section .chart-frame),
 .section-flow:has(> .section > .section-body > .check-ladder.is-route),
 .section-flow:has(> .section table:not(.month-grid) > thead > tr > :last-child:nth-child(n + 2):nth-child(-n + 3)) { --flow-basis: 29rem; }
-.section-flow > * { flex: 1 1 var(--flow-basis); min-width: 0; margin: 0; }
+.section-flow > * { flex: 1 1 var(--flow-basis); min-width: 0; }
 /* A section holding a table of four columns or more (a month is seven days,
    not columns) takes the whole row, and everything else shares one. The flow
    paints in the markup's order, so what is read and where the keyboard goes is
@@ -57,16 +57,15 @@
 .section-flow > section:first-child:nth-last-child(6) ~ section { flex-basis: max(var(--flow-basis), var(--tracks-6-3-2-1)); }
 /* Cards in a row share its height: every layout stretches its members to
    the row's tallest, so their bottom edges line up and the row reads as one
-   band. The added room goes to what draws taller truthfully, a month's weeks
-   or a table's own frame; anything else leaves it under its content, its foot
-   at the bottom. No padding fills it. */
+   band. The added room goes to a month's weeks, which draw taller
+   truthfully; anything else leaves it under its content, its foot at the
+   bottom. No padding fills it. */
 :is(.split, .section-flow) > .section:not(details) {
   display: flex; flex-direction: column;
 }
-:is(.split, .section-flow) > .section:not(details) > .section-body { flex-grow: 1; }
-:is(.split, .section-flow) > .section:not(details) > .section-body:has(> .section-foot, > .table-scroll:only-child, > .month-grid) { display: flex; flex-direction: column; }
-:is(.split, .section-flow) > .section:not(details) > .section-body > :is(.table-scroll:only-child, .month-grid) { flex-grow: 1; }
-:is(.split, .section-flow) > .section:not(details) > .section-body > .section-foot { margin-block-start: auto; padding-block-start: var(--space-6); }
+:is(.split, .section-flow) > .section:not(details) > .section-body:has(> .section-foot, > .month-grid) { display: flex; flex-direction: column; flex-grow: 1; }
+:is(.split, .section-flow) > .section:not(details) > .section-body > .month-grid { flex-grow: 1; }
+:is(.split, .section-flow) > .section:not(details) > .section-body > .section-foot { margin-block-start: auto; padding-block-start: var(--stack-gap); }
 /* A section laid in the tracks of the grid it stands in (`tracks=True`)
    spans them, its head across them and its body's members in them (subgrid),
    so the members of sections one over another line up, as grouped cards do
@@ -88,8 +87,8 @@
 .card { padding: var(--surface-inset, var(--space-8) var(--space-9)); min-inline-size: 0; }
 /* A card of an account's identity (partials/_identity.html) and its band of counts heads with both on one line once it holds the identity beside four counts across: the account at the start, its counts after it. Narrower, the band takes the line below, as wide as the card. */
 .card:has(> .identity + .facts-band:last-child) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-20); }
-.card > .identity:has(+ .facts-band:last-child) { flex: 1 1 16rem; margin: 0; }
-.card > .identity + .facts-band:last-child { flex: 1 1 calc(48rem + 3 * var(--space-20)); margin: 0; }
+.card > .identity:has(+ .facts-band:last-child) { flex: 1 1 16rem; }
+.card > .identity + .facts-band:last-child { flex: 1 1 calc(48rem + 3 * var(--space-20)); }
 
 /* What sits beside the heading takes the next line when the two do not fit.
    The row starts at the heading: a folded section's toggle mark is an item
@@ -97,14 +96,6 @@
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-6); margin-bottom: var(--space-6); }
 /* A closed fold's head heads nothing, so nothing is spaced below it. */
 .section-fold:not([open]) > .section-head { margin-bottom: 0; }
-/* A heading after a form, a table or a list in the same container starts a
-   section of its own, so it stands as far from what is above it as stacked
-   sections do. Kept at the class's weight, so a container that spaces its
-   parts by a gap still clears it. */
-.section-head:where(:not(:first-child)) { margin-block-start: var(--stack-gap); }
-/* What a form in a section's frame answers stands as far off it, for the
-   same reason; the section's own foot stays the foot's distance. */
-.section-body > .form + :not(.section-foot) { margin-block-start: var(--stack-gap); }
 /* A heading takes the row's width its words need, before what sits beside
    it does, and no more. A long one shares its row with what sits beside it
    while it keeps 20rem there, its words wrapping in what is left, so the
@@ -308,8 +299,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-4);
-  margin: 0 0 var(--space-5);
 }
+.calendar-legend + .activity-calendar { margin-block-start: var(--space-5); }
 /* The count of planned days kept is one phrase: it keeps its line, beside the
    legend while both fit and under it once they do not. */
 .calendar-legend > .count { flex: none; }
@@ -350,11 +341,8 @@
 .prose-list li::marker { color: var(--muted); }
 .prose-list strong { font-weight: 650; }
 /* The line under a section's body that says how to read it ({% foot %}), and
-   the page's own last line (what it is built from): quieter than the body,
-   one step after it. */
-.section-foot { margin: var(--space-6) 0 0; color: var(--muted); font-size: var(--text-sm); }
-/* Among a card's blocks it stands from the next as a table does. */
-.section-foot:not(:last-child) { margin-block-end: var(--space-8); }
+   the page's own last line (what it is built from): quieter than the body. */
+.section-foot { margin: 0; color: var(--muted); font-size: var(--text-sm); }
 .section-foot a { color: var(--muted); font-weight: 500; }
 .section-foot a:hover { color: var(--accent); }
 
@@ -364,12 +352,10 @@
    is a frame like the others and spans its column, so it never reads as cut
    short beside them, and its line fills it. */
 .empty.card {
-  margin: 0 0 var(--stack-gap);
   padding: var(--surface-inset, var(--space-6) var(--space-8));
   color: var(--ink-2);
   font-size: var(--text-sm);
 }
-.empty.card:last-child { margin-bottom: 0; }
 /* The page's last word, nothing but its dialogs after it, is the page's state
    rather than a note in it: it holds the page's width with its line centered,
    so a clean page reads as answered instead of as a box left in a corner. A
@@ -389,7 +375,7 @@
 /* A list of facts (`{% facts %}`): each label beside its value, one pair to
    a row, the label column as wide as its longest label, up to two fifths of
    the list, the values taking the rest. */
-.facts-list { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); align-items: baseline; gap: var(--space-4) var(--space-6); margin: 0 0 var(--stack-gap); font-size: var(--text-sm); }
+.facts-list { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); align-items: baseline; gap: var(--space-4) var(--space-6); margin: 0; font-size: var(--text-sm); }
 .facts-list dt { color: var(--muted); font-weight: 500; }
 .facts-list dd { min-width: 0; margin: 0; color: var(--ink); }
 /* Each fact is a row of the list's columns, its detail under its value, its
@@ -440,20 +426,18 @@
 /* Facts grouped under what they are about: the heading sits closer to its
    facts than the group sits to the next, at the list's own edge, and groups
    that are a heading alone stand as a list's rows do. */
-.facts-group { margin: 0 0 var(--space-4); font-size: var(--text-sm); }
-.facts-group:has(> .facts-list) { margin-bottom: var(--stack-gap); }
+.facts-group { font-size: var(--text-sm); }
+.facts-group:not(:has(> .facts-list)) + .facts-group { margin-block-start: var(--space-4); }
 .facts-heading { margin: 0; }
-.facts-group > .facts-list { margin: var(--space-2) 0 0; }
+.facts-group > .facts-list { margin-block-start: var(--space-2); }
 /* In a table's row, facts are the row's small print. */
 td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); }
 /* In an opened check rung, facts read at the size of the checks beside them,
    apart from them by the rung's own gap. */
-.ladder-body > .facts-list { margin: 0; font-size: var(--text-xs); }
-/* Opened to read more or set above what a form changes, its pairs sit closer,
-   and it ends where what holds it ends. Where only, so a table's row in any
-   of them keeps its own small print. */
+.ladder-body > .facts-list { font-size: var(--text-xs); }
+/* Opened to read more or set above what a form changes, its pairs sit closer.
+   Where only, so a table's row in any of them keeps its own small print. */
 :where(details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) .facts-list { row-gap: var(--space-2); }
-:where(details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) .facts-list:last-child { margin-bottom: 0; }
 /* Addresses, one to a line, each beside its network: the networks in one
    column and the addresses in the next. Its own items only, so a value that
    is a run of its own (a port's service and who is let in) keeps its run. */

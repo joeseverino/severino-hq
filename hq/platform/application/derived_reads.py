@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 
+from .answers.page import ResourceCollection
 from .json_schemas import as_written
 from .labels import Listed
 from .own_addresses import tailnet_sightings
@@ -25,7 +26,7 @@ lazy from .action_items import filter_items
 lazy from .answers.domain import DnsRecordPart, DomainRecord, DomainRow, InsightPart
 lazy from .answers.machine import LoadPart, MachineRecord, PeeringPart, PresencePart
 lazy from .answers.parts import CheckPart, MeasurementPart
-lazy from .answers.path import HopRow, ObservedPart, PathRecord, RoutePart
+lazy from .answers.path import HopRow, ObservedPart, PathRecord, RequestPathPage, RoutePart
 lazy from .answers.reading import ReadingItem, ReadingRecord, RecordItem, record_filter
 lazy from .answers.relationship import JoinedReadingPart, RelationshipsRecord
 lazy from .command_center import estate_search
@@ -66,7 +67,7 @@ def _moment(value: Any) -> str | None:
 # ----- Estate -----------------------------------------------------------------
 
 
-def list_estate(*, principal: Principal) -> dict[str, Any]:
+def list_estate(*, principal: Principal) -> ResourceCollection:
     """The dashboard's estate figures as ``principal`` may read them, each linking to the page that lists it."""
 
     with projection_scope():
@@ -87,7 +88,7 @@ def list_estate(*, principal: Principal) -> dict[str, Any]:
 
 def list_action_items(
     *, principal: Principal, query: str = "", severity: str | None = None, source: str | None = None, limit: int = 50
-) -> dict[str, Any]:
+) -> ResourceCollection:
     """The composed action queue as ``principal`` may read it, filtered the way the action items page filters it."""
 
     with projection_scope():
@@ -149,7 +150,7 @@ def serialize_machine(machine: Any) -> MachineRecord:
     )
 
 
-def list_machines(*, limit: int = 50) -> dict[str, Any]:
+def list_machines(*, limit: int = 50) -> ResourceCollection:
     """Every machine anything reported, as the machine list shows them."""
 
     with projection_scope():
@@ -202,7 +203,7 @@ def _domains() -> list[DomainRow]:
     return found
 
 
-def list_domains(*, limit: int = 50) -> dict[str, Any]:
+def list_domains(*, limit: int = 50) -> ResourceCollection:
     """Every domain HQ declares or a sweep has seen, with the services it holds."""
 
     with projection_scope():
@@ -224,7 +225,7 @@ def get_domain(name: str) -> DomainRecord:
                 DnsRecordPart,
                 declaration=record.resource_key,
                 edits=bool(record.offered and record.offered.edits),
-                removes=bool(record.offered and record.offered.removes),
+                removes=record.offered.removes if record.offered else "",
             )
             for record in told_apart(zone.listed)
         ]
@@ -341,7 +342,7 @@ def get_path(hostname: str) -> PathRecord:
         return serialize_path(path_to(wanted))
 
 
-def list_request_path(*, principal: Principal | None = None) -> dict[str, Any]:
+def list_request_path(*, principal: Principal | None = None) -> RequestPathPage:
     """How the calling request reached HQ, as the connection page shows it,
     an agent's judged by the approval of the device it called from."""
 
@@ -350,6 +351,10 @@ def list_request_path(*, principal: Principal | None = None) -> dict[str, Any]:
         return {
             **page_of([]),
             "unread": ["not read: request, because this caller made no HTTP request to describe"],
+            "hostname": "",
+            "connection": None,
+            "addresses": [],
+            "headers": [],
         }
 
     with projection_scope():
@@ -387,7 +392,7 @@ def _rows(kinds) -> dict[str, ProviderInventory]:
     return {kind: row for kind in kinds if (row := stored_snapshot(kind)) is not None}
 
 
-def list_readings(*, provider: str | None = None, limit: int = 50) -> dict[str, Any]:
+def list_readings(*, provider: str | None = None, limit: int = 50) -> ResourceCollection:
     """Every registered reading kind and whether its last read succeeded."""
 
     kinds = [kind for kind, spec in OBSERVATIONS.items() if provider is None or spec.provider == provider]
@@ -412,7 +417,7 @@ def get_reading(kind: str) -> ReadingRecord:
 
 def list_reading_records(
     *, kind: str | None = None, where: dict[str, Any] | None = None, limit: int = 50
-) -> dict[str, Any]:
+) -> ResourceCollection:
     """Every record of one reading kind, or of every kind, that ``where``'s
     field values keep, as its schema admits it."""
 
@@ -440,7 +445,7 @@ def serialize_provider_sight(found: Any) -> CredentialRecord:
     return row(found, CredentialRecord, tally=tally(found))
 
 
-def list_credentials() -> dict[str, Any]:
+def list_credentials() -> ResourceCollection:
     """Each connection provider and what its credential can see."""
 
     return page_of(credential_sight(), each=serialize_provider_sight)
@@ -455,7 +460,7 @@ def get_credential(provider: str) -> CredentialRecord:
 # ----- Search -----------------------------------------------------------------
 
 
-def search(query: str = "", *, limit: int = 20, principal: Principal) -> dict[str, Any]:
+def search(query: str = "", *, limit: int = 20, principal: Principal) -> ResourceCollection:
     """Machines, services and domains first, then records, as the search page ranks them."""
 
     if not query.strip():

@@ -44,6 +44,12 @@ type Unit struct {
 	Activates string
 }
 
+// up is whether the unit is active, as systemctl is-active counts it
+// (systemctl-is-active.c).
+func (u Unit) up() bool {
+	return slices.Contains([]string{"active", "reloading", "refreshing"}, u.ActiveState)
+}
+
 var (
 	unitRecorded    = api.MustPattern("HostUnitRecord", "properties", "unit")
 	unitWord        = api.MustPattern("HostUnitRecord", "properties", "active")

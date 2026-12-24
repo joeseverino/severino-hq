@@ -16,7 +16,10 @@ from unittest import mock
 from django.test import override_settings
 from django.urls import reverse
 
-from hq.domains.control_plane.models import ApprovalRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.receipts.models import Receipt
 from hq.platform.application.activity_calendar import ActivityCalendar, CalendarDay
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.contracts import Effect
@@ -26,11 +29,12 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tables import Fact
 from hq.platform.application.tests.links import example_command
 from hq.platform.application.ui import ChartSeries, DomainOverview, stacked_bar_chart
+from hq.platform.application.url_query import with_query
 from hq.platform.core import sign_in_key
 from hq.platform.core.example_estate import REQUEST
-from hq.platform.core.example_estate.records import SERVER_ASSET, UNFILED_RECEIPT
+from hq.platform.core.example_estate.records import SERVER_ASSET
 from hq.platform.core.models import AuditLog
-from hq.platform.core.tests import crowding
+from hq.platform.core.tests import crowding, crowding_work
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.estate_pages import ask_as_production
 from hq.platform.core.tests.test_sign_in_key import HostSigner
@@ -268,11 +272,37 @@ def _calendar_day() -> str:
     return Entry.objects.get(location__startswith="An example clinic").get_absolute_url()
 
 
-def _held(capability) -> str:
-    """The page of the crowding agent's held request for ``capability``, where its decision card is."""
+def _held(capability, agent=crowding.AGENT) -> str:
+    """The page of ``agent``'s held request for ``capability``, where its decision card is."""
 
-    held = ApprovalRequest.objects.get(capability=capability, requested_actor=crowding.AGENT)
+    held = ApprovalRequest.objects.get(capability=capability, requested_actor=agent, state="pending")
     return reverse("approvals:request", kwargs={"approval_id": held.pk})
+
+
+def _unfiled(route: str) -> str:
+    """``route`` for the receipt photographed and not yet filed against its expense."""
+
+    return reverse(route, args=[Receipt.objects.get(related_expense=None).pk])
+
+
+def _run(**ended: str) -> str:
+    """The page of the newest run whose fields hold ``ended``."""
+
+    runs = OperationRequest.objects.filter(action=OperationRequest.Action.RUN, **ended)
+    return reverse("jobs:run", args=[runs.latest("created_at").pk])
+
+
+def _release_checked_late() -> str:
+    """The page of the release that went live with a check failed."""
+
+    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
+    (sha,) = {
+        each["sha"]
+        for record in held
+        for each in record.get("deployments", ())
+        if each.get("outcome") == crowding_work.ENDED[0]
+    }
+    return reverse("releases:detail", args=[sha])
 
 
 def _audit_event() -> str:
@@ -335,7 +365,22 @@ PAGES = {
     "asset": (lambda: reverse("assets:detail", args=[SERVER_ASSET]), ExitStack),
     "expense": (_expense, ExitStack),
     "event-form": (lambda: reverse("calendar:entry_new"), ExitStack),
-    "receipt-match": (lambda: reverse("receipts:match", args=[UNFILED_RECEIPT]), ExitStack),
+    "receipt": (lambda: _unfiled("receipts:detail"), ExitStack),
+    "receipt-match": (lambda: _unfiled("receipts:match"), ExitStack),
+    # Each state an agent, a device and a rule can stand in, every rule shown.
+    "agents": (lambda: with_query(reverse("agent_policy"), {"all": "1"}), ExitStack),
+    # Runs that ended each way, one working and one waiting; the page of one
+    # working and of one whose machine refused HQ's key.
+    "runs": (lambda: reverse("jobs:list"), ExitStack),
+    "run-working": (lambda: _run(state="claimed"), ExitStack),
+    "run-refused": (lambda: _run(result__outcome__ending="key_refused"), ExitStack),
+    # A release waiting on its reviewer among those that ended each way, and
+    # the page of one that went live with a check failed.
+    "releases": (lambda: reverse("releases:list"), ExitStack),
+    "release": (_release_checked_late, ExitStack),
+    # A repository's failing checks, open work and alerts.
+    "project-failing": (lambda: reverse("projects:detail", args=["tailnet-hardening"]), ExitStack),
+    "project-updated": (lambda: reverse("projects:detail", args=[crowding_work.UPDATED]), ExitStack),
     "starred": (lambda: reverse("watching"), ExitStack),
     "records": (lambda: reverse("control_plane:list"), ExitStack),
     "record": (lambda: reverse("control_plane:detail", kwargs={"key": crowding.OPERATED}), ExitStack),

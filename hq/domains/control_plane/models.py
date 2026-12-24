@@ -674,7 +674,8 @@ class OperationRequest(TimestampedModel):
         constraints = [
             models.UniqueConstraint(
                 fields=("resource", "action"),
-                condition=models.Q(state__in=("queued", "claimed")),
+                # Runs of one playbook wait side by side, each for its turn (``automation_verdict.waits_its_turn``).
+                condition=models.Q(state="claimed") | (models.Q(state="queued") & ~models.Q(action="run")),
                 name="one_active_operation_per_resource_action",
             ),
             one_of("state", OperationState, "operation_state_is_declared"),
@@ -720,7 +721,9 @@ class OperationHost(models.Model):
     ``host`` is the machine's canonical name, as ``playbook_reach.resolved_hosts``
     gives it: machines are a projection of many readings rather than rows, so
     there is no row to point at. Written with the run, in its transaction, by
-    ``automation_runs.request_run``, its one writer.
+    ``automation_runs.request_run``, its one writer. A ``delegated`` one is a
+    machine only a delegated task acts on: the run holds it as it does the
+    others (``automation_verdict.waits_its_turn``), and is no run "on" it.
 
     ``preview`` is what the run's playbook wrote of what it changes there, or
     would change in check mode, as the worker handed it over
@@ -730,6 +733,7 @@ class OperationHost(models.Model):
 
     operation = models.ForeignKey(OperationRequest, on_delete=models.CASCADE, related_name="hosts")
     host = models.CharField(max_length=253)
+    delegated = models.BooleanField(default=False)
     preview = models.TextField(blank=True)
 
     class Meta:

@@ -1,7 +1,6 @@
 package host
 
 import (
-	"bufio"
 	"cmp"
 	"fmt"
 	"go/ast"
@@ -24,20 +23,15 @@ var shippedUnits = filepath.Join("..", "..", "deploy", "systemd")
 // repeated key.
 func unitValue(t *testing.T, file, key string) string {
 	t.Helper()
-	f, err := os.Open(file)
+	settings, err := fileSettings(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
 	var value string
-	lines := bufio.NewScanner(f)
-	for lines.Scan() {
-		if v, ok := strings.CutPrefix(lines.Text(), key+"="); ok {
-			value = v
+	for _, set := range settings {
+		if set.key == key {
+			value = set.value
 		}
-	}
-	if err := lines.Err(); err != nil {
-		t.Fatal(err)
 	}
 	return value
 }
@@ -198,14 +192,8 @@ func sudoUnitBreaks(t *testing.T, dir string, shipped []string) []string {
 			continue
 		}
 		for _, key := range []string{"NoNewPrivileges", "DynamicUser"} {
-			value, from := "", ""
-			for _, name := range append([]string{unit}, dropInsOf(unit, shipped)...) {
-				if v := unitValue(t, filepath.Join(dir, name), key); v != "" {
-					value, from = v, name
-				}
-			}
-			if systemdTrue(value) {
-				breaks = append(breaks, fmt.Sprintf("%s sets %s=%s, but %s runs hq-host %s, which runs sudo, and sudo-rs refuses to start under no-new-privileges", from, key, value, unit, subcommand))
+			if value, _ := effective(t, dir, unit, key); systemdTrue(value) {
+				breaks = append(breaks, fmt.Sprintf("%s ends with %s=%s, but runs hq-host %s, which runs sudo, and sudo-rs refuses to start under no-new-privileges", unit, key, value, subcommand))
 			}
 		}
 	}
@@ -222,25 +210,18 @@ func effective(t *testing.T, dir, unit, key string) (last string, list []string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range append([]string{unit}, dropInsOf(unit, shipped)...) {
-		f, err := os.Open(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
+	settings, err := unitSettings(dir, unit, shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range settings {
+		if set.key != key {
+			continue
 		}
-		lines := bufio.NewScanner(f)
-		for lines.Scan() {
-			if value, ok := strings.CutPrefix(lines.Text(), key+"="); ok {
-				last = value
-				if value == "" {
-					list = nil
-				}
-				list = append(list, strings.Fields(value)...)
-			}
+		if last = set.value; last == "" {
+			list = nil
 		}
-		f.Close()
-		if err := lines.Err(); err != nil {
-			t.Fatal(err)
-		}
+		list = append(list, strings.Fields(last)...)
 	}
 	return last, list
 }
@@ -307,7 +288,7 @@ func copyUnits(t *testing.T) string {
 }
 
 func TestAUnitThatBreaksARuleIsNamed(t *testing.T) {
-	const sudoRuns = "severino-hq-script-drift.service.d/"
+	const sudoRuns = "severino-hq-script-drift.service"
 	for name, c := range map[string]struct {
 		write map[string]string
 		named string
@@ -322,11 +303,11 @@ func TestAUnitThatBreaksARuleIsNamed(t *testing.T) {
 		"a socket of no stated mode":         {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nDirectoryMode=0700\n"}, "example.socket"},
 		"a socket open to every account":     {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nSocketMode=0666\n"}, "example.socket"},
 		"a service with a start limit":       {map[string]string{"example.service": "[Service]\nExecStart=/bin/true\n"}, "example.service"},
-		"sudo kept from starting":            {map[string]string{sudoRuns + "40-harden.conf": "[Service]\nNoNewPrivileges=yes\n"}, sudoRuns + "40-harden.conf"},
-		"sudo kept from starting everywhere": {map[string]string{"severino-hq-.service.d/40-harden.conf": "[Service]\nNoNewPrivileges=true\n"}, "severino-hq-.service.d/40-harden.conf"},
-		"sudo under an account of no host":   {map[string]string{sudoRuns + "20-dynamic.conf": "[Service]\nDynamicUser=on\n"}, sudoRuns + "20-dynamic.conf"},
+		"sudo kept from starting":            {map[string]string{sudoRuns + ".d/40-harden.conf": "[Service]\nNoNewPrivileges=yes\n"}, sudoRuns},
+		"sudo kept from starting everywhere": {map[string]string{"severino-hq-.service.d/40-harden.conf": "[Service]\nNoNewPrivileges=true\n"}, sudoRuns},
+		"sudo under an account of no host":   {map[string]string{sudoRuns + ".d/20-dynamic.conf": "[Service]\nDynamicUser=on\n"}, sudoRuns},
 		// Emptied, the unit's own widening leaves the shared sandbox's flag.
-		"sudo under the shared sandbox": {map[string]string{sudoRuns + "30-sandbox.conf": ""}, "severino-hq-.service.d/20-sandbox.conf"},
+		"sudo under the shared sandbox": {map[string]string{sudoRuns + ".d/30-sandbox.conf": ""}, sudoRuns},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := copyUnits(t)

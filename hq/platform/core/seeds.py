@@ -21,11 +21,11 @@ from django.db import transaction
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.test import override_settings
 
+from hq.platform.core import seeded_updates
 lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
 lazy from hq.platform.application import automation_adoption
 lazy from hq.platform.application.action_items import set_aside
-lazy from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
 lazy from hq.platform.application.dashboard import readable_queue
 lazy from hq.platform.application.plugins import installed_integrations
 lazy from hq.platform.application.projection import projection_scope
@@ -33,7 +33,7 @@ lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
-lazy from hq.platform.core.example_estate import fix_steps, new_records, small, update_steps
+lazy from hq.platform.core.example_estate import new_records, small
 lazy from hq.platform.core.middleware import request_operation
 
 # The owner of the set whose extension demo is being written, set only while one is.
@@ -133,14 +133,6 @@ def _estate(owner: AbstractBaseUser) -> None:
                 demo(owner)
 
 
-def _read_empty(owner: AbstractBaseUser) -> None:
-    """The example estate the moment its Docker environment answered a read
-    with no containers, so the claim HQ makes about that is drawn."""
-
-    example_estate.docker.read_empty()
-    example_estate.infra.glance_failed()
-
-
 def _reading(owner: AbstractBaseUser) -> None:
     """The example estate with every connection only reading, as an HQ whose
     credentials may not make changes runs: each page that offers a change
@@ -164,14 +156,6 @@ def _hq_as_run(owner: AbstractBaseUser) -> None:
     example_estate.work.hq_as_run()
 
 
-def _images_left(owner: AbstractBaseUser) -> None:
-    """The example estate with images nothing runs on its machine, so the
-    finding about those HQ can remove, and its silence about those it keeps,
-    are drawn."""
-
-    example_estate.docker.images_left()
-
-
 def _shell_free(owner: AbstractBaseUser) -> None:
     """The example estate with a container whose image holds no shell and
     runs no health check, so what HQ says Docker cannot check is drawn."""
@@ -185,13 +169,6 @@ def _advised(owner: AbstractBaseUser) -> None:
     is drawn."""
 
     example_estate.docker.advised()
-
-
-def _rescanned(owner: AbstractBaseUser) -> None:
-    """The example estate once a later scan found the commit adopted, so
-    the procedures page has nothing to adopt."""
-
-    example_estate.automation.rescanned()
 
 
 def _unadoptable(owner: AbstractBaseUser) -> None:
@@ -212,6 +189,7 @@ def _unattended(owner: AbstractBaseUser) -> None:
     """The example estate once its playbook worker stopped reporting, so the
     Playbooks page and the run that waits say what is missing."""
 
+    example_estate.automation.waiting(owner)
     example_estate.automation.unattended()
 
 
@@ -225,7 +203,9 @@ def _unreached(owner: AbstractBaseUser) -> None:
 def _fix_from_finding(owner: AbstractBaseUser) -> None:
     """The example estate once a playbook that fixes a finding ran from it, and left it standing."""
 
+    example_estate.infra.root_filled()
     example_estate.automation.fixed_from_finding(owner)
+    example_estate.looked()
 
 
 def _asked_from_finding(owner: AbstractBaseUser) -> None:
@@ -233,7 +213,7 @@ def _asked_from_finding(owner: AbstractBaseUser) -> None:
     scheduled, and the agent's run of the playbook that restarts it, asked
     from that finding, waiting for the owner."""
 
-    example_estate.infra.restart_unscheduled()
+    example_estate.infra.restart_waiting()
     example_estate.automation.asked_from_finding(owner)
 
 
@@ -260,10 +240,6 @@ def _worker_image_missing(owner: AbstractBaseUser) -> None:
     playbook worker's image is not there, so its unit failed and it stopped
     reporting, and the journal's mount never started."""
 
-    _short_release()
-
-
-def _short_release() -> None:
     example_estate.automation.unattended()
     example_estate.work.worker_image_missing()
 
@@ -361,14 +337,6 @@ def _events_unread(owner: AbstractBaseUser) -> None:
     example_estate.events.unread()
 
 
-def _connection_aged(owner: AbstractBaseUser) -> None:
-    """The example estate with a connection nobody read for weeks, its token
-    run out, so the connections page draws a row out of date and an expiry
-    past."""
-
-    example_estate.infra.connection_aged()
-
-
 def _connections_unused(owner: AbstractBaseUser) -> None:
     """The example estate before HQ used its ACME account or its events
     socket, so each is drawn not tested."""
@@ -397,18 +365,14 @@ def _renewal(ended: str) -> Callable[[Any], None]:
 def _pocket_id(state: example_estate.agents.PocketIDState) -> Callable[[Any], None]:
     """The example estate with HQ's manager client in Pocket ID not registered
     yet, refused after Pocket ID took its key, with a key the host's TPM no
-    longer loads, registered with nothing set yet, or registered with what was
-    right changed (``example_estate.agents.pocket_id_manager``); the estate
-    itself holds it registered with every reading right."""
+    longer loads, or registered with nothing set yet
+    (``example_estate.agents.pocket_id_manager``); the estate itself holds it
+    registered with every reading right."""
 
     def seed(owner: AbstractBaseUser) -> None:
         example_estate.agents.pocket_id_manager(state)
 
     return seed
-
-
-def _not_saved(owner: AbstractBaseUser) -> None:
-    example_estate.infra.certificate_not_saved()
 
 
 def _retired(owner: AbstractBaseUser) -> None:
@@ -425,23 +389,6 @@ def _short_named(owner: AbstractBaseUser) -> None:
     spelled as one of its own names."""
 
     example_estate.network.short_named()
-
-
-def _token_short(*, unread: bool) -> Callable[[AbstractBaseUser], None]:
-    """The example estate with the Cloudflare token short of a permission, or
-    with its grants not read, so the finding and the connections page draw
-    the command that adds it."""
-
-    return lambda _owner: example_estate.network.token_short(unread=unread)
-
-
-def _tailnet_clients(owner: AbstractBaseUser) -> None:
-    """The example estate with a client that updates itself, one only its
-    owner updates and one the adopted playbook that updates Tailscale does,
-    so who a Tailscale update is asked of is drawn."""
-
-    example_estate.network.clients_updating()
-    example_estate.automation.updates_tailscale(web_principal(owner))
 
 
 def _loopback_granted(owner: AbstractBaseUser) -> None:
@@ -529,22 +476,13 @@ def _told_again(owner: AbstractBaseUser) -> None:
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
-def _restart_asks_time(owner: AbstractBaseUser) -> None:
-    """The example estate with the machine's restart waiting and none
-    scheduled, and the adopted playbook that settles it asking the time, so
-    the machine's page offers its press, whose form asks when."""
-
-    example_estate.infra.restart_unscheduled()
-    example_estate.automation.schedules_restarts(web_principal(owner))
-
-
 def _restarting(stand: str) -> Callable[[Any], None]:
     """The example estate with the machine's restart waiting and none
     scheduled, the playbooks that check and schedule it adopted, and the
     restart standing as ``stand`` says (``example_estate.automation.restarting``)."""
 
     def seed(owner: AbstractBaseUser) -> None:
-        example_estate.infra.restart_unscheduled()
+        example_estate.infra.restart_waiting()
         example_estate.automation.restarting(owner, stand)
 
     return seed
@@ -556,159 +494,12 @@ def _restart_waits(owner: AbstractBaseUser) -> None:
     owner may dismiss dismissed, so Needs you draws the restart's press, a
     machine offered a Tailscale update it already runs, and its Dismissed fold."""
 
-    example_estate.infra.restart_unscheduled()
+    example_estate.infra.restart_waiting()
     example_estate.automation.restarts(web_principal(owner))
     with projection_scope():
         queue = readable_queue(web_principal(owner))
     dismissed = next(item for item in queue if not item.get("held") and not item["notice"])
     set_aside(owner, [dismissed["key"]], aside=True, current=queue)
-
-
-def _approved(ended: str, *, paired: bool = False, built: bool = False) -> Callable[[Any], None]:
-    """The example estate with the playbook that applies app updates
-    adopted, and its app update approved and ended as ``ended`` says, so its
-    container's Upgrade card draws that standing; given ``paired``, its pull
-    request moves a second app too; given ``built``, it is the update of the
-    app whose image its host builds."""
-
-    def seed(owner: AbstractBaseUser) -> None:
-        if built:
-            _updates(owner)
-        else:
-            example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
-        update_steps.approval(owner, ended, paired=paired, built=built)
-
-    return seed
-
-
-# What ``_applied_and_dismissed`` dismisses beside the update it applied: an open problem of a container and of a machine.
-DISMISSED = ("container-image-update", "unit-restarting")
-
-
-def _applied_and_dismissed(owner: AbstractBaseUser) -> None:
-    """The app update applied (``_approved``), and its row and each problem
-    of ``DISMISSED`` dismissed, so the pages of what each is about and Needs
-    you draw what is left of it."""
-
-    _approved("applied")(owner)
-    with projection_scope():
-        queue = readable_queue(web_principal(owner))
-    rules = (UPDATE_FLOW.name, *DISMISSED)
-    set_aside(owner, [item["key"] for item in queue if item["rule"] in rules], aside=True, current=queue)
-
-
-def _unlisted(owner: AbstractBaseUser) -> None:
-    example_estate.work.unlisted()
-
-
-def _deploying(state: str) -> Callable[[Any], None]:
-    """The example estate with HQ's deploy at the controller's stage ``state``
-    (``example_estate.work.deploying``), or live given ""."""
-
-    def seed(owner: AbstractBaseUser) -> None:
-        example_estate.work.deploying(state)
-
-    return seed
-
-
-def _rehearsal_refused(owner: AbstractBaseUser) -> None:
-    example_estate.work.rehearsal_refused()
-
-
-def _unsigned(owner: AbstractBaseUser) -> None:
-    example_estate.work.unsigned()
-
-
-def _deploying_next(owner: AbstractBaseUser) -> None:
-    example_estate.work.deploying_next()
-
-
-def _updates_out(_owner: AbstractBaseUser | None = None) -> None:
-    """The example estate with an update of each app in a state of its own
-    (``example_estate.work.update_states``): one open, one merged, one held."""
-
-    example_estate.docker.updates_out()
-    example_estate.work.update_states(example_estate.docker.OFFERED)
-
-
-def _updates(owner: AbstractBaseUser, on: str = "") -> None:
-    """The updates (``_updates_out``) applied by a playbook written for its
-    machine, the agent's approval of the DNS server's update waiting for a
-    person; or, given ``on``, applied only for that other machine, where
-    every approval is refused, so none is held."""
-
-    _updates_out()
-    example_estate.automation.applies_updates(web_principal(owner), (on or example_estate.names.MACHINE,))
-    if not on:
-        update = example_estate.work.resolver_update(example_estate.docker.OFFERED)
-        example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
-
-
-def _released_elsewhere(owner: AbstractBaseUser) -> None:
-    """The updates (``_updates``), the merged app's released on its machine
-    by another playbook, as the applier's last pull there says."""
-
-    _updates(owner)
-    example_estate.automation.released_elsewhere(web_principal(owner), example_estate.work.MERGED_APP)
-
-
-def _updates_elsewhere(owner: AbstractBaseUser) -> None:
-    """The updates (``_updates``) applied only by a playbook written for the edge machine."""
-
-    _updates(owner, example_estate.names.EDGE)
-
-
-def _opening(at: str) -> Callable[[Any], None]:
-    """The update of each app (``_updates``), the one Renovate holds asked to
-    open and left as ``at`` says (``update_steps.opening``)."""
-
-    def seed(owner: AbstractBaseUser) -> None:
-        _updates(owner)
-        update_steps.opening(owner, at)
-
-    return seed
-
-
-def _login_refused(owner: AbstractBaseUser) -> None:
-    """The update of each app (``_updates``), on a machine that refused the
-    login its apply plays as when the worker last tried it."""
-
-    _updates(owner)
-    example_estate.automation.logins(refused=example_estate.names.MACHINE)
-
-
-def _checks_running(owner: AbstractBaseUser) -> None:
-    _updates(owner)
-    update_steps.checks_running()
-
-
-def _approve_held(owner: AbstractBaseUser) -> None:
-    _updates(owner)
-    example_estate.automation.in_the_way(web_principal(owner))
-
-
-def _source_update(owner: AbstractBaseUser) -> None:
-    _updates(owner)
-    example_estate.work.source_update()
-
-
-def _fixing(at: str) -> Callable[[Any], None]:
-    """The update of each app (``_updates``), and the thumbnailer's Fix
-    pressed and left as ``at`` says (``fix_steps.fixing``)."""
-
-    def seed(owner: AbstractBaseUser) -> None:
-        _updates(owner)
-        fix_steps.fixing(owner, at)
-
-    return seed
-
-
-def _checks_failed(*, refused: bool = False) -> Callable[[Any], None]:
-    def seed(owner: AbstractBaseUser) -> None:
-        _updates(owner)
-        update_steps.checks_failed(refused=refused)
-
-    return seed
 
 
 def _small(owner: AbstractBaseUser) -> None:
@@ -775,14 +566,13 @@ def _on_estate(plant: Callable[[Any], object], **settings: str) -> Seed:
 SEEDS: dict[str, Seed] = {
     "showcase": _on_estate(lambda _owner: None, SEVERINO_POSTURE="advanced"),
     # With an app update open and one merged, so a walk over it pays what an update row costs.
-    "standard": _on_estate(_updates_out),
+    "standard": _on_estate(seeded_updates.updates_out),
     "reading": _on_estate(_reading),
-    "read-empty": _on_estate(_read_empty),
+    # The machine's reading failed, as the dashboard draws it.
+    "glance-failed": _on_estate(lambda _owner: example_estate.infra.glance_failed()),
     "advised": _on_estate(_advised),
     "shell-free": _on_estate(_shell_free),
-    "images-left": _on_estate(_images_left),
     "hq-as-run": _on_estate(_hq_as_run),
-    "rescanned": _on_estate(_rescanned),
     "unadoptable": _on_estate(_unadoptable),
     "partly-adoptable": _on_estate(_partly_adoptable),
     "unattended": _on_estate(_unattended),
@@ -800,8 +590,6 @@ SEEDS: dict[str, Seed] = {
         f"held-run-{ended}": _on_estate(_held_run_approved(ended))
         for ended in ("asked", "running", "failed", "done", "done-earlier")
     },
-    # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
-    "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
     "record-change": _on_estate(_record_change),
     "records-asked": _on_estate(_records_asked),
@@ -809,7 +597,6 @@ SEEDS: dict[str, Seed] = {
     "reading-awaits-adoption": _on_estate(_reading_awaits_adoption),
     "read-changed": _on_estate(_read_changed),
     "posture-short": _on_estate(_posture_short),
-    "connection-aged": _on_estate(_connection_aged),
     "connections-unused": _on_estate(_connections_unused),
     # HQ's manager client in Pocket ID before the operator registers it, and
     # each way a registered one goes wrong.
@@ -817,18 +604,14 @@ SEEDS: dict[str, Seed] = {
     "pocket-id-refused": _on_estate(_pocket_id("refused")),
     "pocket-id-unusable": _on_estate(_pocket_id("unusable")),
     "pocket-id-unset": _on_estate(_pocket_id("unset")),
-    "pocket-id-drifted": _on_estate(_pocket_id("drifted")),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
-    "tailnet-clients": _on_estate(_tailnet_clients),
-    "token-short": _on_estate(_token_short(unread=False)),
-    "token-unread": _on_estate(_token_short(unread=True)),
     "retired": _on_estate(_retired),
-    # The certificate before its renewal window opens, inside a week of expiry with its renewal not run, and past it.
+    # The certificate inside its renewal window, inside a week of expiry with its renewal not run, and past it.
     **{
         f"certificate-{at}": _on_estate(_certificate(days))
-        for at, days in (("waiting", 60), ("overdue", 5), ("lapsed", -27))
+        for at, days in (("due", 24), ("overdue", 5), ("lapsed", -27))
     },
     # Its renewal not run with 5 days left, through a connection that only reads.
     "certificate-overdue-reading": _on_estate(_overdue_reading),
@@ -838,10 +621,7 @@ SEEDS: dict[str, Seed] = {
         f"certificate-{ended}": _on_estate(_renewal(ended))
         for ended in ("renewing", "renewal-stuck", "renewal-failed", "renewed")
     },
-    # The certificate whose last pass could not write its facts to its vault item.
-    "certificate-not-saved": _on_estate(_not_saved),
     **{f"start-{ended}": _on_estate(_started(ended)) for ended in ("queued", "running", "done", "failed")},
-    "neglected-domain": _on_estate(_neglected_domain),
     "mail-saved": _on_estate(_mail_saved),
     "mail-unset": _on_estate(_mail_unset),
     "mail-doubled": _on_estate(_mail_doubled),
@@ -852,11 +632,10 @@ SEEDS: dict[str, Seed] = {
     "refreshes-asked": _on_estate(_refreshes_asked),
     "stop-held": _on_estate(_stop_held),
     "restart-waits": _on_estate(_restart_waits),
-    "restart-asks-time": _on_estate(_restart_asks_time),
     # A restart from HQ's check before it to HQ's check after it (``restart_flow``).
     **{f"restart-{stand}": _on_estate(_restarting(stand)) for stand in RESTART_STANDS},
     **{
-        f"update-{ended}": _on_estate(_approved(ended))
+        f"update-{ended}": _on_estate(seeded_updates.approved(ended))
         for ended in (
             "merging",
             "not-applied",
@@ -869,16 +648,19 @@ SEEDS: dict[str, Seed] = {
             "apply-queued",
         )
     },
-    "update-applied-dismissed": _on_estate(_applied_and_dismissed),
+    "update-applied-dismissed": _on_estate(seeded_updates.applied_and_dismissed),
     # One pull request moving two apps, applying: its run a step of each app's update.
-    "update-applying-paired": _on_estate(_approved("applying", paired=True)),
+    "update-applying-paired": _on_estate(seeded_updates.approved("applying", paired=True)),
     # An update of the sources a built image comes from, which pins none, past the commit its merge made.
-    **{f"update-built-{ended}": _on_estate(_approved(ended, built=True)) for ended in ("applying", "applied")},
+    **{
+        f"update-built-{ended}": _on_estate(seeded_updates.approved(ended, built=True))
+        for ended in ("applying", "applied")
+    },
     # The open app update's new image, whose publisher attaches no package list.
-    "update-unlisted": _on_estate(_unlisted),
+    "update-unlisted": _on_estate(seeded_updates.unlisted),
     # The open app update on a machine that refuses the login its playbook runs as.
-    "update-login-refused": _on_estate(_login_refused),
-    "app-updates": _on_estate(_updates),
+    "update-login-refused": _on_estate(seeded_updates.login_refused),
+    "app-updates": _on_estate(seeded_updates.updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
     # A head whose change to its playbook waits for a person, which HQ has not previewed.
@@ -888,36 +670,36 @@ SEEDS: dict[str, Seed] = {
         lambda owner: example_estate.automation.head_previewed_then_adopted(web_principal(owner))
     ),
     **{
-        f"deploy-{at}": _on_estate(_deploying(state))
+        f"deploy-{at}": _on_estate(seeded_updates.deploying(state))
         for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))
     },
+    # HQ's next release waiting on production's reviewer.
+    "deploy-held": _on_estate(lambda _owner: example_estate.work.awaiting_deploy()),
     # HQ's newest deploy refused by its rehearsal on production's copy.
-    "deploy-rehearsal-failed": _on_estate(_rehearsal_refused),
+    "deploy-rehearsal-failed": _on_estate(seeded_updates.rehearsal_refused),
     # HQ's newest deploy refused by root's hq-host: its image not signed by the compose workflow.
-    "deploy-unsigned": _on_estate(_unsigned),
+    "deploy-unsigned": _on_estate(seeded_updates.unsigned),
     # HQ's next release deploying a minute after the running one went live.
-    "deploy-next": _on_estate(_deploying_next),
+    "deploy-next": _on_estate(seeded_updates.deploying_next),
     # HQ's next release approved after waiting on its reviewer longer than a deploy may run, its deploy just begun.
     "deploy-approved-late": _on_estate(lambda _owner: example_estate.work.approved_late()),
-    **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},
+    **{f"app-update-{at}": _on_estate(seeded_updates.opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
-    "app-update-checks-running": _on_estate(_checks_running),
+    "app-update-checks-running": _on_estate(seeded_updates.checks_running),
     # The open app update's checks failed, with nothing that says why.
-    "app-update-checks-failed": _on_estate(_checks_failed()),
+    "app-update-checks-failed": _on_estate(seeded_updates.checks_failed()),
     # The open app update refused by its image scan: its new image brings a fixable vulnerability.
-    "app-update-scan-refused": _on_estate(_checks_failed(refused=True)),
+    "app-update-scan-refused": _on_estate(seeded_updates.checks_failed(refused=True)),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
-    # The open app update's approval held by another run working on its machine.
-    "update-approve-held": _on_estate(_approve_held),
     # An open update of the sources the built app's image is built from, checks passing.
-    "app-update-source": _on_estate(_source_update),
+    "app-update-source": _on_estate(seeded_updates.source_update),
     # The thumbnailer's Fix pressed: its checks running, one failed, or passed and applied.
-    **{f"fix-{at}": _on_estate(_fixing(at)) for at in ("checking", "checks-failed", "applied")},
+    **{f"fix-{at}": _on_estate(seeded_updates.fixing(at)) for at in ("checking", "checks-failed", "applied")},
     # Applied only by a playbook written for another machine.
-    "app-updates-elsewhere": _on_estate(_updates_elsewhere),
+    "app-updates-elsewhere": _on_estate(seeded_updates.updates_elsewhere),
     # The merged app released on its machine by another playbook than the one that applies updates.
-    "app-update-released-elsewhere": _on_estate(_released_elsewhere),
+    "app-update-released-elsewhere": _on_estate(seeded_updates.released_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.
     "empty": Seed(lambda _owner: None),
     "small": Seed(

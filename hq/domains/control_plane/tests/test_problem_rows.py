@@ -12,10 +12,12 @@ from hq.platform.application.problems import problem_counts
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.core import seeds
+from hq.platform.core.example_estate import docker, infra
 from hq.platform.core.example_estate.names import MACHINE
+from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.example_estate.testing import throwaway_media
 
-# The rule whose finding the example machine raises about one of its containers.
+# The rule whose finding is about a container its machine started by tag alone.
 _ABOUT_A_CONTAINER = "container-image-unpinned"
 
 
@@ -29,6 +31,9 @@ class ProblemRowTests(TestCase):
     def setUpTestData(cls):
         with throwaway_media(), seeds.built("standard") as owner:
             cls.owner = owner
+            ((name, image),) = ((name, image) for name, _port, image in docker.CONTAINERS if name == docker.FRONT_DOOR)
+            amend(docker.CONTAINER_KIND, change={"image": image}, name=name)
+            infra.root_filled()
 
     def setUp(self):
         self.client.force_login(self.owner)

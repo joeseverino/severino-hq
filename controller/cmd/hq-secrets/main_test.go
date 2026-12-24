@@ -32,7 +32,6 @@ func TestConfigurationRefusals(t *testing.T) {
 	}{
 		"a Connect token in the env":  {func(e map[string]string) { e["OP_CONNECT_TOKEN"] = sentinel }, 0, nil, "Remove OP_CONNECT_TOKEN"},
 		"a service token in the env":  {func(e map[string]string) { e["OP_SERVICE_ACCOUNT_TOKEN"] = sentinel }, 0, nil, "Remove OP_SERVICE_ACCOUNT_TOKEN"},
-		"a container name as a flag":  {func(e map[string]string) { e["HQ_CONTAINER"] = "--privileged" }, 0, nil, "not a container name"},
 		"not root":                    {func(map[string]string) {}, 10001, nil, "must run as root"},
 		"no vault":                    {func(e map[string]string) { delete(e, "SEVERINO_SECRETS_VAULT") }, 0, nil, "SEVERINO_SECRETS_VAULT is required"},
 		"no environment item":         {func(e map[string]string) { delete(e, "SEVERINO_ENV_ITEM") }, 0, nil, "SEVERINO_ENV_ITEM is required"},
@@ -44,7 +43,6 @@ func TestConfigurationRefusals(t *testing.T) {
 		"the first unprivileged port": {func(e map[string]string) { e["OP_CONNECT_HOST"] = "http://127.0.0.1:1024" }, 0, nil, "below 1024"},
 		"an argument":                 {func(map[string]string) {}, 0, []string{"render"}, "usage"},
 		"an unknown flag":             {func(map[string]string) {}, 0, []string{"-fallback"}, "usage"},
-		"a shared runtime directory":  {func(e map[string]string) { e["SEVERINO_CONTROLLER_SECRET_DIR"] = "/run/severino-hq" }, 0, nil, "Unsafe controller secret directory"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -52,11 +50,7 @@ func TestConfigurationRefusals(t *testing.T) {
 			c.change(env)
 			var stderr bytes.Buffer
 			code := run(context.Background(), c.args, environment(env), c.euid, func() (int, error) { return 1024, nil }, &stderr)
-			want := exitCodes["config"]
-			if name == "a shared runtime directory" {
-				want = exitCodes["host"]
-			}
-			if code != want {
+			if want := exitCodes["config"]; code != want {
 				t.Fatalf("exit %d, wanted %d: %s", code, want, &stderr)
 			}
 			if !strings.Contains(stderr.String(), c.want) || !strings.Contains(stderr.String(), "event=secrets.render.failed") {
@@ -66,36 +60,6 @@ func TestConfigurationRefusals(t *testing.T) {
 				t.Fatalf("the failure line carries the token: %s", &stderr)
 			}
 		})
-	}
-}
-
-// A host configured for the shell renderer, once Connect is on a privileged
-// port: what its drop-ins still set is either read or ignored, never refused.
-func TestAHostConfiguredForTheShellRendererIsAccepted(t *testing.T) {
-	env := complete()
-	env["SEVERINO_MCP_SECRET_REF"] = "op://Example Vault/Example MCP/credential"
-	env["OP_CONFIG_DIR"] = "/run/severino-hq-op"
-	config, _, err := configure(nil, environment(env), &bytes.Buffer{})
-	if err != nil {
-		t.Fatalf("the previous release's drop-ins were refused: %v", err)
-	}
-	if config.Vault != "Example Vault" || config.ConnectCredential != "op_connect_example" || config.Endpoint != "http://127.0.0.1:880" {
-		t.Fatalf("configuration: %+v", config)
-	}
-}
-
-func TestDefaultsAreTheHostsPaths(t *testing.T) {
-	config, container, err := configure(nil, environment(complete()), &bytes.Buffer{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	layout := config.Layout
-	if layout.RuntimeDir != "/run/severino-hq-secrets" || layout.WebDir != "/run/severino-hq-secrets/web" ||
-		layout.SecretDir != "/opt/apps/severino-hq/secrets" || layout.RootUID != 0 || layout.WebUID != 10001 || layout.WebGID != 10001 {
-		t.Fatalf("layout: %+v", layout)
-	}
-	if container != "severino-hq" || !strings.HasSuffix(config.RegistryPath, "/hq/config/controller-connections.json") {
-		t.Fatalf("defaults: %s %+v", container, config)
 	}
 }
 

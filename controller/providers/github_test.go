@@ -42,7 +42,7 @@ func TestTheAppSignsAsItsConnectionSays(t *testing.T) {
 		if err != nil {
 			return "", err
 		}
-		return r.githubJWT(t.Context(), c)
+		return r.githubJWT(c)
 	}
 	e.env.SSHDir = t.TempDir()
 	if err := os.CopyFS(e.env.SSHDir, os.DirFS(directory(t, appKeys()))); err != nil {

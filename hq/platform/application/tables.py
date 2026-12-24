@@ -9,14 +9,13 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Unpack
 from uuid import UUID
 
-from django.core.exceptions import FieldDoesNotExist
-from django.db import models
 from django.db.models import Model
 
 from hq.platform.application.table_layout import SAYS_NOTHING, TRACKS
 
 from .absence import Absent, DoesNotApply
 from .card_items import Answer, Counted
+from .column_kinds import check_drop, column_kind, field_kind
 from .describe import Describe
 from .display_words import QUOTED, Code, display, quoted_when
 from .drawings import AllocationBar, Dots, Trend
@@ -34,7 +33,6 @@ lazy from .page_reads import here
 if TYPE_CHECKING:
     from django.forms import BaseForm, BoundField
 
-    from .adoption import WriteGap
     from .asks import Ask, Standing
     from .entity_links import EntityLink
     from .freshness import Freshness
@@ -43,69 +41,14 @@ if TYPE_CHECKING:
     from .run_evidence import RunEvidence
 
 
-# What a column holds, which says how its cells set: prose wraps at words, an
-# identifier is one line cut at its end, a number and a status keep
-# their line (a number right-aligned in tabular figures), and a control column
-# holds a tick-box or a row's actions and is never sorted or dropped.
-COLUMN_KINDS = ("prose", "identifier", "numeric", "status", "control")
 # The rows from which a table is longer than a card (`DataTable.long`).
 LONG_ROWS = 9
-
-# The kind a column's classes already say, so it is not declared twice.
-_KIND_OF_CLASS = {"date-col": "status", "actions-col": "control", "row-actions": "control"}
-
-
-def column_kind(kind: str, css: str, otherwise: str = "prose") -> str:
-    """The column's kind: the one declared, else the one its classes say, else ``otherwise``."""
-
-    if kind:
-        if kind not in COLUMN_KINDS:
-            raise ValueError(f"A column holds {', '.join(COLUMN_KINDS)}, never {kind!r}.")
-        return kind
-    return next((_KIND_OF_CLASS[name] for name in css.split() if name in _KIND_OF_CLASS), otherwise)
-
-
-_STATUS_FIELDS = (models.BooleanField, models.DateField, models.TimeField, models.DurationField)
-_NUMERIC_FIELDS = (models.IntegerField, models.FloatField, models.DecimalField)
-
-
-def field_kind(model: type[Model] | None, path: str) -> str:
-    """The kind of what a model field holds, followed along ``a__b``: a choice,
-    a flag or a time is a status, a number is numeric, anything else (or a
-    name no field answers to, such as an annotation) is prose. A field the
-    database derives holds what its output field does."""
-
-    field = None
-    for name in path.split("__") if path else ():
-        if model is None:
-            return "prose"
-        try:
-            field = model._meta.get_field(name)
-        except FieldDoesNotExist:
-            return "prose"
-        model = field.related_model
-    if isinstance(field, models.GeneratedField):
-        field = field.output_field
-    if not isinstance(field, models.Field) or field.is_relation:
-        return "prose"
-    if field.choices or isinstance(field, _STATUS_FIELDS):
-        return "status"
-    return "numeric" if isinstance(field, _NUMERIC_FIELDS) else "prose"
 
 
 def typed(columns: tuple[Field[Any], ...], model: type[Model] | None) -> tuple[Field[Any], ...]:
     """The columns, each that declares no kind given the kind of the field it sorts by."""
 
     return tuple(column if column.kind else replace(column, kind=field_kind(model, column.sort)) for column in columns)
-
-
-def check_drop(drop: int, css: str, label: str) -> None:
-    """A drop rank is an order of leaving; a key column never leaves."""
-
-    if drop < 0:
-        raise ValueError(f"Column {label!r}: a drop rank is 1 or more, or 0 to keep it.")
-    if drop and "key-col" in css.split():
-        raise ValueError(f"Column {label!r} is kept at every width, so it has no drop rank.")
 
 
 # Where a value of a cell shows: on its row's line (""), only once the row
@@ -739,9 +682,7 @@ class Row:
     # reader's order, first of its controls (``partials/_row_actions.html``).
     mark: RowMark | None = None
     order: RowOrder | None = None
-    # What stands for its actions where the connection cannot make them (a
-    # ``WriteGap``), and the reader's own way to set it aside, last of them.
-    gap: WriteGap | None = None
+    # The reader's own way to set it aside, last of its controls.
     put_away: PageAction | None = None
     # Work a press asks for now, each after its actions (``partials/_ask.html``).
     asks: tuple[Ask, ...] = ()
@@ -756,7 +697,7 @@ class Row:
     def controls(self) -> bool:
         """Whether it ends with a cell of controls."""
 
-        return bool(self.actions or self.editor or self.mark or self.order or self.gap or self.put_away or self.asks)
+        return bool(self.actions or self.editor or self.mark or self.order or self.put_away or self.asks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -892,7 +833,7 @@ class DataTable:
     # table of a few short values (a change's fields), each read beside its name.
     packed: bool = False
     # Each column of states whose every row says the same, as the words for
-    # every row ("Both", "All 8") and that one value: said once above the
+    # every row ("Both", "All 8: TTL") and that one value: said once above the
     # rows, its column gone. Found by the table itself (``_share``), and kept
     # by a copy (``replace``).
     shared: tuple[tuple[str, Cell], ...] = ()
@@ -906,6 +847,9 @@ class DataTable:
             raise ValueError("Only a table of one column with no headings draws its rows' controls in their line.")
         if self.rows and self.groups:
             raise ValueError("A table holds rows or groups of them, not both.")
+        # A column leaves by its place, so a total stands under its own heading only with a cell for each.
+        if self.footer is not None and len(self.footer.cells) != len(self.columns):
+            raise ValueError(f"{self.label!r} totals {len(self.footer.cells)} of its {len(self.columns)} columns.")
         self._leave_out({at for at, column in enumerate(self.columns) if column.tools and not here(column.tools)})
         self._share()
         held = not self.controls_per_row and any(row.controls for group in self.bodies for row in group.rows)
@@ -954,7 +898,9 @@ class DataTable:
         """Say once above the rows each state every row of two or more says
         alike, and drop its column, so a column never repeats one word down
         the table. Only a headed column past the one naming the row, of states
-        or pills and never figures, whose value is one plain word or pill."""
+        or pills and never figures, whose value is one plain word or pill. A
+        mark says what it is a state of; words alone need their heading
+        ("All 13: TTL 1 hour")."""
 
         things = self.things
         width = len(self.columns)
@@ -970,7 +916,10 @@ class DataTable:
         if not alike:
             return
         every = "Both" if len(things) == 2 else f"All {len(things):,}"
-        found = tuple((every, cell) for cell in alike.values())
+        found = tuple(
+            (every if cell.status or not (label := self.columns[at].label) else f"{every}: {label}", cell)
+            for at, cell in alike.items()
+        )
         object.__setattr__(self, "shared", (*self.shared, *found))
         self._leave_out(alike)
 

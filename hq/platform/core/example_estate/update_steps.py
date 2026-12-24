@@ -18,13 +18,14 @@ from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import inbound_testing
 from hq.platform.application.images import ImageRef
+from hq.platform.application.run_outcome import OUTCOME, Ending, ended_as
 from hq.platform.core.audit import stamped
 
 from . import docker, doors
 from .automation import RELEASES, numbered
 from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import amend, store
-from .work import APPS, BUILT, HELD_APP, UPDATED_APP, app_update, check_run, held_branch, source_update
+from .work import APPS, BUILT, HELD_APP, UPDATED_APP, app_update, check_run, held_branch, source_update, update_opened
 
 # How the app update's approval ends in each seed that draws one: its merge
 # waiting for the controller, its merge made and the apply refused, that and
@@ -38,13 +39,13 @@ _STEPS = uuid5(NAMESPACE_URL, "https://example.com/update-steps")
 MERGING, NOT_APPLIED, APPLYING = "merging", "not-applied", "applying"
 APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
 BESIDE_STALE = "applying-beside-stale"
-# Merged, its apply queued and not yet taken by a worker.
+# Merged, its apply waiting behind the run on its machine.
 APPLY_QUEUED = "apply-queued"
 # Applied, its containers not read since, so its Health check waits on that read.
 APPLIED_UNREAD = "applied-unread"
 _UNDER_WAY = (APPLYING, BESIDE_STALE)
 # The release the older pull request moves the updated app to.
-_STALE_RELEASE = "2024.11.4-ubu2404-ls46"
+_STALE_RELEASE = "2024.11.4"
 # The approval's steps in the order each queues the next, and how long each
 # waits for its worker and then takes.
 _MERGE, _APPLY = range(2)
@@ -54,6 +55,13 @@ _REFUSED = (
     ("Ask sudo whether the deploy login may start the pull unit", "ok", ""),
     ("Require sudo to let the deploy login start the pull unit", "failed", "sudo refuses to start the pull unit."),
 )
+
+
+def opened() -> None:
+    """The updated app's newer release out, and Renovate's update to it open."""
+
+    docker.update_out()
+    update_opened()
 
 
 def _applying(applied) -> None:
@@ -99,9 +107,12 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
     repository, run = f"example/{APPS}", str(applied.pk)
     log = f"https://{HQ}{run_url(run)}"
     spec = {"repository": repository, "environment": MACHINE, "sha": merged, "run": run, "log_url": log}
-    ManagedResource.objects.create(
-        key=f"example-deployment-{APPS}-{MACHINE}", kind=delivery.DEPLOYMENT_KIND, spec={**spec, "state": state}
-    )
+    applied.refresh_from_db()
+    asked = applied.claimed_at
+    with stamped(lambda *_: {"created_at": asked}), doors.controller("report"):
+        ManagedResource.objects.create(
+            key=f"example-deployment-{APPS}-{MACHINE}", kind=delivery.DEPLOYMENT_KIND, spec={**spec, "state": state}
+        )
     if told:
         inbound_testing.told(
             repository,
@@ -110,7 +121,14 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
             {"environment": MACHINE, "run": run, "state": state, "url": log},
         )
         return
-    deployment = {"environment": MACHINE, "sha": merged, "run": run, "state": state, "url": log, "created_at": iso()}
+    deployment = {
+        "environment": MACHINE,
+        "sha": merged,
+        "run": run,
+        "state": state,
+        "url": log,
+        "created_at": asked.isoformat(),
+    }
     amend(
         REPOSITORY_KIND,
         change=lambda each: {**each, "deployments": [deployment, *each.get("deployments", [])]},
@@ -198,14 +216,18 @@ def approval(owner, ended: str, *, paired: bool = False, built: bool = False) ->
         _approval(owner, ended, paired=paired, built=built)
 
 
-def _pull_stated(app: str, revision: str) -> dict:
-    """What the applier states once it released ``app`` at ``revision``: it, and
+def _pull_stated(app: str, revision: str, image: str = "") -> dict:
+    """What the applier states once it released ``app`` at ``revision``, on
+    ``image`` where a registry publishes it: it, and
     each other app its machine releases left as it ran."""
 
-    release = {"project": app, "service": app, "result": "ok", "changed": True, "health": "healthy"}
+    release = {"project": app, "service": app, "image": image, "result": "ok", "changed": True, "health": "healthy"}
     left = ({**each, "changed": False} for each in RELEASES if each["project"] != app)
     receipt = {"revision": revision, "last_attempt": revision, "ok": True}
-    return {"stated": {"readings": {MACHINE: {"apps.receipt": [receipt], "apps.pull": [release, *left]}}}}
+    return {
+        OUTCOME: ended_as(Ending.SUCCEEDED),
+        "stated": {"readings": {MACHINE: {"apps.receipt": [receipt], "apps.pull": [release, *left]}}},
+    }
 
 
 def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:
@@ -265,11 +287,13 @@ def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:
         long_ago = queued[_MERGE] - timedelta(days=9)
         stated = {"created_at": long_ago, "completed_at": long_ago + _TOOK, "result": _pull_stated(BUILT, before)}
         OperationRequest.objects.filter(pk=run.pk).update(state="succeeded", **stated)
-    pull = ManagedResource.objects.create(
-        key=f"pull-request-{APPS}-{update['number']}",
-        kind=delivery.PULL_REQUEST_KIND,
-        spec={"repository": repository, "number": update["number"], "head_sha": update["head"]},
-    )
+    # Declared by the press that approves it.
+    with stamped(lambda *_: {"created_at": queued[_MERGE], "user": owner}), doors.page("command", name=APPROVE):
+        pull = ManagedResource.objects.create(
+            key=f"pull-request-{APPS}-{update['number']}",
+            kind=delivery.PULL_REQUEST_KIND,
+            spec={"repository": repository, "number": update["number"], "head_sha": update["head"]},
+        )
     merge = queue(pull, "merge", {"head_sha": update["head"]}, _MERGE)
     if ended == MERGING:
         return
@@ -294,7 +318,9 @@ def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:
             state="failed" if failed else "succeeded",
             result={"message": "A task failed.", "events": events, **refused}
             if failed
-            else _pull_stated(BUILT if built else UPDATED_APP, merged),
+            else _pull_stated(BUILT, merged)
+            if built
+            else _pull_stated(UPDATED_APP, merged, update["apps"][0]["images"][0]["after"]),
         )
         if built and ended == APPLYING:
             _merged_on_main(update, merged)

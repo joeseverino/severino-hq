@@ -1,6 +1,6 @@
 """What the estate was told happened outside it: GitHub's deliveries and a
 Cloudflare alert through the event listener, one it does not take, a unit
-HQ's host saw fail, and Pocket ID's client change and sign-out through the
+HQ's host saw end, and Pocket ID's client change and sign-out through the
 Worker on HQ's host."""
 
 from datetime import timedelta
@@ -32,12 +32,33 @@ EVENTS = (
         timedelta(minutes=9),
         (EDGE_CERTIFICATE_KIND, ALERT_KIND),
     ),
-    (InboundSource.WORKER, GITHUB, "pull_request", "example/site", timedelta(hours=3), (REPOSITORY_KIND,)),
+    (InboundSource.WORKER, GITHUB, "pull_request", "example/photo-library", timedelta(hours=3), (REPOSITORY_KIND,)),
     (InboundSource.WORKER, GITHUB, "star", "example/hq", timedelta(hours=7), ()),
-    (InboundSource.LOCAL, "pocket_id", "CLIENT_UPDATED", "Example client", timedelta(minutes=2), (POCKET_ID_API,)),
-    (InboundSource.LOCAL, "pocket_id", LOGOUT_ARRIVAL, "example-person", timedelta(minutes=6), ()),
-    (InboundSource.HOST, "host", f"{UNIT_JOB}.failed", "severino-hq-backup.service", timedelta(days=2), (UNIT_KIND,)),
+    (InboundSource.LOCAL, "pocket_id", "CLIENT_UPDATED", "Phone assistant", timedelta(minutes=2), (POCKET_ID_API,)),
+    (InboundSource.LOCAL, "pocket_id", LOGOUT_ARRIVAL, "riley", timedelta(minutes=6), ()),
+    (InboundSource.HOST, "host", f"{UNIT_JOB}.done", "severino-hq-backup.service", timedelta(hours=7), (UNIT_KIND,)),
 )
+
+
+def _delivery(number: int) -> str:
+    return f"00000000-0000-4000-8000-{number:012d}"
+
+
+def delivered() -> list[dict]:
+    """GitHub's log of the deliveries among ``EVENTS``, each answered."""
+
+    return [
+        {
+            "guid": _delivery(number),
+            "event": event,
+            "action": "",
+            "status": "OK",
+            "status_code": 200,
+            "delivered_at": iso(age),
+        }
+        for number, (_source, provider, event, _subject, age, _reads) in enumerate(EVENTS, start=1)
+        if provider == GITHUB
+    ]
 
 
 def _store(number: int, source, provider: str, event: str, subject: str, age: timedelta, reads) -> None:
@@ -46,7 +67,7 @@ def _store(number: int, source, provider: str, event: str, subject: str, age: ti
         provider=provider,
         event=event,
         subject=subject,
-        delivery_id=f"00000000-0000-4000-8000-{number:012d}",
+        delivery_id=_delivery(number),
         source=source,
         received_at=now - age,
         applied_at=now - age,
@@ -58,17 +79,13 @@ def _store(number: int, source, provider: str, event: str, subject: str, age: ti
 
 def told() -> None:
     """Each of ``EVENTS``, stored as the controller's bridge reports it, and
-    each channel last heard as its latest event arrived; the listener a
-    moment ago, as it says it is listening when nothing happens."""
+    each channel heard a moment ago, as it says it is listening when nothing happens."""
 
-    now = timezone.now()
     with doors.controller("events"):
         for number, each in enumerate(EVENTS, start=1):
             _store(number, *each)
-    readings.record(readings.heartbeat(channel(InboundSource.WORKER)), {})
-    readings.record(readings.heartbeat(channel(InboundSource.LOCAL)), {})
-    host = min(age for source, *_, age, _reads in EVENTS if source == InboundSource.HOST)
-    readings.record(readings.heartbeat(channel(InboundSource.HOST)), {}, observed_at=now - host)
+    for source in (InboundSource.WORKER, InboundSource.LOCAL, InboundSource.HOST):
+        readings.record(readings.heartbeat(channel(source)), {})
 
 
 def github_told() -> None:

@@ -160,7 +160,6 @@ jobs:
           . ./tools/pipeline/toolchain.env
           {
             echo "cordon-commit=$CORDON_COMMIT"
-            echo "mise=$(.github/actions/toolchain/mise-version.sh mise.toml)"
             echo "date=$(date -u +%Y-%m-%d)"
           } >> "$GITHUB_OUTPUT"
 
@@ -244,13 +243,10 @@ jobs:
       # The release mise.lock records, which the host verifies with too.
       - name: Install the pinned cosign
         if: steps.admissions.outputs.settled == 'true'
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        env:
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        uses: ./.github/actions/host-tool
         with:
-          version: ${{ steps.pins.outputs.mise }}
-          install_args: cosign
-          cache: false
+          host: .
+          tool: cosign
 
       - name: Verify the host and worker images were built by this repository
         # Every extension wheel is verified against a declared signer before it
@@ -454,13 +450,10 @@ jobs:
       - name: Install the pinned Trivy
         if: >-
           steps.fingerprint.outputs.build == 'true'
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        env:
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        uses: ./.github/actions/host-tool
         with:
-          version: ${{ steps.pins.outputs.mise }}
-          install_args: trivy
-          cache: false
+          host: .
+          tool: trivy
       - name: Scan composed image
         # Skipped where the suite is, above. One analysis is the gate and the
         # SBOM attested below; a finding is named by its ID, never by the
@@ -511,11 +504,8 @@ jobs:
           image="ghcr.io/$GITHUB_REPOSITORY/composition:$HOST_SHA"
           verified="${image%:*}:pr-$HOST_SHA"
           docker tag "$image" "$verified"
-          # The digest the push reports, since GHCR may not yet answer a read
-          # of a tag it has just accepted.
-          digest=$(docker push "$verified" | tee /dev/stderr \
-            | sed -n 's/.*digest: \(sha256:[0-9a-f]\{64\}\).*/\1/p' | tail -n 1)
-          echo "image=${verified%:*}@${digest:?the push reported no digest}" >> "$GITHUB_OUTPUT"
+          published=$(tools/pipeline/docker-image.sh push "$verified")
+          echo "image=$published" >> "$GITHUB_OUTPUT"
       - name: Sign and attest the verified composition as this pull request's
         if: steps.verified.outputs.image != ''
         env:
@@ -549,9 +539,7 @@ jobs:
 
       # Publishing under the commit's tag and signing as main is what makes a
       # composition deployable, so only a release does. A promotion pushes the
-      # pull request's verified manifest under these tags, byte for byte:
-      # `imagetools create --prefer-index=false` pushes what it fetched by
-      # digest, and the digest each push reports must be that one.
+      # pull request's verified manifest under these tags, byte for byte.
       - name: Publish by digest
         if: >-
           env.IS_RELEASE == 'true' &&
@@ -565,26 +553,16 @@ jobs:
           set -euo pipefail
           image="ghcr.io/$GITHUB_REPOSITORY/composition:$HOST_SHA"
           if [ -n "$PROVEN" ]; then
-            for tag in "$image" "$FINGERPRINT_TAG"; do
-              docker buildx imagetools create --prefer-index=false \
-                --metadata-file "$RUNNER_TEMP/promote.json" --tag "$tag" "$PROVEN"
-              pushed=$(jq -r '."containerimage.descriptor".digest' "$RUNNER_TEMP/promote.json")
-              if [ "$pushed" != "${PROVEN#*@}" ]; then
-                echo "::error::$tag was pushed as $pushed, not ${PROVEN#*@}"
-                exit 1
-              fi
-            done
-            echo "image=$PROVEN" >> "$GITHUB_OUTPUT"
-            exit 0
+            published=$(tools/pipeline/docker-image.sh promote "$PROVEN" "$image" "$FINGERPRINT_TAG")
+          else
+            published=$(tools/pipeline/docker-image.sh push "$image")
+            # The fingerprint tag is what the next admission's dispatch reads to decide
+            # there is nothing to do. Pushed after the image itself, so a failed
+            # push never leaves a claim that this composition was published.
+            docker tag "$image" "$FINGERPRINT_TAG"
+            tools/pipeline/docker-image.sh push "$FINGERPRINT_TAG"
           fi
-          docker push "$image"
-          # The fingerprint tag is what the next admission's dispatch reads to decide
-          # there is nothing to do. Pushed after the image itself, so a failed
-          # push never leaves a claim that this composition was published.
-          docker tag "$image" "$FINGERPRINT_TAG"
-          docker push "$FINGERPRINT_TAG"
-          digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')
-          echo "image=${image%:*}@$digest" >> "$GITHUB_OUTPUT"
+          echo "image=$published" >> "$GITHUB_OUTPUT"
 
       # The artifacts production actually runs: the composition, and the
       # automation worker's image it pins. Every input to them is now signed

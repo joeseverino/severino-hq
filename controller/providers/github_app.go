@@ -2,8 +2,6 @@ package providers
 
 import (
 	"context"
-	"crypto"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -19,8 +17,11 @@ import (
 	"strings"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
@@ -102,8 +103,6 @@ func (r *Registry) signingKey(ref string, public bool) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
-func base64URL(data []byte) string { return base64.RawURLEncoding.EncodeToString(data) }
-
 // GitHubApp is what signs as a GitHub App: its id and its private key.
 type GitHubApp struct {
 	ID  string
@@ -112,19 +111,19 @@ type GitHubApp struct {
 
 // jwt is a short-lived JWT naming the app, signed RS256 with its key.
 func (app GitHubApp) jwt(now time.Time) (string, error) {
-	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT"})
-	claims, _ := json.Marshal(struct {
-		Expires  int64  `json:"exp"`
-		IssuedAt int64  `json:"iat"`
-		Issuer   string `json:"iss"`
-	}{now.Add(githubJWTLifetime).Unix(), now.Add(-githubJWTBackdate).Unix(), app.ID})
-	input := base64URL(header) + "." + base64URL(claims)
-	digest := sha256.Sum256([]byte(input))
-	signature, err := rsa.SignPKCS1v15(rand.Reader, app.Key, crypto.SHA256, digest[:])
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: app.Key}, (&jose.SignerOptions{}).WithType("JWT"))
+	token := ""
+	if err == nil {
+		token, err = jwt.Signed(signer).Claims(jwt.Claims{
+			Issuer:   app.ID,
+			IssuedAt: jwt.NewNumericDate(now.Add(-githubJWTBackdate)),
+			Expiry:   jwt.NewNumericDate(now.Add(githubJWTLifetime)),
+		}).Serialize()
+	}
 	if err != nil {
 		return "", &ProviderError{Message: "the JWT for GitHub App " + app.ID + " could not be signed"}
 	}
-	return input + "." + base64URL(signature), nil
+	return token, nil
 }
 
 // githubNoGrant is a permission set naming nothing, as the token request encodes it.
@@ -139,9 +138,9 @@ func (r *Registry) mintGitHubToken(ctx context.Context, app GitHubApp, installat
 	if grant, _ := json.Marshal(permissions); string(grant) == githubNoGrant {
 		return githubapi.InstallationToken{}, &ProviderError{Message: "a GitHub token names its permissions"}
 	}
-	jwt, err := app.jwt(r.Now())
+	bearer, err := app.jwt(r.Now())
 	body := githubapi.AppsCreateInstallationAccessTokenJSONRequestBody{Repositories: repositories, Permissions: permissions}
-	token, err := json201(r.githubClient(jwt, false, err).AppsCreateInstallationAccessTokenWithResponse(ctx, strconv.Itoa(installation), body))
+	token, err := json201(r.githubClient(bearer, false, err).AppsCreateInstallationAccessTokenWithResponse(ctx, strconv.Itoa(installation), body))
 	if err != nil {
 		return githubapi.InstallationToken{}, err
 	}
@@ -167,7 +166,7 @@ func (r *Registry) githubApp(c githubConnection) (GitHubApp, error) {
 }
 
 // githubJWT is a short-lived JWT naming the connection's app.
-func (r *Registry) githubJWT(_ context.Context, c githubConnection) (string, error) {
+func (r *Registry) githubJWT(c githubConnection) (string, error) {
 	app, err := r.githubApp(c)
 	if err != nil {
 		return "", err
@@ -250,9 +249,9 @@ func (r *Registry) githubClient(bearer string, spends bool, err error) *githubap
 
 // githubAsApp is the client authenticated as the app itself, on the app's
 // own allowance rather than an installation's.
-func (r *Registry) githubAsApp(ctx context.Context, c githubConnection) *githubapi.ClientWithResponses {
-	jwt, err := r.githubJWT(ctx, c)
-	return r.githubClient(jwt, false, err)
+func (r *Registry) githubAsApp(c githubConnection) *githubapi.ClientWithResponses {
+	bearer, err := r.githubJWT(c)
+	return r.githubClient(bearer, false, err)
 }
 
 // githubAs is the client under a token scoped to exactly these repositories
@@ -264,8 +263,8 @@ func (r *Registry) githubAs(ctx context.Context, c githubConnection, repositorie
 
 // githubRepositoryName is (owner, repository) from owner/repository.
 func githubRepositoryName(name string) (string, string, error) {
-	owner, repo, _ := strings.Cut(strings.TrimSpace(name), "/")
-	if owner == "" || repo == "" || strings.Contains(repo, "/") {
+	owner, repo, ok := host.RepositoryName(strings.TrimSpace(name))
+	if !ok {
 		return "", "", &ProviderError{Message: fmt.Sprintf("%q is not an owner/repository name", name)}
 	}
 	return owner, repo, nil
@@ -278,22 +277,16 @@ func installationKey(c githubConnection, owner, repo string) string {
 // githubInstallation is the installation covering one repository, asked of
 // GitHub once per sweep.
 func (r *Registry) githubInstallation(ctx context.Context, c githubConnection, owner, repo string) (int, error) {
-	raw, err := cached(ctx, installationKey(c, owner, repo), func() (json.RawMessage, error) {
-		installation, err := json200(r.githubAsApp(ctx, c).AppsGetRepoInstallationWithResponse(ctx, owner, repo))
+	return cached(ctx, installationKey(c, owner, repo), func() (int, error) {
+		installation, err := json200(r.githubAsApp(c).AppsGetRepoInstallationWithResponse(ctx, owner, repo))
 		if err != nil {
-			return nil, err
+			return 0, err
 		}
 		if installation.ID == 0 {
-			return nil, &ProviderError{Message: "the GitHub App is not installed on " + owner + "/" + repo}
+			return 0, &ProviderError{Message: "the GitHub App is not installed on " + owner + "/" + repo}
 		}
-		return json.Marshal(installation.ID)
+		return installation.ID, nil
 	})
-	if err != nil {
-		return 0, err
-	}
-	var id int
-	err = json.Unmarshal(raw, &id)
-	return id, err
 }
 
 // githubMint is an installation token the connection's app mints for its scope.
@@ -318,37 +311,25 @@ func (r *Registry) githubToken(ctx context.Context, c githubConnection, reposito
 	if len(names) == 0 || string(grant) == githubNoGrant {
 		return "", &ProviderError{Message: "a GitHub token names its repositories and its permissions"}
 	}
-	owners := map[string]bool{}
-	repos := make([]string, len(names))
+	owner, repos := "", make([]string, len(names))
 	for i, name := range names {
-		owner, repo, err := githubRepositoryName(name)
+		named, repo, err := githubRepositoryName(name)
 		if err != nil {
 			return "", err
 		}
-		owners[owner], repos[i] = true, repo
+		if i > 0 && named != owner {
+			return "", &ProviderError{Message: "one GitHub token covers one account's repositories"}
+		}
+		owner, repos[i] = named, repo
 	}
-	if len(owners) != 1 {
-		return "", &ProviderError{Message: "one GitHub token covers one account's repositories"}
-	}
-	owner, _, _ := githubRepositoryName(names[0])
 	key := "github_app.token|" + c.ref + "|" + strings.Join(names, ",") + "|" + string(grant)
-	raw, err := cached(ctx, key, func() (json.RawMessage, error) {
+	return cached(ctx, key, func() (string, error) {
 		installation, err := r.githubInstallation(ctx, c, owner, repos[0])
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-		token, err := r.githubMint(ctx, c, installation, repos, permissions)
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(token)
+		return r.githubMint(ctx, c, installation, repos, permissions)
 	})
-	if err != nil {
-		return "", err
-	}
-	var token string
-	err = json.Unmarshal(raw, &token)
-	return token, err
 }
 
 // githubCover is one installation of the app and the repositories it lets
@@ -403,8 +384,7 @@ func (r *Registry) githubCovers(ctx context.Context, c githubConnection) ([]gith
 					continue
 				}
 				cover.repositories = append(cover.repositories, name)
-				id := installation.ID
-				_, _ = cached(ctx, installationKey(c, owner, repo), func() (json.RawMessage, error) { return json.Marshal(id) })
+				_, _ = cached(ctx, installationKey(c, owner, repo), func() (int, error) { return installation.ID, nil })
 			}
 			slices.Sort(cover.repositories)
 			covers = append(covers, cover)
@@ -460,7 +440,7 @@ func (r *Registry) githubInstalled(ctx context.Context) ([]runtime.GitHubInstall
 // once a sweep.
 func (r *Registry) githubInstallations(ctx context.Context, c githubConnection) ([]githubapi.Installation, error) {
 	return cached(ctx, "github_app.installations|"+c.ref, func() ([]githubapi.Installation, error) {
-		client := r.githubAsApp(ctx, c)
+		client := r.githubAsApp(c)
 		return githubPaged(func(page int) ([]githubapi.Installation, error) {
 			return json200(client.AppsListInstallationsWithResponse(ctx, &githubapi.AppsListInstallationsParams{PerPage: new(githubListPage), Page: new(page)}))
 		})
@@ -471,7 +451,7 @@ func (r *Registry) githubInstallations(ctx context.Context, c githubConnection) 
 // a sweep.
 func (r *Registry) githubItself(ctx context.Context, c githubConnection) (githubapi.Integration, error) {
 	return cached(ctx, "github_app.app|"+c.ref, func() (githubapi.Integration, error) {
-		return json200(r.githubAsApp(ctx, c).AppsGetAuthenticatedWithResponse(ctx))
+		return json200(r.githubAsApp(c).AppsGetAuthenticatedWithResponse(ctx))
 	})
 }
 

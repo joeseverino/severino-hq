@@ -55,10 +55,8 @@ func (d *Deployer) preinstall(ctx context.Context, tree string) error {
 	if missing == "" {
 		return nil
 	}
-	command := d.Command(ctx, "systemd-tmpfiles", "--create", "-")
-	command.Stdin = strings.NewReader(missing)
-	if output, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("could not make the release's directories: %w: %s", err, output)
+	if err := d.feed(ctx, []byte(missing), "systemd-tmpfiles", "--create", "-"); err != nil {
+		return fmt.Errorf("could not make the release's directories: %w", err)
 	}
 	return nil
 }

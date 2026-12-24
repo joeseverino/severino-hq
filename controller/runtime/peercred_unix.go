@@ -10,9 +10,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ReadTimeoutOf bounds each read on a connection the process was handed as
+// readTimeoutOf bounds each read on a connection the process was handed as
 // a blocking descriptor, where Go's deadlines do not reach (SO_RCVTIMEO).
-func ReadTimeoutOf(raw syscall.RawConn, limit time.Duration) error {
+func readTimeoutOf(raw syscall.RawConn, limit time.Duration) error {
 	bound := unix.NsecToTimeval(limit.Nanoseconds())
 	var failure error
 	if err := raw.Control(func(fd uintptr) {

@@ -218,10 +218,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Read the toolchain pins
-        id: pins
-        run: echo "mise=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
-
       - name: Read the extensions and mint their reader
         id: reader
         uses: ./.github/actions/extension-reader
@@ -251,13 +247,10 @@ jobs:
           fi
 
       - name: Install the pinned gitleaks
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        env:
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        uses: ./.github/actions/host-tool
         with:
-          version: ${{ steps.pins.outputs.mise }}
-          install_args: gitleaks
-          cache: false
+          host: .
+          tool: gitleaks
 
       - name: No secret in the commits the pull request brings
         # The evidence an admission's secret scan gives (plugin-checks.yml),

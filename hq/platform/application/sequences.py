@@ -127,8 +127,6 @@ class Finds:
     detects: Callable[[FindingEstate], tuple[Finding, ...]] | None = None
     # Whether it is raised while the step waits for its moment (``Read.until``).
     waiting: bool = True
-    # The rules whose findings on the same record it says more of (``FindingRule.subsumes``).
-    subsumes: tuple[str, ...] = ()
 
     @property
     def levels(self) -> tuple[finding_model.Level, ...]:
@@ -241,9 +239,7 @@ class Example:
 
 
 # What a press is refused with while the work its step asked is under way, which ends by itself.
-UNDER_WAY: Final = worded(
-    "The work this step asks is already under way; details.holding is that work. Ask again once it ends."
-)
+UNDER_WAY: Final = worded("The work this step asks is already under way. Ask again once it ends.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -629,7 +625,6 @@ class SequenceSpec[Subject]:
             finds.detects or detect,
             remedy=finds.remedy,
             clears=finds.clears,
-            subsumes=finds.subsumes,
             gathered=True,
         )
 

@@ -4,6 +4,7 @@ lazy from django.utils.functional import SimpleLazyObject
 from hq.platform.core import source
 lazy from hq.platform.application.agent_access import pause_drawn
 lazy from hq.platform.application.appearance import THEME_CHOICES, theme_for
+lazy from hq.platform.application.domains import page_name
 lazy from hq.platform.application.pages import offering_for
 lazy from hq.platform.application.posture import TAILNET_TOOLS, asked
 lazy from hq.platform.application.request.channel import channel_for_request
@@ -30,27 +31,21 @@ def nav(request):
     """
     match = request.resolver_match
     # None on a page no route answered.
-    namespace = match.namespace if match is not None else ""
-    url_name = (match.url_name if match is not None else "") or ""
-    current_route = f"{namespace}:{url_name}" if namespace else url_name
+    current = match.view_name if match is not None else ""
+    section = match.namespace if match is not None else ""
 
     entries: list[dict] = []
     groups: dict[str, dict] = {}
     exact = sectioned = ""
     for nav_item in offering_for(request).menu:
         item = {
-            "label": nav_item.label,
+            "label": page_name(nav_item.route),
             # The route's name: the bar reverses it.
             "url": nav_item.route,
             # The exact route, not its namespace. A section with more than one
             # entry shares one namespace, so matching on that would light every
-            # entry in the dropdown at once. An item with no namespace (the dashboard,
-            # which lives at the root) matches on the bare url_name.
-            "active": (
-                (not namespace and url_name == nav_item.route)
-                if not nav_item.namespace
-                else current_route == nav_item.route
-            ),
+            # entry in the dropdown at once.
+            "active": current == nav_item.route,
         }
         # An item with no group renders inline in the bar; a named group
         # collects its items into one dropdown.
@@ -71,10 +66,9 @@ def nav(request):
             exact = nav_item.group
         # The first group a namespace's entries stand in is the section of its
         # pages that have no nav entry of their own, otherwise opening one makes
-        # the current section vanish from the bar. An item with no namespace
-        # shares one with every root page, so it can only light its group by
-        # being the page itself.
-        if nav_item.namespace and namespace == nav_item.namespace:
+        # the current section vanish from the bar. A page outside every namespace
+        # shares none, so it can only light its group by being the page itself.
+        if section and nav_item.route.rpartition(":")[0] == section:
             sectioned = sectioned or nav_item.group
     # The page's own entry lights its group alone, wherever else its namespace stands.
     if lit := exact or sectioned:

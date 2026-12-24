@@ -20,15 +20,15 @@ from ..display_words import Code
 from ..entity_links import entity_link
 from ..mail_policy import SPF_LOOKUP_LIMIT, mail_overview
 from ..references import Kind
-from ..resource_capabilities import MAIL_POLICY, UPDATE_CAPABILITY
+from ..resource_capabilities import CREATE_CAPABILITY, MAIL_POLICY, UPDATE_CAPABILITY
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, Level, opens
-from .steps import Do, Outside, Runs, Yours
+from .steps import Do, Fix, Outside, Runs, Yours
 lazy from ..freshness import never_read
 lazy from ..infrastructure import enabled_resources
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
-lazy from ..zones import ZONE_KIND, zone_catalog
+lazy from ..zones import RECORD_KIND, ZONE_KIND, zone_catalog
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyRecord
@@ -81,6 +81,17 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
+def _permitting(zone: str) -> Fix | Do:
+    """The CAA record that lets HQ renew in ``zone``: its form filled, for its
+    operator to save, on a domain HQ manages; else the record to add by hand."""
+
+    value = f'0 issue "{MANAGED_ISSUER}"'
+    if _declaration(zone):
+        filled = {"kind": RECORD_KIND, "zone": zone, "name": zone, "record_type": "CAA", "content": value}
+        return Press(CREATE_CAPABILITY, given=filled, intent="Add CAA record")
+    return Do(ended(f"Add this CAA record to {zone}"), value=value, label="Add CAA record")
+
+
 def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
     """A CAA record that refuses the authority HQ renews a certificate here with.
 
@@ -106,13 +117,7 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("Permits", ", ".join(sorted(permitted))),
                     *(("Renewed by HQ", entity_link("resource", resource.key)) for resource in renewed),
                 ),
-                steps=(
-                    Do(
-                        ended(f"Add this CAA record to {zone.zone}"),
-                        value=f'0 issue "{MANAGED_ISSUER}"',
-                        label="Add CAA record",
-                    ),
-                ),
+                steps=(_permitting(zone.zone),),
                 primary=opens("Open certificate", certificate.url),
             )
         )
@@ -245,7 +250,13 @@ def _tls_settings(finding: Finding, node: TopologyRecord | None) -> ActionLink:
 def _declared_zone(finding: Finding, node: TopologyRecord | None) -> str:
     """The domain's declaration, which HQ's fixes to it change; "" while undeclared."""
 
-    name = normalized_hostname(_zone_named(finding, node))
+    return _declaration(_zone_named(finding, node))
+
+
+def _declaration(zone: str) -> str:
+    """The key ``zone`` is declared under, or ""."""
+
+    name = normalized_hostname(zone)
     return next(
         (
             resource.key
@@ -283,7 +294,7 @@ RULES: tuple[FindingRule, ...] = (
         _caa_refuses,
         remedy=Yours(
             Do("Add a CAA record that permits the authority HQ renews with.", label="Add CAA record"),
-            "HQ does not change a domain's CAA policy for you.",
+            "HQ adds records only in a domain it manages.",
         ),
         card=SECURITY_CARD,
         clears="the CAA records permit that authority",

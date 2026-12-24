@@ -31,6 +31,7 @@ lazy from ..entity_links import entity_link
 lazy from ..inventory import read_at
 lazy from ..projection import iso
 lazy from ..references import Kind
+lazy from ..sweep_verdict import probed
 
 
 @projected
@@ -218,6 +219,7 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
     left_out.exclude(connection_ref__in=stored).update(
         unreported_at=observed_at, reachable=False, failure="", detail="Not in HQ's last read.", cause=""
     )
+    probed(payload, observed_at)
     return {
         "ok": True,
         "recorded": sorted(stored),

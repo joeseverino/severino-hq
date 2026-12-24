@@ -16,25 +16,21 @@ from hq.domains.control_plane.models import (
     InboundSource,
     ManagedResource,
     OperationRequest,
-    ProviderConnection,
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE_TELEMETRY, WEATHER_KIND
-from hq.domains.control_plane.observations.public_registry import IMAGE_KIND, UPSTREAM_KIND
+from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence, readings
-from hq.platform.application.certificate_renewal import DUE as RENEWAL_DUE
 from hq.platform.application.conditions import READY, Condition
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
-from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import certificate_served, report_connections
 from hq.platform.core.models import UpstreamReading
 lazy from hq.platform.application.capabilities import run_capability
-lazy from hq.platform.application.connections.credential_sight import sight_by_connection
 lazy from hq.platform.application.controller import (
     ControllerReport,
     claim_next_operation,
@@ -46,7 +42,7 @@ lazy from hq.platform.application.resource_capabilities import REMOVAL_CAPABILIT
 lazy from hq.platform.application.security import Principal, web_principal
 lazy from hq.platform.application.sequence_steps import INSTANCE
 
-from . import doors, network, work
+from . import docker, doors, network, work
 from .names import (
     ADGUARD,
     BACKUPS,
@@ -54,6 +50,9 @@ from .names import (
     CONTAINERS,
     CONTROLLER,
     EDGE,
+    EDGE_CONTAINER,
+    EDGE_CONTAINERS,
+    EDGE_PORT,
     GITHUB,
     HQ,
     LAN,
@@ -72,8 +71,6 @@ from .names import (
     TAILSCALE,
     ZONE,
     container_id,
-    digest,
-    image_ref,
     iso,
     magic_dns,
     node_id,
@@ -85,14 +82,7 @@ from .names import (
 from .sweep import amend, store
 
 CERTIFICATE = "wildcard-example-com"
-# Inside its renewal window, so renewing it is one of the things to do.
-CERTIFICATE_EXPIRES = timedelta(days=24)
-# Left in the proxy from before the wildcard, when the media server answered
-# at this name: one certificate twice, as the proxy issued it and as it was
-# uploaded by hand, lapsed on one day and serving nothing, so deleting them
-# is one of the things to do.
-LEFT_OVER = "media.example.com"
-LEFT_OVER_LAPSED = timedelta(days=12)
+CERTIFICATE_EXPIRES = timedelta(days=68)
 
 
 def declare():
@@ -104,8 +94,10 @@ def declare():
     network.declare_rewrites()
     for hostname, container, port, _image in SERVICES:
         ManagedResource.objects.create(key=f"{container}-proxy", kind="npm.proxy_host", spec=_route(hostname, port))
-    for container, _port, _image in CONTAINERS:
+    for container, port, _image in CONTAINERS:
         spec: dict[str, Any] = {"connection_ref": PORTAINER, "host": MACHINE, "name": container}
+        if container == docker.HOST_NETWORK:
+            spec["serves_ports"] = [docker.DNS_PORT, port]
         if container == SOCKET_PROXY:
             spec["holds_docker_socket"] = True
         ManagedResource.objects.create(key=f"{container}-container", kind="portainer.container", spec=spec)
@@ -176,19 +168,6 @@ def certificate_expires_in(days: int) -> None:
     ManagedResource.objects.filter(key=CERTIFICATE).update(status=status)
 
 
-def connection_aged() -> None:
-    """The Cloudflare API connection as an estate nobody read for weeks
-    finds it: its last report two months old, each reading through it a day
-    older still, and its token run out a week after that report."""
-
-    reported = now() - timedelta(days=60)
-    kinds = [seen.kind for seen in sight_by_connection()[0][CLOUDFLARE].sights]
-    ProviderInventory.objects.filter(kind__in=kinds).update(observed_at=reported - timedelta(days=1))
-    ProviderConnection.objects.filter(connection_ref=CLOUDFLARE).update(
-        observed_at=reported, reported_at=reported, expires_at=reported + timedelta(days=7)
-    )
-
-
 def connections_unused() -> None:
     """The ACME account and the events socket before HQ used either: the
     certificate it issues not issued yet, and the event listener never heard."""
@@ -228,28 +207,6 @@ def certificate_renewal(ended: str) -> None:
         report_operation(claimed["id"], report, controller_id=CONTROLLER)
 
 
-def certificate_not_saved() -> None:
-    """The certificate HQ issues, its last pass refused by the vault item it writes its
-    facts to, the proxy's port unanswered then, and the connection it is installed through gone since."""
-
-    target = "onepassword-certificate-target"
-    said = f"1Password write for {target}: exit 1: [ERROR] invalid JSON provided"
-    certificate = ManagedResource.objects.filter(key=CERTIFICATE)
-    facts = [{"target": target, "written": False, "detail": said}]
-    held = certificate.get()
-    missed = {
-        "consumer": PROXY_REF,
-        "domain": HQ,
-        "endpoint": LAN,
-        "port": "443",
-        "reason": "The connection timed out.",
-    }
-    certificate.update(
-        spec={**held.spec, "install_on": ["backup-proxy"]},
-        status={**held.status, "published_facts": facts, "unreachable_consumers": [missed]},
-    )
-
-
 def answering(ref, provider, endpoint, detail, reaches=()):
     # Each manages, as a set-up HQ's do, so every action is offered. Only a
     # controller applies one, and the estate has none.
@@ -265,10 +222,8 @@ def answering(ref, provider, endpoint, detail, reaches=()):
     }
 
 
-def connections(*more, token_left=timedelta(days=12)):
-    """Each connection the controller reports, and ``more`` beside them; the
-    Cloudflare API token has ``token_left``, inside its renewal window unless
-    a caller says otherwise."""
+def connections(*more):
+    """Each connection the controller reports, and ``more`` beside them."""
 
     report_connections(
         [
@@ -277,10 +232,10 @@ def connections(*more, token_left=timedelta(days=12)):
             ),
             {
                 **answering(CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]),
-                "expires_at": (timezone.now() + token_left).isoformat(),
+                "expires_at": (timezone.now() + timedelta(days=310)).isoformat(),
             },
             answering(PROXY_REF, "npm", f"http://{LAN}:81", f"{len(SERVICES)} proxy hosts."),
-            answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES) + 1} rewrites."),
+            answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES)} rewrites."),
             answering(TAILSCALE, "tailscale", "https://api.tailscale.com", "3 devices."),
             answering(SSH, "ssh", f"{MACHINE}:22", "Host key matches.", [MACHINE]),
             # The accounts the app is installed on, as the controller's probe reports them.
@@ -329,60 +284,32 @@ def unreached():
     )
 
 
-# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
-# ``__init__``): the certificate whose renewal has not run, and on the edge
-# the package source a release upgrade disabled and the security upgrades
-# waiting since.
-LEFT_ON_PURPOSE = (
-    (RENEWAL_DUE.rule, Kind.CERTIFICATE.of(CERTIFICATE), CERTIFICATE),
-    *((rule, Kind.MACHINE.of(EDGE)) for rule in ("package-source-disabled", "security-upgrades-waiting")),
-)
-# What the edge machine runs, and the names its Caddy hands to it or answers itself.
-EDGE_CONTAINER = "uptime-kuma"
-EDGE_IMAGE, EDGE_TAG = "louislam/uptime-kuma", "1.23.16"
-EDGE_NAMES = (f"uptime.{ZONE}", f"health.{ZONE}")
+# The name the edge machine's Caddy hands to what it runs.
+EDGE_NAME = f"uptime.{ZONE}"
 
 
 def _edge_login():
     return answering(EDGE, "ssh", f"{tailnet_v4(EDGE)}:22", "Host key matches.", [EDGE])
 
 
-def token_renewed():
-    """The controller's next report of the connections the estate ends with,
-    once the Cloudflare API token rolled over."""
-
-    connections(_edge_login(), token_left=timedelta(days=365))
-
-
 def edge():
     """An edge machine on the tailnet, approved as an exit node, whose Caddy
-    hands ``uptime`` to a container by its name and answers ``health``
-    itself, both declared: its page, its container's and the topology place
-    both names on it, from the path each name's request takes."""
+    hands ``uptime`` to a container by its name, declared: its page, its
+    container's and the topology place the name on it, from the path the
+    name's request takes."""
 
     address = tailnet_v4(EDGE)
     connections(_edge_login())
-    uptime, health = EDGE_NAMES
-    routes = {uptime: f"{EDGE_CONTAINER}:3001", health: ""}
-    for name, upstream in routes.items():
+    route = {"connection_ref": EDGE, "domain": EDGE_NAME, "upstream": f"{EDGE_CONTAINER}:{EDGE_PORT}"}
+    ManagedResource.objects.create(key="uptime-caddy", kind="caddy.route", spec=route)
+    for name, _ports, _image in EDGE_CONTAINERS:
         ManagedResource.objects.create(
-            key=f"{name.split('.')[0]}-caddy",
-            kind="caddy.route",
-            spec={"connection_ref": EDGE, "domain": name, "upstream": upstream},
+            key=f"{name}-container",
+            kind="portainer.container",
+            spec={"connection_ref": PORTAINER, "host": EDGE, "name": name},
         )
-    ManagedResource.objects.create(
-        key=f"{EDGE_CONTAINER}-container",
-        kind="portainer.container",
-        spec={"connection_ref": PORTAINER, "host": EDGE, "name": EDGE_CONTAINER},
-    )
     observe(ManagedResource.objects.filter(Q(kind="caddy.route", spec__connection_ref=EDGE) | Q(spec__host=EDGE)))
-    store(
-        "caddy.route",
-        *(
-            {"connection_ref": EDGE, "domain": name, "upstream": upstream, "to_requested_host": False}
-            for name, upstream in routes.items()
-        ),
-    )
+    store("caddy.route", {**route, "to_requested_host": False})
     amend(
         "tailscale.device",
         {
@@ -392,7 +319,7 @@ def edge():
             "dns_name": magic_dns(EDGE),
             "os": "linux",
             "online": True,
-            "tags": ["tag:server"],
+            "tags": ["tag:edge"],
             "authorized": True,
             "lock_key": network.lock_key(EDGE),
             "advertised_routes": sorted(EXIT_ROUTES),
@@ -404,69 +331,50 @@ def edge():
     )
     amend(
         "portainer.container",
-        {
-            "id": container_id(EDGE_CONTAINER),
-            "name": EDGE_CONTAINER,
-            "stack": EDGE_CONTAINER,
-            "host": EDGE,
-            "host_address": address,
-            "connection_ref": PORTAINER,
-            "image": f"{EDGE_IMAGE}:{EDGE_TAG}",
-            "state": "running",
-            "status": "Up 3 days",
-            "ports": [3001],
-            "network_mode": "bridge",
-            "portainer_managed": False,
-        },
-    )
-    # Its image as its registry publishes it, and its source's releases and
-    # advisories, read with the rest.
-    source = "https://github.com/louislam/uptime-kuma"
-    amend(
-        IMAGE_KIND,
-        {
-            "image": image_ref(EDGE_IMAGE).name,
-            "tags": [EDGE_TAG],
-            "digests": {EDGE_TAG: digest(EDGE_IMAGE, EDGE_TAG)},
-            "source": source,
-            "version": EDGE_TAG,
-            "read_at": stamp(timedelta(hours=3)),
-        },
+        *(
+            {
+                "id": container_id(name),
+                "name": name,
+                "stack": name,
+                "host": EDGE,
+                "host_address": address,
+                "connection_ref": PORTAINER,
+                "image": docker.pinned(image),
+                "state": "running",
+                "status": "Up 9 days (healthy)",
+                "ports": list(ports),
+                "network_mode": "bridge",
+                "portainer_managed": False,
+            }
+            for name, ports, image in EDGE_CONTAINERS
+        ),
     )
     amend(
-        UPSTREAM_KIND,
-        {
-            "repository": source.removeprefix("https://github.com/"),
-            "url": source,
-            "releases": [
-                {
-                    "tag": EDGE_TAG,
-                    "url": f"{source}/releases/tag/{EDGE_TAG}",
-                    "published_at": stamp(timedelta(days=40)),
-                }
-            ],
-            "advisories": [],
-            "read_at": stamp(timedelta(hours=3)),
-        },
+        RUNTIME_KIND,
+        *(
+            {
+                "connection_ref": PORTAINER,
+                "environment_id": 2,
+                "host": EDGE,
+                "host_address": address,
+                "container": name,
+                "stack": name,
+                "service": name,
+                **docker.KEPT,
+                "privileged": False,
+                "started_at": iso(timedelta(days=9, hours=5)),
+            }
+            for name, _ports, _image in EDGE_CONTAINERS
+        ),
     )
-    amend("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
-    # Two weeks after a release upgrade disabled its agent's package source:
-    # the agent's update job failing on it, and security upgrades waiting.
-    stated_health(
-        EDGE,
-        journal_errors=3,
-        journal_errors_by_unit={"node-agent-update.service": 3},
-        units_failed=["node-agent-update.service"],
-        upgrades_waiting=14,
-        security_upgrades=5,
-        sources_disabled=["node-agent.sources.disabled"],
-    )
+    amend("adguard.rewrite", {"connection_ref": ADGUARD, "domain": EDGE_NAME, "answer": address})
+    stated_health(EDGE)
 
 
-def stated_health(machine, **said):
+def stated_health(machine):
     """What the daily runs of the host health playbook stated of ``machine``
-    a day and two hours ago, and two hours ago: up two weeks with its clock
-    kept, and what ``said`` adds."""
+    a day and two hours ago, and two hours ago: up two weeks, nothing failed
+    and its clock kept."""
 
     record = {
         "journal_errors": 0,
@@ -478,7 +386,6 @@ def stated_health(machine, **said):
         "clock_synchronized": True,
         "ntp_enabled": True,
         "uptime_seconds": 14 * 86400,
-        **said,
     }
     for ago in (timedelta(days=1, hours=2), timedelta(hours=2)):
         keep_stated({machine: {"host.health": [record]}}, read_at=timezone.now() - ago)
@@ -566,18 +473,6 @@ def proxy():
             "expires_on": (now() + CERTIFICATE_EXPIRES).isoformat(),
             "serves": hosts,
         },
-        *(
-            {
-                "connection_ref": PROXY_REF,
-                "id": number,
-                "name": LEFT_OVER,
-                "provider": provider,
-                "domains": [LEFT_OVER],
-                "expires_on": (now() - LEFT_OVER_LAPSED).isoformat(),
-                "serves": [],
-            }
-            for number, provider in ((2, "letsencrypt"), (3, "other"))
-        ),
     )
     store(
         "npm.access_list",
@@ -596,42 +491,49 @@ def proxy():
         store(kind)
 
 
-def restart_unscheduled():
-    """The machine's waiting restart, with none scheduled for it."""
+def _restart(**said):
+    """What the machine says of a restart, as ``said`` adds to one that waits
+    for nothing. The controller runs on the edge, so its own reading and the
+    edge receiver's are of one machine, and say the same."""
 
-    for kind in ("host.reboot", "host.edge_reboot"):
-        amend(kind, change={"scheduled_action": "", "scheduled_at": ""})
+    waits = {"pending": False, "since": "", "packages": [], "scheduled_action": "", "scheduled_at": ""}
+    restart = {**waits, **said, "read_at": stamp()}
+    store("host.reboot", restart)
+    store("host.edge_reboot", {"connection_ref": SSH, **restart})
+
+
+def restart_waiting():
+    """A kernel and a library installed two days ago waiting on the machine's restart, none scheduled."""
+
+    _restart(pending=True, since=stamp(timedelta(days=2)), packages=["linux-image-generic", "libc6"])
+
+
+def _disks(free):
+    """The machine's root with ``free`` bytes left, beside a roomy boot partition."""
+
+    store(
+        "host.filesystem",
+        {"mount": "/", "free_bytes": free, "total_bytes": 29 * 2**30, "read_at": stamp()},
+        {"mount": "/boot", "free_bytes": 760 * 2**20, "total_bytes": 2**30, "read_at": stamp()},
+    )
+
+
+def root_filled():
+    """The machine's root all but filled by a build."""
+
+    _disks(59_000_000)
 
 
 def host():
     """What the host reports of itself: its firewall, perimeter, disks, restart and load."""
 
-    # A kernel and a library installed two days ago wait on a restart, which is
-    # scheduled for a quiet hour. The controller runs on the edge, so its own
-    # reading and the edge receiver's are of one machine, and say the same.
-    restart = {
-        "pending": True,
-        "since": stamp(timedelta(days=2)),
-        "packages": ["linux-image-generic", "libc6"],
-        "scheduled_action": "reboot",
-        "scheduled_at": stamp(-timedelta(hours=7)),
-        "read_at": stamp(),
-    }
-    store("host.reboot", restart)
-    store("host.edge_reboot", {"connection_ref": SSH, **restart})
-    # The machine's units are the controller's to judge; the playbook's
-    # reading of it says what else it found.
-    stated_health(MACHINE, upgrades_waiting=3)
-    # Its last start, as the daily check of how it came back stated it: before the update it waits on.
+    _restart()
+    stated_health(MACHINE)
+    # Its last start, as the daily check of how it came back stated it.
     boot = {"system_state": "running", "came_back": True, "units_failed": [], "uptime_seconds": 40 * 86400}
     keep_stated({MACHINE: {"host.boot": [{**boot, "oom_kills": 0}]}}, read_at=timezone.now() - timedelta(hours=2))
 
-    # A root a build has all but filled, beside a roomy boot partition.
-    store(
-        "host.filesystem",
-        {"mount": "/", "free_bytes": 59_000_000, "total_bytes": 29 * 2**30, "read_at": stamp()},
-        {"mount": "/boot", "free_bytes": 760 * 2**20, "total_bytes": 2**30, "read_at": stamp()},
-    )
+    _disks(17 * 2**30)
     store(
         "host.firewall",
         {

@@ -15,12 +15,14 @@ from ....report_testing import certificate_served
 from ...inventory_records import kind_read
 from ...test_findings import observed
 from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, managed, on, stored
-from ..certificate_renewal import NAMED, expiring
+from ..certificate_renewal import EXPIRING, NAMED, expiring
+from .unit import KIND as UNITS, SERVICE, failed
 
 REWRITE, CONTAINER, MACHINE = "adguard.rewrite", "portainer.container", "machine"
 DEGRADED = [{"type": "Degraded", "status": True, "reason": "Failed", "message": "The provider refused it."}]
 RECONCILE, UPDATE = "infrastructure.resource.reconcile", "infrastructure.resource.update"
 REFRESH = "infrastructure.controller.refresh"
+PUBLISHED = {"accepted": ["read"]}
 KEEP_LIVE = "infrastructure.resource.accept_observed"
 FORGET = "infrastructure.connection.remove"
 # HQ deploys: a declaration of what HQ watches, whose production is its own report.
@@ -34,8 +36,8 @@ DELIVERED = {
 UNCONFIRMED = "example.alpha: aaaaaaa is live, not yet confirmed on GitHub"
 DRIFTED = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "It answers 10.0.0.99."}]
 REPORTS_ITSELF = [{"type": "Degraded", "status": True, "reason": "Reported", "message": f"{UNCONFIRMED}."}]
-# What a certificate's own read says: one its renewal explains, and one it does not.
-EXPIRING = ("ExpiringSoon", "A certificate a site serves expires in 5 days.")
+# What a certificate's own read says that no renewal explains.
+EXPIRED = EXPIRING[1].rstrip(".")
 UNREACHABLE = ("ConsumerUnreachable", "Could not be read: shop.example.com")
 
 
@@ -77,10 +79,11 @@ def machine(
     listed: tuple[str, ...] = (),
     agent: bool = False,
     read: bool = True,
+    at: Ago = NOW,
     raises: tuple[Says, ...] = (),
 ) -> Example:
     """example-host, read through its Portainer environment (its own socket,
-    or an agent's; or a read of it that failed), its containers read now,
+    or an agent's; or a read of it that failed), its containers read ``at``,
     listing those ``listed``."""
 
     on_host = {"connection_ref": "example-portainer", "host": "example-host"}
@@ -96,7 +99,7 @@ def machine(
         *containers,
         raises=raises,
         **{
-            CONTAINER: tuple({**on_host, "name": name} for name in listed),
+            CONTAINER: stored(*({**on_host, "name": name} for name in listed), age=at.age),
             "portainer.environment": ({**environment, "status": "up"},)
             if read
             else stored(reachable=False, error="unreachable"),
@@ -115,16 +118,19 @@ def dns(key: str, kind: str, priority: int | None):
     return held(key, "cloudflare.dns_record", spec={**said, "priority": priority}, status=said)
 
 
-def offering(line: str | tuple[str, str], press: str = RECONCILE) -> tuple[Raised]:
-    """One finding, said ``line`` (the same on every page, or away and on its subject's), offering ``press``."""
+def offering(line: str | tuple[str, str], press: str = RECONCILE, *, beneath: tuple[str, ...] = ()) -> tuple[Raised]:
+    """One finding, said ``line`` (the same on every page, or away and on
+    its subject's), offering ``press``, with ``beneath`` following from it."""
 
     said, here = (line, line) if isinstance(line, str) else line
-    return (Raised((said, here), presses=(press,)),)
+    return (Raised((said, here), presses=(press,), beneath=beneath),)
 
 
 HEALTHY = estate(held("fine"), held("also-fine"))
 STALE = ago(days=3)
-WILDCARD = {"certificate_name": "example-wildcard", "domains": ["*.example.com"]}
+WILDCARD = {"certificate_name": "example-wildcard", "domains": ["*.example.com"], "install_on": ["edge"]}
+# HQ's API as it declares itself in Pocket ID.
+HQ_API = {"issuer": "https://id.example.com", "resource": "https://hq.example.com/api", "permissions": {}}
 # A certificate found as declared, on a reading older than its kind's cadence allows.
 OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec=WILDCARD, status=certificate_served()))
 # What the controller's write to a 1Password item said when it failed.
@@ -137,17 +143,40 @@ def published(*facts: dict):
     return held("wildcard", "tls.certificate", spec=WILDCARD, status=certificate_served(published_facts=list(facts)))
 
 
+def renewing() -> None:
+    """The certificate HQ issues out of date, its renewal under way."""
+
+    ready = {"type": "Ready", "status": True, "reason": "Observed"}
+    expiring(20, last_observed_at=AT - timedelta(days=14), observed_generation=1, conditions=[ready]).given()
+    OperationRequest.objects.create(
+        resource=ManagedResource.objects.get(kind="tls.certificate"),
+        action=OperationRequest.Action.RENEW,
+        idempotency_key="example-renewal",
+        state=OperationRequest.State.CLAIMED,
+        claimed_by="example-controller",
+        claimed_at=AT,
+        lease_expires_at=AT + timedelta(minutes=5),
+    )
+
+
+RENEWING = Example(given=renewing)
 SKIPPED = on("skipped.example.com at 10.0.0.10")
 EMPTY = on("example-host", "Portainer's example-env environment lists no containers")
 # Portainer found by its image's label, escaped for the ssh line's double quotes.
 READER = "docker restart \\$(docker ps -q --filter label=io.portainer.server=true)"
 
 
-def emptied(command: str) -> tuple[Raised]:
-    """The environment listing nothing, its step restarting its containers on example-host as root by ``command``."""
+def missed(*names: str) -> tuple[str, ...]:
+    """What each of the containers ``names``, unlisted, says beneath its environment."""
+
+    return tuple(f"{name}: Missing from HQ's last read" for name in names)
+
+
+def emptied(command: str, *names: str) -> tuple[Raised]:
+    """The environment listing none of ``names``, its step restarting its containers on example-host as root by ``command``."""
 
     run = ByHand("Restart containers", f"ssh example-host \"sudo sh -c '{command}'\"", Why.CHANNEL, "example-host")
-    return (Raised(EMPTY, presses=(REFRESH,), steps=(run,)),)
+    return (Raised(EMPTY, presses=(REFRESH,), steps=(run,), beneath=missed(*names)),)
 
 
 POCKET_ID_KEY = "k3yHQs1gnsW1thN0wExampleThumbprint0123456789"
@@ -173,7 +202,7 @@ def pocket_id_read(
         declare(
             API_RECORD,
             API_KIND,
-            {"issuer": "https://id.example.com", "resource": "https://hq.example.com/api", "permissions": {}},
+            HQ_API,
             status={
                 "registered": True,
                 "key_id": POCKET_ID_KEY,
@@ -220,14 +249,24 @@ EXAMPLES = (
         fires=(
             Example(
                 given=lambda: ProviderConnection.objects.update(reachable=False, unreported_at=AT - timedelta(hours=1)),
-                raises=(Raised(on("example-controller", "The controller reports no connections"), presses=(FORGET,)),),
+                raises=(
+                    Raised(
+                        on("example-controller", "The controller reports no connections"),
+                        presses=(FORGET,),
+                        beneath=("Tailscale: No longer reported",),
+                    ),
+                ),
             ),
             estate(
                 lambda: connection("adguard", "example-adguard"),
                 lambda: connection(
                     "cloudflare_api", "example-dns", reachable=False, unreported_at=AT - timedelta(hours=1)
                 ),
-                raises=offering(on("Cloudflare API", "The controller no longer reports it"), FORGET),
+                raises=offering(
+                    on("Cloudflare API", "The controller no longer reports it"),
+                    FORGET,
+                    beneath=("Cloudflare API: No longer reported",),
+                ),
             ),
         ),
         quiet=(Example(), Example(given=lambda: connection("adguard", "example-adguard"))),
@@ -250,7 +289,15 @@ EXAMPLES = (
                 lambda: connection("adguard", "example-adguard"),
                 held("old", seen=STALE),
                 zone("old-zone", seen=STALE),
-                raises=offering(on("example-controller"), REFRESH),
+                raises=offering(
+                    on("example-controller"),
+                    REFRESH,
+                    beneath=(
+                        "Internal DNS records have not been read for 3\xa0days",
+                        "Domains have not been read for 3\xa0days",
+                        "old.example.com at 10.0.0.10: Could not be checked",
+                    ),
+                ),
             ),
         ),
         quiet=(
@@ -268,27 +315,29 @@ EXAMPLES = (
         "environment-read-empty",
         fires=(
             # Docker's socket mounted into Portainer, which is what restarting it reopens.
-            machine(box("web", ago(hours=3)), box("db", ago(hours=3)), raises=emptied(READER)),
+            machine(box("web", ago(hours=3)), box("db", ago(hours=3)), raises=emptied(READER, "db", "web")),
             # A declared socket proxy that Portainer reaches Docker through: the proxy first, then Portainer.
             machine(
                 box("web", ago(hours=3)),
                 box("socket-proxy", ago(hours=3), holds_docker_socket=True),
-                raises=emptied(f"docker restart socket-proxy && {READER}"),
+                raises=emptied(f"docker restart socket-proxy && {READER}", "socket-proxy", "web"),
             ),
             # An agent environment, read through the agent on the machine.
             machine(
                 box("web", ago(hours=3)),
                 agent=True,
-                raises=emptied(
-                    "docker restart \\$(docker ps -q --filter label=io.portainer.agent=true)",
-                ),
+                raises=emptied("docker restart \\$(docker ps -q --filter label=io.portainer.agent=true)", "web"),
             ),
             # Unread, the environment is named by its machine.
             machine(
                 box("web", ago(hours=3)),
                 read=False,
-                raises=offering(on("example-host", "Portainer lists no containers"), REFRESH),
+                raises=offering(on("example-host", "Portainer lists no containers"), REFRESH, beneath=missed("web")),
             ),
+            # Listed so lately before, no container is missed yet.
+            machine(box("web", ago(minutes=20)), raises=emptied(READER)),
+            # While containers go unread, that is what it follows from.
+            machine(box("web", ago(days=4)), at=STALE, raises=emptied(READER)),
         ),
         # The environment answered, so the one it no longer lists is a claim about that one.
         quiet=(machine(box("web", ago(hours=3)), box("db"), listed=("db",)),),
@@ -319,6 +368,8 @@ EXAMPLES = (
                 lambda: kind_read(DELIVERY, AT),
                 raises=(on("HQ deploys"),),
             ),
+            # Missed before the whole kind went unread, which is what it follows from.
+            estate(held("skipped", seen=ago(days=4)), held("later", seen=STALE), raises=offering(SKIPPED)),
         ),
         quiet=(
             HEALTHY,
@@ -336,11 +387,22 @@ EXAMPLES = (
             estate(
                 held("only", seen=STALE),
                 held("also", seen=STALE),
-                raises=offering("Internal DNS records have not been read for 3\xa0days", REFRESH),
+                raises=offering(
+                    "Internal DNS records have not been read for 3\xa0days",
+                    REFRESH,
+                    beneath=(
+                        "also.example.com at 10.0.0.10: Could not be checked",
+                        "only.example.com at 10.0.0.10: Could not be checked",
+                    ),
+                ),
             ),
             estate(
                 held("never", seen=None, observed_generation=1),
-                raises=offering("Internal DNS records have never been read", REFRESH),
+                raises=offering(
+                    "Internal DNS records have never been read",
+                    REFRESH,
+                    beneath=("never.example.com at 10.0.0.10: Could not be checked",),
+                ),
             ),
             # Its first read failed, which holds no moment.
             Example(
@@ -384,25 +446,35 @@ EXAMPLES = (
             estate(
                 held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF),
                 reconciled,
-                raises=(
-                    Raised(
-                        (f"HQ deploys: {UNCONFIRMED}", UNCONFIRMED),
-                        evidence=(("What", "HQ deploys"), ("Status", "Has a problem")),
-                    ),
-                ),
+                raises=(Raised((f"HQ deploys: {UNCONFIRMED}", UNCONFIRMED)),),
             ),
             # A fault its renewal does not explain, while the renewal waits for its window.
             replace(expiring(60, UNREACHABLE), raises=offering(on(NAMED, "Could not be read"))),
+            # One its renewal explains, and one its deploy does, each said beneath that while it stands.
+            replace(expiring(5, EXPIRING), raises=offering(on(NAMED, EXPIRED))),
+            replace(
+                delivery_findings.FAILED,
+                given=lambda: (delivery_findings.FAILED.given(), reconciled()),
+                raises=(on("HQ deploys", "example.alpha: bbbbbbb is approved, production still runs aaaaaaa"),),
+            ),
+            # Beneath the finding of the place that could not be reached, or of the unit that failed.
+            replace(
+                expiring(60, UNREACHABLE, status=certificate_served(unreachable=[{"domain": "shop.example.com"}])),
+                raises=offering(on(NAMED, "Could not be read")),
+            ),
+            Example(
+                readings={UNITS: (failed(),)},
+                given=lambda: (declare("example-unit", UNITS, {"unit": SERVICE}, conditions=DEGRADED), reconciled()),
+                raises=(on(SERVICE, "The provider refused it"),),
+            ),
         ),
         # A deploy on its way, or waiting on a reviewer, is not one, nor is a change waiting to apply.
-        # Nor is a fault a renewal explains while its own finding says it, nor a record's own report
-        # while HQ's reconcile of it is due, queued or under way.
+        # Nor is a record's own report while HQ's reconcile of it is due, queued or under way.
         quiet=(
             HEALTHY,
             delivery_findings.RUNNING,
             delivery_findings.WAITING,
             estate(held("pending", generation=2)),
-            expiring(5, EXPIRING),
             estate(held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF)),
         ),
     ),
@@ -411,7 +483,17 @@ EXAMPLES = (
         fires=(
             estate(
                 held("broken", conditions=DEGRADED),
-                raises=(on("broken.example.com at 10.0.0.10", "The provider refused it"),),
+                raises=(Raised(on("broken.example.com at 10.0.0.10", "The provider refused it"), presses=(UPDATE,)),),
+            ),
+            # One HQ writes from its own settings has no config a person edits.
+            estate(
+                held(API_RECORD, API_KIND, spec=HQ_API, status=PUBLISHED, conditions=DEGRADED),
+                raises=(
+                    Raised(
+                        on("Severino HQ", "The provider refused it"),
+                        steps=(Do("Read the error on its page, then fix what it names.", label="Read error"),),
+                    ),
+                ),
             ),
             # Applying again is known not to work, so the change is kept or the declaration edited.
             estate(
@@ -422,6 +504,11 @@ EXAMPLES = (
                         presses=(KEEP_LIVE, UPDATE),
                     ),
                 ),
+            ),
+            # One its renewal explains is said beneath the renewal.
+            replace(
+                expiring(5, EXPIRING, observed_generation=1),
+                raises=(Raised(on(NAMED, EXPIRED), presses=(UPDATE,)),),
             ),
         ),
         # A reading out of date is one that could not be checked, never one that differs.
@@ -434,13 +521,8 @@ EXAMPLES = (
                 held("half", status={"domain": "half.example.com"}),
                 raises=offering(on("half.example.com at 10.0.0.10", "HQ could not confirm 1 setting")),
             ),
-            # Zero is a value. A public record is applied where public DNS changes are on.
-            replace(
-                estate(
-                    dns("mail", "MX", 0), raises=offering(on("mail.example.com MX", "HQ could not confirm 1 setting"))
-                ),
-                settings={"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": True},
-            ),
+            # Zero is a value.
+            estate(dns("mail", "MX", 0), raises=offering(on("mail.example.com MX", "HQ could not confirm 1 setting"))),
         ),
         # A field with no value asserts nothing, and one the provider declares it cannot read is a known gap.
         quiet=(HEALTHY, estate(dns("spf", "TXT", None)), machine(box("web", serves_ports=[8080]))),
@@ -473,6 +555,12 @@ EXAMPLES = (
                 held("seen"),
                 raises=offering(on("missing.example.com at 10.0.0.10")),
             ),
+            # While its whole kind goes unread, that is what it follows from.
+            estate(
+                held("missing", seen=None),
+                held("seen", seen=STALE),
+                raises=offering(on("missing.example.com at 10.0.0.10")),
+            ),
         ),
         quiet=(
             HEALTHY,
@@ -490,6 +578,17 @@ EXAMPLES = (
                 raises=offering(on("silent.example.com at 10.0.0.10")),
             ),
             replace(OUT_OF_DATE, raises=offering(on("example-wildcard"))),
+            # Each says why the record could not be checked, which is said beneath it.
+            estate(
+                held("missing", seen=None, observed_generation=1),
+                held("seen"),
+                raises=offering(on("missing.example.com at 10.0.0.10")),
+            ),
+            estate(
+                held("half", conditions=[], status={"domain": "half.example.com"}),
+                raises=offering(on("half.example.com at 10.0.0.10")),
+            ),
+            replace(RENEWING, raises=offering(on(NAMED))),
         ),
         quiet=(HEALTHY,),
     ),

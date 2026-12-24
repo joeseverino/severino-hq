@@ -5,7 +5,7 @@ from django.db.models import Exists, OuterRef, Q
 from hq.domains.content.models import ContentItem
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects import services as projects
-from hq.domains.projects.services import ProjectRecord, ProjectRow
+from hq.domains.projects.services import ProjectRow
 from hq.platform.application import dependency_updates, pull_requests, registry_import
 from hq.platform.application.contracts import Effect
 from hq.platform.application.domains import records_of
@@ -46,7 +46,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Import projects and assets",
         ),
         CapabilitySpec(
-            projects.DEPENDENCY_UPDATES,
+            dependency_updates.DEPENDENCY_UPDATES,
             "Turn HQ's dependency update pull requests on or off for a project's repository, from the next run.",
             Effect.REMOTE_WRITE,
             records_of("projects").write,
@@ -67,7 +67,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             dependency_updates.RUN_NOW,
-            "",
+            "Ask Renovate for pull requests in every project that has dependency updates on.",
             # The controller's run opens pull requests on GitHub.
             Effect.INFRASTRUCTURE_CHANGE,
             # The ask is a controller read, which needs infrastructure as well.
@@ -194,7 +194,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 filters=FILTERS,
                 toggles=(NEEDS_OUTPUT, NO_CONTENT, NO_DOCS, UPDATES_ON),
             ),
-            detail=DetailRead(projects.get_project, ProjectRecord, example="media-server"),
+            detail=DetailRead(projects.get_project, example="media-server"),
             identifier="slug",
             search=SearchDefinition.of(
                 Project,

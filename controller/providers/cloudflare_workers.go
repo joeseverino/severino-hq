@@ -222,7 +222,7 @@ func (r *Registry) cloudflareWorkersSubdomain(ctx context.Context, client *cfapi
 	return cached(ctx, "cloudflare-workers-subdomain:"+account, func() (string, error) {
 		found, err := cloudflareOptional[cfapi.WorkersSubdomain2](cloudflareResult(client.WorkerSubdomainGetSubdomainWithResponse(ctx, account)))
 		if err == nil && found.Subdomain == "" {
-			err = &ProviderError{Message: "cloudflare answered no workers.dev subdomain for a Worker served under it"}
+			err = &ProviderError{Message: "Cloudflare answered no workers.dev subdomain for a Worker served under it"}
 		}
 		return found.Subdomain, err
 	})
@@ -299,7 +299,7 @@ func (r *Registry) cloudflareWorkersInvocations(ctx context.Context, account, re
 		}
 	}
 	if len(answer.Viewer.Accounts) != 1 {
-		return nil, &ProviderError{Message: "cloudflare Workers analytics returned no matching account"}
+		return nil, &ProviderError{Message: "Cloudflare Workers analytics returned no matching account"}
 	}
 	found := map[string]workersInvocations{}
 	for _, row := range answer.Viewer.Accounts[0].WorkersInvocationsAdaptive {

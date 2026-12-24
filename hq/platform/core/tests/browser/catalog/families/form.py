@@ -4,7 +4,6 @@ from typing import Any
 
 from django import forms
 
-from hq.platform.application.adoption import ONLY_READS, WriteGap
 from hq.platform.application.page_body import Form
 from hq.platform.core.part_examples.forms import TOGGLES, ExampleChoices, ExampleFiles, ExampleForm
 from hq.platform.core.template_parts import Example
@@ -90,21 +89,6 @@ ENTRIES = {
     ),
     "form/page-pairs": Example(
         "{% page_sections sections %}", lambda: {"sections": (Form(_ExampleRange(), "Add example", cancel="#"),)}
-    ),
-    # A form whose connection cannot make the change (`gap`): its verb drawn
-    # unusable, with what it needs beside it.
-    "form/write-gap": Example(
-        '{% section "Example record" %}{% include "partials/_form.html" with form=form verb="Save example" '
-        'cancel_url="#" gap=gap only %}{% endsection %}',
-        {
-            "form": ExampleForm(),
-            "gap": WriteGap(
-                "HQ only reads through Example connection example-main. A change through it also needs Example Write.",
-                ONLY_READS,
-                "Needs manages: 1 and Example Write",
-                "#",
-            ),
-        },
     ),
     # A form whose answers each say what choosing them does (`ChoiceCards`), one
     # card a choice, and a number with its unit after the box

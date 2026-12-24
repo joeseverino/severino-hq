@@ -286,7 +286,7 @@ def add_connection_facts(nodes: dict[str, TopologyNode]) -> None:
         # A connection refused for a playbook's login has no provider refusal:
         # its machine's login-refused finding says it.
         if connection_standing(node) == Lifecycle.REVOKED and node.provider in (refusals := credential_refusals()):
-            found += (("credential-refused", refusals[node.provider]),)
+            found += tuple(zip(("credential-refused", "credential-refused-said"), refusals[node.provider], strict=True))
         found += credential_facts(fixes.get(node.connection_ref))
         steps = unfinished.get((node.controller_id, node.connection_ref), ())
         found += tuple(("work-unfinished", step) for step in steps)

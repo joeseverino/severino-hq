@@ -10,7 +10,7 @@ from pydantic import AfterValidator, ValidationError, create_model, field_valida
 
 from hq.domains.control_plane.models import CapabilityRule, OperationRequest
 from hq.domains.projects.models import Project
-from hq.domains.projects.services import DEPENDENCY_UPDATES
+from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.core.testing import connection, declare
 
 from ..capabilities import command_spec, describe_capabilities, execute_capability, validate_command

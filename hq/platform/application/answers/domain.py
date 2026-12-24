@@ -49,7 +49,13 @@ class DnsRecordPart(TypedDict):
     service: Annotated[str, Describe("The hostname of the service it declares; empty for a type that declares none.")]
     health: Annotated[HealthPart | None, Describe("The health of HQ's record. Null when HQ has none.")]
     edits: Annotated[bool, Describe("Whether HQ's record of it offers an edit.")]
-    removes: Annotated[bool, Describe("Whether HQ's record of it offers its removal.")]
+    removes: Annotated[
+        str,
+        Describe(
+            "How HQ's record of it is removed: `delete` at its provider, or `forget` HQ's record of it. "
+            "Empty when no removal is offered."
+        ),
+    ]
     summary: Annotated[
         str,
         Describe(

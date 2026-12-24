@@ -1,4 +1,4 @@
-"""Each state a look draws a page in beyond its first load: every popover, tag,
+"""Each state a look draws a page in beyond its first load: every popover,
 dialog and fold opened, each shot in bands, and what a probe or script read
 there kept beside the shot."""
 
@@ -31,21 +31,11 @@ from tools.browser.widths import DENSE, ENTRY, LIST, SCRIPTED, SCRIPTED_ENTRY, U
 from tools.look.asked import _asked, _shown, this_run
 from tools.look.demo import is_demo
 from tools.look.posts import is_post, posted
-from tools.look.reference import (
-    open_tag,
-    opened_walk,
-    served_document,
-)
 from tools.look.report import (
     Measured,
     unmatched,
 )
 from tools.task import is_estate
-
-# The catalog builds its entries from the shared parts' constructors as it is
-# imported, so a base whose constructors this tree's catalog does not fit still
-# looks at every other page: it is read only for a name nothing else is.
-# A composed look's base composes the set its commit can load, picked there.
 
 # Who the estate's pages are asked as, by --as: its owner by default, or the
 # viewer the estate holds, whose refusal (a 403, an offer withheld) is looked at.
@@ -337,28 +327,6 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
             found += [f"with {named} shown: {line}" for line in unmatched(said, beneath)]
         return found
 
-    def with_each_tag_opened(self, name, width, rule, beneath) -> list[str]:
-        """The API reference with each of its tags opened in turn, on a page
-        of its own (``<page>-<width>.open-<tag>.png``), and what ``rule``
-        finds there past what it finds on the page ``beneath``. Its viewer
-        opens with buttons rather than ``details``, and the whole of it opened
-        is more page than a browser shoots, so a tag is opened at a time, each
-        schema where the walk first meets it (``opened_walk``)."""
-
-        found = []
-        for opened in opened_walk(served_document(self.page)):
-            stall_watch.mark(f"dev:look {name} at {width} with {opened.label} opened")
-            self.open(name, width)
-            undrawn = open_tag(self.page, opened)
-            self.settle()
-            shows = f"with {opened.label} opened"
-            part = f"open-{opened.name}"
-            self.take_shot(name, width, functools.partial(self.screenshot, name, width, part, shows), part, shows)
-            said = [f"the viewer drew nothing for {', '.join(undrawn)}"] if undrawn else []
-            said += self.judged(name, width, rule) if rule else []
-            found += [f"{shows}: {line}" for line in unmatched(said, beneath)]
-        return found
-
     def shoot_popover(self, name, width, popover, shows) -> list[Band]:
         """The window with ``popover`` shown (``<page>-<width>.popover-<id>.png``),
         where it sits, which ``shows`` says; the part of the page it holds."""
@@ -519,16 +487,16 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
     def with_every_fold_open(self, name, width, rule, beneath) -> list[str]:
         """What the survey finds with every fold open, past what it finds on
         the page ``beneath``, wherever the page's gate judges it so
-        (``Judged.opened``) or ``--open-folds`` asks, shot so (``.folds-open``)
-        when the run shoots, and with each popover hung from an anchor shown
-        among them at the widths its gate shows one (``Judged.popovers_at``);
+        (``Judged.opened``), shot so (``.folds-open``) when the run shoots, and
+        with each popover hung from an anchor shown among them at the widths its
+        gate shows one (``Judged.popovers_at``);
         the folds closed again after, so a dialog is opened from the page as
         it loaded. A page with no fold closed is not judged twice."""
 
         if rule != "survey":
             return []
         judged = self.judged_as(name)
-        if not (judged.opened or _asked().switch("open_folds")):
+        if not judged.opened:
             return []
         found: list[str] = []
         if opened := self.open_everything(name, width):

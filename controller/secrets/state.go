@@ -181,7 +181,7 @@ func (r *Runner) markPending(tree *install.Tree, environment []byte) error {
 
 func (r *Runner) clearPending(tree *install.Tree) error {
 	if err := tree.Runtime().Remove(pendingName); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return &installFailure{}
+		return errNotRenderers
 	}
 	return nil
 }
@@ -201,8 +201,8 @@ func (r *Runner) settle(ctx context.Context, tree *install.Tree, result *Result)
 	}
 	if r.Web.Installed(ctx) {
 		result.Restarted = true
-		if err := r.restart(ctx); err != nil {
-			return err
+		if r.Web.Restart(ctx) != nil {
+			return ErrUnhealthy
 		}
 		r.Log.Info("Severino HQ restarted on its new environment.", slog.String("event", "secrets.web.restarted"))
 	}

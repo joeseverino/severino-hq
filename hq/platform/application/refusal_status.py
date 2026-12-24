@@ -23,7 +23,6 @@ from .record_errors import HostRefusal
 from .refusal_codes import Code, Door
 from .security import AuthorizationError, InsufficientScope, Principal
 lazy from .approvals import RefusedHold
-lazy from .automation_verdict import held_words
 lazy from .denials import record_denial
 lazy from .integration_specs import CapabilitySpec
 lazy from .refusal_pointers import RefusalPointers
@@ -33,9 +32,6 @@ lazy from .site import site_url
 
 logger = logging.getLogger("severino.capabilities")
 
-
-# The codes a missing grant answers: the caller's own, or its token's.
-WANTS_A_GRANT = frozenset({Code.FORBIDDEN, Code.INSUFFICIENT_SCOPE})
 
 # A change's doors: a read takes no retry key and is never held.
 _WRITE_DOORS = (Door.RETRY_KEY, Door.HOLD, Door.DECISION)
@@ -162,13 +158,6 @@ class Refusal:
         return self.code.status
 
     @property
-    def said(self) -> str:
-        """The sentence a person reads: a run in the way named as a page names it (``held_words``), else the message."""
-
-        held = held_words(self.details)
-        return held.sentence if held is not None else self.message
-
-    @property
     def scope(self) -> str:
         """The permission an ``insufficient_scope`` refusal names, which a door's challenge repeats; "" for any other."""
 
@@ -246,7 +235,7 @@ def refusal_response(answer: dict[str, Any]) -> HttpResponse:
     """A refused answer as the whole response, for a post no page is drawn for: its sentence, at its status."""
 
     refusal = refusal_of(answer)
-    return HttpResponse(refusal.said, status=refusal.status, content_type="text/plain; charset=utf-8")
+    return HttpResponse(refusal.message, status=refusal.status, content_type="text/plain; charset=utf-8")
 
 
 def wants_scope(scope: str) -> RefusalPointers:

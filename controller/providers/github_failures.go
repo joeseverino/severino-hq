@@ -143,29 +143,24 @@ func (g *githubRepository) failure(ctx context.Context, job int) (runtime.JobFai
 
 // annotations is what a job's check run, the job's own id, says where it
 // failed: each annotation's path, line, level and message, one line each,
-// GitHub's first page of them, read once in a repository's read.
+// GitHub's first page of them, read once in a sweep.
 func (g *githubRepository) annotations(ctx context.Context, job int) ([]runtime.Annotation, error) {
-	if found, read := g.annotated[job]; read {
+	return cached(ctx, "github.annotations|"+g.name+"|"+strconv.Itoa(job), func() ([]runtime.Annotation, error) {
+		listed, err := json200(g.api.ChecksListAnnotationsWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job), &githubapi.ChecksListAnnotationsParams{PerPage: new(githubAnnotationsKept)}))
+		if err != nil {
+			return nil, err
+		}
+		found := make([]runtime.Annotation, 0, min(len(listed), githubAnnotationsKept))
+		for _, each := range listed[:min(len(listed), githubAnnotationsKept)] {
+			found = append(found, runtime.Annotation{
+				Path:    runtime.Line(each.Path),
+				Line:    each.StartLine,
+				Level:   each.AnnotationLevel,
+				Message: runtime.Line(githubLogLine(strings.Join(strings.Fields(each.Message), " "))),
+			})
+		}
 		return found, nil
-	}
-	listed, err := json200(g.api.ChecksListAnnotationsWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job), &githubapi.ChecksListAnnotationsParams{PerPage: new(githubAnnotationsKept)}))
-	if err != nil {
-		return nil, err
-	}
-	found := make([]runtime.Annotation, 0, min(len(listed), githubAnnotationsKept))
-	for _, each := range listed[:min(len(listed), githubAnnotationsKept)] {
-		found = append(found, runtime.Annotation{
-			Path:    runtime.Line(each.Path),
-			Line:    each.StartLine,
-			Level:   each.AnnotationLevel,
-			Message: runtime.Line(githubLogLine(strings.Join(strings.Fields(each.Message), " "))),
-		})
-	}
-	if g.annotated == nil {
-		g.annotated = map[int][]runtime.Annotation{}
-	}
-	g.annotated[job] = found
-	return found, nil
+	})
 }
 
 // stepLog is the error one step's log marks and its output before it, read
@@ -273,7 +268,7 @@ const githubArtifactProblem = "Artifact update problem"
 // an update's pull request says, its fenced lines cut as a log's are, or
 // none where the updater left none or is not known.
 func (g *githubRepository) artifactProblem(ctx context.Context, pull runtime.GitHubOpenPullRequestRecord) ([]string, error) {
-	updater, err := g.updater()
+	updater, err := g.r.githubBot(ctx, g.c)
 	if err != nil || updater == "" || pull.Author != updater {
 		return nil, nil
 	}

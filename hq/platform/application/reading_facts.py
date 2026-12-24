@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 from .action_links import READ_NOW_CAPABILITY, Press
-from .findings.model import Finding, FindingEstate, Level, LookInto
+from .findings.model import Finding, FindingEstate, Level, LookInto, fact_values
 from .findings.steps import Advice, Remedy
 from .freshness import LAST_READ, Freshness, freshness
 from .labels import say
@@ -233,6 +233,42 @@ class OnEachMachine[R: ReadingRow]:
                 )
             )
         return tuple(found)
+
+
+@dataclass(frozen=True, slots=True)
+class OnEachConnection:
+    """A detector that says one thing per connection whose reading stated
+    ``fact`` of it (``ObservationSpec.facts``, ``topology_facts``): the fact
+    was judged as it was read, so a rule on it only words the values."""
+
+    fact: str
+    # The label each value is a line of evidence under; "" where the fact says no more than its claim.
+    shown_as: str = ""
+    # What it says of a connection with these values, where its rule's ``claim`` does not.
+    claim: Callable[[tuple[str, ...]], str] = field(default=lambda _values: "")
+    gist: Callable[[tuple[str, ...]], str] = field(default=lambda _values: "")
+    # A value as a person says it, where the reading states a machine's word for it.
+    words: Mapping[str, str] = field(default_factory=dict)
+    look_into: Callable[[FindingEstate, TopologyNode], LookInto] = field(default=lambda _estate, _node: LookInto())
+
+    def __call__(self, estate: FindingEstate) -> tuple[Finding, ...]:
+        stated = (
+            (node, tuple(self.words.get(value, value) for value in dict.fromkeys(fact_values(node, self.fact))))
+            for node in estate.nodes()
+            if node.kind == "connection"
+        )
+        found = (
+            Finding(
+                subject=node.id,
+                claim=self.claim(values),
+                gist=self.gist(values),
+                evidence=tuple((self.shown_as, value) for value in values if self.shown_as),
+                look_into=self.look_into(estate, node),
+            )
+            for node, values in stated
+            if values
+        )
+        return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 @dataclass(frozen=True, slots=True)

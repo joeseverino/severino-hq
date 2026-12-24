@@ -66,15 +66,7 @@ func (m *Machine) newSeed() (sealing.Key, error) {
 	if err != nil {
 		return sealing.Key{}, err
 	}
-	file, err := atomicfile.Create(filepath.Join(m.Seal, key.ID+".seed"), 0o400)
-	if err == nil {
-		defer file.Discard()
-		_, err = file.Write(seed)
-	}
-	if err == nil {
-		err = file.Link()
-	}
-	if err != nil {
+	if err := atomicfile.WriteNew(filepath.Join(m.Seal, key.ID+".seed"), seed, 0o400); err != nil {
 		return sealing.Key{}, fmt.Errorf("the sealing key could not be written: %w", err)
 	}
 	fmt.Fprintln(m.Out, "A sealing key was made for the controller.")

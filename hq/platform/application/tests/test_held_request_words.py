@@ -17,7 +17,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
-from hq.domains.projects.services import DEPENDENCY_UPDATES
+from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.core.digests import digest
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, managing_everything, operator

@@ -322,12 +322,10 @@ class DeclarationTests(SimpleTestCase):
             validate(object())
 
     def test_an_extension_cannot_declare_work_the_host_declares(self):
-        from hq.domains.projects.services import REFRESH
-        from hq.platform.application import outbound_work
-
         with (
-            offering_work(self.work(name=REFRESH)),
-            self.assertRaisesMessage(ImproperlyConfigured, f"Duplicate outbound work {REFRESH!r}"),
+            host_declares(own()),
+            offering_work(self.work(name="example.work")),
+            self.assertRaisesMessage(ImproperlyConfigured, "Duplicate outbound work 'example.work'"),
         ):
             outbound_work.declared_work()
 
@@ -456,11 +454,9 @@ class HostWorkTests(TestCase):
         declare for it: an unknown name, an extension's, or work offered as a
         capability, which its own authorization guards."""
 
-        from hq.domains.projects.services import REFRESH
-
-        with host_declares(own()), offering_work(own("example.theirs")):
+        with host_declares(own()), offering_work(own("example.theirs"), *example.work()):
             self.assertIn("example.theirs", outbound_work.declared_work())
-            for name in ("example.other", "example.theirs", REFRESH):
+            for name in ("example.other", "example.theirs", example.REFRESH):
                 with self.subTest(name), self.assertRaisesMessage(ValueError, f"No host work named {name!r}"):
                     outbound_work.run_for_host(name)
                 with self.subTest(name), self.assertRaisesMessage(ValueError, f"No host work named {name!r}"):

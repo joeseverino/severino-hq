@@ -10,7 +10,3 @@ def dashboard_cards():
             "url": reverse("example_plugin:index"),
         },
     )
-
-
-def ready():
-    return True

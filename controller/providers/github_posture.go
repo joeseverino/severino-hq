@@ -98,7 +98,7 @@ func (g *githubRepository) pullAlerts(ctx context.Context, pulls []runtime.GitHu
 			return err
 		}
 		if err != nil {
-			if answered == nil || answered.HTTPStatus != http.StatusNotFound {
+			if httpStatus(err) != http.StatusNotFound {
 				refuse(ctx, runtime.PartCodeScanning, g.c.ref, fmt.Sprintf("%s#%d", g.name, pulls[i].Number), err)
 			}
 			continue

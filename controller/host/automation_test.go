@@ -54,13 +54,11 @@ func newWorker(t *testing.T) *worker {
 		return true, c.Exits(code, out, "")
 	})
 	w.a = &Automation{
-		Machine:   f.machine,
-		Source:    automationSource,
-		SecretDir: rendered(t, f.root),
-		Journal:   journal,
-		Mounts: func() ([]byte, error) {
-			return []byte("/dev/sda1 " + journal + " ext4 rw,nosuid,nodev,noexec,relatime 0 0\n"), nil
-		},
+		Machine:     f.machine,
+		Source:      automationSource,
+		SecretDir:   rendered(t, f.root),
+		Journal:     journal,
+		NoExec:      func(path string) (bool, error) { return path == journal, nil },
 		Project:     &AutomationConfig{Repository: "example/playbooks", Grant: w.grant.Name},
 		Grants:      []Grant{relocated(examplePull, f.root), w.grant},
 		ID:          "example-host",
@@ -228,11 +226,6 @@ func TestAWorkerPastItsBoundIsRemoved(t *testing.T) {
 // verified, a grant whose token is not placed yet, a journal a program could
 // run from.
 func TestNoWorkerStartsWithoutWhatItNeeds(t *testing.T) {
-	mounted := func(table string) func(w *worker) {
-		return func(w *worker) {
-			w.a.Mounts = func() ([]byte, error) { return []byte(strings.ReplaceAll(table, "JOURNAL", w.a.Journal)), nil }
-		}
-	}
 	pinned := func(image string) func(w *worker) {
 		return func(w *worker) {
 			put(t, filepath.Join(w.a.Lib, AutomationImage), image+"\n")
@@ -240,15 +233,15 @@ func TestNoWorkerStartsWithoutWhatItNeeds(t *testing.T) {
 		}
 	}
 	for name, change := range map[string]func(w *worker){
-		"no automation entry":              func(w *worker) { w.a.Project = nil },
-		"no image":                         func(w *worker) { _ = os.Remove(filepath.Join(w.a.Lib, AutomationImage)) },
-		"no token yet":                     func(w *worker) { _ = os.Remove(w.grant.Path) },
-		"no journal":                       func(w *worker) { _ = os.Remove(w.a.Journal) },
-		"a journal that runs programs":     mounted("/dev/sda1 JOURNAL ext4 rw,noexec 0 0\n/dev/sda1 JOURNAL ext4 rw,relatime 0 0\n"),
-		"a journal on no mount of its own": mounted("/dev/sda1 / ext4 rw,noexec 0 0\n"),
-		"an unpinned image":                pinned("ghcr.io/example/hq/runner:latest"),
-		"another repository's image":       pinned(strings.Replace(automationImageRef, "example/hq", "example/other", 1)),
-		"an image no deploy pulled":        func(w *worker) { delete(w.f.images, automationImageRef) },
+		"no automation entry":               func(w *worker) { w.a.Project = nil },
+		"no image":                          func(w *worker) { _ = os.Remove(filepath.Join(w.a.Lib, AutomationImage)) },
+		"no token yet":                      func(w *worker) { _ = os.Remove(w.grant.Path) },
+		"no journal":                        func(w *worker) { _ = os.Remove(w.a.Journal) },
+		"a journal that runs programs":      func(w *worker) { w.a.NoExec = func(string) (bool, error) { return false, nil } },
+		"a journal that cannot be asked of": func(w *worker) { w.a.NoExec = func(string) (bool, error) { return true, os.ErrPermission } },
+		"an unpinned image":                 pinned("ghcr.io/example/hq/runner:latest"),
+		"another repository's image":        pinned(strings.Replace(automationImageRef, "example/hq", "example/other", 1)),
+		"an image no deploy pulled":         func(w *worker) { delete(w.f.images, automationImageRef) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorker(t)

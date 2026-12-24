@@ -360,7 +360,7 @@ class ContainerJoinTests(TestCase):
 
         (joined,) = found.group("On network").items
         self.assertEqual((joined.entity.label, joined.entity.detail), ("shop_default", "bridge\xa0· 172.20.0.0/16"))
-        self.assertEqual(found.labels("Talks to"), ("app",))
+        self.assertEqual(found.labels("Shares a network with"), ("app",))
         # The declared container once, by its own page; one nothing declares, by its reading.
         self.assertCountEqual(
             [(item.entity.label, bool(item.entity.url)) for item in runs],
