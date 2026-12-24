@@ -19,8 +19,8 @@ from .linked_accounts import sign_in_subject, signed_in_as
 from .ui import counted
 lazy from . import tokens
 lazy from .capabilities import run_capability
+lazy from .record_errors import Refused
 lazy from .refusal_codes import Door, answered_by
-lazy from .refusal_status import refusal_of
 lazy from .security import Principal
 
 # The capability the identity provider's back-channel logout runs.
@@ -139,10 +139,9 @@ def end_sessions(token: str, *, principal: Principal) -> Logout:
         principal=principal,
         idempotency_key=jti,
     )
-    if ran.answer.get("ok"):
+    if not isinstance(ran, Refused):
         return Logout(Ended.ENDED, subject.strip())
-    code = refusal_of(ran.answer).code
-    logger.warning("A logout token was not acted on: %s.", code, extra={"event": "auth.logout.rejected"})
+    logger.warning("A logout token was not acted on: %s.", ran.code, extra={"event": "auth.logout.rejected"})
     # A jti that is no retry key, or one already spent on another subject, is the
     # token's fault; anything else is HQ's, which the provider retries.
-    return Logout(Ended.REFUSED if code in answered_by(Door.RETRY_KEY) else Ended.FAILED, subject.strip())
+    return Logout(Ended.REFUSED if ran.code in answered_by(Door.RETRY_KEY) else Ended.FAILED, subject.strip())

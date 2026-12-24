@@ -21,7 +21,6 @@ from ..moments import when
 from ..tone import Tone
 from ..ui import agreed, ended
 from . import credential_findings
-from .credential_findings import mint_steps
 from .lifecycle import STATE_FACT, Lifecycle
 lazy from ..topology_facts import PATH_DENIED, UNREACHABLE
 
@@ -49,7 +48,7 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 subject=node.id,
                 claim=(
-                    f"The address is not {_service(node)}'s API"
+                    f"The address is not {credential_findings.service_of(node)}'s API"
                     if failure == ADDRESS_FAILURE and state is Lifecycle.UNREACHABLE
                     else str(state.label)
                 ),
@@ -64,16 +63,10 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                     *((("Last checked", when(node.observed_at)),) if node.observed_at else ()),
                     *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
                 ),
-                steps=mint_steps(node) if refused else credential_findings.answer_steps(node),
+                steps=credential_findings.mint_steps(node) if refused else credential_findings.answer_steps(node),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
-
-
-def _service(node) -> str:
-    """What a connection talks to, by the name its owner knows it by."""
-
-    return node.subtitle or "the service"
 
 
 def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -129,6 +122,7 @@ RULES: tuple[FindingRule, ...] = (
         "Connection not answering",
         (Level(Tone.ATTENTION, "a connection fails its check"),),
         _connection_not_answering,
+        gathered=True,
         remedy=Yours(
             Do("Open the connection and fix what its error says.", label="Fix connection"),
             "HQ cannot change its credential store or your network.",

@@ -19,7 +19,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 from . import compiled_graph, idempotency
 from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .approval_subjects import WAITS_FOR_APPROVAL, no_rule_allows
-from .approvals import Approved, approval, hold_for_approval, overtake
+from .approvals import Approved, Settled, approval, hold_for_approval, overtake
 from .call_envelope import read_call
 from .capability_policy import Rule, decide, permit
 from .checks import broken
@@ -37,16 +37,15 @@ from .integration_specs import (
     SENT_KEYWORD,
     CapabilitySpec,
     Named,
-    Refused,
     capability_schema,
     command_adapter,
 )
 from .integrations import held_graph
 from .labels import human_label
-from .projection import QueryRefusal, projection_scope, read_once, serialized_reads, shared_until_written
-from .record_errors import HostRefusal, PolicyError, RecordNotFound, StaleRecord
+from .projection import projection_scope, read_once, serialized_reads, shared_until_written
+from .record_errors import HostRefusal, InputError, PolicyError, RecordNotFound, Refused, StaleRecord
 from .refusal_codes import Code
-from .refusal_status import Refusal, RefusalEnvelope, next_call, refusal_of, refuse, refused
+from .refusal_status import next_call, refusal_of
 from .sealing import Sealed, sealer
 from .security import (
     CLI_INTERFACE,
@@ -162,7 +161,7 @@ def would_store_stand_ins(spec: CapabilitySpec, named: Named) -> Refused | None:
         spec.keeps.read(*(() if spec.target is None else (spec.target.record(str(named)),)))
     if demo is None or not demo.told:
         return None
-    return Refused("Demo data is on, which hides what this record holds. Turn it off to edit it.", settles=False)
+    return Refused("Demo data is on, which hides what this record holds. Turn it off to edit it.")
 
 
 def unmet(
@@ -186,16 +185,16 @@ def unmet(
         if not isinstance(named, Mapping) or (command is None and not all(map(named.get, spec.addressed.by))):
             return None
         if (current := spec.addressed.record(named, asker)) is None:
-            return Refused(spec.addressed.missing, settles=False, code=Code.NOT_FOUND)
+            return Refused(spec.addressed.missing, code=Code.NOT_FOUND)
     found = broken(spec.needs, current)
     try:
         # A press of a command that acts on no record says what it can of the one it makes.
         about = named if command is None and not (spec.target or spec.addressed) else current
         change = spec.change(command, about) if found is None and spec.change is not None else None
-    except HostRefusal as refused:
-        if command is not None and not isinstance(refused, PolicyError):
+    except HostRefusal as refusal:
+        if command is not None and not isinstance(refusal, PolicyError):
             raise
-        return Refused(refused.reason, settles=refused.settles, details=refused.details)
+        return refusal.refused
     if isinstance(change, Refused):
         return change
     for each in change.declares if change is not None else ():
@@ -204,7 +203,7 @@ def unmet(
         read = found.reading
         return Refused(found.said, settles=read.settles, details=read.details, fix_url=read.fix_url)
     if change is not None and change.already:
-        return Refused(f"{f'The {spec.target.noun}' if spec.target else 'It'} is already set this way.", settles=False)
+        return Refused(f"{f'The {spec.target.noun}' if spec.target else 'It'} is already set this way.")
     return None
 
 
@@ -288,10 +287,6 @@ class CapabilityDescription(CapabilitySummary):
     input_schema: Annotated[dict[str, Any], Describe("The JSON Schema of the command it takes as `payload`.")]
 
 
-class InvalidCapabilityQuery(QueryRefusal):
-    """A narrowing input the capability catalog cannot be read by; ``reason`` says which."""
-
-
 def _reachable(principal: Principal, *, name: str | None = None, resource: str | None = None) -> list[CapabilitySpec]:
     """What ``principal``'s interface could ever hold under the dotted ``name`` and about ``resource``.
 
@@ -300,9 +295,9 @@ def _reachable(principal: Principal, *, name: str | None = None, resource: str |
     """
 
     if name is not None and not DOTTED_NAME.fullmatch(name):
-        raise InvalidCapabilityQuery("capabilities: name is a dotted capability name or a prefix of one.")
+        raise InputError("capabilities: name is a dotted capability name or a prefix of one.")
     if resource is not None and resource not in held_graph().resources:
-        raise InvalidCapabilityQuery("HQ has no list by that name. describe_resources names each one.")
+        raise InputError("HQ has no list by that name. describe_resources names each one.")
     return [
         spec
         for spec in capability_registry()
@@ -400,9 +395,9 @@ def execute_capability(
 ) -> dict[str, Any]:
     """Validate JSON and execute one allowlisted application capability."""
 
-    return run_capability(
-        name, payload, principal=principal, target=target, expected_updated_at=expected_updated_at
-    ).answer
+    return enveloped(
+        run_capability(name, payload, principal=principal, target=target, expected_updated_at=expected_updated_at)
+    )
 
 
 @with_config(ConfigDict(extra="allow"))
@@ -423,10 +418,17 @@ def first_answer(principal: Principal, key: str) -> dict[str, Any] | None:
 
 
 class Ran(NamedTuple):
-    """A capability's answer, and whether it is the first answer to its retry key, replayed."""
+    """A capability's answer once it ran or was held for a person, and whether
+    it is the first answer to its retry key, replayed."""
 
     answer: dict[str, Any]
     replayed: bool = False
+
+
+def enveloped(ran: Ran | Refused) -> dict[str, Any]:
+    """``ran`` as ``hq_sdk`` publishes it: the answer, or the refusal's envelope."""
+
+    return ran.envelope() if isinstance(ran, Refused) else ran.answer
 
 
 def run_capability(
@@ -439,10 +441,10 @@ def run_capability(
     idempotency_key: str | None = None,
     key_in_payload: bool = True,
     instance: str | None = None,
-) -> Ran:
-    """Run one capability: the one place a retry key is read, required and kept.
+) -> Ran | Refused:
+    """Run one capability, or its refusal: the one place a retry key is read, required and kept.
 
-    ``execute_capability`` is this with the answer alone, the signature
+    ``execute_capability`` is this as a dict alone, the signature
     ``hq_sdk`` publishes. A door with no place beside the payload sends the key
     as its ``idempotency_key``; the API's header says ``key_in_payload=False``.
     ``instance`` is the workflow instance the call is the press of
@@ -456,23 +458,32 @@ def run_capability(
         stored_values() as demo,
         shared_until_written(),
     ):
-        ran = _named_run(
-            name,
-            payload,
-            principal=principal,
-            target=target,
-            expected_updated_at=expected_updated_at,
-            idempotency_key=idempotency_key,
-            key_in_payload=key_in_payload,
-            instance=instance,
-        )
-        failed = refused(ran.answer)
-        note(
-            **{"hq.ok": not failed, "hq.replayed": ran.replayed},
-            **({"error.type": refusal_of(ran.answer).code} if failed else {}),
-        )
-        if demo is not None and (demo.told or ran.replayed):
-            return Ran(_said_in_a_demo(name, ran.answer), ran.replayed)
+        ran: Ran | Refused
+        try:
+            ran = _authorized_run(
+                name,
+                payload,
+                principal=principal,
+                target=target,
+                expected_updated_at=expected_updated_at,
+                sent_key=idempotency_key,
+                key_in_payload=key_in_payload,
+                instance=instance,
+            )
+        except UndeclaredRefusal:
+            raise
+        except Exception as exc:  # noqa: BLE001 - every other failure is answered as the one refusal it stands for
+            ran = refusal_of(exc, name=name, principal=principal)
+        # A command's words were made knowing private values as stored, so in a
+        # demo that told of one they are left out: its title stands where it
+        # ran, its code where it was refused.
+        if isinstance(ran, Refused):
+            note(**{"hq.ok": False, "error.type": ran.code})
+            told = demo is not None and demo.told
+            return Refused("HQ refused this. Turn demo data off to read why.", code=ran.code) if told else ran
+        note(**{"hq.ok": True, "hq.replayed": ran.replayed})
+        if demo is not None and (demo.told or ran.replayed) and ran.answer.get("message"):
+            return ran._replace(answer={**ran.answer, "message": capability_title(name)})
         return ran
 
 
@@ -502,68 +513,8 @@ def private_in_command(name: str) -> Callable[[str], Kind | None] | None:
     return kind_of
 
 
-def _said_in_a_demo(name: str, answer: dict[str, Any]) -> dict[str, Any]:
-    """A command's answer without its words, which it made knowing private
-    values as stored: the command's own title where it ran, its code where it
-    was refused."""
-
-    if refused(answer):
-        return {**refuse(refusal_of(dict(answer)).code, "HQ refused this. Turn demo data off to read why.")}
-    spec = capability_spec(name)
-    return {**answer, "message": spec.title} if spec is not None and answer.get("message") else answer
-
-
-def _named_run(
-    name: str,
-    payload: dict[str, Any],
-    *,
-    principal: Principal,
-    target: str | int | None,
-    expected_updated_at: str | None,
-    idempotency_key: str | None,
-    key_in_payload: bool,
-    instance: str | None,
-) -> Ran:
-    spec = capability_spec(name)
-    if spec is None:
-        return Ran(
-            refuse(
-                Code.UNKNOWN_CAPABILITY,
-                f"Unknown capability {name!r}. describe_capabilities lists the ones you may run.",
-                {"next": next_call("describe_capabilities")},
-            )
-        )
-    try:
-        return _authorized_run(
-            spec,
-            payload,
-            principal=principal,
-            target=target,
-            expected_updated_at=expected_updated_at,
-            sent_key=idempotency_key,
-            key_in_payload=key_in_payload,
-            instance=instance,
-        )
-    except idempotency.InvalidIdempotencyKey as exc:
-        return Ran(refuse(Code.INVALID_IDEMPOTENCY_KEY, exc.reason))
-    except UndeclaredRefusal:
-        raise
-    except Exception as exc:  # noqa: BLE001 - every other failure is answered in the one refusal shape
-        return Ran(adapter_refusal(name, exc, principal=principal))
-
-
-def adapter_refusal(name: str, exc: Exception, *, principal: Principal | None) -> dict[str, Any]:
-    """What an adapter answers for ``exc``, raised running ``name``: a code, and only HQ's own words.
-
-    The one policy every adapter applies to an exception it caught, a
-    capability's and an MCP tool's alike (``refusal_status.refusal_of``).
-    """
-
-    return refusal_of(exc, name=name, principal=principal).answer()
-
-
 def _authorized_run(
-    spec: CapabilitySpec,
+    name: str,
     payload: dict[str, Any],
     *,
     principal: Principal,
@@ -571,31 +522,42 @@ def _authorized_run(
     expected_updated_at: str | None,
     sent_key: str | None,
     key_in_payload: bool,
-    instance: str | None = None,
-) -> Ran:
-    """Check authority, the target, the retry key, shape and consent, then run once under the caller's key."""
+    instance: str | None,
+) -> Ran | Refused:
+    """Check authority, the target, the retry key, shape and consent, then run once under the caller's key.
 
+    Every refusal is raised, which rolls back the transaction it is raised in,
+    but ``Settled``: it is answered from inside, so the mark it made commits.
+    """
+
+    spec = capability_spec(name)
+    if spec is None:
+        raise HostRefusal(
+            Refused(
+                f"Unknown capability {name!r}. describe_capabilities lists the ones you may run.",
+                code=Code.UNKNOWN_CAPABILITY,
+                details={"next": next_call("describe_capabilities")},
+            )
+        )
     # The one order every command is refused in. First whether the caller may
     # run it at all, its authority and the operator's rule for it, so one who
     # may not learns nothing of what it named. Then the call's shape. Then the
     # record it names, and only of one HQ holds, whether HQ can act on it now
     # (``needs``): both as the call is held and as it runs.
     permit(spec, principal)
-    refused = _target_refusal(spec, target, expected_updated_at, instance)
-    if refused is not None:
-        return Ran(refused)
+    _check_call(spec, target, expected_updated_at, instance)
     if (hidden := would_store_stand_ins(spec, "" if target is None else str(target))) is not None:
-        return Ran({**hidden.answer()})
+        raise HostRefusal(hidden)
     key, payload = _retry_key(spec, payload, sent_key, key_in_payload=key_in_payload)
     if not key and key_required(spec.effect, principal):
         # A retry of a change sent without a key could act twice.
         where = f"payload.{IDEMPOTENCY_FIELD}" if key_in_payload else f"{IDEMPOTENCY_HEADER} header"
-        return Ran(
-            refuse(
-                Code.IDEMPOTENCY_KEY_REQUIRED,
+        raise HostRefusal(
+            Refused(
                 f"A capability that changes something needs an idempotency key. Send a new {where}, "
                 "and the same one when you retry this change.",
-                {"field": where.removesuffix(" header")},
+                code=Code.IDEMPOTENCY_KEY_REQUIRED,
+                details={"field": where.removesuffix(" header")},
             )
         )
     command = validate_command(spec, payload, target)
@@ -606,11 +568,8 @@ def _authorized_run(
     actor = agent_subject(principal)
     asked_as = {"command": payload, "target": target, "expected_updated_at": expected_updated_at}
     request = idempotency.request_fingerprint(spec.name, asked_as)
-    try:
-        if key and (first := idempotency.answered(actor=actor, key=key, request_sha256=request)) is not None:
-            return Ran(first, replayed=True)
-    except idempotency.IdempotencyConflict as exc:
-        return Ran(refuse(Code.IDEMPOTENCY_CONFLICT, exc.reason))
+    if key and (first := idempotency.answered(actor=actor, key=key, request_sha256=request)) is not None:
+        return Ran(first, replayed=True)
 
     def filed() -> Flow | None:
         return filed_for(spec.name, named_by(spec, command, target), principal, instance or "")
@@ -621,28 +580,30 @@ def _authorized_run(
 
     asked = spec.asks(command) if spec.asks is not None else None
 
-    def act() -> dict[str, Any]:
-        return _run(
-            spec,
-            command,
-            consented=consented,
-            target=target,
-            expected_updated_at=expected_updated_at,
-            sent=frozenset(payload),
-            asked=asked,
-        )
+    def act() -> dict[str, Any] | Refused:
+        try:
+            return _run(
+                spec,
+                command,
+                consented=consented,
+                target=target,
+                expected_updated_at=expected_updated_at,
+                sent=frozenset(payload),
+                asked=asked,
+            )
+        except Settled as settled:
+            return settled.refused
 
     # Every capability is one transaction, holding the write lock only from
     # its first write, and one projection until then, so nothing it reads or
     # derives first holds a writer back or is derived twice.
     if not key:
-        return Ran(serialized_reads(act))
-    try:
-        return serialized_reads(
-            lambda: Ran(*idempotency.execute_once(actor=actor, key=key, request_sha256=request, operation=act))
-        )
-    except idempotency.IdempotencyConflict as exc:
-        return Ran(refuse(Code.IDEMPOTENCY_CONFLICT, exc.reason))
+        answer = serialized_reads(act)
+        return answer if isinstance(answer, Refused) else Ran(answer)
+    kept = serialized_reads(
+        lambda: idempotency.execute_once(actor=actor, key=key, request_sha256=request, operation=act)
+    )
+    return kept if isinstance(kept, Refused) else Ran(*kept)
 
 
 def key_required(effect: Effect, principal: Principal) -> bool:
@@ -675,30 +636,17 @@ def _retry_key(
     if not spec.effect.changes or not isinstance(payload, dict):
         return "", payload
     if sent is not None or not key_in_payload or IDEMPOTENCY_FIELD not in payload:
-        return ("" if sent is None else _valid_key(sent)), payload
+        return ("" if sent is None else idempotency.validate_key(sent)), payload
     # A payload's key is judged whenever the field is there: a null is a key
     # of the wrong shape, as the document declares it, never a key left out.
-    key = _valid_key(payload[IDEMPOTENCY_FIELD])
+    key = idempotency.validate_key(payload[IDEMPOTENCY_FIELD])
     return key, {name: value for name, value in payload.items() if name != IDEMPOTENCY_FIELD}
 
 
-def _valid_key(given: object) -> str:
-    """``given`` as a retry key; raises ``InvalidIdempotencyKey`` for any other value.
-
-    A key sent empty is a key of the wrong shape, as the API document declares
-    it, never a key left out: a door whose form posts the field empty leaves it
-    out itself (``web_writes._call_key``).
-    """
-
-    if not isinstance(given, str):
-        raise idempotency.InvalidIdempotencyKey(idempotency.KEY_SHAPE)
-    return idempotency.validate_key(given)
-
-
-def _target_refusal(
-    spec: CapabilitySpec, target: str | int | None, expected_updated_at: str | None, instance: str | None = None
-) -> dict[str, Any] | None:
-    """The error for a target the capability requires and lacks or refuses, or for what the call carries.
+def _check_call(
+    spec: CapabilitySpec, target: str | int | None, expected_updated_at: str | None, instance: str | None
+) -> None:
+    """Refuse a target the capability requires and lacks or takes none of, or what the call carries.
 
     The one read of every door's target and stale-write token (``read_call``).
     Whether a target belongs is the capability's alone, so it is asked here
@@ -706,20 +654,14 @@ def _target_refusal(
     """
 
     if spec.target and target is None:
-        return refuse(
-            Code.TARGET_REQUIRED,
-            f"{spec.name} requires a target: send the record it acts on as target.",
-            {"field": "target"},
-        )
-    if not spec.target and target is not None:
-        return refuse(
-            Code.TARGET_NOT_ALLOWED,
-            f"{spec.name} does not accept a target: send the call without one.",
-            {"field": "target"},
-        )
-    sent = {"target": target, "expected_updated_at": expected_updated_at, "instance": instance}
-    call = read_call(spec, {field: value for field, value in sent.items() if value is not None})
-    return call.answer() if isinstance(call, Refusal) else None
+        said, code = "requires a target: send the record it acts on as target.", Code.TARGET_REQUIRED
+    elif not spec.target and target is not None:
+        said, code = "does not accept a target: send the call without one.", Code.TARGET_NOT_ALLOWED
+    else:
+        sent = {"target": target, "expected_updated_at": expected_updated_at, "instance": instance}
+        read_call(spec, {field: value for field, value in sent.items() if value is not None})
+        return
+    raise HostRefusal(Refused(f"{spec.name} {said}", code=code, details={"field": "target"}))
 
 
 def validate_command(
@@ -821,8 +763,8 @@ def _consent(
     principal: Principal,
     filed: Callable[[], Flow | None],
     asked_under: Mapping[str, str],
-) -> HeldCall | RefusalEnvelope | Consented:
-    """A held request's answer, its refusal where its command would refuse it now, or the consent to run as.
+) -> HeldCall | Consented:
+    """A held request's answer, or the consent to run as.
 
     Asked last, after authority and shape, so only a valid request becomes a
     decision a person has to read. Judged on the validated command, never the
@@ -871,7 +813,7 @@ def _run(
     principal = consent(consented).principal
     current = acted_on(spec, command, target, principal)
     if (refused := refused_now(spec, named_by(spec, command, target), principal, command)) is not None:
-        return {**refused.answer()}
+        raise HostRefusal(refused)
     given = {
         "principal": principal,
         CONSENT_KEYWORD: consented,
@@ -907,6 +849,8 @@ def _run(
                     if refused_now(spec, named_by(spec, command, target), principal, command) is None:
                         raise UndeclaredRefusal(f"{spec.name} refuses for what it does not declare: {said}") from said
             raise
+        if result.get("ok") is not True:
+            raise TypeError(f"{spec.name} answered no ``ok``: a handler answers what it did, and raises a refusal.")
         if spec.effect.changes and not written:
             # A write whose handler recorded no row still leaves its act: what
             # ran, under the row's operation, and how it ended. An ask for a
@@ -914,7 +858,7 @@ def _run(
             asks = spec.effect is Effect.READ_REQUEST
             filed_under = history.read_request_type() if asks else CAPABILITY_AUDIT_TYPE
             message = str(result.get("message") or "")
-            work_ended(None, Outcome(message, ok=result.get("ok", True), filed_under=filed_under))
+            work_ended(None, Outcome(message, filed_under=filed_under))
         # A press that ran settles every other request held for it in the
         # same workflow instance: its work is what they asked.
         overtake(spec.name, command, consent(consented).filed, result, by=principal)
@@ -939,8 +883,7 @@ def execute_approved(approved: Approved, *, asked_under: Mapping[str, str] = fro
 
     The approval gate is not consulted again: the ``Approved`` only a
     person's approval makes is its proof, and ``approval`` refuses anything
-    else. Raises rather than answering in an adapter's error shape, so the
-    person's page reports it and the transaction keeps the request.
+    else. A refusal is raised, so the transaction keeps the request.
     """
 
     change = approval(approved)

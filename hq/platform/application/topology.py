@@ -165,17 +165,6 @@ def _least_gate(current: tuple[str, ...], named: tuple[str, ...]) -> tuple[str, 
     return tuple(dict.fromkeys((*current, *named)))
 
 
-def _connection_actions(spec: ConnectionSpec) -> tuple[TopologyAction, ...]:
-    """Derive a connection's actions from what its spec declared, and no more.
-
-    Every one is a link to a page that enforces its own authorization. The
-    effect stays ``read`` because that is all this projection can honestly
-    claim: the spec names a destination, not what an operator will do there.
-    """
-
-    return connection_action_links(spec)
-
-
 def _asserts_nothing(value: Any) -> bool:
     """Whether a declared value is the absence of a claim rather than a claim.
 
@@ -265,7 +254,7 @@ def _connection_nodes(
     read: Mapping[str, datetime],
 ) -> None:
     for group in groups:
-        spec_actions = _connection_actions(group.spec)
+        spec_actions = connection_action_links(group.spec)
         connection_url = spec_actions[0].url if spec_actions else ""
         _declared_ability_nodes(group, nodes, principal, read)
         for connection in group.connections:

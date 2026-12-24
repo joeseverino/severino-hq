@@ -15,7 +15,7 @@ from django.db import transaction
 from pydantic import ValidationError as PydanticValidationError
 
 from hq.domains.projects.models import Project
-from hq.platform.application.integration_specs import Refused
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.refusal_status import RecordProblem
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
@@ -27,10 +27,9 @@ from .domains import records_of
 from .host_sections import load
 from .input_errors import problem
 from .integration_specs import command_adapter
-from .record_errors import RecordConflict, RecordNotFound
+from .record_errors import HostRefusal, RecordConflict, RecordNotFound
 from .records.declaration import Records
 from .refusal_codes import Code
-from .refusal_status import RefusalEnvelope
 from .security import Principal
 from .stored_columns import laid_over
 from .ui import counted, ended
@@ -116,12 +115,12 @@ def _problem(kind: str, index: int, slug: str, *errors: _Error) -> _Problem:
     return _Problem(cause, {"kind": kind, "index": index, "slug": slug, "errors": [said for _, said in errors]})
 
 
-def _refused(message: str, problems: list[_Problem]) -> RefusalEnvelope:
+def _refused(message: str, problems: list[_Problem]) -> HostRefusal:
     """An import refused, each record's problems its details, under the code
     of the first cause any of them holds."""
 
     cause = min((problem.cause for problem in problems), key=CAUSES.index)
-    return Refused(message, settles=False, details=[problem.detail for problem in problems], code=cause).answer()
+    return HostRefusal(Refused(message, details=[problem.detail for problem in problems], code=cause))
 
 
 def _stored(kind: Records, instance) -> dict[str, Any]:
@@ -341,20 +340,20 @@ class HqImported(TypedDict):
     summary: ImportSummary
 
 
-def import_registry(command: HQImportCommand, *, principal: Principal) -> HqImported | RefusalEnvelope:
+def import_registry(command: HQImportCommand, *, principal: Principal) -> HqImported:
     """Validate the whole document, then save every record or none."""
 
     total = len(command.projects) + len(command.assets)
     if total > MAX_IMPORT_RECORDS:
         limit = f"The document holds {counted(total, 'record')}; the limit is {MAX_IMPORT_RECORDS}."
-        return _refused(limit, [_problem("document", 0, "", (Code.INVALID_INPUT, limit))])
+        raise _refused(limit, [_problem("document", 0, "", (Code.INVALID_INPUT, limit))])
 
     problems: list[_Problem] = []
     projects = _plan_kind(_PROJECT, command.projects, problems, set())
     known = {item.slug for item in projects} | set(Project.objects.values_list("slug", flat=True))
     assets = _plan_kind(_ASSET, command.assets, problems, known)
     if problems:
-        return _refused(f"{counted(len(problems), 'record')} refused. Nothing was imported.", problems)
+        raise _refused(f"{counted(len(problems), 'record')} refused. Nothing was imported.", problems)
 
     outcomes = Counter(item.outcome for item in (*projects, *assets))
     summary: ImportSummary = {
@@ -383,7 +382,7 @@ def import_registry(command: HQImportCommand, *, principal: Principal) -> HqImpo
             if command.check_only:
                 transaction.set_rollback(True)
     except _Refused as exc:
-        return _refused("1 record was refused while writing. Nothing was imported.", [exc.problem])
+        raise _refused("1 record was refused while writing. Nothing was imported.", [exc.problem]) from None
     return result
 
 
@@ -391,5 +390,5 @@ def execute_hq_import(
     command: HQImportCommand,
     *,
     principal: Principal,
-) -> HqImported | RefusalEnvelope:
+) -> HqImported:
     return import_registry(command, principal=principal)

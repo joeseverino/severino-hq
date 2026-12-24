@@ -53,7 +53,6 @@ from .tags import API_TAG, Tags
 
 OPENAPI_VERSION = "3.2.0"
 DOCUMENT_PATH = Path(__file__).with_name("hq-api.openapi.json")
-PARAMETERS = "#/components/parameters/"
 RESPONSES = "#/components/responses/"
 VERSION = views.CURRENT_API_VERSION
 _PARAMETER = re.compile(r"<(?:\w+:)?(\w+)>")
@@ -101,8 +100,6 @@ class _Builder:
         self.responses: dict[str, Any] = {}
         self.parameters: dict[str, Any] = {}
         self.headers: dict[str, Any] = {}
-        # Each request body's first name, by what it says.
-        self.requests: dict[str, str] = {}
         # What a token could ever run: /api/v2 is called with tokens, the
         # widest of them one a person signed in (``security.NEEDS_A_PERSON``).
         widest = Principal("openapi", API_INTERFACE, frozenset(), person_key="openapi")
@@ -265,24 +262,22 @@ class _Builder:
         inputs refer to. A playbook is an operator's data, where no type alias
         in HQ's code can say it once."""
 
-        held: dict[str, list[tuple[str, str]]] = {}
-        for name in sorted(
+        playbooks = sorted(
             get_args(get_type_hints(spec.command_type, include_extras=True)["parameters"])[0].__name__
             for spec in capability_registry()
             if issubclass(spec.command_type, RunCommand)
-        ):
-            for field, schema in self.components.schemas[name].get("properties", {}).items():
-                held.setdefault(json.dumps(schema, sort_keys=True), []).append((name, field))
-        for said, holders in held.items():
+        )
+        schemas = self.components.schemas
+        inputs = [
+            ((name, field), said) for name in playbooks for field, said in schemas[name].get("properties", {}).items()
+        ]
+        for said, holders in _said_by_several(inputs):
             first, field = holders[0]
             named = f"{first.removesuffix('Inputs')}{_pascal(field)}Input"
             # A playbook's words may name a component HQ declares; that input stays where it is.
-            if len(holders) > 1 and self.components.schemas.setdefault(named, json.loads(said)) == json.loads(said):
-                shared = {"$ref": SCHEMAS + named}
+            if schemas.setdefault(named, said) == said:
                 for name, field in holders:
-                    schema = self.components.schemas[name]
-                    # Replaced, never edited: the schema is the one json_schemas keeps for every build.
-                    self.components.schemas[name] = {**schema, "properties": {**schema["properties"], field: shared}}
+                    schemas[name] = _with(schemas[name], field, {"$ref": SCHEMAS + named})
 
     @staticmethod
     def component(section: str, held: dict[str, Any], name: str, value: dict[str, Any]) -> dict[str, Any]:
@@ -456,43 +451,29 @@ class _Builder:
         requests = {spec["name"]: self.components.hoist(views.request_schema(spec)) for spec in self.capabilities}
         # A target several capabilities take in the same words is written once,
         # as the component named for the first of them.
-        targets: dict[str, list[str]] = {}
-        for name, request in requests.items():
-            if "target" in request["properties"]:
-                targets.setdefault(json.dumps(request["properties"]["target"], sort_keys=True), []).append(name)
-        for said, takers in targets.items():
-            if len(takers) > 1:
-                target = json.loads(said)
-                # An id target is a choice between a number and its digits, and
-                # a viewer offering the two says what they are, never the name
-                # the component is filed under.
-                if "oneOf" in target:
-                    target["title"] = "An id"
-                shared = {"$ref": self.components.add(f"{_pascal(takers[0])}Target", target)}
-                for name in takers:
-                    requests[name] = {
-                        **requests[name],
-                        "properties": {**requests[name]["properties"], "target": shared},
-                    }
+        for target, takers in _said_by_several(_part(requests, "target")):
+            # An id target is a choice between a number and its digits, and a
+            # viewer offering the two says what they are, never the name the
+            # component is filed under.
+            said = {**target, "title": "An id"} if "oneOf" in target else target
+            shared = {"$ref": self.components.add(f"{_pascal(takers[0])}Target", said)}
+            for name in takers:
+                requests[name] = _with(requests[name], "target", shared)
         # A command several capabilities take in one shape is the component
         # named for the type of the first of them, so commands of different
         # types written alike (two taking no field but the retry key, which
         # travels in its header) share it too; one taken in a shape of its own
         # (an update's shows no defaults) stays in its body.
-        shapes: dict[str, list[str]] = {}
-        for name, request in requests.items():
-            shapes.setdefault(json.dumps(request["properties"]["payload"], sort_keys=True), []).append(name)
+        for payload, takers in _said_by_several(_part(requests, "payload")):
+            shared = {"$ref": self.components.add(command_spec(takers[0]).command_type.__name__, payload)}
+            for name in takers:
+                requests[name] = _with(requests[name], "payload", shared)
+        # Capabilities taking one body share its schema, each under its own name.
+        for _body_taken, (first, *others) in _said_by_several(requests.items()):
+            requests |= {name: {"$ref": f"{SCHEMAS}{_pascal(first)}Request"} for name in others}
         for spec in self.capabilities:
             name = spec["name"]
-            request = requests[name]
-            payload = request["properties"]["payload"]
-            if len(takers := shapes[json.dumps(payload, sort_keys=True)]) > 1:
-                shared = {"$ref": self.components.add(command_spec(takers[0]).command_type.__name__, payload)}
-                request = {**request, "properties": {**request["properties"], "payload": shared}}
-            # Capabilities taking one body share its schema, each under its own name.
-            first = self.requests.setdefault(json.dumps(request, sort_keys=True), f"{_pascal(name)}Request")
-            shared = request if first == f"{_pascal(name)}Request" else {"$ref": SCHEMAS + first}
-            body = {"$ref": self.components.add(f"{_pascal(name)}Request", shared)}
+            body = {"$ref": self.components.add(f"{_pascal(name)}Request", requests[name])}
             self.operation(
                 template.replace("{name}", name),
                 method,
@@ -746,6 +727,27 @@ READ_BY: dict[Any, tuple[str, str]] = {
     Findings: (SEQUENCES, f"/findings/0/{NAMES_ITS_INSTANCE}"),
 }
 UPDATED_AT = "updated_at"
+
+
+def _said_by_several[Holder](
+    said: Iterable[tuple[Holder, dict[str, Any]]],
+) -> Iterator[tuple[dict[str, Any], list[Holder]]]:
+    """Each schema two or more holders say in the same words, with its holders in the order given."""
+
+    held: dict[str, tuple[dict[str, Any], list[Holder]]] = {}
+    for holder, schema in said:
+        held.setdefault(json.dumps(schema, sort_keys=True), (schema, []))[1].append(holder)
+    return ((schema, holders) for schema, holders in held.values() if len(holders) > 1)
+
+
+def _part(schemas: Mapping[str, dict[str, Any]], field: str) -> Iterator[tuple[str, dict[str, Any]]]:
+    return ((name, each["properties"][field]) for name, each in schemas.items() if field in each["properties"])
+
+
+def _with(schema: dict[str, Any], field: str, said: dict[str, Any]) -> dict[str, Any]:
+    """``schema`` with ``field`` said as ``said``: a copy, as json_schemas keeps the one given for every build."""
+
+    return {**schema, "properties": {**schema["properties"], field: said}}
 
 
 def _versioned(stem: str) -> str:

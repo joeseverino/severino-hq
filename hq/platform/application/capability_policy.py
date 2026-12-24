@@ -69,7 +69,7 @@ def permit(spec, principal: Principal) -> None:
 
     spec.authorize(principal)
     if is_agent(principal.interface) and _own_rule(spec, principal) == Rule.DENY:
-        raise PolicyDenied(f"{spec.name} is refused by {principal.actor} policy.")
+        raise PolicyDenied.naming(f"{spec.name} is refused by {principal.actor} policy.")
 
 
 def _own_rule(spec, principal: Principal) -> str | None:

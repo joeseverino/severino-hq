@@ -19,25 +19,30 @@ def read(kind, **record):
 
 @override_settings(SEVERINO_ENFORCE_TRUSTED_NETWORK=True, ALLOWED_HOSTS=[HOST])
 class JudgedReadingTests(TestCase):
-    def test_a_widened_proxy_policy_is_unmet(self):
-        read(
-            "npm.proxy_host",
-            domain_names=[HOST],
-            forward_scheme="http",
-            forward_host="192.0.2.10",
-            forward_port=8000,
-            access_list_id=7,
-            access_policy={
-                "name": "Too broad",
-                "satisfy_any": False,
-                "pass_auth": False,
-                "authorization_count": 0,
-                "clients": [{"directive": "allow", "address": "0.0.0.0/0"}],
-            },
-        )
-        edge, _firewall = estate_readings(HOST)
-
-        self.assertEqual(edge.standing, Standing.UNMET)
+    def test_an_access_list_is_met_only_where_it_admits_the_tailnet_alone(self):
+        for standing, said, address, policy in (
+            (Standing.MET, "only tailnet addresses", "100.64.0.0/10", {}),
+            (Standing.UNMET, "allows more", "0.0.0.0/0", {}),
+            (Standing.UNMET, "password", "100.64.0.0/10", {"authorization_count": 1}),
+            (Standing.UNMET, "authorization on", "100.64.0.0/10", {"pass_auth": True}),
+        ):
+            with self.subTest(address=address, **policy):
+                read(
+                    "npm.proxy_host",
+                    domain_names=[HOST],
+                    forward_scheme="http",
+                    forward_host="192.0.2.10",
+                    forward_port=8000,
+                    access_list_id=7,
+                    access_policy={
+                        "implicit_deny": True,
+                        "clients": [{"directive": "allow", "address": address}],
+                        **policy,
+                    },
+                )
+                edge, _firewall = estate_readings(HOST)
+                self.assertEqual(edge.standing, standing)
+                self.assertIn(said, edge.detail)
 
     def test_an_allow_all_tailnet_rule_is_unmet_although_read(self):
         read("tailscale.policy", record="policy", grants=[{"src": ["*"], "dst": ["*"], "ip": ["*"]}])

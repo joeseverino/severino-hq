@@ -7,14 +7,12 @@ a view of the vault with no second list to drift from it.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Annotated, NotRequired, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from pydantic import Field, create_model
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, CONNECTION_LABELS, connection_credential
-from hq.domains.control_plane.models import ProviderConnection
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters import USES
 from hq.domains.control_plane.providers import PROVIDERS, ProviderSpec, registry_label, resource_home
@@ -54,53 +52,17 @@ lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
 lazy from ..answers.reading import ReadingItem, ReadingRow, RecordItem, RecordQuery
 lazy from ..infrastructure import enabled_resources
-lazy from ..locate import index_of
-lazy from ..machines import machine_catalog
+lazy from ..machines import machine_catalog, machine_index
 lazy from ..resource_refusals import READINGS
 lazy from ..zones import zone_names
 lazy from . import context as connection_context
 lazy from .answers import ConnectionStandingRecord, ConnectionStandingRow, CredentialRecord, CredentialRow
 lazy from .credential_mint import credential_fixes
 lazy from .credential_sight import fed_kinds, sight_by_connection
-lazy from .reach import machines_by_name
 lazy from .rows import connection_rows, forget_capability, offered_rows
 
 
-@dataclass(frozen=True, slots=True)
-class ConnectionReading:
-    """One connection, with what HQ would use it for."""
-
-    connection_ref: str
-    controller_id: str
-    provider: str
-    endpoint: str
-    # What the credential says it can act on: the only source of which machines
-    # a Portainer holds or which zones a token may edit. Every "which machine"
-    # or "which domain" menu derives from it, so adding a VPS is registering it
-    # with Portainer, never an edit here.
-    reaches: tuple[str, ...]
-    reachable: bool
-    probed: bool
-    detail: str
-    # When it was last heard from (``lifecycle.last_seen``).
-    observed_at: datetime
-    # The machines this reaches, as (name, url): what a credential opens.
-    machines: tuple[tuple[str, str], ...] = ()
-    # Declarations that name this connection, as (key, url). The reverse of the
-    # ref every spec already carries.
-    resources: tuple[tuple[str, str], ...] = ()
-    # Those declarations that are one named thing, as (name, key, home url): a
-    # domain by its zone, a device by its name.
-    named: tuple[tuple[str, str, str], ...] = ()
-    # Work that went through this and could not finish, as the last pass found
-    # it. A connection can answer every probe and refuse every operation, and
-    # `reachable` only ever describes the probe.
-    failing_steps: tuple[tuple[str, str], ...] = ()
-    # A failed probe's cause in its own text, behind ``detail``.
-    cause: str = ""
-
-
-def _machines_reached(row, known, located) -> tuple[tuple[str, str], ...]:
+def _machines_reached(row: Any) -> tuple[ConnectionLink, ...]:
     """The machines one connection opens, each linked to its page.
 
     Tried in order of how directly the credential says so: the machines it
@@ -109,21 +71,16 @@ def _machines_reached(row, known, located) -> tuple[tuple[str, str], ...]:
     what HQ knows.
     """
 
-    by_url = {known[name.lower()].url: name for name in row.reaches if name.lower() in known}
+    index = machine_index()
+    by_url = {found.url: name for name in row.reaches if (found := index.named(name))}
     # And every machine the catalog says this connection reaches, such as the
     # devices a tailnet connection read.
-    for item in known.values():
+    for item in machine_catalog():
         if row.connection_ref in item.reached_by:
             by_url.setdefault(item.url, item.name)
-    if by_url:
-        return tuple((name, url) for url, name in by_url.items())
-    if row.connection_ref.lower() in known:
-        found = known[row.connection_ref.lower()]
-        return ((found.name, found.url),)
-    name = located.at(row.endpoint)
-    if name and name.lower() in known:
-        return ((name, known[name.lower()].url),)
-    return ()
+    if not by_url and (found := index.named(row.connection_ref) or index.at(row.endpoint)):
+        by_url[found.url] = found.name
+    return tuple(ConnectionLink(name, url) for url, name in by_url.items())
 
 
 def _one_name(resource) -> str:
@@ -158,34 +115,45 @@ def _domain_page(name: str) -> str:
     return entity_link(Kind.ZONE, zone).url if zone in zone_names() else ""
 
 
-def _depends(reading: ConnectionReading) -> tuple[tuple[ConnectionLink, ...], tuple[ConnectionLink, ...]]:
+@projected
+def _declared_through() -> dict[str, list[ManagedResource]]:
+    """The declarations that name each connection, by its ref and in key order."""
+
+    found: dict[str, list[ManagedResource]] = {}
+    for resource in sorted(enabled_resources(), key=lambda resource: resource.key):
+        if ref := str(resource.spec.get("connection_ref", "")).strip():
+            found.setdefault(ref, []).append(resource)
+    return found
+
+
+def _depends(row: Any) -> tuple[tuple[ConnectionLink, ...], tuple[ConnectionLink, ...]]:
     """Targets and dependencies, with a declaration that is a target shown once.
 
-    A declaration naming the same thing a target names folds into the target:
+    What a credential says it can act on is the only source of its targets, so
+    adding a VPS is registering it with Portainer, never an edit here. A
+    declaration naming the same thing a target names folds into the target:
     the name stays, linked to the target's page or else the declaration's home,
     and carries the declaration's key.
     """
 
-    targets = (
-        tuple(ConnectionLink(name, url) for name, url in reading.machines)
-        if reading.machines
-        else tuple(ConnectionLink(name, _domain_page(name)) for name in reading.reaches)
-    )
-    by_name = {name: (key, url) for name, key, url in reading.named}
+    targets = _machines_reached(row) or tuple(ConnectionLink(name, _domain_page(name)) for name in row.reaches)
+    declared = _declared_through().get(row.connection_ref, [])
+    by_name = {name: resource for resource in declared if (name := _one_name(resource))}
     folded: set[str] = set()
     merged = []
     for link in targets:
         match = by_name.get(normalized_hostname(link.label))
-        if match is None or match[0] in folded:
+        if match is None or match.key in folded:
             merged.append(link)
             continue
-        key, home = match
-        folded.add(key)
-        merged.append(ConnectionLink(link.label, link.url or home, resource_key=key))
+        folded.add(match.key)
+        merged.append(ConnectionLink(link.label, link.url or resource_home(match), resource_key=match.key))
     dependencies = tuple(
-        ConnectionLink(record_names().get(key, key), url, resource_key=key)
-        for key, url in reading.resources
-        if key not in folded
+        ConnectionLink(
+            record_names().get(each.key, each.key), entity_link("resource", each.key).url, resource_key=each.key
+        )
+        for each in declared
+        if each.key not in folded
     )
     return tuple(merged), dependencies
 
@@ -208,53 +176,6 @@ def connection_names() -> Mapping[str, str]:
         for provider, shared in refs.items()
         for ref in shared
     }
-
-
-def connection_readings() -> tuple[ConnectionReading, ...]:
-    """Every connection every controller last reported, and what ties to it."""
-
-    catalog = machine_catalog()
-    known = machines_by_name(catalog)
-    # And by address, through the same resolver every other surface uses, so a
-    # credential pointing at a machine HQ knows names it rather than printing a
-    # bare endpoint. The catalog's own addresses are the evidence: a machine
-    # is whatever the board decided it was, joined on a fact rather than on the
-    # label a template happens to render.
-    located = index_of(declared=[{"name": item.name, "addresses": item.addresses} for item in catalog])
-
-    using: dict[str, list[tuple[str, str]]] = {}
-    named: dict[str, list[tuple[str, str, str]]] = {}
-    for resource in enabled_resources():
-        ref = str(resource.spec.get("connection_ref", "")).strip()
-        if ref:
-            using.setdefault(ref, []).append(
-                (
-                    resource.key,
-                    entity_link("resource", resource.key).url,
-                )
-            )
-            name = _one_name(resource)
-            if name:
-                named.setdefault(ref, []).append((name, resource.key, resource_home(resource)))
-    return tuple(
-        ConnectionReading(
-            connection_ref=row.connection_ref,
-            controller_id=row.controller_id,
-            provider=row.provider,
-            endpoint=row.endpoint,
-            reaches=tuple(row.reaches),
-            reachable=row.reachable,
-            probed=row.probed,
-            detail=row.detail,
-            cause=row.cause,
-            observed_at=last_seen(row),
-            machines=_machines_reached(row, known, located),
-            resources=tuple(sorted(using.get(row.connection_ref, ()))),
-            named=tuple(sorted(named.get(row.connection_ref, ()))),
-            failing_steps=_failing_steps(row),
-        )
-        for row in connection_rows()
-    )
 
 
 def _failing_steps(row) -> tuple[tuple[str, str], ...]:
@@ -302,7 +223,7 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
             name=kind,
             label=registry_label(kind),
             summary=spec.summary,
-            effect=Effect.DESTRUCTIVE if spec.destructive else Effect.INFRASTRUCTURE_CHANGE,
+            effect=Effect.INFRASTRUCTURE_CHANGE,
             governs_kinds=(kind,),
             subject_resource="infrastructure",
             **_change_grant(kind, spec),
@@ -347,33 +268,33 @@ def _controller_instances(
     ability_names: Mapping[str, tuple[str, ...]],
 ) -> tuple[ConnectionInstance, ...]:
     instances = []
-    readings = connection_readings()
-    name_controller = len({item.controller_id for item in readings}) > 1
+    rows = connection_rows()
+    name_controller = len({item.controller_id for item in rows}) > 1
     sights = sight_by_connection()
     fixes = credential_fixes()
-    for reading in readings:
-        targets, dependencies = _depends(reading)
-        sight = sights.get(reading.connection_ref)
-        fix = fixes.get(reading.connection_ref)
+    for row in rows:
+        targets, dependencies = _depends(row)
+        sight = sights.get(row.connection_ref)
+        fix = fixes.get(row.connection_ref)
         held = fix.held if fix else None
         instances.append(
             ConnectionInstance(
-                id=f"{reading.controller_id}:{reading.connection_ref}",
-                label=reading.connection_ref,
-                kind=reading.provider,
-                status=probed(reachable=reading.reachable, was_probed=reading.probed).tone,
-                detail=reading.detail,
-                endpoint=reading.endpoint,
-                observed_at=reading.observed_at,
+                id=f"{row.controller_id}:{row.connection_ref}",
+                label=row.connection_ref,
+                kind=row.provider,
+                status=probed(reachable=row.reachable, was_probed=row.probed).tone,
+                detail=row.detail,
+                endpoint=row.endpoint,
+                observed_at=last_seen(row),
                 # A kind its provider's sweeps read through each connection
                 # (a reading, an edge's Caddy routes) is the connection's only
                 # where its own sweep read it, so a shell into shared hosting
                 # is never said to change an edge's routes.
                 ability_names=tuple(
                     name
-                    for name in ability_names.get(reading.provider, ())
+                    for name in ability_names.get(row.provider, ())
                     if sight is None
-                    or name not in fed_kinds(reading.provider)
+                    or name not in fed_kinds(row.provider)
                     or any(seen.kind == name for seen in sight.sights)
                 ),
                 targets=targets,
@@ -381,22 +302,22 @@ def _controller_instances(
                 facts=tuple(
                     fact
                     for fact in (
-                        ConnectionFact("Controller", reading.controller_id)
-                        if name_controller and reading.controller_id
+                        ConnectionFact("Controller", row.controller_id)
+                        if name_controller and row.controller_id
                         else None,
                         *(
                             ConnectionFact("Could not finish", f"{step} ({reason})")
-                            for step, reason in reading.failing_steps
+                            for step, reason in _failing_steps(row)
                         ),
                     )
                     if fact is not None
                 ),
-                controller_id=reading.controller_id,
-                connection_ref=reading.connection_ref,
+                controller_id=row.controller_id,
+                connection_ref=row.connection_ref,
                 # The controller reports reach, not permission. What kind of
                 # credential this is comes from the provider's own model,
                 # declared once beside the providers.
-                credential_model=connection_credential(reading.provider),
+                credential_model=connection_credential(row.provider),
                 # What a read through it proves it holds, and what its stated
                 # grants give, which are then the whole of what it holds.
                 granted_scopes=tuple(dict.fromkeys((*(sight.granted if sight else ()), *(held or ())))),

@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
+from typing import Annotated, Any, Literal, NotRequired, Self, TypedDict, cast
 
 from pydantic import (
     BaseModel,
@@ -24,7 +24,7 @@ from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .json_schemas import narrowed, sent_schema
 from .projection import MAX_PAGE_SIZE, PageScope, answering, paging, projection_scope
-from .record_errors import HostRefusal, RecordNotFound
+from .record_errors import HostRefusal, RecordNotFound, Refused
 from .refusal_status import next_call
 from .resource_refusals import (
     ResourceError,
@@ -162,14 +162,14 @@ class InvalidResourceInput(ResourceError):
     that was wrong and why, the filters its kind's list takes, and the call
     that says each one's type, so the next call can be right."""
 
-    def __init__(self, name: str, errors: Iterable[Mapping[str, Any]]) -> None:
+    @classmethod
+    def of(cls, name: str, errors: Iterable[Mapping[str, Any]]) -> Self:
         refusal = pydantic_refusal(name, errors)
         spec = resource_registry().get(name)
         details: dict[str, Any] = {"errors": refusal.details, "next": next_call("describe_resources", name=name)}
         if spec is not None and spec.listing:
             details["filters"] = list(list_filters(spec.query))
-        super().__init__(refusal.message)
-        self.details = details
+        return cls(Refused(refusal.message, details=details, code=cls.code))
 
 
 def _held(spec: ResourceSpec, principal: Principal) -> list[object]:
@@ -180,7 +180,7 @@ def _held(spec: ResourceSpec, principal: Principal) -> list[object]:
         return []
     try:
         page = list_resource(spec.name, {"limit": MAX_PAGE_SIZE}, principal=principal, fields=[spec.identifier])
-    except HostRefusal, ResourceError:
+    except HostRefusal:
         # A list that needs a filter only the caller can choose, or whose
         # rows do not carry the identifier, holds no candidates.
         return []
@@ -404,7 +404,7 @@ def list_resource(
         # identifier is: a strict day is its text there.
         parsed = spec.query.model_validate_json(to_json(query or {}), strict=strict)
     except ValidationError as exc:
-        raise InvalidResourceInput(name, exc.errors()) from exc
+        raise InvalidResourceInput.of(name, exc.errors()) from exc
     asked = parsed.model_dump()
     around = {field: asked.pop(field, None) for field in spec.read_around}
     # A searched kind's text is its search scope's, which ranks what it finds.
@@ -495,7 +495,7 @@ def _masked(spec: ResourceSpec, records: list[Any], fields: Fields, *, listed: b
     try:
         return selected(records, fields, mask_paths(spec, listed=listed))
     except FieldMaskRefusal as exc:
-        raise InvalidResourceInput(spec.name, exc.errors) from exc
+        raise InvalidResourceInput.of(spec.name, exc.errors) from exc
 
 
 @projection_scope()
@@ -522,7 +522,7 @@ def get_resource(
         # in: a strict UUID or day is its text there, and a number never one.
         parsed: Any = TypeAdapter(spec.identifier_type).validate_json(to_json(identifier), strict=strict)
     except ValidationError as exc:
-        raise InvalidResourceInput(name, exc.errors()) from exc
+        raise InvalidResourceInput.of(name, exc.errors()) from exc
     kept = None if fields is None else kept_fields(fields, mask_paths(spec, listed=False))
     try:
         with answering(masked_kind(spec, listed=False), kept):

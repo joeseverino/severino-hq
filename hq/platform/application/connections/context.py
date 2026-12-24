@@ -397,9 +397,7 @@ def _rows(
     sights = sight_by_connection()
     fixes = credential_fixes()
     events = last_activity(connection.instance.connection_ref for group in groups for connection in group.connections)
-    reach = connection_reach(
-        (view.instance.connection_ref, view.instance.endpoint) for group in groups for view in group.connections
-    )
+    reach = connection_reach(view.instance for group in groups for view in group.connections)
     used_for = _used_for()
     # Shared by every row, and judged once, by the first that is asked.
     open_problems = cache(partial(problem_counts, principal))

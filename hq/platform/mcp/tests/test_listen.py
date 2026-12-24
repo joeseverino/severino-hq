@@ -337,7 +337,7 @@ class ListenStreamTests(TransactionTestCase):
             reply, refused = _run(steps)
 
         self.assertEqual(refused["error"]["data"]["code"], AGENTS_PAUSED.code)
-        self.assertEqual(refused["error"]["message"], AGENTS_PAUSED.reason)
+        self.assertEqual(refused["error"]["message"], AGENTS_PAUSED.said)
         self.assertFalse(reply.headers.get(b"content-type", b"").startswith(b"text/event-stream"), "no stream opened")
 
     @override_settings(SEVERINO_API_LEEWAY_SECONDS=0)

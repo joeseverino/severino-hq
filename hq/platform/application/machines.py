@@ -8,7 +8,7 @@ printer and the offline CA, which nothing will ever sweep.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, TypedDict
 
@@ -44,7 +44,7 @@ lazy from .machine_roles import role_context, roles_of
 lazy from .reach import network_of
 lazy from .service_facets import connected_kinds
 lazy from .service_list import served_from
-lazy from .whereabouts import locate, whereabouts
+lazy from .whereabouts import locate
 
 
 class MachineState(Toned):
@@ -219,7 +219,7 @@ def machine_catalog() -> tuple[Machine, ...]:
     present = devices()
     # The same index every other surface places an address through.
     addresses = _host_addresses(containers)
-    index = machines_index([{"name": name, "addresses": entry.addresses} for name, entry in declared.items()])
+    index = machines_index()
     resources = _resources_by_host()
     states = {connection.connection_ref: connection_standing(connection) for connection in connections}
     answered = {ref for ref, state in states.items() if state in WORKING}
@@ -302,24 +302,64 @@ def _host_addresses(containers: dict[str, list[Running]]) -> dict[str, str]:
     return {host: found[0].host_address for host, found in containers.items() if found and found[0].host_address}
 
 
-def machine(name: str) -> Machine | None:
-    """A machine by its name, or by another name it is known as: a tailnet
-    device name that is the same machine as a declared one, or the key it was
-    declared under, for instance."""
+@dataclass(frozen=True, slots=True)
+class MachineIndex:
+    """Which of the catalog's machines a name, an address or a tailnet device's key is.
 
-    wanted = name.strip().lower()
+    Read after the catalog, for whatever holds one of them; what the catalog
+    itself is built from is placed by ``locate.machines_index``.
+    """
+
+    by_name: Mapping[str, Machine]
+    by_address: Mapping[str, Machine]
+    by_device: Mapping[str, Machine]
+    # The machine HQ runs on, where an address names one.
+    own: Machine | None
+
+    def named(self, name: Any) -> Machine | None:
+        """The machine called this in any letter case: by its name, else by an
+        alias (a tailnet device's name) or the key it was declared under."""
+
+        return self.by_name.get(str(name or "").strip().lower())
+
+    def at(self, endpoint: Any) -> Machine | None:
+        """The machine answering at this address, never one merely named like it."""
+
+        return self.by_address.get(host_of(endpoint).lower())
+
+    def of(self, value: Any) -> Machine | None:
+        """The machine a name, a tailnet device's key or an address stands for."""
+
+        return self.named(value) or self.by_device.get(str(value or "")) or self.named(host_of(value)) or self.at(value)
+
+
+@projected
+def machine_index() -> MachineIndex:
+    """The machine catalog by everything that names one, read once per projection."""
+
     catalog = machine_catalog()
-    return next(
-        (item for item in catalog if item.name.lower() == wanted),
-        next(
-            (
-                item
-                for item in catalog
-                if wanted in {alias.lower() for alias in (*item.aliases, item.declaration) if alias}
-            ),
-            None,
-        ),
+    # A machine's own name is never displaced by another's alias.
+    by_name = {item.name.lower(): item for item in catalog}
+    for item in catalog:
+        for alias in filter(None, (*item.aliases, item.declaration)):
+            by_name.setdefault(alias.lower(), item)
+    # A declared machine owns an address it shares with one only found.
+    by_address: dict[str, Machine] = {}
+    for item in sorted(catalog, key=lambda item: not item.declaration):
+        for address in item.addresses:
+            by_address.setdefault(host_of(address).lower(), item)
+    return MachineIndex(
+        by_name,
+        by_address,
+        {key: found for key, device in devices().items() if (found := by_name.get(device.label.lower()))},
+        next((item for item in catalog if item.runs_hq), None),
     )
+
+
+def machine(name: str) -> Machine | None:
+    """The machine of this name, as ``MachineIndex.named`` finds it."""
+
+    return machine_index().named(name)
 
 
 def _containers() -> dict[str, list[Running]]:
@@ -533,10 +573,9 @@ def connections_inside() -> dict[tuple[str, str], tuple[ProviderConnection, ...]
     endpoint is a container, placed the way every address HQ holds is placed
     (``whereabouts.locate``); a loopback endpoint is the controller's own machine."""
 
-    at = whereabouts()
     found: dict[tuple[str, str], dict[str, ProviderConnection]] = {}
     for row in connection_rows():
-        origin = locate(row.endpoint, at=at, loopback_on=row.controller_id) if row.endpoint else None
+        origin = locate(row.endpoint, loopback_on=row.controller_id) if row.endpoint else None
         if origin is not None and origin.host and origin.container:
             found.setdefault((origin.host, origin.container), {}).setdefault(row.connection_ref, row)
     return {key: tuple(rows.values()) for key, rows in found.items()}
@@ -547,11 +586,10 @@ def _proxies_at_logins() -> dict[str, tuple[str, str]]:
     the proxy, where HQ holds a proxy's routes through that login. None where
     a connection of its own opens that container, which would hold its routes."""
 
-    at, inside = whereabouts(), connections_inside()
-    found = {}
+    found, inside = {}, connections_inside()
     for row in connection_rows():
         if points_at_host(row.endpoint):
-            origin = locate(join_endpoint(host_of(row.endpoint), "443"), at=at, loopback_on=row.controller_id)
+            origin = locate(join_endpoint(host_of(row.endpoint), "443"), loopback_on=row.controller_id)
             if origin.host and origin.container and (origin.host, origin.container) not in inside:
                 found[row.connection_ref] = (origin.host, origin.container)
     return found

@@ -447,11 +447,8 @@ def retired(person: Principal):
     )
     route = "dns-report-proxy"
     with doors.page("control_plane:detail", key=route):
-        answer = run_capability(
-            REMOVAL_CAPABILITY, {}, principal=person, target=route, idempotency_key="example-removal"
-        ).answer
-    if not answer["ok"]:
-        raise RuntimeError(f"The estate's removal was refused: {answer}")
+        ran = run_capability(REMOVAL_CAPABILITY, {}, principal=person, target=route, idempotency_key="example-removal")
+    doors.done(ran)
 
 
 def proxy():
@@ -731,7 +728,7 @@ def started(owner, ended: str) -> None:
     found = estate_findings(principal=web_principal(owner), rule="route-to-stopped-container")
     link = next(link for finding in found for link in finding.offered if link.capability == capability)
     with doors.page("dashboard"):
-        answer = run_capability(
+        ran = run_capability(
             capability,
             {"reason": ""},
             principal=web_principal(owner),
@@ -739,9 +736,8 @@ def started(owner, ended: str) -> None:
             idempotency_key="example-start-log-viewer",
             # The workflow instance its press names, as its link sends it.
             instance=parse_qs(urlsplit(link.url).query)[INSTANCE][0],
-        ).answer
-    if not answer.get("ok"):
-        raise RuntimeError(f"The estate's start was refused: {answer}")
+        )
+    doors.done(ran)
     if ended == "queued":
         return
     with doors.controller("claim"):

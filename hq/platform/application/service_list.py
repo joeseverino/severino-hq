@@ -69,7 +69,7 @@ def _listed() -> tuple[Service, ...]:
     """
 
     catalog = service_catalog()
-    own = hq_service(catalog=machines.machine_catalog())
+    own = hq_service()
     own_names = frozenset(own.hostnames) if own is not None else frozenset()
     declared = {service.hostname for service in catalog}
     folded = {alias for service in catalog for alias in service.aliases}
@@ -107,13 +107,11 @@ def _placed(services: tuple[Service, ...]) -> Iterator[tuple[tuple[str, str], Se
     """Each service that runs on a machine, by where: the machine as the
     catalog names it, the container "" where none is placed."""
 
-    named = {
-        alias: machine.name for machine in machines.machine_catalog() for alias in (machine.name, *machine.aliases)
-    }
     for service in services:
         answers = service.answers
         if answers.machine:
-            yield (named.get(answers.machine, answers.machine), answers.container), service
+            found = machines.machine(answers.machine)
+            yield (found.name if found else answers.machine, answers.container), service
 
 
 def served_on(machine: str) -> tuple[str, ...]:

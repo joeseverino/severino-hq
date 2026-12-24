@@ -7,32 +7,26 @@ function takes a Zone and returns one insight or None, registered by name in
 ``zones.ZONE_INSIGHTS`` so a new one is an entry rather than an edit to a page.
 """
 
-from functools import partial
 from typing import get_args
 
-from hq.domains.control_plane.certificate_authorities import UPLOADED
 from hq.domains.control_plane.names import in_zone
 from hq.domains.control_plane.observations.cloudflare import ZoneRecord as SweptZone
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_adapters.cloudflare import SSLMode, caa_parts
 from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFUSAL
-from hq.domains.control_plane.provider_adapters.tls import (
-    CERTIFICATE_KIND,
-    UPLOADED_CERTIFICATE_KIND,
-)
-from hq.domains.control_plane.provider_spec import expiry_phrase, expiry_run
-from hq.domains.control_plane.providers import PROVIDERS, read_spec
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
+from hq.domains.control_plane.provider_spec import expiry_run
 from hq.domains.control_plane.reading_parts import RefusedPart
 from hq.platform.application.labels import dotted, lower_first, prose
 from hq.platform.application.routes import reverse
 
-from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
+from .absence import NOT_SET_UP, UNREPORTED, Absent, NoneHeld, NotRead, Unreadable
 from .answers.domain import InsightRowPart
 from .entity_links import entity_link
 from .facts import Subject, readings as stored_readings, records_of, refusals_about
-from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .mail_policy import is_null_mx, mail_overview
 from .moments import expiry_words, moment
+from .service_declarations import declared_names
 from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
@@ -120,55 +114,6 @@ def _overlays(joined) -> str:
     return str(dotted(*(f"{len(names)} {lower_first(relation)}" for relation, names in sorted(counts.items()))))
 
 
-def certificates(zone) -> ZoneInsight | None:
-    """The managed certificates covering this domain, else what may issue for it.
-
-    A CAA record that refuses the authority HQ renews with is a finding
-    (``findings.zone``), drawn with what to change.
-    """
-
-    covered = covering(zone)
-    permitted = caa_issuers(zone)
-    index = stored_readings()
-    edge = index.about(Subject.of(zones=(zone.zone,)), facets=("certificate",))
-    if not covered:
-        if edge:
-            return _edge_certificates(edge)
-        refused = index.unread(facets=("certificate",))
-        if refused:
-            return ZoneInsight(
-                label="Certificates",
-                value=NOT_MANAGED,
-                detail="Edge certificates are not readable.",
-                note=refused[0].detail,
-            )
-        if permitted:
-            return ZoneInsight(
-                label="Certificates",
-                value=NOT_MANAGED,
-                detail=ended("Issuance is restricted to " + ", ".join(sorted(permitted))),
-            )
-        return ZoneInsight(
-            label="Certificates",
-            value=NOT_MANAGED,
-            detail="No CAA record either, so any authority may issue for it.",
-        )
-
-    resource, _names = covered[0]
-    expires = certificate_expires(resource)
-    extra = f" and {len(covered) - 1} more" if len(covered) > 1 else ""
-
-    # Just the expiry. What it covers is on the certificate's own page.
-    link = entity_link("resource", resource.key)
-    return ZoneInsight(
-        label="Certificates",
-        value=f"{link.label}{extra}",
-        detail=ended(expiry_phrase(expires)) if expires else "",
-        url=link.url,
-        note=_edge_certificates(edge).detail if edge else "",
-    )
-
-
 def _due(resource) -> str:
     """Where a certificate HQ renews stands in its renewal, once that is due."""
 
@@ -181,28 +126,14 @@ def _due(resource) -> str:
     return way.at.said if way.at.title == RENEWAL.title and way.at.until is None else ""
 
 
-def _hostnames(provider, spec) -> tuple[str, ...]:
-    return tuple(provider.hostnames(spec))
-
-
 def covering(zone) -> list:
-    """``(resource, names)`` for each managed certificate naming a name in the zone."""
+    """Each managed certificate naming a name in the zone."""
 
-    targets = delivery_targets()
-    found = []
-    # From the read the page already shares, in its order.
-    for resource in enabled_resources():
-        if resource.kind not in (CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND):
-            continue
-        provider = PROVIDERS.get(resource.kind)
-        if provider is None or provider.hostnames is None:
-            continue
-        names = read_spec(resource.kind, resolved_spec(resource, targets), partial(_hostnames, provider))
-        if names is None:
-            continue
-        if any(in_zone(name, zone.zone) for name in names):
-            found.append((resource, names))
-    return found
+    return [
+        resource
+        for resource, provider, names in declared_names().rows
+        if provider.covers and any(in_zone(name, zone.zone) for name in names)
+    ]
 
 
 def security(zone) -> ZoneInsight | None:
@@ -212,49 +143,39 @@ def security(zone) -> ZoneInsight | None:
     expiry among them. What is wrong with them is a finding about the domain.
     """
 
-    tls = posture(zone)
-    certificates_card = certificates(zone)
-    edge = stored_readings().about(Subject.of(zones=(zone.zone,)), facets=("certificate",))
+    held = zone_read(zone.zone, "posture")
+    refused = _zone_part_refused(zone.zone, "posture")
+    index = stored_readings()
+    edge = index.about(Subject.of(zones=(zone.zone,)), facets=("certificate",))
     covered = covering(zone)
+    # A posture HQ could not read is never "Off", which is plain HTTP.
+    value: str | Absent = never_read(ZONE_KIND)
+    if refused is not None:
+        value = Unreadable("refused")
+    elif held:
+        value = tls_named(held) or UNREPORTED
     # The mode is the answer; the rest is one line of facts. What each mode
     # means and who issued each certificate are the certificates' own pages.
-    facts = list(_posture_facts(zone))
+    facts = list(_posture_facts(held))
     dated = [
         *(item.expires for item in edge_certificates((zone.zone,))),
-        *(when for resource, _names in covered if (when := certificate_expires(resource)) is not None),
+        *(when for resource in covered if (when := certificate_expires(resource)) is not None),
     ]
     if dated:
         facts.append(f"{counted(len(dated), 'certificate')}, first {expiry_words(min(dated))}")
     # A renewal HQ makes is said once it is due, which is when the reader acts.
-    facts += dict.fromkeys(due for resource, _names in covered if (due := _due(resource)))
+    facts += dict.fromkeys(due for resource in covered if (due := _due(resource)))
     return ZoneInsight(
         label="Security",
-        value=tls.value if tls else never_read(ZONE_KIND),
+        value=value,
         detail=str(dotted(*facts)),
-        url=certificates_card.url if certificates_card is not None else "",
+        url=entity_link("resource", covered[0].key).url if covered else "",
         # Only why a part could not be read; a readable edge is in the count.
-        note=certificates_card.note if certificates_card is not None and not edge else "",
+        note=prose(
+            *([ended(refused.phrase)] if refused is not None else []),
+            *([] if covered or edge else [unread.detail for unread in index.unread(facets=("certificate",))[:1]]),
+        ),
         card=SECURITY_CARD,
-    )
-
-
-def _edge_certificates(edge) -> ZoneInsight:
-    """Edge certificates covering the zone: how many, the earliest expiry, who issued them."""
-
-    soonest = earliest(item.expires for item in edge)
-    issuers = sorted({item.issuer for item in edge if item.issuer and item.issuer != UPLOADED})
-    uploaded = sum(item.issuer == UPLOADED for item in edge)
-    detail = []
-    if soonest:
-        detail.append(ended(f"Earliest {lower_first(expiry_phrase(soonest))}"))
-    if issuers:
-        detail.append(ended(f"Issued by {', '.join(issuers)}"))
-    if uploaded:
-        detail.append(f"{counted(uploaded, 'certificate')} {UPLOADED}.")
-    return ZoneInsight(
-        label="Certificates",
-        value=counted(len(edge), "edge certificate", "edge certificates"),
-        detail=prose(*detail),
     )
 
 
@@ -295,7 +216,7 @@ def email(zone) -> ZoneInsight | None:
         sentences.append("A null MX says it takes no mail." if refuses else "No server accepts mail for this domain.")
     sentences.append("SPF is published." if spf else "No SPF record.")
     sentences.append(
-        ended(_dmarc_policy(overview.dmarc_tags))
+        ended(f"DMARC {overview.dmarc_policy.does if overview.dmarc_policy else 'published'}")
         if overview.dmarc_record
         else dmarc.detail
         if dmarc.records
@@ -332,36 +253,11 @@ def caa_issuers(zone) -> set[str]:
     return issuers
 
 
-def _dmarc_policy(tags: dict[str, str]) -> str:
-    policy = tags.get("p", "").lower()
-    if not policy:
-        return "DMARC published"
-    return {
-        "reject": "DMARC rejects forgeries",
-        "quarantine": "DMARC quarantines forgeries",
-        "none": "DMARC is monitoring only",
-    }.get(policy, f"DMARC p={policy}")
-
-
 # Cloudflare's SSL modes, weakest first.
 SSL_MODES: tuple[str, ...] = get_args(SSLMode)
 
-# How Cloudflare's own words for a TLS mode read to somebody who did not set it.
-# "flexible" means the browser gets TLS and the origin gets plain HTTP, which is
-# worth saying in those terms rather than repeating the label.
-TLS_MODES = {
-    "off": ("Off", "Served over plain HTTP."),
-    "flexible": (
-        "Flexible",
-        "Encrypted to Cloudflare and plain HTTP onward to the origin.",
-    ),
-    "full": ("Full", "Encrypted to the origin, whose certificate is not checked."),
-    "strict": ("Full (strict)", "Encrypted to the origin and its certificate checked."),
-    "full_strict": (
-        "Full (strict)",
-        "Encrypted to the origin and its certificate checked.",
-    ),
-}
+# Each mode as Cloudflare's dashboard names it.
+TLS_MODES: dict[str, str] = {"off": "Off", "flexible": "Flexible", "full": "Full", "strict": "Full (strict)"}
 
 
 def tls_strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
@@ -373,8 +269,13 @@ def tls_strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
     mode = tls_mode(found)
     if mode not in SSL_MODES:
         return None
-    version = tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
-    return SSL_MODES.index(mode), version
+    return SSL_MODES.index(mode), tls_version(found)
+
+
+def tls_version(found: dict) -> tuple[int, ...]:
+    """A posture's minimum TLS version, as it compares."""
+
+    return tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
 
 
 def zone_postures() -> dict[str, dict]:
@@ -403,10 +304,15 @@ def tls_mode(found: dict) -> str:
     return str(found.get("ssl", "")).lower().replace("full_strict", "strict")
 
 
-def _posture_facts(zone) -> tuple[str, ...]:
+def tls_named(found: dict) -> str:
+    """A posture's mode as Cloudflare's dashboard names it, else as it answered."""
+
+    return TLS_MODES.get(mode := tls_mode(found), mode)
+
+
+def _posture_facts(found: dict) -> tuple[str, ...]:
     """The posture beyond its mode, a few words each: "TLS 1.3+", "HTTPS forced"."""
 
-    found = zone_read(zone.zone, "posture")
     minimum = str(found.get("min_tls_version", "")).strip()
     return tuple(
         fact
@@ -415,43 +321,6 @@ def _posture_facts(zone) -> tuple[str, ...]:
             "HTTPS forced" if found.get("always_use_https") == "on" else "",
         )
         if fact
-    )
-
-
-def posture(zone) -> ZoneInsight | None:
-    """How this domain answers over TLS, as Cloudflare currently holds it.
-
-    Stated here; one weaker than another domain's is a finding about the
-    domain (``findings.zone``). A posture HQ could not read is never shown as
-    "Off".
-    """
-
-    found = zone_read(zone.zone, "posture")
-    refused = _zone_part_refused(zone.zone, "posture")
-    # A refused read says so; a domain whose posture HQ could not read is not
-    # one served over plain HTTP, and "Off" because a token lacked a
-    # permission is worse than no card.
-    if refused is not None:
-        return ZoneInsight(
-            label="TLS posture",
-            value=Unreadable("refused"),
-            detail=ended(refused.phrase),
-        )
-    if not found:
-        return None
-
-    mode = str(found.get("ssl", "")).lower()
-    label, explanation = TLS_MODES.get(mode, (mode.replace("_", " ").title(), ""))
-    minimum = str(found.get("min_tls_version", "")).strip()
-    detail = [explanation] if explanation else []
-    if minimum:
-        detail.append(f"Nothing below TLS {minimum} is accepted.")
-    if found.get("always_use_https") == "on":
-        detail.append("HTTP is redirected to HTTPS.")
-    return ZoneInsight(
-        label="TLS posture",
-        value=label or UNREPORTED,
-        detail=prose(*detail),
     )
 
 

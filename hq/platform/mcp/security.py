@@ -40,7 +40,8 @@ from hq.platform.mcp.identity import set_principal
 lazy from hq.domains.control_plane.provider_adapters.pocket_id import ROLE_SCOPES
 lazy from hq.platform.application import uploads
 lazy from hq.platform.application.agent_access import accepted
-lazy from hq.platform.application.agent_admission import Stopped, Unadmitted, carrying, challenge
+lazy from hq.platform.application.agent_admission import Stopped, carrying, challenge
+lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable
 lazy from hq.platform.core import bindings
 lazy from hq.platform.mcp import listen
@@ -156,7 +157,7 @@ class MCPBoundary:
     ) -> None:
         authenticated = presented.authenticated
         outcome = presented.outcome
-        if authenticated is None and isinstance(outcome, Unadmitted) and outcome.verified:
+        if authenticated is None and isinstance(outcome, Refused) and outcome.scope:
             await _insufficient_scope(scope, receive, send, metadata_url(self.resource), outcome)
             return
 
@@ -376,7 +377,7 @@ def metadata_paths(resource: str, door: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys((urlsplit(metadata_url(resource)).path, under, f"{under}/", WELL_KNOWN)))
 
 
-async def _insufficient_scope(scope: Scope, receive: Receive, send: Send, location: str, refused: Unadmitted) -> None:
+async def _insufficient_scope(scope: Scope, receive: Receive, send: Send, location: str, refused: Refused) -> None:
     """A verified token with no grant HQ can use: the spec's step-up challenge, naming the least scope."""
 
     # Not the SDK's scope check, which asks for every scope it is given where
@@ -386,10 +387,10 @@ async def _insufficient_scope(scope: Scope, receive: Receive, send: Send, locati
         ("error", "insufficient_scope"),
         ("scope", refused.scope),
         ("resource_metadata", location),
-        ("error_description", refused.reason),
+        ("error_description", refused.said),
     )
     response = JSONResponse(
-        {"error": "insufficient_scope", "error_description": refused.reason},
+        {"error": "insufficient_scope", "error_description": refused.said},
         status_code=403,
         headers={"WWW-Authenticate": header, "Cache-Control": "private, no-store"},
     )

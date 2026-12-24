@@ -32,7 +32,6 @@ from hq.platform.application.contracts import route_url
 from hq.platform.application.domains import all_domains
 from hq.platform.application.integration_specs import (
     ON_ITS_PAGE,
-    Refused,
     answer_type,
     capability_schema,
     requested,
@@ -46,7 +45,7 @@ from hq.platform.application.page_body import Form, Notice, Readout, Section, li
 from hq.platform.application.pages import PAGE, PageAction, page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.quoted import Quoted
-from hq.platform.application.record_errors import HostRefusal
+from hq.platform.application.record_errors import HostRefusal, Refused
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.resource_operations import OperationAsked
@@ -54,7 +53,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.web_writes import run_posted, said, scripted
-from hq.platform.core.web_refusals import form_refusal, refused
+from hq.platform.core.web_refusals import form_refusal, say_refused
 lazy from hq.platform.application.automation_verdict import run_again
 lazy from hq.platform.application.instances import opened, started, taken_by
 lazy from hq.platform.application.sequence_steps import INSTANCE
@@ -480,15 +479,16 @@ class CommandView(View):
             try:
                 start = opened(instance, self.spec.name, self.principal)
             except HostRefusal as refusal:
-                said = str(refusal)
+                refused = replace(refusal.refused, code=Code.CONFLICT)
             else:
                 return start, replace(press, given=start)
         elif (way := taken_by(self.spec.name)) is not None:
             step = next(step for step in way.steps if step.takes == self.spec.name)
             said = f"{self.spec.label} is pressed from its {lower_first(step.title)} step."
+            refused = Refused(said, code=Code.CONFLICT)
         else:
             return {}, press
-        return {}, replace(press, answered=(Refused(said, settles=False, code=Code.CONFLICT),))
+        return {}, replace(press, answered=(refused,))
 
     def _held(self, target: str) -> dict:
         """What the record a form edits holds, so a posted value its source no
@@ -520,7 +520,7 @@ class CommandView(View):
         start, press = self._opened()
         if press.answered:
             if scripted(request):
-                return refusal_response(press.answered[0].answer())
+                return refusal_response(press.answered[0])
             return self._page(start, press, status=409)
         initial = {**self._held(request.POST.get("__target", "")), **start}
         form = self.form_class(request.POST, request.FILES, initial=initial)
@@ -533,17 +533,20 @@ class CommandView(View):
         payload = _json_value(form.command_payload)
         target = form.cleaned_data.get("__target")
         expected_updated_at = form.cleaned_data.get("__expected_updated_at") or None
-        result, replayed = run_posted(
+        ran = run_posted(
             request,
             self.spec.name,
             payload,
             target=target,
             expected_updated_at=expected_updated_at,
         )
-        if not result.get("ok") and scripted(request):
-            return refusal_response(result)
-        if refusal := refused(request, result, form=form):
-            return TemplateResponse(request, PAGE, self._context(form, press), status=refusal.status)
+        if isinstance(ran, Refused):
+            if scripted(request):
+                return refusal_response(ran)
+            say_refused(request, ran, form=form)
+            return TemplateResponse(request, PAGE, self._context(form, press), status=ran.status)
+
+        result, replayed = ran
 
         target = "" if target is None else str(target)
         if landing := self._landing(result, target):

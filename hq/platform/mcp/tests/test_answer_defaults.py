@@ -1,22 +1,18 @@
 """A success leaves out each field that holds its default, and its tool's
-schema says that default; what its type leaves untyped, and a refusal, are
-answered whole. MCP and the operator's shell (``hq_call``) answer each alike."""
+schema says that default; what its type leaves untyped is answered whole."""
 
-import io
 import json
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Annotated, Any, TypedDict
-from unittest import mock
 
-from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import SimpleTestCase
 from pydantic import create_model
 
 from hq.platform.application.json_schemas import Written
 
 from ..binding import Tool
-from ..server import ToolServer, _answer
+from ..server import _answer
 from ..shapes import answer_schema
 
 
@@ -66,39 +62,21 @@ ITEM = {
 SAID = {name: ITEM[name] for name in ("label", "count", "schema", "by_name")} | {"link": {"url": "/example/"}}
 
 
-class AnswerDefaultTests(TestCase):
-    def answered(self, result: Any) -> Any:
-        """``result``, returned by a tool answering ``ExampleAnswer``, as MCP
-        and the operator's shell each answer it, held to be the same."""
-
-        tool = Tool("example_tool", "", {}, {}, create_model("NoArguments"), lambda: result, answers=ExampleAnswer)
-        answer = _answer(result, tool)
-        shell = io.StringIO()
-        refused = result.get("ok") is False
-        with (
-            mock.patch("hq.platform.core.management.commands.hq_call.mcp", ToolServer({tool.name: tool})),
-            mock.patch("sys.stdin", io.StringIO(json.dumps({"tool": tool.name}))),
-            self.assertRaises(CommandError) if refused else mock.MagicMock(),
-        ):
-            call_command("hq_call", stdout=shell)
-
-        self.assertIs(answer.is_error, refused)
-        self.assertEqual(json.loads(answer.content[0].text), answer.structured_content)
-        self.assertEqual(json.loads(shell.getvalue()), answer.structured_content)
-        return answer.structured_content
-
-    def test_a_success_says_each_field_past_its_default_and_a_refusal_says_all(self):
-        refusal = {"ok": False, "error": {"code": "forbidden", "message": "Not yours."}}
+class AnswerDefaultTests(SimpleTestCase):
+    def test_a_success_says_each_field_past_its_default(self):
         held = {"ok": True, "status": "awaiting_approval", "approval": {"id": "example-approval"}}
+        tool = Tool("example_tool", "", {}, {}, create_model("NoArguments"), dict, answers=ExampleAnswer)
         for result, said in (
             ({"items": [ITEM]}, {"items": [SAID]}),
             # A field that takes null keeps its empty text.
             ({"items": [{**ITEM, "parent": ""}]}, {"items": [SAID | {"parent": ""}]}),
             (held | {"items": [ITEM]}, held | {"items": [SAID]}),
-            (refusal, refusal),
         ):
             with self.subTest(result):
-                self.assertEqual(self.answered(result), said)
+                answer = _answer(result, tool)
+
+                self.assertEqual(json.loads(answer.content[0].text), said)
+                self.assertEqual(answer.structured_content, said)
 
     def test_the_listed_schema_states_each_default_and_requires_none_of_them(self):
         item = answer_schema(ExampleAnswer)["properties"]["items"]["items"]

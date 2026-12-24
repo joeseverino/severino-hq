@@ -10,24 +10,18 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from hq.config.networks import is_loopback
 from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.platform.core.network import host_of
 
 from ..entity_links import EntityLink, entity_link
-from ..reach import network_of
-lazy from .. import machines
-lazy from ..locate import Machines, machines_index, observed_answers
-lazy from ..machines import Machine
+from ..reach import NETWORKS, network_of
+lazy from ..locate import observed_answers
+lazy from ..machines import Machine, machine_index
 
 if TYPE_CHECKING:
     from .answers import ReachPart
 
-NETWORK_LABELS = {
-    "loopback": "Reached locally",
-    "tailnet": "Reached over the tailnet",
-    "network": "Reached on your network",
-    "public": "Reached over the internet",
-}
 # RFC 6761 and RFC 8375 names no public resolver answers.
 _SPECIAL_USE = (".local", ".home.arpa", ".internal", ".localhost")
 
@@ -45,7 +39,9 @@ class ConnectionReach:
 
     @property
     def label(self) -> str:
-        return NETWORK_LABELS.get(self.network, "")
+        """The network's one name; "" where none is known."""
+
+        return NETWORKS.get(self.network, "")
 
     @property
     def peer_path(self) -> str:
@@ -109,18 +105,21 @@ def _named_network(host: str) -> str:
     return "public"
 
 
-def connection_reach(endpoints: Iterable[tuple[str, str]]) -> dict[str, ConnectionReach]:
-    """``connection_ref -> ConnectionReach`` for each ``(ref, endpoint)`` with a host."""
+def connection_reach(connections: Iterable[Any]) -> dict[str, ConnectionReach]:
+    """``connection_ref -> ConnectionReach`` for each connection whose endpoint has a host."""
 
-    known = machines_by_name(machines.machine_catalog())
-    index = machines_index()
     answers = observed_answers()
+    index = machine_index()
     found: dict[str, ConnectionReach] = {}
-    for ref, endpoint in endpoints:
-        if ref and (host := host_of(endpoint)):
+    for connection in connections:
+        if connection.connection_ref and (host := host_of(connection.endpoint)):
             address = _address_of(host, answers)
-            machine = _machine_at(host, address, index, known)
-            found[ref] = _reach(host, address, machine)
+            # Loopback is the machine of the controller that reads through it.
+            if is_loopback(host):
+                machine = index.named(connection.controller_id)
+            else:
+                machine = index.at(address) if address else index.named(host)
+            found[connection.connection_ref] = _reach(host, address, machine)
     return found
 
 
@@ -131,14 +130,6 @@ def _address_of(host: str, answers: dict[str, tuple[str, ...]]) -> str:
     if network_of(host):
         return host
     return next(iter(answers.get(normalized_hostname(host), ())), "")
-
-
-def _machine_at(host: str, address: str, index: Machines, known: dict[str, Machine]) -> Machine | None:
-    """The catalog's machine at ``address``, or named ``host`` when HQ holds
-    no address for it; None when the catalog has no such machine."""
-
-    placed = index.resolve(address) if address else index.named(host)
-    return known.get(placed.lower()) if placed else None
 
 
 def _reach(host: str, address: str, machine: Machine | None) -> ConnectionReach:
@@ -155,18 +146,3 @@ def _reach(host: str, address: str, machine: Machine | None) -> ConnectionReach:
         machine=entity_link("machine", machine.name) if machine else None,
         presence=machine.presence if machine else None,
     )
-
-
-def machines_by_name(catalog: tuple[machines.Machine, ...]) -> dict[str, machines.Machine]:
-    """Every name the board has for a machine, lowercased: its own and the
-    ones it folded in, so a credential named after an alias still links to
-    the machine."""
-
-    known = {item.name.lower(): item for item in catalog}
-    # A kept name is never displaced by somebody else's alias: the board chose
-    # the kept name deliberately, and an alias that happens to collide with one
-    # would otherwise send that machine's row to a different page.
-    for item in catalog:
-        for alias in item.aliases:
-            known.setdefault(alias.lower(), item)
-    return known

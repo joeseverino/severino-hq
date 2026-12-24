@@ -30,7 +30,8 @@ lazy from .private_fields import StandIn
 if TYPE_CHECKING:
     from .cadence import ControllerSweepCommand
     from .connections.contracts import ConnectionSpec
-    from .integration_specs import CapabilitySpec, Refused
+    from .integration_specs import CapabilitySpec
+    from .record_errors import Refused
 
 
 _CONNECTION_ROUTES = (

@@ -26,11 +26,12 @@ from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 from hq.platform.application import roles, tokens
 from hq.platform.application.agent_access import DeclaredAPI
-from hq.platform.application.agent_admission import Unadmitted, admit
+from hq.platform.application.agent_admission import admit
 from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
     AGENT_SURFACES,
@@ -107,8 +108,8 @@ class AcceptedTokenTests(Admitted):
         for case, token in refused.items():
             for door, answer in self._each(token).items():
                 with self.subTest(case, door=door):
-                    self.assertIsInstance(answer, Unadmitted)
-                    self.assertEqual((answer.code, answer.verified), ("invalid_token", False))
+                    self.assertIsInstance(answer, Refused)
+                    self.assertEqual((answer.code, answer.scope), ("invalid_token", ""))
         with override_settings(OIDC_ISSUER=""), self.assertRaises(tokens.TokenError):
             verified(_token(iss=""))
 
@@ -158,8 +159,8 @@ class AcceptedTokenTests(Admitted):
         for case, token in refused.items():
             for door, answer in self._each(token).items():
                 with self.subTest(case, door=door):
-                    self.assertIsInstance(answer, Unadmitted)
-                    self.assertEqual((answer.code, answer.verified), ("insufficient_scope", True))
+                    self.assertIsInstance(answer, Refused)
+                    self.assertEqual((answer.code, answer.scope), ("insufficient_scope", "read"))
 
     def test_a_device_stands_as_whoever_signed_it_in_within_their_role(self):
         bind_sign_in(operator(username="someone-else"), sign_in_subject(ISSUER, "7a9e0c1d-2b3f-4c5d-8e6f-1a2b3c4d5e6f"))

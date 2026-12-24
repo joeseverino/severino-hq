@@ -76,8 +76,8 @@ from .checks import Need
 from .command_fields import Describe
 from .command_target import Addressed
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Refused
-from .record_errors import PolicyError, RecordNotFound
+from .integration_specs import CapabilitySpec
+from .record_errors import HostRefusal, PolicyError, RecordNotFound, Refused
 from .security import Capability
 lazy from .action_links import Press
 lazy from .app_update_approval import applies_on, held_back, merge_fix
@@ -95,7 +95,6 @@ lazy from .instance_rows import Carried, Move, named_by
 lazy from .labels import dotted
 lazy from .resource_operations import (
     REFUSED,
-    STEP_REFUSALS,
     THEN,
     OperationAsked,
     declare_one,
@@ -103,7 +102,7 @@ lazy from .resource_operations import (
     request_step,
 )
 lazy from .standards import Standing as Met
-lazy from .topology_estate import machine_nodes
+lazy from .topology_estate import machine_node
 lazy from .ui import ended
 
 if TYPE_CHECKING:
@@ -291,7 +290,7 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented, current: _F
     names = {"repository": repository, "branch": branch}
     carries = Carried(names=names, moves=(Move(what=app),), on=acted_on((item,)))
     rule = next(each.raised_by for each in STANDARD if each.id == command.check)
-    finding = matter_key(rule, machine_nodes()(item.machine.name), item.running.name) if rule else ""
+    finding = matter_key(rule, machine_node(item.machine.name), item.running.name) if rule else ""
     flow = SEQUENCE.flow(f"{repository}@{branch}", carries, finding, {**applies, "path": spec["path"]})
     return request_step(proposal, OperationRequest.Action.PROPOSE, consented=consented, flow=flow)
 
@@ -340,7 +339,7 @@ def fixes_due() -> None:
         try:
             with transaction.atomic():
                 merge_fix(fix.asked, fix.head)
-        except STEP_REFUSALS as refused:
+        except HostRefusal as refused:
             said = {THEN: {REFUSED: str(refused)}}
             OperationRequest.objects.filter(pk=fix.asked.pk).update(result={**(fix.asked.result or {}), **said})
 

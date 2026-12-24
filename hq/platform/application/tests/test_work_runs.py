@@ -12,7 +12,9 @@ from pydantic import MISSING
 
 from hq.domains.control_plane.models import OperationRequest, ReadRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.core.models import UpstreamReading
 from hq.platform.core.testing import AGENT, declare
+from hq.platform.mcp.tasks import state as task_state
 
 from .. import cadence
 from ..action_links import Press, offer
@@ -30,6 +32,7 @@ from ..work_runs import (
     NEWEST,
     hydrated,
     runs_on,
+    standing,
     work,
 )
 from .procedures import APP, RESTART, RESTART_RUN, Supply, approved_run, manifest, run_payload
@@ -97,6 +100,19 @@ class OrderTests(WorkRunsTestCase):
             (machine_row,) = runs_on(APP)
         self.assertEqual((row.id, row.title, found["id"]), (str(restarted.pk), "Restart a service", str(restarted.pk)))
         self.assertEqual(machine_row.title, "Restart a service")
+
+
+class AbsentWorkerTests(WorkRunsTestCase):
+    def test_a_run_no_worker_is_there_to_take_waits_to_its_agents_task_and_to_its_own_read(self):
+        run = self.run_of(APP)
+        UpstreamReading.objects.filter(key__startswith="automation.").delete()
+
+        task, answer = task_state(str(run.pk), AGENT)
+        stands = standing(run)
+
+        self.assertEqual(get_run(str(run.pk))["state_label"], "Not started")
+        self.assertEqual((stands.live, stands.label), (True, "Not started"))
+        self.assertEqual((task["status"], answer), ("working", None))
 
 
 class KindFilterTests(WorkRunsTestCase):
@@ -233,9 +249,12 @@ class ControllerWaitingTests(TestCase):
 
         self.assertEqual(
             [(work.record.identity, work.word.label) for work in page.waiting],
-            [("example-dns", "Waiting"), ("", "Waiting")],
+            [("example-dns", "Waiting")],
         )
-        self.assertEqual(page.waiting[-1].record.kind, "adguard.rewrite")
+        # No controller reports to this HQ, so the read asked of it waits for nothing.
+        self.assertEqual(
+            [(read.reads.kind, standing.state) for read, standing in page.reads], [("adguard.rewrite", "failed")]
+        )
 
 
 class PressStandingTests(TestCase):

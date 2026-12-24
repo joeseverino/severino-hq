@@ -332,7 +332,10 @@ class ContactDeleteView(CommandPress):
         return {"confirm": str(self.kwargs["pk"])}
 
     def went_to(self, answer):
-        return reverse("contacts:list") if answer["ok"] else page_url(Kind.MESSAGE, str(self.kwargs["pk"]))
+        return reverse("contacts:list")
+
+    def refused_to(self):
+        return page_url(Kind.MESSAGE, str(self.kwargs["pk"]))
 
     def get(self, request, pk: int):
         submission = find_submission(pk)

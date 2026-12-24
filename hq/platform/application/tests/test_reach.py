@@ -128,9 +128,7 @@ class AdmittedNetworkTests(SimpleTestCase):
         from ..reach import admitted_network
 
         for rules, expected in (
-            ((("allow", "100.64.0.0/10"), ("deny", "all")), "tailnet"),
             ((("allow", "100.64.0.7"), ("allow", "10.0.0.0/24"), ("deny", "all")), "network"),
-            ((("allow", "100.64.0.0/10"), ("allow", "198.51.100.0/24"), ("deny", "all")), ""),
             ((("allow", "100.64.0.0/10"), ("allow", "all")), ""),
             # The first match decides: an allow after "deny all" admits nobody.
             ((("allow", "100.64.0.0/10"), ("deny", "all"), ("allow", "all")), "tailnet"),
@@ -141,9 +139,5 @@ class AdmittedNetworkTests(SimpleTestCase):
         ):
             with self.subTest(rules=rules):
                 self.assertEqual(admitted_network(self.policy(rules)), expected)
-        # An implicit refusal counts, and a password with satisfy_any opens it.
-        tailnet = (("allow", "100.64.0.0/10"), ("allow", "fd7a:115c:a1e0::/48"))
-        self.assertEqual(admitted_network(self.policy(tailnet, implicit_deny=True)), "tailnet")
-        for authorizations in (2, None):
-            opened = self.policy(tailnet, implicit_deny=True, satisfy_any=True, authorizations=authorizations)
-            self.assertEqual(admitted_network(opened), "")
+        uncounted = self.policy((("allow", "100.64.0.0/10"), ("deny", "all")), satisfy_any=True, authorizations=None)
+        self.assertEqual(admitted_network(uncounted), "")

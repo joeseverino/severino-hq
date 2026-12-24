@@ -14,7 +14,7 @@ from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work
-from hq.platform.application.release_delivery import UNTRIED
+from hq.platform.application.releases import UNTRIED
 from hq.platform.core.example_estate import automation, failures, records, work
 from hq.platform.core.example_estate.names import GITHUB_LOGIN, UPDATER, ZONE, hexed, iso
 from hq.platform.core.example_estate.sweep import amend

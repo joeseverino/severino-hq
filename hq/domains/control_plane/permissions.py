@@ -152,7 +152,6 @@ class GitHub(Permission):
     ISSUES_WRITE = "Issues", "write"
     MERGE_QUEUES_READ = "Merge queues", "read"
     METADATA_READ = "Metadata", "read"
-    PACKAGES_READ = "Packages", "read"
     PULL_REQUESTS_READ = "Pull requests", "read"
     PULL_REQUESTS_WRITE = "Pull requests", "write"
     SECRET_SCANNING_ALERTS_READ = "Secret scanning alerts", "read"

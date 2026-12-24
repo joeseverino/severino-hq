@@ -17,7 +17,7 @@ from hq.platform.core.testing import run_ended
 from ..app_update_approval import APPLY as APPLY_UPDATE
 from ..app_updates import update_said
 from ..approvals import APPROVE as APPROVE_HELD
-from ..capabilities import run_capability
+from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..machines import Machine
 from ..security import Capability, Principal
@@ -82,7 +82,7 @@ class ApproveUpdateTests(TestCase):
 
     def press(self, *, principal=PERSON, head=HEAD, key="example-approve-1"):
         payload = {"repository": "example/alpha", "number": 7, "head_sha": head}
-        return run_capability(APPROVE, payload, principal=principal, idempotency_key=key).answer
+        return enveloped(run_capability(APPROVE, payload, principal=principal, idempotency_key=key))
 
     def merges(self):
         return OperationRequest.objects.filter(action=OperationRequest.Action.MERGE)
@@ -256,7 +256,7 @@ class ApproveUpdateTests(TestCase):
         # The update's own merged on GitHub too, its apply says the same.
         on_main(app=PINNED, **others)
         payload = {"repository": "example/alpha", "app": "app", "head_sha": MERGED}
-        asked = run_capability(APPLY_UPDATE, payload, principal=AGENT, idempotency_key="example-apply").answer
+        asked = enveloped(run_capability(APPLY_UPDATE, payload, principal=AGENT, idempotency_key="example-apply"))
         self.assertEqual(asked["status"], "awaiting_approval", asked)
         self.assertEqual(facts(), reached)
         # So do the row and the page a person presses it on.
@@ -504,7 +504,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual((again.input["parameters"], again.input["hosts"]), ({"revision": MERGED}, [APP]))
         # Asked a second time while it runs, it is refused with that run.
         payload = {"repository": "example/alpha", "app": "app", "head_sha": MERGED}
-        second = run_capability(APPLY_UPDATE, payload, principal=PERSON, idempotency_key="example-second").answer
+        second = enveloped(run_capability(APPLY_UPDATE, payload, principal=PERSON, idempotency_key="example-second"))
         self.assertEqual(second["error"]["details"]["holding"]["id"], str(again.pk))
 
     def test_either_press_with_no_playbook_to_apply_it_says_so_and_links_where_one_is_adopted(self):

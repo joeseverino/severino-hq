@@ -11,7 +11,7 @@ from hq.domains.control_plane.provider_adapters import pocket_id
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, DEVICE_SCOPE, PocketIDAPISpec
 from hq.platform.application import agent_access, agent_registry
 from hq.platform.application.agent_access import REMOVE_AGENT
-from hq.platform.application.capabilities import run_capability
+from hq.platform.application.capabilities import enveloped, run_capability
 from hq.platform.application.command_forms import CONFIRMATION
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.linked_accounts import sign_in_subject
@@ -164,7 +164,9 @@ class GrantPageTests(TestCase):
             (UPDATE, {"spec": moved}, API_RECORD),
         ):
             with self.subTest(name):
-                answer = run_capability(name, payload, principal=OPERATOR, target=target, idempotency_key=name).answer
+                answer = enveloped(
+                    run_capability(name, payload, principal=OPERATOR, target=target, idempotency_key=name)
+                )
                 self.assertFalse(answer["ok"], answer)
         self.assertEqual(list(ManagedResource.objects.filter(kind=API_KIND)), [record])
         self.assertEqual(agent_access.declared().spec, record.spec)

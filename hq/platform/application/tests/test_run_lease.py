@@ -19,19 +19,20 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import AGENT, declare, managing_everything
 
 from ..automation_logins import ask_logins
-from ..capabilities import execute_capability
+from ..capabilities import execute_capability, run_capability
 from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, enqueue, request_lifecycle, request_removal
 from ..run_outcome import Ending, ended_as
 from ..run_reads import get_run
 from ..security import cli_principal, internal_principal
-from ..work_runs import recent_runs, run_of
+from ..work_runs import CANCEL, recent_runs, run_of
 from .consent import consented
 from .inventory_records import A_REWRITE, a_sweep
 from .procedures import APP, DB, EDGE, RESTART_KEY, Supply, approved_run, manifest, run_payload
 
 WORKER = "example-worker"
+PERSON = cli_principal()
 KEYS = count()
 RUNS = (("automation.operation", "run"),)
 PAUSED = "hq.platform.application.agent_access.paused_interfaces"
@@ -217,6 +218,16 @@ class EndedRunTests(LeasedRunTestCase):
                     ended = AuditLog.objects.filter(object_id=self.operation_id).latest("pk")
                     self.assertEqual(ended.message, "Stopped reporting")
                 transaction.set_rollback(True)
+
+    def test_cancelling_a_run_its_lapse_ended_answers_that_ending_and_keeps_it(self):
+        self.claim()
+        self.lapse()
+
+        answer = run_capability(CANCEL, {"operation_id": self.operation_id}, principal=PERSON).answer
+
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["operation"]["state_label"], "Stopped early")
+        self.assertEqual(self.operation().result["outcome"]["ending"], "unknown")
 
     def test_a_worker_s_unknown_end_reads_as_a_lapse_and_a_run_called_off_as_cancelled(self):
         for ending, word in (("unknown", "Stopped early"), ("cancelled", "Cancelled")):

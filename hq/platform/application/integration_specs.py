@@ -31,7 +31,6 @@ from .contracts import IDEMPOTENCY_KEY_LENGTH, IDEMPOTENCY_KEY_PATTERN, Effect
 from .display_words import display
 from .json_schemas import fields, sent_schema
 from .reasons import declared_only
-from .refusal_codes import Code
 from .search_contracts import SearchDefinition
 from .security import Capability, Principal, Requires
 from .ui import ended
@@ -43,7 +42,6 @@ lazy from .projection import guarded, page_of
 lazy from .record_errors import Sentence, missing
 lazy from .records import commands as records
 lazy from .records.fields import RecordId
-lazy from .refusal_status import RefusalEnvelope, refuse
 lazy from .resources import BoundedQuery, PageNumber, SearchText, WholeLimit, several_of
 
 if TYPE_CHECKING:
@@ -52,7 +50,7 @@ if TYPE_CHECKING:
     from .approval_subjects import Change
     from .checks import Need
     from .page_body import Section
-    from .refusal_status import RefusalDetails
+    from .record_errors import Refused
     from .tables import Fact
 
 
@@ -175,27 +173,6 @@ class Kept:
 # What a press names of one call: its target, else its command's fields as
 # its address spells them, a list as a tuple.
 type Named = str | Mapping[str, str | tuple[str, ...]]
-
-
-@dataclass(frozen=True, slots=True)
-class Refused:
-    """Why a call would be refused now, in the words a person reads, and
-    whether it ``settles``: ends by itself while HQ watches (checks running,
-    a certificate being issued), so nothing about it is the reader's to do, rather than
-    waiting on someone (a grant, a step by hand). Each reason says which, so
-    Needs you lists a press it refuses under what its reader does
-    (``decisions.doing``). ``details`` is what the call's refusal carries, and
-    ``fix_url`` where what it needs is set up."""
-
-    said: str
-    _: KW_ONLY
-    settles: bool
-    details: RefusalDetails | None = None
-    fix_url: str = ""
-    code: Code = Code.PRECONDITION
-
-    def answer(self) -> RefusalEnvelope:
-        return cast(RefusalEnvelope, refuse(self.code, self.said, self.details))
 
 
 @cache
@@ -474,12 +451,8 @@ def answer_type(handler: Callable[..., object]) -> Any | None:
             declared = declared.__value__
     except Exception:  # noqa: BLE001 - whatever an extension's annotation raises, its answer is an object
         return None
-    members = tuple(
-        member
-        for member in (get_args(declared) if get_origin(declared) is Union else (declared,))
-        if member is not RefusalEnvelope
-    )
-    if not members or not all(is_typeddict(member) for member in members):
+    members = get_args(declared) if get_origin(declared) is Union else (declared,)
+    if not all(is_typeddict(member) for member in members):
         return None
     return members[0] if len(members) == 1 else Union[members]  # noqa: UP007 - built from a tuple of types
 

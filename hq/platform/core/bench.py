@@ -846,7 +846,9 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
     # grow with the square of its scale.
     _runs(scale, user)
     resources = _infrastructure(scale, hosts)
-    _operations(scale, resources)
+    shown = next(resource for resource in resources if resource.kind == "npm.proxy_host")
+    # The record whose page is measured holds runs at every size.
+    _operations(scale, [shown, *resources])
     _references(assets, expenses, entries)
     reproject()
     return Seeded(
@@ -858,7 +860,7 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
         documentation=records[0],
         content=content[0],
         entry=entries[0],
-        resource=next(resource for resource in resources if resource.kind == "npm.proxy_host"),
+        resource=shown,
         audit=history[0],
         job=jobs[0],
         approval=ApprovalRequest.objects.filter(state="approved").order_by("pk")[0],

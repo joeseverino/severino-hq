@@ -841,7 +841,6 @@ const (
 	PartFileSize          ReadingPartName = "file_size"
 	PartFiltering         ReadingPartName = "filtering"
 	PartHTTPS             ReadingPartName = "https"
-	PartImages            ReadingPartName = "images"
 	PartInvocations       ReadingPartName = "invocations"
 	PartJobLogs           ReadingPartName = "job_logs"
 	PartLeakedCredentials ReadingPartName = "leaked_credentials"
@@ -902,8 +901,6 @@ func (e ReadingPartName) Valid() bool {
 	case PartFiltering:
 		return true
 	case PartHTTPS:
-		return true
-	case PartImages:
 		return true
 	case PartInvocations:
 		return true
@@ -2368,12 +2365,12 @@ type CaddyRouteInFile struct {
 
 // CaddyRouteRecord One hostname an edge answers for.
 type CaddyRouteRecord struct {
-	Certificate       *LoadedCertificate `json:"certificate,omitempty"`
-	CertificateUnread string             `json:"certificate_unread"`
-	ConnectionRef     string             `json:"connection_ref"`
-	Domain            string             `json:"domain"`
-	ToRequestedHost   bool               `json:"to_requested_host"`
-	Upstream          string             `json:"upstream"`
+	Certificate       *ProxyCertificate `json:"certificate,omitempty"`
+	CertificateUnread string            `json:"certificate_unread"`
+	ConnectionRef     string            `json:"connection_ref"`
+	Domain            string            `json:"domain"`
+	ToRequestedHost   bool              `json:"to_requested_host"`
+	Upstream          string            `json:"upstream"`
 }
 
 // CaddyRouteSpec defines model for CaddyRouteSpec.
@@ -3297,7 +3294,6 @@ type GitHubRepositoryRecord struct {
 	Environments      []DeployEnvironment `json:"environments"`
 	Fingerprint       string              `json:"fingerprint"`
 	Head              HeadCommit          `json:"head"`
-	Images            []PackagedImage     `json:"images"`
 	Pins              *[]WorkflowPin      `json:"pins,omitempty"`
 	Private           bool                `json:"private"`
 	PullRequestChecks []string            `json:"pull_request_checks"`
@@ -3842,14 +3838,6 @@ type KindReport struct {
 // LeaseSeconds How long a claimed operation is leased, in seconds. The controller sends the default; HQ applies it when none is sent.
 type LeaseSeconds = int
 
-// LoadedCertificate A certificate the edge loads from a file: its public facts alone.
-type LoadedCertificate struct {
-	Domains   []string `json:"domains"`
-	ExpiresOn string   `json:"expires_on"`
-	Name      string   `json:"name"`
-	Provider  string   `json:"provider"`
-}
-
 // LockedAction An action the registry refuses, and the reason it gives.
 type LockedAction struct {
 	Action string `json:"action"`
@@ -3931,14 +3919,6 @@ type NPMCertificateRecord struct {
 	StreamPorts   []int    `json:"stream_ports"`
 }
 
-// NPMCertificateSummary The certificate a proxy host serves its names with.
-type NPMCertificateSummary struct {
-	Domains   []string `json:"domains"`
-	ExpiresOn string   `json:"expires_on"`
-	Name      string   `json:"name"`
-	Provider  string   `json:"provider"`
-}
-
 // NPMDeadHostRecord One npm.dead_host record: NPM dead host.
 type NPMDeadHostRecord struct {
 	Certificate   string   `json:"certificate"`
@@ -3957,25 +3937,25 @@ type NPMProxyHostDeleteStatus struct {
 
 // NPMProxyHostRecord One proxy host, by the names NPM gives its settings.
 type NPMProxyHostRecord struct {
-	AccessListID          int                    `json:"access_list_id"`
-	AccessPolicy          *NPMAccessPolicy       `json:"access_policy,omitempty"`
-	AdvancedConfig        string                 `json:"advanced_config"`
-	AllowWebsocketUpgrade bool                   `json:"allow_websocket_upgrade"`
-	BlockExploits         bool                   `json:"block_exploits"`
-	CachingEnabled        bool                   `json:"caching_enabled"`
-	Certificate           *NPMCertificateSummary `json:"certificate,omitempty"`
-	ClientMaxBodySize     *int                   `json:"client_max_body_size,omitempty"`
-	ConnectionRef         string                 `json:"connection_ref"`
-	DomainNames           []string               `json:"domain_names"`
-	Enabled               bool                   `json:"enabled"`
-	ForwardHost           string                 `json:"forward_host"`
-	ForwardPort           int                    `json:"forward_port"`
-	ForwardScheme         string                 `json:"forward_scheme"`
-	HstsEnabled           bool                   `json:"hsts_enabled"`
-	HstsSubdomains        bool                   `json:"hsts_subdomains"`
-	Http2Support          bool                   `json:"http2_support"`
-	SslForced             bool                   `json:"ssl_forced"`
-	TrustForwardedProto   bool                   `json:"trust_forwarded_proto"`
+	AccessListID          int               `json:"access_list_id"`
+	AccessPolicy          *NPMAccessPolicy  `json:"access_policy,omitempty"`
+	AdvancedConfig        string            `json:"advanced_config"`
+	AllowWebsocketUpgrade bool              `json:"allow_websocket_upgrade"`
+	BlockExploits         bool              `json:"block_exploits"`
+	CachingEnabled        bool              `json:"caching_enabled"`
+	Certificate           *ProxyCertificate `json:"certificate,omitempty"`
+	ClientMaxBodySize     *int              `json:"client_max_body_size,omitempty"`
+	ConnectionRef         string            `json:"connection_ref"`
+	DomainNames           []string          `json:"domain_names"`
+	Enabled               bool              `json:"enabled"`
+	ForwardHost           string            `json:"forward_host"`
+	ForwardPort           int               `json:"forward_port"`
+	ForwardScheme         string            `json:"forward_scheme"`
+	HstsEnabled           bool              `json:"hsts_enabled"`
+	HstsSubdomains        bool              `json:"hsts_subdomains"`
+	Http2Support          bool              `json:"http2_support"`
+	SslForced             bool              `json:"ssl_forced"`
+	TrustForwardedProto   bool              `json:"trust_forwarded_proto"`
 }
 
 // NPMProxyHostSpec defines model for NPMProxyHostSpec.
@@ -4085,13 +4065,6 @@ type Operation struct {
 	Action               string         `json:"action"`
 	ID                   string         `json:"id"`
 	AdditionalProperties map[string]any `json:"-"`
-}
-
-// PackagedImage A container image the running composition names, and the digests of it signed.
-type PackagedImage struct {
-	Name   string   `json:"name"`
-	Signed []string `json:"signed"`
-	Tags   int      `json:"tags"`
 }
 
 // PassDue Whether a controller pass is due, and why; the reason is empty when none is.
@@ -4628,6 +4601,14 @@ type Problem struct {
 	Status int    `json:"status"`
 	Title  string `json:"title"`
 	Type   string `json:"type,omitempty"`
+}
+
+// ProxyCertificate The certificate a proxy serves its names with: its public facts alone.
+type ProxyCertificate struct {
+	Domains   []string `json:"domains"`
+	ExpiresOn string   `json:"expires_on"`
+	Name      string   `json:"name"`
+	Provider  string   `json:"provider"`
 }
 
 // PublishedFact What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason “detail“ says.

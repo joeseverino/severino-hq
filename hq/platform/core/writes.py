@@ -7,7 +7,7 @@ post's answer (``web_writes.posted_answer``).
 """
 
 import mimetypes
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from copy import copy
 from dataclasses import fields
 from enum import Enum
@@ -34,14 +34,15 @@ from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell
 from hq.platform.application.web_writes import form_payload, posted_answer, run_posted, said, scripted
-from hq.platform.core.web_refusals import form_refusal, refused
-lazy from hq.platform.application.capabilities import capability_words, command_spec, refusal
+from hq.platform.core.web_refusals import form_refusal, say_refused
+lazy from hq.platform.application.capabilities import Ran, capability_words, command_spec, refusal
 lazy from hq.platform.application.command_fields import for_agents
 lazy from hq.platform.application.command_forms import command_form_class, switch_field
 lazy from hq.platform.application.command_targets import record_options
 lazy from hq.platform.application.entity_links import page_of
 lazy from hq.platform.application.integration_specs import capability_schema
 lazy from hq.platform.application.integrations import held_graph
+lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.records.declaration import Records
 lazy from hq.platform.application.references import ReferenceField
 lazy from hq.platform.application.refusal_status import refusal_response
@@ -121,18 +122,17 @@ class PostedOnce(_FormView):
 
         raise NotImplementedError
 
-    def _refuse(self, form: BaseForm, answer: dict[str, Any]) -> HttpResponse:
+    def _refuse(self, form: BaseForm, refused: Refused) -> HttpResponse:
         """The form again, carrying why the write was refused, with the refusal's status."""
 
-        refusal = refused(self.request, answer, form=form)
+        say_refused(self.request, refused, form=form)
         self._refusing = True
         response = self.form_invalid(form)
-        if refusal is not None:
-            response.status_code = refusal.status
+        response.status_code = refused.status
         return response
 
-    def _answered(self, form: BaseForm, answer: dict[str, Any]) -> HttpResponse:
-        return self._replay(answer) if answer["ok"] else self._refuse(form, answer)
+    def _answered(self, form: BaseForm, ran: Ran | Refused) -> HttpResponse:
+        return self._refuse(form, ran) if isinstance(ran, Refused) else self._replay(ran.answer)
 
 
 class RecordWrite(PostedOnce, _ModelView):
@@ -211,7 +211,7 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
             and (record := self.get_object()) is not None
             and (why := refusal(self.updates, "" if self.one_row else str(self.stored_identity()))) is not None
         ):
-            refused(request, {**why.answer()})
+            say_refused(request, why)
             return redirect(page_of(record) or reverse("dashboard"))
         return super().dispatch(request, *args, **kwargs)  # type: ignore[misc]  # the view it is mixed into
 
@@ -271,7 +271,7 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
         name = self.capability(form)
         payload = form_payload(form, command_spec(name).command_type)
         target = None if self.adding or self.one_row else self.stored_identity()
-        return self._answered(form, run_posted(self.request, name, payload, target=target).answer)
+        return self._answered(form, run_posted(self.request, name, payload, target=target))
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         return self._went_to(answer)
@@ -315,21 +315,17 @@ class CapabilityDeleteMixin(RecordWrite, PageMixin):
     def form_valid(self, form: BaseForm) -> HttpResponse:
         identity = self.stored_identity()
         ran = run_posted(self.request, self.deletes, {"confirm": str(identity)}, target=identity)
-        return self._answered(form, ran.answer)
+        return self._answered(form, ran)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         said(self.request, answer)
         return redirect(self.success_url)
 
     @override
-    def _refuse(self, form: BaseForm, answer: dict[str, Any]) -> HttpResponse:
-        return _refused_delete(self, form, answer, super()._refuse)
-
-
-def _refused_delete(view: Any, form: BaseForm, answer: dict[str, Any], refuse: Callable[..., HttpResponse]):
-    # The confirmation page draws no form of its own to carry an error.
-    refused(view.request, answer)
-    return refuse(form, answer)
+    def _refuse(self, form: BaseForm, refused: Refused) -> HttpResponse:
+        # The confirmation page draws no form of its own to carry an error.
+        say_refused(self.request, refused)
+        return super()._refuse(form, refused)
 
 
 class CommandForm(CapabilityFormMixin, PageMixin):
@@ -510,9 +506,13 @@ class CapabilityCommandMixin(PostedOnce):
         return safe_next(self.request, fallback=back)
 
     def went_to(self, answer: dict[str, Any]) -> str:
-        """Where a post its command answered goes, ran or refused:
-        ``get_success_url``, or where the answer says, for a view whose way
-        back depends on it."""
+        """Where a post whose command ran goes: ``get_success_url``, or where
+        the answer says, for a view whose way back depends on it."""
+
+        return self.get_success_url()
+
+    def refused_to(self) -> str:
+        """Where a press its command refused goes back to."""
 
         return self.get_success_url()
 
@@ -522,7 +522,7 @@ class CapabilityCommandMixin(PostedOnce):
         expected = form.cleaned_data.get("expected_updated_at") or None
         name, payload = self.capability(form), self.payload(form)
         ran = run_posted(self.request, name, payload, target=self.target(), expected_updated_at=expected)
-        return self._answered(form, ran.answer)
+        return self._answered(form, ran)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         said(self.request, answer)
@@ -611,15 +611,15 @@ class CommandPress(CapabilityCommandMixin, FormView):
         return sent
 
     def form_invalid(self, form: BaseForm) -> HttpResponse:
-        if (answer := posted_answer(self.request)) is None:
-            answer = form_refusal(self.submits, form)
-        return self._answered(form, answer)
+        if (answer := posted_answer(self.request)) is not None:
+            return self._replay(answer)
+        return self._refuse(form, form_refusal(self.submits, form))
 
-    def _refuse(self, form: BaseForm, answer: dict[str, Any]) -> HttpResponse:
+    def _refuse(self, form: BaseForm, refused: Refused) -> HttpResponse:
         if scripted(self.request):
-            return refusal_response(answer)
-        refused(self.request, answer)
-        return redirect(self.went_to(answer))
+            return refusal_response(refused)
+        say_refused(self.request, refused)
+        return redirect(self.refused_to())
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         if self.answers is Answer.FILE:
@@ -682,7 +682,9 @@ class PressEach(View):
                 continue
             name, payload, target = pressed
             ran = run_posted(request, name, payload, target=target)
-            if refused(request, ran.answer) is None:
+            if isinstance(ran, Refused):
+                say_refused(request, ran)
+            else:
                 said(request, ran.answer)
         return redirect(safe_next(request, fallback=reverse(self.success_url_name)))
 

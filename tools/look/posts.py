@@ -19,12 +19,11 @@ from django.test import Client
 from django.urls import reverse
 
 from hq.platform.core.example_estate.agents import AGENT
-from hq.platform.core.example_estate.automation import DISK_REPORT, working
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application.capability_policy import field_name
 lazy from hq.platform.application.plugin_testing import form_keyed
 lazy from hq.platform.core.example_estate.agents import signing_in_through_pocket_id
-lazy from hq.platform.core.example_estate.names import MACHINE, ZONE
+lazy from hq.platform.core.example_estate.names import ZONE
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse
@@ -94,13 +93,6 @@ def _a_project_renamed() -> Mapping[str, Any]:
     if held is None:
         raise AssertionError("post:project-update-answered needs a seed that holds a project")
     return {"__target": held.slug, "name": f"{held.name} renamed"}
-
-
-def _a_machine_at_work() -> Mapping[str, Any]:
-    """A read of the machine another run is working on."""
-
-    working(host=MACHINE)
-    return {"hosts": [MACHINE], "parameters.mount": "/"}
 
 
 POSTS = {
@@ -175,9 +167,6 @@ POSTS = {
     "agent-grant-refused": Posted(
         "agent_grant", lambda: (AGENT,), lambda: {"machine": ["govern_agents"]}, status=200, within=_pocket_id
     ),
-    # A read run on a machine another run holds: the run in the way said in
-    # words, with a link to it on Jobs.
-    "run-held-machine": Posted("command", (f"automation.{DISK_REPORT}.run",), _a_machine_at_work, status=409),
 }
 
 

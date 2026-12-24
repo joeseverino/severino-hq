@@ -2,7 +2,7 @@
 
 import ipaddress
 import re
-from collections.abc import Set as AbstractSet
+from collections.abc import Container
 from typing import Any
 
 # One DNS name as a command may send it: 1 to 63 letters, digits and inner
@@ -55,8 +55,8 @@ def is_hostname(name: Any) -> bool:
     return False
 
 
-def certificate_covers(domain: str, names: AbstractSet[str]) -> bool:
-    """Whether a set of certificate names, wildcards included, answers for one name.
+def certificate_covers(domain: str, names: Container[str]) -> bool:
+    """Whether a certificate's names, wildcards included, answers for one name.
 
     One implementation of TLS wildcard matching: a wildcard covers one label.
     """

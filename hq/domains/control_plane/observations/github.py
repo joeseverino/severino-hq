@@ -76,7 +76,6 @@ LEAKED_CREDENTIALS = ReadingPart(
 BRANCH_RULES = ReadingPart("branch_rules", "Branch rules", requires=(GitHub.ADMINISTRATION_READ,))
 ENVIRONMENTS = ReadingPart("environments", "Environments", requires=(GitHub.ADMINISTRATION_READ,))
 RUNNERS = ReadingPart("runners", "Self-hosted runners", requires=(GitHub.ADMINISTRATION_READ,))
-IMAGES = ReadingPart("images", "Container images", requires=(GitHub.PACKAGES_READ,))
 ACCESS = ReadingPart("access", "Access and Actions policy", requires=(GitHub.ADMINISTRATION_READ,))
 VARIABLES = ReadingPart("variables", "Actions variables", requires=(GitHub.VARIABLES_READ,))
 # Each workflow's ``uses:`` lines and the commit each tag names now: what a
@@ -102,7 +101,6 @@ PARTS = (
     BRANCH_RULES,
     ENVIRONMENTS,
     RUNNERS,
-    IMAGES,
     ACCESS,
     VARIABLES,
     WORKFLOW_PINS,
@@ -508,14 +506,6 @@ class ActionsRunner(TypedDict, total=False):
     labels: list[str]
 
 
-class PackagedImage(TypedDict, total=False):
-    """A container image the running composition names, and the digests of it signed."""
-
-    name: str
-    tags: int
-    signed: list[str]
-
-
 class WorkflowPin(TypedDict, total=False):
     """One ``uses:`` line not pinned to a commit; ``sha`` is the commit its
     ref names, or "" where it could not be read."""
@@ -572,7 +562,6 @@ class RepositoryRecord(ObservationRecord):
     rules: BranchRules | None = None
     environments: list[DeployEnvironment] = []
     runners: list[ActionsRunner] = []
-    images: list[PackagedImage] = []
     access: RepositoryAccess | None = None
     # Names only: a variable's value is never read.
     variables: list[str] | None = None
@@ -972,16 +961,9 @@ OBSERVATIONS = (
             GitHub.METADATA_READ,
             GitHub.CONTENTS_READ,
             GitHub.CHECKS_READ,
-            GitHub.ISSUES_READ,
             GitHub.PULL_REQUESTS_READ,
             GitHub.ACTIONS_READ,
             GitHub.DEPLOYMENTS_READ,
-            GitHub.CODE_SCANNING_ALERTS_READ,
-            GitHub.DEPENDABOT_ALERTS_READ,
-            GitHub.SECRET_SCANNING_ALERTS_READ,
-            GitHub.ADMINISTRATION_READ,
-            GitHub.PACKAGES_READ,
-            GitHub.VARIABLES_READ,
         ),
         parts=PARTS,
         title=lambda record: record.repository,
@@ -1012,8 +994,6 @@ OBSERVATIONS = (
             GitHub.METADATA_READ,
             GitHub.CONTENTS_READ,
             GitHub.PULL_REQUESTS_READ,
-            GitHub.CHECKS_READ,
-            GitHub.COMMIT_STATUSES_READ,
             GitHub.ACTIONS_READ,
         ),
         parts=(PULL_STATES,),

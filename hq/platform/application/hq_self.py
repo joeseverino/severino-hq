@@ -6,7 +6,6 @@ at (``hq_machine``). Read-only: HQ's own service is not a declaration and
 nothing reconciles it.
 """
 
-import ipaddress
 import os
 import socket
 from collections.abc import Iterable, Mapping
@@ -17,7 +16,7 @@ from typing import Any
 from django.conf import settings
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.core.network import host_of, is_address
+from hq.platform.core.network import host_of, is_address, parse_ip
 
 from .locate import Machines
 from .projection import projected
@@ -206,7 +205,7 @@ def hq_machine(
     return owners.pop() if len(owners) == 1 else ""
 
 
-def hq_service(*, catalog: Iterable[Any] | None = None) -> SelfService | None:
+def hq_service() -> SelfService | None:
     """HQ's own service, or None when it answers at no name worth listing.
 
     The machine is the machine catalog's answer, so every page agrees.
@@ -215,16 +214,14 @@ def hq_service(*, catalog: Iterable[Any] | None = None) -> SelfService | None:
     hostnames = hq_hostnames()
     if not hostnames:
         return None
-    if catalog is None:
-        catalog = machines.machine_catalog()
-    found = next((item for item in catalog if item.hq_hostnames), None)
-    return SelfService(hostnames=hostnames, machine=found.name if found else "")
+    own = own_machine()
+    return SelfService(hostnames=hostnames, machine=own.name if own else "")
 
 
 def own_machine() -> Any | None:
     """The catalog's machine HQ runs on, or None where no address names one."""
 
-    return next((item for item in machines.machine_catalog() if item.runs_hq), None)
+    return machines.machine_index().own
 
 
 @projected
@@ -268,8 +265,5 @@ def own_container() -> Any | None:
 def _matchable(text: str) -> bool:
     """Whether an address can name a machine: an address, neither loopback nor link-local."""
 
-    try:
-        address = ipaddress.ip_address(text)
-    except ValueError:
-        return False
-    return not (address.is_loopback or address.is_link_local or address.is_unspecified)
+    address = parse_ip(text)
+    return address is not None and not (address.is_loopback or address.is_link_local or address.is_unspecified)

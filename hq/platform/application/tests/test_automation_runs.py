@@ -24,7 +24,7 @@ from hq.platform.core.models import AgentIdentity, UpstreamReading
 from hq.platform.core.testing import AGENT, operator
 
 from .. import readings
-from ..capabilities import command_spec, run_capability
+from ..capabilities import command_spec, enveloped, run_capability
 from ..capability_policy import Rule, matrix, set_rule
 from ..controller import claim_next_operation
 from ..inbound_events import channel
@@ -46,7 +46,7 @@ class RunTestCase(TestCase):
         self.supply = Supply(self, manifest())
 
     def ask(self, payload, *, principal=OPERATOR, key="example-run-1", name=RESTART_RUN):
-        return run_capability(name, payload, principal=principal, idempotency_key=key).answer
+        return enveloped(run_capability(name, payload, principal=principal, idempotency_key=key))
 
     def refused(self, payload, code, **asked):
         answer = self.ask(payload, **asked)

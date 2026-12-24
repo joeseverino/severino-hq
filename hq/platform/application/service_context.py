@@ -45,9 +45,10 @@ lazy from .path_dependencies import consequence_of
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
+lazy from .run_reads import work_item
 lazy from .security import Principal
 lazy from .service_facets import CERTIFICATE_FACET
-lazy from .work_runs import WorkRun, listed_with_actions, worked_for
+lazy from .work_runs import WorkRun, cancel_action, worked_for
 
 if TYPE_CHECKING:
     from django.db.models import Model, QuerySet
@@ -123,7 +124,6 @@ def recent_work(
 
     if principal is None or not reads_page(principal, "jobs:list"):
         return None
-    runs = listed_with_actions(runs, principal)
     if not runs:
         return None
     columns = (
@@ -134,7 +134,7 @@ def recent_work(
     rows = (
         Row(
             _run_record(run, by_machine=by_machine),
-            actions=run.actions,
+            actions=tuple(filter(None, (cancel_action(work_item(run), principal),))),
             # The page or the Machines column names each run's machines.
             evidence=replace(run.evidence, machines_said=True) or None,
             # What keeps it open as it is drawn again.

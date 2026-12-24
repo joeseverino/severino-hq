@@ -27,10 +27,10 @@ from pydantic import TypeAdapter
 from starlette.types import ASGIApp
 
 from hq.platform.application import agent_admission, uploads
-from hq.platform.application.agent_limits import Limited, StreamSlot
-from hq.platform.application.capabilities import adapter_refusal
+from hq.platform.application.agent_limits import StreamSlot
+from hq.platform.application.record_errors import HostRefusal, Refused
 from hq.platform.application.refusal_codes import LATER_CODES, Code
-from hq.platform.application.refusal_status import Refusal, refusal_of
+from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal
 from hq.platform.core.digests import digest
 from hq.platform.core.outside_requests import connections_of_its_own
@@ -119,38 +119,25 @@ CACHE_HINTS: dict[CacheableMethod, CacheHint] = {
 }
 
 
-def structured(result: Any, tool: Tool | None = None) -> tuple[Any, Refusal | None]:
-    """``result`` as JSON a caller reads it, MCP's and the operator's shell's alike, and the refusal it stands for.
-
-    A held change stays a success. A refusal is answered as its ``Refusal``, so
-    an unknown code reaches the caller as ``operation_failed`` as from every
-    door.
-    """
-
-    refusal = refusal_of(result) if isinstance(result, dict) and result.get("ok") is False else None
-    if refusal is not None:
-        result = refusal.answer()
-    value = _ANSWER.dump_python(result, mode="json", by_alias=True, fallback=str)
-    if refusal is None and tool is not None:
-        value = tool.answered(value)
-    return value, refusal
-
-
 def _answer(result: Any, tool: Tool | None = None) -> types.CallToolResult:
     """An answer as a client reads it: the object, and the same as text. A
     refusal is a tool error; a held change's status, not ``isError``, is what
     a client keys on."""
 
-    value, refusal = structured(result, tool)
+    refused = result if isinstance(result, Refused) else None
+    said = result if refused is None else refused.envelope()
+    value = _ANSWER.dump_python(said, mode="json", by_alias=True, fallback=str)
+    if refused is None and tool is not None:
+        value = tool.answered(value)
     return types.CallToolResult(
         content=[types.TextContent(type="text", text=_ANSWER.dump_json(value).decode())],
         structured_content=value,
-        is_error=refusal is not None,
-        _meta=None if refusal is None else _wait(refusal),
+        is_error=refused is not None,
+        _meta=None if refused is None else _wait(refused),
     )
 
 
-def _wait(refusal: Refusal) -> dict[str, Any] | None:
+def _wait(refusal: Refused) -> dict[str, Any] | None:
     """A refusal's wait where a client reads it without parsing the answer:
     ``_meta`` on a tool result, ``data`` on a protocol error."""
 
@@ -170,22 +157,22 @@ def _protocol_error(status: int) -> int:
     return types.INVALID_PARAMS if status in _PARAMS_STATUS else types.INVALID_REQUEST
 
 
-def _as_protocol_error(refused: Refusal) -> MCPError:
+def _as_protocol_error(refused: Refused) -> MCPError:
     """A refusal as a protocol error, HQ's own code, any wait and the permission it names riding in its data."""
 
     scope = {"details": {"scope": refused.scope}} if refused.scope else {}
     return MCPError(
         _protocol_error(refused.status),
-        refused.message,
+        refused.said,
         data={"code": refused.code, **scope, **(_wait(refused) or {})},
     )
 
 
-def _refused_now() -> Refusal | None:
-    """The brake on this call's caller, or None when it may act."""
+def _brake() -> None:
+    """Refuse this call's caller while a brake holds it."""
 
-    refusal = agent_admission.refused(current_principal(), source=caller_address())
-    return None if refusal is None else refusal.refusal
+    if (refused := agent_admission.refused(current_principal(), source=caller_address())) is not None:
+        raise HostRefusal(refused)
 
 
 async def _read[T](name: str, read: Callable[[Principal], T], *, braked: bool = True, pooled: bool = False) -> T:
@@ -200,14 +187,13 @@ async def _read[T](name: str, read: Callable[[Principal], T], *, braked: bool = 
 
     def run() -> T:
         try:
-            refused = _refused_now() if braked else None
-            if refused is None:
-                return read(current_principal())
+            if braked:
+                _brake()
+            return read(current_principal())
         except MCPError:
             raise
         except Exception as error:  # noqa: BLE001 - a read's failure is its answer to the agent
             raise _as_protocol_error(refusal_of(error, name=name, principal=authenticated())) from None
-        raise _as_protocol_error(refused)
 
     if not pooled:
         return await sync_to_async(run)()
@@ -220,11 +206,11 @@ async def _read[T](name: str, read: Callable[[Principal], T], *, braked: bool = 
 
 
 def _stream_slot(principal: Principal, watching: tuple[str, ...] = ()) -> StreamSlot:
-    """One of ``principal``'s listen streams, or the protocol error that says it has them all open."""
+    """One of ``principal``'s listen streams, refused where it has them all open."""
 
     held = agent_admission.stream_opened(principal, source=caller_address(), watching=watching)
-    if isinstance(held, Limited):
-        raise _as_protocol_error(held.refusal)
+    if isinstance(held, Refused):
+        raise HostRefusal(held)
     return held
 
 
@@ -242,6 +228,28 @@ def composed_tools() -> dict[str, Tool]:
     """
 
     return _bound(served_resources())
+
+
+async def answered(tool: Tool, arguments: Mapping[str, Any], context: Any = None) -> Any:
+    """What ``tool`` answers the call ``context`` holds, its refusal included,
+    or the task a client asked to follow its work by. The operator's shell
+    calls with no context: no brake holds it, and it follows no task."""
+
+    try:
+        # Asked at each call rather than at the door, so a paused agent
+        # keeps its connection and the next call after a resume runs. A
+        # brake that cannot be read refuses, through the failure below.
+        if context is not None:
+            await sync_to_async(_brake)()
+        result = await tool.call(arguments)
+        if context is not None and tasks.follows(result) and tasks.requested(context):
+            task = await sync_to_async(tasks.created)(result, current_principal())
+            if task is not None:
+                return task
+    except Exception as error:  # noqa: BLE001 - a tool's failure is its answer to the caller
+        # On a thread, since a denial is written to the audit log as it is mapped.
+        result = await sync_to_async(refusal_of)(error, name=tool.name, principal=authenticated())
+    return _answer(result, tool)
 
 
 class ToolServer:
@@ -305,7 +313,7 @@ class ToolServer:
 
         return [tool for tool in self.tools.values() if tool.offered_to(principal)]
 
-    async def _call(self, context: Any, params: types.CallToolRequestParams) -> types.CallToolResult | dict[str, Any]:
+    async def _call(self, context: Any, params: types.CallToolRequestParams) -> Any:
         tool = self.tools.get(params.name)
         if tool is None:
             # A protocol error, as the MCP spec has it, since no tool ran.
@@ -314,23 +322,7 @@ class ToolServer:
                 f"Unknown tool: {params.name}. tools/list names each tool.",
                 data={"next": {"method": "tools/list"}},
             )
-        try:
-            # Asked at each call rather than at the door, so a paused agent
-            # keeps its connection and the next call after a resume runs. A
-            # brake that cannot be read refuses, through the failure below.
-            refused = await sync_to_async(_refused_now)()
-            if refused is not None:
-                return _answer(refused.answer())
-            result = await tool.call(params.arguments or {})
-            if tasks.follows(result) and tasks.requested(context):
-                task = await sync_to_async(tasks.created)(result, current_principal())
-                if task is not None:
-                    return task
-        except Exception as error:  # noqa: BLE001 - a tool's failure is its answer to the agent
-            # On a thread, since a denial is written to the audit log as it is mapped.
-            refusal = await sync_to_async(adapter_refusal)(tool.name, error, principal=authenticated())
-            return _answer(refusal)
-        return _answer(result, tool)
+        return await answered(tool, params.arguments or {}, context)
 
     async def _list_prompts(self, _context: Any, _params: Any) -> types.ListPromptsResult:
         return await _read("prompts/list", prompts.listed, braked=False)

@@ -94,11 +94,13 @@ class SweepTests(TestCase):
     def test_a_real_change_is_seen_by_the_very_next_request(self):
         url = reverse("action_item_count")
         first = self.client.get(url)
+        record = ManagedResource.objects.earliest("pk")
+        fault = [{"type": "Degraded", "status": True, "reason": "Failed", "message": "The provider refused it."}]
 
-        for enabled, ahead_of_it in ((False, False), (True, True)):
-            with self.subTest(enabled=enabled, derived_ahead=ahead_of_it):
+        for conditions, ahead_of_it in ((fault, False), (record.conditions, True)):
+            with self.subTest(derived_ahead=ahead_of_it):
                 held = self.client.get(url).headers["ETag"]
-                ManagedResource.objects.update(enabled=enabled)
+                ManagedResource.objects.filter(pk=record.pk).update(conditions=conditions)
                 if ahead_of_it:
                     derive_ahead()
 

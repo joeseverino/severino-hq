@@ -869,7 +869,7 @@ class PublicAddressView(View):
             context["facts"] = address_facts(reading) if reading else ()
         except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
             recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
-            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).message
+            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said
         return render(request, self.template_name, context | lookup_action(address, context["reading"]))
 
 

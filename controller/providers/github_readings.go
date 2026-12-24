@@ -34,7 +34,6 @@ var githubRead = githubapi.AppPermissions{
 	VulnerabilityAlerts:  githubapi.AppPermissionsVulnerabilityAlertsRead,
 	SecretScanningAlerts: githubapi.AppPermissionsSecretScanningAlertsRead,
 	Administration:       githubapi.AppPermissionsAdministrationRead,
-	Packages:             githubapi.AppPermissionsPackagesRead,
 	ActionsVariables:     githubapi.AppPermissionsActionsVariablesRead,
 }
 
@@ -57,7 +56,6 @@ const (
 	githubReleasesKept    = 10
 	githubListPage        = 100
 	githubArtifactsKept   = 20
-	githubTagsPage        = 1000
 )
 
 var (
@@ -531,9 +529,6 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	})
 	if record.Runners == nil {
 		record.Runners = []runtime.ActionsRunner{}
-	}
-	if record.Images, err = g.images(ctx); err != nil {
-		return record, runs, pulls, err
 	}
 	if access, ok := part(ctx, g, runtime.PartAccess, func() (runtime.RepositoryAccess, error) { return g.access(ctx, repo, reply.Body) }); ok {
 		record.Access = &access

@@ -59,7 +59,7 @@ lazy from .facts import kinds_read
 lazy from .freshness import OUT_OF_DATE, behind, cadence, never_read, record_age
 lazy from .instances import record_way
 lazy from .inventory import observe_last_read
-lazy from .locate import names_by_connection
+lazy from .locate import names_at
 lazy from .moments import Span
 lazy from .page_reads import here
 lazy from .record_needs import EDITED_HERE, declaring, writable
@@ -186,13 +186,7 @@ def _declared(*kinds: str) -> dict[str, tuple[dict[str, Any], ...]]:
     return {kind: tuple(specs) for kind, specs in found.items()}
 
 
-def context_for_resolution() -> tuple[tuple[dict[str, Any], ...], tuple[dict[str, Any], ...]]:
-    """``(machines, delivery targets)``: everything resolution reads, once."""
-
-    declared = _declared(MACHINE_KIND, DELIVERY_TARGET_KIND)
-    return declared[MACHINE_KIND], declared[DELIVERY_TARGET_KIND]
-
-
+@projected
 def delivery_targets() -> tuple[dict[str, Any], ...]:
     """Every place HQ knows a certificate can be installed."""
 
@@ -205,23 +199,7 @@ def caddy_routes() -> tuple[dict[str, Any], ...]:
     return _declared(CADDY_ROUTE_KIND)[CADDY_ROUTE_KIND]
 
 
-class _NamesByConnection:
-    """The observed name map, read at most once and only if asked.
-
-    Resolution happens for every declaration on a page, and only certificates
-    ask this. Read eagerly, a dashboard listing thirty resources would pay for
-    a sweep join thirty times to answer a question none of them asked.
-    """
-
-    def __init__(self) -> None:
-        self._found: dict[str, tuple[str, ...]] | None = None
-
-    def __call__(self, connection_ref: str) -> tuple[str, ...]:
-        if self._found is None:
-            self._found = names_by_connection()
-        return self._found.get(connection_ref, ())
-
-
+@projected
 def declared_machines() -> tuple[dict[str, Any], ...]:
     """Machines HQ has been told about, with the addresses that reach them.
 
@@ -233,7 +211,7 @@ def declared_machines() -> tuple[dict[str, Any], ...]:
     return _declared(MACHINE_KIND)[MACHINE_KIND]
 
 
-def resolved_spec(resource: ManagedResource, targets: tuple[dict[str, Any], ...] | None = None) -> dict[str, Any]:
+def resolved_spec(resource: ManagedResource) -> dict[str, Any]:
     """The spec as a controller would see it, falling back to the authored one.
 
     The only implementation: a projection that resolved a spec differently from
@@ -250,9 +228,9 @@ def resolved_spec(resource: ManagedResource, targets: tuple[dict[str, Any], ...]
             resource.kind,
             resource.spec,
             context=ProviderResolutionContext(
-                delivery_targets=(delivery_targets() if targets is None else targets),
+                delivery_targets=delivery_targets(),
                 resource_key=resource.key,
-                names_at=_NamesByConnection(),
+                names_at=names_at,
                 caddy_routes=caddy_routes,
             ),
         )
@@ -414,7 +392,7 @@ def controller_contract(resource: ManagedResource | None) -> dict[str, Any]:
             delivery_targets=delivery_targets(),
             resource_status=resource_status,
             resource_key=resource.key,
-            names_at=_NamesByConnection(),
+            names_at=names_at,
             caddy_routes=caddy_routes,
         ),
     )

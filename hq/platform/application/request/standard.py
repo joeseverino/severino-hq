@@ -94,7 +94,6 @@ class RequestFacts:
     # The last tailnet lock reading; empty when nothing read it.
     lock: dict[str, Any] = field(default_factory=dict)
     # What HQ was told about its machines.
-    declared: tuple = ()
     # The machine catalog's name for each device here, by its key (``Device.key``).
     names: Mapping[str, str] = field(default_factory=dict)
     # The proxy's reading for HQ's name, and the host firewall's for its port

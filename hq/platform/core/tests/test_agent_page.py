@@ -243,4 +243,4 @@ class AgentDeviceTests(TestCase):
         refused = agent_access.refusal(agent)
 
         self.assertEqual(refused.code, "device_awaiting_approval")
-        self.assertIn(f"{reverse('agent_policy')}#device-{device.pk}", refused.reason)
+        self.assertIn(f"{reverse('agent_policy')}#device-{device.pk}", refused.said)

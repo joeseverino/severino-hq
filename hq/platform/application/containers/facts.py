@@ -97,15 +97,17 @@ def container_band(
 
 
 def _from_repository(repository: Any) -> tuple[Fact, Fact]:
-    deploy = repository.production
+    deploy = repository.running
     deployed = (
         Listed(Commit(deploy.sha, f"{repository.url}/commit/{deploy.sha}"), moment(deploy.created_at))
         if deploy
         else None
     )
+    # Where no release is known to run, how the last deploy stands says why.
+    said = repository.verification_said or ("Deployed" if deploy else repository.production_said or "No deploy found")
     severities = ", ".join(repository.severities) or "No open alerts on the repository."
     return (
-        Fact("Production deploy", repository.deploy_said, (deployed, ended(f"From {repository.name}")), icon="deploy"),
+        Fact("Production deploy", said, (deployed, ended(f"From {repository.name}")), icon="deploy"),
         Fact("Security", repository.alerts_said, severities, url=repository.alerts_url, icon="shield"),
     )
 
@@ -179,7 +181,7 @@ def source_facts(item: Container, managed: Any, edit: PageAction | None) -> tupl
         source = Listed(Linked("Name the source", edit.url) if edit else "Unknown")
     unsaid = "The image does not say" if not web_url(standing.source) and not managed else ()
     commit: Said = Commit(item.commit, item.commit_url) if item.commit_url else None
-    if commit and standing.repository and item.commit == getattr(standing.repository.production, "sha", ""):
+    if commit and standing.repository and item.commit == standing.repository.deployed_sha:
         commit = "the commit production runs"
     by = Linked("a workflow run", made.builder) if made and web_url(made.builder) else None
     said = (

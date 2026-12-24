@@ -105,6 +105,15 @@ class ObservationRecord(BaseModel):
         return tuple(kept), refused
 
 
+class ProxyCertificate(ObservationRecord):
+    """The certificate a proxy serves its names with: its public facts alone."""
+
+    name: str = ""
+    provider: str = ""
+    expires_on: Stamp = None
+    domains: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class ReadingPart:
     """One part a reading is read in, and the permissions that part needs."""
@@ -163,14 +172,15 @@ class ObservationSpec[R: ObservationRecord = Any]:
     record: type[R]
     _: KW_ONLY
     # The permissions the read needs, from its provider's table
-    # (``permissions``), or that its provider asks for none.
+    # (``permissions``), or that its provider asks for none. Declared as
+    # what it needs whatever its parts do, and read as that and theirs.
     requires: tuple[Permission, ...] = ()
     asks_no_scope: bool = False
     # What it is read with where its provider has no ``ConnectionKind`` to say
     # it: "none" for a source that takes no key. A reading whose provider has
     # neither is refused as HQ loads.
     credential: Literal["coarse", "none"] | None = None
-    # The parts it is read in, each with the subset of ``requires`` it needs,
+    # The parts it is read in, each with the permissions it needs,
     # where one part can be refused while the others read.
     parts: tuple[ReadingPart, ...] = ()
     # The record's name as a person would say it, and what it is in a few
@@ -274,10 +284,10 @@ class ObservationSpec[R: ObservationRecord = Any]:
         if any(not name.strip() for name in names) or len(names) != len(set(names)):
             raise ValueError(f"{self.kind!r}: parts have unique, non-blank names.")
         for part in self.parts:
-            if not set(part.requires) <= set(self.requires):
-                raise ValueError(f"{self.kind!r}: part {part.name!r} requires more than the reading declares.")
             if part.provider and part.provider != self.provider:
                 raise ValueError(f"{self.kind!r}: part {part.name!r} is read by the reading's provider.")
+        needed = (*self.requires, *(name for part in self.parts for name in part.requires))
+        object.__setattr__(self, "requires", tuple(dict.fromkeys(needed)))
 
     @property
     def redirects(self) -> bool:

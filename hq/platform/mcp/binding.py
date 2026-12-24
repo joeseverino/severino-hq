@@ -18,8 +18,8 @@ from hq.platform.application import agent_admission, automation_adoption
 from hq.platform.application.access import ANYONE
 from hq.platform.application.input_errors import misnamed, takes
 from hq.platform.application.moments import Span
+from hq.platform.application.record_errors import HostRefusal, Refused
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import refuse
 from hq.platform.application.resources import name_refusal
 from hq.platform.application.security import Principal
 
@@ -85,8 +85,8 @@ class Tool:
 
     async def call(self, arguments: Mapping[str, Any]) -> Any:
         """The handler's answer, once the caller is one ``requires`` admits and
-        the arguments pass its model, whose refusal never quotes the input, or
-        the refusal for one that ran too long."""
+        the arguments pass its model, whose refusal never quotes the input.
+        One that ran too long is refused."""
 
         await sync_to_async(self._admit)()
         try:
@@ -115,10 +115,12 @@ class Tool:
             seconds,
             extra={"event": "mcp.call.timed_out", "tool": self.name, "actor": current_principal().actor},
         )
-        return refuse(
-            Code.CALL_TIMED_OUT,
-            f"HQ stopped waiting for this call after {Span(timedelta(seconds=seconds))}. It may still finish: read "
-            "before repeating it, and repeat a change with the same idempotency_key.",
+        raise HostRefusal(
+            Refused(
+                f"HQ stopped waiting for this call after {Span(timedelta(seconds=seconds))}. It may still finish: "
+                "read before repeating it, and repeat a change with the same idempotency_key.",
+                code=Code.CALL_TIMED_OUT,
+            )
         )
 
 
@@ -171,7 +173,7 @@ def _held(handler: Callable[..., Any], **arguments: Any) -> Any:
     principal = current_principal()
     with agent_admission.at_once(principal, source=caller_address()) as busy:
         if busy is not None:
-            return busy.refusal.answer()
+            raise HostRefusal(busy)
         return handler(**arguments)
 
 

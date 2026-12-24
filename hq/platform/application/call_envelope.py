@@ -28,8 +28,9 @@ from .integration_specs import CapabilitySpec
 from .json_schemas import json_schema
 from .moments import moment
 from .reasons import declared_only
+from .record_errors import HostRefusal
 from .records.fields import RecordId
-from .refusal_status import Refusal, refusal_of
+from .refusal_status import refusal_of
 
 
 def _as_its_kind(value: str | int, info: ValidationInfo) -> str | int:
@@ -170,8 +171,8 @@ _BODY = TypeAdapter(_Body)
 declared_only(_BODY.core_schema, "A call's body")
 
 
-def read_body(name: str, body: Mapping[str, Any]) -> CallEnvelope | Refusal:
-    """``body`` as the fields of a call of ``name``, or the refusal of its form.
+def read_body(name: str, body: Mapping[str, Any]) -> CallEnvelope:
+    """``body`` as the fields of a call of ``name``, refused by its form.
 
     Judges no value its target or stamp holds, which ``read_call`` reads once
     the caller may run the capability.
@@ -180,13 +181,10 @@ def read_body(name: str, body: Mapping[str, Any]) -> CallEnvelope | Refusal:
     try:
         return cast(CallEnvelope, _BODY.validate_python(body))
     except PydanticValidationError as exc:
-        return refusal_of(exc, name=name)
+        raise HostRefusal(refusal_of(exc, name=name)) from None
 
 
-def read_call(spec: CapabilitySpec, sent: Mapping[str, Any]) -> CallEnvelope | Refusal:
-    """``sent`` as a call of ``spec``, or the refusal of what it carries."""
+def read_call(spec: CapabilitySpec, sent: Mapping[str, Any]) -> CallEnvelope:
+    """``sent`` as a call of ``spec``, refused by what it carries."""
 
-    try:
-        return ENVELOPE.validate_python(sent, context={"target_kind": spec.target and spec.target.sent_as})
-    except PydanticValidationError as exc:
-        return refusal_of(exc, name=spec.name)
+    return ENVELOPE.validate_python(sent, context={"target_kind": spec.target and spec.target.sent_as})

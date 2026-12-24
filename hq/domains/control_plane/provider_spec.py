@@ -386,7 +386,6 @@ class ProviderSpec[R: ObservationRecord = Any]:
     spec_type: type[ProviderModel]
     resolved_type: type | None = None
     resolver: Callable[[dict[str, Any], ProviderResolutionContext], dict[str, Any]] | None = None
-    destructive: bool = False
     public_effect: bool = False
     # Keyword-only, so it binds no positional argument and every kind names
     # itself: nothing words a kind from its identifier.

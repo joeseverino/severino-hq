@@ -33,7 +33,7 @@ lazy from . import playbook_reach
 lazy from .infrastructure import enabled_resources
 lazy from .tailnet import TAILNET_KIND, Device, devices, policy
 lazy from .tailnet_signers import signers
-lazy from .topology_estate import machine_nodes, stood_for
+lazy from .topology_estate import machine_node, stood_for
 
 # A node key lasts 180 days here, so a warning at 75 would sit in the queue for
 # more of the cycle than not, and a queue that is always non-empty is one nobody
@@ -81,7 +81,7 @@ def declared_device(machine: str) -> str:
         (
             resource.key
             for resource in enabled_resources()
-            if resource.kind == TAILNET_KIND and stood_for(resource, machine_nodes()) == Kind.MACHINE.of(machine)
+            if resource.kind == TAILNET_KIND and stood_for(resource) == Kind.MACHINE.of(machine)
         ),
         "",
     )
@@ -136,11 +136,11 @@ def _device_rows() -> tuple[tuple[str, TailnetDevice], ...]:
     return tuple((key, _row(presence, newest, settled)) for key, presence in present.items())
 
 
-def _filtered(machine: Callable[[Any], str]) -> tuple[str, ...]:
+def _filtered() -> tuple[str, ...]:
     """What names the machine of each device tailnet lock keeps out: the
     device's id where the tailnet reading still holds it, else its label."""
 
-    return tuple(device.node_id if machine(device.node_id) else device.label for device in policy().locked_out)
+    return tuple(device.node_id if machine_node(device.node_id) else device.label for device in policy().locked_out)
 
 
 def _signing_servers() -> tuple[tuple[str, str], ...]:
@@ -149,7 +149,7 @@ def _signing_servers() -> tuple[tuple[str, str], ...]:
     return tuple((signer.machine, signer.key) for signer in signers() if signer.server)
 
 
-def add(nodes: dict[str, TopologyNode], machine: Callable[[Any], str]) -> None:
+def add(nodes: dict[str, TopologyNode]) -> None:
     """The node of each machine a device, a device tailnet lock keeps out,
     or a signing server belongs to."""
 
@@ -158,11 +158,11 @@ def add(nodes: dict[str, TopologyNode], machine: Callable[[Any], str]) -> None:
     # reading, so asking each device would never find one.
     names = (
         *(key for key, _row in _device_rows()),
-        *_filtered(machine),
+        *_filtered(),
         *(name for name, _key in _signing_servers()),
     )
     for name in names:
-        stands(nodes, machine, "", name)
+        stands(nodes, "", name)
 
 
 def _devices(estate: FindingEstate) -> tuple[tuple[TopologyNode, list[TailnetDevice]], ...]:
@@ -254,7 +254,7 @@ def _locked_out(estate: FindingEstate) -> tuple[Finding, ...]:
             evidence=(("Device status", "healthy"),),
             steps=_sign_key(node.label),
         )
-        for node, _names in by_node(estate, (("", name, name) for name in _filtered(machine_nodes())))
+        for node, _names in by_node(estate, (("", name, name) for name in _filtered()))
     )
 
 

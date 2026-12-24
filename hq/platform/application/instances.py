@@ -42,7 +42,7 @@ lazy from .finding_flow import opened_from, unread
 lazy from .held_answer import held_in
 lazy from .history import asked_by
 lazy from .infrastructure import enabled_resources
-lazy from .integration_specs import Refused
+lazy from .record_errors import Refused
 lazy from .ui import ended
 lazy from .work_runs import standing as work_standing
 
@@ -244,7 +244,7 @@ def started(answer: Mapping[str, Any]) -> str:
     """The page a press rests on once it queued work, as its ``answer`` names
     that operation: its workflow's (``workflow_of``), else the run's own; "" where it queued none."""
 
-    operation = answer.get("operation") if answer.get("ok", True) else None
+    operation = answer.get("operation")
     if not operation:
         return ""
     work = OperationRequest.objects.filter(pk=operation["id"]).first()
@@ -500,7 +500,7 @@ def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None
         return None
     if spec.offering is not None:
         offered = any(each.takes(call) for offers in spec.offers(capability, reader).values() for each in offers)
-        return None if offered else Refused(NOT_OFFERED, settles=False)
+        return None if offered else Refused(NOT_OFFERED)
     takes = {step.title for step in spec.steps if step.takes == capability}
     for key, subject in spec.now().items():
         press = spec.press(subject)

@@ -63,7 +63,6 @@ from .web_addresses import web_url
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
 lazy from .facts import last_held, loaded, snapshots_of
-lazy from .images import GHCR, ImageRef
 
 # An admission artifact that lapses stops the composition admitting its
 # extension, and nothing else says so until a deploy fails.
@@ -625,13 +624,6 @@ class Repository:
         return bool(environment and environment.get("reviewers"))
 
     @property
-    def production_verified(self) -> bool | None:
-        """Whether production's last deploy found its image signed before
-        deploying it, or refused it: None where its outcome does not say."""
-
-        return deploy_outcomes.signature_verified(self.production) if self.production else None
-
-    @property
     def releases(self) -> tuple[Deployment, ...]:
         """Production's deployments the reading keeps, newest first."""
 
@@ -694,27 +686,13 @@ class Repository:
         return Phrase(*deploy_outcomes.said(self.production, reviewed=self.reviewed))
 
     @property
-    def deploy_said(self) -> Phrase:
-        """Production's last deploy, and what its image's signature came to where its outcome says."""
-
-        return self.verification_said or Phrase("Deployed" if self.production else "No deploy found")
-
-    @property
     def verification_said(self) -> Phrase:
-        """What production's last deploy found of its image's signature, where its outcome says."""
+        """That the release production runs was found signed before it was
+        deployed: "" where its deploy's outcome does not say, or no release is
+        known to run. One whose signature is refused never runs."""
 
-        if self.production_verified is None:
-            return Phrase("")
-        if self.production_verified:
-            return Phrase("Signature verified", Tone.GOOD)
-        return Phrase("Signature refused", Tone.SERIOUS)
-
-    @property
-    def deployed_cleanly(self) -> bool:
-        """Whether production has a deploy whose signature was not refused:
-        one whose outcome does not say is still the deploy."""
-
-        return bool(self.production) and self.production_verified is not False
+        verified = self.running is not None and deploy_outcomes.signature_verified(self.running)
+        return Phrase("Signature verified", Tone.GOOD) if verified else Phrase("")
 
     @property
     def undeployed(self) -> bool | None:
@@ -765,7 +743,7 @@ def repositories() -> dict[str, Repository]:
                 # A record carried across sweeps holds what it held when it
                 # was read, so its age is that read's, never the sweep's.
                 read_at = record.read_at or snapshot.observed_at
-                found[name] = Repository(name, record, read_at, tuple(refused_by_repo.get(name, ())))
+                found[name] = Repository(name, record, read_at, tuple(refused_by_repo.get(repository_key(name), ())))
     return found
 
 
@@ -970,27 +948,3 @@ def last_push(record: Any) -> datetime | None:
 
     repository = repository_for(record.repository_url)
     return repository.pushed_at if repository is not None else None
-
-
-def build_of(image: str) -> dict[str, Any] | None:
-    """What GitHub says about a running image reference: the repository it is
-    built from, and whether its digest carries a cosign signature.
-
-    ``ghcr.io/owner/name/composition@sha256:…``, as a container reports it.
-    None for an image not pinned by digest or not read through the App.
-    """
-
-    parsed = ImageRef.parse(image)
-    if parsed is None or parsed.registry != GHCR or not parsed.digest:
-        return None
-    name, digest = parsed.repository.lower(), parsed.digest.removeprefix("sha256:")
-    for repo in repositories().values():
-        for item in repo.images or ():
-            if item.get("name") == name:
-                return {
-                    "repository": repo.name,
-                    "url": repo.url,
-                    "image": name,
-                    "signed": digest in (item.get("signed") or ()),
-                }
-    return None

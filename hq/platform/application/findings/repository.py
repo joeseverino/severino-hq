@@ -19,6 +19,7 @@ from hq.platform.application.routes import reverse
 from ..action_links import Press, read_link
 from ..checks import Check
 from ..dependency_updates import DEPENDENCY_UPDATES, RUN_NOW, Updater, updated_by
+from ..deploy_outcomes import signature_verified
 from ..derivations import reached
 from ..github_estate import (
     ALERT_PAGES,
@@ -34,8 +35,9 @@ from ..github_estate import (
     Repository,
     failure_cause,
     repositories,
+    repository_for,
 )
-from ..github_posture import COMMANDS, REASONS, STANDARD, calls_workflows, left_out, postures
+from ..github_posture import COMMANDS, STANDARD, calls_workflows, left_out, postures
 from ..github_public import repository_key
 from ..labels import short_commit
 from ..moments import Span, length, moment
@@ -135,8 +137,8 @@ FAILS = Level(Tone.SERIOUS, "a workflow's latest run on the default branch fails
 def _failed_deploy(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
     """The finding of each deploy whose failure is what fails the repository ``finding`` is about, by its key."""
 
-    repo = repositories()[finding.part]
-    return failed_on(estate, repo.head.get("sha", ""), tuple(run.url for run in repo.failing_runs))
+    repo = repository_for(finding.part)
+    return failed_on(estate, repo.head.get("sha", ""), tuple(run.url for run in repo.failing_runs)) if repo else ()
 
 
 def _failing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
@@ -193,7 +195,7 @@ REFUSED = Level(Tone.SERIOUS, "the last deploy refused its image's signature")
 
 
 def _unverified(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
-    if repo.production is None or repo.production_verified is not False:
+    if repo.production is None or signature_verified(repo.production) is not False:
         return
     finding = _about(
         repo,
@@ -301,19 +303,15 @@ def _lapsing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
 
 
 def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
-    """Each repository's exact commands, or why there are none; beside
-    commands, what they leave out is the last step, in words."""
+    """Each repository's exact commands, and what they leave out as the last step, in words."""
 
     missing = [item.measurement.subject for item in subjects]
     settings = tuple(read_link("open", repo.short, f"{repo.url}/settings") for repo in missing)
-    derive = COMMANDS.get(check.id)
-    if derive is None:
-        return Help(why=REASONS[check.id], offers=settings)
     # A setting is GitHub's API's, whose write the App is not given; an edit of a file is not.
     runs = tuple(
         ByHand(label, command, Why.NOT_GRANTED if command.startswith("gh ") else Why.NO_COMMAND)
         for repo in missing
-        for label, command in derive(repo)
+        for label, command in COMMANDS[check.id](repo)
     )
     called = tuple(
         Do(

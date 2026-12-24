@@ -6,12 +6,12 @@ from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
-from hq.platform.application.report_testing import certificate_served
 from hq.platform.core.testing import declare
 
-from ..absence import NOT_MANAGED, NOT_SET_UP, NotRead, Unreadable
+from ..absence import NOT_SET_UP, NotRead, Unreadable
+from ..freshness import never_read
 from ..report_testing import refused_part
-from ..zone_insights import certificates, posture, registration
+from ..zone_insights import registration, security
 from ..zones import Zone, find_zone
 from .zone_records import record, sweep
 
@@ -22,27 +22,6 @@ class ZoneInsightTests(TestCase):
 
     def card(self, label):
         return next(each for each in find_zone("example.com").insights if each.label == label)
-
-    def test_a_certificate_covering_the_zone_is_named_alone_and_with_none_what_may_issue_is(self):
-        # Naming no authority leaves it to any of them.
-        sweep(records=[record("example.com", "A", "203.0.113.1", rid="a1")])
-        self.assertIn("any authority may issue", certificates(find_zone("example.com")).detail)
-        sweep(records=[record("example.com", "CAA", '0 issue "letsencrypt.org"', rid="c1")])
-        # The certificate half of the Security card, asked directly.
-        unmanaged = certificates(find_zone("example.com"))
-        self.assertEqual(unmanaged.value, NOT_MANAGED)
-        self.assertIn("letsencrypt.org", unmanaged.detail)
-
-        domains = ["other.example", "*.other.example", "example.com"]
-        spec = {"certificate_name": "wildcard", "domains": domains, "install_on": ["edge"]}
-        declare("wildcard", "tls.certificate", spec, status=certificate_served(not_after="2099-01-01T00:00:00+00:00"))
-
-        card = certificates(find_zone("example.com"))
-        self.assertEqual(card.value, "wildcard")
-        self.assertTrue(card.url)
-        # The expiry, and none of the other domains it covers.
-        self.assertTrue(card.detail.startswith("Expires"))
-        self.assertNotIn("other.example", card.detail)
 
     def test_email_names_each_provider_that_receives_the_mail_and_says_when_a_domain_is_forgeable(self):
         def mail(*hosts):
@@ -86,31 +65,19 @@ class AccountReadInsightTests(TestCase):
         )
         return Zone(zone="example.com", connection_ref="a-dns")
 
-    def test_the_tls_mode_is_said_by_what_it_means_only_once_read(self):
-        found = posture(self.zone(posture={"ssl": "flexible"}))
-        self.assertEqual(found.value, "Flexible")
-        self.assertIn("plain HTTP onward to the origin", found.detail)
+    def test_a_tls_read_refused_or_never_made_is_said_so_with_the_permission_to_grant(self):
+        """Neither is "Off", which is a domain served over plain HTTP."""
 
-        found = posture(self.zone(posture={"ssl": "strict", "min_tls_version": "1.2", "always_use_https": "on"}))
-        self.assertEqual(found.value, "Full (strict)")
-        self.assertIn("TLS 1.2", found.detail)
-        self.assertIn("HTTPS", found.detail)
-
-        # Unread, it is absent rather than off.
-        self.assertIsNone(posture(self.zone()))
-
-    def test_a_refused_tls_read_says_so_on_the_zone_it_was_refused_for(self):
         reason = "Cloudflare refused: 403"
         here = refused_part("posture", reason=reason, scope="example.com")
-        found = posture(self.zone(here, posture={}))
-        self.assertEqual(found.value, Unreadable("refused"))
-        self.assertIn("403", found.detail)
-
-        # The permission to grant, by the name the provider's console uses.
-        self.assertIn("Zone Settings Read", posture(self.zone(here | {"refusal": "permission"}, posture={})).detail)
+        self.assertEqual(security(self.zone()).value, never_read("cloudflare.zone"))
+        for refused, said in ((here, "403"), (here | {"refusal": "permission"}, "Zone Settings Read")):
+            card = security(self.zone(refused, posture={}))
+            self.assertEqual(card.value, Unreadable("refused"))
+            self.assertIn(said, card.note)
 
         elsewhere = refused_part("posture", reason=reason, scope="example.net")
-        self.assertEqual(posture(self.zone(elsewhere, posture={"ssl": "strict"})).value, "Full (strict)")
+        self.assertEqual(security(self.zone(elsewhere, posture={"ssl": "strict"})).value, "Full (strict)")
 
     def test_a_registration_nothing_has_read_keeps_its_card_and_says_what_refused_it(self):
         unread = NotRead("the public registry")

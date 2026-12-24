@@ -169,8 +169,6 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def went_to(self, answer):
-        if not answer["ok"]:
-            return super().went_to(answer)
         saved = answer["resource"]["key"]
         # The declaration needs its material to work, so making one goes on
         # to the page that takes it.
@@ -375,7 +373,7 @@ class AdoptView(CommandPress):
     success_url_name = "control_plane:services"
 
     def went_to(self, answer):
-        return page_url(Kind.SERVICE, answer["hostname"]) if answer["ok"] else super().went_to(answer)
+        return page_url(Kind.SERVICE, answer["hostname"])
 
 
 class CertificateUploadView(PageMixin, CapabilityCommandMixin, FormView):

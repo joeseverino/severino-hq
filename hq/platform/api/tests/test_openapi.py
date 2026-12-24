@@ -231,8 +231,7 @@ class DeclaredTests(SimpleTestCase):
         self.assertEqual(
             [spec.name for spec in host if integration_specs.answer_type(spec.handler) is None],
             [],
-            "Annotate the handler's return with the TypedDict it answers, beside the handler; "
-            "a refusal it returns is `| RefusalEnvelope`.",
+            "Annotate the handler's return with the TypedDict it answers, beside the handler; it raises a refusal.",
         )
 
     def test_every_refusal_a_capability_can_raise_has_its_own_status(self):

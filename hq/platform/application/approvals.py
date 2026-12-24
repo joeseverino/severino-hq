@@ -11,7 +11,6 @@ from collections.abc import Callable, Iterable, Mapping
 from copy import copy
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from functools import wraps
 from typing import TYPE_CHECKING, Annotated, Any, Final, cast, final
 
 from django.conf import settings
@@ -42,10 +41,9 @@ from .held_answer import (
     stands,
 )
 from .projection import read_once
-from .record_errors import HostRefusal, PolicyError, RecordNotFound, worded
+from .record_errors import HostRefusal, PolicyError, RecordNotFound, Refused, worded
 from .references import Kind, Reference
 from .refusal_codes import Code
-from .refusal_status import RefusalEnvelope, refusal_of, refuse
 from .sealing import Sealed, sealer
 from .security import (
     WEB_INTERFACE,
@@ -66,7 +64,7 @@ lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .instance_rows import close_ended, newest
 lazy from .instances import file_in, flow_of, unoffered, workflow_of
-lazy from .integration_specs import Refused, capability_fields
+lazy from .integration_specs import capability_fields
 lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
@@ -113,12 +111,14 @@ class ApprovalError(PolicyError):
     """A decision could not be taken, and this says what a person should know."""
 
 
-class Settled(ApprovalError):
+class Settled(HostRefusal):
     """A refusal that first marked the request lapsed or stale (``_settle``).
 
-    A posted decision runs inside its retry key's transaction, which a raise
-    rolls back, mark and audit row with it; ``answered`` returns it instead.
+    A decision runs inside the runner's transaction, which a raise rolls back,
+    mark and audit row with it, so the runner answers this one from inside it.
     """
+
+    code = Code.PRECONDITION
 
 
 class RefusedHold(ApprovalError):
@@ -162,7 +162,7 @@ def hold_for_approval(
     principal: Principal,
     filed: Callable[[], Flow | None] = lambda: None,
     asked_under: Mapping[str, str] = frozendict(),
-) -> HeldCall | RefusalEnvelope | None:
+) -> HeldCall | None:
     """Hold this call for a person, or return nothing if it needs no holding.
 
     The one call site is the capability runner, immediately after authority and
@@ -186,7 +186,7 @@ def hold_for_approval(
     # it would be when it runs, rather than held for an Approve that could not.
     named = capabilities.named_by(spec, command, target)
     if (unmet := capabilities.unmet(spec, named, principal, command)) is not None:
-        return unmet.answer()
+        raise HostRefusal(unmet)
     subject = change_asked(spec, command, target)
     if subject is None:
         raise UnreadableSubject(
@@ -202,7 +202,7 @@ def hold_for_approval(
         return _awaiting(existing, repeated=True)
     flow = filed()
     if (refused := unoffered(spec.name, named, principal)) is not None:
-        return refused.answer()
+        raise HostRefusal(refused)
     outstanding = ApprovalRequest.objects.filter(
         requested_actor=principal.actor,
         requested_person_key=principal.person_key,
@@ -316,13 +316,13 @@ _UNAPPLIED = {
 }
 
 
-def outcome(held: ApprovalRequest) -> dict[str, Any] | None:
+def outcome(held: ApprovalRequest) -> dict[str, Any] | Refused | None:
     """What the held call answers once it is settled, or None while a person may still decide it.
 
     Approved, it is what the call answered when it ran. Any other end is a
-    refusal in the shape a capability refuses in, so the caller reads it as
-    it would the call refused outright: rejected, with the operator's note, or
-    lapsed or overtaken with nothing written.
+    refusal, which the caller reads as it would the call refused outright:
+    rejected, with the operator's note, or lapsed or overtaken with nothing
+    written.
     """
 
     state = stands(held)
@@ -333,9 +333,9 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | None:
     if state == ApprovalRequest.State.REJECTED:
         note = held.decision_note.strip()
         said = f"An operator rejected this change in HQ: {note}" if note else "An operator rejected this change in HQ."
-        return refuse(Code.OPERATOR_REJECTED, said)
+        return Refused(said, code=Code.OPERATOR_REJECTED)
     code, said = _UNAPPLIED[state]
-    return refuse(code, said)
+    return Refused(said, code=code)
 
 
 def lapse_expired() -> int:
@@ -530,7 +530,7 @@ def _refused_now(held: ApprovalRequest, decision: str, principal: Principal) -> 
         return refused
     ready = _measured(held, principal, drawn=True)
     if ready is None:
-        return Refused(MOVED, settles=False)
+        return Refused(MOVED)
     return ready if isinstance(ready, Refused) else None
 
 
@@ -640,9 +640,7 @@ class RejectCommand:
     note: Annotated[str, Describe("A note for the agent that asked.")] = ""
 
 
-def approve(
-    _command: ApproveCommand, *, principal: Principal, current: ApprovalRequest
-) -> ApprovalApplied | RefusalEnvelope:
+def approve(_command: ApproveCommand, *, principal: Principal, current: ApprovalRequest) -> ApprovalApplied:
     """Agree to a held change and run exactly the call that was held.
 
     The replay runs under a principal that names whoever asked and who allowed
@@ -684,7 +682,7 @@ class Approval:
 _seal, approval = sealer(Approved, Approval)
 
 
-def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied | RefusalEnvelope:
+def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
     require_decidable(principal, held, APPROVE)
     ready = _measured(held, principal)
     if ready is None:
@@ -698,7 +696,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied | Ref
         raise Settled(MOVED)
     if isinstance(ready, Refused):
         # It keeps waiting: what is in its way may end, and says why until then.
-        return ready.answer()
+        raise HostRefusal(ready)
     with transaction.atomic():
         # Re-read under a lock. Two people can have this page open, and an
         # approval applied twice is the change made twice, which for a queued
@@ -708,29 +706,11 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied | Ref
         # operation: the approver agreed, and the change is the requester's.
         with own_operation(held, operation=ready.spec.name, principal=ready.acting):
             result = execute_approved(_seal(ready), asked_under=locked.asked_under)
-        if result.get("ok") is False:
-            # Its command refused it as it ran, so nothing was made and nothing is approved.
-            transaction.set_rollback(True)
-            return cast(RefusalEnvelope, result)
         _record(locked, ApprovalRequest.State.APPROVED, result=result)
     # Work it queued is said as it stands now, the word its card draws.
     queued = work(locked)
     said = ended(f"Approved. {queued[1].label}") if queued is not None else "Approved and applied."
     return {"ok": True, "approved": str(locked.id), "result": result, "message": said}
-
-
-def answered[**P, R](decide: Callable[P, R]) -> Callable[P, R | dict[str, Any]]:
-    """``decide`` as its capability runs: a ``Settled`` refusal is answered, so
-    the transaction it ran in commits the mark."""
-
-    @wraps(decide)
-    def run(*args: P.args, **kwargs: P.kwargs) -> R | dict[str, Any]:
-        try:
-            return decide(*args, **kwargs)
-        except Settled as settled:
-            return refusal_of(settled).answer()
-
-    return run
 
 
 @dataclass(frozen=True, slots=True)
@@ -830,7 +810,7 @@ def overtake(capability: str, command: Any, filed: Flow | None, result: Mapping[
     the work that overtook it, and its asker hears ``stale``. A preview
     (``CHECK``) does nothing a request asked for, so it overtakes none."""
 
-    if filed is None or not result.get("ok", True) or getattr(command, CHECK, False):
+    if filed is None or getattr(command, CHECK, False):
         return
     row = newest(filed.sequence, filed.key)
     waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, capability=capability)

@@ -28,67 +28,63 @@ from .infrastructure import (
     RecordState,
     ResourceState,
     controller_contract,
-    declared_machines,
-    delivery_targets,
     resolved_spec,
     resource_health,
     serialize_resource,
 )
-from .projection import iso, page_of, projected, read_once
+from .projection import iso, page_of, projected, projection_scope, read_once
 from .quoted import Quoted
 from .record_errors import RecordNotFound
 from .record_needs import acting
 from .resource_capabilities import ResourceCapabilities, kind_converges, resource_capabilities
 from .resource_operations import resource_history
 from .tone import Tone
-lazy from . import machines
 lazy from .answers.managed import HealthPart, ManagedResourceListed, ManagedResourceRecord
 lazy from .answers.page import ResourceCollection
 lazy from .certificates import served
 lazy from .conditions import DEGRADED, DRIFTED, held_since
-lazy from .connections.reachable import connection_readings
+lazy from .connections.reach import connection_reach
+lazy from .connections.rows import connection_rows
 lazy from .held_answer import pending
 lazy from .history import asking
 lazy from .pages import Offering
 lazy from .security import Principal, operator_capabilities
 lazy from .services import certificate_use
-lazy from .whereabouts import machine_link, whereabouts
+lazy from .whereabouts import machine_link
 
 
-def origin_machine(resource, machines=None, at=None, targets=None):
-    """The machine a resource forwards to, if its provider says where it serves.
-
-    The readings are passed in by a page asking this of every row, where taking
-    them here is the same four queries repeated once per resource.
-    """
+def origin_machine(resource):
+    """The machine a resource forwards to, if its provider says where it serves."""
 
     provider = PROVIDERS.get(resource.kind)
     if provider is None or provider.origin is None:
         return None
-    origin = read_spec(resource.kind, resolved_spec(resource, targets), provider.origin)
-    return machine_link(origin, machines, at) if origin else None
+    origin = read_spec(resource.kind, resolved_spec(resource), provider.origin)
+    return machine_link(origin) if origin else None
 
 
 def provider_machine(resource):
-    """The one machine hosting the provider that manages this resource.
+    """The one machine the provider that manages this resource runs on: where
+    its connections answer, or the one connection it names.
 
-    The resource's origin is where it sends traffic. The provider connection
-    is where the proxy, DNS server, or controller itself runs.
+    The resource's origin is where it sends traffic; this is where the proxy,
+    DNS server, or controller itself runs.
     """
 
     provider = PROVIDERS.get(resource.kind)
     if provider is None:
         return None
-    matches = {
-        found.name
-        for reading in connection_readings()
-        if reading.provider in provider.connection_providers
-        if (found := machines.machine(reading.controller_id)) is not None
-    }
-    if len(matches) != 1:
+    named = (resource.spec or {}).get("connection_ref")
+    reached = connection_reach(
+        row
+        for row in connection_rows()
+        if row.provider in provider.connection_providers and (not named or row.connection_ref == named)
+    )
+    links = {each.machine.label: each.machine for each in reached.values() if each.machine}
+    if len(links) != 1:
         return None
-    link = entity_link("machine", matches.pop())
-    return {"name": link.label, "url": link.url, "link": link}
+    ((name, link),) = links.items()
+    return {"name": name, "url": link.url, "link": link}
 
 
 def service_links(resource) -> tuple[tuple[str, str], ...]:
@@ -246,14 +242,13 @@ def _resolved(resource) -> tuple[dict[str, Any] | None, dict[str, list[str]], st
     return resolved, checked, ""
 
 
-def listed(resource: ManagedResource, machines=None, at=None, targets=None) -> ManagedResourceListed:
+def listed(resource: ManagedResource) -> ManagedResourceListed:
     """``resource`` as its list's row says it, and its page's record begins:
-    whole, and where it stands, sends traffic and what it holds. A list
-    passes in what ``origin_machine`` reads for every row."""
+    whole, and where it stands, sends traffic and what it holds."""
 
     item = serialize_resource(resource)
     standing = record_status(resource, health=item["health"])
-    origin = origin_machine(resource, machines, at, targets)
+    origin = origin_machine(resource)
     name = page_name(resource)
     return {
         **item,
@@ -295,13 +290,8 @@ def list_managed_resources(*, principal: Principal, limit: int = 50, kind: str |
     sourced = [name for name, provider in PROVIDERS.items() if provider.sourced is not None]
     retired = [each.key for each in resources.filter(kind__in=sourced) if PROVIDERS[each.kind].retired(each)]
     resources = resources.exclude(key__in=retired)
-    # Read once for the whole page: asked per row, where each forwards is a
-    # query budget that grows with the estate.
-    machines, targets = declared_machines(), delivery_targets()
-    at = whereabouts(machines)
-    return page_of(
-        resources, limit, order=("kind", "key"), each=lambda resource: listed(resource, machines, at, targets)
-    )
+    with projection_scope():
+        return page_of(resources, limit, order=("kind", "key"), each=listed)
 
 
 @dataclass(frozen=True, slots=True)

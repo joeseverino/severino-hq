@@ -23,7 +23,7 @@ from hq.domains.jobs.models import JobState
 from hq.platform.application import approval_review, approvals, askers
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.held_reads import ran, standing
-from hq.platform.application.refusal_status import refusal_of
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.security import Principal
 from hq.platform.application.ui import ended
 lazy from hq.platform.application.projection import iso
@@ -44,6 +44,8 @@ _QUEUED = "operation"
 _UNKNOWN = "No task of this caller has that id."
 
 type Record = ApprovalRequest | OperationRequest
+# What a task's call answered once it is done: its answer, or its refusal.
+type Answer = dict[str, Any] | Refused | None
 
 
 class UpdateTaskRequestParams(types.GetTaskRequestParams):
@@ -91,7 +93,7 @@ def created(answer: dict[str, Any], principal: Principal) -> dict[str, Any] | No
     return {"resultType": "task", **task}
 
 
-def state(task_id: str, principal: Principal) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def state(task_id: str, principal: Principal) -> tuple[dict[str, Any], Answer]:
     """The task's fields as its record now stands, and the call's answer once it is done."""
 
     return _task(_own(task_id, principal))
@@ -141,17 +143,17 @@ def _as_asker(name: str, field: str, record: Record, principal: Principal, unset
     any other refusal is the caller's to read.
     """
 
-    answered = run_capability(
+    ran_now = run_capability(
         name, {field: str(record.pk)}, principal=principal, idempotency_key=f"tasks-cancel:{record.pk}"
-    ).answer
+    )
     record.refresh_from_db()
-    if answered.get("ok") is False and unsettled():
-        raise MCPError(types.INTERNAL_ERROR, refusal_of(answered).message)
+    if isinstance(ran_now, Refused) and unsettled():
+        raise MCPError(types.INTERNAL_ERROR, ran_now.said)
 
 
 def _queued(answer: Mapping[str, Any]) -> str | None:
     work = answer.get(_QUEUED)
-    return str(work["id"]) if answer.get("ok") is True and isinstance(work, dict) and work.get("id") else None
+    return str(work["id"]) if isinstance(work, dict) and work.get("id") else None
 
 
 def _own(task_id: str, principal: Principal) -> Record:
@@ -162,7 +164,7 @@ def _own(task_id: str, principal: Principal) -> Record:
     return found
 
 
-def _task(record: Record) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def _task(record: Record) -> tuple[dict[str, Any], Answer]:
     """The task, and the call's answer once it is done. A cancelled task
     carries no result (the extension's ``CancelledTask``)."""
 
@@ -170,7 +172,7 @@ def _task(record: Record) -> tuple[dict[str, Any], dict[str, Any] | None]:
     return task, None if task["status"] == "cancelled" else answer
 
 
-def _held(held: ApprovalRequest) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def _held(held: ApprovalRequest) -> tuple[dict[str, Any], Answer]:
     """A hold's task: decided, and then the work its approved call queued, until that ends."""
 
     approval = approvals.serialize_approval(held)
@@ -193,7 +195,7 @@ def _held(held: ApprovalRequest) -> tuple[dict[str, Any], dict[str, Any] | None]
     }, now.answer
 
 
-def _run(operation: OperationRequest) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def _run(operation: OperationRequest) -> tuple[dict[str, Any], Answer]:
     """The task of work a call queued, said as Runs says it, until it ends."""
 
     (run,) = run_rows((operation,))
@@ -212,7 +214,7 @@ def _run(operation: OperationRequest) -> tuple[dict[str, Any], dict[str, Any] | 
     }, answer
 
 
-def _status(cancelled: bool, answer: dict[str, Any] | None) -> str:
+def _status(cancelled: bool, answer: Answer) -> str:
     if cancelled:
         return "cancelled"
     return "working" if answer is None else "completed"

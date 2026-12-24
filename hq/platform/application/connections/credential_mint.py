@@ -88,6 +88,15 @@ def address_fields() -> str:
     return " or ".join(f"{where} ({', '.join(names)} items)" for where, names in sources.items())
 
 
+# What a credential's edit in place does, by whether it lacks a permission
+# and whether it holds a write HQ does not use.
+_EDITS = {
+    (True, False): "Add permissions",
+    (False, True): "Remove unused writes",
+    (True, True): "Fix permissions",
+    (False, False): "Add permissions",
+}
+
 # A step a command needs taken first, as its label and its sentence.
 type Prerequisite = tuple[str, str]
 
@@ -148,8 +157,28 @@ class CredentialFix:
         return expiry_phrase(self.expires_at) if self.expires_at else ""
 
     @property
-    def steps(self) -> tuple[Any, ...]:
-        return fix_steps(self)
+    def steps(self) -> tuple[ByHand | Do, ...]:
+        """The step that adds what it lacks to it and takes back the writes HQ
+        does not use, else its mint step after each it needs taken first, the
+        step by hand alone for one no task mints, or none when there is
+        nothing to offer."""
+
+        if not self.needed:
+            return ()
+        edit, notes = _EDITS[bool(self.missing), bool(self.surplus)], self.gaps
+        if self.adds:
+            return (told(f"{edit} on your Mac", self.adds, Why.TOUCH_ID, notes),)
+        if not self.command and not notes:
+            label = edit if self.surplus else "Grant permissions"
+            return (Do(self.by_hand, label=label),) if self.by_hand else ()
+        if self.by_hand:
+            adding = f", adding {', '.join(self.missing)}" if self.missing else ""
+            notes += (ended(f"Or by hand: {self.by_hand.removesuffix('.')}{adding}"),)
+        title = "Make a new token on your Mac" if self.command else "Make a new token"
+        return (
+            *(Do(text, label=label) for label, text in self.before),
+            told(title, self.command, Why.TOUCH_ID, notes),
+        )
 
     @property
     def words(self) -> str:
@@ -356,52 +385,3 @@ def credential_fixes() -> dict[str, CredentialFix]:
 
     sights = sight_by_connection()
     return {row.connection_ref: _fix(row, sights.get(row.connection_ref)) for row in connection_rows()}
-
-
-# What a credential's edit in place does, by whether it lacks a permission
-# and whether it holds a write HQ does not use.
-_EDITS = {
-    (True, False): "Add permissions",
-    (False, True): "Remove unused writes",
-    (True, True): "Fix permissions",
-    (False, False): "Add permissions",
-}
-
-
-def operator_steps(
-    command: str,
-    notes: tuple[str, ...],
-    by_hand: str,
-    missing: tuple[str, ...],
-    adds: str = "",
-    surplus: tuple[str, ...] = (),
-    before: tuple[Prerequisite, ...] = (),
-) -> tuple[ByHand | Do, ...]:
-    """The step that adds what one credential lacks to it and takes back the
-    writes HQ does not use, else its mint step after each it needs taken
-    first, the step by hand alone for one no task mints, or none when there
-    is nothing to offer. ``notes`` say why there is no command, so they are
-    never said beside one."""
-
-    edit = _EDITS[bool(missing), bool(surplus)]
-    if adds:
-        return (told(f"{edit} on your Mac", adds, Why.TOUCH_ID, notes),)
-    if not command and not notes:
-        return (Do(by_hand, label=edit if surplus else "Grant permissions"),) if by_hand else ()
-    if by_hand:
-        notes += (
-            ended(f"Or by hand: {by_hand.removesuffix('.')}" + (f", adding {', '.join(missing)}" if missing else "")),
-        )
-    first = tuple(Do(text, label=label) for label, text in before)
-    return (
-        *first,
-        told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),
-    )
-
-
-def fix_steps(fix: Any) -> tuple[ByHand | Do, ...]:
-    """The mint step a ``CredentialFix`` offers, for a page that holds the fix."""
-
-    if fix is None or not fix.needed:
-        return ()
-    return operator_steps(fix.command, fix.gaps, fix.by_hand, fix.missing, fix.adds, fix.surplus, fix.before)

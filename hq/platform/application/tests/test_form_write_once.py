@@ -38,6 +38,8 @@ from hq.platform.core.testing import operator
 
 from ..capabilities import Ran, command_spec
 from ..plugin_testing import form_keyed
+from ..record_errors import RecordConflict, Refused
+from ..refusal_codes import Code
 from ..security import OPERATOR_CAPABILITIES, Principal
 from ..web_writes import RETRY_KEY_FIELD, run_posted
 from .writers import drawn_key
@@ -53,7 +55,6 @@ EXPENSE = {
     "total_cost": "1.00",
     "business_use_percentage": "100",
 }
-REFUSED = {"ok": False, "error": {"code": "conflict", "message": "Refused by the capability."}}
 
 
 def _entry(**fields: Any) -> Entry:
@@ -78,7 +79,9 @@ def refused_once():
 
     def refusing(*args, **kwargs):
         calls.append(1)
-        return REFUSED if len(calls) == 1 else real(*args, **kwargs)
+        if len(calls) == 1:
+            raise RecordConflict("Refused by the capability.")
+        return real(*args, **kwargs)
 
     return mock.patch.object(capabilities, "_run", refusing)
 
@@ -362,12 +365,9 @@ class FormWriteTests(SignedIn):
 
     def test_a_refusal_naming_a_field_lands_beside_it(self):
         posted = form_keyed(EXPENSE)
-        beside = {
-            "ok": False,
-            "error": {"code": "invalid_input", "message": "Refused.", "details": [{"loc": ["vendor"], "msg": "No."}]},
-        }
+        beside = Refused("Refused.", code=Code.INVALID_INPUT, details=[{"loc": ["vendor"], "msg": "No."}])
 
-        with mock.patch.object(writes, "run_posted", return_value=Ran(beside)):
+        with mock.patch.object(writes, "run_posted", return_value=beside):
             refused = self.client.post(reverse("expenses:create"), posted)
 
         self.assertEqual(refused.context["form"].errors["vendor"], ["No."])

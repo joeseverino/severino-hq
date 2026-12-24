@@ -41,6 +41,7 @@ from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.inventory import confirm_observed
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.pocket_id_manager import PERSON_AGENTS
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
     API_INTERFACE,
@@ -109,8 +110,8 @@ def seen(owner=None):
     with doors.mcp():
         reach = run_capability(
             "tailnet.reach.allow", {}, principal=agent, target=CERTIFICATE, idempotency_key="example-reach"
-        ).answer
-    expect(reach, reach.get("error", {}).get("code") == PolicyDenied.code, "refused by the operator's rule")
+        )
+    expect(reach, isinstance(reach, Refused) and reach.code == PolicyDenied.code, "refused by the operator's rule")
     with doors.mcp():
         update = run_capability(
             "infrastructure.resource.update",
@@ -118,8 +119,8 @@ def seen(owner=None):
             principal=agent,
             target=REWRITE,
             idempotency_key="example-update",
-        ).answer
-    expect(update, is_held(update), "held for the operator")
+        )
+    doors.held(update)
     # Watching HQ's own project, which changed as it opened.
     listen(token_principal(CLAIMS, MCP_INTERFACE), 1, watching=(WATCHED,))
 
@@ -147,8 +148,8 @@ def asks_to_edit_the_server_s_record(owner):
             principal=agent,
             target=SERVER_ASSET,
             idempotency_key="example-asset-update",
-        ).answer
-    expect(update, is_held(update), "held for the operator")
+        )
+    doors.held(update)
 
 
 def asks_to_keep_and_raise(owner):
@@ -168,10 +169,8 @@ def asks_to_keep_and_raise(owner):
     ):
         ruled(owner, capability, CapabilityRule.Rule.APPROVE)
         with doors.mcp():
-            asked = run_capability(
-                capability, {}, principal=agent, target=target, idempotency_key=f"example-{target}"
-            ).answer
-        expect(asked, is_held(asked), "held for the operator")
+            asked = run_capability(capability, {}, principal=agent, target=target, idempotency_key=f"example-{target}")
+        doors.held(asked)
 
 
 def asks_to_open_the_policy():
@@ -195,8 +194,8 @@ def asks_to_open_the_policy():
             principal=agent,
             target=POLICY_KEY,
             idempotency_key="example-policy-update",
-        ).answer
-    expect(update, is_held(update), "held for the operator")
+        )
+    doors.held(update)
 
 
 def asks_to_remove_loopback_ports():
@@ -211,8 +210,8 @@ def asks_to_remove_loopback_ports():
             principal=agent,
             target=POLICY_KEY,
             idempotency_key="example-loopback-ports",
-        ).answer
-    expect(asked, is_held(asked), "held for the operator")
+        )
+    doors.held(asked)
 
 
 def stop_held_by_the_pause(owner):
@@ -229,13 +228,13 @@ def stop_held_by_the_pause(owner):
             principal=agent,
             target="jellyfin-container",
             idempotency_key="example-agent-stop",
-        ).answer
-    expect(stop, stop.get("ok") is True and not is_held(stop), "queued for the controller")
+        )
+    expect(stop, not is_held(doors.done(stop)), "queued for the controller")
     with doors.page("agent_access"):
         paused = run_capability(
             SET_AGENT_ACCESS, {"paused": True}, principal=web_principal(owner), idempotency_key="example-pause"
-        ).answer
-    expect(paused, paused.get("paused") is True, "paused")
+        )
+    expect(paused, doors.done(paused).get("paused") is True, "paused")
 
 
 def lately(owner=None):
@@ -291,8 +290,8 @@ def grant(owner, client, granting):
             principal=web_principal(owner),
             target=client,
             idempotency_key=f"example-{client}",
-        ).answer
-    expect(granted, granted.get("ok") is True, "granted")
+        )
+    doors.done(granted)
 
 
 def signing_in_through_pocket_id():
@@ -369,8 +368,8 @@ def decide_device(owner, client_id, capability, field):
             principal=web_principal(owner),
             target=str(device.pk),
             idempotency_key=f"example-{field}-{client_id}",
-        ).answer
-    expect(decided, decided["ok"], "done")
+        )
+    doors.done(decided)
     return device
 
 

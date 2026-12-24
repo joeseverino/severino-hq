@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 lazy from django.utils.text import get_text_list
 
+from hq.config.networks import is_loopback
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.routes import reverse
+from hq.platform.core.network import host_of
 lazy from hq.domains.control_plane.names import in_zone
 lazy from hq.domains.control_plane.observations.cloudflare import ZoneRecord
 
@@ -335,7 +337,7 @@ def _answers_at(machine: Any) -> str:
     """
 
     known = tuple(dict.fromkeys(address for address in (machine.address, *machine.addresses) if address))
-    reachable = tuple(address for address in known if not address.startswith("127.") and address != "::1")
+    reachable = tuple(address for address in known if not is_loopback(host_of(address)))
     typed = tuple(address for address in reachable if ":" not in address)
     return ", ".join((typed or reachable)[:2])
 

@@ -113,7 +113,7 @@ func TestEveryGitHubReadIsUnderATokenForItAlone(t *testing.T) {
 			}
 			minted[ask.sent] = true
 		}
-		if !strings.Contains(ask.request, " api.github.com/") && !strings.Contains(ask.request, " ghcr.io/") && ask.credential != "" {
+		if !strings.Contains(ask.request, " api.github.com/") && ask.credential != "" {
 			t.Errorf("%s was sent a credential", ask.request)
 		}
 		if ask.holds == "" {

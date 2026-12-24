@@ -48,7 +48,7 @@ lazy from ..inventory import record_token
 lazy from ..path_model import Route
 lazy from ..paths import path_to, reads_every_route, reads_routes, reads_whole, routed_names, unanswered
 lazy from ..services import find_service
-lazy from ..topology_estate import machine_nodes
+lazy from ..topology_estate import machine_node
 lazy from ..whereabouts import reads_containers_on
 
 # A service's wiring fault (``services._faults``), one fact per fault on its node.
@@ -91,7 +91,7 @@ def _about(estate: FindingEstate, hostname: str, machine: str) -> _About:
 
     if _subject(hostname) in {node.id for node in estate.nodes()}:
         return {"subject": _subject(hostname)}
-    return {"subject": machine_nodes()(machine) or _subject(hostname), "part": hostname, "part_label": hostname}
+    return {"subject": machine_node(machine) or _subject(hostname), "part": hostname, "part_label": hostname}
 
 
 # ----- A public name that a machine answers but nothing on it serves ---------

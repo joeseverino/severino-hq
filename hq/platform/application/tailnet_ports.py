@@ -19,13 +19,13 @@ lazy from hq.domains.control_plane.observations.tailscale import PolicyGrant
 lazy from hq.platform.core.network import host_of, split_endpoint
 
 from .projection import projected, projection_scope
-lazy from . import machines
 lazy from .connections.rows import connection_rows
 lazy from .containers.running import containers
 lazy from .entity_links import provider_label
 lazy from .exposure import listening_ports
 lazy from .hq_self import own_container, site_label
 lazy from .locate import points_at_host
+lazy from .machines import machine_index
 lazy from .policy_links import PolicyNames
 lazy from .tailnet import devices, policy
 
@@ -103,30 +103,28 @@ def tailnet_ports() -> dict[tuple[str, int], Port]:
     """Every port the policy admits someone to, by machine name and number."""
 
     found = policy()
-    catalog = machines.machine_catalog()
-    by_device = {item.presence.key: item for item in catalog if item.presence is not None}
+    index = machine_index()
     admitted: dict[tuple[str, int], list[str]] = {}
     # The sweep's answer is Tailscale's own; a grant's word stands only for a
     # port the sweep did not ask about.
     for device in devices().values():
-        if (machine := by_device.get(device.key)) is not None:
+        if (machine := index.by_device.get(device.key)) is not None:
             for reach in device.reach or ():
-                admitted[(machine.name, reach.port)] = list(reach.who)
+                admitted.setdefault((machine.name, reach.port), list(reach.who))
     swept = set(admitted)
     for grant in found.grants:
         for machine in grant_machines(grant.dst):
             for entry in grant.ip:
                 if (one := single_port(entry)) and (key := (machine.name, one[1])) not in swept:
                     admitted.setdefault(key, []).extend(grant.src)
-    names = PolicyNames(hosts=found.hosts, machines=catalog)
+    names = PolicyNames(hosts=found.hosts)
     evidence = _Evidence()
-    by_name = {item.name: item for item in catalog}
     return {
         (machine, number): Port(
             machine,
             number,
             open_to=tuple(dict.fromkeys(names.machine_for(name) or name for name in who)),
-            **evidence.of(by_name[machine], number),
+            **evidence.of(index.named(machine), number),
         )
         for (machine, number), who in admitted.items()
     }
@@ -141,28 +139,21 @@ def ports_of(machine: str) -> tuple[Port, ...]:
 def port_on(device: str, number: int) -> Port | None:
     """The port on the machine whose tailnet device has this key, where the policy admits someone to it."""
 
-    return tailnet_ports().get((_machine_of(device), number))
-
-
-def _machine_of(device: str) -> str:
-    return next(
-        (item.name for item in machines.machine_catalog() if item.presence and item.presence.key == device),
-        "",
-    )
+    found = machine_index().by_device.get(device)
+    return tailnet_ports().get((found.name, number)) if found else None
 
 
 def grant_machines(names) -> tuple:
     """The catalog's machines a grant's destinations name, through their tailnet devices."""
 
-    known = devices()
-    wanted = {
-        device.key
-        for device in known.values()
-        if any(name == "*" or name in device.principals or name in device.addresses for name in names)
+    owners = machine_index().by_device
+    found = {
+        owner.name: owner
+        for key, device in devices().items()
+        if (owner := owners.get(key))
+        and any(name == "*" or name in device.principals or name in device.addresses for name in names)
     }
-    return tuple(
-        item for item in machines.machine_catalog() if item.presence is not None and item.presence.key in wanted
-    )
+    return tuple(found.values())
 
 
 def grant_ports(grants: Iterable[PolicyGrant]) -> tuple[tuple[PolicyGrant, tuple[tuple[str, str], ...]], ...]:

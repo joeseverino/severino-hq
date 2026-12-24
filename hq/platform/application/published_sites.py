@@ -2,15 +2,15 @@
 
 from urllib.parse import urlparse
 
-from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.names import names_a_host, normalized_hostname
-from hq.domains.control_plane.providers import PROVIDERS, read_spec
+from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.projects.models import Project
 
 from .entity_links import entity_link
 from .projection import projected
+lazy from .service_declarations import declared_names
 
 
+@projected
 def published_projects() -> dict[str, dict[str, str]]:
     """Hostname to the project that publishes there, for the ones that do.
 
@@ -56,59 +56,16 @@ def public_sites() -> tuple[tuple[str, str, str], ...]:
 
     A dashboard link to a site is a site HQ declares a public record for, so
     the list follows what HQ publishes now rather than a template's last edit.
-    A name pointed at another one published here is left out (``_aliases``).
+    A name that is another one published here under a second name is left out.
     """
 
-    projects = published_projects()
-    found: dict[str, str] = {}
-    targets: dict[str, str] = {}
-    for resource in ManagedResource.objects.filter(enabled=True):
-        for hostname, origin in _published_names(resource):
-            found.setdefault(hostname, projects.get(hostname, {}).get("name", ""))
-            targets.setdefault(hostname, origin)
-    aliases = _aliases(found, targets)
-    return tuple(
-        (hostname, sub, f"https://{hostname}") for hostname, sub in sorted(found.items()) if hostname not in aliases
-    )
-
-
-def _published_names(resource: ManagedResource) -> list[tuple[str, str]]:
-    """Each host name a resource publishes, with the name it points at.
-
-    Only a provider whose effect is public and that names hosts publishes, and
-    its ``hostnames`` hook names none for a record that carries policy, so a
-    DMARC entry never reads as a site. A spec its provider cannot read
-    publishes nothing.
-    """
-
-    provider = PROVIDERS.get(resource.kind)
-    if provider is None or not provider.public_effect or (hostnames := provider.hostnames) is None:
-        return []
-    answers_from = provider.origin
-    read = read_spec(
-        resource.kind,
-        resource.spec,
-        lambda spec: (tuple(hostnames(spec)), answers_from(spec) if answers_from else ""),
-    )
-    if read is None:
-        return []
-    names, origin = read
-    target = normalized_hostname(origin)
-    normal = (normalized_hostname(name) for name in names)
+    projects, names = published_projects(), declared_names()
     # A wildcard is a rule about names, not a name anything answers at.
-    return [(hostname, target) for hostname in normal if hostname and names_a_host(hostname) and "*" not in hostname]
-
-
-def _aliases(found: dict[str, str], targets: dict[str, str]) -> set[str]:
-    """The names whose target is another name published here.
-
-    The board folds those in, and a list that unfolds them shows one site
-    twice. An address with a port is where a name is served, not another name
-    for it.
-    """
-
-    return {
-        hostname
-        for hostname, target in targets.items()
-        if target and ":" not in target and target != hostname and target in found
+    public = {
+        name for _, provider, hostnames in names.rows if provider.public_effect for name in hostnames if "*" not in name
     }
+    return tuple(
+        (name, projects.get(name, {}).get("name", ""), f"https://{name}")
+        for name in sorted(public)
+        if names.aliases.get(name) not in public
+    )

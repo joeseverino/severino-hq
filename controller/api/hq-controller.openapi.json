@@ -1883,7 +1883,7 @@
           "certificate": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/LoadedCertificate"
+                "$ref": "#/components/schemas/ProxyCertificate"
               },
               {
                 "type": "null"
@@ -5469,13 +5469,6 @@
             },
             "type": "array"
           },
-          "images": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PackagedImage"
-            },
-            "type": "array"
-          },
           "access": {
             "anyOf": [
               {
@@ -5580,7 +5573,6 @@
           "artifacts",
           "environments",
           "runners",
-          "images",
           "compose",
           "updater",
           "compose_images",
@@ -7177,40 +7169,6 @@
         "minimum": 30,
         "type": "integer"
       },
-      "LoadedCertificate": {
-        "description": "A certificate the edge loads from a file: its public facts alone.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "provider": {
-            "default": "",
-            "type": "string"
-          },
-          "expires_on": {
-            "default": "",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "provider",
-          "expires_on",
-          "domains"
-        ]
-      },
       "LockedAction": {
         "additionalProperties": false,
         "description": "An action the registry refuses, and the reason it gives.",
@@ -7492,40 +7450,6 @@
         "type": "object",
         "description": "One npm.certificate record: NPM certificate."
       },
-      "NPMCertificateSummary": {
-        "description": "The certificate a proxy host serves its names with.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "expires_on": {
-            "default": "",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "provider": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "domains",
-          "expires_on",
-          "provider"
-        ]
-      },
       "NPMDeadHostRecord": {
         "properties": {
           "connection_ref": {
@@ -7663,7 +7587,7 @@
           "certificate": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/NPMCertificateSummary"
+                "$ref": "#/components/schemas/ProxyCertificate"
               },
               {
                 "type": "null"
@@ -8036,30 +7960,6 @@
           "action"
         ],
         "type": "object"
-      },
-      "PackagedImage": {
-        "additionalProperties": false,
-        "description": "A container image the running composition names, and the digests of it signed.",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "tags": {
-            "type": "integer"
-          },
-          "signed": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "tags",
-          "signed"
-        ]
       },
       "PassDue": {
         "additionalProperties": false,
@@ -9980,6 +9880,40 @@
         ],
         "type": "object"
       },
+      "ProxyCertificate": {
+        "description": "The certificate a proxy serves its names with: its public facts alone.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "provider": {
+            "default": "",
+            "type": "string"
+          },
+          "expires_on": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "provider",
+          "expires_on",
+          "domains"
+        ]
+      },
       "PublishedFact": {
         "additionalProperties": false,
         "description": "What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason ``detail`` says.",
@@ -10172,7 +10106,6 @@
           "file_size",
           "filtering",
           "https",
-          "images",
           "invocations",
           "job_logs",
           "leaked_credentials",
@@ -10213,7 +10146,6 @@
           "PartFileSize",
           "PartFiltering",
           "PartHTTPS",
-          "PartImages",
           "PartInvocations",
           "PartJobLogs",
           "PartLeakedCredentials",

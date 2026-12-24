@@ -32,7 +32,7 @@ lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_sections, workflow_for
 lazy from hq.platform.application.run_reads import evidence_of
-lazy from hq.platform.application.work_runs import NOT_STARTED, RUN, cancel_action, run_word, worked_for
+lazy from hq.platform.application.work_runs import NOT_STARTED, cancel_action, run_word, worked_for
 lazy from hq.platform.application.workflow_pages import instance_of, workflow_page
 
 from .models import LIVE, Job, JobState
@@ -88,10 +88,7 @@ class JobListView(ListPageMixin, TemplateView):
     @override
     def row(self, item):
         # A run nothing has started ends with its Cancel button, for a reader who may cancel it.
-        principal = web_principal(self.request.user)
-        action = item["source"] == RUN and cancel_action(
-            item["id"], item["kind"], item["playbook"], item["state"], item["effect"], principal
-        )
+        action = cancel_action(item, web_principal(self.request.user))
         return {**item, "actions": (action,) if action else ()}
 
     @override
@@ -143,8 +140,7 @@ class RunView(RecordPageMixin, TemplateView):
     def get_page_actions(self):
         run = self.record
         playbook = run["playbook"]
-        principal = web_principal(self.request.user)
-        cancel = cancel_action(run["id"], run["action"], playbook, run["state"], run["effect"], principal)
+        cancel = cancel_action(run, web_principal(self.request.user))
         # Its playbook again as it was asked (``automation_verdict.run_again``), once it has ended, while that
         # playbook is adopted.
         adopted = not self.live and playbook in operation_registry()

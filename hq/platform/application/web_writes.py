@@ -25,12 +25,13 @@ from pydantic_core import to_json
 lazy from django.forms import BaseForm
 
 from . import capabilities
-from .capabilities import Ran, first_answer, run_capability
+from .capabilities import Ran, enveloped, first_answer, run_capability
 from .forms import file_as_sent
 from .integration_specs import command_adapter, command_schema
 from .json_schemas import fields as whole_fields
 from .security import web_principal
 from .sequence_steps import INSTANCE
+lazy from .record_errors import Refused
 lazy from .records.commands import records_for
 
 # The hidden field the key travels in: a name no command declares, like the
@@ -51,7 +52,7 @@ def run_posted(
     *,
     target: str | int | None = None,
     expected_updated_at: str | None = None,
-) -> Ran:
+) -> Ran | Refused:
     """Run ``name`` as the signed-in person, under the key their form posted,
     with what the form sent as text read in the command's types
     (``_as_documented``), as a press of the workflow instance its address
@@ -118,11 +119,12 @@ def execute_posted(
     target: str | int | None = None,
     expected_updated_at: str | None = None,
 ) -> dict[str, Any]:
-    """``run_posted``'s answer alone, its ``message`` said on the next page (``said``)."""
+    """``run_posted`` as ``hq_sdk`` publishes it (``enveloped``), its ``message`` said on the next page (``said``)."""
 
-    answer = run_posted(request, name, payload, target=target, expected_updated_at=expected_updated_at).answer
-    said(request, answer)
-    return answer
+    ran = run_posted(request, name, payload, target=target, expected_updated_at=expected_updated_at)
+    if not isinstance(ran, Refused):
+        said(request, ran.answer)
+    return enveloped(ran)
 
 
 def scripted(request: HttpRequest) -> bool:
@@ -140,7 +142,7 @@ def scripted(request: HttpRequest) -> bool:
 def said(request: HttpRequest, answer: dict[str, Any]) -> None:
     """Put what a write that ran says (its answer's ``message``) on the next page."""
 
-    if answer.get("ok") and (message := str(answer.get("message") or "")):
+    if message := str(answer.get("message") or ""):
         messages.success(request, message)
 
 

@@ -13,7 +13,6 @@ from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
-    IMAGES,
     INSTALLATION_KIND,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
@@ -72,7 +71,6 @@ from .names import (
     CONTAINERS,
     GITHUB,
     GITHUB_LOGIN,
-    HQ_DIGEST,
     MACHINE,
     NEWER,
     OPENED,
@@ -250,7 +248,6 @@ def repositories():
             record["environments"] = [
                 {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": "protected"}
             ]
-            record["images"] = [{"name": "example/hq", "signed": [HQ_DIGEST.removeprefix("sha256:")]}]
             # Its default branch's rules, with checks its pull requests run
             # that they do not require, and the runner its deploys run on.
             required = ["lint", "test (3.13)", "test (3.14)"]
@@ -738,7 +735,6 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
     )
     return KeptRelease(
         went_live_at=timezone.now() - rehearsals.ended(release),
-        subject=release.subject,
         failed=release.failed,
         measurements=(
             *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
@@ -750,9 +746,7 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
 def hq_as_run() -> None:
     """HQ as production runs it: on the host's network, its image private as a
     composition carrying private packages is (its registry refuses an
-    anonymous read and the GitHub App's token alike, so no signature on it is
-    read, and its repository's images part is refused as the controller
-    reports that limit)."""
+    anonymous read)."""
 
     image = image_ref(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
@@ -761,17 +755,6 @@ def hq_as_run() -> None:
         change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]},
         image=image.name,
     )
-    amend(REPOSITORY_KIND, change={"images": []}, repository="example/hq")
-    private = refused_part(
-        IMAGES.name,
-        refusal=UNOFFERED,
-        reason="GitHub's registry takes no app token for a private image",
-        scope=f"example/hq:{image.repository}",
-        connection_ref=GITHUB,
-    )
-    row = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
-    row.refused_parts = clean_refused_parts(REPOSITORY_KIND, [*row.refused_parts, private])
-    row.save(update_fields=["refused_parts"])
     amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
     amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 

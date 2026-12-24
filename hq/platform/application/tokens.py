@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Self
 
 import jwt
 from django.conf import settings
@@ -21,6 +21,7 @@ lazy from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCO
 from . import roles
 from .command_fields import REGISTERED
 from .linked_accounts import sign_in_subject
+from .record_errors import HostRefusal
 from .refusal_codes import Code
 from .security import (
     AuthorizationError,
@@ -47,22 +48,7 @@ ID_TOKEN_TYPES = frozenset({"jwt"})
 logger = logging.getLogger("severino.api")
 
 
-class ClientReason(Exception):
-    """An error carrying a sentence written for the caller.
-
-    ``str(exception)`` holds whatever the error happened to (a path, a query, a
-    driver's own words), and which types are raised here can't keep it out of
-    a response, since one broader catch anywhere ends that. So the sentence a
-    client sees is ``reason``, set at the raise site, and an error without one
-    has nothing to say publicly.
-    """
-
-    def __init__(self, reason: str = "", *args: object) -> None:
-        super().__init__(reason, *args)
-        self.reason = reason
-
-
-class TokenError(ClientReason):
+class TokenError(HostRefusal):
     """A presented token is absent, malformed, expired, or not addressed to HQ."""
 
     code = Code.INVALID_TOKEN
@@ -303,11 +289,15 @@ class Ungranted(AuthorizationError):
     granted. It still names its agent (``principal``, holding nothing), so the
     Agents page lists it with the press that grants it."""
 
-    def __init__(self, principal: Principal) -> None:
-        super().__init__(
+    principal: Principal
+
+    @classmethod
+    def of(cls, principal: Principal) -> Self:
+        refusal = cls.naming(
             "This token grants no HQ permissions. Grant its agent on HQ's Agents page, then sign it in again."
         )
-        self.principal = principal
+        refusal.principal = principal
+        return refusal
 
 
 def token_principal(claims: dict[str, Any], interface: str) -> Principal:
@@ -339,7 +329,7 @@ def token_principal(claims: dict[str, Any], interface: str) -> Principal:
     actor = str(actor).strip()
     person_key = _person_key(claims, actor)
     if not permissions:
-        raise Ungranted(Principal(actor, interface, frozenset(), person_key=person_key))
+        raise Ungranted.of(Principal(actor, interface, frozenset(), person_key=person_key))
     resolution = _resolution(claims) if person_key else None
     if not device:
         return agent_principal(actor, interface, permissions, person_key=person_key, resolution=resolution)
@@ -396,11 +386,11 @@ def _require_a_persons_client(claims: dict[str, Any], person_key: str) -> None:
 
     client = str(claims.get("client_id") or "")
     if not REGISTERED.fullmatch(client):
-        raise AuthorizationError(
+        raise AuthorizationError.naming(
             f"This token carries {DEVICE_SCOPE!r} but names no registered client in `client_id`. "
             "Grant that scope only to your own device clients on the Pocket ID API resource."
         )
     if not person_key:
-        raise AuthorizationError(
+        raise AuthorizationError.naming(
             f"This token carries {DEVICE_SCOPE!r} without a signed-in account. Sign in on the device to get its token."
         )

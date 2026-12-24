@@ -32,9 +32,8 @@ from hq.platform.application.ui import counted, measured
 from hq.platform.application.web_addresses import web_url
 lazy from hq.platform.application import (
     error_reads,
-    release_delivery,
-    release_pages,
     release_trend,
+    release_verdicts,
     releases,
 )
 lazy from hq.platform.application.problems import About, problems_of
@@ -120,7 +119,7 @@ class ReleaseListView(ListPageMixin, TemplateView):
         """DORA's delivery measures over the last thirty days, then each
         measure HQ kept across its releases, a strip of charts per testbed."""
 
-        ended = release_delivery.delivery(timezone.now())
+        ended = releases.delivery(timezone.now())
         failing, recovery = ended.fail_percent, ended.recovery_seconds
         delivery = Band(
             (
@@ -187,7 +186,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         )
         unread = Cell("Not read while it ran" if record["replaced"] else unswept()) if record["live_from"] else Cell()
         testbeds = list(dict.fromkeys(Testbed(each["testbed"]) for each in record["figures"]))
-        pages = release_pages.table(record)
+        pages = release_verdicts.table(record)
         # Who else may read an error reads it in the log, so only they are told of these.
         audited = web_principal(self.request.user).permits(Capability.READ_AUDIT_LOG)
         return (
@@ -196,7 +195,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
             *_charts(release_trend.charts(record["history"], testbeds, record["commit"])),
             Section(
                 "Pages",
-                (release_pages.moved_table(record), Section(pages.label, pages, folded=True))
+                (release_verdicts.moved_table(record), Section(pages.label, pages, folded=True))
                 if record["pages"]
                 else Cell(capfirst(record["pages_unread"])),
             ),

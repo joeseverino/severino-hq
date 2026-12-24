@@ -10,7 +10,6 @@ import math
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from types import TracebackType
 
@@ -18,28 +17,12 @@ from django.conf import settings
 from django.utils import timezone
 
 from .moments import Span
+from .record_errors import Refused
 from .refusal_codes import Code
-from .refusal_status import Refusal
 
 # A stream frees when its client lets it go or its token expires, so a client
 # past its streams is told to wait longer than for a call.
 STREAM_RETRY_AFTER = 60
-
-
-@dataclass(frozen=True, slots=True)
-class Limited:
-    """A call refused for how much its agent asks: a code a client keys on, a
-    sentence for it, and the whole seconds after which asking again can succeed."""
-
-    code: Code
-    reason: str
-    retry_after: int
-
-    @property
-    def refusal(self) -> Refusal:
-        """What every door answers, the wait with it."""
-
-        return Refusal(self.code, self.reason, retry_after=self.retry_after)
 
 
 class Slot:
@@ -92,7 +75,7 @@ class Limits:
         self._listening: dict[str, list[StreamSlot]] = {}
         self._overall = 0
 
-    def take(self, actor: str) -> Limited | None:
+    def take(self, actor: str) -> Refused | None:
         """Spend one of ``actor``'s calls, or the refusal when it has none left."""
 
         spacing = 60 / settings.SEVERINO_AGENT_CALLS_PER_MINUTE
@@ -102,29 +85,25 @@ class Limits:
             full_again = max(self._full_again.get(actor, now), now) + spacing
             wait = full_again - now - depth
             if wait > 0:
-                return Limited(Code.RATE_LIMITED, _rate_reason(wait), math.ceil(wait))
+                return Refused(_rate_reason(wait), code=Code.RATE_LIMITED, retry_after=math.ceil(wait))
             self._full_again[actor] = full_again
             self._forget_recovered(now)
         return None
 
-    def occupy(self, actor: str) -> Slot | Limited:
+    def occupy(self, actor: str) -> Slot | Refused:
         """One of ``actor``'s calls at once, or the refusal when it, or every agent together, has them all."""
 
         with self._lock:
             if self._overall >= settings.SEVERINO_AGENT_CALLS_AT_ONCE_OVERALL:
-                return Limited(
-                    Code.TOO_MANY_CALLS, "HQ is answering all the agent calls it takes at once. Retry shortly.", 1
-                )
+                return _too_many("HQ is answering all the agent calls it takes at once. Retry shortly.")
             running = self._running.get(actor, 0)
             if running >= settings.SEVERINO_AGENT_CALLS_AT_ONCE:
-                return Limited(
-                    Code.TOO_MANY_CALLS, f"This agent already has {running} calls running. Retry when one finishes.", 1
-                )
+                return _too_many(f"This agent already has {running} calls running. Retry when one finishes.")
             self._running[actor] = running + 1
             self._overall += 1
         return Slot(self, actor)
 
-    def listen(self, actor: str, watching: tuple[str, ...] = ()) -> StreamSlot | Limited:
+    def listen(self, actor: str, watching: tuple[str, ...] = ()) -> StreamSlot | Refused:
         """One of ``actor``'s listen streams, watching the resources ``watching``
         names, or the refusal when it has them all open.
 
@@ -137,10 +116,9 @@ class Limits:
             if len(listening) >= settings.SEVERINO_AGENT_STREAMS_AT_ONCE:
                 if not listening:
                     del self._listening[actor]
-                return Limited(
-                    Code.TOO_MANY_CALLS,
+                return _too_many(
                     f"This agent already has {len(listening)} listen streams open. Retry when one closes.",
-                    STREAM_RETRY_AFTER,
+                    retry_after=STREAM_RETRY_AFTER,
                 )
             slot = StreamSlot(self, actor, watching)
             listening.append(slot)
@@ -183,6 +161,10 @@ class Limits:
         # A bucket full again is the same as none, so it is not kept.
         for actor in [actor for actor, at in self._full_again.items() if at <= now]:
             del self._full_again[actor]
+
+
+def _too_many(said: str, *, retry_after: int = 1) -> Refused:
+    return Refused(said, code=Code.TOO_MANY_CALLS, retry_after=retry_after)
 
 
 def _rate_reason(wait: float) -> str:

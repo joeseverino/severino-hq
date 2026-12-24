@@ -25,7 +25,7 @@ from ..relationships import relationships_for
 from ..security import Capability, Principal, cli_principal
 from ..services import service_catalog
 from ..topology import derive_topology
-from ..zone_insights import certificates, registration
+from ..zone_insights import registration
 from ..zones import ZONE_KIND, find_zone
 from .host_only import host_only
 
@@ -173,14 +173,6 @@ class DomainCardTests(TestCase):
         estate()
         self.zone = find_zone("example.com")
 
-    def test_edge_certificates_cover_the_zone_with_the_earliest_expiry_and_issuers(self):
-        card = certificates(self.zone)
-
-        self.assertTrue(card.value.startswith("2 "), card.value)
-        self.assertIn("40\xa0days", card.detail)
-        for code in ("example_ca", "other_ca"):
-            self.assertIn(authority_name(code), card.detail)
-
     def relationships(self):
         return relationships_for("zone:example.com", principal=READER)
 
@@ -233,6 +225,7 @@ class ServiceColumnTests(TestCase):
     def setUp(self):
         estate()
         declare_record("parked", "parked.example.org", "A", "192.0.2.1", zone="example.org")
+        declare_record("nowhere", "nowhere.example.org", "A", "0.0.0.0", zone="example.org")
         declare_record("hosted", "hosted.example.com", "A", "203.0.113.7")
         store(
             ADDRESS_KIND,
@@ -250,6 +243,7 @@ class ServiceColumnTests(TestCase):
             for hostname, headline in (
                 ("example.com", "example-site"),
                 ("parked.example.org", "Parked"),
+                ("nowhere.example.org", "Parked"),
                 ("hosted.example.com", "Example Hosting"),
             ):
                 self.assertIn(headline, str(found[hostname].origin.headline))
@@ -270,7 +264,8 @@ class ServiceColumnTests(TestCase):
         self.assertEqual(
             line.detail, ", ".join(authority_name(code) for code in ("google", "lets_encrypt", "unknown_ca"))
         )
-        self.assertIn("40\xa0days", line.expiry)
+        # A renewed certificate serves the name; the one it replaced runs out first.
+        self.assertIn("80\xa0days", line.expiry)
 
     def test_an_unproxied_name_never_reads_edge(self):
         declare_record("plain", "plain.example.com", "A", "192.0.2.6")

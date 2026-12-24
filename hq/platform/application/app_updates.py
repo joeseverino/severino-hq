@@ -29,8 +29,8 @@ from .entity_links import EntityLink
 from .github_estate import PullChecks, Repository, pull_check_runs, pull_checks, repositories
 from .images import ImageRef, later_in_line, version
 from .instance_rows import Move
-from .integration_specs import Refused
 from .projection import projected, projection_scope, read_once
+from .record_errors import Refused
 from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
@@ -743,7 +743,7 @@ def state_as(item: Container, stands: Placed) -> UpdateState:
             state,
             words=ended(f"{capfirst(deployed)} is ahead of production"),
             approval=Approval(
-                Refused(ended(f"Deploy {deployed} from {built.repository.name}"), settles=False),
+                Refused(ended(f"Deploy {deployed} from {built.repository.name}")),
                 clears="Deploy it through its release",
             ),
             step=deploy_from(built.repository.name),
@@ -753,7 +753,7 @@ def state_as(item: Container, stands: Placed) -> UpdateState:
         return replace(
             state,
             words=ended(f"HQ can't match it to the Compose files in {holder}"),
-            approval=Approval(Refused(why, settles=False), clears="Match its Compose files"),
+            approval=Approval(Refused(why), clears="Match its Compose files"),
         )
     if managed is None:
         return replace(state, words=BY_HAND, step=_planned(item, plan))

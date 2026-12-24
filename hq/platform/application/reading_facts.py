@@ -27,7 +27,7 @@ from .topology_model import TopologyNode, derived_id
 lazy from .connections.credential_sight import standing
 lazy from .facts import snapshots_of
 lazy from .refused_reports import READINGS_ACTION, open_refusals
-lazy from .topology_estate import machine_nodes
+lazy from .topology_estate import machine_node
 
 # Why a reading holds no record, when the reading itself is what failed.
 UNREAD = "unread"
@@ -79,9 +79,7 @@ class ReadingRow:
             yield cls(reason=REFUSED, taken=snapshot.observed_at)
 
 
-def placed(
-    nodes: Mapping[str, TopologyNode], machine: Callable[[Any], str], controller: str, through: str = ""
-) -> TopologyNode:
+def placed(nodes: Mapping[str, TopologyNode], controller: str, through: str = "") -> TopologyNode:
     """The node what ``controller`` read stands on: for what it read
     ``through`` a connection, the machine that connection reaches, which an
     SSH transport's own name stands for; else the controller's node, or the
@@ -89,40 +87,38 @@ def placed(
     what it says is never dropped for want of somewhere to say it."""
 
     if through:
-        return _reached(nodes, machine, through)
+        return _reached(nodes, through)
     node_id = derived_id(Kind.CONTROLLER, controller)
     if node_id not in nodes:
-        node_id = machine(controller) or node_id
+        node_id = machine_node(controller) or node_id
     return nodes.get(node_id) or TopologyNode(
         id=node_id, kind="controller", label=controller or "The controller", subtitle="Controller"
     )
 
 
-def _reached(nodes: Mapping[str, TopologyNode], machine: Callable[[Any], str], ref: str) -> TopologyNode:
-    node_id = machine(ref) or derived_id(Kind.TARGET, ref)
+def _reached(nodes: Mapping[str, TopologyNode], ref: str) -> TopologyNode:
+    node_id = machine_node(ref) or derived_id(Kind.TARGET, ref)
     return nodes.get(node_id) or TopologyNode(id=node_id, kind="target", label=ref, subtitle="Machine")
 
 
-def stands(nodes: dict[str, TopologyNode], machine: Callable[[Any], str], controller: str, through: str = "") -> None:
+def stands(nodes: dict[str, TopologyNode], controller: str, through: str = "") -> None:
     """Make sure the node ``placed`` picks stands, so a finding about it has a
     node to be read through."""
 
-    node = placed(nodes, machine, controller, through)
+    node = placed(nodes, controller, through)
     nodes.setdefault(node.id, node)
 
 
-def add_readers(
-    nodes: dict[str, TopologyNode], machine: Callable[[Any], str], rows: Iterable[type[ReadingRow]]
-) -> None:
+def add_readers(nodes: dict[str, TopologyNode], rows: Iterable[type[ReadingRow]]) -> None:
     """The node each stored row of ``rows``, and each open refusal, is about,
     where none stands yet."""
 
     for row in rows:
         for snapshot in snapshots_of(row.KIND):
             for item in row.rows(snapshot):
-                stands(nodes, machine, snapshot.controller_id, item.through)
+                stands(nodes, snapshot.controller_id, item.through)
     for refusal in open_refusals():
-        stands(nodes, machine, refusal.controller_id)
+        stands(nodes, refusal.controller_id)
 
 
 def by_node[T](estate: FindingEstate, items: Iterable[tuple[str, str, T]]) -> tuple[tuple[TopologyNode, list[T]], ...]:
@@ -130,10 +126,9 @@ def by_node[T](estate: FindingEstate, items: Iterable[tuple[str, str, T]]) -> tu
     by node in the projection's order."""
 
     nodes = {node.id: node for node in estate.nodes()}
-    machine = machine_nodes()
     found: dict[str, tuple[TopologyNode, list[T]]] = {}
     for controller, through, item in items:
-        node = placed(nodes, machine, controller, through)
+        node = placed(nodes, controller, through)
         found.setdefault(node.id, (node, []))[1].append(item)
     order = {node_id: index for index, node_id in enumerate(nodes)}
     return tuple(found[node_id] for node_id in sorted(found, key=lambda node_id: order.get(node_id, len(order))))

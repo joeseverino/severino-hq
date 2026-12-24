@@ -19,6 +19,7 @@ from hq.platform.application.held_answer import HeldCall
 from hq.platform.application.input_errors import unknown_field_errors
 from hq.platform.application.integration_specs import FIELD_MASK, PAGE_FIELD
 from hq.platform.application.projection import MAX_PAGE_SIZE
+from hq.platform.application.record_errors import HostRefusal, Refused
 from hq.platform.application.records.fields import MOST_INTEGER, RecordId
 from hq.platform.application.resources import (
     PAGING,
@@ -102,17 +103,17 @@ def execute_capability(
     same key returns the first result instead of acting twice.
     """
 
-    answer = run_capability(
+    ran = run_capability(
         name,
         payload or {},
         principal=current_principal(),
         target=target,
         expected_updated_at=expected_updated_at,
         instance=instance,
-    ).answer
-    # A capability's own result, or one held for a person; a refusal (``ok``
-    # false) is answered as the refusal every tool's shape lists beside it.
-    return cast(Performed | HeldCall, answer)
+    )
+    if isinstance(ran, Refused):
+        raise HostRefusal(ran)
+    return cast(Performed | HeldCall, ran.answer)
 
 
 @tool("Resource catalog", requires=ANYONE, budget=Budget(12_800))
@@ -206,7 +207,7 @@ def list_resource(
     query = dict(filters or {})
     if paging := sorted(PAGING & query.keys()):
         # Paging is an argument of its own, as on every tool that pages.
-        raise InvalidResourceInput(name, unknown_field_errors([f"filters.{field}" for field in paging]))
+        raise InvalidResourceInput.of(name, unknown_field_errors([f"filters.{field}" for field in paging]))
     # The queue's page is this tool's own; the kind's query still bounds a limit sent.
     if limit is None and name == QUEUE:
         limit = ACTION_ITEMS_PAGE

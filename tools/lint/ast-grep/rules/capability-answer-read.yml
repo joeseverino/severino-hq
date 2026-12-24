@@ -1,5 +1,5 @@
-# A capability refuses by answering, never by raising: a missing retry key, a
-# denied grant or a bad payload comes back as {"ok": false}. A caller that
+# A capability's runner answers a refusal, never raises it: a missing retry key,
+# a denied grant or a bad payload comes back as its ``Refused``. A caller that
 # drops the answer turns that refusal into silence, and a fixture that set
 # nothing up passes on to a test that fails far from the cause. Test code is
 # in scope, where a dropped setup call hides longest.

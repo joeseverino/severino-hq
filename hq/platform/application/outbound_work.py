@@ -36,9 +36,8 @@ from .freshness import READ_AGAIN
 from .integration_specs import CapabilitySpec, declared, requested
 from .process_caches import kept
 from .projection import projected
-from .record_errors import RecordConflict
+from .record_errors import RecordConflict, Refused
 from .refusal_codes import Code
-from .refusal_status import refuse
 from .security import Principal, internal_principal
 from .ui import ended
 lazy from .domains import host_specs
@@ -324,7 +323,7 @@ def request_work(work: OutboundWork, _command: Any, *, principal: Principal, cur
     return {**_job_asked(job, requested(work.words, current)), "started": True, "job": str(job.pk)}
 
 
-def waited(answer: dict[str, Any]) -> dict[str, Any]:
+def waited(answer: dict[str, Any]) -> dict[str, Any] | Refused:
     """``answer`` once the work it started has ended, saying how: what a shell
     prints, since no thread outlives it. Waited for after the call, whose
     transaction holds the write lock and whose time is bounded."""
@@ -335,7 +334,7 @@ def waited(answer: dict[str, Any]) -> dict[str, Any]:
         return answer
     standing = standing_of(job_run(job))
     if standing.state == FAILED:
-        return refuse(Code.WORK_FAILED, standing.note or ended(standing.label))
+        return Refused(standing.note or ended(standing.label), code=Code.WORK_FAILED)
     return {**answer, **_job_asked(job, standing.note), "result": job.result}
 
 

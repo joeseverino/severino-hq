@@ -19,12 +19,14 @@ from ..inventory_testing import store
 
 DIGEST = "sha256:" + "a" * 64
 PREVIOUS = "sha256:" + "b" * 64
+# As its owner writes it, while a registry lower-cases the path of its image.
+HQ = "Example/HQ"
 IMAGE = f"ghcr.io/example/hq/composition@{DIGEST}"
 HEAD = "c" * 40
 SITE = override_settings(
     SEVERINO_SITE_HOST="hq.example.com",
     ALLOWED_HOSTS=["hq.example.com", "testserver"],
-    SEVERINO_HQ_SOURCE="https://github.com/example/hq",
+    SEVERINO_HQ_SOURCE=f"https://github.com/{HQ}",
     SEVERINO_HQ_REVISION=HEAD,
 )
 
@@ -79,7 +81,7 @@ def units(count: int = 1) -> list[dict]:
     return found
 
 
-def repository(name: str = "example/hq", **fields) -> dict:
+def repository(name: str = HQ, **fields) -> dict:
     """A repository as GitHub's reading reports it: by default the one HQ is built from."""
 
     return {
@@ -138,7 +140,7 @@ def estate(
 LIVE = "Live: passed its health check, and the host is its release"
 
 
-RUN = "https://github.com/example/hq/actions/runs"
+RUN = f"https://github.com/{HQ}/actions/runs"
 
 
 def arrive(event: str, body: dict) -> None:
@@ -150,9 +152,9 @@ def arrive(event: str, body: dict) -> None:
     from ..report_testing import bridged
 
     arrived = {
-        "provider": PROVIDER, "event": event, "subject": "example/hq",
+        "provider": PROVIDER, "event": event, "subject": HQ,
         "delivery_id": str(uuid.uuid4()), "received_at": stamp(),
-        **INBOUND[PROVIDER].facts[event.partition(".")[0]].read({**body, "repository": {"full_name": "example/hq"}}),
+        **INBOUND[PROVIDER].facts[event.partition(".")[0]].read({**body, "repository": {"full_name": HQ}}),
     }  # fmt: skip
     with mock.patch.object(cadence, "_ring", return_value=True), TestCase.captureOnCommitCallbacks(execute=True):
         bridged("events", {"source": "worker", "events": [arrived]})
@@ -353,7 +355,7 @@ class ResourceTests(TestCase):
             "created_at": stamp(minutes[40]), "url": f"{RUN}/8/job/8", "subject": "Show each release",
         }  # fmt: skip
         run = {
-            "connection_ref": "github", "repository": "example/hq", "branch": "main", "name": "Deploy", "id": 8,
+            "connection_ref": "github", "repository": HQ, "branch": "main", "name": "Deploy", "id": 8,
             "event": "push", "sha": HEAD, "url": f"{RUN}/8", "created_at": stamp(minutes[41]),
         }  # fmt: skip
 
@@ -374,7 +376,7 @@ class ResourceTests(TestCase):
                     "hq": list_resource("hq", {}, principal=principal)["release"],
                     "container": get_resource("containers", "example-box:app", principal=principal)["repository"],
                     "run": releases.live_run(),
-                    "runs": repositories()["example/hq"].runs,
+                    "runs": repositories()[HQ].runs,
                 }
 
         estate()
@@ -401,6 +403,9 @@ class ResourceTests(TestCase):
                 read(at - minutes[1], release, run)
                 self.assertEqual(told, answers())
                 self.assertIsNot(told["hq"]["runs_deployed"], False, "a deploy of what runs is never undeployed")
+                # Of the release that runs, which every deploy that went live found signed, never of the one under way.
+                signature = (told["hq"]["verification"], told["container"]["verified"])
+                self.assertEqual(signature, ("Signature verified", True))
 
         *_, went, over = found
         self.assertTrue(went["page"]["live_from"] and not went["page"]["live_until"])
@@ -425,18 +430,18 @@ class ResourceTests(TestCase):
         tell(HEAD, job=3, said=timedelta(minutes=35))
         tell(between, "inactive", job=2, said=timedelta(minutes=34), digest=PREVIOUS)
 
-        self.assertEqual(repositories()["example/hq"].deployed_sha, HEAD)
+        self.assertEqual(repositories()[HQ].deployed_sha, HEAD)
 
     def test_a_status_the_read_already_holds_or_with_nothing_to_mark_adds_no_deploy(self):
         from ..github_estate import repositories
 
         older = "e" * 40
-        log = "https://github.com/example/hq/actions/runs/8/job/8"
+        log = f"{RUN}/8/job/8"
         # Read after the head's deploy ended, its success arriving after the read began.
         estate(deployments=[{**deployment(HEAD), "url": log}, deployment(older, PREVIOUS)])
 
         def listed():
-            return [item.sha for item in repositories()["example/hq"].releases]
+            return [item.sha for item in repositories()[HQ].releases]
 
         tell(HEAD)
         self.assertEqual(listed(), [HEAD, older], "a status of the deploy the read holds counts it once")

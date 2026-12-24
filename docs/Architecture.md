@@ -1068,11 +1068,14 @@ management commands are break-glass recovery, not a second transport.
 1. Define the typed command and result in `hq/platform/application/`; a plain
    record domain declares `records` instead ([New Domain](New-Domain.md)).
 2. Implement validation, authorization, locking, persistence and audit there.
-   It refuses with a host refusal from `record_errors.py` (`not_found`,
-   `conflict`, `precondition`, `invalid_material`, `invalid_input`). Every
-   adapter answers with its reason as it stands: a `Sentence`, which mypy
-   holds to words HQ wrote (`tools/lint/mypy_sentence.py`), never a request's
-   or a dependency's text. Any other exception's text stays inside HQ.
+   It refuses by raising a host refusal from `record_errors.py` (`not_found`,
+   `conflict`, `precondition`, `invalid_material`, `invalid_input`), which
+   carries the one typed value of a refusal, `Refused`: its code, its words,
+   what gets past it and how long to wait. The runner answers that value, and
+   each door turns it into its own answer once. The words are a `Sentence`,
+   which mypy holds to what HQ wrote (`tools/lint/mypy_sentence.py`), never a
+   request's or a dependency's text. Any other exception's text stays inside
+   HQ.
 3. Register it. The web form, API, MCP and CLI derive from the registry; add an
    adapter only where one needs translating.
 4. Prove rollback and the relevant idempotency, permission and conflict cases.
@@ -2030,7 +2033,8 @@ controller takes, is cancelled through `automation.run.cancel`, by its
 for, from its row on Runs, its own page or its approval's card, and an
 agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
-worker, and to its lease. A
+worker, and to its lease: cancelling one whose lease ran out answers it as that
+ended it, or cancels it where it was put back to wait. A
 held run is measured against the playbook as adopted, its parameters as
 validated and its hosts as they resolve then (`CapabilitySpec.change`). So a
 new revision, a parameter that validates to another value, or a host that now
@@ -2354,8 +2358,8 @@ seen, and never as the controller. One never seen, or not seen within two of its
 while it holds no run's lease, is absent (`cadence.automation_standing`).
 While the read profile's is absent no scan is asked for; while any profile's
 is, each run of that profile is refused with the reason, one already waiting
-reads "Not started", and the finding `automation-worker-absent` says how to
-set it up, once for the read profile's, whose absence is every other's. The
+reads "Not started" and waits until the worker returns, and the finding
+`automation-worker-absent` says how to set it up, once for the read profile's, whose absence is every other's. The
 Playbooks page and the HQ page's Jobs section show each profile's worker,
 whether it reports, its last claim and the machines its logins reach
 (`automation_workers.profile_workers`).

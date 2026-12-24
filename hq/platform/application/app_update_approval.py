@@ -30,9 +30,9 @@ lazy from hq.platform.core.attribution import own_operation
 from .command_fields import Describe
 from .command_target import Addressed
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Refused
+from .integration_specs import CapabilitySpec
 from .projection import projected
-from .record_errors import HostRefusal, PolicyError, Sentence, StaleRecord, worded
+from .record_errors import HostRefusal, PolicyError, Refused, Sentence, StaleRecord, worded
 from .records.fields import RecordId
 from .resource_operations import (
     ACTION_CAPABILITY,
@@ -716,7 +716,7 @@ def _unapprovable(update: AppUpdate) -> Approval | None:
     """What holds approving ``update`` back as it stands, None where nothing does."""
 
     if said := _unreviewed(update):
-        return Approval(Refused(said, settles=False), clears="Review it on GitHub")
+        return Approval(Refused(said), clears="Review it on GitHub")
     if (checks := update.checks.state if update.checks else "") == "pending":
         running = Refused("Its checks are running. Approve it once they pass.", settles=True)
         return Approval(running, clears="Wait for its checks")
@@ -726,7 +726,7 @@ def _unapprovable(update: AppUpdate) -> Approval | None:
         if (known := update.checks_said.refused) is not None and known.waits:
             return Approval(Refused(known.waits, settles=True), clears=known.waits.removesuffix("."), waits=True)
         return Approval(
-            Refused("Its checks are not passing. Approve it once they pass.", settles=False),
+            Refused("Its checks are not passing. Approve it once they pass."),
             clears="Open its checks",
             run=opens("Open failing check", failed) if failed else None,
         )
@@ -936,17 +936,17 @@ def _approval(items: tuple[Container, ...], does: str, refused: Approval | None 
     try:
         manifest = applier()
     except PolicyError as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Adopt its playbook", adopt=True)
+        return Approval(Refused(str(refusal)), clears="Adopt its playbook", adopt=True)
     if refused is not None:
         return refused
     try:
         hosts = applied_on(manifest, items)
         runnable(manifest, hosts)
     except ReleasedElsewhere as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Released by another playbook")
+        return Approval(Refused(str(refusal)), clears="Released by another playbook")
     except LoginRefused as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Authorize its run's login", login=True)
+        return Approval(Refused(str(refusal)), clears="Authorize its run's login", login=True)
     except HostRefusal as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Check its playbook")
+        return Approval(Refused(str(refusal)), clears="Check its playbook")
     reaches = (f"{label} {answer.short}" for label, answer in reached(items))
     return Approval(said=" ".join(map(ended, (f"{does} on {get_text_list(list(hosts), 'and')}", *reaches))))

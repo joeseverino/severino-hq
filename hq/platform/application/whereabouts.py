@@ -9,12 +9,12 @@ from hq.config.networks import is_loopback
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 from hq.platform.application.labels import dotted
-from hq.platform.core.network import host_of, split_endpoint
+from hq.platform.core.network import host_of, parse_ip, split_endpoint
 
 from .describe import Describe
 from .entity_links import EntityLink, entity_link
 from .infrastructure import declared_machines
-from .locate import Machines, machines_index
+from .locate import machines_index
 from .projection import projected
 lazy from .facts import last_held
 lazy from .known_hosts import operator
@@ -46,10 +46,11 @@ class Origin:
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def parked(self) -> Annotated[bool, Describe("Whether it is a documentation address, where nothing answers.")]:
-        """Whether the name points at a documentation address, where nothing answers."""
+    def parked(self) -> Annotated[bool, Describe("Whether it is an address where nothing can answer.")]:
+        """Whether the name points at an address where nothing answers: a documentation one, or 0.0.0.0."""
 
-        return not self.known and is_documentation(host_of(self.address))
+        found = parse_ip(host_of(self.address))
+        return not self.known and found is not None and (found.is_unspecified or is_documentation(str(found)))
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -127,12 +128,7 @@ class Origin:
 
 @dataclass(frozen=True, slots=True)
 class MachineLink:
-    """A machine named on a card, and the page for it.
-
-    Built from the origin and the machines the caller already holds. Looking the
-    machine up instead would be a catalog read per service, which on a board
-    is a catalog read per row.
-    """
+    """A machine named on a card, and the page for it."""
 
     name: str
     role: str = ""
@@ -146,96 +142,39 @@ class MachineLink:
         return entity_link("machine", self.name)
 
 
-def machine_link(
-    address: str,
-    machines: tuple[dict[str, Any], ...] | None = None,
-    at: Whereabouts | None = None,
-) -> MachineLink | None:
+def machine_link(address: str) -> MachineLink | None:
     """The machine an address belongs to, resolved the way a service resolves it.
 
     One resolution, so a page naming where something runs and a page naming what
     runs there cannot disagree about which machine that is.
-
-    A page asking this of every row passes the readings in, because taken here
-    they are three queries per row for facts that are the same on all of them.
     """
 
-    machines = declared_machines() if machines is None else machines
-    origin = locate(address, machines, at)
-    if not origin.host:
-        return None
-    return machine_for(origin, machines)
+    return machine_for(locate(address))
 
 
-def machine_for(origin: Origin | None, machines: tuple[dict[str, Any], ...]):
+def machine_for(origin: Origin | None) -> MachineLink | None:
     """The machine whatever supplies this facet runs on."""
 
     if origin is None or not origin.host:
         return None
     role = next(
-        (str(machine.get("role", "")) for machine in machines if str(machine.get("name", "")) == origin.host),
+        (
+            str(machine.get("role", ""))
+            for machine in declared_machines()
+            if str(machine.get("name", "")) == origin.host
+        ),
         "",
     )
     return MachineLink(name=origin.host, role=role)
 
 
-class Whereabouts:
-    """What places an address: whose machine it is, and what answers there.
-
-    The connections, the container sweep and the container declarations are
-    estate-wide, so a pass reads each at most once, and only if asked: a page
-    that resolves no address pays for none.
-    """
-
-    def __init__(self, machines: tuple[dict[str, Any], ...]):
-        self._machines = machines
-        self._index: Machines | None = None
-        self._answering: dict[tuple[str, Any], list[str]] | None = None
-        self._hosting: dict[str, list[str]] | None = None
-
-    def machine_index(self) -> Machines:
-        if self._index is None:
-            self._index = machines_index(self._machines)
-        return self._index
-
-    def answering(self) -> dict[tuple[str, Any], list[str]]:
-        if self._answering is None:
-            self._answering = _answering()
-        return self._answering
-
-    def hosting(self) -> dict[str, list[str]]:
-        if self._hosting is None:
-            self._hosting = _containers_by_name()
-        return self._hosting
-
-
-def whereabouts(machines: tuple[dict[str, Any], ...] | None = None) -> Whereabouts:
-    """The placements a page resolving more than one address should read once.
-
-    Passed to ``locate`` and to ``machine_link``. Left out, each of them reads
-    what it needs and throws it away, which is right for a single lookup and is
-    a query budget that grows with the estate in a loop.
-    """
-
-    return Whereabouts(declared_machines() if machines is None else machines)
-
-
-def locate(
-    address: str,
-    machines: tuple[dict[str, Any], ...] | None = None,
-    at: Whereabouts | None = None,
-    near: str = "",
-    loopback_on: str = "",
-) -> Origin:
+def locate(address: str, near: str = "", loopback_on: str = "") -> Origin:
     """Match a forwarding address to a machine, and if certain, a container.
 
-    ``at`` carries the estate-wide readings across a loop of lookups, ``near``
-    is the forwarding proxy's machine, and ``loopback_on`` the machine a
-    loopback address was read on.
+    ``near`` is the forwarding proxy's machine, and ``loopback_on`` the machine
+    a loopback address was read on.
     """
 
-    machines = declared_machines() if machines is None else machines
-    at = at if at is not None else Whereabouts(machines)
     host_address, port = split_endpoint(address)
     # A proxy forwarding to loopback is forwarding to itself: the request never
     # leaves the machine the ingress runs on. No machine is declared at
@@ -246,12 +185,12 @@ def locate(
     # exactly one claims the port: a guess beside four facts reads as a fifth.
     if is_loopback(host_address):
         if loopback_on:
-            claimed = _listening(loopback_on, port, at)
+            claimed = _listening(loopback_on, port)
             return Origin(address=address, host=loopback_on, container=claimed[0] if len(claimed) == 1 else "")
         found = [
             (machine, claimed)
-            for machine in machines
-            if (claimed := _listening(str(machine.get("name", "")), port, at))
+            for machine in declared_machines()
+            if (claimed := _listening(str(machine.get("name", "")), port))
         ]
         if len(found) == 1:
             machine, claimed = found[0]
@@ -261,7 +200,7 @@ def locate(
                 container=claimed[0] if len(claimed) == 1 else "",
             )
         return Origin(address=address)
-    name = at.machine_index().resolve(host_address)
+    name = machines_index().resolve(host_address)
     if not name:
         # A container name on a docker network rather than an address,
         # which is how everything behind a proxy sharing that network is
@@ -272,7 +211,7 @@ def locate(
         # Silent when more than one machine runs that name, for the reason every
         # other ambiguity here is silent: a guess printed beside four facts reads
         # as a fifth.
-        hosts = _hosting(host_address, at)
+        hosts = _containers_by_name().get(host_address, [])
         if near and near in hosts:
             return Origin(address=address, host=near, container=host_address)
         if len(hosts) == 1:
@@ -280,7 +219,7 @@ def locate(
         # Nothing HQ holds says what is there. The address stays on the page,
         # which is the true answer and the one an operator can act on.
         return Origin(address=address)
-    claimed = _listening(name, port, at)
+    claimed = _listening(name, port)
     return Origin(
         address=address,
         host=name,
@@ -288,7 +227,7 @@ def locate(
     )
 
 
-def _listening(host: str, port: str, at: Whereabouts | None = None) -> list[str]:
+def _listening(host: str, port: str) -> list[str]:
     """Containers answering on one port of one machine, seen or declared.
 
     A container sharing the machine's network publishes nothing for Docker to
@@ -299,8 +238,7 @@ def _listening(host: str, port: str, at: Whereabouts | None = None) -> list[str]
 
     if not host or not port.isdigit():
         return []
-    found = at.answering() if at is not None else _answering()
-    return found.get((host, int(port)), [])
+    return _answering().get((host, int(port)), [])
 
 
 def reads_containers_on(host: str) -> bool:
@@ -309,15 +247,6 @@ def reads_containers_on(host: str) -> bool:
 
     records, _declared = _container_reads()
     return bool(host) and any(record.host == host for record in records)
-
-
-def _hosting(container: str, at: Whereabouts | None = None) -> list[str]:
-    """Machines running a container of this name, seen or declared."""
-
-    if not container:
-        return []
-    found = at.hosting() if at is not None else _containers_by_name()
-    return found.get(container, [])
 
 
 @projected

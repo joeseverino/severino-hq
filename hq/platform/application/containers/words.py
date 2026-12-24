@@ -179,8 +179,6 @@ class ImageStandingWords(ImageFindings):
             # is newer. Newer is the default branch moving past production.
             behind = self.repository.undeployed
             return UPDATE_UNKNOWN if behind is None else UPDATE_AVAILABLE if behind else UP_TO_DATE
-        if self.build is not None and self.build.get("signed"):
-            return UP_TO_DATE
         return UP_TO_DATE if self.compared else UPDATE_UNKNOWN
 
     @property

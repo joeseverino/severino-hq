@@ -17,6 +17,7 @@ from hq.platform.core.network import host_of
 lazy from hq.domains.control_plane.observations.portainer import ContainerRecord
 lazy from hq.domains.control_plane.providers import PROVIDERS, read_record
 
+from .projection import projected
 lazy from .connections.rows import connection_rows
 lazy from .facts import every_snapshot, last_held
 lazy from .infrastructure import declared_machines
@@ -199,6 +200,7 @@ def _record_observed_answers(found: dict[str, set[str]], names: tuple, addresses
             found.setdefault(label, set()).update(answered)
 
 
+@projected
 def observed_answers() -> dict[str, tuple[str, ...]]:
     """Every address each hostname is *seen* answering at.
 
@@ -228,6 +230,7 @@ def observed_answers() -> dict[str, tuple[str, ...]]:
     return {name: tuple(sorted(addresses)) for name, addresses in found.items()}
 
 
+@projected
 def names_by_connection() -> dict[str, tuple[str, ...]]:
     """The hostnames that land on the machine each connection reaches.
 
@@ -278,18 +281,20 @@ def names_by_connection() -> dict[str, tuple[str, ...]]:
     return found
 
 
-def machines_index(declared: Iterable[Mapping[str, Any]] | None = None) -> Machines:
-    """The index over everything HQ holds, read from the database: the
-    machine catalog's, and the one every address is placed through.
+def names_at(connection_ref: str) -> tuple[str, ...]:
+    """The hostnames that land where one connection reaches, for a spec to resolve by."""
 
-    ``declared`` is accepted already-read because most callers have it: the
-    service catalog reads the declarations once for a whole page and would
-    otherwise pay for them twice.
-    """
+    return names_by_connection().get(connection_ref, ())
+
+
+@projected
+def machines_index() -> Machines:
+    """The index over everything HQ holds, read from the database: the
+    machine catalog's, and the one every address is placed through."""
 
     return index_of(
         declared=[
-            *(declared_machines() if declared is None else declared),
+            *declared_machines(),
             # The tailnet's own addresses, after the declarations, so a
             # declared name still wins the address it claims.
             *({"name": device.label, "addresses": device.addresses} for device in devices().values()),

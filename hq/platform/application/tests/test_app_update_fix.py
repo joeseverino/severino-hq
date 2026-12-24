@@ -13,7 +13,7 @@ from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import managing_everything, operator
 
 from ..app_updates import app_updates, update_state
-from ..capabilities import run_capability
+from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import decision
@@ -64,7 +64,7 @@ class ProposedFixTests(TestCase):
     def propose(self, check="not-root"):
         payload = {"address": f"{APP}:app", "check": check}
         key = "example-propose"
-        return run_capability("container.hardening.apply", payload, principal=PERSON, idempotency_key=key).answer
+        return enveloped(run_capability("container.hardening.apply", payload, principal=PERSON, idempotency_key=key))
 
     def proposals(self):
         return OperationRequest.objects.filter(action=OperationRequest.Action.PROPOSE)

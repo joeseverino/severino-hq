@@ -166,7 +166,6 @@ Permissions, and no others:
 - `Issues: Read & write`
 - `Issues: Read-only`
 - `Metadata: Read-only`
-- `Packages: Read-only`
 - `Pull requests: Read & write`
 - `Pull requests: Read-only`
 - `Secret scanning alerts: Read-only`

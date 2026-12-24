@@ -18,7 +18,7 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, read_spec, record_spec
 from hq.domains.control_plane.reading_parts import WHOLE, RefusedPart
-from hq.platform.core.network import host_of, split_endpoint
+from hq.platform.core.network import host_of, join_endpoint, split_endpoint
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
@@ -31,9 +31,10 @@ from .moments import Span, expiry_words
 from .page_reads import here
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import projected, read_once
-from .reach import NETWORKS, admitted_network, is_documentation, network_of
+from .reach import NETWORKS, admitted_network, network_of
 from .record_errors import worded
 lazy from . import machines, services
+lazy from .certificate_expiry import served_by_proxies, serving_of
 lazy from .certificates import certificate_expires, served
 lazy from .containers.running import container_on, container_watchers
 lazy from .containers.state import ContainerState
@@ -41,9 +42,8 @@ lazy from .expiry import days_until
 lazy from .hq_self import hq_service, listens_at
 lazy from .inventory import record_identity
 lazy from .known_hosts import operator
-lazy from .moments import moment
 lazy from .request import path as request_path
-lazy from .whereabouts import locate, machine_link, whereabouts
+lazy from .whereabouts import locate, machine_link
 lazy from .zones import zone_names
 
 # How deep an alias chain is followed before the path stops saying more.
@@ -484,16 +484,15 @@ def _edge_certificate(name: str, fronting_kind: str) -> Certificate:
 
 
 def _certificate_of(role: str, found: tuple[Joined, ...]) -> Certificate:
-    """One certificate from the readings covering a name: every issuer, the earliest expiry."""
+    """The certificate that serves a name, of the readings covering it."""
 
-    dated = [(when, joined) for joined in found if (when := moment(joined.expires))]
-    earliest = min(dated, key=lambda pair: pair[0])[1] if dated else found[0]
+    serving = serving_of(found)
     return Certificate(
         role,
-        name=found[0].title,
-        issuer=", ".join(dict.fromkeys(joined.issuer for joined in found if joined.issuer)),
-        expiry=earliest.expiry,
-        source=_reading_source(found[0]),
+        name=serving.title,
+        issuer=serving.issuer,
+        expiry=serving.expiry,
+        source=_reading_source(serving),
     )
 
 
@@ -579,18 +578,11 @@ def _tunnel(name: str) -> list[Hop]:
             )
         ]
         if upstream:
-            hops.extend(_upstream(_endpoint(upstream), joined.on.addresses or joined.keys.addresses))
+            hops.extend(
+                _upstream(join_endpoint(*split_endpoint(upstream)), joined.on.addresses or joined.keys.addresses)
+            )
         return hops
     return []
-
-
-def _endpoint(value: str) -> str:
-    """``host:port`` from a URL or an endpoint."""
-
-    text = str(value or "")
-    if "://" in text:
-        text = text.split("://", 1)[1].split("/", 1)[0]
-    return text
 
 
 def _from_answer(name: str, answer: str, *, fronted: bool, depth: int, edge: str = "") -> list[Hop]:
@@ -600,8 +592,21 @@ def _from_answer(name: str, answer: str, *, fronted: bool, depth: int, edge: str
     network = network_of(host)
     if not network:
         return _alias(name, host, depth=depth)
-    if is_documentation(host):
-        return [_placeholder(name, host, fronted=fronted, edge=edge)]
+    if locate(host).parked:
+        if not fronted:
+            # That nothing answers there is the service's fault (``services._faults``), said once.
+            return [Hop("origin", "Parked", host)]
+        # Named for who answers, since that is what "runs on" asks: the edge
+        # itself, with nothing behind it.
+        return [
+            Hop(
+                "origin",
+                edge or "The edge",
+                host,
+                detail="The edge answers: nothing is behind this address.",
+                unread=_reading_gap(_redirect_kinds(), name),
+            )
+        ]
     # Named by the address it is reached at there, the one value the step has.
     hops = [Hop("network", NETWORKS.get(network, network), host, detail=host)]
     machine = _machine(host)
@@ -618,22 +623,6 @@ def _from_answer(name: str, answer: str, *, fronted: bool, depth: int, edge: str
     hops.append(machine)
     hops.extend(_ingress(name, behind_edge=fronted, on=machine.name))
     return hops
-
-
-def _placeholder(name: str, host: str, *, fronted: bool, edge: str = "") -> Hop:
-    if fronted:
-        gap = _reading_gap(_redirect_kinds(), name)
-        # Named for who answers, since that is what "runs on" asks: the edge
-        # itself, with nothing behind it.
-        return Hop(
-            "origin",
-            edge or "The edge",
-            host,
-            detail="A documentation address: the edge answers, nothing behind it does.",
-            unread=gap,
-        )
-    # That nothing answers there is the service's fault (``services._points_nowhere``), said once.
-    return Hop("origin", "Parked", host)
 
 
 def _alias(name: str, target: str, *, depth: int) -> list[Hop]:
@@ -664,7 +653,7 @@ def _alias(name: str, target: str, *, depth: int) -> list[Hop]:
 
 
 def _machine(address: str) -> Hop | None:
-    link = machine_link(address, at=_whereabouts(whereabouts))
+    link = machine_link(address)
     if link is None:
         return None
     return Hop("machine", "Machine", link.name, link.link, detail=address, source=_machine_source(link.name))
@@ -673,7 +662,7 @@ def _machine(address: str) -> Hop | None:
 def _machine_source(name: str) -> HopSource | None:
     """Where HQ knows a machine from: its tailnet reading, else its declaration."""
 
-    machine = next((item for item in machines.machine_catalog() if item.name == name), None)
+    machine = machines.machine(name)
     if machine is None:
         return None
     presence = machine.presence
@@ -687,7 +676,7 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, Listed[s
     is running: how long it has been up, the commit it runs, and whether that
     is current and safe, as the step's line under its name."""
 
-    machine = next((item for item in machines.machine_catalog() if item.name == host), None)
+    machine = machines.machine(host)
     running = next((item for item in machine.containers if item.name == name), None) if machine else None
     if running is None or running.state is ContainerState.UNLISTED:
         return None, Listed()
@@ -696,10 +685,6 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, Listed[s
     # out, or an advisory against this version.
     said = dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else "")
     return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), said
-
-
-def _whereabouts(build):
-    return read_once("paths.whereabouts", build)
 
 
 def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
@@ -738,19 +723,18 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
     if declared is not None:
         return declared
     provider = PROVIDERS[row.kind]
-    if provider.served_certificate is not None and row.record is not None:
-        served = provider.served_certificate(row.record)
-        if served is not None and served.unread:
-            return Certificate(role, unread=f"not read: {role} certificate, because {served.unread}")
-        if served is not None:
-            return Certificate(
-                role,
-                name=served.name,
-                issuer=served.issuer,
-                expiry=expiry_phrase(served.expires_on) if served.expires_on else "",
-                source=row.source,
-                left=_days_left(served.expires_on),
-            )
+    served = next((each.certificate for each in served_by_proxies().get(name, ()) if each.record == row.record), None)
+    if served is not None and served.unread:
+        return Certificate(role, unread=f"not read: {role} certificate, because {served.unread}")
+    if served is not None:
+        return Certificate(
+            role,
+            name=served.name,
+            issuer=served.issuer,
+            expiry=expiry_phrase(served.expires_on) if served.expires_on else "",
+            source=row.source,
+            left=_days_left(served.expires_on),
+        )
     reason = (
         f"{row.source.label} does not report the certificate it serves"
         if provider.served_certificate is None
@@ -810,10 +794,9 @@ def _upstream(address: str, connector: tuple[str, ...] = (), on: str = "") -> li
     if not address:
         return []
     host, _port = split_endpoint(address)
-    at = _whereabouts(whereabouts)
-    origin = locate(address, at=at, near=on)
+    origin = locate(address, near=on)
     if not origin.host and network_of(host) == "loopback" and connector:
-        origin = locate(connector[0], at=at)
+        origin = locate(connector[0])
     hops = [Hop("upstream", "Forwards to", address)]
     if origin.host:
         hops.append(
@@ -855,7 +838,7 @@ def hq_path(request: Any = None, *, found: Any = None) -> ServicePath | None:
     every page that draws a request's path draws the one it reads.
     """
 
-    own = hq_service(catalog=machines.machine_catalog())
+    own = hq_service()
     if own is None:
         return None
     walked = path_to(_asked_for(request, own))
@@ -879,7 +862,7 @@ def _to_hq(name: str, routes: tuple[Route, ...]) -> tuple[Route, ...]:
     """Routes to one of HQ's own names, each ending at HQ; one via HQ's machine
     when no DNS answer leads there."""
 
-    own = hq_service(catalog=machines.machine_catalog())
+    own = hq_service()
     if own is None or name not in own.hostnames:
         return routes
     if not routes:

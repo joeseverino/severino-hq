@@ -60,8 +60,7 @@ from hq.platform.application.agent_registry import STANDING_CHANGED, TOOLS_CHANG
 from hq.platform.application.labels import Listed
 from hq.platform.application.moments import Age, Reworded
 from hq.platform.application.record_errors import HostRefusal
-from hq.platform.application.resource_refusals import ResourceError
-from hq.platform.application.security import AuthorizationError, Principal
+from hq.platform.application.security import Principal
 from hq.platform.core import live
 from hq.platform.core.outside_requests import connections_of_its_own
 
@@ -313,7 +312,7 @@ class Streams:
                 for at, uri in enumerate(ordered):
                     limited = agent_admission.spend(stream.principal, source=stream.source)
                     if limited is not None:
-                        held[stream] = (limited.retry_after, set(ordered[at:]))
+                        held[stream] = (limited.retry_after or 0, set(ordered[at:]))
                         break
                     if self._read(stream, uri):
                         moved.setdefault(stream, set()).add(uri)
@@ -369,7 +368,7 @@ def _refused(streams: list[Stream]) -> frozenset[Stream]:
 
 
 # What a read refuses with: the caller may not read it, or it is no longer there.
-REFUSED = (AuthorizationError, HostRefusal, ResourceError, MCPError)
+REFUSED = (HostRefusal, MCPError)
 
 
 # The one bus every server in this process publishes to, as every stream it

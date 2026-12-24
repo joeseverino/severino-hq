@@ -11,7 +11,7 @@ from hq.platform.core.testing import OPERATOR
 
 from ..automation_adoption import operation_registry
 from ..automation_runs import asks_nothing, capability_name
-from ..capabilities import run_capability
+from ..capabilities import enveloped, run_capability
 from ..connections.context import get_connection_standing
 from ..playbook_reads import get_playbook
 
@@ -48,12 +48,14 @@ class OfferedReachTests(TestCase):
             self.assertEqual(runs_on, set(read["reachable"]), manifest.id)
 
         runnable = next(each for each in manifests if asks_nothing(each) and not each.hosts)
-        refused = run_capability(
-            capability_name(runnable.id),
-            {"hosts": [PRINTER], "parameters": {}},
-            principal=OPERATOR,
-            idempotency_key="example-run-printer",
-        ).answer
+        refused = enveloped(
+            run_capability(
+                capability_name(runnable.id),
+                {"hosts": [PRINTER], "parameters": {}},
+                principal=OPERATOR,
+                idempotency_key="example-run-printer",
+            )
+        )
         self.assertFalse(refused["ok"], refused)
 
     def test_a_connection_changes_only_what_its_own_sweep_reads_of_its_provider(self):

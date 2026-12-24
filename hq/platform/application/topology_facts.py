@@ -21,8 +21,7 @@ from .topology_model import TopologyNode
 lazy from . import tailnet
 lazy from .certificates import served
 lazy from .conditions import DRIFTED, held_since
-lazy from .connections.credential_findings import ENDPOINT, FAILURE, UNREPORTED, credential_facts
-lazy from .connections.credential_mint import credential_fixes
+lazy from .connections.credential_findings import ENDPOINT, FAILURE, UNREPORTED
 lazy from .connections.credential_sight import credential_refusals
 lazy from .connections.lifecycle import connection_standing
 lazy from .connections.reachable import unfinished_work
@@ -267,15 +266,13 @@ def add_connection_facts(nodes: dict[str, TopologyNode]) -> None:
     """Facts a connection node carries for the findings that read them.
 
     What each edge relies on to stay shut (joined on the connection's ref), a
-    credential its provider refused or that lacks permissions or is expiring,
-    with its fix, work the last pass could not finish, the tailnet's own
-    readings on the connections of the tailnet's providers, and what each
-    reading's ``facts`` say about the connection that took it.
+    credential its provider refused, work the last pass could not finish, the
+    tailnet's own readings on the connections of the tailnet's providers, and
+    what each reading's ``facts`` say about the connection that took it.
     """
 
     perimeter = _perimeter_facts()
     unanswered = _unanswered()
-    fixes = credential_fixes()
     unfinished = unfinished_work()
     tailnet = _tailnet_facts() + posture_facts()
     tailnet_providers = PROVIDERS[TAILNET_KIND].connection_providers
@@ -287,7 +284,6 @@ def add_connection_facts(nodes: dict[str, TopologyNode]) -> None:
         # its machine's login-refused finding says it.
         if connection_standing(node) == Lifecycle.REVOKED and node.provider in (refusals := credential_refusals()):
             found += tuple(zip(("credential-refused", "credential-refused-said"), refusals[node.provider], strict=True))
-        found += credential_facts(fixes.get(node.connection_ref))
         steps = unfinished.get((node.controller_id, node.connection_ref), ())
         found += tuple(("work-unfinished", step) for step in steps)
         if node.provider in tailnet_providers:

@@ -31,6 +31,7 @@ from ..hq_self import hq_service
 from ..machine_context import reached_through, sections_for
 from ..machine_roles import role_context, roles_of
 from ..machines import machine
+from ..policy_links import PolicyNames
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..security import Capability, Principal
 from ..services import CONTAINER_KIND
@@ -86,8 +87,8 @@ class WhoeverSweptTests(TestCase):
             },
         )
 
-    def test_another_name_finds_the_machine_and_its_page_redirects_there(self):
-        self.assertEqual(machine("a-laptop-that-swept").name, "a-docker-host")
+    def test_another_name_in_any_letter_case_finds_the_machine_and_its_page_redirects_there(self):
+        self.assertEqual(PolicyNames(hosts={}).machine_for("A-Laptop-That-Swept"), "a-docker-host")
         operator(self.client, "op")
 
         response = self.client.get(reverse("control_plane:machine", kwargs={"name": "a-laptop-that-swept"}))
@@ -281,7 +282,8 @@ class HQsOwnMachineTests(TestCase):
 
         with self.own():
             found = connection_reach(
-                [("address", "100.64.0.9:22"), ("name", "example-host:22"), ("other", "example-other:22")]
+                SimpleNamespace(connection_ref=ref, endpoint=f"{host}:22", controller_id="")
+                for ref, host in {"address": "100.64.0.9", "name": "example-host", "other": "example-other"}.items()
             )
 
         for ref in ("address", "name"):

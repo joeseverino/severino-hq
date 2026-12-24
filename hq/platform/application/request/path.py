@@ -30,7 +30,7 @@ from ..tone import Phrase, Tone
 from ..ui import agreed, counted, ended
 from .addresses import Address, addresses_of, addresses_of_hq
 from .channel import UNTRUSTED_FORWARDER, Forwarding
-from .connection import Connection, connection
+from .connection import Connection, connection, machine_at
 from .headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, headers_of, redacted
 from .standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
 lazy from .. import machines
@@ -43,7 +43,6 @@ lazy from ..findings.model import Finding, Level
 lazy from ..findings.steps import Do
 lazy from ..findings.told import Told
 lazy from ..hq_self import own_addresses, served_at, served_port, site_label
-lazy from ..locate import index_of
 lazy from ..projection import page_of
 lazy from ..records import saves as record_saves
 lazy from ..security import web_principal
@@ -190,11 +189,7 @@ class _Context:
         """The machine holding the address HQ answered this request on, or one
         its host routes from; "" when none HQ knows does."""
 
-        index = index_of(declared=self.found.declared)
-        return next(
-            (name for address in own_addresses(served_at(self.request)) if (name := index.at(address))),
-            "",
-        )
+        return machine_at(own_addresses(served_at(self.request)))
 
     @property
     def last_machine(self) -> str:

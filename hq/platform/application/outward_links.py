@@ -73,7 +73,14 @@ def outward_links(user=None) -> tuple[list[dict[str, str]], bool]:
 
 @derivation(
     "dashboard.links",
-    reads=("control_plane.ManagedResource", "control_plane.ProviderConnection", "projects.Project"),
+    reads=(
+        "control_plane.ManagedResource",
+        "control_plane.ProviderConnection",
+        # Where a certificate's names are installed is placed from what was swept.
+        "control_plane.ProviderInventory",
+        "control_plane.InboundFact",
+        "projects.Project",
+    ),
 )
 def offered_links() -> list[dict[str, str]]:
     """Every link HQ can offer, derived once per change of what it is read from.

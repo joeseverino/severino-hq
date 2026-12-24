@@ -26,6 +26,7 @@ from hq.domains.control_plane.providers import (
     PROVIDERS,
     STORED_KINDS,
     observation,
+    observed_spec,
     read_spec,
     record_spec,
     record_type,
@@ -415,6 +416,14 @@ def _differed(resource: ManagedResource) -> bool:
     """Whether the last read that listed a declaration found it differing."""
 
     return any(each["type"] == DRIFTED or each.get("reason") == REPORTED for each in holding(resource.conditions))
+
+
+def changed_outside(resource: ManagedResource) -> frozenset[str]:
+    """The fields that differ on a record standing changed outside HQ, by the
+    comparison that found it so; none on any other record."""
+
+    found = observed_spec(resource) if holding(resource.conditions, DRIFTED) else None
+    return frozenset(field for field, _, _ in _differences(resource.kind, resource.spec, found or {}))
 
 
 def _held_to(

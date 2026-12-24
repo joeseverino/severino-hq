@@ -64,7 +64,7 @@ lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, records_of
 lazy from ..inventory import still_listed
 lazy from ..moments import moment
-lazy from ..topology_estate import machine_nodes
+lazy from ..topology_estate import machine_node
 lazy from .steps import on_unit
 
 
@@ -154,7 +154,7 @@ def _emptied_with(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
         return ()
     key = thing.key
     return tuple(
-        matter_key(READ_EMPTY, machine_nodes()(emptied.part), environment.name if environment else "")
+        matter_key(READ_EMPTY, machine_node(emptied.part), environment.name if environment else "")
         for emptied in emptied_through(CONTAINER_KIND, "")
         if any(resource.key == key for resource in emptied.resources)
         for environment in (_environment_on(emptied),)
@@ -224,7 +224,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for emptied in emptied_through(CONTAINER_KIND, ""):
         machine = emptied.part
-        if (subject := machine_nodes()(machine)) not in seen:
+        if (subject := machine_node(machine)) not in seen:
             continue
         environment = _environment_on(emptied)
         name = environment.name if environment else ""

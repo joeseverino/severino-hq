@@ -14,6 +14,9 @@ from uuid import uuid7
 from django.db import transaction
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
+from hq.platform.application.approvals import is_held
+from hq.platform.application.capabilities import Ran
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import CLI_INTERFACE, CONTROLLER_INTERFACE, MCP_INTERFACE, MCP_OPERATION
 from hq.platform.core import bindings, doorway
@@ -48,6 +51,21 @@ def seeding(command: str) -> AbstractContextManager[None]:
     binding nobody, so each write a set makes is bound by the door it names."""
 
     return doorway.opened(interface=CLI_INTERFACE, operation=f"manage.{command}", operation_id="")
+
+
+def done(ran: Ran | Refused) -> dict[str, Any]:
+    """What a step the estate builds on answered; the estate stops where it was refused."""
+
+    if isinstance(ran, Refused):
+        raise RuntimeError(f"A step the estate builds on was refused: {ran}")
+    return ran.answer
+
+
+def held(ran: Ran | Refused) -> None:
+    """Stop the estate where an ask it meant for the operator was not held."""
+
+    if not is_held(answer := done(ran)):
+        raise RuntimeError(f"An ask the estate meant for the operator was not held: {answer}")
 
 
 @contextmanager

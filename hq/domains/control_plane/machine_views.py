@@ -14,6 +14,7 @@ from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
+from hq.platform.application.hq_self import own_machine
 from hq.platform.application.labels import Listed, lower_first, say
 from hq.platform.application.linked import Linked
 from hq.platform.application.machine_context import (
@@ -24,7 +25,7 @@ from hq.platform.application.machine_context import (
     serves_links,
 )
 from hq.platform.application.machine_facts import machine_band, peering_facts, tailnet_facts
-from hq.platform.application.machines import Machine, MachineState, in_states, machine, machine_catalog
+from hq.platform.application.machines import Machine, MachineState, in_states, machine
 from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Band, Empty, Section
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin
@@ -592,7 +593,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
 
         presence = self.record["presence"]
         own = presence["node_id"] if presence else ""
-        hq = next((item for item in machine_catalog() if item.runs_hq), None)
+        hq = own_machine()
         hq_device = hq.presence.key if hq and hq.presence else ""
         return policy_test(self.request, default=own, target_default="" if hq_device == own else hq_device)
 

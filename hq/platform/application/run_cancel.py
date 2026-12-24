@@ -83,11 +83,14 @@ def cancel_run(_command: CancelRunCommand, *, principal: Principal, current: Ope
     """
 
     principal.require(*cancel_authority(current))
-    # A claim whose lease ran out is put back or ended first, by the rule a claim applies.
-    release_lapsed(timezone.now())
-    operation = OperationRequest.objects.select_for_update().select_related("resource").get(pk=current.pk)
+    operation = OperationRequest.objects.select_for_update().get(pk=current.pk)
     require(CANCELLABLE, operation)
-    cancel_waiting(operation, {OUTCOME: ended_as(Ending.CANCELLED)}, now=timezone.now())
+    # A claim whose lease ran out is put back or ended first, by the rule a
+    # claim applies, and one that ends so keeps that ending.
+    release_lapsed(timezone.now())
+    operation.refresh_from_db()
+    if operation.state in UNENDED:
+        cancel_waiting(operation, {OUTCOME: ended_as(Ending.CANCELLED)}, now=timezone.now())
     return operation_asked(operation, queued=False)
 
 

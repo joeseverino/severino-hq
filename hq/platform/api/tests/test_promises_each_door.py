@@ -28,7 +28,7 @@ from hq.domains.receipts.services import ReceiptFile
 from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.application import agent_limits
 from hq.platform.application.approvals import APPROVE
-from hq.platform.application.capabilities import adapter_refusal, capability_registry, validate_command
+from hq.platform.application.capabilities import capability_registry, validate_command
 from hq.platform.application.command_fields import Upload
 from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
@@ -38,6 +38,7 @@ from hq.platform.application.integration_testing import override_integration_gra
 from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.plugin_testing import offering
+from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.resources import list_resource
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import subject_of, web_principal
@@ -428,7 +429,7 @@ class ClosedCommandTests(TestCase):
             with self.subTest(spec.name):
                 with self.assertRaises(ValidationError) as raised:
                     validate_command(spec, {EXTRA: {}})
-                answer = adapter_refusal(spec.name, raised.exception, principal=None)
+                answer = refusal_of(raised.exception, name=spec.name).envelope()
                 self.assertEqual(_refused_members(answer), refused)
 
 

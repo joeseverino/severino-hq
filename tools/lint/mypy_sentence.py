@@ -129,6 +129,7 @@ OPENS_UNTYPED = (
 # How mypy reads a phrase built by an f-string, and by a ``+`` whose left is a piece of its own case.
 JOINED = frozenset({"builtins.str.join", *(f"{base}.__add__" for base in OWN_CASE)})
 REFUSAL = "hq.platform.application.record_errors.HostRefusal"
+REFUSED = "hq.platform.application.record_errors.Refused"
 OWN_CONSTRUCTOR = "A refusal is built from its one sentence; it takes HostRefusal's constructor, never its own"
 
 type Signature = FunctionSigContext | MethodSigContext
@@ -196,7 +197,7 @@ class SentencePlugin(Plugin):
         context, marked = self._pending.pop(id(ctx.context), (None, []))
         for index in marked if context is ctx.context else ():
             for expression, kind in zip(ctx.args[index], ctx.arg_kinds[index], strict=True):
-                if kind.is_star() or not _sentence(expression, ctx):
+                if kind.is_star() or not (_refused(expression, ctx) or _sentence(expression, ctx)):
                     ctx.api.fail(NOT_WRITTEN, expression, code=REFUSAL_TEXT)
         return inner(ctx) if inner else ctx.default_return_type
 
@@ -344,6 +345,13 @@ def _sentence(expression: Expression, ctx: Call) -> bool:
             # A model's choice label, which HQ declares beside the field.
             return _is_model(_type(base, ctx))
     return _is_written(_type(expression, ctx))
+
+
+def _refused(expression: Expression, ctx: Call) -> bool:
+    """Whether a refusal is raised with the typed value it carries, its words read where that value is made."""
+
+    kind = _type(expression, ctx)
+    return isinstance(kind, Instance) and kind.type.fullname == REFUSED
 
 
 def _type(expression: Expression, ctx: Call) -> ProperType:

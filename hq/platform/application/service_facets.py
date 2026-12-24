@@ -15,10 +15,10 @@ from .containers.running import Running
 from .entity_links import EntityLink, entity_link, kind_label, provider_label
 from .facts import Joined, stored_snapshots
 from .labels import dotted, lower_first
-from .moments import moment
 from .service_declarations import Claim
 from .tone import Phrase, Tone
 lazy from .action_links import Press
+lazy from .certificate_expiry import serving_of
 lazy from .naming import public_zones_declared
 lazy from .page_reads import here, readers
 lazy from .pages import PageAction
@@ -33,7 +33,7 @@ class ReadingLine:
     label: str
     detail: str = ""
     relation: str = ""
-    # The earliest expiry among them, as a person reads it.
+    # When the one that serves the name runs out, as a person reads it.
     expiry: str = ""
     # Whether ``detail`` names issuers rather than the records themselves.
     issued: bool = False
@@ -43,7 +43,7 @@ class ReadingLine:
 
     @property
     def hint(self) -> str:
-        return str(dotted(self.relation, f"earliest {lower_first(self.expiry)}")) if self.expiry else self.relation
+        return str(dotted(self.relation, lower_first(self.expiry)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +90,7 @@ class ServiceFacet:
 
     @property
     def reading_lines(self) -> tuple[ReadingLine, ...]:
-        """One line per reading kind: its short label, issuers or titles, earliest expiry."""
+        """One line per reading kind: its short label, issuers or titles, and the expiry of the one that serves."""
 
         by_kind: dict[str, list[Joined]] = {}
         for item in self.readings:
@@ -100,14 +100,12 @@ class ServiceFacet:
             spec = items[0].spec
             issuers = tuple(dict.fromkeys(item.issuer for item in items if item.issuer))
             titles = tuple(dict.fromkeys(item.title for item in items if item.title))
-            dated = [(when, item) for item in items if (when := moment(item.expires))]
-            earliest = min(dated, key=lambda pair: pair[0])[1].expiry if dated else ""
             lines.append(
                 ReadingLine(
                     label=spec.short,
                     detail=", ".join(issuers or titles),
                     relation=items[0].relation,
-                    expiry=earliest,
+                    expiry=serving_of(items).expiry,
                     issued=bool(issuers),
                     entities=tuple(dict.fromkeys(entity_link(item.kind, "", record=item.record) for item in items)),
                     stale=any(item.stale for item in items),

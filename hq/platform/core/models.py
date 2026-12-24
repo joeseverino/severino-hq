@@ -687,13 +687,15 @@ class Avatar(models.Model):
 
 
 class ReleaseSnapshot(models.Model):
-    """What HQ read of itself once a release of it went live, kept by the
-    release's commit: the readings it was taken from are replaced on every
-    read (``hq.platform.application.release_snapshots``)."""
+    """What HQ kept of a release of it, by the release's commit: each of its
+    ended deployments, and what HQ read of itself once it went live. What
+    both were taken from is replaced on every read
+    (``hq.platform.application.release_snapshots``)."""
 
     commit = models.CharField(max_length=40, primary_key=True)
     taken_at = models.DateTimeField(default=timezone.now)
     readings = StoredJSONField(default=dict, load="hq.platform.application.release_snapshots.loaded")
+    deployments = StoredJSONField(default=list, load="hq.platform.application.release_snapshots.deployments")
 
     class Meta:
         ordering = ("-taken_at",)

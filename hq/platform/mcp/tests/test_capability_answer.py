@@ -11,7 +11,8 @@ from pydantic import ValidationError
 
 from hq.platform.api.tests.doors import Caller, at_the_door, each_door
 from hq.platform.application import capabilities
-from hq.platform.application.capabilities import InvalidCapabilityQuery, describe_capabilities
+from hq.platform.application.capabilities import describe_capabilities
+from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.resources import describe_resources
 from hq.platform.application.security import Principal, operator_capabilities
 from hq.platform.core.testing import MCP_READER
@@ -95,8 +96,8 @@ class CapabilityAnswerTests(TestCase):
         acting = {entry["name"] for entry in self.whole if entry["resource"] == "infrastructure"}
         self.assertEqual(names(resource="infrastructure"), acting)
         for refused, arguments in (
-            (InvalidCapabilityQuery, {"name": "Infrastructure!"}),
-            (InvalidCapabilityQuery, {"resource": "example.nothing"}),
+            (HostRefusal, {"name": "Infrastructure!"}),
+            (HostRefusal, {"resource": "example.nothing"}),
             (ValidationError, {"name": 5}),
         ):
             with self.subTest(arguments=arguments), self.assertRaises(refused):

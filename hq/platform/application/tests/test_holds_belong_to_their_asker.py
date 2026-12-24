@@ -25,7 +25,7 @@ from hq.platform.core.testing import operator
 from ..approval_review import asked
 from ..approvals import APPROVE, REJECT, lapse_expired
 from ..automation_runs import capability_name
-from ..capabilities import IDEMPOTENCY_FIELD, run_capability
+from ..capabilities import IDEMPOTENCY_FIELD, enveloped, run_capability
 from ..dashboard import readable_queue
 from ..instance_rows import close_ended
 from ..record_errors import RecordNotFound
@@ -42,7 +42,7 @@ FIRST = Principal("example-agent", "mcp", GRANT)
 
 def ask_reconcile(principal: Principal, instance: str | None = None) -> dict:
     asked = "infrastructure.resource.reconcile", reconcile_payload()
-    return run_capability(*asked, principal=principal, target=POLICY_KEY, instance=instance).answer
+    return enveloped(run_capability(*asked, principal=principal, target=POLICY_KEY, instance=instance))
 
 
 class HoldsBelongToTheirAskerTests(TestCase):
@@ -162,7 +162,7 @@ class AFindingsAskTests(TestCase):
 
                 def ask(principal, sent, instance=row.name, capability=capability, payload=payload, **more):
                     fields = {**payload, **more, IDEMPOTENCY_FIELD: sent}
-                    return run_capability(capability, fields, principal=principal, instance=instance).answer
+                    return enveloped(run_capability(capability, fields, principal=principal, instance=instance))
 
                 with doors.mcp():
                     first, again = (ask(agent, sent)["approval"]["id"] for sent in ("example-first", "example-again"))

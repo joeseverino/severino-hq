@@ -498,8 +498,6 @@ COMMANDS: dict[str, Callable[[Repository], Runs]] = {
     "code-scanning": _set("-f state=configured", method="PATCH", path="/code-scanning/default-setup"),
     "actions-pinned": _pinning,
 }
-# Why HQ offers no command for a check it cannot safely derive one for.
-REASONS: dict[str, str] = {}
 # Said beside a pinning plan for a repository whose workflows were not read.
 PINS_UNREAD = (
     "HQ has not read its workflows, so it cannot list the uses: lines to pin. "
@@ -565,8 +563,7 @@ def posture_of(repo: Repository) -> Measurement | None:
 
 
 def _offered(repo: Repository, check: _Check) -> bool:
-    derive = COMMANDS.get(check.id)
-    return bool(derive and derive(repo)) or bool(REASONS.get(check.id) or left_out(check, [repo]))
+    return bool(COMMANDS[check.id](repo) or left_out(check, [repo]))
 
 
 # A kept public repository: only its owner, one read-only key, a read-only

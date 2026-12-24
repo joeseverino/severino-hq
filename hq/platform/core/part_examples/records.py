@@ -41,10 +41,11 @@ lazy from hq.platform.application.findings.steps import ByHand, Do, OfferedPress
 lazy from hq.platform.application.findings.told import Told
 lazy from hq.platform.application.freshness import missed
 lazy from hq.platform.application.instances import Stands
-lazy from hq.platform.application.integration_specs import ListSort, Refused
+lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
+lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.security import cli_principal, internal_principal
 lazy from hq.platform.application.short_lists import short_list
@@ -885,7 +886,7 @@ def _glance() -> dict[str, Any]:
         # A person who ran it themselves, named in one word, drawn as quiet as an agent's name.
         stands |= _stands(each, Standing(state, url=f"/jobs/runs/example-{state}/"), "operator")
     first, second, *rest = _rows((asked, waiting, *approved, *failing), stands)
-    moved = Refused(MOVED, settles=False)
+    moved = Refused(MOVED)
     items = [
         {**first, "presses": [asdict(_decision_link(held, decision)) for decision in DECISIONS]},
         {

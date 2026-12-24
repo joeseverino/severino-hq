@@ -9,9 +9,6 @@ pages its rehearsal on production's copy drew heavier than the release
 before's.
 """
 
-from collections.abc import Mapping
-from typing import Any
-
 from django.db.models import Count, Min
 from django.utils.text import get_text_list
 
@@ -64,15 +61,15 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
     if release is None:
         return ()
     found = releases.get_release(release.sha)
+    total = found["verdict"]["server_errors"]
+    if not total:
+        return ()
     pages = list(
         releases.errors_while_live(found)
         .values("path")
         .annotate(errors=Count("pk"), first=Min("occurred_at"))
         .order_by("-errors", "path")
     )
-    if not pages:
-        return ()
-    total = sum(page["errors"] for page in pages)
     named = pages[:MOST_NAMED]
     others = len(pages) - len(named)
     return (
@@ -98,18 +95,16 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _heavier(page: Mapping[str, Any]) -> str:
-    """Each measure the page moved the worse way, in the release's own words."""
-
-    return get_text_list([change["said"] for change in page["moved"] if change["worse"]], "and")
-
-
 def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
     if release is None:
         return ()
     commit = release.sha
-    heavier = [(page["page"], grew) for page in releases.get_release(commit)["pages"] if (grew := _heavier(page))]
+    heavier = [
+        (page["page"], get_text_list(grew, "and"))
+        for page in releases.get_release(commit)["pages"]
+        if (grew := [change["said"] for change in page["moved"] if change["worse"]])
+    ]
     if not heavier:
         return ()
     named = heavier[:MOST_NAMED]

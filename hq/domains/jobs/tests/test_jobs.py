@@ -13,7 +13,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.tests import bridge_client
-from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, Standing
+from hq.platform.application.asks import FAILED
 from hq.platform.application.cadence import ask
 from hq.platform.application.markup_testing import text
 from hq.platform.application.outbound_work import declared_work
@@ -336,11 +336,3 @@ class JobsPageTests(TestCase):
         ):
             self.assertIn(named, page)
             self.assertNotIn(kind, page)
-
-    def test_a_state_is_called_the_same_by_a_control_the_list_and_a_read(self):
-        for state in Job.State:
-            job = Job(kind="example.words", label="Words", state=state, created_at=timezone.now())
-            self.assertEqual(standing_of(job_run(job)).label, job.get_state_display())
-        self.assertLessEqual(
-            {Standing(state).label for state in (QUEUED, RUNNING, DONE, FAILED)}, set(Job.State.labels)
-        )

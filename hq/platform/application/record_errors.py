@@ -6,8 +6,9 @@ An adapter answers each one way, by its ``code``. A ``reason`` is a
 dependency, since it is the only text an adapter answers with.
 """
 
-from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, ClassVar, cast
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import KW_ONLY, dataclass
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from .refusal_codes import Code
 lazy from .ui import ended
@@ -29,18 +30,67 @@ def worded(text: Sentence) -> Sentence:
     return text
 
 
+@dataclass(frozen=True, slots=True)
+class Refused:
+    """Why a call is refused, one value from the command that refuses it to
+    the door that answers: HQ's code and the words a person reads.
+    ``settles`` says it ends by itself while HQ watches (checks running, a
+    certificate being issued), so nothing about it is the reader's to do,
+    rather than waiting on someone (a grant, a step by hand): Needs you lists
+    a press it refuses under what its reader does (``decisions.doing``).
+    ``details`` is what gets past it, ``fix_url`` where what it needs is set
+    up, and ``retry_after`` the whole seconds until asking again can succeed,
+    for a code that says "later"."""
+
+    said: str
+    _: KW_ONLY
+    settles: bool = False
+    details: RefusalDetails | None = None
+    fix_url: str = ""
+    code: Code = Code.PRECONDITION
+    retry_after: int | None = None
+
+    @property
+    def status(self) -> int:
+        return self.code.status
+
+    @property
+    def scope(self) -> str:
+        """The permission an ``insufficient_scope`` refusal names, which a door's challenge repeats; "" for any other."""
+
+        if self.code != Code.INSUFFICIENT_SCOPE or not isinstance(self.details, Mapping):
+            return ""
+        return str(self.details.get("scope", ""))
+
+    def envelope(self) -> dict[str, Any]:
+        """The envelope a door answers it in (``RefusalEnvelope``)."""
+
+        error: dict[str, Any] = {"code": self.code, "message": self.said}
+        if self.details is not None:
+            error["details"] = self.details
+        if self.retry_after is not None:
+            error["retry_after"] = self.retry_after
+        return {"ok": False, "error": error}
+
+
 class HostRefusal(Exception):
-    """A refusal whose ``reason`` every adapter may show as it stands."""
+    """The one way HQ refuses: raised with the ``Refused`` it carries, which
+    every adapter answers as it stands, or as one of the families below with
+    its sentence, under the family's ``code``."""
 
     code: ClassVar[Code]
 
-    def __init__(self, reason: Sentence, *, details: RefusalDetails | None = None, settles: bool = False) -> None:
-        super().__init__(reason)
-        self.reason = reason
-        # What gets past the refusal, as the envelope's ``details`` carries it.
-        self.details = details
-        # Whether what refuses it ends by itself while HQ watches.
-        self.settles = settles
+    def __init__(
+        self, reason: Sentence | Refused, *, details: RefusalDetails | None = None, settles: bool = False
+    ) -> None:
+        self.refused = (
+            reason if isinstance(reason, Refused) else Refused(reason, settles=settles, details=details, code=self.code)
+        )
+        super().__init__(self.refused.said)
+
+    @property
+    def reason(self) -> Sentence:
+        return cast("Sentence", self.refused.said)
 
     # Its words are ``reason`` as written: words worded afresh where they are
     # read (``moments.Fresh``) stay so, where ``Exception`` would copy them

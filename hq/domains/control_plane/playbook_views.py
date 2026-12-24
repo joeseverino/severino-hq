@@ -111,10 +111,9 @@ class ProposalDecisionView(CommandPress):
 
     success_url_name = "control_plane:playbooks"
 
-    def went_to(self, answer):
-        if answer["ok"] or (scan := scan_result(self.kwargs["proposal"])) is None:
-            return super().went_to(answer)
-        return entry_url(scan)
+    def refused_to(self):
+        scan = scan_result(self.kwargs["proposal"])
+        return super().refused_to() if scan is None else entry_url(scan)
 
 
 class ProposalAdoptView(ProposalDecisionView):

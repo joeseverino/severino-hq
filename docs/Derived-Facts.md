@@ -115,10 +115,9 @@ Rules:
   "<part> not read: missing <permissions>". The sweep's result (`kinds`) uses
   the same words, and `Not connected` for a kind no connection reads. A part
   the service does not offer on its subject (a plan without the feature, a
-  setting that leaves it off, a registry that takes no app token for a private
-  image) is refused as `unoffered`: a limit no permission lifts, so the kind
-  still reads **Readable**, counts toward no connection's state, and says the
-  part beneath it.
+  setting that leaves it off) is refused as `unoffered`: a limit no permission
+  lifts, so the kind still reads **Readable**, counts toward no connection's
+  state, and says the part beneath it.
 - **A join key is a member's type.** A record attaches to a machine, a
   service, a zone or a container through the members typed as what they name
   (`hq/domains/control_plane/observations/join_keys.py`): `Hostname`,
@@ -490,9 +489,9 @@ its image's digest records (`Repository.commit_of`), for an image a repository
 HQ reads deploys: an image promoted from its pull request names that head, a
 commit no branch holds. Only an image no deployment records is named by its own
 label or provenance. HQ's release panel reads the same rule, and says what root's
-hq-host found of the image's signature before deploying it, as the deploy's
-outcome in `deploy/outcomes.json` declares it (`Repository.verification_said`), in
-the words the container step says it.
+hq-host found of the signature on the image production runs before deploying
+it, as that deploy's outcome in `deploy/outcomes.json` declares it
+(`Repository.verification_said`), in the words the container step says it.
 `request.path.request_path(request)` is the connection page's projection and
 the `request.path` read. HQ also records which devices reached it
 (`hq.request_path`, read by `request`: per source device, how it arrived, last

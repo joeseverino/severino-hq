@@ -2,7 +2,7 @@
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
+from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.providers import PROVIDERS
 
 from . import trusted_networks
@@ -17,7 +17,7 @@ from .reading_facts import OnEachConnection
 from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants
 from .tone import Tone
 from .ui import agreed, counted, ended
-lazy from .infrastructure import enabled_resources
+lazy from .tailnet import declaration
 
 
 def _several(names: tuple[str, ...]) -> str:
@@ -68,7 +68,7 @@ def _managed_policy(_finding: Finding, _node: object) -> str:
     re-derive from the declaration and write through the gated policy kind,
     so a person still consents; "" where HQ declares none."""
 
-    return next((resource.key for resource in enabled_resources() if resource.kind == TAILNET_POLICY_KIND), "")
+    return declaration()
 
 
 def _grant_reaches_only_loopback(estate: FindingEstate) -> tuple[Finding, ...]:

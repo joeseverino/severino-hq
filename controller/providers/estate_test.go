@@ -870,9 +870,6 @@ func refusalsOf(request string) []spoiled {
 	case strings.HasSuffix(request, "/token"):
 		// What refuses to exchange a credential refuses the credential.
 		permission = credential
-	case strings.Contains(request, "ghcr.io"):
-		// The registry answers an app's token 401 for a private image.
-		credential = permission
 	}
 	found := []spoiled{
 		{"the credential refused", fault{status: http.StatusUnauthorized}, credential},

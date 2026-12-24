@@ -451,7 +451,6 @@ def describe_providers() -> dict[str, Any]:
                 "kind": provider.kind,
                 "label": provider.label,
                 "summary": provider.summary,
-                "destructive": provider.destructive,
                 "public_effect": provider.public_effect,
                 # Said out loud in the contract, so a caller can know before it
                 # calls that this kind waits for a person, rather than

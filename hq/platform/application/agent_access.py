@@ -54,14 +54,12 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .moments import moment
 from .projection import projected
-from .record_errors import InputError
+from .record_errors import InputError, Refused
 from .records.saves import held
 from .refusal_codes import Code
-from .refusal_status import Refusal
 from .sessions import SIGN_OUT, SignOutCommand, sign_out
 from .titled import Titled
 from .tokens import Ungranted
-from .ui import ended
 lazy from .capabilities import capability_registry
 lazy from .derived_inputs import Blocked, blocked as derived_blocked
 lazy from .infrastructure import ManagedResourceCommand, declaration, save_sourced
@@ -121,41 +119,25 @@ def held_askers(*, drawn: bool = False) -> Q:
     return held
 
 
-@dataclass(frozen=True, slots=True)
-class AgentRefusal:
-    """Why a caller may do nothing right now: a code a client keys on, and a sentence for it."""
-
-    code: Code
-    reason: str
-    # What the thing that refused said, which its audit row keeps as well.
-    detail: str = ""
-
-    @property
-    def refusal(self) -> Refusal:
-        """What every door answers."""
-
-        return Refusal(self.code, self.reason)
-
-
-AGENTS_PAUSED = AgentRefusal(Code.AGENTS_PAUSED, "An operator paused all agents in HQ. Try again later.")
-AGENT_BLOCKED = AgentRefusal(Code.AGENT_BLOCKED, "An operator blocked this client in HQ.")
-DEVICE_AWAITING_APPROVAL = AgentRefusal(
-    Code.DEVICE_AWAITING_APPROVAL,
+AGENTS_PAUSED = Refused("An operator paused all agents in HQ. Try again later.", code=Code.AGENTS_PAUSED)
+AGENT_BLOCKED = Refused("An operator blocked this client in HQ.", code=Code.AGENT_BLOCKED)
+DEVICE_AWAITING_APPROVAL = Refused(
     "This client is not approved on this device yet. Once it is approved on HQ's Agents page, the next call runs.",
+    code=Code.DEVICE_AWAITING_APPROVAL,
 )
-DEVICE_BLOCKED = AgentRefusal(
-    Code.DEVICE_BLOCKED,
+DEVICE_BLOCKED = Refused(
     "An operator blocked this client on this device. It can be allowed again on HQ's Agents page.",
+    code=Code.DEVICE_BLOCKED,
 )
-DEVICE_UNKNOWN = AgentRefusal(
-    Code.DEVICE_UNKNOWN,
+DEVICE_UNKNOWN = Refused(
     "No tailnet device sent this call, so HQ refused it. Call HQ over the tailnet from the agent's device, "
     "then approve that device on HQ's Agents page.",
+    code=Code.DEVICE_UNKNOWN,
 )
-TAILNET_UNAVAILABLE = AgentRefusal(
-    Code.TAILNET_UNAVAILABLE,
+TAILNET_UNAVAILABLE = Refused(
     "HQ could not ask tailscaled which device sent this call, so HQ refused it. "
     "Try again. If it keeps failing, check tailscaled on HQ's host.",
+    code=Code.TAILNET_UNAVAILABLE,
 )
 _DEVICE_REFUSALS = {
     DeviceStanding.AWAITING: DEVICE_AWAITING_APPROVAL,
@@ -164,17 +146,14 @@ _DEVICE_REFUSALS = {
 _UNPLACED_REFUSALS = {Code.DEVICE_UNKNOWN: DEVICE_UNKNOWN, Code.TAILNET_UNAVAILABLE: TAILNET_UNAVAILABLE}
 
 
-def unplaced(refused: Code, detail: str = "") -> AgentRefusal:
+def unplaced(code: Code, detail: str = "") -> Refused:
     """The refusal of a call the tailnet could not place, with the daemon's own words where it has any."""
 
-    refusal = _UNPLACED_REFUSALS[refused]
-    if not detail:
-        return refusal
-    said = ended(f"tailscaled said: {detail}")
-    return AgentRefusal(refusal.code, f"{refusal.reason} {said}", said)
+    refused = _UNPLACED_REFUSALS[code]
+    return replace(refused, said=f"{refused.said} {detail}") if detail else refused
 
 
-def refusal(principal: Principal) -> AgentRefusal | None:
+def refusal(principal: Principal) -> Refused | None:
     """The refusal that applies to this caller now, or None when it may act.
 
     The one question both doors ask of the principal they authenticated,
@@ -188,7 +167,7 @@ def refusal(principal: Principal) -> AgentRefusal | None:
     standing = agent_devices.standing(principal)
     if (device := _DEVICE_REFUSALS.get(standing)) is not None:
         row = agent_devices.where(principal)
-        return AgentRefusal(device.code, f"{device.reason} Its row there: {row}") if row else device
+        return replace(device, said=f"{device.said} Its row there: {row}") if row else device
     if principal.interface in paused_interfaces():
         return AGENTS_PAUSED
     return None
@@ -590,7 +569,7 @@ class DeclaredAPI:
             return principal
         held = frozenset(capability for capability in principal.capabilities if str(capability) in allowed)
         if not held:
-            raise Ungranted(replace(principal, capabilities=frozenset()))
+            raise Ungranted.of(replace(principal, capabilities=frozenset()))
         return replace(principal, capabilities=held)
 
     def allowed(self, client_id: str, person_key: str) -> frozenset[str] | None:

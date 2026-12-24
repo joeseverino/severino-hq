@@ -50,7 +50,7 @@ from .sealed_secrets import SEALS
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability, Principal
 from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, ROUTES_WAITING, TAILNET_KIND
-lazy from .topology_estate import machine_nodes, stood_for
+lazy from .topology_estate import stood_for
 
 RECORD = managed()
 
@@ -358,7 +358,7 @@ class ResourceSearchDefinition(SearchDefinition):
 
     @override
     def url(self, instance: Any) -> str:
-        entity = Reference.parse(stood_for(instance, machine_nodes()))
+        entity = Reference.parse(stood_for(instance))
         return page_url(entity.kind, entity.identity) if entity else services.home_url(instance)
 
     @override

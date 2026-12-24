@@ -52,7 +52,6 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.instance_rows import close_ended, rows, work_ended
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
-from hq.platform.application.refusal_status import refused
 from hq.platform.application.resource_operations import cancel_waiting
 from hq.platform.application.restart_flow import RESTART, ask_due
 from hq.platform.application.run_evidence import RunEvent, TaskOutcome
@@ -796,9 +795,7 @@ def asks_to_approve(update: dict[str, Any], repository: str) -> None:
     asked = {"repository": repository, "number": update["number"], "head_sha": update["head"]}
     with doors.mcp():
         observe(agent)
-        answer = run_capability(APPROVE_UPDATE, asked, principal=agent, idempotency_key="example-approve-update").answer
-    if not is_held(answer):
-        raise RuntimeError(f"The agent's approval was not held for a person: {answer}")
+        doors.held(run_capability(APPROVE_UPDATE, asked, principal=agent, idempotency_key="example-approve-update"))
 
 
 def proposed() -> None:
@@ -1277,9 +1274,7 @@ def _held(manifest, host, agent, owner) -> None:
     ruled(owner, name, CapabilityRule.Rule.APPROVE)
     key = f"example-held-run-{manifest.id}"
     with doors.mcp():
-        answer = run_capability(name, {"hosts": [host]}, principal=agent, idempotency_key=key).answer
-    if not is_held(answer):
-        raise RuntimeError(f"The agent's run was not held for a person: {answer}")
+        doors.held(run_capability(name, {"hosts": [host]}, principal=agent, idempotency_key=key))
 
 
 def _asked(
@@ -1404,12 +1399,9 @@ def _ran(
     page asks it, pressed for the workflow ``instance`` where its link names
     one; the estate stops where a step it builds on is refused."""
 
-    answer = run_capability(
-        name, payload, principal=principal, target=target, idempotency_key=key, instance=instance
-    ).answer
-    if refused(answer):
-        raise RuntimeError(f"The estate's {name} was refused: {answer}")
-    return answer
+    return doors.done(
+        run_capability(name, payload, principal=principal, target=target, idempotency_key=key, instance=instance)
+    )
 
 
 @contextmanager
