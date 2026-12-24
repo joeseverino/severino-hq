@@ -485,6 +485,7 @@ DNS_RECORD = ProviderSpec(
     key_hint=_dns_record_key_hint,
     name=_dns_record_name,
     origin=_dns_record_origin,
+    leads_by=("zone", "name", "record_type", "content", "priority", "proxied"),
     created_from="zone",
     removal_note=_dns_record_removal_note,
 )

@@ -14,8 +14,10 @@ from hq.platform.core.network import split_host_port
 
 from ..certificate_authorities import npm_issuer
 from ..connection_shapes import LOGIN
+from ..names import HOST_PATTERN, HOSTNAME_LENGTH
 from ..observations import npm as readings
 from ..provider_spec import (
+    WRITTEN_AS_IS,
     ConnectionKind,
     NameContext,
     ProviderModel,
@@ -100,7 +102,8 @@ class NPMProxyHostSpec(ProviderModel):
         )
     )
     forward_host: RequiredText = Field(
-        max_length=255,
+        max_length=HOSTNAME_LENGTH,
+        pattern=HOST_PATTERN,
         title="Send traffic to",
         description="The service's address, usually an internal IP.",
     )
@@ -145,13 +148,17 @@ class NPMProxyHostSpec(ProviderModel):
     )
     advanced_config: Annotated[
         str,
+        WRITTEN_AS_IS,
+        Describe(
+            "Passed through as-is. Usually blank.",
+            api="Only a signed-in person changes it. Leave it out to keep what is there.",
+        ),
         Checked(
             _no_body_limit, Reason("body_limit_has_its_field", "must leave client_max_body_size to Largest request")
         ),
     ] = Field(
         default="",
         title="Extra nginx configuration",
-        description="Passed through as-is. Usually blank.",
         json_schema_extra={"contentMediaType": "text/x-nginx-conf"},
     )
     client_max_body_size: int | None = Field(
@@ -280,6 +287,7 @@ DEFINITION = ProviderSpec(
     hostnames=lambda spec: tuple(spec["domain_names"]),
     certificate=lambda spec: str(spec.get("certificate_resource", "") or ""),
     origin=lambda spec: f"{spec['forward_host']}:{spec['forward_port']}",
+    leads_by=("domain_names", "forward_scheme", "forward_host", "forward_port", "access_list_id", "serving"),
     seed=_seed,
     _from_record=_from_record,
     readout=lambda spec, status: (

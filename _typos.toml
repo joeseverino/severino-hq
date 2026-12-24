@@ -66,3 +66,7 @@ feilds = "feilds"
 goood = "goood"
 limti = "limti"
 optinal = "optinal"
+
+[default.extend-identifiers]
+# Renovate's own name for the setting.
+minimumReleaseAgeBehaviour = "minimumReleaseAgeBehaviour"

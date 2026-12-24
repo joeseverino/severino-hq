@@ -599,67 +599,50 @@ func unitsToRestore(kept, failed unitFiles) unitFiles {
 // wrote since is discarded: it never became healthy. A start of it may still
 // be under way and about to keep that copy, so HQ is stopped before one is
 // looked for.
-func (d *Deployer) restoreSchema(ctx context.Context, kept *undo) (err error) {
+func (d *Deployer) restoreSchema(ctx context.Context, kept *undo) error {
 	if kept.overlaps {
 		return nil
 	}
-	dir, err := os.OpenRoot(kept.data)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	defer dir.Close()
-	// A request the held port queues starts HQ, which waits for this first.
-	release, err := flock.Lock{Path: d.WebLock, Wait: StopBound}.Exclusive(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, d.run(ctx, "systemctl", "stop", WebSocketUnit))
+	return d.halted(ctx, func() error {
+		snapshot := filepath.Join(kept.data, SchemaSnapshot)
+		if _, err := os.Lstat(snapshot); errors.Is(err, os.ErrNotExist) {
+			return nil
 		}
-		release()
-	}()
-	if err := d.run(ctx, "systemctl", "stop", hostcore.WebUnit); err != nil {
-		return fmt.Errorf("could not stop HQ to restore its database: %w", err)
-	}
-	if err := dir.Rename(SchemaSnapshot, Database); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	// The log of the migrated database is not this one's.
-	for _, log := range []string{Database + "-wal", Database + "-shm"} {
-		if err := removeIn(kept.data, log); err != nil {
+		if err := tradeDatabase(snapshot, filepath.Join(kept.data, Database)); err != nil {
 			return err
 		}
-	}
-	fmt.Fprintln(d.Out, "Restored the database as it was before the release migrated it.")
-	return nil
+		fmt.Fprintln(d.Out, "Restored the database as it was before the release migrated it.")
+		return errors.Join(removeIn(kept.data, SchemaSnapshot), removeIn(kept.data, SchemaSnapshot+"-wal"), removeIn(kept.data, SchemaSnapshot+"-shm"))
+	}, hostcore.WebUnit)
 }
 
 // still stops every timer and path unit the tree ships that is active, so
 // nothing starts against a half-replaced release, and returns them.
 func (d *Deployer) still(ctx context.Context) ([]string, error) {
-	shipped, err := Shipped(d.UnitDir())
-	if err == nil {
-		shipped, err = Reported(d.UnitDir(), shipped)
-	}
-	var held []string
-	for _, name := range shipped {
-		if !strings.HasSuffix(name, ".timer") && !strings.HasSuffix(name, ".path") {
-			continue
-		}
-		state, unread := d.unit(ctx, name)
-		if err = errors.Join(err, unread); state.up() {
-			held = append(held, name)
-		}
-	}
+	held, err := d.up(ctx)
+	held = slices.DeleteFunc(held, func(name string) bool {
+		return !strings.HasSuffix(name, ".timer") && !strings.HasSuffix(name, ".path")
+	})
 	if len(held) > 0 {
 		_ = d.run(ctx, "systemctl", append([]string{"stop"}, held...)...)
 	}
 	return held, err
+}
+
+// up is every unit the tree ships that is active.
+func (d *Deployer) up(ctx context.Context) ([]string, error) {
+	shipped, err := Shipped(d.UnitDir())
+	if err == nil {
+		shipped, err = Reported(d.UnitDir(), shipped)
+	}
+	var active []string
+	for _, name := range shipped {
+		state, unread := d.unit(ctx, name)
+		if err = errors.Join(err, unread); state.up() {
+			active = append(active, name)
+		}
+	}
+	return active, err
 }
 
 // hold stills the host and waits for the runs under way. It takes the deploy

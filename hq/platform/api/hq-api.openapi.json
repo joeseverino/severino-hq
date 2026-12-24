@@ -23926,7 +23926,7 @@
           "advanced_config": {
             "contentMediaType": "text/x-nginx-conf",
             "default": "",
-            "description": "Passed through as-is. Usually blank.",
+            "description": "Passed through as-is. Usually blank. Only a signed-in person changes it. Leave it out to keep what is there.",
             "title": "Extra nginx configuration",
             "type": "string"
           },
@@ -23983,8 +23983,9 @@
           },
           "forward_host": {
             "description": "The service's address, usually an internal IP.",
-            "maxLength": 255,
+            "maxLength": 253,
             "minLength": 1,
+            "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+|\\[[0-9A-Fa-f]*:[0-9A-Fa-f:.]+\\])$",
             "title": "Send traffic to",
             "type": "string"
           },
@@ -35444,6 +35445,7 @@
             "default": "",
             "description": "Caddy only. The directory the certificate and key are written to.",
             "maxLength": 500,
+            "pattern": "^(?:|(?:/[A-Za-z0-9._-]+)+/?)$",
             "title": "Certificate directory",
             "type": "string"
           },

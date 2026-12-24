@@ -7604,8 +7604,9 @@
           },
           "forward_host": {
             "description": "The service's address, usually an internal IP.",
-            "maxLength": 255,
+            "maxLength": 253,
             "minLength": 1,
+            "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+|\\[[0-9A-Fa-f]*:[0-9A-Fa-f:.]+\\])$",
             "type": "string"
           },
           "forward_port": {
@@ -7656,7 +7657,7 @@
           },
           "advanced_config": {
             "default": "",
-            "description": "Passed through as-is. Usually blank.",
+            "description": "Passed through as-is. Usually blank. Only a signed-in person changes it. Leave it out to keep what is there.",
             "type": "string"
           },
           "client_max_body_size": {

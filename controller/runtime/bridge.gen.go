@@ -3952,7 +3952,7 @@ type NPMProxyHostSpec struct {
 	// AccessListID An Nginx Proxy Manager access list id. 0 means none.
 	AccessListID int `json:"access_list_id"`
 
-	// AdvancedConfig Passed through as-is. Usually blank.
+	// AdvancedConfig Passed through as-is. Usually blank. Only a signed-in person changes it. Leave it out to keep what is there.
 	AdvancedConfig string `json:"advanced_config"`
 
 	// BlockExploits Nginx Proxy Manager's built-in request filtering.

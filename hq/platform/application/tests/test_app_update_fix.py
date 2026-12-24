@@ -12,6 +12,7 @@ from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import managing_everything, operator
 
+from .. import restore
 from ..app_updates import app_updates, update_state
 from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
@@ -164,8 +165,13 @@ class ProposedFixTests(TestCase):
             (committed,) = pull()["files"]
             self.read(PASSED, files=[committed, committed | {"path": "compose/app/.env"}], changed_files=2)
 
+        def restored_from_a_backup():
+            restore.settle()
+            self.read(PASSED)
+
         for ended, step, said in (
             (failing, "Checks", "scan"),
+            (restored_from_a_backup, "Approve", restore.RESTORED),
             (may_no_longer_run_its_playbook, "Approve", ""),
             (another_commit, "Approve", "Its branch has a commit HQ did not make"),
             (another_file, "Approve", ""),

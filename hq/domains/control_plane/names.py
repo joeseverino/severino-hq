@@ -12,6 +12,8 @@ from typing import Any
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 HOSTNAME_PATTERN = rf"^{_LABEL}(?:\.{_LABEL})*\.?$"
 HOSTNAME_LENGTH = 253
+# Where something answers: a DNS name or an address, an IPv6 one bare or in brackets.
+HOST_PATTERN = rf"^(?:{HOSTNAME_PATTERN[1:-1]}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+|\[[0-9A-Fa-f]*:[0-9A-Fa-f:.]+\])$"
 _HOSTNAME = re.compile(HOSTNAME_PATTERN)
 
 

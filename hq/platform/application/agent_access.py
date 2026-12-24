@@ -231,12 +231,16 @@ def set_agents_paused(command: AgentAccessCommand, *, principal: Principal) -> A
     """Set, not toggle, so a repeated request cannot undo itself. People only."""
 
     person(principal)
+    pause_agents(paused=command.paused)
+    return {"ok": True, "paused": command.paused}
+
+
+def pause_agents(*, paused: bool) -> None:
     row = AgentAccess.objects.select_for_update().filter(pk=1).first() or AgentAccess(pk=1)
-    if row.paused != command.paused:
-        row.paused = command.paused
+    if row.paused != paused:
+        row.paused = paused
         say_on_save(row, "Agents paused" if row.paused else "Agents resumed")
         row.save()
-    return {"ok": True, "paused": row.paused}
 
 
 @dataclass(frozen=True, slots=True)

@@ -333,15 +333,28 @@ def fixes_due() -> None:
     is said on its press, which the update shows until it is asked again,
     and ends it: only a new press carries the fix on."""
 
-    for fix in map(fix_in, SEQUENCE.open().values()):
-        if fix is None or fix.refused is not None:
-            continue
+    for fix in _waiting():
         try:
             with transaction.atomic():
                 merge_fix(fix.asked, fix.head)
         except HostRefusal as refused:
-            said = {THEN: {REFUSED: str(refused)}}
-            OperationRequest.objects.filter(pk=fix.asked.pk).update(result={**(fix.asked.result or {}), **said})
+            _refuse(fix, str(refused))
+
+
+def refuse_fixes(said: str) -> None:
+    """Refuse the merge of every fix still waiting for its checks, in the words of ``said``."""
+
+    for fix in _waiting():
+        _refuse(fix, said)
+
+
+def _waiting() -> list[Fix]:
+    return [fix for fix in map(fix_in, SEQUENCE.open().values()) if fix is not None and fix.refused is None]
+
+
+def _refuse(fix: Fix, said: str) -> None:
+    result = {**(fix.asked.result or {}), THEN: {REFUSED: said}}
+    OperationRequest.objects.filter(pk=fix.asked.pk).update(result=result)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:

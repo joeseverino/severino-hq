@@ -133,6 +133,11 @@ started=$SECONDS
 host_run release "$image"
 docker "${run[@]}" >"$log" 2>&1 || failed "Image not migrated" "The release phase failed."
 migrated=$((SECONDS - started))
+if [ -n "${UPGRADE_FROM:-}" ]; then
+  # The web then starts on it as `hq-host restore` leaves an archive's database.
+  host_run release "$image" python manage.py release --restored
+  docker "${run[@]}" >"$log" 2>&1 || failed "Not restored" "The release phase did not ready $UPGRADE_FROM's database as a restore does."
+fi
 
 started=$SECONDS
 host_run web "$image"

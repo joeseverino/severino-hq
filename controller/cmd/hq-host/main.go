@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -129,6 +130,13 @@ var commands = []command{
 	}},
 	{usage.Form{Words: "backup", Does: "back up HQ's volumes: database, uploads and exports"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(machine(c.stdout).Backup(ctx, c.getenv))
+	}},
+	{usage.Form{Words: "restore ARCHIVE", Does: "put HQ back as ARCHIVE, a decrypted one or the directory it was extracted to, holds it, or change nothing and say why"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Restore(ctx, values[0], func(asked string) bool {
+			fmt.Fprint(c.stdout, asked, "\nType restore to go on: ")
+			answer, _ := bufio.NewReader(c.stdin).ReadString('\n')
+			return strings.TrimSpace(answer) == "restore"
+		}))
 	}},
 	{usage.Form{Words: "unit --serve", Does: "stop, start or restart the unit a container names, as one request on stdin asks (package unit)"}, true, func(ctx context.Context, c call, _ []string) int {
 		return unit.Main(ctx, c.euid, c.stdin, c.stdout, systemd.Units())

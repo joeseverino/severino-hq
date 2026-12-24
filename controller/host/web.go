@@ -245,17 +245,17 @@ func (w Web) container() container {
 	return box
 }
 
-// releasePhase runs web's release phase (ReleaseArgs) to its end, its output
+// releasePhase runs web's release phase (ReleaseArgs, of command) to its end, its output
 // in log, for no longer than bound. A container still running then prints
 // every process's stacks, given grace to, before it is removed, so the log
 // says where it stood. It says "ok", "failed" or "timeout", and how long it
 // ran. A run the caller cancels ends the same way, as a timeout.
-func releasePhase(ctx context.Context, docker func(context.Context, ...string) *hostcore.Cmd, web Web, bound, grace time.Duration, log io.Writer) (string, time.Duration) {
+func releasePhase(ctx context.Context, docker func(context.Context, ...string) *hostcore.Cmd, web Web, bound, grace time.Duration, log io.Writer, command ...string) (string, time.Duration) {
 	name := web.name() + ReleaseSuffix
 	ended := context.WithoutCancel(ctx)
 	// One a killed run left holds the name.
 	_ = docker(ended, removal(name)...).Run()
-	args := web.ReleaseArgs()
+	args := web.ReleaseArgs(command...)
 	fmt.Fprintf(log, "$ docker %s\n", strings.Join(args, " "))
 	started := time.Now()
 	// Not ctx: cancelling it would kill the client and leave the container.
