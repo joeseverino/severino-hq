@@ -30,7 +30,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     ProviderConnection,
 )
-from hq.domains.control_plane.observations.github import COMPOSE_KEPT
+from hq.domains.control_plane.observations.github import COMPOSE_KEPT, Deployment
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
@@ -47,12 +47,12 @@ from hq.platform.application.security import (
     Principal,
     web_principal,
 )
-from hq.platform.core.example_estate import automation, doors
+from hq.platform.core.example_estate import automation, doors, rehearsals
 from hq.platform.core.models import AuditLog
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.jobs.runner import SCHEDULER
-lazy from hq.platform.application import history
+lazy from hq.platform.application import history, release_snapshots
 lazy from hq.platform.application.approvals import REQUEST
 lazy from hq.platform.application.facts import every_snapshot
 lazy from hq.platform.application.instance_rows import close_ended
@@ -62,6 +62,7 @@ lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.core.attribution import own_operation
 lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE
 lazy from hq.platform.core.database import optimize
+lazy from hq.platform.core.example_estate.work import release_readings
 
 VENDORS = (
     "Example Hosting",
@@ -549,6 +550,35 @@ def _names(scale: float) -> list[tuple[str, str]]:
 _ADDRESS = {f"lab-{index}": f"192.0.2.{10 + index}" for index in range(1, 7)}
 
 
+def _releases(scale: float) -> None:
+    """Every release HQ kept readings of, two a day, each its whole walk of the
+    pages, so what reads them all shows what it costs."""
+
+    changes = (rehearsals.LIGHTER, rehearsals.ROWS, rehearsals.FEWER, rehearsals.QUERIES)
+    with doors.controller("sweep"):
+        for at in range(_count(scale, 64)):
+            release = rehearsals.Release(
+                f"bench-{at}",
+                f"Example change {at}",
+                None,
+                0.5 + at / 2,
+                memory_mb=70 + at % 9,
+                changes=((at % 30, changes[at % len(changes)]),),
+            )
+            kept = release_readings(release, at)
+            deployment = Deployment(
+                environment="production",
+                sha=release.sha,
+                subject=release.subject,
+                image=release.image,
+                state="inactive" if at else "success",
+                outcome=release.outcome,
+                created_at=kept.went_live_at,
+                ended_at=kept.went_live_at,
+            )
+            release_snapshots.keep(release.sha, kept, (deployment,))
+
+
 def _hosts(scale: float) -> list[ManagedResource]:
     """The machines, their devices and the connections that reach them."""
 
@@ -840,6 +870,7 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
     jobs = _jobs(scale, user)
     _events(scale)
     _analytics(rng, scale, today)
+    _releases(scale)
     hosts = _hosts(scale)
     # Before the records that grow with scale: each run reads every declaration
     # as it is asked, claimed and reported, so they would make the seed's time

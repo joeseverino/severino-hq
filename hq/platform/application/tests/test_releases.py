@@ -62,7 +62,10 @@ class ReleaseTests(TestCase):
         hq = internal_principal(doors.CONTROLLER)
         with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
             found = release_snapshots.settle()
-        return release_snapshots.loaded(found) if found is not None else None
+        return release_snapshots.every_reading()[found.commit] if found is not None else None
+
+    def measured_on(self, taken) -> set[Testbed]:
+        return {testbed for testbed, _measure, _subject in taken.totals}
 
     def up(self, started: datetime, read: datetime) -> None:
         """HQ's container, started at ``started``, as a sweep read it at ``read``."""
@@ -93,9 +96,9 @@ class ReleaseTests(TestCase):
         )
 
         # Its start is the running pass's, so no run time is kept of it.
-        runs = [each for each in self.settle().measurements if each.measure == UNIT_RUN.name]
+        runs = [subject for _testbed, measure, subject in self.settle().totals if measure == UNIT_RUN.name]
 
-        self.assertNotIn(CONTROLLER_UNIT, [each.subject for each in runs])
+        self.assertNotIn(CONTROLLER_UNIT, runs)
 
     def test_a_release_keeps_its_rehearsal_at_once_and_production_in_the_pass_due_as_its_container_settles(self):
         store(REHEARSAL_KIND, rehearsal())
@@ -103,7 +106,7 @@ class ReleaseTests(TestCase):
         self.up(started, timezone.now())
         # Everything a sweep reads was read just now, so no sweep is due.
         ProviderInventory.objects.update(read_at=timezone.now(), observed_at=timezone.now())
-        self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL,))
+        self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL})
         settles = started + SETTLE
         self.assertEqual(cadence.next_due(), settles)
         self.assertFalse(sweep_due()["due"])
@@ -121,7 +124,7 @@ class ReleaseTests(TestCase):
         with frozen(now):
             self.up(started, now)
             ProviderInventory.objects.filter(kind__in=read["kinds"]).update(read_at=now, observed_at=now)
-            self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL, Testbed.PRODUCTION))
+            self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL, Testbed.PRODUCTION})
             self.assertFalse(sweep_due()["due"])
 
     # The estate's release went live days ago: the sweep's clocks and the
@@ -159,7 +162,7 @@ class ReleaseTests(TestCase):
                 ReleaseSnapshot.objects.filter(commit=RUNNING).delete()
                 store(REHEARSAL_KIND, held, age=age)
                 taken = self.settle()
-                self.assertEqual(taken and list(taken.pages(Testbed.REHEARSAL)), pages)
+                self.assertEqual(taken and list(taken.pages), pages)
                 self.assertEqual(bool(taken and taken.pages_unread), pages == [])
 
     def test_a_release_its_event_alone_told_is_kept_once_a_read_holds_it(self):
@@ -192,7 +195,7 @@ class ReleaseTests(TestCase):
     def test_a_commit_deployed_again_keeps_the_rehearsal_of_the_image_it_runs(self):
         store(REHEARSAL_KIND, rehearsal())
         self.up(timezone.now() - timedelta(minutes=61), timezone.now())
-        self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL, Testbed.PRODUCTION))
+        self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL, Testbed.PRODUCTION})
 
         # The same commit composed again, rehearsed, and deployed in its place.
         again = digest("hq", "deployed again")
@@ -222,7 +225,7 @@ class ReleaseTests(TestCase):
         recreated("hq", f"ghcr.io/example/hq:2.4.0@{again}")
         self.up(timezone.now() - timedelta(minutes=65), timezone.now())
 
-        self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/commands/"])
+        self.assertEqual(list(self.settle().pages), ["/commands/"])
 
     def test_a_release_githubs_page_no_longer_holds_says_what_it_said(self):
         sweep = next(action for action in ACTIONS if action.name == READINGS_ACTION)

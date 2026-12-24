@@ -13,6 +13,7 @@ from hq.platform.api.tests.tokens import ISSUER, _serving
 from hq.platform.application import roles
 from hq.platform.application.appearance import theme_for
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
+from hq.platform.application.pages import offered
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, web_principal
@@ -142,6 +143,21 @@ class WebPrincipalTests(TestCase):
             self.assertFalse(principal.permits(write))
         with no_default_role():
             self.assertEqual(_role(User.objects.create_superuser("example-admin")), "operator")
+
+    def test_a_link_is_offered_by_what_its_reader_may_open_now_whoever_asked_before(self):
+        """What an address opens is remembered for the process, and who may open it never is."""
+
+        log = reverse("core:audit_list")
+        viewer = User.objects.create_user("example-viewer")
+        roles.assign(viewer, Role.VIEWER)
+
+        self.assertTrue(offered(operator(), log))
+        self.assertFalse(offered(User.objects.get(pk=viewer.pk), log))
+        self.assertFalse(offered(None, log))
+        roles.assign(viewer, Role.OPERATOR)
+        self.assertTrue(offered(User.objects.get(pk=viewer.pk), log))
+        roles.assign(viewer, Role.VIEWER)
+        self.assertFalse(offered(User.objects.get(pk=viewer.pk), log))
 
     def test_a_viewer_chooses_their_own_theme_and_not_the_dashboard_everyone_shares(self):
         user = User.objects.create_user("example-person")

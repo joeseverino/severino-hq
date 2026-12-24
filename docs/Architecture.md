@@ -398,7 +398,9 @@ Six rules keep a page from waiting on a writer:
 A running HQ reports the same per request. Every response carries
 `Server-Timing: app;dur=<ms>`, and the access log line (`severino.request`,
 `duration_ms`) is written from the same measurement. A request at or over
-`SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning.
+`SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning, which
+names the derivations it `ran`, `awaited` from another thread and was served
+while `refreshing`, as its `Server-Timing` does.
 
 `hq/platform/core/tests/test_page_budgets.py` pins what each page's whole
 response costs against the same seed, at two sizes where a per-row read would

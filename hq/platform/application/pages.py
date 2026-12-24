@@ -17,7 +17,7 @@ from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse
-from django.urls import Resolver404, URLResolver, get_resolver, get_urlconf, resolve
+from django.urls import URLResolver, get_resolver, get_urlconf
 from django.utils.functional import Promise
 from django.views.generic.base import ContextMixin
 lazy from django.views import View
@@ -39,7 +39,7 @@ lazy from .record_errors import Refused
 lazy from .refusal_status import refusal_of
 lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
-lazy from .routes import routed
+lazy from .routes import routed, routed_to
 lazy from .security import (
     INTERNAL_INTERFACE,
     WEB_INTERFACE,
@@ -798,12 +798,9 @@ class Offering:
         return opens
 
     def _answers(self, path: str) -> bool:
-        try:
-            found = resolve(path)
-        except Resolver404:
-            # Where HQ routes nothing, a link is not HQ's to withhold.
-            return True
-        return self.opens(found.func, found.kwargs)
+        found = routed_to(path)
+        # Where HQ routes nothing, a link is not HQ's to withhold.
+        return found is None or self.opens(found.view, found.named)
 
     def tells(self, url: str | Promise) -> bool:
         """Whether they may be told of what the page at ``url`` reads: the page

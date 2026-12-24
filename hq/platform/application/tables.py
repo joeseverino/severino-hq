@@ -3,9 +3,10 @@
 import inspect
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import KW_ONLY, dataclass, field, replace
+from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from datetime import date, datetime
 from decimal import Decimal
+from operator import attrgetter
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Unpack
 from uuid import UUID
 
@@ -24,6 +25,7 @@ from .labels import Commit, Listed, as_later, as_opening, prose, restates, short
 from .linked import Linked
 from .moments import epoch
 from .pieces import Partial
+from .quoted import Quoted
 from .status_pill import Ink, pilled, status_pill
 from .tone import Phrase, Toned, words_and_tone
 from .web_addresses import web_url
@@ -226,6 +228,8 @@ class Cell:
     data: Mapping[str, str] = frozendict()
 
     def __post_init__(self) -> None:
+        if self.plain:
+            return
         held_data(self.data, "A cell")
         values = [
             bool(self.text or self.quoted or self.url or self.link),
@@ -419,6 +423,13 @@ class Cell:
         )
 
     @property
+    def plain(self) -> bool:
+        """Whether it says words and no more: whatever else a cell may declare
+        stands at its default, so cells alike but for their words are drawn alike."""
+
+        return type(self.text) in _WORDS and _beyond_words(self) == _NO_MORE_THAN_WORDS
+
+    @property
     def sort_value(self) -> str:
         """What it sorts by on the page (``data-sort``) where that is not its
         words: its declared ``sort``, else a moment's instant, an amount, or the
@@ -437,6 +448,13 @@ class Cell:
             return str(figure)
         return "" if words else next((said for each in (*self.parts, *self.lines) if (said := each.sort_value)), "")
 
+
+# The words drawn as written wherever they stand; a ``Phrase`` or an ``Age`` opens on a capital.
+_WORDS = frozenset({str, Figure, Code, Quoted})
+# What a plain cell declares beside its words: that it heads or names its row, and its role.
+_BEYOND_WORDS = tuple(each for each in fields(Cell) if each.name not in ("text", "name", "header", "role"))
+_beyond_words = attrgetter(*(each.name for each in _BEYOND_WORDS))
+_NO_MORE_THAN_WORDS = tuple(each.default for each in _BEYOND_WORDS)
 
 # What a declaration may answer for one value (``Cell.saying``).
 type Said = Cell | Answer | tuple[Said, ...] | Listed[Any] | EntityLink | Absent | str | date | Decimal | int | None
@@ -711,10 +729,20 @@ class Row:
         held_data(self.data, "A row")
 
     @property
+    def plain(self) -> bool:
+        """Whether it is its cells and no more, each of them plain."""
+
+        return _beyond_cells(self) == _NO_MORE_THAN_CELLS and all(cell.plain for cell in self.cells)
+
+    @property
     def controls(self) -> bool:
         """Whether it ends with a cell of controls."""
 
         return bool(self.actions or self.editor or self.mark or self.order or self.put_away or self.asks)
+
+
+_beyond_cells = attrgetter(*(each.name for each in fields(Row) if each.name != "cells"))
+_NO_MORE_THAN_CELLS = _beyond_cells(Row(()))
 
 
 @dataclass(frozen=True, slots=True)

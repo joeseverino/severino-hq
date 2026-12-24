@@ -52,6 +52,7 @@ STORED_PAGES = (
     "control_plane:containers",
     "control_plane:machines",
     "hq_self",
+    "releases:list",
     "zones:detail",
     "calendar:month",
     "search?q=example",

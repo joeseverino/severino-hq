@@ -7,7 +7,7 @@
     <tbody{% if group.group.id %} id="{{ group.group.id }}"{% endif %}{{ group.group.data|data_attributes }}>
       {% if group.group.label %}{% include "partials/_row_group.html" with label=group.group.label count=group.group.count folds=group.group.folds href=group.group.href attention=group.group.attention across=group.across only %}{% endif %}
       {% for row in group.rows %}
-        {% partial row %}
+        {% if row.drawn %}{{ row.drawn }}{% else %}{% partial row %}{% endif %}
       {% endfor %}
     </tbody>
     {% endfor %}

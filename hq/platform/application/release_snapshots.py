@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
+from django.db.models import QuerySet
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.observations.github import Deployment
@@ -36,12 +37,14 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNT
 from hq.platform.core.duties import earliest
 from hq.platform.core.models import ReleaseSnapshot
 
+from .derivations import derivation
 from .moments import moment
 from .page_measures import bytes_per_row, page_bytes, page_queries
 from .release_measures import (
     ANONYMOUS,
     CPU,
     FILE_CACHE,
+    JUDGED_ON,
     MEMORY,
     PAGE_HTML,
     PAGES,
@@ -59,6 +62,7 @@ from .release_measures import (
     Measure,
     Measurement,
     Testbed,
+    totals,
 )
 from .titled import Titled
 lazy from . import hq_self
@@ -99,29 +103,68 @@ class KeptRelease(BaseModel):
     measurements: tuple[Measurement, ...] = ()
 
     @property
-    def testbeds(self) -> tuple[Testbed, ...]:
-        return tuple(dict.fromkeys(each.testbed for each in self.measurements))
-
-    @property
     def read_live(self) -> bool:
         """Whether production's own figures were kept, its failed units among them."""
 
-        return Testbed.PRODUCTION in self.testbeds
-
-    def pages(self, testbed: Testbed) -> dict[str, dict[str, float]]:
-        """Each page's figures on ``testbed``, by its path, then by measure."""
-
-        found: dict[str, dict[str, float]] = {}
-        for each in self.measurements:
-            if each.testbed == testbed and each.of.per_page and each.subject:
-                found.setdefault(each.subject, {})[each.measure] = each.value
-        return found
+        return any(each.testbed == Testbed.PRODUCTION for each in self.measurements)
 
 
 def loaded(snapshot: ReleaseSnapshot) -> KeptRelease:
     """A stored snapshot, through its declared shape."""
 
     return KeptRelease.model_validate(snapshot.readings)
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseReading:
+    """What a kept release is read for, in plain values, which a cache hands
+    back for a fraction of what loading its every figure costs."""
+
+    # Whether HQ's own rehearsal measured it, which it is judged on.
+    rehearsed: bool
+    read_live: bool
+    failed: tuple[str, ...]
+    # Each extension's id and version.
+    extensions: tuple[tuple[str, str], ...]
+    pages_unread: str
+    # Its figures whole (``release_measures.totals``).
+    totals: dict[tuple[Testbed, str, str], float]
+    # Each page's figures in its rehearsal, by its path, then by measure.
+    pages: dict[str, dict[str, float]]
+
+
+def _reading(kept: KeptRelease) -> ReleaseReading:
+    pages: dict[str, dict[str, float]] = {}
+    judged = [each for each in kept.measurements if each.testbed == JUDGED_ON]
+    for each in judged:
+        if each.of.per_page and each.subject:
+            pages.setdefault(each.subject, {})[each.measure] = each.value
+    return ReleaseReading(
+        rehearsed=bool(judged),
+        read_live=kept.read_live,
+        failed=kept.failed,
+        extensions=tuple((each.id, each.version) for each in kept.extensions),
+        pages_unread=kept.pages_unread,
+        totals=totals(kept.measurements),
+        pages=pages,
+    )
+
+
+def readings_of(*commits: str) -> dict[str, ReleaseReading]:
+    """What HQ read of itself on each of ``commits`` it kept readings of."""
+
+    return _readings(ReleaseSnapshot.objects.filter(commit__in=commits))
+
+
+@derivation("releases.readings", reads=("core.ReleaseSnapshot",))
+def every_reading() -> dict[str, ReleaseReading]:
+    """What HQ read of itself on every release it kept readings of, by commit."""
+
+    return _readings(ReleaseSnapshot.objects.all())
+
+
+def _readings(rows: QuerySet[ReleaseSnapshot]) -> dict[str, ReleaseReading]:
+    return {row.commit: _reading(loaded(row)) for row in rows.exclude(readings={}).defer("deployments")}
 
 
 _DEPLOYMENTS = TypeAdapter(tuple[Deployment, ...])

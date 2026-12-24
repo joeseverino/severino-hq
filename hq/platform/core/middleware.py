@@ -84,6 +84,16 @@ def _timing(found: tuple[str, str, float | None]) -> str:
     return f'{kind};desc="{name}"' + ("" if milliseconds is None else f";dur={round(milliseconds, 2)}")
 
 
+def _derived(found: list[tuple[str, str, float | None]]) -> dict[str, list[str]]:
+    """What a request derived (``ran``), ``awaited`` and was served while
+    ``refreshing``: each kind's derivations by name, never what one was asked or answered."""
+
+    named: dict[str, dict[str, None]] = {}
+    for kind, name, _milliseconds in found:
+        named.setdefault(kind, {})[name] = None
+    return {kind: list(names) for kind, names in named.items()}
+
+
 def request_operation(path: str, *, operation_id: str) -> AbstractContextManager[None]:
     """A request for ``path`` as one operation: through the machine API or the
     web, named by the route it resolves to, under ``operation_id``, by whoever
@@ -177,6 +187,7 @@ class RequestContextMiddleware:
                         "path": request.path,
                         "status": response.status_code,
                         "duration_ms": duration_ms,
+                        **(_derived(derived) if slow else {}),
                     },
                 )
             return response

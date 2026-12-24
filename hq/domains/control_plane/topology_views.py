@@ -1,6 +1,7 @@
 """The topology workspace and the drill-in for one node."""
 
 from collections import Counter
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, override
@@ -37,6 +38,8 @@ from hq.platform.application.topology_model import (
     NODE_KIND_ORDER,
     RELATIONS,
     Topology,
+    TopologyEdge,
+    TopologyNode,
     TopologyRecord,
     TopologyTrace,
     edge_state,
@@ -131,7 +134,7 @@ def _lane(kind: str, items: list[dict[str, Any]]) -> dict[str, Any]:
 
 @dataclass(frozen=True, slots=True)
 class _Lanes:
-    """The map's cards by lane, what was held back by lane, and the focused one."""
+    """The map's cards by lane, and what was held back by lane."""
 
     groups: tuple[dict[str, Any], ...]
     shown: int
@@ -139,12 +142,9 @@ class _Lanes:
     # Each lane's held-back cards, counted in its nouns: a quiet lane whole,
     # and in any other only the cards nothing links to.
     held: tuple[str, ...]
-    # The focused node's body, drawn once in the panel below the lanes rather
-    # than inside its card.
-    detail: dict[str, Any] | None
 
     @classmethod
-    def of(cls, items: list[dict[str, Any]], *, everything: bool, focus: str) -> _Lanes:
+    def of(cls, items: list[dict[str, Any]], *, everything: bool) -> _Lanes:
         drawn: list[dict[str, Any]] = []
         held: Counter[str] = Counter()
         for item in items:
@@ -160,7 +160,6 @@ class _Lanes:
             shown=len(drawn),
             left_out=held.total(),
             held=tuple(_held(kind, count) for kind, count in held.items()),
-            detail=next((item for item in drawn if focus and item["node"].id == focus), None),
         )
 
 
@@ -268,9 +267,8 @@ class TopologyView(PageMixin, TemplateView):
         # The main lanes hold the quiet lanes and unlinked cards back until
         # asked. A lens or a trace is already a question, and shows its answer.
         lanes = _Lanes.of(
-            cls.node_items(topology, view, trace),
+            cls.cards(topology, view),
             everything=bool(active_lens or trace or everything),
-            focus=trace.focus if trace else "",
         )
         return {
             "topology_groups": lanes.groups,
@@ -278,7 +276,8 @@ class TopologyView(PageMixin, TemplateView):
             "topology_kinds": tuple(
                 {"value": group["kind"], "label": group["label"], "checked": True} for group in lanes.groups
             ),
-            "topology_detail": lanes.detail,
+            # The focused node's, drawn once in the panel beside the lanes, never in its card.
+            "topology_detail": cls.detail(topology, trace.focus, view, trace) if trace else None,
             "topology_legend": _Legend.of(lanes.groups),
             # The cards drawn, out of every card the view holds, those held
             # back too, and what is held back.
@@ -329,81 +328,21 @@ class TopologyView(PageMixin, TemplateView):
         )
 
     @classmethod
-    def node_items(
-        cls,
-        topology,
-        lens_name: str = "",
-        trace=None,
-        *,
-        only: str = "",
-    ) -> list[dict[str, Any]]:
-        """What the page states about each node, in projection order.
+    def cards(cls, topology: Topology, lens_name: str = "") -> list[dict[str, Any]]:
+        """Each node as its card on the map says it, in projection order."""
 
-        ``only`` narrows to one node: its relations still come from every edge,
-        so a node body fetched on its own says exactly what the page would.
-        """
-
-        by_id = {node.id: node for node in topology.nodes}
-        hops = dict(trace.hops) if trace else {}
         neighbors: dict[str, set[str]] = {node.id: set() for node in topology.nodes}
-        # Collapsing an edge to an undirected neighbor set answers "is this
-        # related" and throws away "how" and which end depends on which, the
-        # only part an operator is actually reading. Both ends get a row, so a
-        # node states its relationships from where it stands.
-        relations: dict[str, list[dict[str, Any]]] = {node.id: [] for node in topology.nodes}
+        degree: Counter[str] = Counter()
         for edge in topology.edges:
             if edge.source not in neighbors or edge.target not in neighbors:
                 continue
             neighbors[edge.source].add(edge.target)
             neighbors[edge.target].add(edge.source)
-            evidence = {
-                "detail": "" if edge.entities else edge.detail,
-                "entities": edge.entities,
-                "observed_age": cls._observed_age(edge.observed_at),
-                "observed_at": edge.observed_at,
-                "state": edge_state(edge),
-            }
-            relation = RELATIONS.get(edge.kind)
-            relations[edge.source].append(
-                {
-                    "direction": _toward(edge, edge.target),
-                    "rank": relation_rank(edge),
-                    "label": edge.label,
-                    "other": by_id[edge.target],
-                    "other_link": node_link(by_id[edge.target]),
-                    "url": cls._focus_link(edge.target, lens_name),
-                    **evidence,
-                }
-            )
-            relations[edge.target].append(
-                {
-                    "direction": _toward(edge, edge.source),
-                    "rank": relation_rank(edge),
-                    # Said from where this node stands: a machine "Serves" a
-                    # service that "Runs on" it.
-                    "label": relation.inverse if relation and relation.phrase else edge.label,
-                    "other": by_id[edge.source],
-                    "other_link": node_link(by_id[edge.source]),
-                    "url": cls._focus_link(edge.source, lens_name),
-                    **evidence,
-                }
-            )
+            degree.update((edge.source, edge.target))
         items = []
         for node in topology.nodes:
-            if only and node.id != only:
-                continue
-            rows = sorted(
-                relations[node.id],
-                key=lambda row: (
-                    ("in", "out", "").index(row["direction"]),
-                    row["rank"],
-                    row["label"],
-                    row["other"].label.casefold(),
-                ),
-            )
             link = node_link(node)
             lane = lane_of(node)
-            standing, apart = said_once(node.held)
             items.append(
                 {
                     "node": node,
@@ -417,16 +356,7 @@ class TopologyView(PageMixin, TemplateView):
                         else node.subtitle
                     ),
                     "neighbors": " ".join(sorted(neighbors[node.id])),
-                    "degree": len(rows),
-                    "relations": rows,
-                    "facts": (_traffic(node), *standing, _reading(node)),
-                    # What each other record of it says apart, under its name.
-                    "records": tuple(
-                        {"heading": _record_named(record), "facts": own}
-                        for record, own in zip(node.held, apart, strict=True)
-                        if record.id != node.id
-                    ),
-                    "hop": hops.get(node.id),
+                    "degree": degree[node.id],
                     "focus_url": cls._focus_link(node.id, lens_name),
                     "body_url": (
                         with_query(
@@ -434,11 +364,76 @@ class TopologyView(PageMixin, TemplateView):
                             {"node": node.id, **({"lens": lens_name} if lens_name else {})},
                         )
                     ),
-                    "inbound_url": cls._trace_url(node.id, "inbound", lens_name),
-                    "outbound_url": cls._trace_url(node.id, "outbound", lens_name),
                 }
             )
         return items
+
+    @classmethod
+    def detail(
+        cls, topology: Topology, node_id: str, lens_name: str = "", trace: TopologyTrace | None = None
+    ) -> dict[str, Any] | None:
+        """What the panel says of one node, drawn with the page that focuses
+        it or fetched on its own; None for a node the topology does not hold."""
+
+        by_id = {node.id: node for node in topology.nodes}
+        if (node := by_id.get(node_id)) is None:
+            return None
+        standing, apart = said_once(node.held)
+        return {
+            "node": node,
+            "link": node_link(node),
+            "relations": sorted(
+                (
+                    row
+                    for edge in topology.edges
+                    if node_id in (edge.source, edge.target) and edge.source in by_id and edge.target in by_id
+                    for row in cls._relations(edge, node_id, by_id, lens_name)
+                ),
+                key=lambda row: (
+                    ("in", "out", "").index(row["direction"]),
+                    row["rank"],
+                    row["label"],
+                    row["other"].label.casefold(),
+                ),
+            ),
+            "facts": (_traffic(node), *standing, _reading(node)),
+            # What each other record of it says apart, under its name.
+            "records": tuple(
+                {"heading": _record_named(record), "facts": own}
+                for record, own in zip(node.held, apart, strict=True)
+                if record.id != node.id
+            ),
+            "hop": dict(trace.hops).get(node.id) if trace else None,
+            "inbound_url": cls._trace_url(node.id, "inbound", lens_name),
+            "outbound_url": cls._trace_url(node.id, "outbound", lens_name),
+        }
+
+    @classmethod
+    def _relations(
+        cls, edge: TopologyEdge, node_id: str, by_id: Mapping[str, TopologyNode], lens_name: str
+    ) -> Iterator[dict[str, Any]]:
+        """``edge`` as the end ``node_id`` states it: how it stands to the
+        other end and which depends on which, once for each end it is."""
+
+        relation = RELATIONS.get(edge.kind)
+        # Said from where the node stands: a machine "Serves" a service that
+        # "Runs on" it.
+        inverse = relation.inverse if relation and relation.phrase else edge.label
+        for end, other, label in ((edge.source, edge.target, edge.label), (edge.target, edge.source, inverse)):
+            if end == node_id:
+                yield {
+                    "direction": _toward(edge, other),
+                    "rank": relation_rank(edge),
+                    "label": label,
+                    "other": by_id[other],
+                    "other_link": node_link(by_id[other]),
+                    "url": cls._focus_link(other, lens_name),
+                    "detail": "" if edge.entities else edge.detail,
+                    "entities": edge.entities,
+                    "observed_age": cls._observed_age(edge.observed_at),
+                    "observed_at": edge.observed_at,
+                    "state": edge_state(edge),
+                }
 
     @staticmethod
     def _observed_age(observed_at: str) -> datetime | None:
@@ -480,14 +475,11 @@ class TopologyNodeView(TemplateView):
         active_lens = lens_for(self.request.GET.get("lens", "").strip())
         if active_lens is not None:
             topology = apply_lens(topology, active_lens)
-        items = TopologyView.node_items(
-            topology,
-            active_lens.name if active_lens else "",
-            only=self.request.GET.get("node", "").strip(),
-        )
-        if not items:
+        asked = self.request.GET.get("node", "").strip()
+        item = TopologyView.detail(topology, asked, active_lens.name if active_lens else "")
+        if item is None:
             raise Http404("No such node.")
-        context.update(item=items[0])
+        context.update(item=item)
         return context
 
 

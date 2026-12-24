@@ -138,6 +138,8 @@ class RowFacts:
 
     section: str
     cells: list[CellFacts] = field(default_factory=list)
+    # How many rows of the table it is the facts of.
+    times: int = 1
     marks: list[str] = field(default_factory=list)
     added: list[str] = field(default_factory=list)
     detail: tuple[int, list[Moved], list[Moved]] | None = None
@@ -565,7 +567,7 @@ def _sorts(records: list[RowFacts]) -> bool:
     """Whether rows sort on the page: where there are two to put in order. A
     row that spans the table holds its place (tables.js, sortRows)."""
 
-    return sum(not any(cell.spans for cell in row.cells) for row in records) >= 2
+    return sum(row.times for row in records if not any(cell.spans for cell in row.cells)) >= 2
 
 
 def _at_place(cells: list[CellFacts], place: int) -> CellFacts | None:

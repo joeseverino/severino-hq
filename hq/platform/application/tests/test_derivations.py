@@ -620,6 +620,7 @@ SAMPLES = {
     "estate.heard": lambda s: _of("derived_inputs", "judgment")(),
     "estate.removals_pending": lambda s: _of("derived_inputs", "removals_pending")(),
     "estate.runs_asked": lambda s: _of("derived_inputs", "runs_asked")(),
+    "releases.readings": lambda s: _of("release_snapshots", "every_reading")(),
     "estate.first_seen": lambda s: _of("derived_inputs", "first_seen_at")(),
     "estate.delivered": lambda s: _of("derived_inputs", "delivered")(),
     "estate.drift_near": lambda s: _of("derived_inputs", "drift_near")(),

@@ -3,21 +3,24 @@
 Every node of the topology, the queue and the catalogs carries links to its own
 pages, so one queue asks for several hundred addresses, most of them the same
 few dozen, and Django works each out afresh. The routes are fixed for the life
-of the process, so ``reverse`` here is Django's, remembered. ``routed`` is the
+of the process, so ``reverse`` here is Django's, remembered, and ``routed_to``
+remembers what an address opens the same way. ``routed`` is the
 one walk of the URL configuration, for whatever lists its routes.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import Any, NamedTuple
 
 from django.urls import (
+    Resolver404,
     URLPattern,
     URLResolver,
     get_resolver,
     get_script_prefix,
     get_urlconf,
+    resolve,
     reverse as _reverse,  # noqa: TID251 - the one caller of Django's
 )
 
@@ -68,11 +71,36 @@ def reverse(viewname, urlconf=None, args=None, kwargs=None, current_app=None) ->
         return _reverse(viewname, urlconf=urlconf, args=args, kwargs=kwargs, current_app=current_app)
 
 
+class Routed(NamedTuple):
+    """The view an address opens and what the address names for it. It says
+    nothing of who asks, so one answer is every reader's."""
+
+    view: Callable[..., Any]
+    named: Mapping[str, Any]
+
+
+@lru_cache(maxsize=4096)
+def _matched(urlconf: Any, path: str) -> Routed | None:
+    try:
+        found = resolve(path, urlconf)
+    except Resolver404:
+        return None
+    return Routed(found.func, frozendict(found.kwargs))
+
+
+def routed_to(path: str) -> Routed | None:
+    """What HQ routes ``path`` to, or None where it routes nothing. Whether a
+    reader may open it is the caller's to ask, each time (``pages.Offering``)."""
+
+    return _matched(_in_force()[0], path)
+
+
 def forget() -> None:
     """Forget every route worked out: a test that swaps the URL configuration
     asks this whenever a setting changes (hq.platform.core.signals)."""
 
     _resolved.cache_clear()
+    _matched.cache_clear()
 
 
 @dataclass(frozen=True, slots=True)

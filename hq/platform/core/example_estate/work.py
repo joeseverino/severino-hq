@@ -716,12 +716,12 @@ def releases() -> None:
                 raise RuntimeError("The release production runs kept no snapshot from the estate's readings.")
         for at, release in enumerate(rehearsals.RELEASES[1:], 1):
             if release.went_live and not release.again:
-                release_snapshots.keep(release.sha, _readings(release, at))
+                release_snapshots.keep(release.sha, release_readings(release, at))
         for at in range(len(rehearsals.MEASURED_ON_THE_MAC)):
             release_snapshots.keep(*rehearsals.reported(at))
 
 
-def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
+def release_readings(release: rehearsals.Release, at: int) -> KeptRelease:
     """What ``release``'s rehearsal measured, and what HQ read of itself once
     its container had run ``SETTLE``, where it ran that long."""
 

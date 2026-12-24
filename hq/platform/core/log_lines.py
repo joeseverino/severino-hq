@@ -88,7 +88,18 @@ class LineFormatter(logging.Formatter):
     traceback's chain.
     """
 
-    fields = ("event", "method", "path", "status", "duration_ms", "audit", "sweep")
+    fields = (
+        "event",
+        "method",
+        "path",
+        "status",
+        "duration_ms",
+        "ran",
+        "awaited",
+        "refreshing",
+        "audit",
+        "sweep",
+    )
 
     @override
     def format(self, record: logging.LogRecord) -> str:

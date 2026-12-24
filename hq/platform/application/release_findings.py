@@ -60,7 +60,7 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
     if release is None:
         return ()
-    found = releases.get_release(release.sha)
+    found = releases.judged(release.sha).item
     total = found["verdict"]["server_errors"]
     if not total:
         return ()
@@ -102,7 +102,7 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
     commit = release.sha
     heavier = [
         (page["page"], get_text_list(grew, "and"))
-        for page in releases.get_release(commit)["pages"]
+        for page in releases.judged(commit).pages
         if (grew := [change["said"] for change in page["moved"] if change["worse"]])
     ]
     if not heavier:

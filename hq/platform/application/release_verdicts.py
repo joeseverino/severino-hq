@@ -15,8 +15,8 @@ from django.utils.text import get_text_list
 
 from .describe import Describe
 from .labels import capfirst, short_commit
-from .release_measures import MEASURES, ROWS, STATUS, Measure, Testbed
-from .release_snapshots import KeptRelease
+from .release_measures import MEASURES, ROWS, STATUS, Measure
+from .release_snapshots import ReleaseReading
 from .tables import Cell, DataTable, Field
 from .tone import Tone
 from .ui import counted, ended
@@ -24,8 +24,6 @@ from .web_addresses import link_url
 
 # The words each kind of change is counted in, the worse way and the better.
 PAGE, UNIT = "page", "unit"
-# The testbed two releases must share to be judged: HQ's own rehearsal of each.
-JUDGED_ON = Testbed.REHEARSAL
 # Each measure a page is judged by, in the order a page lists them.
 JUDGED = tuple(each for each in MEASURES.values() if each.per_page and each.judged is not None)
 COUNTED = {
@@ -178,9 +176,9 @@ class Verdict:
 
 def verdict(
     went_live: bool,
-    taken: KeptRelease | None,
+    taken: ReleaseReading | None,
     before: str,
-    earlier: KeptRelease | None,
+    earlier: ReleaseReading | None,
     *,
     server_errors: int = 0,
     redeploy: str = "",
@@ -193,21 +191,20 @@ def verdict(
         return Verdict(False, before)
     # Two releases are judged only where HQ rehearsed both: its pages, and its
     # units beside them, never another testbed's sums.
-    if taken is None or earlier is None or JUDGED_ON not in taken.testbeds or JUDGED_ON not in earlier.testbeds:
+    if taken is None or earlier is None or not taken.rehearsed or not earlier.rehearsed:
         return Verdict(True, server_errors=server_errors, redeploy=redeploy)
     return Verdict(
         True, before, (*_pages_moved(taken, earlier), *_units_moved(taken, earlier)), server_errors, redeploy
     )
 
 
-def _pages_moved(taken: KeptRelease, before: KeptRelease) -> Iterator[Moved]:
+def _pages_moved(taken: ReleaseReading, before: ReleaseReading) -> Iterator[Moved]:
     """Each judged measure of each page both rehearsals drew that moved past
     its bar, in words. More of any measure is worse."""
 
-    earlier = before.pages(JUDGED_ON)
-    for page, figures in taken.pages(JUDGED_ON).items():
+    for page, figures in taken.pages.items():
         for measure in JUDGED:
-            now, was = figures.get(measure.name), earlier.get(page, {}).get(measure.name)
+            now, was = figures.get(measure.name), before.pages.get(page, {}).get(measure.name)
             if now is None or was is None or measure.judged is None or abs(now - was) <= was * measure.judged.value:
                 continue
             written, before_it = measure.written(now), measure.written(was)
@@ -216,7 +213,7 @@ def _pages_moved(taken: KeptRelease, before: KeptRelease) -> Iterator[Moved]:
                 yield Moved(PAGE, page, f"{measure.label} {written}, {way} from {before_it}", now > was)
 
 
-def _units_moved(taken: KeptRelease, before: KeptRelease) -> Iterator[Moved]:
+def _units_moved(taken: ReleaseReading, before: ReleaseReading) -> Iterator[Moved]:
     """Each unit failing in one release's production and not in the other's."""
 
     if taken.read_live and before.read_live:
@@ -225,13 +222,13 @@ def _units_moved(taken: KeptRelease, before: KeptRelease) -> Iterator[Moved]:
         yield from (Moved(UNIT, unit, f"{unit} no longer failing", False) for unit in recovered)
 
 
-def rows(found: Verdict, taken: KeptRelease | None, before: KeptRelease | None) -> list[PageRecord]:
+def rows(found: Verdict, taken: ReleaseReading | None, before: ReleaseReading | None) -> list[PageRecord]:
     """Each page the release's rehearsal drew, beside the previous release's
     drawing of it, with what ``found`` says of it."""
 
     if taken is None:
         return []
-    earlier = before.pages(JUDGED_ON) if before is not None else {}
+    earlier = before.pages if before is not None else {}
     return [
         {
             "page": page,
@@ -239,7 +236,7 @@ def rows(found: Verdict, taken: KeptRelease | None, before: KeptRelease | None) 
             "previous": earlier.get(page),
             "moved": [{"said": each.said, "worse": each.worse} for each in found.moves if each.about == page],
         }
-        for page, figures in taken.pages(JUDGED_ON).items()
+        for page, figures in taken.pages.items()
     ]
 
 

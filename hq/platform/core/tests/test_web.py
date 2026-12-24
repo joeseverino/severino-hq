@@ -145,6 +145,17 @@ class AuthGateTests(TestCase):
                 )
                 self.assertEqual(response["Server-Timing"], f"app;dur={record.duration_ms}")
 
+    def test_a_slow_request_s_line_names_what_it_derived_and_nothing_it_was_asked(self):
+        operator(self.client)
+        with self._taking(float(middleware.SLOW_REQUEST_MS)), self.assertLogs("severino.request", "WARNING") as seen:
+            response = self.client.get("/", {"month": "2026-01"})
+
+        line = json.loads(LineFormatter().format(seen.records[-1]))
+        timed = re.findall(r'ran;desc="([^"]+)"', response["Server-Timing"])
+        self.assertTrue(timed)
+        self.assertEqual(line["ran"], list(dict.fromkeys(timed)))
+        self.assertNotIn("2026-01", json.dumps(line))
+
     def test_style_attributes_are_the_only_relaxation_in_the_policy(self):
         """Pin the one exception so it stays one exception.
 

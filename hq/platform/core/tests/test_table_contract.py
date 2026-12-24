@@ -4,6 +4,7 @@ each thing drawn once within its budget of bytes."""
 import re
 from dataclasses import replace
 from datetime import timedelta
+from unittest import mock
 
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
@@ -11,6 +12,7 @@ from django.utils import timezone
 
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink
+from hq.platform.application.figured import Figure
 from hq.platform.application.labels import Listed
 from hq.platform.application.machines import MachineState
 from hq.platform.application.markup_testing import texts, with_class
@@ -71,6 +73,39 @@ class TableTagTests(SimpleTestCase):
                 self.assertIn("example-01", said["Machines"])
                 for label in ("Tasks", "Readings"):
                     self.assertEqual([host in said[label] for host in hosts], [len(hosts) > 1] * len(hosts))
+
+
+class RowsAlikeTests(SimpleTestCase):
+    def test_a_row_drawn_with_those_like_it_is_drawn_as_it_would_be_alone(self):
+        """Plain rows of one shape share their layout and their line, so a
+        shape that missed something either reads would give one row another's
+        marks: a long value's clamp, a figure's sort, a blank's mark."""
+
+        said = (
+            "",
+            "-",
+            "Short",
+            "db.example.com/a/long/path",
+            "An example line of words longer than a line of a table's cell holds",
+            "example-host-with-a-name-past-the-short-ones.example.com",
+            "a < b & c",
+            Figure("4 mi", 4),
+            Figure("12 mi", 12),
+            Code("0a1b2c3"),
+            Quoted("Example `words`"),
+        )
+        columns = (Field("Name"), Field("Address", kind="identifier"), Field("Words", kind="prose"))
+        ways = ({}, {"header": True}, {"name": True}, {"role": "prose"})
+        rows = tuple(
+            Row((Cell(lead, **way), Cell(beside), Cell(last)))
+            for way in ways
+            for lead in said
+            for beside, last in zip(said, reversed(said), strict=True)
+        )
+        for declared in (DataTable("Examples", columns, rows), DataTable("Examples", (), rows)):
+            together = drawn(declared)
+            with mock.patch.object(Row, "plain", new=False):
+                self.assertEqual(together, drawn(declared))
 
 
 class ValueOnItsLineTests(SimpleTestCase):

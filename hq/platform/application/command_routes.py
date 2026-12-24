@@ -8,11 +8,11 @@ from urllib.parse import urlsplit
 from weakref import WeakKeyDictionary
 
 from django.core.exceptions import ImproperlyConfigured
-from django.urls import NoReverseMatch, Resolver404, get_resolver, resolve
+from django.urls import NoReverseMatch, get_resolver
 from django.utils.functional import Promise
 
 from .url_query import with_query
-lazy from .routes import reverse, routed
+lazy from .routes import reverse, routed, routed_to
 
 # The route of every command's own page, by its name.
 COMMAND_ROUTE = "command"
@@ -186,11 +186,9 @@ def runs_at(url: str | Promise) -> str | None:
     parts = urlsplit(str(url))
     if parts.scheme or parts.netloc:
         return None
-    try:
-        match = resolve(parts.path)
-    except Resolver404:
+    if (found := routed_to(parts.path)) is None:
         return None
-    if (name := command_named(match.func, match.kwargs)) is not None:
+    if (name := command_named(found.view, found.named)) is not None:
         return name
-    runs = declared_runs(match.func)
+    runs = declared_runs(found.view)
     return runs[0][0] if runs else None
