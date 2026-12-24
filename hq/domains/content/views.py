@@ -195,7 +195,6 @@ class ContentPage(PageMixin):
 
 
 class ContentDetailView(RecordPageMixin, TemplateView):
-    page_trail = CONTENT_TRAIL
     resource = "content"
     model = ContentItem
     stored_related = ("related_projects", "related_assets", "related_documentation", "related_expenses")

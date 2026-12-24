@@ -50,7 +50,7 @@ class ToolsView(PageMixin, TemplateView):
         if not read:
             return Section(heading, asks)
         if not read.get("ok"):
-            return Section(heading, (asks, Cell(read.get("message") or "Lookup failed.", muted=True)))
+            return Section(heading, (asks, Cell(read["error"]["message"], muted=True)))
         if name == LOOK_UP_NAME:
             by = Cell(say(t"Answered by {Code(read['resolver'])}."), muted=True) if read["resolver"] else Cell()
             return Section(heading, (asks, answers_table(read["answers"]), by))

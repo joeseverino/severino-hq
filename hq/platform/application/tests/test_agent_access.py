@@ -28,7 +28,9 @@ from ..agent_limits import Limits, Slot
 from ..agent_registry import observe
 from ..capabilities import CAPABILITY_AUDIT_TYPE, command_spec
 from ..capability_policy import SET_POLICY
+from ..command_routes import command_url
 from ..linked_accounts import bind_sign_in, sign_in_subject
+from ..markup_testing import within
 from ..refusal_codes import Code
 from ..role_choices import Role
 from ..security import OPERATOR_CAPABILITIES, Capability, Principal, subject_of, web_principal
@@ -63,6 +65,13 @@ class BrakeTests(TestCase):
                     answer = pressed(command, target, principal=web_principal(self.person), **{field: on})
                     self.assertTrue(answer["ok"], answer)
                     self.assertEqual(stands(), on)
+                    # The command's own page, opened for it, offers only the change.
+                    pressable = {
+                        each.words
+                        for each in within(self.client.get(command_url(command, target or "")), "data-command-form")
+                    }
+                    words = dict(command_spec(command).variants)
+                    self.assertEqual(pressable & set(words.values()), {words["off" if on else "on"]})
                 # The changes, apart from the act of a press that changed nothing.
                 changes = AuditLog.objects.filter(metadata__operation=command).exclude(
                     object_type=CAPABILITY_AUDIT_TYPE

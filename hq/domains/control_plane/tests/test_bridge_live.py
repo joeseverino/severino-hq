@@ -32,7 +32,7 @@ from hq.platform.application import cadence
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
-from hq.platform.application.resource_operations import OperationCommand, request_reconcile
+from hq.platform.application.resource_operations import OperationCommand, request_lifecycle
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import connection, declare
@@ -87,10 +87,11 @@ class ConcurrentCallTests(LiveBridge):
             ManagedResourceCommand(key="example-wildcard", kind="tls.certificate", spec=certificate_spec()),
             consented=consented(cli_principal()),
         )
-        queued = request_reconcile(
+        queued = request_lifecycle(
             OperationCommand(),
             consented=consented(cli_principal()),
             current=ManagedResource.objects.get(key="example-wildcard"),
+            action=OperationRequest.Action.RECONCILE,
         )
         return str(queued["operation"]["id"])
 

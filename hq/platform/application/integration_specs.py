@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 from .approval_subjects import Declares
 from .command_fields import TAKES, Moment
 from .command_target import Addressed, Target
-from .contracts import Effect
+from .contracts import IDEMPOTENCY_KEY_LENGTH, IDEMPOTENCY_KEY_PATTERN, Effect
 from .display_words import display
 from .json_schemas import fields, sent_schema
 from .reasons import declared_only
@@ -80,16 +80,10 @@ def command_schema(command_type: type) -> dict[str, Any]:
     return sent_schema(command_adapter(command_type))
 
 
-# The machine API's contract version (``/api/v2/``), which a retry key's
-# request fingerprint names, so a key never replays across contracts.
-CURRENT_API_VERSION = 2
-
 # The one retry field every capability that changes or queues something takes
-# over MCP, the header the machine API takes it in, and the one shape both hold to.
+# over MCP, the header the machine API takes it in, and the one shape both hold to (``contracts``).
 IDEMPOTENCY_FIELD = "idempotency_key"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
-IDEMPOTENCY_KEY_LENGTH = 128
-IDEMPOTENCY_KEY_PATTERN = rf"^[A-Za-z0-9][A-Za-z0-9._:-]{{0,{IDEMPOTENCY_KEY_LENGTH - 1}}}$"
 IDEMPOTENCY_KEY_SCHEMA: dict[str, Any] = {
     "type": "string",
     "minLength": 1,
@@ -311,8 +305,8 @@ class CapabilitySpec(Requires):
     # that way with its target after it (``wanted``).
     wants: str = ""
     # Where a switch stands now, for one whose state no record's detail holds:
-    # called with its target when it takes one, else with nothing. The command
-    # page says it and offers only the button that changes it.
+    # called with the record its target finds when it takes one, else with
+    # nothing. The command page says it and offers only the button that changes it.
     state: Callable[..., bool] | None = None
     # What the command's page says of it beside its form, read when the page
     # is drawn, so what it lists (a run that just ended) is current, and

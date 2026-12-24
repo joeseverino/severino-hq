@@ -31,11 +31,13 @@ from .findings.controller import PocketIDReading, pocket_id_reading, pocket_id_r
 from .findings.steps import ByHand, Do, Step, Why
 from .labels import dotted
 from .moments import when
+from .quoted import Quoted
 from .resource_operations import ACTION_CAPABILITY
 from .routes import reverse
 from .tables import Cell, Fact
 from .tone import Tone
 from .ui import counted
+lazy from .work_runs import run_url
 
 # The manager client's section on Connections.
 MANAGER_SECTION = "pocket-id"
@@ -69,18 +71,13 @@ class Registration:
 
     @property
     def checked(self) -> tuple[Fact, ...]:
-        """How the last check went."""
+        """How the last check went; what it answered is its run's to say, and
+        the press's beside it as it ends."""
 
         if (last := self.last) is None:
             return ()
         state = OperationRequest.State(last.state)
-        return (
-            Fact(
-                "Last check",
-                str(state.label),
-                (when(last.updated_at), (last.result or {}).get("message")),
-            ),
-        )
+        return (Fact("Last check", str(state.label), when(last.updated_at), run_url(str(last.pk))),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,7 +320,9 @@ def settings(status: PocketIDAPIStatus) -> tuple[Fact, ...]:
     shown = []
     for setting in status.settings:
         label, words, weak = _SETTINGS.get(setting.key, (setting.key, {}, frozenset()))
-        said = Cell.toned(words.get(setting.value, setting.value), Tone.ATTENTION if setting.value in weak else "")
+        said = Cell.toned(
+            words.get(setting.value, Quoted(setting.value)), Tone.ATTENTION if setting.value in weak else ""
+        )
         shown.append(Fact(label, said, "Set in its environment" if setting.environment else ()))
     return tuple(shown)
 
@@ -372,7 +371,7 @@ def card(reading: PocketIDReading) -> Card | None:
         facts=(
             Fact(
                 "Default policy",
-                status.policy.name,
+                Quoted(status.policy.name),
                 f"Left out: {get_text_list(list(status.policy.missing), 'and')}"
                 if status.policy.missing
                 else "In access tokens",

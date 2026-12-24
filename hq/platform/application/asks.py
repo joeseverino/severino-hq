@@ -39,6 +39,7 @@ from .ui import button_classes, ended
 lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
 lazy from .cadence import every_sweep
 lazy from .facts import stored_snapshots
+lazy from .held_answer import request_url, stands
 lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
 lazy from .refusal_codes import Code
 lazy from .refusal_status import refusal_of, refusal_response, refuse
@@ -207,22 +208,23 @@ class Standing:
 def waits_for_person(held: ApprovalRequest) -> Standing:
     """How a request held for a person stands until one decides, linked to its page."""
 
-    page = reverse("approvals:request", kwargs={"approval_id": held.pk})
+    page = request_url(held.pk)
     return Standing(since=held.created_at, word=ApprovalState.PENDING, url=page)
 
 
 def approval_of(held: ApprovalRequest) -> Standing:
     """How a held request stands: waiting for a person, or as it was decided."""
 
-    return waits_for_person(held) if held.state == held.State.PENDING else decided(held)
+    return waits_for_person(held) if stands(held) == ApprovalState.PENDING else decided(held)
 
 
 def decided(held: ApprovalRequest) -> Standing:
     """How a held request stands once it was decided, or lapsed: done where it was approved."""
 
-    state = DONE if held.state == held.State.APPROVED else FAILED
+    word = stands(held)
     at, url = held.decided_at, waits_for_person(held).url
-    return Standing(state, held.decision_note, since=at, ended=at, word=ApprovalState(held.state), url=url)
+    state = DONE if word == ApprovalState.APPROVED else FAILED
+    return Standing(state, held.decision_note, since=at, ended=at, word=word, url=url)
 
 
 @dataclass(frozen=True, slots=True)

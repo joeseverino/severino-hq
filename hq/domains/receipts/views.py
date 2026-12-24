@@ -41,6 +41,7 @@ from hq.platform.application.page_body import Empty, Notice, Section, Words
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.pieces import Partial
 from hq.platform.application.printable import format_html
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, facts
@@ -223,10 +224,10 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
         facts = Section(
             "Receipt",
             (
-                Fact("Vendor", receipt.vendor),
+                Fact("Vendor", Quoted(receipt.vendor)),
                 Fact("Date", receipt.date),
                 Fact("Amount", receipt.amount),
-                Fact("Original file", receipt.original_filename),
+                Fact("Original file", Quoted(receipt.original_filename)),
             ),
         )
         # Only suggest if it's currently unlinked.

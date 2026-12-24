@@ -59,6 +59,7 @@ from .ui import counted
 from .url_query import with_query
 from .web_addresses import web_url
 lazy from .github_estate import repositories
+lazy from .held_answer import request_url
 lazy from .instances import workflow_of
 lazy from .inventory import READING_AUDIT_TYPE
 lazy from .work_runs import run_url
@@ -716,7 +717,7 @@ def _work_page(work: ApprovalRequest | OperationRequest) -> str:
     """The page that holds the whole of ``work``: a held request's entry, or an operation's."""
 
     if isinstance(work, ApprovalRequest):
-        return reverse("approvals:request", args=[work.pk])
+        return request_url(work.pk)
     return run_url(str(work.pk))
 
 

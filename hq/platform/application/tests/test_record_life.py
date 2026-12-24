@@ -30,7 +30,7 @@ from ..infrastructure import ManagedResourceCommand, managed, save_managed_resou
 from ..inventory import record_identity
 from ..record_errors import PolicyError
 from ..report_testing import bridged
-from ..resource_operations import OperationCommand, accept_observed, request_reconcile, request_removal
+from ..resource_operations import OperationCommand, accept_observed, request_lifecycle, request_removal
 from ..security import cli_principal
 from ..topology import derive_topology
 from .inventory_records import a_sweep
@@ -128,8 +128,11 @@ if HYPOTHESIS:
         @rule(key=declarations)
         def apply(self, key):
             if ManagedResource.objects.get(key=key).enabled:
-                request_reconcile(
-                    OperationCommand(), consented=consented(self.principal), current=managed().record(key)
+                request_lifecycle(
+                    OperationCommand(),
+                    consented=consented(self.principal),
+                    current=managed().record(key),
+                    action=OperationRequest.Action.RECONCILE,
                 )
             self._controller("reconcile")
 

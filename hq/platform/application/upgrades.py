@@ -17,7 +17,6 @@ from .containers.image_findings import SERIOUS, Aim, fixed, ranked
 from .containers.running import Container, aim_of, containers
 from .containers.words import named
 from .describe import Describe
-from .display_words import Code
 from .images import version
 from .labels import capfirst
 from .tone import Phrase, Tone
@@ -117,7 +116,7 @@ class Plan:
 
         if not self.data:
             return Answer("Keeps no data", ("It has no writable mount",))
-        sources = tuple(Code(mount.source) for mount in self.data)
+        sources = tuple(mount.called for mount in self.data)
         return Answer(
             Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it",), each=sources
         )

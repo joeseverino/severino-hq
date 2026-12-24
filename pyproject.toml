@@ -169,21 +169,23 @@ forbidden_modules = ["hq"]
 ignored_imports = ["hq.platform.application.answer_fields -> hq.platform.application.describe"]
 
 [[tool.importlinter.contracts]]
-name = "The operation manifest is a leaf: it imports nothing of HQ but four validators and the type of an author's words"
+name = "A playbook's terms are a leaf: they import nothing of HQ but four validators, the type of an author's words and the description marker"
 type = "forbidden"
 source_modules = ["hq.platform.application.automation_manifest"]
 forbidden_modules = ["hq"]
 # HQ's one spelling of a dotted name (contracts.DOTTED_NAME), of a host name
 # (names.is_hostname) and of a value that must hold something
 # (non_empty.NonEmpty), and the one way a rule refuses (reasons.Checked), which
-# the manifest holds its ids, kinds, hosts and statements to rather than
-# restating them; and quoted.Quoted, the type its author's words are read as.
+# the terms hold their ids, kinds, hosts and statements to rather than
+# restating them; and quoted.Quoted, the type its author's words are read as,
+# and describe.Describe, which says a term's words in the schema of the record that keeps it.
 ignored_imports = [
   "hq.platform.application.automation_manifest -> hq.platform.application.contracts",
   "hq.platform.application.automation_manifest -> hq.domains.control_plane.names",
   "hq.platform.application.automation_manifest -> hq.platform.application.non_empty",
   "hq.platform.application.automation_manifest -> hq.platform.application.reasons",
   "hq.platform.application.automation_manifest -> hq.platform.application.quoted",
+  "hq.platform.application.automation_manifest -> hq.platform.application.describe",
 ]
 
 [[tool.importlinter.contracts]]
@@ -444,7 +446,7 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "No more modules of the image import one another in a cycle than the count declared here"
 type = "modules_in_cycles"
 packages = ["hq", "hq_sdk"]
-modules = 312
+modules = 311
 broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a

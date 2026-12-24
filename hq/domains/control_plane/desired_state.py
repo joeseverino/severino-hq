@@ -8,6 +8,8 @@ not local: docs/Architecture.md#infrastructure-control-plane.
 
 from typing import Any
 
+from django.db import transaction
+
 from hq.platform.application.projection import shared_until_written
 from hq.platform.core.digests import digest
 lazy from hq.platform.application.infrastructure import _NamesByConnection, delivery_targets
@@ -85,6 +87,7 @@ def write_desired(
     return moved
 
 
+@transaction.atomic
 def advance_dependents() -> list[str]:
     """Queue work for anything whose resolution moved, and say what moved."""
 

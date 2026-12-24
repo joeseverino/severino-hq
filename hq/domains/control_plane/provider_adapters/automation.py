@@ -11,22 +11,20 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
-from hq.platform.application.automation_manifest import PLAYBOOK, PLAYBOOK_LONGEST, REVISION, PlaybookEffect
-from hq.platform.application.command_fields import NonEmpty, RequiredText
-from hq.platform.application.contracts import Effect
+from hq.platform.application.automation_manifest import PLAYBOOK, PLAYBOOK_LONGEST, REVISION, RunTerms
+from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
 from hq.platform.application.ui import ended
+lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_runs import (
-    RETRY_WORDS,
-    access_words,
     capability_name,
     manifest_of,
-    operation_registry,
     resource_key,
-    timeout_words,
 )
 lazy from hq.platform.application.command_routes import command_url
 lazy from hq.platform.application.labels import short_commit
+lazy from hq.platform.application.payload_words import field_words
+lazy from hq.platform.application.playbook_about import terms
 lazy from hq.platform.application.playbook_reach import reachable
 lazy from hq.platform.application.routes import reverse
 
@@ -37,8 +35,8 @@ OPERATION_KIND = "automation.operation"
 SOURCE_KIND = "automation.source"
 
 
-class OperationSpec(ProviderModel):
-    """One adopted playbook: every field but its input type, which its schema's digest stands for."""
+class OperationSpec(ProviderModel, RunTerms):
+    """One adopted playbook, as its runs bind to it: its inputs stand as their schema's digest."""
 
     operation: Annotated[RequiredText, Describe(api="The playbook's id, as its sidecar names it.")] = Field(
         max_length=160, title="Playbook ID"
@@ -53,57 +51,35 @@ class OperationSpec(ProviderModel):
     input_schema_sha256: Annotated[str, Describe(api="The SHA-256 digest of the playbook's input schema.")] = Field(
         pattern=r"^[0-9a-f]{64}$", title="Input schema"
     )
-    target_kinds: Annotated[list[str], NonEmpty(), Describe(api="The record types the playbook runs against.")] = Field(
-        title="Record types"
-    )
-    hosts: Annotated[
-        list[str], Describe(api="The machines the playbook may run on. Empty allows any machine a target names.")
-    ] = Field(default_factory=list, title="Machines")
-    delegates_to: Annotated[list[str], Describe(api="Other machines its tasks may be delegated to.")] = Field(
-        default_factory=list, title="Delegates to"
-    )
     privilege: Annotated[str, Describe(api="The privilege profile it runs with. Empty for none.")] = Field(
         default="", max_length=160, title="Privilege"
     )
-    effect: Annotated[PlaybookEffect, Describe(api="What running it does.")] = Field(title="Effect")
-    timeout_seconds: Annotated[int, Describe(api="How many seconds a run may take.")] = Field(
-        ge=1, le=3600, title="Timeout"
-    )
-    # A read may assert nothing before or after it (``OperationManifest``).
+    # A read may assert nothing before or after it (``AdoptedProcedure``).
     preconditions: Annotated[list[str], Describe(api="What must hold before it runs.")] = Field(
         default_factory=list, title="Preconditions"
     )
     verification: Annotated[list[str], Describe(api="What it checks once it has run.")] = Field(
         default_factory=list, title="Verification"
     )
-    recovery: Annotated[list[str], NonEmpty(), Describe(api="What to do when a run fails.")] = Field(title="Recovery")
-    retry: Annotated[
-        Literal["never", "observe_first", "safe"],
-        Describe(api="Whether a run that did not finish may be run again."),
-    ] = Field(title="Retry")
 
 
 def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was adopted. A run's own operation says what it found."""
 
+    said = terms(spec)
+    runs_on = ", ".join(reachable(adopted)) if (adopted := manifest_of(spec)) else ""
+    rows = (
+        ("adopted_commit", short_commit(spec.get("revision", "")), "revision"),
+        ("playbook_file", str(spec.get("playbook", "")), "playbook"),
+        ("effect", said["effect"], "effect"),
+        ("access", said["access"], "privilege"),
+        ("record_types", ", ".join(spec.get("target_kinds", ())), "target_kinds"),
+        ("timeout", said["timeout"], "timeout_seconds"),
+        ("retry", said["retry"], "retry"),
+    )
     return (
-        ReadoutRow("Reviewed commit", "", short_commit(spec.get("revision", "")), ("revision",)),
-        ReadoutRow("Playbook file", "", str(spec.get("playbook", "")), ("playbook",)),
-        ReadoutRow(
-            "Effect",
-            "",
-            Effect(spec["effect"]).label if spec.get("effect") in Effect else str(spec.get("effect", "")),
-            ("effect",),
-        ),
-        ReadoutRow("Access", "", access_words(str(spec.get("privilege", ""))), ("privilege",)),
-        ReadoutRow("Record types", "", ", ".join(spec.get("target_kinds", ())), ("target_kinds",)),
-        ReadoutRow(
-            "Machines",
-            "",
-            ", ".join(reachable(adopted)) if (adopted := manifest_of(spec)) else "",
-        ),
-        ReadoutRow("Timeout", "", timeout_words(spec.get("timeout_seconds")), ("timeout_seconds",)),
-        ReadoutRow("Retry", "", RETRY_WORDS.get(str(spec.get("retry", "")), str(spec.get("retry", ""))), ("retry",)),
+        ReadoutRow("Runs on", "", runs_on),
+        *(ReadoutRow(field_words(name), "", value, (covers,)) for name, value, covers in rows),
     )
 
 

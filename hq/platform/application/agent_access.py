@@ -663,6 +663,7 @@ DECLARES_API = Need(
 )
 
 
+@transaction.atomic
 def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = None) -> bool:
     """Write HQ's API as the catalog and ``grants`` (else the grants held) say
     now, as ``principal``. False while HQ names no issuer or no resource, so it
@@ -768,7 +769,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Block or allow an agent",
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
-            state=blocked,
+            state=lambda agent: agent.blocked_at is not None,
         ),
         CapabilitySpec(
             REMOVE_AGENT,
@@ -803,7 +804,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Approve an agent's device",
             variants=(("on", "Approve"), ("off", "Withdraw")),
             reached_from="agent_policy",
-            state=agent_devices.device_approved,
+            state=lambda device: device.approved_at is not None,
             tools=("tailscale",),
         ),
         CapabilitySpec(
@@ -818,7 +819,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Block or allow an agent's device",
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
-            state=agent_devices.device_blocked,
+            state=lambda device: device.blocked_at is not None,
             tools=("tailscale",),
         ),
         CapabilitySpec(

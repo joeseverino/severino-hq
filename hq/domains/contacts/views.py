@@ -14,7 +14,6 @@ from urllib.parse import quote
 from django import forms
 from django.contrib import messages
 from django.shortcuts import redirect, render
-from django.urls import reverse_lazy
 from django.utils.text import Truncator
 from django.views.generic import FormView, TemplateView
 
@@ -125,7 +124,7 @@ def _status(submission: Mapping[str, Any]) -> Cell:
     )
 
 
-COUNTRY = Field("Country", lambda each: each.get("country"), drop=2, quiet=True)
+COUNTRY = Field("Country", lambda each: Quoted(each.get("country") or ""), drop=2, quiet=True)
 _MESSAGE_COLUMNS = (
     Field("From", value=_sender),
     Field(
@@ -224,7 +223,6 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
 
     resource = "contact.submissions"
     url_kwarg = "pk"
-    page_trail = (("Messages", reverse_lazy("contacts:list")),)
     submits = REVIEW
     target_argument = "pk"
     success_url_name = "contacts:detail"
@@ -276,7 +274,10 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
         return (
             Section(
                 "Message",
-                ((Fact("Email", submission.get("email"), url=self.reply),), Words(submission.get("message") or "")),
+                (
+                    (Fact("Email", Quoted(submission.get("email") or ""), url=self.reply),),
+                    Words(submission.get("message") or ""),
+                ),
                 aside=_status(submission),
             ),
             Section(
@@ -284,8 +285,8 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
                 (
                     Fact("Bot check", submission.get("turnstile")),
                     Fact("Updated", moment(submission.get("updated_at"))),
-                    Fact("IP address", submission.get("ip_address")),
-                    Fact("Browser", submission.get("browser")),
+                    Fact("IP address", Quoted(submission.get("ip_address") or "")),
+                    Fact("Browser", Quoted(submission.get("browser") or "")),
                     Fact("Device", submission.get("device")),
                     COUNTRY.fact(submission),
                     Fact(

@@ -9,13 +9,11 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
-from django.core.exceptions import ValidationError
-from django.db.models import Q
-
-from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest
+from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ApprovalState
 from hq.domains.control_plane.reading_parts import refused_parts
 from hq.platform.application.routes import reverse
 
+from . import askers
 from .answer_fields import CallMessage
 from .command_fields import Describe
 from .derivations import as_of
@@ -117,13 +115,33 @@ class ApprovalWithdrawn(TypedDict):
     withdrawn: Annotated[str, Describe("The id of the request withdrawn.")]
 
 
+def request_url(approval_id: object) -> str:
+    """The page of the held request ``approval_id``."""
+
+    return reverse(HOLD_PAGE, args=[approval_id])
+
+
+def stands(held: ApprovalRequest) -> ApprovalState:
+    """Where ``held`` stands now, whether or not the sweep has marked it yet
+    (``approvals.lapse_expired``): expired once its expiry passed undecided,
+    and stale once its workflow instance ended without it (``_ended_under``).
+    ``all_waiting`` asks the same of every row at once."""
+
+    if held.state != ApprovalState.PENDING:
+        return ApprovalState(held.state)
+    if APPROVAL_LAPSE.holds(held, as_of(APPROVAL_LAPSE, (held,))):
+        return ApprovalState.EXPIRED
+    return ApprovalState.STALE if _ended_under(held) else ApprovalState.PENDING
+
+
 def serialize_approval(held: ApprovalRequest) -> HeldRequest:
     return row(
         held,
         HeldRequest,
         id=str(held.id),
+        state=stands(held),
         requested_at=iso(held.created_at),
-        review_url=site_url(reverse("approvals:request", kwargs={"approval_id": held.id})),
+        review_url=site_url(request_url(held.id)),
     )
 
 
@@ -146,50 +164,15 @@ def reads_every_hold(principal: Principal) -> bool:
     return is_no_credential(principal) and reads_page(principal, HOLD_PAGE)
 
 
-def _asker(principal: Principal) -> dict[str, str]:
-    """Who asked, as a held request keeps ``principal``."""
-
-    return {
-        "requested_actor": principal.actor,
-        "requested_interface": principal.interface,
-        "requested_person_key": principal.person_key,
-    }
-
-
-def asked_it(held: ApprovalRequest, principal: Principal) -> bool:
-    """Whether ``principal`` itself asked for ``held``."""
-
-    return all(getattr(held, name) == value for name, value in _asker(principal).items())
-
-
-def asked_as(principal: Principal) -> Q:
-    """The held requests ``principal`` itself asked for."""
-
-    return Q(**_asker(principal))
-
-
-def own_held_request(approval_id: str, *, principal: Principal) -> ApprovalRequest | None:
-    """The held request ``principal`` itself asked for, by its id, or None.
-
-    None as much for another caller's request as for an id nothing holds, so
-    a caller learns nothing of a request that is not its own.
-    """
-
-    try:
-        return ApprovalRequest.objects.filter(asked_as(principal), pk=approval_id).first()
-    except ValueError, ValidationError:
-        return None
-
-
 def pending(*, principal: Principal, limit: int | None = 50, capability: str = "") -> tuple[ApprovalRequest, ...]:
     """Every request still waiting for a person that ``principal`` may read,
     oldest first: only those of ``capability``, when one is named."""
 
-    asker = {} if reads_every_hold(principal) else _asker(principal)
+    every = reads_every_hold(principal)
     found = [
         held
         for held in all_waiting()
-        if capability in ("", held.capability) and all(getattr(held, name) == value for name, value in asker.items())
+        if capability in ("", held.capability) and (every or askers.asked_it(held, principal))
     ]
     return tuple(found[:limit])
 
@@ -198,17 +181,14 @@ def pending(*, principal: Principal, limit: int | None = 50, capability: str = "
 def all_waiting() -> tuple[ApprovalRequest, ...]:
     """Every request still waiting for a person, whoever asked, read once per projection.
 
-    A read: one past its expiry is left out whether or not the sweep has
-    marked it lapsed (``approvals.lapse_expired``), so it is never offered for
-    a decision ``approve`` would refuse.
+    Each stands pending (``stands``), its expiry asked of the database.
     """
 
     waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
     # The answer changes as the first of them expires.
     live = waiting.exclude(APPROVAL_LAPSE.q(as_of(APPROVAL_LAPSE, waiting))).order_by("created_at")
-    # One whose workflow instance ended is stale, settled so by the sweep that lapses requests.
     with projection_scope():
-        return tuple(held for held in live.select_related("instance") if not ended_under(held))
+        return tuple(held for held in live.select_related("instance") if not _ended_under(held))
 
 
 def awaiting_ids(principal: Principal) -> tuple[str, ...]:
@@ -217,14 +197,12 @@ def awaiting_ids(principal: Principal) -> tuple[str, ...]:
     return tuple(str(held.pk) for held in pending(principal=principal, limit=None))
 
 
-def ended_under(held: ApprovalRequest) -> bool:
+def _ended_under(held: ApprovalRequest) -> bool:
     """Whether the workflow instance ``held`` was asked in, as the press of a
     step of it, has ended with its subject, or no longer needs what it asks
-    (``SequenceSpec.needs``), so nothing waits on it: it is stale, left out
-    wherever requests are listed, judged moved by its Approve and its
-    approval, and settled so by ``approvals.lapse_expired``. That is final,
-    so only what was read says it: while a reading that was good as it was
-    asked is late or refused, a subject that is missing may only be unread."""
+    (``SequenceSpec.needs``), so nothing waits on it. That is final, so only
+    what was read says it: while a reading that was good as it was asked is
+    late or refused, a subject that is missing may only be unread."""
 
     row = held.instance
     spec = sequences.named(row.workflow) if row is not None else None

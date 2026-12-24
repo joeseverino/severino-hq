@@ -42,8 +42,8 @@ from .record_errors import worded
 from .security import Principal
 from .tone import Tone
 from .ui import ended
-lazy from .automation_adoption import playbook_titles
-lazy from .automation_runs import operation_registry, run_profile
+lazy from .automation_adoption import operation_registry, playbook_titles
+lazy from .automation_runs import run_profile
 lazy from .automation_verdict import adopted_record
 lazy from .cadence import ask, automation_standing
 lazy from .facts import records_of

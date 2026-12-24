@@ -7,11 +7,13 @@ compose's own, and registry credentials are never named, so the schema drops
 them.
 """
 
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from pydantic.json_schema import SkipJsonSchema
 
+from hq.platform.application.display_words import Code
 from hq.platform.application.labels import dotted
 lazy from hq.platform.application.containers.state import HealthCheck, uptime_of
 lazy from hq.platform.application.moments import moment
@@ -147,6 +149,22 @@ class ContainerRecord(ObservationRecord):
         return f"{repository}@{hexadecimal[:12]}"
 
 
+# The name Docker makes up for a volume created without one, 32 random bytes
+# in hexadecimal (moby's ``VolumesService.Create``). Docker 24 also labels it
+# ``com.docker.volume.anonymous``; the name marks one on any release, and
+# nobody names a volume so.
+_MADE_UP = re.compile(r"[0-9a-f]{64}")
+UNNAMED_VOLUME = "Unnamed volume"
+
+
+def mount_called(type: str, source: str) -> str:
+    """What a page calls what a container mounts: a volume's name or a host
+    path, as it is, or that nobody named the volume. The name Docker made up
+    is read only to find it (a join, a command run on it)."""
+
+    return UNNAMED_VOLUME if type == "volume" and _MADE_UP.fullmatch(source) else Code(source)
+
+
 class MountUser(ObservationRecord):
     container: ContainerName
     destination: str = ""
@@ -164,6 +182,16 @@ class VolumeRecord(_OnMachine):
     stack: str = ""
     created_at: Stamp = None
     used_by: tuple[MountUser, ...] = ()
+
+    @property
+    def mounted(self) -> str:
+        """What a mount of it names: the volume, or the path a bind mounts."""
+
+        return self.name if self.type == "volume" else self.source
+
+    @property
+    def called(self) -> str:
+        return mount_called(self.type, self.mounted)
 
 
 class ImageUser(ObservationRecord):
@@ -203,6 +231,10 @@ class RuntimeMount(ObservationRecord):
     source: str = ""
     destination: str = ""
     read_only: bool = False
+
+    @property
+    def called(self) -> str:
+        return mount_called(self.type, self.source)
 
 
 class PortBinding(ObservationRecord):
@@ -328,10 +360,6 @@ def short_id(value: str) -> str:
     return value.split(":", 1)[-1][:12]
 
 
-def _volume_title(record: VolumeRecord) -> str:
-    return str(record.name or record.source or "")
-
-
 OBSERVATIONS = (
     ObservationSpec(
         ENVIRONMENT_KIND,
@@ -360,7 +388,7 @@ OBSERVATIONS = (
         "Volumes and mounts",
         VolumeRecord,
         requires=(Portainer.ENVIRONMENT_ACCESS,),
-        title=_volume_title,
+        title=lambda record: record.called,
         relation="Stores data in",
     ),
     ObservationSpec(

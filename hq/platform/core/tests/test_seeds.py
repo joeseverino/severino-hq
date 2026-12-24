@@ -23,7 +23,8 @@ from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
 from hq.platform.application.action_items import row_value
 from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
-from hq.platform.application.automation_runs import capability_name, operation_registry
+from hq.platform.application.automation_adoption import operation_registry
+from hq.platform.application.automation_runs import capability_name
 from hq.platform.application.dashboard import readable_queue
 from hq.platform.application.decisions import Doing, decision, doing, item_anchor
 from hq.platform.application.findings.derived import raised_findings

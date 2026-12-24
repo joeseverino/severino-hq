@@ -300,7 +300,7 @@ def _turned(name: str) -> dict[str, Any]:
 def _aside(said: Said, context: Context) -> SafeString:
     """What is said beside a heading: a line of words, or the drawing it is."""
 
-    cell = Cell.saying(said)
+    cell = Cell.opening(said)
     if cell.says_nothing and cell.piece is None:
         return SafeString("")
     line = _line(cell, context)

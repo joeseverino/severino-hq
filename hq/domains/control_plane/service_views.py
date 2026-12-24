@@ -196,8 +196,6 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         # All else HQ holds about this name. Only here: the board builds every service and needs none of it.
         return sections_for(self.service)
 
-    page_trail = (("Services", reverse_lazy("control_plane:services")),)
-
     @override
     def get_page_actions(self):
         """The container's verbs, then the way to the domain.

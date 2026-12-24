@@ -13,6 +13,7 @@ from .command_target import Target
 from .labels import dotted, say
 from .moments import when
 from .projection import projected
+from .quoted import Quoted
 from .tables import Cell, Fact
 from .tone import Phrase, Tone
 from .ui import counted, measured
@@ -83,7 +84,7 @@ def facts(worker: WorkerRecord) -> tuple[Fact, ...]:
             counted(len(worker.domains), "custom domain", "custom domains"),
             NoneHeld("custom domain"),
         ),
-        Fact("workers.dev", worker.workers_dev or _off(), dotted("Preview URLs", _on(worker.previews))),
+        Fact("workers.dev", Quoted(worker.workers_dev) or _off(), dotted("Preview URLs", _on(worker.previews))),
         _counting(
             "Bindings",
             tuple(f"{each.name} ({each.type})" for each in worker.bindings),
@@ -100,7 +101,7 @@ def _counting(label: str, each: Sequence[str], count: str, none: Absent) -> Fact
     opening the list of them."""
 
     if len(each) < 2:
-        return Fact(label, each[0] if each else none)
+        return Fact(label, Quoted(each[0]) if each else none)
     return Fact(label, Answer(count, each=tuple(each)))
 
 

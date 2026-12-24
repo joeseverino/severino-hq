@@ -436,12 +436,14 @@ def page_context(
     title: str,
     lede: str = "",
     *,
+    trail: Iterable[Crumb],
     actions: Iterable[PageAction | Ask | None] = (),
     navigation: PageNavigation | None = None,
-    trail: Iterable[Crumb] = (),
     reads: Iterable[str] = (),
 ) -> dict[str, Page]:
-    """``{"page": Page(...)}``, for a function view's ``render`` context."""
+    """``{"page": Page(...)}``, for a function view's ``render`` context, which
+    names the pages above it (``trail``)."""
+
     return {
         "page": Page(
             title=title,
@@ -513,8 +515,15 @@ class PageMixin(FragmentMixin, ContextMixin):
         found = {each.id: PageSection(each.id, each.heading) for each in held}
         return PageNavigation(tuple(found.values())) if found else None
 
+    @classmethod
+    def hangs_from(cls) -> tuple[Crumb, ...]:
+        """The pages above every page this view draws; HQ starts with none only
+        for a page the navigation or the header lists (``unreached_pages``)."""
+
+        return cls.page_trail
+
     def trail_label(self, record: Any) -> str | None:
-        """The record's crumb after ``page_trail``'s; None, the default, leaves it off.
+        """The record's crumb after ``hangs_from``'s; None, the default, leaves it off.
 
         ``record`` is ``self.object``, the record as stored: an edit page's
         form changes a copy (``CapabilityFormMixin.get_form_kwargs``).
@@ -523,14 +532,14 @@ class PageMixin(FragmentMixin, ContextMixin):
         return None
 
     def get_page_trail(self) -> tuple[Crumb, ...]:
-        if not self.page_trail:
+        if not (above := self.hangs_from()):
             return ()
         # A list page has no record of its own.
         record = getattr(self, "object", None)
         words = None if record is None else self.trail_label(record)
         if record is None or words is None:
-            return self.page_trail
-        return (*self.page_trail, (words, record.get_absolute_url()))
+            return above
+        return (*above, (words, record.get_absolute_url()))
 
     def body(self) -> tuple[Part | None, ...]:
         """What the page shows, in the order it is read; None for a part it has nothing for."""
@@ -612,7 +621,7 @@ class PageMixin(FragmentMixin, ContextMixin):
                 self.get_page_lede(),
                 actions=self.get_page_actions(),
                 navigation=self.get_page_navigation(),
-                trail=self.get_page_trail(),
+                trail=self.get_page_trail() or self.hangs_from(),
                 reads=self.page_reads,
             ),
         )
@@ -690,11 +699,10 @@ def listed_routes() -> tuple[str, ...]:
 
 
 def unreached_pages() -> tuple[str, ...]:
-    """Each page a reader could not find: one HQ frames, opened at an address
-    that names no record, which neither the navigation nor the header lists
-    and no ``page_trail`` places below another page.
+    """Each page with no place in HQ: one it frames, its address naming a
+    record or not, which neither the navigation nor the header lists and
+    which hangs from no other page (``PageMixin.hangs_from``).
 
-    A page whose address names a record is reached from that record's link.
     A view learns its route only as the URL configuration mounts it, so this
     is asked of the composed routes, extensions' included, as HQ starts.
     """
@@ -708,9 +716,8 @@ def unreached_pages() -> tuple[str, ...]:
         and issubclass(view, View)
         and "get" in view.http_method_names
         and hasattr(view, "get")
-        and not found.captures
         and found.name not in listed
-        and not view.page_trail
+        and not view.hangs_from()
     )
 
 

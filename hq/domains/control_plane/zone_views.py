@@ -15,6 +15,7 @@ from typing import override
 
 from django.http import Http404
 from django.shortcuts import redirect
+from django.urls import reverse_lazy
 from django.utils.text import slugify
 from django.views.generic import FormView, TemplateView
 
@@ -189,6 +190,7 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
     submits = UPDATE_CAPABILITY
     runs = ((UPDATE_CAPABILITY, MAIL_POLICY),)
     success_url_name = "zones:mail"
+    page_trail = (("Domains", reverse_lazy("zones:index")),)
 
     @cached_property
     def zone(self):
@@ -265,7 +267,7 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def get_page_trail(self):
-        return ((self.zone.zone, self.zone.url),)
+        return (*self.hangs_from(), (self.zone.zone, self.zone.url))
 
     @override
     def problems(self):

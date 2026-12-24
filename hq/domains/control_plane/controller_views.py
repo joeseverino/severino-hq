@@ -9,7 +9,6 @@ from hq.domains.control_plane.models import InboundSource
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.controller_page import ControllerPage, controller_page, controller_problems
 from hq.platform.application.findings.steps import ByHand, Why
-from hq.platform.application.hq_context.sight_part import sight
 from hq.platform.application.inbound_events import channel_standing, setup_guide
 from hq.platform.application.labels import Listed, capfirst, say
 from hq.platform.application.linked import Linked
@@ -52,7 +51,7 @@ class ControllerView(PageMixin, TemplateView):
 
     @override
     def body(self):
-        seen, known = sight(), self.controller.standing.known
+        seen, known = self.controller.sight, self.controller.standing.known
         return (
             # How current the readings are, counted as HQ's own page counts them.
             Section("Controller status", Band(_facts(self.controller, seen.said))),

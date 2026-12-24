@@ -23,7 +23,7 @@ from hq.platform.application.report_testing import bridged
 from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.core.example_estate import LEFT_ON_PURPOSE, automation, docker, fix_steps, update_steps, work
 from hq.platform.core.example_estate.names import MACHINE, stamp
-from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID
+from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID, read_again
 
 # The sets that are the example estate at rest; the empty one has nothing to settle.
 ESTATES = ("showcase",)
@@ -45,11 +45,13 @@ def _changes_applied(owner) -> None:
     and applied by it, its deployment live on GitHub, and the thumbnailer's
     Fix merged and applied the day after."""
 
-    update_steps.opened()
-    docker.privileged()
     with frozen(timezone.now() - _PRESSED) as clock:
         # Each act after the one before it, as the pages list them.
         clock.step = TICK
+        # Read as it stands then: a reading dated after an act would say what became of it.
+        read_again()
+        update_steps.opened()
+        docker.privileged()
         automation.applies_updates(web_principal(owner), (MACHINE,))
         update_steps.approval(owner, update_steps.APPLIED)
         clock.shift(_THEN)

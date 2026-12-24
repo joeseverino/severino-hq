@@ -69,7 +69,7 @@ class PlaybooksView(PageMixin, TemplateView):
                 else say(t"Commit {commit} on {branch}, adopted {adopted}.")
             )
         if pending:
-            commit, branch = short_commit(pending.revision), Code(pending.proposal.branch)
+            commit, branch = short_commit(pending.revision), Code(pending.plan.proposal.branch)
             waits = say(t"Commit {commit} on {branch}, waiting for adoption.")
         if reach.state == FAILED:
             # A scan result is kept only by a read that succeeded.

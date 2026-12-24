@@ -1,6 +1,5 @@
 """Asking HQ's runner which playbooks its repository declares whenever that
-repository's default branch moves, and storing what it found as a scan result
-HQ judged.
+repository's default branch moves, and storing what it found as a scan result.
 
 Nothing is fetched here: the worker reads the repository with the token only it
 holds and reports over the bridge. A proposal is never adopted and never
@@ -17,23 +16,13 @@ read from the runs filed under the playbook's record: docs/Architecture.md,
 "Applying each head".
 """
 
-import json
-import re
-from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import cached_property
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Any
 
 from django.db.models import OuterRef, Subquery
-from django.utils.text import Truncator
-from pydantic import (
-    ConfigDict,
-    Field,
-    StringConstraints,
-    ValidationError,
-)
 
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
@@ -45,9 +34,7 @@ lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
 
 from .asks import DONE, IDLE, Standing
-from .automation_manifest import REVISION_INPUT as REVISION, DottedName, OperationManifest, ProcedureTerms, selects
-from .command_fields import Checked, Reason, RequiredText
-from .contracts import Closed
+from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
 from .findings.steps import Do, Yours
@@ -60,19 +47,17 @@ from .security import Capability, Principal, internal_principal
 from .sequence_steps import PERSON, Flow
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .titled import Titled
-from .ui import ended
 lazy from . import asks, automation_adoption, held_answer, pages
 lazy from .action_links import Press, offer
 lazy from .approval_review import asked, change_cell, grouped, marked
+lazy from .automation_adoption import AdoptedProcedure, operation_registry
 lazy from .automation_runs import (
     CHECK,
     NEVER_STARTED,
     READ_PROFILE,
-    access_words,
     applying,
     capability_name,
     manifest_of,
-    operation_registry,
     queue_own,
     reads,
     resource_key,
@@ -81,11 +66,11 @@ lazy from .automation_verdict import OUTDATED, outdated
 lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
 lazy from .command_routes import command_url
-lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .moments import today
 lazy from .pages import told_now
+lazy from .playbook_about import terms
 lazy from .playbook_reach import reachable
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
@@ -98,7 +83,7 @@ if TYPE_CHECKING:
     from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 
     from .approval_review import ChangePreview
-    from .automation_adoption import PlaybookChange
+    from .automation_adoption import AdoptionPlan, PlaybookChange
     from .pages import PageAction
 
 # HQ's own act of asking for a scan, as its audit rows name it.
@@ -108,100 +93,11 @@ PLAYBOOKS = "control_plane:playbooks"
 # The one source's record: the repository is the host's configuration, so
 # HQ knows of one source and never which repository it is.
 SOURCE_KEY = "automation-source"
-# As the bridge contract's ``ScannedProcedure`` bounds a procedure's problems.
-PROBLEM_LIMIT = 500
-MOST_PROBLEMS = 20
-
-
-def _pattern(value: str) -> str:
-    try:
-        re.compile(value)
-    except re.error:
-        raise ValueError from None
-    return value
-
-
-class InputBound(Closed):
-    """What Ansible's argument spec cannot say of a text input: the shape it
-    must have and how long it may be."""
-
-    model_config = ConfigDict(frozen=True, strict=True)
-
-    pattern: Annotated[
-        RequiredText,
-        StringConstraints(max_length=500),
-        Checked(_pattern, Reason("input_pattern", "must be a regular expression")),
-    ]
-    max_length: Annotated[int, Field(ge=1, le=4096)]
-
-
-class ProcedureDeclaration(ProcedureTerms):
-    """A procedure's sidecar (``<name>.hq.yml`` beside ``<name>.yml``): what
-    HQ needs to know of it that Ansible has no word for. Its title, its
-    preconditions and verification and its inputs' types are Ansible's own,
-    read from the playbook and its roles."""
-
-    # A sidecar that names none escalates through none; a manifest says so
-    # outright, since an extension's author writes it by hand.
-    privilege: DottedName | None = None
-    # The bounds of each text input its roles' argument specs declare, by name.
-    inputs: dict[Annotated[str, StringConstraints(pattern=r"^[a-z_][a-z0-9_]{0,63}$")], InputBound] = Field(
-        default_factory=dict
-    )
-
-
-def _declaration_problems(declaration: Any) -> list[str]:
-    if declaration is None:
-        return []
-    try:
-        # As JSON, which the sidecar was read into: a list is a strict tuple there.
-        ProcedureDeclaration.model_validate_json(json.dumps(declaration))
-    except ValidationError as exc:
-        return [
-            Truncator(
-                ended(f"Its sidecar's {'.'.join(str(part) for part in error['loc']) or 'value'}: {error['msg']}")
-            ).chars(PROBLEM_LIMIT)
-            for error in exc.errors(include_url=False)
-        ]
-    return []
-
-
-def _unknown_rules(declaration: Any) -> list[str]:
-    """Each finding rule a sidecar names that HQ raises none of."""
-
-    if not isinstance(declaration, dict):
-        return []
-    return [
-        f"Its sidecar's {field} names {rule}, which is no finding HQ raises."
-        for field in ("fixes", "investigates")
-        if isinstance(rules := declaration.get(field), list)
-        for rule in rules
-        if isinstance(rule, str) and rule_for(rule) is None
-    ]
-
-
-def judged(procedures: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each procedure as the worker reported it, with every way HQ finds it
-    falls short of a procedure it could adopt added to its problems."""
-
-    ids = Counter(
-        procedure["declaration"].get("id") for procedure in procedures if isinstance(procedure.get("declaration"), dict)
-    )
-    found = []
-    for procedure in procedures:
-        problems = [*procedure["problems"], *_declaration_problems(procedure["declaration"])]
-        declaration = procedure["declaration"]
-        named = declaration.get("id") if isinstance(declaration, dict) else None
-        if isinstance(named, str) and ids[named] > 1:
-            problems.append(f"Another sidecar names the id {named} too.")
-        problems += _unknown_rules(declaration)
-        found.append({**procedure, "problems": problems[:MOST_PROBLEMS]})
-    return found
 
 
 def proposal(catalog: dict[str, Any]) -> SourceProposal:
-    """What one scan found, held to the bridge contract at its door, as HQ
-    judges it, unsaved."""
+    """What one scan found, as the worker reported it, unsaved: HQ judges it
+    when it is read (``automation_adoption.judged``)."""
 
     verification = catalog["verification"]
     return playbook_models.SourceProposal(
@@ -211,7 +107,7 @@ def proposal(catalog: dict[str, Any]) -> SourceProposal:
         verified=verification["verified"],
         verification_reason=verification["reason"],
         author=verification["author"],
-        procedures=judged(catalog["procedures"]),
+        procedures=catalog["procedures"],
         files=catalog["files"],
         unpinned=catalog["unpinned"],
         reaches=catalog["reaches"],
@@ -305,42 +201,35 @@ def queue_scan(*, principal: Principal, once: str) -> OperationRequest | None:
 
 @dataclass(frozen=True, slots=True)
 class Reviewed:
-    """One proposal as a person decides on it: each playbook it changes,
-    what adopting them changes, each way that lets a run do more, and every
-    reason HQ will not adopt it."""
+    """One proposal as a person decides on it: what adopting it would do
+    (``plan``), as its page draws that."""
 
-    proposal: SourceProposal
+    plan: AdoptionPlan
     # None when nothing of it waits.
     preview: ChangePreview | None
     # Whether no scan result is newer, so it is the one there is to decide on.
     newest: bool
-    changes: tuple[PlaybookChange, ...] = ()
-    widens: tuple[str, ...] = ()
-    # What no playbook's row of ``preview`` carries, said above it: the ways
-    # it widens and the commit's own reasons HQ won't adopt it.
+    # Each way it widens that no playbook's row of ``preview`` carries, said above it.
     unmarked: tuple[str, ...] = ()
-    unplaced: tuple[str, ...] = ()
-    # Every reason HQ will not adopt it, each playbook's by its sidecar.
-    refused: tuple[str, ...] = ()
     # Each held run adopting it ends, as its card says it and its page, while it waits.
     ends: tuple[tuple[str, str], ...] = ()
 
     @property
     def revision(self) -> str:
-        return short_commit(self.proposal.revision)
+        return short_commit(self.plan.proposal.revision)
 
     @property
     def adopted(self) -> bool:
         """Whether every playbook of it is adopted as it reads, or rejected, so nothing of it waits."""
 
-        return not self.changes
+        return not self.plan.changes
 
     @property
     def pending(self) -> bool:
         """Whether it waits for a person: the newest scan result, with a
         change neither adopted nor rejected."""
 
-        return self.newest and not self.adopted and self.proposal.rejected_at is None
+        return self.newest and not self.adopted and self.plan.proposal.rejected_at is None
 
 
 def scan_notices(scan: Reviewed) -> tuple[Notice, ...]:
@@ -348,7 +237,7 @@ def scan_notices(scan: Reviewed) -> tuple[Notice, ...]:
     are, and each held run adopting it ends, linked to the request it is decided on."""
 
     return (
-        *((Notice("HQ can't adopt this commit", scan.unplaced, tone="error"),) if scan.unplaced else ()),
+        *((Notice("HQ can't adopt this commit", scan.plan.unplaced, tone="error"),) if scan.plan.unplaced else ()),
         *(
             (Notice("Adopting ends these held requests", ends),)
             if (ends := tuple(Linked(said, url) for said, url in scan.ends if told_now(url)))
@@ -368,7 +257,7 @@ class SourceStanding:
     reach: Standing
     proposal: Reviewed | None
     catalog: AdoptedCatalog | None
-    procedures: tuple[Any, ...]
+    procedures: tuple[AdoptedProcedure, ...]
 
     @property
     def revision(self) -> str:
@@ -387,7 +276,7 @@ def reviewed(proposal: SourceProposal) -> Reviewed:
     planned = automation_adoption.judged(proposal.pk)
     newest = automation_adoption.scan_result() == proposal
     if not planned.changes:
-        return Reviewed(proposal, None, newest)
+        return Reviewed(planned, None, newest)
     compared = planned.compared
     # A playbook HQ can't adopt is marked as one that widens is, its row
     # saying why.
@@ -396,14 +285,10 @@ def reviewed(proposal: SourceProposal) -> Reviewed:
         grouped(compared["before"], compared["after"], label="Changes"), (*planned.widens, *unadoptable)
     )
     return Reviewed(
-        proposal,
+        planned,
         shown,
         newest,
-        changes=planned.changes,
-        widens=planned.widens,
         unmarked=tuple(each for each in unmarked if each not in unadoptable),
-        unplaced=planned.unplaced,
-        refused=planned.refused,
         ends=_ends() if newest and proposal.rejected_at is None else (),
     )
 
@@ -443,7 +328,7 @@ def adopting_reads(kind: str) -> SourceProposal | None:
     if planned.unplaced:
         return None
     brings = (change.procedure for change in planned.changes if change.procedure is not None and not change.problems)
-    return found if any(reads(automation_adoption.manifest(each), kind) for each in brings) else None
+    return found if any(reads(each, kind) for each in brings) else None
 
 
 # Derived from what the queue's cards are, which say these same requests, so
@@ -456,7 +341,7 @@ def _ends() -> tuple[tuple[str, str], ...]:
     if not runs:
         return ()
     return tuple(
-        (str(asked(held)), reverse("approvals:request", kwargs={"approval_id": held.id}))
+        (str(asked(held)), held_answer.request_url(held.id))
         for held in held_answer.pending(principal=internal_principal("playbooks"), limit=None)
         if held.capability in runs
     )
@@ -482,7 +367,7 @@ def standing(proposal: int | None = None) -> SourceStanding:
         reach=standings((reached,))[0] if reached is not None else asks.Standing(),
         proposal=reviewed(found) if found is not None else None,
         catalog=catalog,
-        procedures=automation_adoption.procedures(catalog.digest) if catalog else (),
+        procedures=tuple(operation_registry(catalog.digest).values()) if catalog else (),
     )
 
 
@@ -541,29 +426,29 @@ def decisions(pending: Reviewed | None, principal: Principal, *, diff: bool) -> 
 
     if pending is None or not pending.pending:
         return ()
-    proposal = pending.proposal
+    plan = pending.plan
     adopts, rejects = _deciding(principal)
     shown: list[PageAction | None] = []
     if diff and principal.permits(Capability.READ_AUDIT_LOG):
-        shown.append(pages.PageAction("View diff", entry_url(proposal)))
-    adoptable = not pending.unplaced and any(not change.problems for change in pending.changes)
+        shown.append(pages.PageAction("View diff", entry_url(plan.proposal)))
+    adoptable = not plan.unplaced and any(not change.problems for change in plan.changes)
     if adoptable and adopts:
-        variant = automation_adoption.ADOPTABLE if pending.refused else "all"
-        shown.append(pages.PageAction.of(Press(automation_adoption.ADOPT, str(proposal.pk), variant=variant)))
+        variant = automation_adoption.ADOPTABLE if plan.refused else "all"
+        shown.append(pages.PageAction.of(Press(automation_adoption.ADOPT, str(plan.proposal.pk), variant=variant)))
     if rejects:
-        shown.append(pages.PageAction.of(Press(automation_adoption.REJECT, str(proposal.pk), variant="all")))
+        shown.append(pages.PageAction.of(Press(automation_adoption.REJECT, str(plan.proposal.pk), variant="all")))
     return tuple(action for action in shown if action is not None)
 
 
 def playbook_table(
-    adopted: tuple[Any, ...], review: Reviewed | None, principal: Principal, *, every: bool = True
+    adopted: Collection[AdoptedProcedure], review: Reviewed | None, principal: Principal, *, every: bool = True
 ) -> DataTable:
     """The table of each playbook adopted (``every``) or only each one
     changed, and each one a waiting scan (``review``) adds, in the order of
     their titles: as adopted, or as the scan would bring it, and while the
     scan waits, how it changes each, with what ``principal`` may do about it."""
 
-    changes = {change.key: change for change in review.changes} if review is not None and review.pending else {}
+    changes = {change.key: change for change in review.plan.changes} if review is not None and review.pending else {}
     adopts, rejects = _deciding(principal)
     rows = [
         _row(procedure, changes.get(procedure.id), review, adopts=adopts, rejects=rejects, adopted=True)
@@ -594,7 +479,7 @@ def playbook_table(
 
 
 def _row(
-    procedure: Any,
+    procedure: AdoptedProcedure | None,
     change: PlaybookChange | None,
     review: Reviewed | None,
     *,
@@ -612,10 +497,14 @@ def _row(
     actions: list[PageAction | None] = []
     if change is not None and review is not None:
         sent = {"playbook": change.key}
-        if adopts and not change.problems and not review.unplaced:
-            actions.append(pages.PageAction.of(Press(automation_adoption.ADOPT, str(review.proposal.pk), sends=sent)))
+        if adopts and not change.problems and not review.plan.unplaced:
+            actions.append(
+                pages.PageAction.of(Press(automation_adoption.ADOPT, str(review.plan.proposal.pk), sends=sent))
+            )
         if rejects:
-            actions.append(pages.PageAction.of(Press(automation_adoption.REJECT, str(review.proposal.pk), sends=sent)))
+            actions.append(
+                pages.PageAction.of(Press(automation_adoption.REJECT, str(review.plan.proposal.pk), sends=sent))
+            )
     kind = change.change if change is not None else ""
     state = change_cell(kind)
     shown = tuple(filter(None, actions))
@@ -627,12 +516,13 @@ def _row(
         empty = Cell(blank=True)
         return title, Row((Cell(title, lines=refused), empty, empty, empty, state), actions=shown, data=data)
     url = command_url(capability_name(procedure.id)) if adopted else ""
+    said = terms(procedure)
     return procedure.title, Row(
         (
             Cell(procedure.title, url, lines=refused),
-            Cell(procedure.effect.label),
+            Cell(said["effect"]),
             machines_cell(reachable(procedure)),
-            Cell(access_words(procedure.privilege)),
+            Cell(said["access"]),
             state,
         ),
         actions=shown,
@@ -660,7 +550,7 @@ class HeadWay:
         return _at(self.record.key, self.head)
 
     @cached_property
-    def manifest(self) -> OperationManifest | None:
+    def manifest(self) -> AdoptedProcedure | None:
         found = manifest_of(self.record.spec)
         return found if found is not None and found.previews_head else None
 
@@ -763,7 +653,7 @@ def _at(key: str, revision: str) -> str:
     return f"{key}@{revision}"
 
 
-def head_flow(manifest: OperationManifest, bound: Mapping[str, Any]) -> Flow | None:
+def head_flow(manifest: AdoptedProcedure, bound: Mapping[str, Any]) -> Flow | None:
     """The way a run of ``manifest`` bound as ``bound`` is a step of: its
     playbook's at the revision it runs, so each run of a playbook that
     previews each head stands on that head's way however it was asked, and
@@ -813,7 +703,7 @@ def _objects(revision: str) -> dict[str, str] | None:
     return None if files is None else {entry["path"]: entry["object"] for entry in files}
 
 
-def _due(manifest: OperationManifest, head: str) -> bool:
+def _due(manifest: AdoptedProcedure, head: str) -> bool:
     """Whether ``head`` changes a path of ``manifest`` since the head it was
     last previewed at, as the scans of the two read them, or the playbook
     was adopted anew since its preview of ``head``: one preview for each

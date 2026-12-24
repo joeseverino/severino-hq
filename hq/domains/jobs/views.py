@@ -21,11 +21,11 @@ from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
 lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.platform.application import outbound_work, work_runs
+lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_findings import worker_problems
 lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
-    operation_registry,
 )
 lazy from hq.platform.application.labels import Listed, lower_first, short_run
 lazy from hq.platform.application.moments import moment

@@ -188,8 +188,8 @@ FACTS = Part(
     its neighbors for how many things it counts.
 
     A tone is its words' own, and the fact that opens with them takes it. A value that sets a link
-    among its words is drawn as words, its link underlined as one of them. Words in the middle of a
-    line are lowered; a name, an acronym, code and quoted words stay as written. A line longer than
+    among its words is drawn as words, its link underlined as one of them. A value opens on a
+    capital and words in the middle of a line are lowered, whatever case they are handed in; a name, an acronym, code and quoted words stay as written. A line longer than
     its cell is a `Cell(cut=True)`, cut at its end and read whole from its tip.
 
     **A figure may be drawn as well as said.** A `Fact` takes one `drawing`, beside its value or

@@ -357,13 +357,12 @@ def columns() -> tuple[Column, ...]:
     )
 
 
-def matrix(current: dict[tuple[str, str], str] | None = None) -> tuple[tuple[Column, ...], tuple[Group, ...]]:
-    """Every capability against every column, grouped by what it acts on; ``current`` is
-    ``rules()`` when the caller has read them already."""
+def matrix() -> tuple[tuple[Column, ...], tuple[Group, ...]]:
+    """Every capability against every column, grouped by what it acts on."""
 
     cols = columns()
     grants = {column.subject: column.identity.granted for column in cols}
-    current = rules() if current is None else current
+    current = rules()
     grouped: dict[str, list] = {}
     for spec in capabilities.capability_registry():
         if agents_may_hold(spec):

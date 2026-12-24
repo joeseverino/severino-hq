@@ -13,6 +13,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from hq.platform.core.audit import audited_labels
 
 from .pages import DrawnPage
+lazy from .command_targets import page_named
 lazy from .integration_validation import required_capability_names
 lazy from .pages import offered_now
 lazy from .problems import problems_about
@@ -27,6 +28,7 @@ lazy from .visit_refresh import page_visit
 if TYPE_CHECKING:
     from .findings.told import Told
     from .page_body import Section
+    from .pages import Crumb
     from .references import Mentions
     from .visit_refresh import PageVisit
 
@@ -97,6 +99,14 @@ class RecordPageMixin(DrawnPage):
         """What its resource's read asks."""
 
         return required_capability_names(resource_registry()[cls.resource])
+
+    @classmethod
+    @override
+    def hangs_from(cls) -> tuple[Crumb, ...]:
+        """The page that lists its resource, unless ``page_trail`` names those above it."""
+
+        listed = resource_registry()[cls.resource].web_route
+        return cls.page_trail or ((page_named(listed),) if listed else ())
 
     @override
     def problems(self) -> tuple[Told, ...]:

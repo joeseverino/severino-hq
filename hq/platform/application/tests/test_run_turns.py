@@ -25,6 +25,7 @@ from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AgentAccess, AgentIdentity
 from hq.platform.core.testing import AGENT, operator, run_ended
 
+from .. import automation_adoption
 from ..automation_runs import READ_PROFILE, capability_name, queue_read, run_profile
 from ..automation_sources import HEAD
 from ..cadence import WORKER_WORK, note_automation
@@ -44,7 +45,7 @@ from ..security import (
     web_principal,
 )
 from ..work_runs import run_of, runs_on
-from .procedures import APP, DB, EDGE, NEXT_REVISION, Nothing, Supply, manifest
+from .procedures import APP, DB, EDGE, NEXT_REVISION, Supply, manifest
 
 try:
     from hypothesis import settings, stateful
@@ -57,12 +58,12 @@ else:
 
 WORKER = "example-worker"
 PRIVILEGED = "example.package_admin"
-READ = {"effect": "read", "retry": "safe", "input_type": Nothing}
+READ = {"effect": "read", "retry": "safe", "inputs": {}}
 CHECK = manifest(id="example.check", **READ)
 LOOK = manifest(id="example.look", **READ)
-UPGRADE = manifest(id="example.upgrade", input_type=Nothing, privilege=PRIVILEGED)
+UPGRADE = manifest(id="example.upgrade", inputs={}, privilege=PRIVILEGED)
 # Its tasks reach one machine more than it runs on.
-PULL = manifest(id="example.pull", input_type=Nothing, privilege=PRIVILEGED, delegates_to=(EDGE,))
+PULL = manifest(id="example.pull", inputs={}, privilege=PRIVILEGED, delegates_to=(EDGE,))
 PLAYBOOKS = {each.id: each for each in (CHECK, LOOK, UPGRADE, PULL)}
 State = OperationRequest.State
 HQ = internal_principal("controller")
@@ -156,7 +157,6 @@ class WaitingRunTests(RunTurnsTestCase):
             ("its agent denied it", AGENT, CHECK, denied, False),
             ("its agent's grant gone", AGENT, CHECK, lambda: AgentIdentity.objects.update(granted=[]), False),
         )
-        supplied = self.supply.manifests
         for case, asker, playbook, changes, runs in cases:
             with self.subTest(case), transaction.atomic():
                 run = self.ask(playbook.id, APP, principal=asker)
@@ -166,7 +166,7 @@ class WaitingRunTests(RunTurnsTestCase):
                 if not runs:
                     self.assertEqual((run.state, run.result["outcome"]["ending"]), (State.FAILED, "refused"))
                 transaction.set_rollback(True)
-            self.supply(*supplied)
+            automation_adoption.catch_up()
             self.user.refresh_from_db()
 
 
@@ -183,6 +183,7 @@ if HYPOTHESIS:
             self._ids = numbered()
             self._ids.__enter__()
             forget_this_process()
+            automation_adoption.catch_up()
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
             self.paused = False

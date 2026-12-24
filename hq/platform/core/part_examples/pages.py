@@ -43,6 +43,7 @@ lazy from hq.platform.application.page_body import (
 )
 lazy from hq.platform.application.pages import Page, PageAction, PageVisit
 lazy from hq.platform.application.pieces import Partial
+lazy from hq.platform.application.quoted import Quoted
 lazy from hq.platform.application.request.channel import TAILNET_CHANNEL
 lazy from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row
 lazy from hq.platform.application.tone import Tone
@@ -500,8 +501,33 @@ ASK_STATES: dict[str, Example] = {
         },
         heads_the_page=True,
     ),
-    # Waiting in a head with no reading line, with a long sentence, said on
-    # one line in the gap beneath the head and cut there.
+    # Ended badly on a page a trail leads to, with a long sentence, cut to the
+    # room the trail leaves on its line.
+    "in-the-head-trail": Example(
+        '{% include "partials/_page_head.html" %}',
+        lambda: {
+            "page": Page(
+                title="example-proxy",
+                trail=(("Example machines", "/example/machines/"), ("example-host-01", "/example/host/")),
+                actions=(
+                    Ask(
+                        "Example start",
+                        "/example/start/",
+                        standing=Standing(
+                            FAILED,
+                            note="The example host did not answer, so nothing was started on it and nothing changed.",
+                            since=DRAWN_AT - timedelta(minutes=16),
+                            url="/example/run/",
+                        ),
+                    ),
+                    PageAction("Example edit", "/example/edit/"),
+                ),
+            )
+        },
+        heads_the_page=True,
+    ),
+    # Waiting in a head with no trail and no reading line, with a long
+    # sentence, cut to the room between the title and its controls.
     "in-the-head-waiting": Example(
         '{% include "partials/_page_head.html" %}',
         lambda: {
@@ -817,7 +843,9 @@ PAGE_SECTIONS_STATES = {
                     Section("Example month", Cell("What the page is about."), moment=DRAWN_AT.date(), when="month"),
                     (
                         *_stacked(),
-                        Section("Example record", (Fact("Asked by", "example-agent"),), folded=True, opened=True),
+                        Section(
+                            "Example record", (Fact("Asked by", Quoted("example-agent")),), folded=True, opened=True
+                        ),
                     ),
                 ),
             )

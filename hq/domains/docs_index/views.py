@@ -90,7 +90,6 @@ class DocsPage(PageMixin):
 
 class DocsDetailView(RecordPageMixin, TemplateView):
     resource = "documentation"
-    page_trail = DOCS_TRAIL
     model = DocumentationRecord
     stored_related = ("related_projects", "related_assets", "related_expenses", "content_items")
 

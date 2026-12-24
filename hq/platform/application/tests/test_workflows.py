@@ -36,7 +36,7 @@ from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.testing import run_ended
 
-from .. import automation_sources
+from .. import automation_adoption, automation_sources
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
@@ -56,7 +56,18 @@ from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
 from ..workflow_pages import instance_of
-from .procedures import APP as ELSEWHERE, BACK, FREE, HOST_APPLY, MACHINE, READY, SCHEDULE
+from .procedures import (
+    APP as ELSEWHERE,
+    BACK,
+    FREE,
+    HOST_APPLY,
+    MACHINE,
+    NEXT_REVISION,
+    READY,
+    SCHEDULE,
+    catalog,
+    reported,
+)
 from .test_app_update_approval import AGENT, APP, APPLY, PERSON, applies, receipt
 
 try:
@@ -182,7 +193,7 @@ OPENINGS = {
     "a merge whose playbook was adopted anew before it landed": (
         ("person_presses_the_first",),
         ("controller_claims_the_merge",),
-        ("playbook_adopted_anew", "apps"),
+        ("playbook_adopted_anew", APPLY),
         ("controller_reports_the_merge", True),
     ),
     # The machine is unread past its reading's age with a restart left to schedule.
@@ -268,8 +279,8 @@ if HYPOTHESIS:
             # Every id drawn as the example before drew it, so the same steps reach the same records.
             self._ids = numbered()
             self._ids.__enter__()
-            self._manifests = test.supply.manifests, test.supply.generation
             forget_this_process()
+            automation_adoption.catch_up()
             # One savepoint per example, rolled back in teardown; opened last (``test_record_life``).
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
@@ -299,12 +310,9 @@ if HYPOTHESIS:
             self._head.stop()
             transaction.set_rollback(True)
             self._savepoint.__exit__(None, None, None)
-            manifests, generation = self._manifests
-            if self.test.supply.generation != generation:
-                # The process builds its playbooks' commands from the catalog
-                # adopted last, which the rollback leaves as this example
-                # adopted it: adopted again as the test supplied it.
-                self.test.supply(*manifests)
+            # The process builds its playbooks' commands from the catalog it
+            # read last, which this example may have adopted and rolled back.
+            automation_adoption.catch_up()
             self._ids.__exit__(None, None, None)
             self._clock.__exit__(None, None, None)
 
@@ -427,7 +435,7 @@ if HYPOTHESIS:
             applies = OperationRequest.objects.filter(input__operation=APPLY)
             before = set(applies.values_list("pk", flat=True))
             assert self.merged or not before, "an update was applied before GitHub merged it"
-            revision = next(each.revision for each in self.test.supply.manifests if each.id == APPLY)
+            revision = next(each.revision for each in self.test.supply.procedures if each.id == APPLY)
             due = success and handed(merge)["revision"] == revision
             status = {"merge_sha": MERGED} if success else {"refused": "head_moved"}
             report = ControllerReport(success=success, observed_generation=merge.input["generation"], status=status)
@@ -452,7 +460,7 @@ if HYPOTHESIS:
             from ..cadence import note_automation
             from ..playbook_reach import login_profile
 
-            for profile in {READ_PROFILE, *(login_profile(each) for each in self.test.supply.manifests)}:
+            for profile in {READ_PROFILE, *(login_profile(each) for each in self.test.supply.procedures)}:
                 note_automation(profile)
             self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),)))
 
@@ -529,18 +537,14 @@ if HYPOTHESIS:
 
             self._ask(RESTART_RUN, run_payload())
 
-        @rule(playbook=sampled_from(("apps", "host")))
+        @rule(playbook=sampled_from((APPLY, HOST_APPLY.id)))
         def playbook_adopted_anew(self, playbook):
             """A playbook adopted at a newer revision, the others as they were:
             the one that applies app updates, or the one HQ previews at each head."""
 
-            from .procedures import NEXT_REVISION
-
-            if playbook == "apps":
-                anew = applies(revision=NEXT_REVISION)
-            else:
-                anew = HOST_APPLY.model_copy(update={"revision": NEXT_REVISION})
-            self.test.supply(*(anew if each.id == anew.id else each for each in self.test.supply.manifests))
+            anew = {"revision": NEXT_REVISION}
+            now = self.test.supply.procedures
+            self.test.supply(*(each.model_copy(update=anew) if each.id == playbook else each for each in now))
 
         @rule()
         def report_is_stored(self):
@@ -598,19 +602,13 @@ if HYPOTHESIS:
             claimed = self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.source", "scan"),)))
             assert claimed, f"no scan of {self.head} to claim"
             files = [{"path": HOST_APPLY.playbook, "object": self.head}]
-            catalog = {
-                "repository": "example/automation",
-                "branch": "main",
-                "revision": self.head,
-                "verification": {"verified": True, "reason": "valid", "author": "example-author"},
-                "procedures": [],
-                "files": files,
-                "unpinned": [],
-                "reaches": [],
-            }
+            found = catalog(*map(reported, self.test.supply.procedures), revision=self.head, files=files)
             generation = claimed["resource"]["generation"]
-            report = ControllerReport(success=True, observed_generation=generation, catalog=catalog)
+            report = ControllerReport(success=True, observed_generation=generation, catalog=found)
             self._acting(lambda: report_operation(claimed["operation"]["id"], report, controller_id=WORKER))
+            # What the head changes runs once a person adopts it.
+            scan = OperationRequest.objects.get(pk=claimed["operation"]["id"])
+            self._ask(automation_adoption.ADOPT, {"proposal": scan.result["proposal"]}, self.test.person)
             self.scanned.add(self.head)
             self._preview_heads()
 
@@ -816,7 +814,7 @@ if HYPOTHESIS:
             and rollbacks, whichever table they are to, the clock, the
             playbooks supplied and the head GitHub answers."""
 
-            return read_version(), self.clock.at, self.test.supply.generation, self.head
+            return read_version(), self.clock.at, automation_adoption.generation(), self.head
 
         def _presses(self) -> set[str]:
             """Each press the operator's rows offered as the last step left them, by its address."""
@@ -972,6 +970,7 @@ class WorkflowTests(TestCase):
         # What the promises read of the estate every example opens on, stored
         # before any of them writes, so each is served it.
         forget_this_process()
+        automation_adoption.catch_up()
         with projection_scope():
             instances()
             for reader in (self.person, self.agent, self.other_agent):

@@ -37,9 +37,13 @@ def amend(kind: str, /, *added: dict, change: Change | None = None, **match: Any
     return amended
 
 
-def containers_read() -> None:
-    """The containers read again now, as they stand, by the sweep an apply asks for as it ends."""
+def read_again(**which: Any) -> None:
+    """Each reading the estate holds, or those ``which`` picks out, read again now as it stands."""
 
     now = timezone.now()
-    ProviderInventory.objects.filter(kind__in=CONTAINER_CHANGED).update(observed_at=now, read_at=now)
-    ReadRequest.objects.filter(kind__in=CONTAINER_CHANGED).delete()
+    ProviderInventory.objects.filter(**which).update(observed_at=now, read_at=now)
+    ReadRequest.objects.filter(**which).delete()
+
+
+# The containers read again by the sweep an apply asks for as it ends.
+containers_read = partial(read_again, kind__in=CONTAINER_CHANGED)

@@ -143,13 +143,13 @@ def refused_now(
     (``instances.unoffered``). None where it would run."""
 
     return (
-        _would_store_stand_ins(spec, named)
+        would_store_stand_ins(spec, named)
         or unmet(spec, named, None if drawn else asker, command, drawn=drawn)
         or unoffered(spec.name, named, asker)
     )
 
 
-def _would_store_stand_ins(spec: CapabilitySpec, named: Named) -> Refused | None:
+def would_store_stand_ins(spec: CapabilitySpec, named: Named) -> Refused | None:
     """Why a demo does not edit a record that holds a private value: its form
     opens on what the record holds, which would show the real value or send
     its stand-in back to be saved."""
@@ -584,7 +584,7 @@ def _authorized_run(
     refused = _target_refusal(spec, target, expected_updated_at, instance)
     if refused is not None:
         return Ran(refused)
-    if (hidden := _would_store_stand_ins(spec, "" if target is None else str(target))) is not None:
+    if (hidden := would_store_stand_ins(spec, "" if target is None else str(target))) is not None:
         return Ran({**hidden.answer()})
     key, payload = _retry_key(spec, payload, sent_key, key_in_payload=key_in_payload)
     if not key and key_required(spec.effect, principal):

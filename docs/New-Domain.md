@@ -7,9 +7,9 @@ the app. The descriptor carries:
 
 - `apps` and `mounts`: `hq/config/settings.py` installs the apps and `hq/config/urls.py`
   mounts each urlconf at its prefix.
-- `navigation`: the bar. A page at an address that names no record is in it, or
-  names the page it opens from in its view's `page_trail`; HQ refuses to start
-  with a page neither reaches (`hq.E120`).
+- `navigation`: the bar. A page is in it, names the page it opens from in its
+  view's `page_trail`, or draws one record of a resource whose `web_route` lists
+  it; HQ refuses to start with a page that has no place (`hq.E120`).
 - `integration`: providers for its resources (`<app>/specs.py`), other commands,
   finding rules (`<app>/findings.py`, as an extension declares them,
   [Findings](Plugins.md#the-integration)), dashboard cards (`<app>/dashboard.py`),

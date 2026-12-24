@@ -24,11 +24,12 @@ from hq.domains.control_plane.models import (
 )
 from hq.platform.core.database import ROWS, serialized
 
+from . import askers
 from .asks import DONE, FAILED, IDLE, Standing, decided
 from .card_items import Answer
 from .display_words import Code
 from .entity_links import EntityLink, declared_link
-from .labels import dotted, say
+from .labels import as_opening, dotted, say
 from .projection import projected, projection_scope
 from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
@@ -37,7 +38,7 @@ from .tone import Phrase, words_and_tone
 lazy from .approval_review import change_said
 lazy from .derivations import as_of
 lazy from .finding_flow import said_of
-lazy from .held_answer import asked_as, reads_every_hold, unread_since
+lazy from .held_answer import reads_every_hold, unread_since
 lazy from .moments import today
 lazy from .tables import Cell
 
@@ -119,7 +120,9 @@ class Place(_Stored):
 
 class Weighed(_Stored):
     """One thing its reader weighs before they approve, as a fact answers it
-    (``card_items.Answer``): the answer, why, and each thing it counts."""
+    (``card_items.Answer``): the answer, why, and each thing it counts. A
+    stored word has no kind, so the answer is kept with its first letter as it
+    opens and read back as written."""
 
     label: str
     said: str
@@ -135,12 +138,13 @@ class Weighed(_Stored):
             else Place(name=str(Cell.saying(one).text))
             for one in answer.each
         ]
+        said, tone = words_and_tone(as_opening(answer.lead))
         because = str(dotted(*answer.worded))
-        return cls(label=label, said=answer.short, tone=str(answer.tone), because=because, each=tuple(each))
+        return cls(label=label, said=said, tone=str(tone), because=because, each=tuple(each))
 
     @property
     def answer(self) -> Answer:
-        lead = Phrase(self.said, self.tone) if self.tone else self.said
+        lead = Phrase(self.said, self.tone, as_written=True)
         each = (
             replace(declared_link(one.name, one.url), detail=one.detail) if one.url else one.name for one in self.each
         )
@@ -277,7 +281,7 @@ def reads(held: str, reader: Principal | None) -> bool:
 
     if reader is None:
         return False
-    return reads_every_hold(reader) or ApprovalRequest.objects.filter(asked_as(reader), pk=held).exists()
+    return reads_every_hold(reader) or askers.own(ApprovalRequest, held, principal=reader) is not None
 
 
 def asker(row: WorkflowInstance, reader: Principal) -> str:

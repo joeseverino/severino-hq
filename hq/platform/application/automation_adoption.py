@@ -14,18 +14,21 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import cached_property
 from pathlib import PurePosixPath
-from typing import Annotated, Any, Final, Literal, NamedTuple, TypedDict
+from typing import Annotated, Any, Final, Literal, NamedTuple, Self, TypedDict
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 from pydantic import (
+    BaseModel,
     Field,
     Strict,
     StringConstraints,
     TypeAdapter,
     ValidationError,
+    model_validator,
 )
 
 from hq.domains.control_plane.models import ManagedResource
@@ -36,9 +39,18 @@ lazy from hq.platform.core.audit import say_on_delete
 
 from . import automation_sources
 from .answer_fields import CallMessage
-from .automation_inputs import INPUT_NAME, AdoptedInput, input_type, procedure_inputs
-from .automation_manifest import AUTHORED, PLAYBOOK, REVISION, OperationManifest, ProcedureTerms, Statement, selects
-from .automation_sources import ProcedureDeclaration
+from .automation_inputs import AdoptedInput, ProcedureDeclaration, input_type, procedure_inputs
+from .automation_manifest import (
+    AUTHORED,
+    PLAYBOOK,
+    PLAYBOOK_LONGEST,
+    REVISION,
+    REVISION_INPUT,
+    InputName,
+    ProcedureTerms,
+    Statement,
+    selects,
+)
 from .checks import Need, asks
 from .command_fields import Describe, RequiredText
 from .command_target import Addressed
@@ -46,6 +58,7 @@ from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec
 from .projection import projected, projection_scope, read_once
 from .quoted import Quoted
+from .reasons import Reason, checked
 from .record_errors import PolicyError, RecordNotFound
 from .records.fields import RecordId
 from .security import Capability, Principal
@@ -53,22 +66,18 @@ lazy from . import agent_registry
 lazy from .approval_review import SUMMARY
 lazy from .automation_runs import (
     READS,
-    RETRY_WORDS,
-    access_words,
-    operation_registry,
     pinned,
     queue_read,
-    reading_words,
     reads,
     resource_key,
     run_authority,
-    timeout_words,
 )
 lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .input_errors import problem
-lazy from .labels import capfirst, dotted, lower_first, prose, short_commit
+lazy from .labels import dotted, lower_first, prose, short_commit
 lazy from .payload_words import field_words
+lazy from .playbook_about import access_words, terms
 lazy from .playbook_reach import reachable
 lazy from .run_evidence import wording
 lazy from .ui import ended
@@ -94,20 +103,47 @@ ROLES = "roles"
 SHOWN_OBJECT = 12
 
 
+_CHANGE_CHECKED = Reason(
+    "change_checked", "is a change, which needs preconditions and verification: its play's pre_tasks and post_tasks"
+)
+_HEAD_PREVIEWED = Reason(
+    "head_previewed",
+    "previews each new head, so it is a change written for named hosts whose one required input is its revision",
+)
+
+
 class AdoptedProcedure(ProcedureTerms):
     """One procedure of an adopted catalog: what its sidecar declares, what
     Ansible says of it, the commit it runs at, and the files it runs and the
     ones of that commit no playbook runs that its paths take (``shared``),
     each by its object id."""
 
-    playbook: Annotated[str, StringConstraints(pattern=PLAYBOOK)]
+    playbook: Annotated[str, StringConstraints(pattern=PLAYBOOK, max_length=PLAYBOOK_LONGEST)]
     title: Annotated[str, StringConstraints(max_length=200), AUTHORED]
+    # The names of the play's own assertions before and after its work. A
+    # read may state none; a change states each.
     preconditions: tuple[Statement, ...]
     verification: tuple[Statement, ...]
-    inputs: dict[Annotated[str, StringConstraints(pattern=INPUT_NAME.pattern)], AdoptedInput]
+    inputs: dict[InputName, AdoptedInput]
     revision: Annotated[str, StringConstraints(pattern=REVISION)]
     files: dict[str, str]
     shared: dict[str, str]
+
+    @model_validator(mode="after")
+    @checked
+    def _a_change_says_how_it_is_checked(self) -> Self:
+        if self.effect.changes and not (self.preconditions and self.verification):
+            raise _CHANGE_CHECKED.refused()
+        required = {name for name, each in self.inputs.items() if each.required}
+        if self.previews_head and not (self.effect.changes and self.hosts and required == {REVISION_INPUT}):
+            raise _HEAD_PREVIEWED.refused()
+        return self
+
+    @cached_property
+    def input_type(self) -> type[BaseModel]:
+        """The closed model a run's parameters are validated with."""
+
+        return input_type(self.id, self.inputs)
 
     def same(self, other: AdoptedProcedure) -> bool:
         """Whether ``other`` runs what this does: the commit apart, every
@@ -124,8 +160,7 @@ _ADOPTED = TypeAdapter(tuple[AdoptedProcedure, ...])
 @dataclass(frozen=True)
 class _Known:
     digest: str
-    procedures: tuple[AdoptedProcedure, ...]
-    manifests: tuple[OperationManifest, ...]
+    procedures: Mapping[str, AdoptedProcedure] = frozendict()
 
 
 class _ThisProcess:
@@ -195,7 +230,7 @@ def forget() -> None:
     """Start this process again from no catalog, as a test does, without a
     read: the next request's door reads the database."""
 
-    _THIS_PROCESS.known = _Known("", (), ())
+    _THIS_PROCESS.known = _Known("")
 
 
 def _newest_digest() -> str:
@@ -225,33 +260,20 @@ def scan_result(pk: int | None = None) -> SourceProposal | None:
     return read_once(f"automation.scan_result:{pk}", SourceProposal.objects.filter(pk=pk).first)
 
 
-def manifests(digest: str) -> tuple[OperationManifest, ...]:
-    """Each procedure of the catalog adopted with ``digest``, as HQ runs it."""
+def operation_registry(digest: str | None = None) -> Mapping[str, AdoptedProcedure]:
+    """Each playbook of the catalog adopted with ``digest``, by id; of this
+    process's generation when not given."""
 
-    return _catalog(digest).manifests
-
-
-def procedures(digest: str | None = None) -> tuple[AdoptedProcedure, ...]:
-    """Each procedure of the catalog adopted with ``digest``, as adopted: the
-    terms its manifest leaves out, such as its inputs' argument spec. Read at
-    this process's generation when not given."""
-
-    return _catalog(generation() if digest is None else digest).procedures
-
-
-def _catalog(digest: str) -> _Known:
+    digest = generation() if digest is None else digest
     known = _THIS_PROCESS.known
-    if known is not None and known.digest == digest:
-        return known
-    return _load(digest)
+    return (known if known is not None and known.digest == digest else _load(digest)).procedures
 
 
 def _load(digest: str) -> _Known:
     catalog = AdoptedCatalog.objects.filter(digest=digest).first() if digest else None
     if catalog is None:
-        return _Known(digest, (), ())
-    rows = adopted_procedures(catalog)
-    return _Known(digest, rows, tuple(manifest(row) for row in rows))
+        return _Known(digest)
+    return _Known(digest, frozendict((row.id, row) for row in adopted_procedures(catalog)))
 
 
 def adopted_procedures(catalog: AdoptedCatalog) -> tuple[AdoptedProcedure, ...]:
@@ -259,19 +281,6 @@ def adopted_procedures(catalog: AdoptedCatalog) -> tuple[AdoptedProcedure, ...]:
     list is a strict tuple there."""
 
     return _ADOPTED.validate_json(json.dumps(catalog.procedures))
-
-
-def manifest(procedure: AdoptedProcedure) -> OperationManifest:
-    """The manifest HQ runs ``procedure`` from, at the commit it was adopted from."""
-
-    return OperationManifest(
-        **procedure.model_dump(include=set(ProcedureTerms.model_fields)),
-        revision=procedure.revision,
-        playbook=procedure.playbook,
-        input_type=input_type(procedure.id, procedure.inputs),
-        preconditions=procedure.preconditions,
-        verification=procedure.verification,
-    )
 
 
 # ------------------------------------------------------------ judging a commit
@@ -290,66 +299,63 @@ def _role_files(playbook: str, roles: Iterable[str], paths: Iterable[str]) -> se
 @dataclass(frozen=True, slots=True)
 class _Unadoptable:
     """A playbook of a scan HQ can't adopt: the key and title its row is
-    compared by, every problem its sidecar has, and the files it would run,
-    which are its own rather than every playbook's."""
+    compared by, and every problem it has."""
 
     key: str
     title: str
     problems: tuple[str, ...]
-    files: frozenset[str]
 
 
 def _procedures(proposal: SourceProposal) -> tuple[dict[str, AdoptedProcedure], dict[str, _Unadoptable]]:
     """Each playbook of the scan HQ could adopt, by its id, and each one it
-    can't, by its sidecar."""
+    can't, by its sidecar: HQ's judgment as it is now, of what the worker
+    reported then."""
 
     objects = {entry["path"]: entry["object"] for entry in proposal.files}
     used = {scanned["sidecar"]: _used(scanned, objects) for scanned in proposal.procedures}
     # The files no playbook of the commit runs, which any of them may read.
     every = {path for paths in used.values() for path in paths}
     shared = {path: name for path, name in sorted(objects.items()) if path not in every}
+    declared = {
+        scanned["sidecar"]: said["id"]
+        for scanned in proposal.procedures
+        if isinstance(said := scanned["declaration"], dict) and isinstance(said.get("id"), str)
+    }
+    alike = _alike(declared)
     found: dict[str, AdoptedProcedure] = {}
     unadoptable: dict[str, _Unadoptable] = {}
-    sidecars: dict[str, str] = {}
     for scanned in proposal.procedures:
         name = scanned["sidecar"]
-        declared = scanned["declaration"].get("id") if isinstance(scanned["declaration"], dict) else None
-        problems = list(scanned["problems"])
-        procedure = None if problems else _procedure(proposal, scanned, objects, used[name], shared, problems)
-        if problems or procedure is None:
-            unadoptable[name] = _Unadoptable(
-                declared if isinstance(declared, str) else name,
-                Quoted(scanned["title"] or name),
-                tuple(map(Quoted, problems)),
-                frozenset(used[name]),
-            )
+        problems = [_alike_words(declared[name], alike[name])] if name in alike else []
+        procedure = _procedure(proposal, scanned, objects, used[name], shared, problems)
+        if procedure is not None:
+            found[procedure.id] = procedure
             continue
-        found[procedure.id] = procedure
-        sidecars[procedure.id] = name
-    for key, other in _alike(found).items():
-        procedure = found.pop(key)
-        name = sidecars[key]
         unadoptable[name] = _Unadoptable(
-            key, Quoted(procedure.title or name), (Quoted(_alike_words(key, other)),), frozenset(used[name])
+            declared.get(name, name),
+            Quoted(scanned["title"] or name),
+            tuple(map(Quoted, problems)),
         )
     return found, unadoptable
 
 
-def _alike(ids: Iterable[str]) -> dict[str, str]:
-    """Each of ``ids`` whose name in the API (its types', its operation's)
-    another holds, by that other: ``pascal`` runs an id's words together, so
-    ``unit_history`` and ``unit.history`` are one name."""
+def _alike(ids: Mapping[str, str]) -> dict[str, str]:
+    """Each key of ``ids`` whose id another holds, or is named as one in the
+    API (its types', its operation's), by that other id: ``pascal`` runs an
+    id's words together, so ``unit_history`` and ``unit.history`` are one name."""
 
     first: dict[str, str] = {}
     alike: dict[str, str] = {}
-    for each in sorted(ids):
-        if (holder := first.setdefault(pascal(each), each)) != each:
-            alike[each] = holder
+    for key, each in sorted(ids.items(), key=lambda held: held[1]):
+        if (holder := first.setdefault(pascal(each), key)) != key:
+            alike[key] = ids[holder]
             alike.setdefault(holder, each)
     return alike
 
 
 def _alike_words(key: str, other: str) -> str:
+    if key == other:
+        return f"Another sidecar names the id {key} too."
     return f"Its id {key} is named {pascal(key)} in HQ's API, as {other} is; rename one of them."
 
 
@@ -368,17 +374,20 @@ def _procedure(
     shared: Mapping[str, str],
     problems: list[str],
 ) -> AdoptedProcedure | None:
-    """The playbook ``scanned`` as HQ would adopt it, verified by its own
-    post_tasks, with each problem that keeps it from being adopted added to
+    """The playbook ``scanned`` as HQ would adopt it, None where any problem
+    keeps it from that: the worker's own and each one HQ finds, added to
     ``problems``."""
 
+    said = scanned["declaration"]
+    problems += [*scanned["problems"], *_undeclared(said)]
+    if said is None and problems:
+        return None
     try:
-        declaration = ProcedureDeclaration.model_validate_json(json.dumps(scanned["declaration"]))
-        problems.extend(
-            f"Its sidecar's readings names {kind}, which is no reading HQ declares."
-            for kind in declaration.readings
-            if wording(kind) is None
-        )
+        # As JSON, which the sidecar was read into: a list is a strict tuple there.
+        declaration = ProcedureDeclaration.model_validate_json(json.dumps(said))
+        # What the worker could not read says nothing of the rest of its playbook.
+        if scanned["problems"]:
+            return None
         inputs = procedure_inputs(scanned, declaration.inputs, problems)
         procedure = AdoptedProcedure(
             **declaration.model_dump(include=set(ProcedureTerms.model_fields)),
@@ -391,12 +400,27 @@ def _procedure(
             files={path: objects[path] for path in sorted(used) if path in objects},
             shared={path: name for path, name in shared.items() if selects(declaration.paths, path)},
         )
-        manifest(procedure)
-    except (ValidationError, ValueError) as exc:
-        said = " ".join(problem(exc.errors()[0])) if isinstance(exc, ValidationError) else str(exc)
-        problems.append(ended(capfirst(said)))
+    except ValidationError as exc:
+        for where, why in map(problem, exc.errors()):
+            problems.append(ended(f"Its {where} {why}" if where else f"It {why}"))
         return None
-    return procedure
+    return None if problems else procedure
+
+
+# What each list of a sidecar names, by what HQ has of it and the words for that.
+_NAMES = (("fixes", "finding HQ raises"), ("investigates", "finding HQ raises"), ("readings", "reading HQ declares"))
+
+
+def _undeclared(said: Any) -> list[str]:
+    """Each finding rule and kind of reading a sidecar names that HQ has none of."""
+
+    return [
+        ended(f"Its sidecar's {field} names {name}, which is no {what}")
+        for field, what in _NAMES
+        if isinstance(said, dict) and isinstance(names := said.get(field), list)
+        for name in names
+        if isinstance(name, str) and (wording if field == "readings" else rule_for)(name) is None
+    ]
 
 
 def _does(effect: Effect) -> str:
@@ -422,7 +446,7 @@ def playbook_titles(digest: str | None = None) -> dict[str, str]:
     """Each adopted playbook's title by its id, the name a person reads it and
     its runs by, at ``digest`` (this process's generation when not given)."""
 
-    return titles({procedure.id: procedure for procedure in procedures(digest)})
+    return titles(operation_registry(digest))
 
 
 def _gains(before: AdoptedProcedure, after: AdoptedProcedure, named: str) -> list[str]:
@@ -471,7 +495,8 @@ def _widens(
 def _summary(procedure: AdoptedProcedure) -> str:
     """Its Effect, Runs on and Access, in the Playbooks table's words."""
 
-    return str(dotted(procedure.effect.label, ", ".join(reachable(procedure)), access_words(procedure.privilege)))
+    said = terms(procedure)
+    return str(dotted(said["effect"], ", ".join(reachable(procedure)), said["access"]))
 
 
 def _shown(procedure: AdoptedProcedure, named: str) -> dict[str, Any]:
@@ -482,17 +507,8 @@ def _shown(procedure: AdoptedProcedure, named: str) -> dict[str, Any]:
 
     return {
         SUMMARY: {"label": named, "value": _summary(procedure)},
-        "effect": procedure.effect.label,
         "runs_on": list(reachable(procedure)),
-        "access": access_words(procedure.privilege),
-        "timeout": timeout_words(procedure.timeout_seconds),
-        "retry": RETRY_WORDS[procedure.retry],
-        "recovery": list(procedure.recovery),
-        "preconditions": list(procedure.preconditions),
-        "verification": list(procedure.verification),
-        "fixes": [found.title if (found := rule_for(rule)) else rule for rule in procedure.fixes],
-        "investigates": [found.title if (found := rule_for(rule)) else rule for rule in procedure.investigates],
-        "readings": [reading_words(kind) for kind in procedure.readings],
+        **terms(procedure),
         "inputs": [field_words(name) for name in procedure.inputs],
         "files": {path: name[:SHOWN_OBJECT] for path, name in procedure.files.items()},
         "shared_files": {path: name[:SHOWN_OBJECT] for path, name in procedure.shared.items()},
@@ -627,7 +643,7 @@ def _judged(proposal_id: int) -> AdoptionPlan:
     unplaced = _commit_refusals(proposal)
     procedures, unadoptable = _procedures(proposal)
     current = adopted()
-    before = {row.id: row for row in _catalog(current.digest).procedures} if current else {}
+    before = dict(operation_registry(current.digest)) if current else {}
     # A playbook HQ can't adopt is compared by its id where it declares one
     # no other row has, so it lines up with the playbook it would replace.
     keys, placed = set(procedures), {}
@@ -800,7 +816,7 @@ def _weighed(on: Decided) -> tuple[AdoptionPlan, tuple[PlaybookChange, ...], dic
         else:
             catalog[change.key] = change.procedure
     # A playbook adopted from another commit may hold the name a chosen one would.
-    if alike := _alike(catalog):
+    if alike := _alike({key: key for key in catalog}):
         raise PolicyError(REFUSED, details={"refused": [_alike_words(key, other) for key, other in alike.items()]})
     return planned, chosen, catalog
 

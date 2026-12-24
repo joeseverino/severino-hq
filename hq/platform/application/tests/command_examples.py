@@ -42,6 +42,7 @@ from hq.platform.core.testing import connection, declare, managing_everything, o
 
 from ..adoption import Unmanaged, unmanaged
 from ..agent_access import AgentAccessCommand, set_agents_paused
+from ..automation_adoption import operation_registry
 from ..automation_sources import propose
 from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
@@ -56,11 +57,10 @@ from ..uploads import proxy_body_mib
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
-from .procedures import RESTART_RUN, run_payload
+from .procedures import RESTART_RUN, catalog, procedure, reported, run_payload
 from .test_app_update_approval import APP as UPDATED, HEAD
 from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
 from .test_approvals import POLICY_KEY, declare_policy
-from .test_automation_adoption import catalog, procedure
 from .test_cloudflare_fixes import APPLICATION, every_answer_read, worker
 from .test_container_standard import KEPT, runtime
 from .test_dependency_updates import HELD, ran
@@ -205,6 +205,11 @@ def scanned() -> dict[str, int]:
         resource=ManagedResource.objects.get(key="example-source"), action=OperationRequest.Action.SCAN
     )
     return {"proposal": propose(operation, catalog(procedure("logs"))).pk}
+
+
+def scan_of_the_adopted() -> None:
+    found = [reported(each) for each in operation_registry().values()]
+    SourceProposal.objects.update(procedures=found, files=[])
 
 
 def example_agent() -> str:
@@ -558,7 +563,6 @@ EXAMPLES = (
             "request-undecided": changed(
                 ApprovalRequest, state=ApprovalRequest.State.REJECTED, decided_at=timezone.now()
             ),
-            "request-live": changed(ApprovalRequest, expires_at=timezone.now() - timedelta(days=1)),
             "asker-unstopped": agents_paused,
             MISSING: gone(ApprovalRequest),
         },
@@ -607,7 +611,7 @@ EXAMPLES = (
     person_decides(
         command="automation.source.reject",
         kept=scanned,
-        breaks={"change-waits": changed(SourceProposal, procedures=[])},
+        breaks={"change-waits": scan_of_the_adopted},
     ),
     person_decides(
         command="agent.remove",

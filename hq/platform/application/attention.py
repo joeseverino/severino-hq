@@ -39,7 +39,7 @@ lazy from .approvals import Offer, offers
 lazy from .domains import all_domains, domain_attention_items
 lazy from .entity_links import EntityLink
 lazy from .findings.told import Kept, standing_rows, with_beneath
-lazy from .held_answer import held_in, pending
+lazy from .held_answer import held_in, pending, request_url
 lazy from .history import asked_by
 
 # The section that raises a finding about the estate, which its subject gates.
@@ -287,7 +287,7 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
     evidence = [*item["evidence"], *withheld]
     if item.get("held"):
         return cast(Item, {**item, "presses": presses, "evidence": evidence})
-    entry = EntityLink(str(asked(row, who=asker)), url=reverse("approvals:request", args=[row.id]))
+    entry = EntityLink(str(asked(row, who=asker)), url=request_url(row.id))
     return cast(
         Item,
         {

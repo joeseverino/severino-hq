@@ -92,9 +92,7 @@ class HoldsBelongToTheirAskerTests(TestCase):
         from hq.platform.core.models import AuditLog, LinkedAccount
         from hq.platform.core.testing import operator
 
-        from ..attention import rows as queued_rows
         from ..held_reads import list_held
-        from ..instances import stands
 
         LinkedAccount.objects.create(user=operator(), provider=LinkedAccount.Provider.SIGN_IN, login="example-key")
         agent = Principal("example-agent", "mcp", GRANT, person_key="example-key")
@@ -105,14 +103,10 @@ class HoldsBelongToTheirAskerTests(TestCase):
         self.assertEqual(again.get("approval"), answered["approval"], again)
 
         (listed,) = list_held(principal=agent)["items"]
-        (card,) = queued_rows()
         record = AuditLog.objects.get(object_id=answered["approval"]["id"])
         for said in (listed["asks"], record.message):
             with self.subTest(said=said):
                 self.assertTrue(said.startswith("operator, through example-agent, wants to "))
-        # The card names the one that asked beside what is asked, which its title says
-        # alone; whose authority it asked under is the request's own words above.
-        self.assertEqual(stands(card).asked_by, "example-agent")
 
     def test_another_credential_learns_nothing_of_a_request_in_an_instance_before_its_work_or_after(self):
         other, person = Principal("other-agent", "mcp", GRANT), web_principal(operator())

@@ -1372,7 +1372,7 @@ time to stop and report) or the operation was cancelled. A run whose lease
 lapses may have changed machines. So the next claim, or the next ask for a
 run (`controller.release_lapsed`, the one rule for a lapsed lease), ends it
 `cancelled` with `reason: OutcomeUnknown` instead of queuing it again, unless
-its manifest's `retry` is `safe`. `observe_first` ends the same way, and the
+its playbook's `retry` is `safe`. `observe_first` ends the same way, and the
 observation is the worker's to make. A worker that reports
 `OutcomeUnknown` itself ends its run the same way, so a run that stopped
 reporting reads "Stopped early", its result "Stopped reporting"
@@ -1760,27 +1760,26 @@ The socket takes these in a second grammar, beside the container's:
 An account that takes over the controller gains these four verbs on units
 root already installed, and none on any other unit.
 
-### Operation manifests
+### Adopted playbooks
 
 An automation procedure (an Ansible playbook a worker runs against a host) is
 declared beside its playbook, in the repository the worker reads
 ([Declaring a playbook](#declaring-a-playbook)). HQ learns a repository's
 procedures by a scan, which proposes them as that repository's tip declares
-them, and runs one only once a person has adopted the proposal. Each procedure of the adopted commit is then an `OperationManifest`
-(`hq/platform/application/automation_manifest.py`), and an
-`OperationRegistry` is built from them. No extension supplies a manifest, and
-the host's source names no procedure. The registry refuses two manifests with
-one id and answers an unknown id with `UnknownOperation`.
+them, and runs one only once a person has adopted the proposal. Each procedure of the adopted commit is then an `AdoptedProcedure`
+(`hq/platform/application/automation_adoption.py`), stored as it is read, and
+`operation_registry` holds them by id. No extension supplies one, and the
+host's source names no procedure.
 
-A manifest is frozen and strict: an unknown field, a value of the wrong type
-or one out of range is refused when it is built. What it holds, and why:
+It is frozen and strict: an unknown field, a value of the wrong type or one
+out of range is refused when it is built. What it holds, and why:
 
 | Field | What it holds | Why |
 | --- | --- | --- |
 | `id` | A dotted name, `example.service_logs` | A run, an approval and a grant name the procedure by it. |
 | `revision` | The adopted commit, 40 lowercase hex | What was reviewed is what runs. A new commit is a new procedure, and an approval of the old one no longer holds. |
-| `playbook` | The playbook's path inside the project at that commit, `playbooks/service_logs.yml`: relative, each part starting with a letter, digit or underscore, ending `.yml` | The manifest names what runs, and only one spelling of it, so an approval pins it. The repository and the project's directory come from the host's root configuration, never from a manifest or a claim. |
-| `input_type` | A `Closed` subclass | A run's parameters refuse a field they do not name, as every capability's command does. |
+| `playbook` | The playbook's path inside the project at that commit, `playbooks/service_logs.yml`: relative, each part starting with a letter, digit or underscore, ending `.yml` | It names what runs, in only one spelling, so an approval pins it. The repository and the project's directory come from the host's root configuration, never from a sidecar or a claim. |
+| `inputs` | Each input its roles' argument specs declare, by name, with its type, its choices or its sidecar's bound | `input_type` is the closed model made of them, so a run's parameters refuse a field they do not name, as every capability's command does. |
 | `target_kinds` | The resource kinds it may act on, at least one | A run's target is held to what the procedure was written for. |
 | `hosts` | The hosts it may act on, empty for any of those kinds | A procedure written for one machine says so. |
 | `delegates_to` | The machines its tasks may be delegated to (`delegate_to`) beside the one each runs for; empty by default | A run carries the login of each, as its profile, and of no other machine, so delegation reaches only what was reviewed. A run is offered and accepted only while the worker reaches every one. |
@@ -1796,22 +1795,23 @@ or one out of range is refused when it is built. What it holds, and why:
 | `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
 | `paths` | The files of its repository beyond its playbook and roles that its run reads, as GitHub Actions' `on.push.paths` writes them: globs of relative paths, `**` crossing directories, a leading `!` leaving out what an earlier one took, the last that matches deciding; `["**"]` by default | A commit that changes none of them, nor its playbook and roles, changes nothing it runs: it leaves the playbook as adopted, and one that changes none of them is no head for it to preview. It is left out of what a run binds to. |
 
-`admits(kind, host)` says whether a target is one the manifest names.
+`admits(kind, host)` says whether a target is one the playbook names.
 
 Two declarations are refused as over-privileged. A read names no privilege
 profile, since check mode is no sandbox and a read that escalates is not a
-read. And the input type is closed: it and every model inside it forbid
-undeclared fields and take no free-form mapping or `Any`. None names Ansible
-Runner's or Ansible's own execution settings, however the name is spelled: a
-playbook, an inventory, extra-vars, a limit, tags, a module, SSH options,
-`become`. A run's playbook, inventory and connection come from its manifest and
-HQ's facts, never from the caller.
+read. And an input is a scalar or a list of scalars, never a free-form value,
+and none has the name of one of Ansible Runner's or Ansible's own execution
+settings, however it is spelled: a playbook, an inventory, extra-vars, a limit,
+tags, a module, SSH options, `become` (`automation_manifest.EXECUTION_FIELDS`).
+A playbook that names one can't be adopted. A run's playbook, inventory and
+connection come from the playbook as adopted and HQ's facts, never from the
+caller.
 
 ### Declaring a playbook
 
 A procedure is a playbook, `<name>.yml`, with a sidecar beside it,
 `<name>.hq.yml`, anywhere in the repository. The sidecar says what HQ needs to
-know that Ansible has no word for. That is the manifest's `id`, `target_kinds`,
+know that Ansible has no word for. That is its `id`, `target_kinds`,
 `hosts`, `delegates_to`, `privilege`, `effect`, `timeout_seconds`, `recovery`, `retry`,
 `fixes`, `readings`, `previews_head` and `paths`, as the table above has them. It also holds `inputs`, which gives each text input
 its roles' argument specs declare a `pattern` and a `max_length`. The rest is
@@ -1964,10 +1964,10 @@ answers not found, and any other shows its step without the request.
 
 ### Running a playbook
 
-Each supplied manifest is run through a command of its own,
+Each adopted playbook is run through a command of its own,
 `automation.<id>.run` (`hq/platform/application/automation_runs.py`), so a
 grant or a rule names the procedures it allows one by one. Its effect is the
-manifest's: a read runs under `read`, and a change or a destructive one needs
+playbook's: a read runs under `read`, and a change or a destructive one needs
 `manage_infrastructure` and waits for a person's approval every time an agent
 asks. No agent rule allows such a run (`waits=every_call`), so
 the Agents page offers none, while a person's own Run in the browser is their
@@ -1987,7 +1987,7 @@ run as it is queued, under the record's lock, so none offers what the next
 refuses. It only withholds: authority stays with the runner.
 
 The command takes `hosts` (machines by their name in HQ), `parameters` (the
-manifest's input type), an optional `correlation` (up to 200 printable
+playbook's input type), an optional `correlation` (up to 200 printable
 characters, no space or comma, kept with the run so an investigation can find
 it on Runs or in the `work` list), `reason` and `check`, which makes the run
 a preview ([Previewing a run](#previewing-a-run)).
@@ -2007,8 +2007,8 @@ sees offering that run on those machines, and none where several do
 ([Workflow instances](#workflow-instances)).
 
 Each procedure has one record, of kind `automation.operation`, written when a
-run is first asked for and pinned to the manifest at every ask. Its spec is the
-manifest as data, the input type standing as its schema's digest. While the
+run is first asked for and pinned to the playbook at every ask. Its spec is the
+playbook as data, its inputs standing as its schema's digest. While the
 adopted catalog names the procedure, its record lives on the procedure's
 command page and offers no hand edit or removal (`ProviderSpec.sourced`); once
 the catalog drops it, the record is back on its own page with its removal.
@@ -2031,7 +2031,7 @@ for, from its row on Runs, its own page or its approval's card, and an
 agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
-held run is measured against the manifest as supplied, its parameters as
+held run is measured against the playbook as adopted, its parameters as
 validated and its hosts as they resolve then (`CapabilitySpec.change`). So a
 new revision, a parameter that validates to another value, or a host that now
 resolves elsewhere stales the approval. Its card reads that baseline back
@@ -2116,7 +2116,7 @@ asks which profiles have work once a pass. The security properties:
 One press of `app_update.approve` (`hq/platform/application/app_update_approval.py`)
 merges an app update's pull request at the head commit the person reviewed,
 then applies the merge where the app runs. The command names the repository, the number and that head. The
-handler resolves the one adopted playbook whose manifest `fixes` the
+handler resolves the one adopted playbook whose `fixes` the
 image-update finding and takes a `revision` input. It refuses none, and more
 than one, naming them, since HQ never picks. It also refuses a caller that the
 playbook's own run command would refuse (its authority, and an agent rule that
@@ -2398,7 +2398,7 @@ holds.
 
 A login the worker holds can still be refused by the machine, which a scan
 cannot see, so HQ asks before a run needs it (`automation_logins`). The pairs
-come from the adopted manifests alone: each playbook plays as its privilege's
+come from the adopted playbooks alone: each playbook plays as its privilege's
 profile (`playbook_reach.login_profile`) on every machine it is written for and
 every one in its `delegates_to`, where the newest scan says the worker has that
 login (`playbook_reach.logins`). Nothing declares them a second time.
@@ -2504,7 +2504,7 @@ smoke holds what is installed to the file.
 What Ansible loads from beside a playbook or inside a role, no setting turns
 off, so a scan reports each such directory. While it runs the worker renews
 the lease and stops when HQ answers stop or a renewal fails, and
-ansible-runner's own job timeout ends it at the manifest's `timeout_seconds`.
+ansible-runner's own job timeout ends it at the playbook's `timeout_seconds`.
 Each task's start on a machine (`runner_on_start`), each pass of a task that
 polls with `until:` and goes again (`runner_retry`), and its outcome reach HQ
 on the next renewal, which ansible-runner's cancel callback asks for every few
@@ -2625,11 +2625,12 @@ refuses, and no name a task could reach it by is admitted. A file the plays
 reach only by a name a template computes is not read; a module in it that no
 shipped collection provides stops the run before its first task.
 
-HQ holds each sidecar to `ProcedureDeclaration`
-(`hq/platform/application/automation_sources.py`), adds every way it falls
-short, and a second sidecar with the same id, to that playbook's problems,
-and stores the whole as a `SourceProposal` of the scan. A proposal runs
-nothing: its playbooks become manifests only when a person adopts it
+HQ stores the report as it arrived, as a `SourceProposal` of the scan, and
+judges it each time it is read (`automation_adoption._procedures`), so the
+verdict is always the running release's: each sidecar held to
+`ProcedureDeclaration` (`automation_inputs`), a second sidecar with the same
+id or one the API would name the same, and every other way a playbook falls
+short are its problems, beside the worker's own. A proposal runs nothing: its playbooks are run only when a person adopts it
 ([Adopting the playbooks](#adopting-the-playbooks)).
 
 ### Adopting the playbooks
@@ -2823,7 +2824,7 @@ What it is given, and what that means:
 - **A reviewed playbook's local tasks** run as the worker's account, and can
   read the token file and its own profile's identity files, as any Ansible
   controller's can.
-- **Bounds.** A run ends at its manifest's `timeout_seconds` and its lease;
+- **Bounds.** A run ends at its playbook's `timeout_seconds` and its lease;
   root removes the container running at `AutomationBound`, which bounds
   every profile's together, and the unit's start timeout outlasts that. A run in flight then is reported unknown and
   never run again; one queued behind it waits for the next start.

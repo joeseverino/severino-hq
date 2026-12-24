@@ -16,7 +16,7 @@ from ..answers.page import ResourceCollection
 from ..card_items import Answer
 from ..describe import Describe, listed
 from ..integration_specs import ListRead, ResourceSpec
-from ..labels import Listed, capfirst
+from ..labels import Listed
 from ..projection import page_of, projection_scope
 from ..resources import EmptyQuery
 from ..tables import Cell, Fact
@@ -106,7 +106,7 @@ class HQContext:
         unmet = (Cell(str(result.check.unmet), muted=True) for result in posture.unmet)
         return (
             Fact("Container", running.name, url=container.url),
-            Fact("Health", Listed(capfirst(health), restarts)),
+            Fact("Health", Listed(health, restarts)),
             Fact("How it is run", (posture.passing, *unmet)),
         )
 

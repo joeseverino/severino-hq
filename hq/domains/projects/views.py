@@ -205,7 +205,6 @@ class ProjectPage(PageMixin):
 
 
 class ProjectDetailView(RecordPageMixin, TemplateView):
-    page_trail = PROJECTS_TRAIL
     resource = "projects"
     model = Project
     stored_related = ("content_items", "assets", "documentation_records", "expenses")

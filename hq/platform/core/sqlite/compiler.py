@@ -1,5 +1,6 @@
 """Django's SQL compilers, whose reads refuse to answer with a private column
-raw while a demo shows stand-ins (``private_fields``)."""
+raw while a demo shows stand-ins (``private_fields``), and to lock a row
+outside a transaction, which holds no lock."""
 
 from collections.abc import Iterator
 from typing import Any
@@ -10,6 +11,7 @@ from django.db.models.expressions import Col
 from django.db.models.sql import compiler
 from django.db.models.sql.compiler import SQLDeleteCompiler, SQLInsertCompiler, SQLUpdateCompiler
 from django.db.models.sql.where import WhereNode
+from django.db.transaction import TransactionManagementError
 
 from hq.platform.core.demo_mode import showing_demo
 
@@ -55,6 +57,13 @@ def _columns(expression: Any) -> Iterator[Any]:
 
 class SQLCompiler(compiler.SQLCompiler):
     def execute_sql(self, *args, **kwargs):
+        # Django's own refusal, which it makes only where a row lock is SQL. The
+        # transaction a test case holds is no caller's, so it does not count.
+        if self.query.select_for_update and all(
+            block._from_testcase  # type: ignore[attr-defined]  # private, left out of django-stubs
+            for block in self.connection.atomic_blocks
+        ):
+            raise TransactionManagementError("select_for_update cannot be used outside of a transaction.")
         if showing_demo():
             _refuse_raw(self.query)
         return super().execute_sql(*args, **kwargs)

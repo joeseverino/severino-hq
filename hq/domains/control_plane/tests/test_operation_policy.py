@@ -12,7 +12,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.application.resource_operations import OperationCommand, request_certificate_renewal, request_reconcile
+from hq.platform.application.resource_operations import OperationCommand, request_lifecycle
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything
@@ -100,7 +100,12 @@ class QueueTests(TestCase):
 
     def test_a_renewal_asked_twice_is_queued_once(self):
         asked = [
-            request_certificate_renewal(OperationCommand(), consented=consented(cli_principal()), current=self.resource)
+            request_lifecycle(
+                OperationCommand(),
+                consented=consented(cli_principal()),
+                current=self.resource,
+                action=OperationRequest.Action.RENEW,
+            )
             for _ in range(2)
         ]
         self.assertEqual([answer["queued"] for answer in asked], [True, False])
@@ -112,7 +117,12 @@ class QueueTests(TestCase):
 
         behind = declare("example-dns", "adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.10"})
         for resource in (self.resource, behind):
-            request_reconcile(OperationCommand(), consented=consented(cli_principal()), current=resource)
+            request_lifecycle(
+                OperationCommand(),
+                consented=consented(cli_principal()),
+                current=resource,
+                action=OperationRequest.Action.RECONCILE,
+            )
         ManagedResource.objects.filter(kind="tls.delivery_target").delete()
 
         kinds = ("adguard.rewrite", "tls.certificate")

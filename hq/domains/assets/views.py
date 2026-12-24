@@ -1,4 +1,3 @@
-from operator import itemgetter
 from typing import override
 
 from django.urls import reverse_lazy
@@ -22,6 +21,7 @@ from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.page_body import Section, Words
 from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import reference_of, referenced_by_row
 from hq.platform.application.security import web_principal
@@ -35,7 +35,7 @@ from .models import ASSET_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, Asset
 ASSETS_TRAIL = (("Assets", reverse_lazy("assets:list")),)
 _CATEGORIES = dict(ASSET_CATEGORY_CHOICES)
 
-VENDOR = Field("Vendor", itemgetter("vendor"), sort="vendor")
+VENDOR = Field("Vendor", lambda row: Quoted(row["vendor"]), sort="vendor")
 PURCHASED = Field("Purchased", lambda row: stamp_day(row["purchase_date"]), sort="purchase_date", quiet=True)
 
 
@@ -79,7 +79,6 @@ class AssetPage(PageMixin):
 
 
 class AssetDetailView(RecordPageMixin, TemplateView):
-    page_trail = ASSETS_TRAIL
     resource = "assets"
     model = Asset
     stored_related = ("related_projects", "content_items", "documentation_records", "expenses", "receipts")

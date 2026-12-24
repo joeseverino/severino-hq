@@ -40,7 +40,8 @@ from .sequence_steps import PERSON, UNLESS_STALLED
 from .sequences import Example, Filed, Finds, Read, SequenceSpec, StepSpec
 from .topology_model import TopologyNode
 from .ui import counted, ended
-lazy from .automation_runs import capability_name, manifest_of, operation_registry, playbook_named, queue_read
+lazy from .automation_adoption import operation_registry
+lazy from .automation_runs import capability_name, manifest_of, playbook_named, queue_read
 lazy from .automation_sources import HEAD
 lazy from .facts import last_held, snapshots_of
 lazy from .findings.derived import read_gate
@@ -53,7 +54,7 @@ lazy from .work_runs import run_url, standing
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
-    from .automation_manifest import OperationManifest
+    from .automation_adoption import AdoptedProcedure
     from .security import Principal
     from .workflow_contracts import ActionLink
 
@@ -256,7 +257,7 @@ class Restart:
     def schedules(self) -> tuple[OperationRequest, ...]:
         return self._of("fixes")
 
-    def checkers(self, *, boot: bool) -> tuple[OperationManifest, ...]:
+    def checkers(self, *, boot: bool) -> tuple[AdoptedProcedure, ...]:
         """The adopted reads that look into a restart and reach its machine
         now: those that state its start where ``boot`` (else every one),
         else those that state none."""

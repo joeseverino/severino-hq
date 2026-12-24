@@ -3,7 +3,7 @@
 One read for every door: the API's record route, MCP's ``get_resource`` and
 ``hq://approvals/{id}``, and the MCP task a held call becomes, which says the
 same standing as a task's state. Only the caller that asked reads a request
-(``held_answer.own_held_request``); another caller's reads as an id nothing holds.
+(``askers.own``); another caller's reads as an id nothing holds.
 The commands that decide or withdraw one are declared here too, on the same domain.
 """
 
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
-from . import approval_review, approvals, held_answer
+from . import approval_review, approvals, askers, held_answer
 from .answers.page import ResourceCollection
 from .call_envelope import FiledIn
 from .contracts import Effect
@@ -140,7 +140,7 @@ def list_held(*, principal: Principal) -> ResourceCollection:
 def get_held(approval_id: str, *, principal: Principal) -> HeldRequestRecord:
     """The held request ``principal`` asked for, by its id."""
 
-    held = held_answer.own_held_request(approval_id, principal=principal)
+    held = askers.own(ApprovalRequest, approval_id, principal=principal)
     if held is None:
         # The same answer for another caller's request as for none at all.
         raise RecordNotFound(approvals.OWN_REQUEST.missing)

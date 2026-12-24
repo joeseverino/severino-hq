@@ -65,10 +65,10 @@ lazy from .app_updates import (
 )
 lazy from .approval_review import ChangePreview, asked_with
 lazy from .approval_subjects import Change, every_call
-lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
+lazy from .automation_adoption import AdoptedProcedure, operation_registry
+lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import (
     may_run,
-    operation_registry,
     queue_follow_up,
     queue_run,
 )
@@ -86,6 +86,7 @@ lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
+lazy from .quoted import Quoted
 lazy from .run_reads import StatedReading
 lazy from .security import held_now
 lazy from .sequence_steps import Flow
@@ -116,7 +117,7 @@ APPROVE: str = ACTION_CAPABILITY[OperationRequest.Action.MERGE]
 APPLY = "app_update.apply"
 
 
-def applier() -> OperationManifest:
+def applier() -> AdoptedProcedure:
     """The one adopted playbook that applies a merged app update: it fixes an
     image update and takes the commit to apply. Refused for none, and for
     more than one, which HQ never chooses between."""
@@ -249,9 +250,9 @@ def reached(items: tuple[Container, ...], also: Mapping[str, str] | None = None)
             found.setdefault(_INTERRUPTS[does], set()).update(names)
     stops = ((label, tuple(sorted(names))) for label, names in sorted(found.items()) if names)
     return (
-        *(((ALSO, Answer(get_text_list(released, "and"))),) if released else ()),
+        *(((ALSO, Answer(Quoted(get_text_list(released, "and")))),) if released else ()),
         *(
-            (label, Answer(*names) if len(names) == 1 else Answer(counted(len(names), "name"), each=names))
+            (label, Answer(Quoted(names[0])) if len(names) == 1 else Answer(counted(len(names), "name"), each=names))
             for label, names in stops
         ),
     )
@@ -303,7 +304,7 @@ def _releases(before: Any, after: Any) -> tuple[str, str]:
     return (was, now) if was != now else (str(before or ""), str(after or ""))
 
 
-def _parameters(manifest: OperationManifest, revision: str) -> dict[str, Any]:
+def _parameters(manifest: AdoptedProcedure, revision: str) -> dict[str, Any]:
     """What ``manifest`` is run with: GitHub's commit ``revision``, refused
     where it is none, since a playbook's own input may take any text."""
 
@@ -399,7 +400,7 @@ def approve_update(
 
 
 def _merging(
-    manifest: OperationManifest,
+    manifest: AdoptedProcedure,
     updates: tuple[AppUpdate, ...],
     head: str,
     hosts: tuple[str, ...],
@@ -456,7 +457,7 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
     return queue_carried(pull, OperationRequest.Action.MERGE, asked=asked, once=once, carries=carries, flow=flow)
 
 
-def _approved_playbook(fixed: Mapping[str, Any]) -> tuple[OperationManifest, tuple[str, ...]]:
+def _approved_playbook(fixed: Mapping[str, Any]) -> tuple[AdoptedProcedure, tuple[str, ...]]:
     """The playbook a step hands on, refused unless it is still at the revision
     approved, and the machines it runs on, whose run's verdict its queueing asks."""
 
@@ -465,7 +466,7 @@ def _approved_playbook(fixed: Mapping[str, Any]) -> tuple[OperationManifest, tup
     return operation_registry()[str(fixed["operation"])], tuple(str(host) for host in fixed.get("hosts") or ())
 
 
-def _applier_for(consented: Consented) -> OperationManifest:
+def _applier_for(consented: Consented) -> AdoptedProcedure:
     """The playbook that applies an app update (``applier``), refused unless the person who consented may run it."""
 
     manifest = applier()
@@ -488,13 +489,13 @@ def _at_work(items: tuple[Container, ...]) -> OperationAsked | None:
     return again(state) if state is not None else None
 
 
-def _bound(manifest: OperationManifest, hosts: tuple[str, ...]) -> dict[str, Any]:
+def _bound(manifest: AdoptedProcedure, hosts: tuple[str, ...]) -> dict[str, Any]:
     """The playbook as approved and the machines it runs on, which a run binds."""
 
     return {"operation": manifest.id, "revision": manifest.revision, "hosts": list(hosts)}
 
 
-def _run_input(manifest: OperationManifest, revision: str, hosts: tuple[str, ...]) -> dict[str, Any]:
+def _run_input(manifest: AdoptedProcedure, revision: str, hosts: tuple[str, ...]) -> dict[str, Any]:
     """What a run of ``manifest`` at ``revision`` on ``hosts`` is queued with."""
 
     return {**_bound(manifest, hosts), "parameters": _parameters(manifest, revision)}
@@ -506,7 +507,7 @@ def _moved(updates: tuple[AppUpdate, ...]) -> tuple[Container, ...]:
     return tuple(item for update in updates for item in update.containers)
 
 
-def applied_on(manifest: OperationManifest, items: tuple[Container, ...]) -> tuple[str, ...]:
+def applied_on(manifest: AdoptedProcedure, items: tuple[Container, ...]) -> tuple[str, ...]:
     """The machines an update of ``items`` applies on: each one they run on,
     refused where the playbook may not run, or where its last pull there
     named the apps it releases and this is none of them. The playbook

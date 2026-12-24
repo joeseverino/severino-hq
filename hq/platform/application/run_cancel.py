@@ -4,19 +4,18 @@ the one command. The button each page that shows a run offers for it is
 ``work_runs.cancel_action``."""
 
 from collections.abc import Mapping
-from contextlib import suppress
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 
 lazy from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, OperationRequest
 
+from . import askers
 from .checks import Need, Reading, require
 from .command_fields import Describe
-from .command_target import Addressed
+from .command_target import Addressed, stored
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .run_outcome import OUTCOME, Ending, ended_as
@@ -41,17 +40,14 @@ class CancelRunCommand:
 
 
 def _run(named: Mapping[str, Any]) -> OperationRequest | None:
-    with suppress(ValueError, DjangoValidationError):
-        if operation_id := named.get("operation_id"):
-            return OperationRequest.objects.select_related("resource").filter(pk=operation_id).first()
-    return None
+    return stored(OperationRequest)(str(named.get("operation_id", "")))
 
 
 def _may_cancel(operation: OperationRequest, principal: Principal) -> bool:
     """A person cancels any run they have the authority to ask for. An agent
     cancels only a run it asked for, and another's reads as no run at all."""
 
-    return held_answer.is_no_credential(principal) or _asked_it(operation, principal)
+    return held_answer.is_no_credential(principal) or askers.asked_it(operation, principal)
 
 
 def _unclaimed(operation: OperationRequest) -> Reading:
@@ -76,14 +72,6 @@ CANCELLABLE = (
     ),
     Need("run-unended", _unended, "This run already ended"),
 )
-
-
-def _asked_it(operation: OperationRequest, principal: Principal) -> bool:
-    return (operation.requested_actor, operation.requested_interface, operation.requested_person_key) == (
-        principal.actor,
-        principal.interface,
-        principal.person_key,
-    )
 
 
 @transaction.atomic

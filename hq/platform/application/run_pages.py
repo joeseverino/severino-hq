@@ -7,7 +7,7 @@ from typing import Any
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
-from .automation_runs import operation_registry
+from .automation_adoption import operation_registry
 from .capabilities import capability_spec
 from .command_routes import command_url
 from .doors import NOBODY

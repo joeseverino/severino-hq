@@ -79,7 +79,7 @@ MESSAGE = Field[ServerErrorItem]("Message", lambda e: Quoted(e["message"]), kind
 REQUEST = Field[ServerErrorItem](
     "Request", lambda e: Listed(e["method"], Code(e["path"]), join="spaced"), kind="prose", cut=True
 )
-BY = Field[ServerErrorItem]("By", lambda e: e["by"], kind="prose")
+BY = Field[ServerErrorItem]("By", lambda e: Quoted(e["by"]), kind="prose")
 # The release production ran when it failed.
 RELEASE = Field[ServerErrorItem](
     "Release",

@@ -243,9 +243,11 @@ def runtime_facts(item: Container) -> tuple[Fact, ...]:
 
 
 def _mount(mount: RuntimeMount, others: tuple[EntityLink, ...]) -> Listed[Said]:
+    at = mount.destination
+    named = isinstance(called := mount.called, Code)
     also = Listed("also", *others[:3], _more(len(others) - 3), join="spaced") if others else None
     return Listed(
-        change(mount.source, mount.destination, code=True, word="mounted at"),
+        change(called, at, code=True, word="mounted at") if named else Listed(called, "at", Code(at), join="spaced"),
         Cell("read-only", muted=True) if mount.read_only else None,
         also,
     )

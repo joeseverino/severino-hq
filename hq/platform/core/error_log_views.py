@@ -2,7 +2,6 @@
 
 from typing import override
 
-from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application.error_reads import (
@@ -45,7 +44,6 @@ class ServerErrorView(RecordPageMixin, TemplateView):
 
     resource = SERVER_ERRORS
     record: ServerErrorRecord
-    page_trail = (("Errors", reverse_lazy("errors:list")),)
 
     @override
     def get_page_title(self) -> str:

@@ -28,7 +28,7 @@ from hq.platform.application.security import Capability, Principal, web_principa
 from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.playbook_models import SourceProposal
-lazy from hq.platform.application.automation_adoption import procedures as adopted_procedures
+lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_sources import (
     Reviewed,
     adopted_revision,
@@ -37,7 +37,7 @@ lazy from hq.platform.application.automation_sources import (
     playbook_table,
     scan_notices,
 )
-lazy from hq.platform.application.held_answer import awaiting_ids
+lazy from hq.platform.application.held_answer import awaiting_ids, request_url
 
 from .audit_words import (
     called,
@@ -236,7 +236,7 @@ def metadata_rows(metadata: Mapping[str, Any], said: Attribution) -> tuple[Fact,
             continue
         kind = _NAMES.get(key)
         link = entity_link(kind, value) if kind is not None and isinstance(value, str) and value else None
-        rows.append(Fact(path_words((key,)), link or value_words(value)))
+        rows.append(Fact(path_words((key,)), link or Quoted(value_words(value))))
     return tuple(rows)
 
 
@@ -302,7 +302,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         # An entry about a held request is read on the request's own page.
         self.object = self.get_object()
         if (held := approvals.for_audit_event(self.object)) is not None:
-            return redirect(reverse("approvals:request", kwargs={"approval_id": held.pk}))
+            return redirect(request_url(held.pk))
         return super().get(request, *args, **kwargs)
 
     @override
@@ -369,7 +369,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         """Each playbook the scan changes, with Adopt and Reject while it
         waits, under what stops HQ adopting it and what adopting it ends."""
 
-        table = playbook_table(adopted_procedures(), scan, reader, every=False)
+        table = playbook_table(operation_registry().values(), scan, reader, every=False)
         return (
             *scan_notices(scan),
             Notice("More access", tuple(scan.unmarked)) if scan.unmarked else None,
@@ -404,7 +404,7 @@ class AuditLogDetailView(PageMixin, DetailView):
 def _scan_facts(scan: Reviewed) -> tuple[Fact, ...]:
     """The commit a scan read, the one adopted, and who rejected it."""
 
-    proposal = scan.proposal
+    proposal = scan.plan.proposal
     (rejected,) = history.who_did_each(
         history.asking(SourceProposal, (proposal,), changed="rejected_at"),
     )

@@ -15,6 +15,7 @@ from hq.domains.control_plane.observations.portainer import (
     IMAGE_KIND,
     NETWORK_KIND,
     STACK_KIND,
+    UNNAMED_VOLUME,
     VOLUME_KIND,
     EnvironmentRecord,
     ImageRecord,
@@ -147,7 +148,7 @@ def _users(record: VolumeRecord) -> Cell:
 def _data(machine) -> Section | None:
     records = sorted(
         _records(machine, VolumeRecord),
-        key=lambda record: (record.type != "volume", record.name or record.source),
+        key=lambda record: (record.type != "volume", record.mounted),
     )
     if not records:
         return None
@@ -157,10 +158,11 @@ def _data(machine) -> Section | None:
             ("Mount", "Type", "On the machine", "Used by", "Project"),
             (
                 (
-                    Cell(record.name or record.source),
-                    Cell("Named volume" if record.type == "volume" else "Host path"),
-                    # A host path is its own place on the machine, already in the first cell.
-                    Cell(record.source) if record.type == "volume" else Cell(""),
+                    Cell(record.called),
+                    Cell("Volume" if record.type == "volume" else "Host path"),
+                    # A host path is its own place on the machine, already in the
+                    # first cell; an unnamed volume's is the name Docker made up.
+                    Cell("" if record.type != "volume" or record.called == UNNAMED_VOLUME else record.source),
                     _users(record),
                     _text(record.stack, DoesNotApply()),
                 )

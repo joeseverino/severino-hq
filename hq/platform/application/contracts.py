@@ -17,6 +17,14 @@ DOTTED_NAME = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
 DJANGO_ROUTE = re.compile(r"(?:[A-Za-z_][\w-]*:)*[A-Za-z_][\w-]*\Z")
 SCOPE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._:/&();-]*$")
 
+# The machine API's contract version (``/api/v2/``), which a retry key's
+# request fingerprint names, so a key never replays across contracts.
+CURRENT_API_VERSION = 2
+
+# The shape of a retry key, wherever a call sends one.
+IDEMPOTENCY_KEY_LENGTH = 128
+IDEMPOTENCY_KEY_PATTERN = rf"^[A-Za-z0-9][A-Za-z0-9._:-]{{0,{IDEMPOTENCY_KEY_LENGTH - 1}}}$"
+
 
 def pascal(name: str) -> str:
     """``name``'s words run together, each capitalized: ``asset.create`` is ``AssetCreate``."""

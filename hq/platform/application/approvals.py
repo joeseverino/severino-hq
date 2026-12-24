@@ -8,30 +8,29 @@ and may not do is docs/Security.md#what-hq-enforces.
 """
 
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import suppress
+from copy import copy
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import wraps
 from typing import TYPE_CHECKING, Annotated, Any, Final, cast, final
 
 from django.conf import settings
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import to_jsonable_python
 
-from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ApprovalState, ManagedResource
+from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ManagedResource
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.demo_mode import stored_values
 lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 lazy from hq.platform.core.audit import bound_who, say_on_save
 
-from .answer_clock import reached
+from . import askers
 from .approval_subjects import DECLARATIONS, Change, fingerprint
 from .checks import Need, Reading, broken, require
 from .command_fields import Describe
-from .command_target import Addressed
+from .command_target import Addressed, stored
 from .contracts import Effect
 from .held_answer import (
     HELD,
@@ -39,9 +38,8 @@ from .held_answer import (
     ApprovalRejected,
     HeldCall,
     all_waiting,
-    asked_it,
-    ended_under,
     serialize_approval,
+    stands,
 )
 from .projection import read_once
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, worded
@@ -196,7 +194,7 @@ def hold_for_approval(
         )
     digest = fingerprint(spec.name, target, payload, subject.baseline)
     existing = _asked_already(spec.name, target, digest, principal)
-    if existing is not None:
+    if existing is not None and not _lapsed(existing):
         # The same ask, again, from the same caller. Answered with the request
         # that is already waiting, so a caller that retries learns nothing new
         # and creates nothing new but the key its retry may come under.
@@ -226,10 +224,7 @@ def hold_for_approval(
         resource_key=subject.key,
         baseline=subject.baseline,
         content_fingerprint=digest,
-        requested_actor=principal.actor,
-        requested_interface=principal.interface,
-        requested_device=principal.device,
-        requested_person_key=principal.person_key,
+        **askers.kept(principal),
         reason=reason,
         asked_under=dict(asked_under),
         expires_at=timezone.now() + _window(),
@@ -263,9 +258,7 @@ def _asked_already(capability: str, target: Any, digest: str, principal: Princip
         capability=capability,
         target="" if target is None else str(target),
         content_fingerprint=digest,
-        requested_actor=principal.actor,
-        requested_interface=principal.interface,
-        requested_person_key=principal.person_key,
+        **askers.asked_as(principal),
         state=ApprovalRequest.State.PENDING,
     ).first()
 
@@ -332,11 +325,7 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | None:
     lapsed or overtaken with nothing written.
     """
 
-    state = held.state
-    if APPROVAL_LAPSE.holds(held, timezone.now()):
-        state = ApprovalRequest.State.EXPIRED
-    if state == ApprovalRequest.State.PENDING and ended_under(held):
-        state = ApprovalRequest.State.STALE
+    state = stands(held)
     if state == ApprovalRequest.State.PENDING:
         return None
     if state == ApprovalRequest.State.APPROVED:
@@ -345,7 +334,7 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | None:
         note = held.decision_note.strip()
         said = f"An operator rejected this change in HQ: {note}" if note else "An operator rejected this change in HQ."
         return refuse(Code.OPERATOR_REJECTED, said)
-    code, said = _UNAPPLIED[ApprovalState(state)]
+    code, said = _UNAPPLIED[state]
     return refuse(code, said)
 
 
@@ -353,22 +342,21 @@ def lapse_expired() -> int:
     """Mark every request past its expiry lapsed, and every one whose
     workflow instance ended stale, and say how many moved.
 
-    For the hourly sweep: an expired request is already out of ``pending`` and
-    refused by ``approve``, so this makes the record say what is already true.
+    For the hourly sweep: such a request already stands so everywhere
+    (``held_answer.stands``), and this makes the record say it.
     """
 
-    principal = internal_principal("approvals")
-    lapsed = 0
-    now = timezone.now()
-    for held in ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING).select_related("instance"):
-        if APPROVAL_LAPSE.holds(held, now):
-            settled = _settle(held, ApprovalRequest.State.EXPIRED, _LAPSED_NOTE, operation=LAPSE, principal=principal)
-        else:
-            settled = ended_under(held) and _settle(
-                held, ApprovalRequest.State.STALE, ENDED_NOTE, operation=OVERTAKE, principal=principal
-            )
-        lapsed += settled
-    return lapsed
+    waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
+    return sum(map(_lapsed, waiting.select_related("instance")))
+
+
+def _lapsed(held: ApprovalRequest) -> bool:
+    """Record that nobody may decide the pending ``held`` any more, and say whether it was."""
+
+    if (state := stands(held)) not in _LAPSES:
+        return False
+    operation, note = _LAPSES[state]
+    return _settle(held, state, note, operation=operation, principal=internal_principal("approvals"))
 
 
 def _settle(held: ApprovalRequest, state: str, note: str, *, operation: str, principal: Principal) -> bool:
@@ -393,7 +381,7 @@ def _lock_pending(held: ApprovalRequest) -> ApprovalRequest:
     """Re-read a request under a lock, inside the caller's transaction, and refuse one already decided."""
 
     locked = ApprovalRequest.objects.select_for_update().get(pk=held.pk)
-    require(DECIDABLE[:1], locked)
+    require(DECIDABLE, locked)
     return locked
 
 
@@ -415,26 +403,19 @@ def _named(named: Mapping[str, Any]) -> ApprovalRequest | None:
     wanted = str(named.get("approval_id", ""))
     if (waiting := next((row for row in all_waiting() if str(row.pk) == wanted), None)) is not None:
         return waiting
-    with suppress(ValueError, DjangoValidationError):
-        return ApprovalRequest.objects.filter(pk=wanted).first()
-    return None
+    return stored(ApprovalRequest)(wanted)
 
 
 def _undecided(held: ApprovalRequest) -> Reading:
-    if held.state == ApprovalRequest.State.PENDING:
+    now = copy(held)
+    now.state = stands(held)
+    if now.state == ApprovalState.PENDING:
         return Reading.met()
-    return Reading.unmet(detail=f"That request is already {held.get_state_display().lower()}, so nothing was written")
+    return Reading.unmet(detail=f"That request is already {now.get_state_display().lower()}, so nothing was written")
 
 
 # What a held request must be for anyone to decide it, or its asker to take it back.
-DECIDABLE = (
-    Need("request-undecided", _undecided, worded("That request is decided")),
-    Need(
-        "request-live",
-        lambda held: not reached(held.expires_at),
-        worded("That request expired before it was decided, so nothing was written"),
-    ),
-)
+DECIDABLE = (Need("request-undecided", _undecided, worded("That request is decided")),)
 # Pausing agents or blocking one stops what it already asked for, not only
 # what it asks next; rejecting it still answers it.
 APPROVABLE = (
@@ -447,7 +428,7 @@ APPROVABLE = (
 )
 HELD_REQUEST = Addressed(find=_named, missing=worded("That approval request was not found."), by=("approval_id",))
 # A caller is told of a request that is not its own the same as of none at all.
-OWN_REQUEST = replace(HELD_REQUEST, missing=worded("You have no request with that id."), may=asked_it)
+OWN_REQUEST = replace(HELD_REQUEST, missing=worded("You have no request with that id."), may=askers.asked_it)
 
 
 REQUEST = Titled("approval.request", "Asked for a change an operator approves")
@@ -455,7 +436,6 @@ APPROVE = "approval.approve"
 REJECT = "approval.reject"
 WITHDRAW = "approval.withdraw"
 LAPSE = Titled("approval.lapse", "Approval request expired")
-_LAPSED_NOTE = "It expired without an answer."
 # Each decision a person takes on a held request, by its command.
 DECISIONS: Final = (APPROVE, REJECT)
 # Why a request whose subject moved since it was asked is not approved: where
@@ -463,7 +443,11 @@ DECISIONS: Final = (APPROVE, REJECT)
 MOVED: Final = "This changed after the agent asked. Ask the agent to request it again."
 # HQ settling a request whose step's work started by another route, or whose workflow instance ended.
 OVERTAKE = Titled("approval.overtake", "Approval request overtaken")
-ENDED_NOTE: Final = "The workflow it asked in ended without it."
+# How each request nobody may decide any more is recorded, by where it stands.
+_LAPSES = {
+    ApprovalState.EXPIRED: (LAPSE, "It expired without an answer."),
+    ApprovalState.STALE: (OVERTAKE, "The workflow it asked in ended without it."),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -519,9 +503,8 @@ def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, O
     """What each of ``rows`` offers ``principal``, by its id: the only place a
     decision's button is made, and only for a decision the rule allows.
 
-    An Approve its press could not apply now (``_unappliable``) is drawn refused,
-    saying why. The press keeps its own checks (``_apply``), so a read writes
-    nothing, and this is measured only where the rule would offer Approve.
+    An Approve its press could not apply now is drawn refused, saying why:
+    both ask ``_measured``, here only where the rule would offer Approve.
     """
 
     rows = tuple(rows)
@@ -543,35 +526,39 @@ def _refused_now(held: ApprovalRequest, decision: str, principal: Principal) -> 
     command's own answer, then, for an Approve, what it could not apply."""
 
     refused = capabilities.refusal(decision, {"approval_id": str(held.pk)})
-    if refused is None and decision == APPROVE and (why := _unappliable(held, principal)):
-        return Refused(why, settles=False)
-    return refused
+    if refused is not None or decision != APPROVE:
+        return refused
+    ready = _measured(held, principal, drawn=True)
+    if ready is None:
+        return Refused(MOVED, settles=False)
+    return ready if isinstance(ready, Refused) else None
 
 
 _RETIRED: Final = "HQ can no longer do what this request asks."
 
 
 @stored_values()
-def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
-    """Why ``principal`` approving ``held`` now could not apply it, or "":
-    its subject moved since it was asked, so its press would settle it stale,
-    as a call that no longer validates or measures (a machine gone) does; or
-    something its command would refuse its asker now (``needs``), saying why."""
+def _measured(held: ApprovalRequest, principal: Principal, *, drawn: bool = False) -> Approval | Refused | None:
+    """What ``principal`` approving ``held`` now would run, or why it would
+    not: None where its subject moved since it was asked, or its call
+    no longer validates or measures (a machine gone); else what its command
+    would refuse its asker now, for which it keeps waiting. Its press runs
+    what this answers, and a page draws the press by it (``drawn``)."""
 
-    spec = capabilities.capability_spec(held.capability)
-    if spec is None:
-        return _RETIRED
+    spec, target = capabilities.command_spec(held.capability), held.target or None
+    acting = askers.runs_as(held, principal.capabilities, approved_by=principal.actor, approval=str(held.id))
     try:
-        command = validate_command(spec, held.payload, held.target or None, drawn=True)
-        named = capabilities.named_by(spec, command, held.target or None)
-        acting = _acting(held, principal)
-        refused = capabilities.unmet(spec, named, acting, command, drawn=True)
-        if refused is None and moved(held, spec, command, drawn=True):
-            return MOVED
+        command = validate_command(spec, held.payload, target, drawn=drawn)
+        named = capabilities.named_by(spec, command, target)
+        refused = capabilities.would_store_stand_ins(spec, named) or capabilities.unmet(
+            spec, named, acting, command, drawn=drawn
+        )
+        if refused is None and moved(held, spec, command, drawn=drawn):
+            return None
         refused = refused or unoffered(spec.name, named, acting)
     except HostRefusal, PydanticValidationError:
-        return MOVED
-    return refused.said if refused is not None else ""
+        return None
+    return refused or Approval(spec, command, target, acting, frozenset(held.payload), flow_of(held))
 
 
 # Whoever ``_refusal`` lets decide: it asks more of a reader than the
@@ -602,11 +589,8 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str) -> Refu
     started.
     """
 
-    if (decided := broken(DECIDABLE[:1], held)) is not None:
+    if (decided := broken(DECIDABLE, held)) is not None:
         return _said(ApprovalError(decided.said))
-    # A pending request lapses at its expiry (``APPROVAL_LAPSE``).
-    if reached(held.expires_at):
-        return _said(ApprovalError("That request expired before it was decided."))
     need = [*capabilities.command_spec(decision).required_capabilities]
     if decision == APPROVE:
         spec = capabilities.capability_spec(held.capability)
@@ -700,35 +684,10 @@ class Approval:
 _seal, approval = sealer(Approved, Approval)
 
 
-def _acting(held: ApprovalRequest, principal: Principal) -> Principal:
-    """Who ``held`` runs as once ``principal`` approves it: its asker, approved by them."""
-
-    return Principal(
-        held.requested_actor,
-        held.requested_interface,
-        principal.capabilities,
-        approved_by=principal.actor,
-        approval=str(held.id),
-        person_key=held.requested_person_key,
-        device=held.requested_device,
-    )
-
-
 def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied | RefusalEnvelope:
     require_decidable(principal, held, APPROVE)
-    spec = capabilities.command_spec(held.capability)
-    command = validate_command(spec, held.payload, held.target or None)
-    named = capabilities.named_by(spec, command, held.target or None)
-    acting = _acting(held, principal)
-    try:
-        if (refused := capabilities.unmet(spec, named, acting, command)) is not None:
-            # It keeps waiting: what is in its way may end, and says why until then.
-            return refused.answer()
-        stale = moved(held, spec, command)
-    except HostRefusal:
-        # What it was asked of is no more (a head that moved), which no wait brings back.
-        stale = True
-    if stale:
+    ready = _measured(held, principal)
+    if ready is None:
         _settle(
             held,
             ApprovalRequest.State.STALE,
@@ -737,8 +696,9 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied | Ref
             principal=principal,
         )
         raise Settled(MOVED)
-    if (refused := unoffered(spec.name, named, acting)) is not None:
-        return refused.answer()
+    if isinstance(ready, Refused):
+        # It keeps waiting: what is in its way may end, and says why until then.
+        return ready.answer()
     with transaction.atomic():
         # Re-read under a lock. Two people can have this page open, and an
         # approval applied twice is the change made twice, which for a queued
@@ -746,11 +706,12 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied | Ref
         locked = _lock_pending(held)
         # The one binding that runs as someone other than whoever started the
         # operation: the approver agreed, and the change is the requester's.
-        with own_operation(held, operation=spec.name, principal=acting):
-            result = execute_approved(
-                _seal(Approval(spec, command, locked.target or None, acting, frozenset(held.payload), flow_of(held))),
-                asked_under=locked.asked_under,
-            )
+        with own_operation(held, operation=ready.spec.name, principal=ready.acting):
+            result = execute_approved(_seal(ready), asked_under=locked.asked_under)
+        if result.get("ok") is False:
+            # Its command refused it as it ran, so nothing was made and nothing is approved.
+            transaction.set_rollback(True)
+            return cast(RefusalEnvelope, result)
         _record(locked, ApprovalRequest.State.APPROVED, result=result)
     # Work it queued is said as it stands now, the word its card draws.
     queued = work(locked)
@@ -809,12 +770,7 @@ def reject(command: RejectCommand, *, principal: Principal, current: ApprovalReq
 def for_audit_event(event) -> ApprovalRequest | None:
     """The request an audit row is about, if it is about one."""
 
-    if event.object_type != AUDIT_LABEL or not event.object_id:
-        return None
-    try:
-        return ApprovalRequest.objects.filter(pk=event.object_id).first()
-    except ValueError, DjangoValidationError:
-        return None
+    return stored(ApprovalRequest)(event.object_id) if event.object_type == AUDIT_LABEL else None
 
 
 def private_requests() -> frozenset[str]:
@@ -894,7 +850,7 @@ def moved(held: ApprovalRequest, spec, command: Any, *, drawn: bool = False) -> 
     target = held.target or None
     current = change_asked(spec, command, target, drawn=drawn)
     baseline = current.baseline if current is not None else {}
-    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint or ended_under(held)
+    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint
 
 
 def _record_asked(spec, target: Any, current: Any) -> Change:

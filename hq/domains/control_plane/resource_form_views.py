@@ -381,6 +381,7 @@ class AdoptView(CommandPress):
 class CertificateUploadView(PageMixin, CapabilityCommandMixin, FormView):
     """Take a certificate generated elsewhere and hold it for installation."""
 
+    page_trail = (("All records", reverse_lazy("control_plane:list")),)
     form_class = CertificateUploadForm
     submits = UPLOAD
     target_argument = "key"

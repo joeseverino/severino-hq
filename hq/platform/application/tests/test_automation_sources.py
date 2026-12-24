@@ -1,14 +1,13 @@
 """A push to the automation source's repository makes its scan due, and HQ
 asks for one itself; the worker claims it over the bridge and reports what
-the repository declares; HQ keeps that as a proposal, judged, and nothing of
-it becomes runnable.
+the repository declares; HQ keeps that as a proposal, and nothing of it
+becomes runnable.
 
 The catalog the worker reports is the one it records scanning the example
 project (``hq_runner/tests/recorded_scan.json``), so the two sides meet on one
 fixture.
 """
 
-import copy
 import json
 from datetime import timedelta
 from pathlib import Path
@@ -25,45 +24,15 @@ from hq.platform.core.models import AuditLog
 from ..controller import ControllerReport, report_operation
 from ..derivation_testing import frozen
 from ..report_testing import bridged
+from .procedures import SOURCE, catalog, procedure
 
 RECORDED = Path(__file__).resolve().parents[4] / "hq_runner" / "tests" / "recorded_scan.json"
 WORKER = "example-worker"
 SCANS = ["automation.source:scan"]
 # The file touch every doorbell rings through, which says which doorbell.
 DOORBELL = "hq.platform.application.cadence._ring"
-# The repository the host's configuration names as the source, as the
-# worker reports it (``hq_runner/tests/remote.py``).
-SOURCE = "example/automation"
-
-# A catalog in the contract's shape, small enough to read at a glance.
-CATALOG = {
-    "repository": SOURCE,
-    "branch": "main",
-    "revision": "0" * 40,
-    "verification": {"verified": True, "reason": "valid", "author": "example-author"},
-    "procedures": [
-        {
-            "sidecar": "playbooks/check.hq.yml",
-            "playbook": "playbooks/check.yml",
-            "declaration": {
-                "id": "example.check",
-                "target_kinds": ["machine"],
-                "effect": "read",
-                "timeout_seconds": 60,
-                "retry": "safe",
-                "recovery": ["Nothing to recover from."],
-            },
-            "title": "Check a machine",
-            "roles": [],
-            "preconditions": [],
-            "verification": [],
-            "problems": [],
-        }
-    ],
-    "files": [{"path": "playbooks/check.yml", "object": "1" * 40}],
-    "unpinned": [],
-    "reaches": [],
-}
+# The commit a scan reads.
+CATALOG = catalog(procedure("check"), revision="0" * 40, reaches=[])
 
 # As the Worker forwards GitHub's push delivery: the X-GitHub-Event header,
 # the payload's repository.full_name and the X-GitHub-Delivery GUID GitHub's
@@ -138,8 +107,6 @@ class ScanTestCase(TestCase):
 
 class ScanDueTests(ScanTestCase):
     def test_a_push_to_the_source_makes_its_scan_due_and_hq_asks_for_it_itself(self):
-        from ..report_testing import bridged
-
         self.scanned(CATALOG)
         with patch(DOORBELL, return_value=True), self.captureOnCommitCallbacks(execute=True):
             bridged("events", {"source": "worker", "events": [PUSH]})
@@ -198,7 +165,7 @@ class ProposalTests(ScanTestCase):
         self.assertEqual(operation.result["proposal"], proposal.pk)
         self.assertEqual(
             (proposal.repository, proposal.revision, proposal.verified, proposal.author),
-            (SOURCE, "0" * 40, True, "example-author"),
+            (SOURCE, "0" * 40, True, CATALOG["verification"]["author"]),
         )
         ((check,),) = [proposal.procedures]
         self.assertEqual(check["problems"], [])
@@ -239,37 +206,23 @@ class ProposalTests(ScanTestCase):
         self.scanned(later)
         self.assertEqual(runner_reaches(), {("db.example.com", "example.service_control")})
 
-    def test_a_sidecar_hq_refuses_carries_why_in_its_problems(self):
-        catalog = copy.deepcopy(CATALOG)
-        twin = copy.deepcopy(catalog["procedures"][0])
-        catalog["procedures"][0]["declaration"]["hosts"] = ["App.Example.com"]
-        twin["sidecar"] = "playbooks/twin.hq.yml"
-        twin["declaration"]["privilege"] = "example.root"
-        catalog["procedures"].append(twin)
-
-        proposal = proposals().objects.get(operation=self.scanned(catalog))
-
-        named, privileged = (" ".join(procedure["problems"]) for procedure in proposal.procedures)
-        self.assertIn("hosts", named)
-        self.assertIn("privilege", privileged)
-        for problems in (named, privileged):
-            self.assertIn("example.check", problems)
-
 
 @tag("source")
 class ExampleProjectTests(ScanTestCase):
-    def test_a_scan_stores_the_example_project_s_procedures_as_hq_judged_them(self):
+    def test_a_scan_of_the_example_project_is_judged_whole(self):
+        from ..automation_adoption import judged
+
         recorded = json.loads(RECORDED.read_text(encoding="utf-8"))
 
         proposal = proposals().objects.get(operation=self.scanned(recorded))
 
         self.assertEqual((proposal.branch, proposal.revision), (recorded["branch"], recorded["revision"]))
-        by_sidecar = {procedure["sidecar"]: procedure for procedure in proposal.procedures}
-        self.assertEqual(by_sidecar["playbooks/host_health.hq.yml"]["problems"], [])
-        self.assertEqual(by_sidecar["playbooks/service_restart.hq.yml"]["problems"], [])
-        unfinished = " ".join(by_sidecar["playbooks/unfinished.hq.yml"]["problems"])
+        plan = judged(proposal.pk)
+        self.assertEqual(set(plan.procedures), {"example.host_health"})
+        refused = {change.key: " ".join(change.problems) for change in plan.changes if change.problems}
+        self.assertIn("needs preconditions", refused["example.service_restart"])
         for missing in ("playbook", "id", "effect"):
-            self.assertIn(missing, unfinished)
+            self.assertIn(missing, refused["playbooks/unfinished.hq.yml"])
         self.assertEqual(
             {(found["path"], found["kind"]) for found in proposal.unpinned},
             {

@@ -303,7 +303,7 @@ def _where(path) -> Fact:
         # HQ's own name ends at HQ; where it runs is the machine HQ is on.
         return Fact("Where it runs", entity_link("machine", path.machine), lines(end.detail))
     if end is not None and end.step in ("served", "external", "origin", "hq"):
-        said = f"{end.label} {end.name}".strip()
+        said = Quoted(f"{end.label} {end.name}".strip())
         return Fact("Where it runs", replace(end.link, label=said) if end.link else said, lines(end.detail))
     if path.machine:
         detail = _container_detail(path.machine, path.answers.container)

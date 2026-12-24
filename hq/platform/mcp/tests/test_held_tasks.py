@@ -9,14 +9,13 @@ answers only the caller that asked.
 """
 
 from contextlib import contextmanager
-from datetime import timedelta
+from dataclasses import replace
 from itertools import product
 from typing import Any, Literal
 
 from asgiref.sync import async_to_sync
 from django.db import transaction
 from django.test import TestCase, override_settings
-from django.utils import timezone
 from mcp import Client, types
 from mcp.client.extension import ClientExtension, ResultClaim
 from mcp.shared.exceptions import MCPError
@@ -212,35 +211,32 @@ class TaskTests(TestCase):
 
         self.assertEqual(self._ended(created).structured_content, approved["result"])
 
-    def test_a_hold_rejected_or_never_decided_completes_as_its_refusal(self):
-        for code, words in (("operator_rejected", "Not this week."), ("expired", "")):
-            with self._apart(code=code):
-                created = self._ask(CHANGE)
-                if code == "expired":
-                    ApprovalRequest.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
-                else:
-                    self._decide(created, REJECT, note=words)
+    def test_a_hold_rejected_completes_as_its_refusal(self):
+        created = self._ask(CHANGE)
+        self._decide(created, REJECT, note="Not this week.")
 
-                result = self._ended(created)
-                self.assertTrue(result.is_error)
-                self.assertEqual(result.structured_content["error"]["code"], code)
-                self.assertIn(words, result.structured_content["error"]["message"])
-                self.assertFalse(OperationRequest.objects.exists())
+        result = self._ended(created)
+        self.assertTrue(result.is_error)
+        self.assertEqual(result.structured_content["error"]["code"], "operator_rejected")
+        self.assertIn("Not this week.", result.structured_content["error"]["message"])
+        self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_task_is_its_askers_alone(self):
-        """Another agent is told no more than of an id nothing holds, and asking the same is a task of its own."""
+        """Another agent, the same one for another person or at another door, is told no more than of an id
+        nothing holds, and asking the same is a task of its own."""
 
+        others = (self.other, replace(self.agent, person_key="example-person"), replace(self.agent, interface="api"))
         absent = self._task("00000000-0000-4000-8000-000000000000", principal=self.other)
-        for case, work in WORK.items():
-            with self._apart(work=case):
+        for (case, work), other in product(WORK.items(), others):
+            with self._apart(work=case, actor=other.actor, person=other.person_key, door=other.interface):
                 created = self._ask(work)
                 for method in ("get", "cancel"):
-                    refused = self._task(created.task_id, method, self.other)
+                    refused = self._task(created.task_id, method, other)
                     self.assertEqual((refused.code, refused.message), (types.INVALID_PARAMS, absent.message))
                 self.assertEqual(self._task(created.task_id)["status"], "working")
-        mine, theirs = self._ask(CHANGE), self._ask(CHANGE, self.other)
-        self.assertNotEqual(theirs.task_id, mine.task_id)
-        self.assertEqual(ApprovalRequest.objects.get(pk=theirs.task_id).requested_actor, self.other.actor)
+        for other in others:
+            with self._apart(actor=other.actor, person=other.person_key, door=other.interface):
+                self.assertNotEqual(self._ask(CHANGE).task_id, self._ask(CHANGE, other).task_id)
 
     def test_a_cancel_withdraws_a_hold_or_cancels_its_work_until_that_starts(self):
         for (case, work), (stage, status, left) in product(

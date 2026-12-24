@@ -348,21 +348,16 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         return agent_activity.standings(self.request.user)
 
     @cached_property
-    def held(self):
-        """Every rule HQ holds, read once for the count and the tables."""
+    def rules(self) -> tuple[int, DataTable | None, DataTable | None]:
+        """How many rules differ from the default, those rules, then every
+        other, each in one table only, so the form posts it once. They are
+        chosen by whoever may save them, and read as they hold by anyone else."""
 
-        return capability_policy.rules()
-
-    @cached_property
-    def rules(self) -> tuple[DataTable | None, DataTable | None]:
-        """The rules that differ from the default, then every other, each in
-        one table only, so the form posts it once. They are chosen by whoever
-        may save them, and read as they hold by anyone else."""
-
-        columns, groups = capability_policy.matrix(self.held)
+        columns, groups = capability_policy.matrix()
         settable = runs_here(capability_policy.SET_POLICY)
         changed, defaults = capability_policy.split_by_default(groups)
         return (
+            sum(len(row.overrides) for group in changed for row in group.rows),
             capability_policy.table("Rules", columns, changed, settable=settable) if changed else None,
             capability_policy.table("Defaults", columns, defaults, settable=settable) if defaults else None,
         )
@@ -371,7 +366,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         """The rules left at the default: most of the page, so drawn only once
         opened. The form posts the rules drawn, and one not posted is left as it holds."""
 
-        return self.rules[1]
+        return self.rules[2]
 
     def _endpoint(self) -> Body | tuple[Body, ...]:
         """What an agent finds at the MCP endpoint, read from the server the way
@@ -458,7 +453,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         log = reverse("core:audit_list")
         return Band(
             (
-                Fact("Rules", len(self.held)),
+                Fact("Rules", self.rules[0]),
                 Fact(
                     "Held for approval",
                     len(awaiting_ids(web_principal(self.request.user))) or None,
@@ -492,7 +487,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         """The rules that differ from the default, then the rest in a fold, in
         one form for whoever may save them."""
 
-        changed, defaults = self.rules
+        _count, changed, defaults = self.rules
         tables: list[Body] = [changed] if changed else []
         if defaults:
             asked = self.asked(

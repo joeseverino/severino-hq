@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.models import InboundSource, ManagedResource, ProviderConnection
-from hq.platform.application import readings, roles
+from hq.platform.application import automation_adoption, readings, roles
 from hq.platform.application.inbound_events import CHANNEL_EVERY, channel
 from hq.platform.application.markup_testing import elements
 from hq.platform.application.role_choices import Role
@@ -162,6 +162,8 @@ def thrown_away(*, keep: bool = False) -> Iterator[None]:
     with block:
         yield
         transaction.set_rollback(not keep)
+    # This process may have read a catalog of playbooks the rollback undid.
+    automation_adoption.catch_up()
 
 
 def render(source: str, **context: Any) -> str:

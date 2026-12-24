@@ -184,6 +184,7 @@ def _approval(
     )
     entry = {
         "held": held,
+        "state": state,
         "who": Attribution("example-agent", MCP_INTERFACE),
         "decided_by": decided_by,
         "tone": "attention" if pending else "",

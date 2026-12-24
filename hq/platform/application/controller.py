@@ -54,6 +54,7 @@ from .resource_operations import (
     WHILE_OFF,
     Prepared,
     answering,
+    asked_fields,
     enqueue,
     follow,
     requeue,
@@ -88,7 +89,7 @@ lazy from .github_repositories import plan as github_repositories
 lazy from .inbound_events import told_since
 lazy from .moments import today
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_said
-lazy from .security import CONTROLLER_INTERFACE, cli_principal
+lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
 
 
 @pydantic_dataclass(frozen=True, slots=True, config=ConfigDict(extra="forbid", use_attribute_docstrings=True))
@@ -177,7 +178,7 @@ def _fail_lapsed_runs(now) -> None:
     A run may have changed machines before its worker stopped, so running it
     again could act twice. It ends cancelled, saved under its own id so each
     ending is an audited row. Its playbook's page says what its retry
-    (``OperationManifest.retry``) lets it do next (``RETRY_WORDS``).
+    (``AdoptedProcedure.retry``) lets it do next (``RETRY_WORDS``).
     """
 
     lapsed = (
@@ -315,12 +316,8 @@ def _automatic_action(
 def _automatic(resource: ManagedResource, controller_id: str, reason: str) -> Prepared:
     """What the controller queues of its own accord on ``resource``: as itself, toward its declaration."""
 
-    return resource, {
-        "requested_actor": controller_id,
-        "requested_interface": CONTROLLER_INTERFACE,
-        "reason": reason,
-        "input": {"generation": resource.generation},
-    }
+    itself = Principal(controller_id, CONTROLLER_INTERFACE, frozenset())
+    return resource, asked_fields(itself, reason=reason, generation=resource.generation)
 
 
 def _finding_repairs(controller_id: str) -> list[str]:
@@ -413,10 +410,11 @@ def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     """Queue work declared automatic by the validated controller contract."""
     scheduled: list[str] = []
     now = timezone.now()
-    for resource, action, reason, key in _automatic_due(ManagedResource.objects.select_for_update(), now):
-        operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=key)
-        if created:
-            scheduled.append(str(operation.id))
+    with transaction.atomic():
+        for resource, action, reason, key in _automatic_due(ManagedResource.objects.select_for_update(), now):
+            operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=key)
+            if created:
+                scheduled.append(str(operation.id))
     # The second source, after the contract-driven pass so anything already
     # queued is deduped by the guards above rather than queued twice.
     repaired = _finding_repairs(controller_id)
@@ -639,6 +637,25 @@ def over_live(operation: OperationRequest) -> str:
     return ""
 
 
+def _leased(operation_id: str, controller_id: str, now: datetime, *, or_cancelled: bool = False) -> OperationRequest:
+    """The operation ``controller_id`` holds the lease of at ``now``, its row
+    locked; or one cancelled, which no one holds, where ``or_cancelled``."""
+
+    try:
+        operation = OperationRequest.objects.select_for_update().select_related("resource").get(pk=operation_id)
+    except (OperationRequest.DoesNotExist, ValueError, ValidationError) as exc:
+        raise ValueError(f"Operation {operation_id!r} was not found.") from exc
+    if operation.claimed_by and operation.claimed_by != controller_id:
+        raise ValueError("Operation is leased by a different controller.")
+    if or_cancelled and operation.state == OperationRequest.State.CANCELLED:
+        return operation
+    if operation.state != OperationRequest.State.CLAIMED:
+        raise ValueError(f"Operation is {operation.state!r}, not claimed.")
+    if OPERATION_LAPSE.holds(operation, now):
+        raise ValueError("Operation lease has expired.")
+    return operation
+
+
 def _stop(reason: str, lease_expires_at=None) -> dict[str, Any]:
     return {
         "ok": True,
@@ -674,18 +691,9 @@ def renew_operation(
     if not controller_id:
         raise ValueError("A renewal names the controller making it.")
     now = timezone.now()
-    try:
-        operation = OperationRequest.objects.select_for_update().get(pk=operation_id)
-    except (OperationRequest.DoesNotExist, ValueError, ValidationError) as exc:
-        raise ValueError(f"Operation {operation_id!r} was not found.") from exc
-    if operation.claimed_by and operation.claimed_by != controller_id:
-        raise ValueError("Operation is leased by a different controller.")
+    operation = _leased(operation_id, controller_id, now, or_cancelled=True)
     if operation.state == OperationRequest.State.CANCELLED:
         return _stop("Cancelled")
-    if operation.state != OperationRequest.State.CLAIMED:
-        raise ValueError(f"Operation is {operation.state!r}, not claimed.")
-    if OPERATION_LAPSE.holds(operation, now):
-        raise ValueError("Operation lease has expired.")
     expires = now + timedelta(seconds=lease_seconds)
     progress: dict[str, Any] = {}
     if events is not None:
@@ -699,7 +707,6 @@ def renew_operation(
     return {"ok": True, "continue": True, "reason": "", "lease_expires_at": iso(expires)}
 
 
-@transaction.atomic
 def _read_back(operation: OperationRequest) -> None:
     """Ask for a followed operation's kind to be read once it is reported
     done, whatever its outcome, so the press that follows it settles on that
@@ -711,6 +718,7 @@ def _read_back(operation: OperationRequest) -> None:
         ask(reads=(resource.kind,))
 
 
+@transaction.atomic
 def report_operation(
     operation_id: str,
     report: ControllerReport,
@@ -718,17 +726,7 @@ def report_operation(
     controller_id: str,
 ) -> dict[str, Any]:
     # Held to the bridge's secret door (``secret_shapes``) before it arrives.
-    try:
-        operation = OperationRequest.objects.select_for_update().select_related("resource").get(pk=operation_id)
-    except (OperationRequest.DoesNotExist, ValueError, ValidationError) as exc:
-        raise ValueError(f"Operation {operation_id!r} was not found.") from exc
-    if operation.state != OperationRequest.State.CLAIMED:
-        raise ValueError(f"Operation is {operation.state!r}, not claimed.")
-    if operation.claimed_by != controller_id:
-        raise ValueError("Operation is leased by a different controller.")
-    if OPERATION_LAPSE.holds(operation, timezone.now()):
-        raise ValueError("Operation lease has expired.")
-
+    operation = _leased(operation_id, controller_id, timezone.now())
     requested_generation = operation.input.get("generation")
     if report.observed_generation != requested_generation:
         raise ValueError("Report generation does not match the operation's requested generation.")

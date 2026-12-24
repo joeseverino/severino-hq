@@ -14,12 +14,12 @@ from hq.platform.application.history import ENTRIES, chain_url, chains_made
 from hq.platform.application.page_body import History, Section, Split
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.pieces import Partial
-from hq.platform.application.routes import reverse
 from hq.platform.application.run_pages import workflow_for
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import Piece
 from hq.platform.core.action_item_views import ActionItemsView
 from hq.platform.core.writes import CommandPress
+lazy from hq.platform.application.held_answer import request_url
 
 # Where a held request is reached from, and where a reader with nowhere else to go returns.
 NEEDS_YOU = (ActionItemsView.page_title, reverse_lazy("action_items"))
@@ -98,7 +98,7 @@ class ApprovalDecisionView(CommandPress):
     def went_to(self, answer: dict[str, Any]) -> str:
         back = self.get_success_url()
         decided = answer.get("approved") or answer.get("rejected")
-        if not decided or urlsplit(back).path != reverse("approvals:request", kwargs=self.kwargs):
+        if not decided or urlsplit(back).path != request_url(self.kwargs["approval_id"]):
             return back
         # On the request's own page, to the workflow it is a step of.
         return approvals.leads(decided) or back

@@ -85,8 +85,9 @@ capabilities are its own: naming one of the host's fails there. The installed
 set is checked whole. Two extensions may not share an id, a distribution, a
 Django app or a URL prefix, and one prefix may not nest inside another. A
 navigation group says what it is for once, in the host or one manifest. Every
-page is reached: one whose address names no record is a navigation item or
-names the page it opens from in its `page_trail` (`hq.E120`).
+page has its place: it is a navigation item, or names the page it opens from in
+its `page_trail`, or draws one record of a resource whose `web_route` lists it
+(`hq.E120`).
 
 A navigation item gives a page its place, and the page gives its own name: the
 static `page_title` of the first route the item's name matches. A listed page
@@ -1124,7 +1125,8 @@ its own, never drawn inside another.
 A page's `printed` is the date and provenance its printed copy needs. The page frame shows it only on paper.
 
 Where the page sits is declared too. `page_trail` is every crumb above it, from
-the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`. A
+the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`; a
+`RecordPageMixin` page needs none, since it hangs from its resource's `web_route`. A
 record's page adds its own crumb after them by naming it in
 `trail_label(record)`, never a `get_page_trail` that returns a fixed trail.
 One crumb written bare is refused where the view is

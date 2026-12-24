@@ -22,6 +22,7 @@ from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, O
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.platform.core.attribution import own_operation
 
+from . import askers
 from .adoption import NOTHING_LIVE_CHANGED, Live, found_live, keep_out_declaration, keeping, live_read
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
@@ -56,7 +57,7 @@ lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .machines import container_context
 lazy from .projection import read_once
-lazy from .record_needs import acting, forgotten
+lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
@@ -272,6 +273,7 @@ def _answers(
     return None if resource.applied_at(waiting.input.get("generation")) is Applied.BEHIND else waiting
 
 
+@transaction.atomic
 def enqueue(
     action: str,
     prepare: Callable[[], Prepared],
@@ -407,12 +409,17 @@ def _run_waiting(
         return None
     if once:
         return None
-    asker = [fields[name] for name in ASKER]
+    asker = Principal(
+        fields["requested_actor"],
+        fields["requested_interface"],
+        frozenset(),
+        person_key=fields["requested_person_key"],
+    )
     return next(
         (
             run
             for run in alike
-            if [getattr(run, name) for name in ASKER] == asker
+            if askers.asked_it(run, asker)
             and _same(run.input, fields["input"], "revision", "parameters")
             # One asked in no workflow is filed in an instance of its own.
             and flow_of(run) == (Flow(flow.sequence, flow.key) if flow else own_flow(run))
@@ -425,10 +432,6 @@ def _same(one: dict[str, Any], other: dict[str, Any], *names: str) -> bool:
     return all(one.get(name) == other.get(name) for name in names)
 
 
-# The fields that say whose an operation is.
-ASKER: Final = ("requested_actor", "requested_interface", "requested_person_key")
-
-
 def asked_fields(principal: Principal, *, reason: str, **asked: Any) -> dict[str, Any]:
     """A queued operation's fields: who asked, why, and its ``input``.
 
@@ -439,10 +442,7 @@ def asked_fields(principal: Principal, *, reason: str, **asked: Any) -> dict[str
     """
 
     return {
-        "requested_actor": principal.actor,
-        "requested_interface": principal.interface,
-        "requested_device": principal.device,
-        "requested_person_key": principal.person_key,
+        **askers.kept(principal),
         "reason": reason,
         "approval_id": principal.approval or None,
         "input": asked,
@@ -503,15 +503,7 @@ def acting_for(asked: OperationRequest) -> Principal:
     approval and approver, as the audit row that queued it says them."""
 
     who = asked_by(OperationRequest, (asked,)).get(str(asked.pk))
-    return Principal(
-        asked.requested_actor,
-        asked.requested_interface,
-        frozenset(),
-        approved_by=who.approved_by if who else "",
-        approval=str(asked.approval_id or ""),
-        person_key=asked.requested_person_key,
-        device=asked.requested_device,
-    )
+    return askers.runs_as(asked, approved_by=who.approved_by if who else "", approval=str(asked.approval_id or ""))
 
 
 def queue_carried(
@@ -571,22 +563,6 @@ def queue_reconcile(
 
 
 @transaction.atomic
-def request_reconcile(
-    command: OperationCommand,
-    *,
-    consented: Consented,
-    current: ManagedResource,
-) -> OperationAsked:
-    resource = held(current)
-    return _queue_operation(
-        resource,
-        command,
-        consented=consented,
-        action=OperationRequest.Action.RECONCILE,
-    )
-
-
-@transaction.atomic
 def declare_one[Said](kind: str, spec: dict[str, Any], save: Callable[..., Said]) -> tuple[ManagedResource, Said]:
     """The one declaration of ``kind`` for its identity, as ``spec`` now, and
     what ``save`` (``save_managed_resource``, ``save_carried``) answered as it wrote it."""
@@ -616,7 +592,9 @@ def declare(command: OperationCommand, *, consented: Consented, change: Change) 
             resource, saved = declare_one(each.kind, dict(each.spec), save)
             # A fix pressed after the provider moved back saves no change, and is applied again.
             if saved["applying"] is None:
-                return request_reconcile(command, consented=consented, current=resource)
+                return request_lifecycle(
+                    command, consented=consented, current=resource, action=OperationRequest.Action.RECONCILE
+                )
             return saved
         return save_managed_resource(
             ManagedResourceCommand(key=each.key, kind=each.kind, spec=dict(each.spec), enabled=each.enabled),
@@ -697,23 +675,18 @@ def request_lifecycle(
     current: ManagedResource,
     action: OperationRequest.Action,
 ) -> OperationAsked:
-    """Ask the controller for one of a declaration's lifecycle verbs.
-
-    Not reconciliation: cycling a container or a unit is asked for once, about something
-    already exactly as declared, so it neither bumps the generation nor waits
-    on one.
-    """
+    """Ask the controller for ``action``, one of the verbs a person presses on a declaration."""
 
     resource = held(current)
     # Which verbs exist is the capability registry's to say, so a verb the
     # controller does not implement is refused here rather than queued for
     # work nothing will claim.
     result = _queue_operation(resource, command, consented=consented, action=action)
-    # The page that asked shows the state the sweep last read, so the run that
-    # applies this reads the kind again after it, rather than leaving the old
-    # state up until the cadence comes round. Only a kind the sweep reads:
-    # nothing would answer a request for any other.
-    if result["queued"] and swept(resource.kind):
+    # The page that asked for a lifecycle verb shows the state the sweep last
+    # read, so the run that applies it reads the kind again after it, rather
+    # than leaving the old state up until the cadence comes round. Only a kind
+    # the sweep reads: nothing would answer a request for any other.
+    if action in LIFECYCLE_VERBS and result["queued"] and swept(resource.kind):
         ask(reads=(resource.kind,))
     return result
 
@@ -851,6 +824,7 @@ def lets_uploads_through(_command: object, current: ManagedResource) -> Change:
     )
 
 
+@transaction.atomic
 def request_removal(
     command: OperationCommand,
     *,
@@ -870,31 +844,6 @@ def request_removal(
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.DELETE)
 
 
-@transaction.atomic
-def request_route_approval(
-    command: OperationCommand,
-    *,
-    consented: Consented,
-    current: ManagedResource,
-) -> OperationAsked:
-    """Approve the routes a tailnet device is already advertising.
-
-    The remedy the "advertises routes nothing approved" finding names. HQ does
-    not choose the routes: the machine has already said what it offers, and
-    this is the consent that turns that offer into something the tailnet hands
-    out. Which is why it is never automatic: approving a route is a decision
-    to trust that machine with traffic for those addresses.
-    """
-
-    resource = held(current)
-    return _queue_operation(
-        resource,
-        command,
-        consented=consented,
-        action=OperationRequest.Action.APPROVE_ROUTES,
-    )
-
-
 def request_step(
     resource: ManagedResource,
     action: OperationRequest.Action,
@@ -908,16 +857,6 @@ def request_step(
     return _queue_operation(
         resource, OperationCommand(), consented=consented, action=action, carries=carries, flow=flow
     )
-
-
-def request_certificate_renewal(
-    command: OperationCommand,
-    *,
-    consented: Consented,
-    current: ManagedResource,
-) -> OperationAsked:
-    resource = held(current)
-    return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 
 def follow(operation: OperationRequest) -> None:

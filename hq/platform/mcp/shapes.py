@@ -75,8 +75,8 @@ def _schema(kind: Any, generator: type[PublishedSchema], *, defaults: bool = Fal
 
 def answer_schema(kind: Any) -> Schema:
     """``kind``'s schema as a tool lists it: self-contained, since a tool's
-    cannot reference another's, without the words, open but where ``kind``
-    is closed, since a client validates each answer by it as it comes, and
+    cannot reference another's, without the words, open whatever ``kind``
+    declares, since a client validates each answer by it as it comes, and
     stating the default of each field an answer leaves out (``omitted``)."""
 
     return _schema(kind, AnswerSchema, defaults=True)

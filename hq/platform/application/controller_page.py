@@ -24,12 +24,11 @@ from .read_requests import forced_reads
 from .references import Kind
 from .sweep_verdict import sweep_due
 from .tone import Phrase, Tone
-from .ui import counted
 from .work_runs import WorkRun, controllers_waiting, read_run
 lazy from . import inbound_findings
 lazy from .findings.derived import finding_key, raised_findings
 lazy from .findings.told import Told
-lazy from .hq_context.sight_part import sight
+lazy from .hq_context.sight_part import HqSight, sight
 lazy from .problems import About, problems_of
 lazy from .security import Principal
 
@@ -43,8 +42,9 @@ class ControllerPage:
     # How often a sweep runs, in words; a reading on a clock of its own says
     # its clock on its row.
     sweep_every: str
-    # Every reading HQ's page lists that something is connected to read, which the cadence counts.
-    readings: tuple[Standing, ...]
+    # Every reading the page lists, and how many of them every sweep reads.
+    sight: HqSight
+    every: int
     # Of what every sweep reads, the reading tried longest ago: the one that
     # decides when the next sweep is due, and the one to look at when it is late.
     oldest: Standing | None
@@ -58,10 +58,9 @@ class ControllerPage:
     def cadence(self) -> str:
         """How many of the readings every sweep reads, and how often."""
 
-        every = sum(every_sweep(row.sight.kind) for row in self.readings)
-        if every == len(self.readings):
+        if self.every == len(self.sight.rows):
             return f"Every reading is read every {self.sweep_every}"
-        return f"{every:,} of {counted(len(self.readings), 'reading')} are read every {self.sweep_every}"
+        return f"{self.every:,} of {self.sight.sees} are read every {self.sweep_every}"
 
     @property
     def overdue_said(self) -> Phrase:
@@ -71,7 +70,8 @@ class ControllerPage:
 def controller_page() -> ControllerPage:
     now = timezone.now()
     verdict: dict[str, Any] = sweep_due()
-    readings = tuple(row for row in sight().rows if row.sight.state is not NOT_CONNECTED)
+    seen = sight()
+    readings = tuple(row for row in seen.rows if row.sight.state is not NOT_CONNECTED)
     # Every one tried, with when.
     tried = tuple((row, at) for row in readings if (at := row.sight.tried_at) is not None)
     age = verdict.get("age_seconds")
@@ -87,7 +87,8 @@ def controller_page() -> ControllerPage:
         sweep_due=due,
         next_sweep_at=(None if due or age is None else now + timedelta(seconds=max(0, interval - int(age)))),
         sweep_every=Span(every),
-        readings=readings,
+        sight=seen,
+        every=sum(every_sweep(row.sight.kind) for row in readings),
         oldest=oldest[0] if oldest else None,
         overdue=oldest is not None and freshness(oldest[0].sight.kind, oldest[1]).stale,
         waiting=(*controllers_waiting(), *map(read_run, forced_reads())),
