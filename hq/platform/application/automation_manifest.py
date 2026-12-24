@@ -1,17 +1,16 @@
-"""What an automation procedure is, as one operation manifest, and the registry that answers one by id.
+"""What a playbook's sidecar declares of it, and the names no input of one may have.
 
-What each field holds and why: docs/Architecture.md, "Operation manifests".
+What each term holds and why: docs/Architecture.md, "Adopted playbooks".
 """
 
-import re
-from collections.abc import Iterator, Mapping
 from pathlib import PurePosixPath
-from typing import Annotated, Any, Literal, Self, get_args, get_origin
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.platform.application.contracts import DOTTED_NAME, Closed, Effect
+from hq.platform.application.describe import Describe
 from hq.platform.application.non_empty import NonEmpty, RequiredText
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.reasons import Checked, Reason, checked
@@ -23,8 +22,8 @@ LONGEST_TIMEOUT_SECONDS = 3600
 # Names that choose what runs, where, as whom or with what, in Ansible Runner's
 # own spelling (``RunnerConfig`` and ``BaseConfig`` in ansible-runner 2.4.3)
 # and Ansible's, compared without case or separators. A run's playbook,
-# inventory and connection come from its manifest and HQ's facts, so a
-# parameter by one of these names is a free execution field.
+# inventory and connection come from the playbook as adopted and HQ's facts,
+# so an input by one of these names is refused (``automation_inputs``).
 EXECUTION_FIELDS = frozenset(
     {
         "become",
@@ -81,7 +80,7 @@ REVISION = r"^[0-9a-f]{40}$"
 # each part starting with a letter, digit or underscore (so no `.` or `..`
 # part, no empty one, and nothing ansible-playbook reads as an option), and a
 # YAML file. Which repository holds the project is the host's own
-# configuration, never a manifest's.
+# configuration, never a sidecar's.
 PLAYBOOK = r"^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.yml$"
 PLAYBOOK_LONGEST = 200
 
@@ -103,20 +102,8 @@ def selects(patterns: tuple[str, ...], path: str) -> bool:
 
 
 _HOST_NAMES = Reason("host_names", "must each be a host name in HQ's spelling, lowercase with no trailing dot")
-_CLOSED = Reason("input_closed", "must take no field beyond its own: base it and each model it holds on Closed")
-_NO_EXECUTION_FIELD = Reason(
-    "input_execution_field", "must name no execution field, which the manifest and HQ's facts choose"
-)
-_NAMED_FIELDS = Reason("input_free_form", "must name each field it allows, never take free-form values")
 _READ_PRIVILEGE = Reason("read_privilege", "is a read, which takes no privilege")
 _INVESTIGATION_READ = Reason("investigation_read", "must be read-only to investigate a finding")
-_CHANGE_CHECKED = Reason(
-    "change_checked", "is a change, which needs preconditions and verification: its play's pre_tasks and post_tasks"
-)
-_HEAD_PREVIEWED = Reason(
-    "head_previewed",
-    "previews each new head, so it is a change written for named hosts whose one required input is its revision",
-)
 
 
 def host_names(names: tuple[str, ...]) -> tuple[str, ...]:
@@ -144,32 +131,8 @@ Statement = Annotated[RequiredText, StringConstraints(strip_whitespace=True, max
 Statements = Annotated[tuple[Statement, ...], NonEmpty()]
 
 
-def _annotations(annotation: Any) -> Iterator[Any]:
-    yield annotation
-    for argument in get_args(annotation):
-        yield from _annotations(argument)
-
-
-def _closed(model: type[BaseModel], seen: set[type[BaseModel]]) -> None:
-    """Refuse an input model a caller could hand anything beyond its declared fields."""
-
-    if model in seen:
-        return
-    seen.add(model)
-    if model.model_config.get("extra") != "forbid":
-        raise _CLOSED.refused()
-    for name, field in model.model_fields.items():
-        spellings = {name, field.alias, field.validation_alias if isinstance(field.validation_alias, str) else None}
-        if {re.sub(r"[^a-z0-9]", "", spelling.lower()) for spelling in spellings if spelling} & EXECUTION_FIELDS:
-            raise _NO_EXECUTION_FIELD.refused()
-        for annotation in _annotations(field.annotation):
-            kind = get_origin(annotation) or annotation
-            if annotation is Any or annotation is object or (isinstance(kind, type) and issubclass(kind, Mapping)):
-                raise _NAMED_FIELDS.refused()
-            if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-                _closed(annotation, seen)
-
-
+# The names an input may have, as its roles' argument specs and a sidecar's ``inputs`` key it.
+InputName = Annotated[str, StringConstraints(pattern=r"^[a-z_][a-z0-9_]{0,63}$")]
 # The input naming the commit an app update's runs apply and read.
 REVISION_INPUT = "revision"
 
@@ -177,26 +140,50 @@ REVISION_INPUT = "revision"
 PlaybookEffect = Literal[Effect.READ, Effect.INFRASTRUCTURE_CHANGE, Effect.DESTRUCTIVE]
 
 
-class ProcedureTerms(Closed):
-    """What a playbook's manifest and its sidecar both say of it: where it
-    may run, what it does, and how to recover from a failed run."""
+class RunTerms(Closed):
+    """What a run of a playbook is held to, as its sidecar says it and its record keeps it."""
+
+    target_kinds: Annotated[
+        tuple[DottedName, ...],
+        NonEmpty(),
+        Checked(sorted_unique),
+        Field(title="Record types"),
+        Describe(api="The record types the playbook runs against."),
+    ]
+    hosts: Annotated[
+        tuple[str, ...],
+        Checked(host_names),
+        Field(title="Machines"),
+        Describe(api="The machines the playbook may run on. Empty allows any machine of its record types."),
+    ] = ()
+    # Ansible's ``delegate_to``: each run carries these machines' logins as its profile too.
+    delegates_to: Annotated[
+        tuple[str, ...],
+        Checked(host_names),
+        Field(title="Delegates to"),
+        Describe(api="Other machines its tasks may be delegated to."),
+    ] = ()
+    effect: Annotated[PlaybookEffect, Field(title="Effect"), Describe(api="What running it does.")]
+    timeout_seconds: Annotated[
+        int, Field(title="Timeout", ge=1, le=LONGEST_TIMEOUT_SECONDS), Describe(api="How many seconds a run may take.")
+    ]
+    recovery: Annotated[Statements, Field(title="Recovery"), Describe(api="What to do when a run fails.")]
+    retry: Annotated[
+        Literal["never", "observe_first", "safe"],
+        Field(title="Retry"),
+        Describe(api="Whether a run that did not finish may be run again."),
+    ]
+
+
+class ProcedureTerms(RunTerms):
+    """What a playbook's sidecar says of it: where it may run, what it does,
+    and how to recover from a failed run."""
 
     model_config = ConfigDict(frozen=True, strict=True)
 
     id: DottedName
-    target_kinds: Annotated[tuple[DottedName, ...], NonEmpty(), Checked(sorted_unique)]
-    # Empty: any host of those kinds.
-    hosts: Annotated[tuple[str, ...], Checked(host_names)] = ()
-    # The machines its tasks may be delegated to (Ansible's ``delegate_to``)
-    # beside the one each runs for, so each of its runs carries their logins
-    # as its profile too.
-    delegates_to: Annotated[tuple[str, ...], Checked(host_names)] = ()
     # None, or the reviewed profile a run escalates through.
     privilege: DottedName | None
-    effect: PlaybookEffect
-    timeout_seconds: Annotated[int, Field(ge=1, le=LONGEST_TIMEOUT_SECONDS)]
-    recovery: Statements
-    retry: Literal["never", "observe_first", "safe"]
     # The findings a run of it fixes, by rule: a finding of one about a
     # machine it may run on offers its Run page as a remedy. It grants nothing:
     # the run is asked for, approved and held as any other.
@@ -234,66 +221,3 @@ class ProcedureTerms(Closed):
         """Whether a run may target this host of this kind."""
 
         return kind in self.target_kinds and (not self.hosts or host in self.hosts)
-
-
-class OperationManifest(ProcedureTerms):
-    """One reviewed playbook, as HQ may run it."""
-
-    revision: Annotated[str, StringConstraints(pattern=REVISION)]
-    playbook: Annotated[str, StringConstraints(pattern=PLAYBOOK, max_length=PLAYBOOK_LONGEST)]
-    input_type: type[BaseModel]
-    # The names of the play's own assertions before and after its work. A
-    # read may state none; a change states each.
-    preconditions: tuple[Statement, ...]
-    verification: tuple[Statement, ...]
-
-    @field_validator("input_type")
-    @classmethod
-    @checked
-    def _input_is_closed(cls, model: type[BaseModel]) -> type[BaseModel]:
-        _closed(model, set())
-        return model
-
-    @model_validator(mode="after")
-    @checked
-    def _a_change_says_how_it_is_checked(self) -> Self:
-        if self.effect.changes and not (self.preconditions and self.verification):
-            raise _CHANGE_CHECKED.refused()
-        required = {name for name, each in self.input_type.model_fields.items() if each.is_required()}
-        if self.previews_head and not (self.effect.changes and self.hosts and required == {REVISION_INPUT}):
-            raise _HEAD_PREVIEWED.refused()
-        return self
-
-
-class UnknownOperation(KeyError):
-    """No manifest in the registry has this id."""
-
-
-class DuplicateOperation(ValueError):
-    """Two manifests have the same id."""
-
-
-class OperationRegistry(Mapping[str, OperationManifest]):
-    """The manifests HQ was supplied, by id."""
-
-    __slots__ = ("_by_id",)
-
-    def __init__(self, manifests: tuple[OperationManifest, ...]) -> None:
-        by_id: dict[str, OperationManifest] = {}
-        for manifest in manifests:
-            if manifest.id in by_id:
-                raise DuplicateOperation(f"Two operation manifests have the id {manifest.id!r}.")
-            by_id[manifest.id] = manifest
-        self._by_id = frozendict(by_id)
-
-    def __getitem__(self, operation_id: str) -> OperationManifest:
-        try:
-            return self._by_id[operation_id]
-        except KeyError:
-            raise UnknownOperation(operation_id) from None
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._by_id)
-
-    def __len__(self) -> int:
-        return len(self._by_id)

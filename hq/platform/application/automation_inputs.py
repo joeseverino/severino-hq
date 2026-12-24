@@ -1,6 +1,6 @@
-"""A playbook's inputs as HQ adopts them: each its roles' argument spec
-declares, held to a closed type and its sidecar's bound, and the model a
-run's parameters are validated with."""
+"""A playbook's sidecar, and its inputs as HQ adopts them: each its roles'
+argument spec declares, held to a closed type and its sidecar's bound, and the
+model a run's parameters are validated with."""
 
 import json
 import re
@@ -16,17 +16,51 @@ from pydantic import (
     StrictInt,
     StrictStr,
     StringConstraints,
+    TypeAdapter,
     ValidationError,
     create_model,
 )
+from pydantic_core import SchemaError
 
-from .automation_manifest import AUTHORED
-from .automation_sources import InputBound
-from .command_fields import Describe
+from .automation_manifest import AUTHORED, EXECUTION_FIELDS, DottedName, InputName, ProcedureTerms
+from .command_fields import Checked, Describe, Reason, RequiredText
 from .contracts import Closed, pascal
 
-# The names an input may have, as a sidecar's ``inputs`` keys them.
-INPUT_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,63}$")
+
+def _pattern(value: str) -> str:
+    try:
+        re.compile(value)
+    except re.error:
+        raise ValueError from None
+    return value
+
+
+class InputBound(Closed):
+    """What Ansible's argument spec cannot say of a text input: the shape it
+    must have and how long it may be."""
+
+    model_config = ConfigDict(frozen=True, strict=True)
+
+    pattern: Annotated[
+        RequiredText,
+        StringConstraints(max_length=500),
+        Checked(_pattern, Reason("input_pattern", "must be a regular expression")),
+    ]
+    max_length: Annotated[int, Field(ge=1, le=4096)]
+
+
+class ProcedureDeclaration(ProcedureTerms):
+    """A procedure's sidecar (``<name>.hq.yml`` beside ``<name>.yml``): what
+    HQ needs to know of it that Ansible has no word for. Its title, its
+    preconditions and verification and its inputs' types are Ansible's own,
+    read from the playbook and its roles."""
+
+    # A sidecar that names none escalates through none; a manifest says so
+    # outright, since an extension's author writes it by hand.
+    privilege: DottedName | None = None
+    # The bounds of each text input its roles' argument specs declare, by name.
+    inputs: dict[InputName, InputBound] = Field(default_factory=dict)
+
 
 # Ansible's own types, as an argument spec names them, that a closed input
 # may be; ``type`` left out is a string, as Ansible reads it. The free-form
@@ -35,6 +69,9 @@ INPUT_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,63}$")
 SCALARS = {"str": StrictStr, "path": StrictStr, "int": StrictInt, "float": StrictFloat, "bool": StrictBool}
 TEXT = frozenset({"str", "path"})
 type Scalar = Literal["str", "path", "int", "float", "bool"]
+
+
+_NAME = TypeAdapter(InputName)
 
 
 class AdoptedInput(Closed):
@@ -129,10 +166,16 @@ def _input(option: str, terms: Mapping[str, Any], bound: InputBound | None, inpu
     ``bound`` say, or answers why it cannot run."""
 
     kind = terms.get("type", "str")
-    if not INPUT_NAME.fullmatch(option):
+    try:
+        _NAME.validate_python(option)
+    except ValidationError:
         return f"The input name {option} isn't allowed; use lowercase letters, digits and underscores."
+    if option.replace("_", "") in EXECUTION_FIELDS:
+        return f"The input {option} is an execution field, which the playbook and HQ's facts choose; rename it."
     if kind not in (*SCALARS, "list") or terms.get("elements") not in (None, *SCALARS):
         return f"The input {option} takes {kind}, a free-form type; name each value it allows."
+    if kind == "list" and terms.get("elements") is None:
+        return f"The list input {option} names no type for its elements."
     # A run's command is published with each input's words, and a model
     # filling one in has only them to go by.
     if not _description(terms.get("description")).strip():
@@ -157,4 +200,9 @@ def _input(option: str, terms: Mapping[str, Any], bound: InputBound | None, inpu
     text = adopted.elements if kind == "list" else kind
     if text in TEXT and not adopted.choices and bound is None:
         return f"The text input {option} needs its choices, or a pattern and length in its sidecar."
-    return ""
+    # Pydantic builds none by a name of its own, nor by a pattern its engine lacks (a lookahead).
+    try:
+        takes = input_type(option, {option: adopted}).model_fields
+    except SchemaError, TypeError, ValueError:
+        takes = {}
+    return "" if option in takes else f"HQ can't check the input {option}; change its name or its pattern."

@@ -42,7 +42,7 @@ def _as_its_kind(value: str | int, info: ValidationInfo) -> str | int:
 
 
 _NOT_AN_ID = Reason("target_id", "must be the id of the record it acts on")
-_NOT_ITS_FORM = Reason("target_form", "must be in the form its schema's pattern gives")
+_NOT_ITS_FORM = Reason("target_form", "must be in the expected format")
 
 
 def _whole(value: Any) -> Any:

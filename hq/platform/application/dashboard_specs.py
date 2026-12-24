@@ -3,11 +3,12 @@
 from pydantic import Field, create_model
 
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
+from hq.platform.core.demo_mode import showing_demo
 
 from . import action_items, dashboard_reads, derived_reads, glance, glance_refresh, pins
 from .appearance import SET_THEME, ThemeCommand, set_theme
 from .contracts import Effect
-from .demo import SET_DEMO, DemoCommand, set_demo, showing_demo
+from .demo import SET_DEMO, DemoCommand, set_demo
 from .domains import queue_sources
 from .findings.told import ACTION_ITEM
 from .freshness import READ_AGAIN
@@ -16,7 +17,7 @@ from .integration_specs import ON_ITS_PAGE, CapabilitySpec, Kept, ListRead, Reso
 from .labels import capfirst
 from .plugins import ATTENTION_ORDER
 from .record_needs import SWITCHED_ON
-from .resources import TEXT_FILTER, BoundedQuery, one_of
+from .resources import BoundedQuery, HeldText, one_of
 from .security import Capability
 
 # What an item of the queue's list keeps where its caller names no field.
@@ -176,7 +177,7 @@ def action_item_query() -> type[BoundedQuery]:
     return create_model(
         "ActionItemQuery",
         __base__=BoundedQuery,
-        query=(str, Field(default="", max_length=200, description=TEXT_FILTER)),
+        query=(HeldText, ""),
         severity=(
             one_of(ATTENTION_ORDER) | None,
             Field(default=None, description="Only the items this urgent; absent, every item."),

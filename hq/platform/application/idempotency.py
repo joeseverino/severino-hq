@@ -13,7 +13,7 @@ from django.utils import timezone
 from hq.platform.core.digests import digest
 from hq.platform.core.models import IdempotencyRecord
 
-from .integration_specs import CURRENT_API_VERSION, IDEMPOTENCY_KEY_LENGTH, IDEMPOTENCY_KEY_PATTERN
+from .contracts import CURRENT_API_VERSION, IDEMPOTENCY_KEY_LENGTH, IDEMPOTENCY_KEY_PATTERN
 
 KEY = re.compile(IDEMPOTENCY_KEY_PATTERN)
 KEY_SHAPE = f"A retry key is 1-{IDEMPOTENCY_KEY_LENGTH} URL-safe characters."

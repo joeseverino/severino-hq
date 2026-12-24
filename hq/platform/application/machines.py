@@ -30,7 +30,6 @@ from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .locate import machines_index, observed_answers, points_at_host
 from .machine_aliases import device_machines, same_machine
 from .projection import projected
-from .resources import BoundedQuery
 from .security import Capability
 from .tailnet import TAILNET_KIND, Device, devices
 from .tone import Tone, Toned
@@ -601,7 +600,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Machines",
             "Every machine anything reported, its roles, addresses and what runs on it.",
             Capability.READ,
-            listing=ListRead(derived_reads.list_machines, BoundedQuery, MachineRecord, fields=typed_keys(MachineRow)),
+            listing=ListRead(derived_reads.list_machines, item=MachineRecord, fields=typed_keys(MachineRow)),
             detail=DetailRead(derived_reads.get_machine, example="docker-host-01"),
             identifier="name",
             web_route="control_plane:machines",

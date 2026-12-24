@@ -158,7 +158,7 @@ class ReadCapabilityTests(TestCase):
             (
                 "lookup.name.read",
                 {"name": "not a name"},
-                "lookup.name.read: name is not in the form its schema's pattern gives.",
+                "lookup.name.read: name is not in the expected format.",
             ),
             (
                 "lookup.address.read",

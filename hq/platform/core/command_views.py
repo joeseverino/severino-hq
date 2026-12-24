@@ -89,7 +89,7 @@ def _result_projection(
     """
 
     facts = tuple(
-        Fact(_label(key, said), _cell(value))
+        Fact(_label(key, said), Quoted(_cell(value)))
         for key, value in payload.items()
         if key != "ok" and isinstance(value, _SCALAR)
     )
@@ -413,8 +413,8 @@ class CommandView(View):
         if held is None and self.spec.state is not None:
             if not self.spec.target:
                 held = self.spec.state()
-            elif target := form["__target"].value():
-                held = self.spec.state(str(target))
+            elif (record := self.spec.target.drawn(str(form["__target"].value() or ""))) is not None:
+                held = self.spec.state(record)
         state = None if held is None else bool(held)
         choices = tuple(
             ("true" if value else "false", self.spec.words(variant))

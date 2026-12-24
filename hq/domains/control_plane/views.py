@@ -32,6 +32,7 @@ from hq.platform.application.page_body import Confirm, Filters, Notice, Problems
 from hq.platform.application.pages import PAGE, PageAction, page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.pieces import Partial
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.record_ways import WayHere, way_here
 from hq.platform.application.references import Kind
@@ -70,6 +71,7 @@ from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
 from hq.platform.core.writes import CommandPress, attachment
 lazy from hq.platform.application.certificates import certificate_expires, served
+lazy from hq.platform.application.command_targets import page_named
 lazy from hq.platform.application.containers.facts import declared_facts
 lazy from hq.platform.application.page_relations import for_container, relations
 lazy from hq.platform.application.projection import iso
@@ -88,6 +90,7 @@ if TYPE_CHECKING:
     from hq.platform.application.answers.managed import ManagedResourceListed
     from hq.platform.application.command_routes import Runs
     from hq.platform.application.page_body import Body
+    from hq.platform.application.pages import Crumb
     from hq.platform.application.topology_model import RelationGroup
 
 
@@ -211,6 +214,12 @@ def _removal_note(resource) -> str:
     return read_spec(resource.kind, resource.spec, note) or ""
 
 
+def _above(resource: ManagedResource, name: str) -> tuple[Crumb, ...]:
+    """What the page that confirms a press on ``resource`` hangs from: the record it was pressed on."""
+
+    return (page_named("control_plane:list"), (name, resource.get_absolute_url()))
+
+
 class ResourceRemoveView(CommandPress):
     """Ask first, then queue removal of the record itself, with why.
 
@@ -254,7 +263,7 @@ class ResourceRemoveView(CommandPress):
         # The reason travels with the press, so it is asked only beside it.
         confirm = Confirm(said, press, resource.get_absolute_url(), asks=_removal_reason() if press else None)
         title = f"{capabilities.removal_words}: {named}?"
-        return render(request, PAGE, {**page_context(title), "sections": (confirm,)})
+        return render(request, PAGE, {**page_context(title, trail=_above(resource, named)), "sections": (confirm,)})
 
     def went_to(self, answer):
         # Its confirmation is where it was pressed: it goes to the record, or
@@ -510,8 +519,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         until = way.waits.until if way.waits else None
         expires = certificate_expires(self.row)
         return (
-            Fact("Name", name if name != self.get_page_title() else None),
-            Fact("Issuer", held.issuer if held else "Not read yet"),
+            Fact("Name", Quoted(name) if name != self.get_page_title() else None),
+            Fact("Issuer", Quoted(held.issuer) if held else "Not read yet"),
             Fact("Issued", Cell(moment=moment(held.not_before), form="day") if held and held.not_before else None),
             Fact("Expiry", None if way.listed else expiry_phrase(expires) if expires else "Not read yet"),
             *((Fact("Renews", Cell(moment=until, form="day")),) if until else _waits(way) if expires else ()),
@@ -831,7 +840,9 @@ class OperationView(AskMixin, View):
         confirm = Confirm(
             tuple(_stopped(name, resource)), press, safe_next(request, fallback=resource.get_absolute_url())
         )
-        return render(request, PAGE, {**page_context(f"{label}?"), "sections": (confirm,)})
+        return render(
+            request, PAGE, {**page_context(f"{label}?", trail=_above(resource, name)), "sections": (confirm,)}
+        )
 
 
 def _stopped(name: str, resource: ManagedResource) -> Iterator[Body]:

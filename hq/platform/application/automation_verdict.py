@@ -26,14 +26,13 @@ from .projection import projected
 from .record_errors import PolicyError, worded
 from .security import asker_now
 lazy from . import automation_runs
-lazy from .automation_manifest import OperationManifest
+lazy from .automation_adoption import AdoptedProcedure, operation_registry
 lazy from .automation_runs import (
     AGAIN,
     CHECK,
     capability_name,
     claimant,
     manifest_of,
-    operation_registry,
     pinned,
     resource_key,
 )
@@ -52,7 +51,7 @@ CHANGED = worded("The playbook changed since this was asked for. Ask again.")
 OUTDATED = worded("The playbook changed after this preview, so it is not applied.")
 
 
-def runnable(manifest: OperationManifest, hosts: Iterable[str]) -> None:
+def runnable(manifest: AdoptedProcedure, hosts: Iterable[str]) -> None:
     """Refuse a run of ``manifest`` on ``hosts`` that could not run now: the
     one verdict its press, its held request, its Approve and its queueing
     each ask (docs/Architecture.md, "Running a playbook"). One whose playbook
@@ -62,7 +61,7 @@ def runnable(manifest: OperationManifest, hosts: Iterable[str]) -> None:
     startable(manifest)
 
 
-def startable(manifest: OperationManifest) -> None:
+def startable(manifest: AdoptedProcedure) -> None:
     """Refuse a run of ``manifest`` that could start on no machine now."""
 
     record = _records().get(resource_key(manifest.id))
@@ -74,7 +73,7 @@ def startable(manifest: OperationManifest) -> None:
         raise PolicyError("This playbook is switched off in HQ.")
 
 
-def adopted_record(manifest: OperationManifest) -> ManagedResource:
+def adopted_record(manifest: AdoptedProcedure) -> ManagedResource:
     """The procedure's record, locked, as the adopted catalog pins ``manifest``;
     refused where it does not, as after an adoption that moved it. Read, never
     written: adoption writes it (``automation_adoption.derive_records``)."""
@@ -92,11 +91,11 @@ def _records() -> dict[str, ManagedResource]:
     return {each.key: each for each in ManagedResource.objects.filter(kind=OPERATION_KIND)}
 
 
-def _pins(resource: ManagedResource, manifest: OperationManifest) -> bool:
+def _pins(resource: ManagedResource, manifest: AdoptedProcedure) -> bool:
     return resource.kind == OPERATION_KIND and resource.spec == pinned(manifest)
 
 
-def asked_on(manifest: OperationManifest, named: Mapping[str, Any]) -> tuple[str, ...]:
+def asked_on(manifest: AdoptedProcedure, named: Mapping[str, Any]) -> tuple[str, ...]:
     """The machines a run of ``manifest`` names, or those of the run it asks
     again (``AGAIN``'s press); none for a press whose form chooses them."""
 

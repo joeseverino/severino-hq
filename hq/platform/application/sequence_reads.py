@@ -16,7 +16,6 @@ from .instance_rows import by_id, newest, open_row, way
 from .integration_specs import DetailRead, ListRead, Named, ResourceSpec
 from .projection import page_of, projection_scope
 from .record_errors import RecordNotFound
-from .resources import BoundedQuery
 from .security import Capability, Principal
 from .sequence_steps import Sequence
 from .sequences import SequenceSpec, declared, named
@@ -227,7 +226,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Needs you, and whether its next press is offered. Read one by its own key or by its `instance`. "
             "Read-only.",
             Capability.READ,
-            listing=ListRead(list_sequences, BoundedQuery, InstanceAnswer),
+            listing=ListRead(list_sequences, item=InstanceAnswer),
             detail=DetailRead(get_sequence, example="certificate_renewal:wildcard-example-com"),
             identifier="key",
             pass_principal=True,

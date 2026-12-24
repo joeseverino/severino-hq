@@ -43,7 +43,6 @@ from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpe
 from .labels import Listed
 from .projection import projected
 from .record_errors import PolicyError
-from .resources import BoundedQuery
 from .security import Capability, Principal
 from .ui import counted
 lazy from . import adoption, derived_reads, plugins
@@ -655,7 +654,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Domains",
             "Every domain HQ manages or has read, its services and registration.",
             Capability.READ,
-            listing=ListRead(derived_reads.list_domains, BoundedQuery, DomainRow),
+            listing=ListRead(derived_reads.list_domains, item=DomainRow),
             detail=DetailRead(derived_reads.get_domain, example="example.com"),
             identifier="name",
             web_route="zones:index",

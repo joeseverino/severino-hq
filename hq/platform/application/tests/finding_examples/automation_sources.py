@@ -6,8 +6,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.platform.core.testing import declare
 
-from ..procedures import APP, manifest
-from ..test_app_update_approval import Revision
+from ..procedures import APP, AT_REVISION, manifest
 from . import Example, Examples, Raised, on
 
 PLAYBOOK = "example.host_apply"
@@ -24,7 +23,7 @@ def previewed(changed: int, *, outdated: bool = False) -> Example:
         from ...automation_sources import head_flow
         from ...instances import file_in
 
-        adopted = manifest(id=PLAYBOOK, input_type=Revision, hosts=(APP,), previews_head=True)
+        adopted = manifest(id=PLAYBOOK, inputs=AT_REVISION, hosts=(APP,), previews_head=True)
         record = declare(resource_key(PLAYBOOK), "automation.operation", {"operation": PLAYBOOK})
         preview = OperationRequest.objects.create(
             resource=record,

@@ -14,11 +14,11 @@ from django.test import TestCase, TransactionTestCase
 
 from hq.platform.application import answer_clock, derivations
 from hq.platform.application.cadence import recently_used
-from hq.platform.application.demo import demo_scope, showing_demo
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, derive_ahead
 from hq.platform.application.projection import projection_scope, read_once, seeded
 from hq.platform.core import ahead
+from hq.platform.core.demo_mode import demo_scope, showing_demo
 from hq.platform.core.duties import Duty
 from hq.platform.core.models import UpstreamReading
 

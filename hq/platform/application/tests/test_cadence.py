@@ -36,7 +36,7 @@ from ..derivation_testing import frozen
 from ..infrastructure import managed
 from ..inventory_testing import whole_sweep
 from ..report_testing import bridged
-from ..resource_operations import OperationCommand, request_reconcile
+from ..resource_operations import OperationCommand, request_lifecycle
 from ..security import cli_principal
 from ..sweep_verdict import begin, sweep_due
 
@@ -154,10 +154,11 @@ class DoorbellTests(TestCase):
 
     def test_queueing_work_or_asking_for_a_sweep_rings_it(self):
         for ask in (
-            lambda: request_reconcile(
+            lambda: request_lifecycle(
                 OperationCommand(reason=""),
                 consented=consented(cli_principal()),
                 current=managed().record("a-rewrite"),
+                action=OperationRequest.Action.RECONCILE,
             ),
             lambda: request_controller_sweep(ControllerSweepCommand()),
         ):
@@ -192,10 +193,11 @@ class DoorbellTests(TestCase):
         """
 
         with self.captureOnCommitCallbacks(execute=True):
-            result = request_reconcile(
+            result = request_lifecycle(
                 OperationCommand(reason=""),
                 consented=consented(cli_principal()),
                 current=managed().record("a-rewrite"),
+                action=OperationRequest.Action.RECONCILE,
             )
 
         self.assertTrue(result["queued"])

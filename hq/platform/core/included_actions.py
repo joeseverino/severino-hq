@@ -17,8 +17,9 @@ ASK = _part(
     ("Last read …", `partials/_reading_age.html`) says it, over the words the server drew there, which
     keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
     line, whole in its title. The note is then heard and not seen, and once the work lands the head is
-    drawn again, its line saying the new reading's age. A head with no reading line says it on one
-    line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
+    drawn again, its line saying the new reading's age. A head with no reading line says it at
+    the end of the trail's line, or of the title's where no trail leads to the page, cut to the room
+    those words leave and whole in its title. A refused
     one stands as it does everywhere (below). Its copy in
     the head's menu says nothing until there is something to say, then says it at the menu's inset. The
     head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. An

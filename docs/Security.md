@@ -391,7 +391,12 @@ is refused the audit log (`read_audit_log`) and the calendar
 - Demo data (`appearance.demo.set`) lives in one browser's session, so its
   `show_demo` capability is held only by a person (`HELD_ONLY_AT`): no agent
   is offered it, a device is refused it for having no session, and it ends
-  with the session.
+  with the session. While it is on, a field declared private
+  (`private_fields.py`) reads as a stand-in, and none is ever stored: commands
+  run on the stored values (`demo_mode.stored_values`), an edit of a record that
+  holds one is refused, and the database refuses every write outside a command
+  (`StandInsShown`) and every query that answers with a private column alone
+  (`RawPrivateRead`).
 - Sign out (a POST; a GET is refused) ends Pocket ID's session as well as
   HQ's. The library's `OIDCLogoutView` sends a session signed in through the
   provider to its end-session endpoint (`end_session_url`) with the ID token
@@ -1390,8 +1395,12 @@ nothing leaked.
 - [ ] `DJANGO_DEBUG=0`.
 - [ ] `DJANGO_ALLOWED_HOSTS` contains only your Tailnet hostname and `127.0.0.1`.
 - [ ] `DJANGO_CSRF_TRUSTED_ORIGINS` matches the full origin you actually serve.
-- [ ] Uvicorn binds `127.0.0.1:8000`, so port 8000 answers only loopback and
-      every caller, browser or MCP client, comes through the reverse proxy.
+- [ ] systemd holds `127.0.0.1:8000` (`severino-hq-web.socket`), so port 8000
+      answers only loopback, every caller, browser or MCP client, comes through
+      the reverse proxy, and no other process can bind it while HQ restarts. No
+      process of root's reads a request: `hq-host` hands the socket on, to the
+      one container it finds healthy. Only root can ask it for a handover, in a
+      directory of root's (`controller/host/handover.go`).
 - [ ] Caddy / Nginx / Tailscale Serve terminates TLS.
 - [ ] A co-located proxy is the only member of `SEVERINO_TRUSTED_PROXIES`
       (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` contains loopback
@@ -1414,7 +1423,8 @@ nothing leaked.
       limit (`controller/host/container.go`), except that a setup's apply is
       root on the host and the rehearsal's copy step keeps two capabilities
       to give its volume away. Outside its volumes the web writes only its
-      `/tmp` and `/run/hq-web` tmpfs and its own spool volume.
+      `/tmp`, its own spool volume and `/run/hq-web`, the directory it is
+      handed HQ's port through.
 - [ ] The host image and the composed image are cosign-signed by this
       repository's own workflows, the composition verifies the host image
       before building on it, and the deploy verifies the composition before

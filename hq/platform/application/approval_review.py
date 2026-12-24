@@ -9,7 +9,9 @@ from dataclasses import dataclass, replace
 from difflib import unified_diff
 from typing import Any, NamedTuple
 
-from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
+from django.utils import timezone
+
+from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.provider_spec import ProviderSpec, connection_fields
 lazy from hq.domains.control_plane.providers import PROVIDERS, read_spec
@@ -18,6 +20,7 @@ from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS
 from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY, Attribution
+from .held_answer import stands
 from .labels import dotted
 from .payload_words import UNREAD, ChangeRow, as_written, changed_words, document, path_words
 from .quoted import Quoted
@@ -512,7 +515,7 @@ def asked(
     who = who if who is not None else asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     return Asked(
         who.named,
-        f"{'wants' if held.state == ApprovalRequest.State.PENDING else 'asked'} to {before}",
+        f"{'wants' if stands(held) == ApprovalState.PENDING else 'asked'} to {before}",
         _named(held) if TARGET in phrase else "",
         after,
         whole=said is not None or moved is not None or (spec is not None and spec.effect is Effect.DESTRUCTIVE),
@@ -681,9 +684,9 @@ def settled(shown: ChangePreview, held: ApprovalRequest, standing: Standing | No
     work making it stands, or made once that work is done or there is none;
     else how the request ended."""
 
-    if held.state == ApprovalRequest.State.PENDING:
+    if (state := stands(held)) == ApprovalState.PENDING:
         return shown
-    if held.state != ApprovalRequest.State.APPROVED:
+    if state != ApprovalState.APPROVED:
         standing = decided(held)
     if standing is None or standing.state == DONE:
         return replace(shown, made=True)
@@ -701,7 +704,8 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     who = asker.get(str(held.pk), NOBODY)
     # Whoever settled an approval or a rejection decided it; any other end
     # (lapsed, superseded, withdrawn) nobody decided.
-    by_person = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
+    state = stands(held)
+    by_person = state in (ApprovalState.APPROVED, ApprovalState.REJECTED)
     sentence = asked(held, principal, shown=shown, who=who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
     cancel = operation_cancel(queued[0], principal) if queued is not None else None
@@ -711,14 +715,15 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     shown, label, url = applies_to(shown, _resource_label(held, record, sentence), record.url if record else "")
     entry = {
         "held": held,
+        "state": state,
         "who": who,
         "decided_by": decided_by,
-        "tone": Tone.ATTENTION if held.state == ApprovalRequest.State.PENDING else "",
+        "tone": Tone.ATTENTION if state == ApprovalState.PENDING else "",
         # A settled request offers nothing, and its facts say how it ended.
-        "offer": offers(principal, (held,))[held.pk] if held.state == ApprovalRequest.State.PENDING else NO_OFFER,
+        "offer": offers(principal, (held,))[held.pk] if state == ApprovalState.PENDING else NO_OFFER,
         "preview": shown,
         "warnings": warnings,
-        "ends": ends(held) if held.state == ApprovalRequest.State.PENDING else "",
+        "ends": ends(held) if state == ApprovalState.PENDING else "",
         "resource_url": url,
         "resource_label": label,
         # Once approved, it follows its work and cancels it while nothing has taken it.
@@ -731,18 +736,18 @@ def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
     """What it does beside the values it moves, who asked and until when it
     waits or how it ended, why, and what it acts on."""
 
-    held, ran = entry["held"], entry["run_fact"]
-    ended = held.get_state_display()
-    if held.state == ApprovalRequest.State.PENDING:
-        stands = Fact("Expires", held.expires_at)
+    held, state, ran = entry["held"], entry["state"], entry["run_fact"]
+    if state == ApprovalState.PENDING:
+        ended = Fact("Expires", held.expires_at)
     elif entry["decided_by"]:
-        stands = Fact(f"{ended} by", dotted(Quoted(entry["decided_by"].words), held.decided_at))
+        ended = Fact(f"{state.label} by", dotted(Quoted(entry["decided_by"].words), held.decided_at))
     else:
-        stands = Fact(ended, held.decided_at)
+        # One no sweep has settled yet expired at its expiry, or ended before now.
+        ended = Fact(state.label, held.decided_at or min(held.expires_at, timezone.now()))
     return (
         *entry["preview"].facts,
         Fact("Asked by", dotted(Quoted(entry["who"].asker), held.created_at)),
-        stands,
+        ended,
         Fact("Reason", Quoted(held.reason)),
         Fact("Decision note", Quoted(held.decision_note)),
         Fact("Decision", entry["offer"].withheld),

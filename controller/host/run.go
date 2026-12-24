@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/joeseverino/severino-hq/controller/internal/clock"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"log/slog"
 	"os"
@@ -13,12 +11,19 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // WebRunner is the web unit's main process. It waits for the rendered
-// environment, runs the container in the foreground, and tells the service
-// manager HQ is ready only once HQ answers its health check: a start or a
-// restart of the unit succeeds when HQ is healthy and fails when it is not.
+// environment, runs the container, hands it HQ's port once it answers its
+// health check (port.go), and only then tells the service manager HQ is
+// ready: a start or a restart of the unit succeeds when HQ serves and fails
+// when it cannot, and one that cannot never holds the port. Asked to, it
+// hands the port on to another container while the first still serves
+// (handover.go).
 type WebRunner struct {
 	// Release names the image to run (ReleaseFile on a host).
 	Release string
@@ -39,6 +44,22 @@ type WebRunner struct {
 	// Stop bounds a stop, from the ask to the container's exit (StopBound on
 	// a host), and Migrate the release phase (ReleaseBound on a host).
 	Stop, Migrate time.Duration
+	// Hand sends HQ's port to the web waiting in one of the Handoffs
+	// (WebHandoffs on a host).
+	Hand     func(ctx context.Context, dir string) error
+	Handoffs [2]string
+	// Asks is how a handover is asked for and answered. HandOver is the one
+	// this process was started again to do, and Again starts it again to do
+	// one, returning only where it could not.
+	Asks     Asks
+	HandOver *Handover
+	Again    func(Handover) error
+	// Overlaps names the image a deploy found may serve beside the one before
+	// it (OverlapFile on a host).
+	Overlaps string
+	// Lock is taken as the unit starts (WebLock on a host), for no longer than
+	// Await.
+	Lock string
 	// SealPublic is where a controller pass writes the public sealing key
 	// (SealPublicKey on a host), given to HQ when it is there.
 	SealPublic string
@@ -51,8 +72,9 @@ type WebRunner struct {
 	// TailscaleRun is the daemon's runtime directory (TailscaleRunDir on a
 	// host), given to HQ on a host with a tailnet.
 	TailscaleRun string
-	// ClientKey is what holds HQ's sign-in key (Web.ClientKey).
-	ClientKey      ClientKey
+	// Key is what holds HQ's sign-in key (Web.ClientKey), read as each web
+	// starts.
+	Key            func() (ClientKey, error)
 	Stdout, Stderr io.Writer
 	Log            *slog.Logger
 }
@@ -62,33 +84,114 @@ type WebRunner struct {
 // WatchdogSec=, the pace sd_watchdog_enabled(3) asks for.
 const WebPoll = 2 * time.Second
 
-// stopping asks docker to stop HQ, killing it once StopGrace has passed.
-var stopping = []string{"stop", "--time", strconv.Itoa(int(StopGrace / time.Second)), hostcore.Container}
+// stopping asks docker to stop containers, killing each once StopGrace has
+// passed.
+func stopping(containers ...string) []string {
+	return append([]string{"stop", "--time", strconv.Itoa(int(StopGrace / time.Second))}, containers...)
+}
 
 // ErrNotRendered is a start that found no environment to run on.
 var ErrNotRendered = errors.New("the application environment was not rendered")
+
+// serving is one web's container, which is known by its id whatever its name,
+// so the process that watches it need not be the one that started it.
+type serving struct {
+	id, image, handoff string
+	// exited closes once the container has stopped, as ended says it did.
+	exited chan struct{}
+	ended  string
+	// leave ends the programs that follow it, and leaves it running.
+	leave func()
+}
 
 // Run returns when the container has stopped, or a stop came while it
 // waited: nil after a stop the service manager asked for, an error for
 // anything else.
 func (r *WebRunner) Run(ctx context.Context) error {
+	web, err := r.first(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			return err
+		}
+		_ = r.Notify("STOPPING=1")
+		if web != nil {
+			return r.stop(web)
+		} else if r.HandOver != nil {
+			r.clear(context.Background())
+		}
+		return nil
+	}
+	return r.supervise(ctx, web)
+}
+
+// first is the web this process watches from here: the one that serves, when
+// this was started again to hand over from it, and else one it starts. A web
+// comes back with an error only where a stop found it still starting.
+func (r *WebRunner) first(ctx context.Context) (*serving, error) {
+	if r.HandOver != nil {
+		return r.adopt(ctx, *r.HandOver)
+	}
+	web, err := r.web(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Containers left by a crash hold the names, and nothing else may run as HQ.
+	r.clear(ctx)
+	// Every start migrates first, in a container of its own, as an init
+	// container runs before its pod's: a deploy's restart, a boot and the first
+	// start on an empty volume alike. A web never starts on a schema its image
+	// would not have (hq/config/serve.py migrated).
+	if err := r.migrate(ctx, web); err != nil {
+		return nil, err
+	}
+	web.Handoff = r.Handoffs[0]
+	started, err := r.start(web)
+	if err != nil {
+		return nil, err
+	}
+	if err = r.healthy(ctx, started); err == nil {
+		err = r.Hand(ctx, started.handoff)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return started, err
+		}
+		return nil, errors.Join(err, r.stop(started))
+	}
+	if err := r.Asks.take(); err != nil {
+		r.Log.Error("HQ can hand over to no other web until it restarts.", slog.String("event", "host.web.asks"), slog.String("error", err.Error()))
+	}
+	if err := r.Notify("READY=1\nSTATUS=HQ is healthy."); err != nil {
+		return nil, errors.Join(fmt.Errorf("the service manager was not told HQ is ready: %w", err), r.stop(started))
+	}
+	r.Log.Info("HQ is healthy.", slog.String("event", "host.web.ready"))
+	return started, nil
+}
+
+// clear stops each web, whoever started it, as a deploy would stop it, then
+// removes it with its own temporary space.
+func (r *WebRunner) clear(ctx context.Context) {
+	_ = r.Docker(ctx, stopping(webNames...)...).Run()
+	_ = r.Docker(ctx, removal(webNames...)...).Run()
+}
+
+// web is the web container the release recorded now runs, with the
+// environment rendered now.
+func (r *WebRunner) web(ctx context.Context) (Web, error) {
+	// A rollback replacing the database holds it, and says which image to run
+	// before it lets go.
+	release, err := flock.Lock{Path: r.Lock, Wait: r.Await}.Shared(ctx)
+	if err != nil {
+		return Web{}, err
+	}
+	release()
 	image, err := r.image()
 	if err != nil {
-		return err
+		return Web{}, err
 	}
 	if err := r.awaitRendered(ctx); err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return err
+		return Web{}, err
 	}
-	// A container left by a crash holds the name. It is stopped as a deploy
-	// would stop it, then removed with its own temporary space. Nothing else
-	// may run as HQ.
-	_ = r.Docker(ctx, stopping...).Run()
-	_ = r.Docker(ctx, removal(hostcore.Container)...).Run()
-
-	// Not ctx: cancelling it would kill the client; the stop below ends HQ.
 	web := Web{Image: image, StartPeriod: r.StartPeriod}
 	if r.sealPublic() {
 		web.SealPublic = r.SealPublic
@@ -96,131 +199,237 @@ func (r *WebRunner) Run(ctx context.Context) error {
 	if r.tailnet() {
 		web.TailscaleRun = r.TailscaleRun
 	}
-	web.ClientKey = r.ClientKey
-	// Every start migrates first, in a container of its own, as an init
-	// container runs before its pod's: a deploy's restart, a boot and the first
-	// start on an empty volume alike. A web never starts on a schema its image
-	// would not have (hq/config/serve.py migrated).
+	web.ClientKey, err = r.Key()
+	return web, err
+}
+
+// migrate runs web's release phase.
+func (r *WebRunner) migrate(ctx context.Context, web Web) error {
 	_ = r.Notify("STATUS=Migrating.")
 	state, took := releasePhase(ctx, r.Docker, web, r.Migrate, r.Poll, r.Stdout)
 	if ctx.Err() != nil {
-		return nil
+		return ctx.Err()
 	}
 	r.Log.Info("The release phase ended.", slog.String("event", "host.web.migrated"),
 		slog.String("state", state), slog.Duration("took", took))
 	if state != "ok" {
 		return fmt.Errorf("the release phase did not migrate: %s after %s", state, took.Round(time.Second))
 	}
-	exited := make(chan error, 1)
-	go r.follow(context.WithoutCancel(ctx), web, exited)
-	r.Log.Info("HQ is starting.", slog.String("event", "host.web.starting"), slog.String("image", image))
-	return r.supervise(ctx, exited)
+	return nil
 }
 
-// follow sends on exited once HQ's container has stopped, as Docker reads it
+// start starts web's container and follows it.
+func (r *WebRunner) start(web Web) (*serving, error) {
+	r.Log.Info("HQ is starting.", slog.String("event", "host.web.starting"), slog.String("image", web.Image))
+	// Not under a stop's context, which would kill the client and leave the
+	// container.
+	ctx := context.Background()
+	id, err := r.Docker(ctx, web.Args()...).Said()
+	if err != nil {
+		_ = r.Docker(ctx, removal(web.name())...).Run()
+		return nil, fmt.Errorf("the container did not start: %w", err)
+	}
+	return r.follow(&serving{id: id, image: web.Image, handoff: web.Handoff}, time.Time{}), nil
+}
+
+// adopt is the web that serves already, which over hands over from.
+func (r *WebRunner) adopt(ctx context.Context, over Handover) (*serving, error) {
+	const held = `{{.State.Status}} {{.Id}} {{.Config.Image}} {{range .Mounts}}{{if eq .Destination "` + WebSocketDir + `"}}{{.Source}}{{end}}{{end}}`
+	for {
+		out, err := r.Docker(ctx, "inspect", "--format", held, over.Web).Output()
+		if err == nil {
+			found := strings.Fields(string(out))
+			if len(found) != 4 || found[0] != "running" {
+				return nil, fmt.Errorf("no web serves to hand over from: %q", strings.TrimSpace(string(out)))
+			}
+			return r.follow(&serving{id: found[1], image: found[2], handoff: found[3]}, over.Since), nil
+		}
+		// Docker may be restarting. The watchdog ends a wait that lasts.
+		if err := clock.Sleep(ctx, r.Poll); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// follow writes web's output from since on, all of it where since is zero,
+// and closes web.exited once its container has stopped, as Docker reads it
 // rather than as its client does. A dockerd restart under live-restore leaves
-// the container running and ends the client, which exits 125 on losing its
-// wait (docker/cli's waitExitOrRemoved), so a client's exit is only a sign to
-// ask Docker: while it cannot answer the ask is repeated, a container still
-// running gets a client attached again for its output, and one that is gone
-// or stopped is HQ stopping.
-func (r *WebRunner) follow(ctx context.Context, web Web, exited chan<- error) {
-	for client := r.Docker(ctx, web.Args()...); ; client = r.Docker(ctx, "attach", "--no-stdin", "--sig-proxy=false", hostcore.Container) {
-		client.Stdout, client.Stderr = r.Stdout, r.Stderr
-		err := client.Run()
-		state, read := r.containerState(ctx)
-		for ; !read; state, read = r.containerState(ctx) {
+// the container running and ends its clients, so a client's exit is only a
+// sign to ask Docker: while it cannot answer the ask is repeated, a container
+// still running is followed again, and one that is gone or stopped is HQ
+// stopping.
+func (r *WebRunner) follow(web *serving, since time.Time) *serving {
+	ctx, cancel := context.WithCancel(context.Background())
+	left := make(chan struct{})
+	web.exited = make(chan struct{})
+	web.leave = func() { cancel(); <-left }
+	go func() {
+		defer close(left)
+		for {
+			quiet := r.output(ctx, web.id, since)
+			_ = r.Docker(ctx, "wait", web.id).Run()
+			since = time.Now()
+			state, ended, read := r.containerState(ctx, web.id)
+			for ; !read && ctx.Err() == nil; state, ended, read = r.containerState(ctx, web.id) {
+				_ = clock.Sleep(ctx, r.Poll)
+			}
+			quiet(read && state != "running")
+			if ctx.Err() != nil {
+				return
+			}
+			if state != "running" {
+				web.ended = ended
+				close(web.exited)
+				return
+			}
+			r.Log.Info("HQ's container outlived its Docker client; following it again.", slog.String("event", "host.web.followed"))
+			// At most one client a poll, should following end at once.
 			_ = clock.Sleep(ctx, r.Poll)
 		}
-		if state != "running" {
-			exited <- err
-			return
+	}()
+	return web
+}
+
+// output writes the container's output from since on until quiet, which gives
+// one that has ended a moment to write its last.
+func (r *WebRunner) output(ctx context.Context, id string, since time.Time) (quiet func(ended bool)) {
+	ctx, cancel := context.WithCancel(ctx)
+	args := []string{"logs", "--follow"}
+	if !since.IsZero() {
+		args = append(args, "--since", since.UTC().Format(time.RFC3339Nano))
+	}
+	logs := r.Docker(ctx, append(args, id)...)
+	logs.Stdout, logs.Stderr = r.Stdout, r.Stderr
+	wrote := make(chan struct{})
+	go func() { defer close(wrote); _ = logs.Run() }()
+	return func(ended bool) {
+		if ended {
+			select {
+			case <-wrote:
+			case <-time.After(r.Poll):
+			}
 		}
-		r.Log.Info("HQ's container outlived its Docker client; attaching again.", slog.String("event", "host.web.reattached"))
-		// At most one client a poll, should attaching end at once.
-		_ = clock.Sleep(ctx, r.Poll)
+		cancel()
+		<-wrote
 	}
 }
 
-// containerState is HQ's container's state as Docker lists it ("running",
-// "exited"), empty when Docker has no such container, and read false when
-// Docker did not answer. A listing answers whether or not the container is
-// there, where an inspect fails alike for a missing container and a daemon
-// that is down.
-func (r *WebRunner) containerState(ctx context.Context) (state string, read bool) {
-	out, err := r.Docker(ctx, "container", "ls", "--all", "--filter", "name="+hostcore.Container, "--format", "{{.Names}} {{.State}}").Output()
+// containerState is a container's state as Docker lists it ("running",
+// "exited") and in its own words ("Exited (3) 2 seconds ago"), "gone" when
+// Docker has no such container, and read false when Docker did not answer. A
+// listing answers whether or not the container is there, where an inspect
+// fails alike for a missing container and a daemon that is down.
+func (r *WebRunner) containerState(ctx context.Context, id string) (state, said string, read bool) {
+	out, err := r.Docker(ctx, "container", "ls", "--all", "--filter", "id="+id, "--format", "{{.State}} {{.Status}}").Output()
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
-	for line := range strings.Lines(string(out)) {
-		if name, state, _ := strings.Cut(strings.TrimSpace(line), " "); name == hostcore.Container {
-			return state, true
-		}
+	if state, said, _ = strings.Cut(strings.TrimSpace(string(out)), " "); state == "" {
+		state, said = "gone", "it is gone"
 	}
-	return "", true
+	return state, said, true
 }
 
-// supervise watches HQ until it stops. Before ready it waits for the first
-// healthy answer; after, every poll that reads healthy pings the service
-// manager's watchdog (WatchdogSec= in the unit), and one that reads
-// unhealthy stops HQ and fails the unit, which restarts it. A read that fails
-// sends no ping, so a Docker that stops answering, or a supervisor that
-// stops polling, is the watchdog's to end.
-func (r *WebRunner) supervise(ctx context.Context, exited <-chan error) error {
+// healthy waits until web is.
+func (r *WebRunner) healthy(ctx context.Context, web *serving) error {
+	for {
+		if err := clock.Sleep(ctx, r.Poll); err != nil {
+			return err
+		}
+		select {
+		case <-web.exited:
+			return r.died(web)
+		default:
+		}
+		switch hostcore.Health(ctx, r.Docker, web.id) {
+		case "healthy":
+			return nil
+		case "unhealthy":
+			// Past its start period and failing: the start fails now, so a
+			// deploy of an image that cannot serve rolls back.
+			return errors.New("HQ did not become healthy")
+		}
+	}
+}
+
+func (r *WebRunner) died(web *serving) error {
+	return fmt.Errorf("the container stopped on its own: %s", web.ended)
+}
+
+// supervise watches the web that serves until it stops. Every poll that reads
+// healthy pings the service manager's watchdog (WatchdogSec= in the unit),
+// and one that reads unhealthy stops HQ and fails the unit, which restarts
+// it. A read that fails sends no ping, so a Docker that stops answering, or a
+// supervisor that stops polling, is the watchdog's to end. A handover runs
+// beside it, and the web that takes over is the one watched from then on.
+func (r *WebRunner) supervise(ctx context.Context, web *serving) error {
 	ticker := time.NewTicker(r.Poll)
 	defer ticker.Stop()
-	ready := false
+	over, stop := context.WithCancel(ctx)
+	defer stop()
+	var under *handingOver
+	if r.HandOver != nil {
+		under = r.handOver(over, web)
+	}
+	// end stops every web of this process's, each within the one bound, since
+	// the service manager gives them one between them.
+	end := func(why error) error {
+		stop()
+		stopped := make(chan error, 1)
+		go func() { stopped <- r.stop(web) }()
+		if under != nil {
+			<-under.done //nolint:errcheck // stopped on purpose, so how it ended says nothing
+		}
+		return errors.Join(why, <-stopped)
+	}
 	for {
+		var taken chan *serving
+		var done chan error
+		if under != nil {
+			taken, done = under.taken, under.done
+		}
 		select {
-		case err := <-exited:
-			if err == nil {
-				err = errors.New("exited")
-			}
-			return fmt.Errorf("the container stopped on its own: %w", err)
+		case <-web.exited:
+			return end(r.died(web))
 		case <-ctx.Done():
 			_ = r.Notify("STOPPING=1")
-			return r.stop(ctx, exited)
+			return end(nil)
+		case web = <-taken:
+		case err := <-done:
+			r.answer(r.HandOver.Nonce, err)
+			under = nil
 		case <-ticker.C:
-			switch hostcore.Health(ctx, r.Docker, hostcore.Container) {
+			// An ask waits while a handover is under way.
+			if under == nil {
+				r.again(web)
+			}
+			switch hostcore.Health(ctx, r.Docker, web.id) {
 			case "healthy":
-				if ready {
-					// A ping that is not delivered is a missed one, which
-					// the watchdog already answers.
-					_ = r.Notify("WATCHDOG=1")
-					continue
-				}
-				ready = true
-				if err := r.Notify("READY=1\nSTATUS=HQ is healthy."); err != nil {
-					return fmt.Errorf("the service manager was not told HQ is ready: %w", err)
-				}
-				r.Log.Info("HQ is healthy.", slog.String("event", "host.web.ready"))
+				// A ping that is not delivered is a missed one, which the
+				// watchdog already answers.
+				_ = r.Notify("WATCHDOG=1")
 			case "unhealthy":
 				_ = r.Notify("STATUS=HQ is unhealthy.")
-				stopped := r.stop(ctx, exited)
-				if ready {
-					return errors.Join(errors.New("HQ turned unhealthy"), stopped)
-				}
-				// Past its start period and failing: the start fails now,
-				// so a deploy of an image that cannot serve rolls back.
-				return errors.Join(errors.New("HQ did not become healthy"), stopped)
+				return end(errors.New("HQ turned unhealthy"))
 			}
 		}
 	}
 }
 
-// stop stops the container and waits for it to exit, for no longer than
-// r.Stop: a container still running then fails the run, which returns before
-// the service manager's own stop timeout would kill it. Not ctx, which may be
-// cancelled: the stop is what ends HQ.
-func (r *WebRunner) stop(ctx context.Context, exited <-chan error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.Stop)
+// stop stops web's container, waits for it to exit, for no longer than
+// r.Stop, and removes it: a container still running then fails the run, which
+// returns before the service manager's own stop timeout would kill it. Not
+// under a context: the stop is what ends HQ.
+func (r *WebRunner) stop(web *serving) error {
+	ctx, cancel := context.WithTimeout(context.Background(), r.Stop)
 	defer cancel()
+	defer web.leave()
 	// Its outcome is the container's exit, waited for below, which may come
 	// before docker has answered.
-	go func() { _ = r.Docker(ctx, stopping...).Run() }()
+	go func() { _ = r.Docker(ctx, stopping(web.id)...).Run() }()
 	select {
-	case <-exited: //nolint:errcheck // stopped on purpose, so how it exited says nothing
-		return nil
+	case <-web.exited:
+		return r.Docker(ctx, removal(web.id)...).Run()
 	case <-ctx.Done():
 		return fmt.Errorf("HQ was still running %s after it was asked to stop", r.Stop)
 	}

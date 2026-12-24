@@ -22,7 +22,8 @@ from hq.platform.application.integrations import IntegrationGraphError, Integrat
 from hq.platform.application.plugin_testing import installed, sibling
 from hq.platform.application.plugins import NavigationGroup, NavigationItem
 from hq.platform.application.security import AuthorizationError, Capability
-from hq.platform.application.tests.test_automation_adoption import SECOND, AdoptionTestCase, catalog, procedure
+from hq.platform.application.tests.procedures import SECOND, catalog, procedure
+from hq.platform.application.tests.test_automation_adoption import AdoptionTestCase
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator, person
 
@@ -125,8 +126,7 @@ class SaidOnceTests(SimpleTestCase):
 class OperatorDataTests(AdoptionTestCase):
     def test_an_input_several_playbooks_declare_alike_is_said_once_for_all_of_them(self):
         # ``check`` and ``look`` declare ``service`` in the same words, as two of an operator's playbooks may.
-        other = procedure("other")
-        other["roles"][0]["argument_spec"]["options"]["service"]["description"] = "The service it reads."
+        other = procedure("other", description="The service it reads.")
         self.adopt(self.proposed(catalog(procedure("check"), procedure("look"), other)))
 
         said = document()
@@ -136,15 +136,8 @@ class OperatorDataTests(AdoptionTestCase):
         self.assertEqual(schemas[alike.pop().removeprefix(SCHEMAS)]["description"], "The service.")
         self.assertEqual(schemas["ExampleOtherInputs"]["properties"]["service"]["description"], "The service it reads.")
 
-    def test_two_playbook_ids_one_name_in_the_api_are_refused_naming_both(self):
-        alike = procedure("unit.history")
-        alike["roles"][0]["argument_spec"]["options"]["service"]["description"] = "The service it reads."
-        refused = self.refused(self.adopt(self.proposed(catalog(procedure("unit_history"), alike))))
-        self.assertIn("example.unit_history", refused)
-        self.assertIn("example.unit.history", refused)
-        document()
-
-        # One adopted from an earlier commit holds the name too, while it stays.
+    def test_a_playbook_id_named_in_the_api_as_one_adopted_from_an_earlier_commit_is_refused(self):
+        alike = procedure("unit.history", description="The service it reads.")
         self.adopt(self.proposed(catalog(procedure("unit_history"))))
         later = self.proposed(catalog(alike, revision=SECOND))
         answer = self.adopt(later, key="example-adopt-later", playbook="example.unit.history")

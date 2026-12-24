@@ -9,7 +9,8 @@ from hq.platform.core.example_estate.names import MACHINE, SSH
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import OPERATOR
 
-from ..automation_runs import asks_nothing, capability_name, operation_registry
+from ..automation_adoption import operation_registry
+from ..automation_runs import asks_nothing, capability_name
 from ..capabilities import run_capability
 from ..connections.context import get_connection_standing
 from ..playbook_reads import get_playbook

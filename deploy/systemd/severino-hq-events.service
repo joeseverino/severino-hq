@@ -7,6 +7,8 @@ Description=Severino HQ host events
 PartOf=severino-hq-web.service
 After=docker.service dbus.service severino-hq-web.service
 Requires=docker.service
+# HQ goes over to another release without stopping, and this restarts then.
+X-Restart-Triggers=/usr/local/lib/severino-hq/deploy/bin/hq-host
 
 [Service]
 Type=simple

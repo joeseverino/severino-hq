@@ -23,14 +23,13 @@ from hq.platform.application.answer_fields import (
     RecordSlug,
     UpdatedAt,
 )
-from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.approval_subjects import Change
 from hq.platform.application.checks import Need, Standing
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.dependency_updates import Updater, last_run, updated_by
 from hq.platform.application.domains import by_repository
 from hq.platform.application.github_public import repository_key
-from hq.platform.application.projection import addressable, listing, projection_scope
+from hq.platform.application.integration_specs import StoredRead
 from hq.platform.application.record_errors import RecordConflict, RecordNotFound
 from hq.platform.application.records.fields import Notes, OneOf, PublishedUrl, Slug
 from hq.platform.application.records.links import newest_expenses, slugs
@@ -162,18 +161,14 @@ def _updates(project: Project) -> Updates:
     }
 
 
-def list_projects(*, limit: int = 50) -> ResourceCollection:
+PROJECTS = StoredRead(
     # Archived projects rank last, which every declared sort orders by first.
-    rows = Project.objects.annotate(
-        archive_rank=Case(When(status=Project.Status.ARCHIVED, then=Value(1)), default=Value(0))
-    )
-    # Every item reads the same stored GitHub reading.
-    with projection_scope():
-        return listing(rows, _row, limit=limit)
-
-
-def get_project(slug: str) -> ProjectRecord:
-    return addressable(Project, serialize_project, slug)
+    Project.objects.annotate(archive_rank=Case(When(status=Project.Status.ARCHIVED, then=Value(1)), default=Value(0))),
+    _row,
+    "slug",
+    record=serialize_project,
+    example="media-server",
+)
 
 
 save_project = linked_saver("projects", serialize_project)

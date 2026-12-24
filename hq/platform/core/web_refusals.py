@@ -10,8 +10,10 @@ lazy from django.forms import BaseForm
 
 from hq.platform.application.refusal_status import Refusal, refusal_of
 lazy from hq.platform.application.input_errors import django_refusal
+lazy from hq.platform.application.labels import capfirst
 lazy from hq.platform.application.refusal_codes import Code
 lazy from hq.platform.application.refusal_status import refuse
+lazy from hq.platform.application.ui import ended
 
 
 def refused(request: HttpRequest, answer: dict[str, Any], *, form: BaseForm | None = None) -> Refusal | None:
@@ -38,7 +40,7 @@ def form_refusal(name: str, form: BaseForm) -> dict[str, Any]:
 
 def _placed(form: BaseForm, details: Any) -> bool:
     """Put each field's problem from an ``invalid_input`` refusal's details (the list ``input_errors``
-    describes, its location the field) beside it; whether all were. A problem
+    describes, its location the field) beside it, as a sentence; whether all were. A problem
     inside a field (one coordinate of a point) is left to the sentence, which
     names the part."""
 
@@ -49,7 +51,7 @@ def _placed(form: BaseForm, details: Any) -> bool:
         location = item.get("loc") if isinstance(item, dict) else None
         field = str(location[0]) if location and len(location) == 1 else ""
         if field in form.fields and item.get("msg"):
-            form.add_error(field, item["msg"])
+            form.add_error(field, ended(capfirst(item["msg"])))
         else:
             placed = False
     return placed

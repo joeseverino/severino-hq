@@ -20,6 +20,7 @@ from hq.domains.control_plane.models import (
 )
 from hq.domains.control_plane.observations.glance import MACHINE_KIND, NWS, WEATHER_KIND, MachineReading, WeatherReading
 from hq.platform.application.url_query import with_query
+from hq.platform.core.demo_mode import stored_values
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
@@ -582,7 +583,8 @@ def dashboard_panels(
     specs = {spec.id: spec for spec in panel_specs(configuration)}
     machine_resources = dashboard_machines()
     routes = machine_routes(machine_resources) if machine_resources else {}
-    point = configuration.weather_point
+    with stored_values():
+        point = configuration.weather_point
     telemetry = kept_by(MachineReading, "key")
     weather = kept_by(WeatherReading, "point").get(point) if point else None
     # Each panel a reading is on its way for: whether a person waits on it, and when it was asked.

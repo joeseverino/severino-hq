@@ -129,10 +129,12 @@ npx wrangler r2 object get <bucket>/severino-hq-<timestamp>.tar.gz.age --file se
 
 ## Restore
 
-Decrypting needs age 1.3 or later, which reads post-quantum identities:
+Stop HQ's port, and HQ with it: with HQ alone stopped, the next request starts
+it again. Decrypting needs age 1.3 or later, which reads post-quantum
+identities:
 
 ```sh
-sudo systemctl stop severino-hq-web.service
+sudo systemctl stop severino-hq-web.socket
 age -d -i severino-backup.key -o restore.tar.gz severino-hq-<timestamp>.tar.gz.age
 mkdir restore && tar -xzf restore.tar.gz -C restore
 ```

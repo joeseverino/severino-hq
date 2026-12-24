@@ -64,7 +64,7 @@ class EveryTemplateTests(SimpleTestCase):
 class PageDialogTests(SimpleTestCase):
     def render(self, *actions):
         request = RequestFactory().get("/")
-        return render_to_string("page.html", page_context("Example", actions=actions), request=request)
+        return render_to_string("page.html", page_context("Example", trail=(), actions=actions), request=request)
 
     def test_the_frame_draws_each_declared_dialog_once(self):
         dialog = PageDialog("import", "Import records", (Empty("None yet."),), "Known files are skipped.")

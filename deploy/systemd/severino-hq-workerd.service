@@ -6,6 +6,9 @@ Description=Severino HQ's events Worker on this host
 # it on the socket systemd bound. HQ is never dialed.
 Requires=severino-hq-workerd.socket severino-hq-workerd-keys.service
 After=severino-hq-workerd.socket severino-hq-workerd-keys.service
+# Its config, bundle and keys list, read once at its start: a setup that
+# changes them restarts it, as it does for a change to a credential.
+X-Restart-Triggers=/usr/local/lib/severino-hq/deploy/workerd
 
 [Service]
 Type=simple
@@ -15,9 +18,6 @@ WorkingDirectory=/usr/local/lib/severino-hq/deploy/workerd
 # Each secret is a credential of this unit (10-keys.conf), which the config
 # embeds from the credentials directory by its name.
 ExecStart=/usr/local/lib/severino-hq-workerd/workerd serve --import-path=%d -S listener=3 -S senders=4 hq-events.capnp
-# Its config, bundle and keys list, read once at its start: a setup that
-# changes them restarts it, as it does for a change to a credential.
-X-Restart-Triggers=/usr/local/lib/severino-hq/deploy/workerd
 # Where its Hub keeps its log, the only place it writes, so a restart loses no event.
 StateDirectory=severino-hq-workerd
 StateDirectoryMode=0700

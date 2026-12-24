@@ -22,7 +22,7 @@ from hq.platform.application.certificates import UploadCertificateCommand, store
 from hq.platform.application.glance import panel_specs
 from hq.platform.application.infrastructure import managed
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.application.resource_operations import OperationCommand, request_certificate_renewal
+from hq.platform.application.resource_operations import OperationCommand, request_lifecycle
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_certificate
@@ -117,7 +117,12 @@ class AnswerTests(TestCase):
         OperationRequest.objects.all().delete()
         renewal = {"capability": ["tls.certificate:renew"]}
         self.assertIsNone(bridge_client.call("claim", controller_id="example", **renewal)["operation"])
-        request_certificate_renewal(OperationCommand(), consented=consented(cli_principal()), current=certificate)
+        request_lifecycle(
+            OperationCommand(),
+            consented=consented(cli_principal()),
+            current=certificate,
+            action=OperationRequest.Action.RENEW,
+        )
 
         asked: dict[str, dict[str, Any]] = {
             "claim": {"controller_id": "example", **renewal},

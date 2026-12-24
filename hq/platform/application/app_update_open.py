@@ -65,7 +65,7 @@ from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 from django.db import transaction
 from pydantic import Field
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, PROPOSAL_KIND
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from hq.domains.jobs.models import JobState
@@ -93,7 +93,6 @@ lazy from .findings.model import matter_key
 lazy from .infrastructure import save_managed_resource
 lazy from .instance_rows import Carried, Move, named_by
 lazy from .labels import dotted
-lazy from .projection import read_once
 lazy from .resource_operations import (
     REFUSED,
     STEP_REFUSALS,
@@ -316,33 +315,17 @@ class Fix:
     refused: Standing | None
 
 
-def fix_of(repository: str, branch: str) -> Fix | None:
-    """The newest press of Fix of the pull request from ``branch``, once its
-    proposal opened it, with the commit the newest one that committed made."""
+def fix_in(row: WorkflowInstance) -> Fix | None:
+    """The newest press of Fix filed in ``row``, once its proposal opened its
+    pull request, with the commit the newest one that committed there made."""
 
-    return read_once("app_update_open.fixes", _fixes).get((repository, branch))
-
-
-def _fixes() -> dict[tuple[str, str], Fix]:
-    """Each fix by its repository and branch, as its instance names them,
-    since a proposal's record is gone once it opened its pull request."""
-
-    found: dict[tuple[str, str], Fix] = {}
-    pressed: dict[tuple[str, str], OperationRequest] = {}
-    proposals = OperationRequest.objects.filter(
-        action=OperationRequest.Action.PROPOSE, instance__workflow=SEQUENCE.name
-    ).select_related("instance")
-    for each in proposals.order_by("-created_at"):
-        names = named_by(each)
-        named = (names.get("repository", ""), names.get("branch", ""))
-        newest = pressed.setdefault(named, each)
-        status = (each.result or {}).get("status") or {}
-        number = ((newest.result or {}).get("status") or {}).get("number")
-        if newest.state != OperationRequest.State.SUCCEEDED or not status.get("committed") or named in found:
-            continue
-        if status.get("number") == number:
-            found[named] = Fix(newest, str(status["committed"]), refusal(newest))
-    return found
+    asked = [each for each in row.runs if each.action == OperationRequest.Action.PROPOSE]
+    if not asked or asked[0].state != OperationRequest.State.SUCCEEDED:
+        return None
+    made = [(each.result or {}).get("status") or {} for each in asked]
+    there = (each.get("committed") for each in made if each.get("number") == made[0].get("number"))
+    head = next(filter(None, there), "")
+    return Fix(asked[0], str(head), refusal(asked[0])) if head else None
 
 
 def fixes_due() -> None:
@@ -351,8 +334,8 @@ def fixes_due() -> None:
     is said on its press, which the update shows until it is asked again,
     and ends it: only a new press carries the fix on."""
 
-    for fix in _fixes().values():
-        if fix.refused is not None:
+    for fix in map(fix_in, SEQUENCE.open().values()):
+        if fix is None or fix.refused is not None:
             continue
         try:
             with transaction.atomic():

@@ -29,9 +29,10 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, override
 
-from django.db import DatabaseError
-from django.db.backends.sqlite3 import base, schema
+from django.db import DatabaseError, ProgrammingError
+from django.db.backends.sqlite3 import base, operations, schema
 
+from hq.platform.core.demo_mode import showing_demo
 lazy from hq.platform.core import bound_operation, tracing
 
 from . import write_queue
@@ -76,6 +77,14 @@ class Stale(DatabaseError):
     """Another connection committed, or was writing, while this transaction read before its first write."""
 
 
+class StandInsShown(ProgrammingError):
+    """A write asked for while a demo shows stand-ins, which its words could be made of."""
+
+
+class DatabaseOperations(operations.DatabaseOperations):
+    compiler_module = "hq.platform.core.sqlite.compiler"
+
+
 class DatabaseSchemaEditor(schema.DatabaseSchemaEditor):
     @override
     def add_field(self, model, field):
@@ -105,6 +114,7 @@ class Cursor(base.SQLiteCursorWrapper):
 
 class DatabaseWrapper(base.DatabaseWrapper):
     SchemaEditorClass = DatabaseSchemaEditor
+    ops_class = DatabaseOperations
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -154,6 +164,8 @@ class DatabaseWrapper(base.DatabaseWrapper):
         # Marks still run, so the blocks it is inside end as they began.
         if self.stale and self.in_atomic_block and not head.startswith(MARKS):
             raise Stale("This transaction read what another has since changed.")
+        if showing_demo() and writes(query):
+            raise StandInsShown("HQ stores only what is real: run this write in demo_mode.stored_values().")
         upgrades = self.reading and writes(query)
         # Outside a transaction, a ``BEGIN`` that is not deferred or a write.
         takes_lock = upgrades or (

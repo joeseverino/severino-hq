@@ -125,8 +125,8 @@ readiness is the authenticated vault listing, never `/health`.
 
 The unit's `TimeoutStartSec` is the outer bound. A change to the item is live
 at the next hourly run, or at once with
-`systemctl start severino-hq-secrets.service`. The web container restarts only
-when its environment changed.
+`systemctl start severino-hq-secrets.service`. The web container is replaced
+only when its environment changed.
 
 One render is one consistent read: the vault's content version is read before
 and after the items, and an item's version is checked against its listing. A
@@ -165,7 +165,7 @@ one whose tmpfs a reboot cleared, starts HQ before any connection exists.
 Where the installed document holds a connection, or is there and cannot be
 read as the renderer's own, a vault that resolves none is refused as `content`.
 The installed connections and identities stay. The application environment is
-still installed and the web container restarted for it. No state is saved, so
+still installed and the web container replaced for it. No state is saved, so
 every run reads the vault in full and refuses again until it holds a
 connection.
 
@@ -199,14 +199,16 @@ Every installed file, the application environment included, is written under
 the lock the launcher holds shared while it copies them, taken before the
 first write.
 
-A changed application environment is followed by a restart of the web
-container. That restart is owed from before the file is written until the
-container is healthy on it. The renderer keeps `web-restart-pending.json` on
+A changed application environment is followed by a new web container, which
+takes over from the one that serves once it is healthy
+([Handing over](Deployment.md#handing-over)). Where none does, HQ goes on as it
+was. That restart is owed from before the file is written until HQ is healthy
+on it. The renderer keeps `web-restart-pending.json` on
 the tmpfs, naming the environment by salted digest.
 
 Each run pays an owed restart, whether the render succeeded, failed or found
 the vault unchanged, and only onto the file the mark names. A run that fails as
-`web_unhealthy` keeps failing that way, hourly, until the container comes back.
+`web_unhealthy` keeps failing that way, hourly, until HQ serves on it.
 
 An unchanged vault is not re-read item by item. The renderer keeps a root-only
 state file on the tmpfs with the vault's content version and a salted digest of

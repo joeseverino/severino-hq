@@ -328,6 +328,7 @@
 .calendar-day.is-done .calendar-date { color: var(--ink); font-weight: 650; }
 .calendar-day.is-missed .calendar-date { color: var(--muted); }
 .calendar-day.is-filler { border-color: transparent; }
+.calendar-day.is-no-data { border-color: var(--line); }
 .calendar-day[data-tip] { cursor: default; }
 
 /* A label stretched over the whole of its card, so the box is the target. */

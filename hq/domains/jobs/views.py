@@ -1,65 +1,52 @@
 """Where a job says what it is doing, and where they are all listed."""
 
-from datetime import timedelta
 from functools import cached_property
 from typing import Literal, override
 
 from django.http import Http404
 from django.urls import reverse_lazy
-from django.utils import timezone
 from django.utils.text import get_text_list
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.action_links import Press
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.command_routes import RouteNamed
-from hq.platform.application.entity_links import entity_link
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.page_body import Notice
 from hq.platform.application.pages import PageAction, PageBadge
 from hq.platform.application.record_pages import RecordPageMixin
-from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
 lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.platform.application import outbound_work, work_runs
+lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_findings import worker_problems
 lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
-    operation_registry,
 )
 lazy from hq.platform.application.labels import Listed, lower_first, short_run
-lazy from hq.platform.application.moments import Span, moment
+lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_sections, workflow_for
 lazy from hq.platform.application.run_reads import evidence_of
-lazy from hq.platform.application.work_runs import NOT_STARTED, RUN, cancel_action, run_word
+lazy from hq.platform.application.work_runs import NOT_STARTED, RUN, cancel_action, run_word, worked_for
 lazy from hq.platform.application.workflow_pages import instance_of, workflow_page
 
 from .models import LIVE, Job, JobState
-
-
-def _ran_for(seconds: float | None) -> str:
-    """How long a piece of work ran, from the one owner of a run time; "" when unknown."""
-
-    return "" if seconds is None else Span(timedelta(seconds=seconds))
-
 
 # A run's tone (``JobState``'s) in the notice's own names for it.
 NOTICE_TONES: dict[Tone, Literal["error", "warning"]] = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
 
 
 def _title(row: dict) -> Cell:
-    """What the work is, linked to its page; one with no page names the record
-    it acts on beneath. In a narrow box, which has no room for its column, when
-    it started follows, telling runs of one name apart."""
+    """What the work is, linked to its page. In a narrow box, which has no
+    room for its column, when it started follows, telling runs of one name apart."""
 
     began = Cell(moment=moment(row["created_at"]), muted=True, shows="narrow")
-    record = (Cell.of(entity_link(Kind.RESOURCE, row["resource"])),) if row["resource"] and not row["url"] else ()
-    return Cell(row["title"], row["url"], role="data", parts=Listed(began, join="spaced"), lines=record)
+    return Cell(row["title"], row["url"], role="data", parts=Listed(began, join="spaced"))
 
 
 class JobListView(ListPageMixin, TemplateView):
@@ -84,7 +71,7 @@ class JobListView(ListPageMixin, TemplateView):
             value=lambda row: Cell.state(run_word(row["state_label"])),
         ),
         Field("Started", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
-        Field("Duration", kind="numeric", value=lambda row: Cell(_ran_for(row["duration_seconds"]))),
+        Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
         Field("Result", kind="prose", value=lambda row: Cell(row["headline"] or "")),
         Field("Requested by", kind="prose", value=lambda row: Cell(row["by"], cut=bool(row["by"]))),
     )
@@ -105,9 +92,6 @@ class JobListView(ListPageMixin, TemplateView):
         action = item["source"] == RUN and cancel_action(
             item["id"], item["kind"], item["playbook"], item["state"], item["effect"], principal
         )
-        # The read says an ended run's duration only, so a page drawn now says how long one has run so far.
-        if item["state"] == JobState.RUNNING and (started := moment(item["started_at"])):
-            item = {**item, "duration_seconds": (timezone.now() - started).total_seconds()}
         return {**item, "actions": (action,) if action else ()}
 
     @override

@@ -3,7 +3,6 @@
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from functools import partial
 from typing import Annotated, Any, Literal, NotRequired, Required, TypeAliasType, TypedDict, final
 
 from django.db.models import Count, QuerySet
@@ -27,14 +26,12 @@ from hq.platform.application.answer_fields import (
     RecordedExpenses,
     UpdatedAt,
 )
-from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.command_fields import Day, Describe, Names, NonEmpty
 from hq.platform.application.contracts import pascal
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.integration_specs import Refused
+from hq.platform.application.integration_specs import Refused, StoredRead
 from hq.platform.application.labels import plural
-from hq.platform.application.projection import listing
-from hq.platform.application.record_errors import InputError, RecordNotFound
+from hq.platform.application.record_errors import InputError
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, RecordId
 from hq.platform.application.records.links import slugs
 from hq.platform.application.records.saves import linked_saver, row
@@ -359,7 +356,7 @@ class DocumentationItem(DocumentationRow):
 _WITHHELD = ("obsidian_path", "github_path", "external_url", "notes")
 
 
-def _row(record: DocumentationRecord, *, principal: Principal | None) -> DocumentationRow:
+def _row(record: DocumentationRecord, *, principal: Principal | None = None) -> DocumentationRow:
     """``record`` as ``principal`` may read it; None is an AI-facing surface's reader."""
 
     shown = record.is_safe_for_ai_export or reads_whole(principal)
@@ -379,15 +376,15 @@ def serialize_documentation(record: DocumentationRecord, *, principal: Principal
     }
 
 
-def list_documentation(*, limit: int = 50, principal: Principal | None = None) -> ResourceCollection:
-    """The documentation records ``principal`` may read (``sensitivity``)."""
-
-    return listing(
-        readable_records(principal),
-        partial(_row, principal=principal),
-        order=(),
-        limit=limit,
-    )
+# One a reader may not read is refused as one HQ does not hold, as the list leaves it out.
+DOCS = StoredRead(
+    DocumentationRecord,
+    _row,
+    "doc_id",
+    record=serialize_documentation,
+    read=readable_records,
+    example="rb-upgrade-containers",
+)
 
 
 class DocumentationTotals(TypedDict):
@@ -404,18 +401,6 @@ def list_totals(rows: QuerySet) -> DocumentationTotals:
         return dict(rows.order_by(field).values_list(field).annotate(Count("pk")))
 
     return {"by_status": by("status"), "by_type": by("doc_type")}
-
-
-def get_documentation(doc_id: str, *, principal: Principal | None = None) -> DocumentationItem:
-    """One documentation record ``principal`` may read, by its doc ID, with the
-    records it is linked to; one it may not is answered as none, as the list
-    leaves it out."""
-
-    try:
-        record = readable_records(principal).get(doc_id=doc_id)
-    except DocumentationRecord.DoesNotExist as exc:
-        raise RecordNotFound("No documentation record has that doc ID.") from exc
-    return serialize_documentation(record, principal=principal)
 
 
 save_documentation = linked_saver("documentation", serialize_documentation)

@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, PortBinding, RuntimeRecord
+from hq.domains.control_plane.observations.portainer import (
+    CONTAINER_KIND,
+    UNNAMED_VOLUME,
+    PortBinding,
+    RuntimeRecord,
+)
 
 from ..action_links import Press, open_link
 from ..checks import Check, Standing
@@ -237,7 +242,10 @@ def _system_paths(container, _runtime, unmet):
     mounts = container.mounts or ()
     offending = writable_system_binds(mounts, docker_held=holds_socket(container))
     lines = [
-        f"{mount.source}:{mount.destination}" + (":ro" if mount.read_only or mount in offending else "")
+        # Docker makes up an unnamed volume's name again, so Compose is given only where it mounts.
+        ("" if mount.called == UNNAMED_VOLUME else f"{mount.source}:")
+        + mount.destination
+        + (":ro" if mount.read_only or mount in offending else "")
         for mount in mounts
     ]
     yield Change(

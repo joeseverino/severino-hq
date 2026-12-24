@@ -4,6 +4,10 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
+from django.utils import timezone
+
+from hq.domains.control_plane.models import ReadRequest
+from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import inventory_testing
 
@@ -31,3 +35,15 @@ def amend(kind: str, /, *added: dict, change: Change | None = None, **match: Any
     held.records = amended
     held.save(update_fields=["records"])
     return amended
+
+
+def read_again(**which: Any) -> None:
+    """Each reading the estate holds, or those ``which`` picks out, read again now as it stands."""
+
+    now = timezone.now()
+    ProviderInventory.objects.filter(**which).update(observed_at=now, read_at=now)
+    ReadRequest.objects.filter(**which).delete()
+
+
+# The containers read again by the sweep an apply asks for as it ends.
+containers_read = partial(read_again, kind__in=CONTAINER_CHANGED)

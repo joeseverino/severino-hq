@@ -14,7 +14,7 @@ import os
 import socket
 import stat
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any, override
 
@@ -39,11 +39,36 @@ class SocketRefused(RuntimeError):
     """The socket's path cannot be served safely."""
 
 
-def private_listener(path: str, *, backlog: int = 64) -> tuple[socket.socket, tuple[int, int]]:
+class Answering:
+    """The one moment this process begins to answer for HQ: at once, or, started beside a web that
+    still does, once it holds HQ's port. What ``serving`` serves is at its path from then on."""
+
+    def __init__(self) -> None:
+        self._waiting: list[Callable[[], None]] | None = None
+
+    def wait(self) -> None:
+        self._waiting = []
+
+    def then(self, publish: Callable[[], None]) -> None:
+        if self._waiting is None:
+            publish()
+        else:
+            self._waiting.append(publish)
+
+    def begin(self) -> None:
+        waiting, self._waiting = self._waiting or [], None
+        for publish in waiting:
+            publish()
+
+
+ANSWERING = Answering()
+
+
+def private_listener(path: str, *, backlog: int = 64, mode: int = SOCKET_MODE) -> tuple[socket.socket, tuple[int, int]]:
     """Bind and listen on ``path``, or refuse; the listener and the file it bound.
 
     The directory must be this account's, a real directory, and closed to
-    group and other. Whatever is at the path must be this account's own
+    group and other, but for root's group, which may enter it. Whatever is at the path must be this account's own
     socket, left by a previous run; it is replaced. Anything else is refused.
     The file is named by its device and inode, so its server removes that
     file alone, never one a later server bound at the same path.
@@ -61,22 +86,17 @@ def private_listener(path: str, *, backlog: int = 64) -> tuple[socket.socket, tu
         raise SocketRefused("The socket's directory is not a directory.")
     if held.st_uid != owner:
         raise SocketRefused("The socket's directory belongs to another account.")
-    if stat.S_IMODE(held.st_mode) & 0o077:
+    # Root enters any directory, and by its group where it holds no capability.
+    if stat.S_IMODE(held.st_mode) & (0o067 if held.st_gid == 0 else 0o077):
         raise SocketRefused("The socket's directory is open to another account.")
-    try:
-        existing = os.lstat(path)
-    except FileNotFoundError:
-        existing = None
-    if existing is not None:
-        if not stat.S_ISSOCK(existing.st_mode) or existing.st_uid != owner:
-            raise SocketRefused("The socket path holds something that is not this account's socket.")
+    if replaceable(path):
         Path(path).unlink()
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         # bind refuses a path that exists, so nothing placed here in between is adopted.
         listener.bind(path)
         # Before listen: nothing can connect until the mode is the one served.
-        Path(path).chmod(SOCKET_MODE)
+        Path(path).chmod(mode)
         bound = os.lstat(path)
         listener.listen(backlog)
     except OSError as exc:
@@ -84,6 +104,18 @@ def private_listener(path: str, *, backlog: int = 64) -> tuple[socket.socket, tu
         raise SocketRefused("The socket could not be bound.") from exc
     listener.setblocking(False)
     return listener, (bound.st_dev, bound.st_ino)
+
+
+def replaceable(path: str) -> bool:
+    """Whether this account's own socket is at ``path``; anything else there is refused."""
+
+    try:
+        existing = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISSOCK(existing.st_mode) or existing.st_uid != os.geteuid():
+        raise SocketRefused("The socket path holds something that is not this account's socket.")
+    return True
 
 
 class PeerCheckedProtocol(H11Protocol):
@@ -113,11 +145,19 @@ async def serving(application: Any, path: str) -> AsyncIterator[None]:
 
     The server runs on a thread and an event loop of its own, so it shares
     neither a listener nor a routing table with whatever the caller serves.
-    It is accepting when the block is entered, and the socket it bound is gone
-    when the block is left, unless another server has bound the path since.
+    It is accepting when the block is entered, at ``path`` once this process
+    answers for HQ (``ANSWERING``), and the socket it bound is gone when the
+    block is left, unless another server has bound the path since.
     """
 
-    listener, bound = private_listener(path)
+    beside = path + ".next"
+    replaceable(path)
+    listener, bound = private_listener(beside)
+
+    def publish() -> None:
+        replaceable(path)
+        Path(beside).rename(path)
+
     config = uvicorn.Config(
         application,
         http=PeerCheckedProtocol,
@@ -138,9 +178,11 @@ async def serving(application: Any, path: str) -> AsyncIterator[None]:
                 raise SocketRefused("The socket's server did not start.")
             await asyncio.sleep(0.01)
             waited += 0.01
+        ANSWERING.then(publish)
         logger.info("unix_server.listening")
         yield
     finally:
         server.should_exit = True
         await asyncio.to_thread(thread.join)
-        remove_bound(path, bound)
+        for held in (beside, path):
+            remove_bound(held, bound)

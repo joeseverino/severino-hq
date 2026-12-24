@@ -12,6 +12,7 @@ from django.db import models
 from django.db.models import F, Q
 
 from hq.platform.application.lists import split_list
+from hq.platform.application.private_fields import IDENTIFIER, NAME, SENTENCE, private
 from hq.platform.application.references import ReferenceField
 from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
@@ -44,13 +45,13 @@ class Entry(TimestampedModel):
     # The iCalendar UID: stable for the entry's life, so a feed or a synced
     # calendar recognizes an edit as the same event.
     uid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
-    title = models.CharField(max_length=160)
+    title = private(models.CharField(max_length=160), NAME)
     starts_on = models.DateField()
     ends_on = models.DateField(null=True, blank=True)
     starts_at = models.TimeField(null=True, blank=True)
     ends_at = models.TimeField(null=True, blank=True)
-    location = models.CharField(max_length=200, blank=True)
-    notes = models.TextField(blank=True)
+    location = private(models.CharField(max_length=200, blank=True), NAME)
+    notes = private(models.TextField(blank=True), SENTENCE)
     repeat = models.CharField(max_length=10, choices=Repeat.choices, blank=True, default="")
     interval = models.PositiveSmallIntegerField(default=1)
     # Monday is 0. Only a weekly entry names its days; blank means the day it starts.
@@ -63,7 +64,7 @@ class Entry(TimestampedModel):
         shows=("uid", "title", "starts_on", "ends_on", "repeat", "interval", "weekdays", "repeat_until"),
         note="when_note",
     )
-    about_name = models.CharField(max_length=200, blank=True, default="", editable=False)
+    about_name = private(models.CharField(max_length=200, blank=True, default="", editable=False), NAME)
 
     class Meta:
         ordering = ("starts_on", "starts_at", "title")
@@ -174,14 +175,14 @@ class FeedEvent(models.Model):
     # When this occurrence of a repeating event starts, as the feed wrote it;
     # blank for an event that happens once.
     occurrence = models.CharField(max_length=20, blank=True, default="")
-    title = models.CharField(max_length=160, blank=True, default="")
+    title = private(models.CharField(max_length=160, blank=True, default=""), NAME)
     starts_on = models.DateField()
     ends_on = models.DateField(null=True, blank=True)
     last_on = models.DateField()
     starts_at = models.DateTimeField(null=True, blank=True)
     ends_at = models.DateTimeField(null=True, blank=True)
-    location = models.CharField(max_length=200, blank=True, default="")
-    url = models.CharField(max_length=2048, blank=True, default="")
+    location = private(models.CharField(max_length=200, blank=True, default=""), NAME)
+    url = private(models.CharField(max_length=2048, blank=True, default=""), IDENTIFIER)
     # The row it is about, as a referable kind's ``in_feeds`` read it.
     about = ReferenceField(
         "about",
@@ -189,7 +190,7 @@ class FeedEvent(models.Model):
         shows=("title", "starts_on"),
         note="when_note",
     )
-    about_name = models.CharField(max_length=200, blank=True, default="", editable=False)
+    about_name = private(models.CharField(max_length=200, blank=True, default="", editable=False), NAME)
 
     class Meta:
         verbose_name = "event"

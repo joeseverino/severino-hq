@@ -279,10 +279,20 @@ func (f *fakeHost) systemctl(c hosttest.Call, unit string) error {
 				f.running = release
 			}
 			f.stop(func(held string) bool { return strings.Contains(f.installed(held), "PartOf="+unit) })
+			if strings.Contains(f.installed(unit), "Requires="+WebSocketUnit) {
+				f.start(WebSocketUnit)
+			}
 		}
 		f.start(unit)
 	case "start":
 		f.start(unit)
+	case "reload":
+		// Its supervisor's own rule (WebRunner.next).
+		release := strings.TrimSpace(text(f.machine.ReleasePath()))
+		if release != f.running && strings.TrimSpace(text(filepath.Join(f.machine.State, filepath.Base(OverlapFile)))) != release {
+			return c.Fails("no deploy found that they may overlap")
+		}
+		f.running = release
 	}
 	return nil
 }
@@ -386,7 +396,7 @@ func (f *fakeHost) setUp(web bool) {
 		}
 	}
 	for _, name := range shipped {
-		if web && name != hostcore.WebUnit && !strings.Contains(name, "/") {
+		if web && name != hostcore.WebUnit && name != WebSocketUnit && !strings.Contains(name, "/") {
 			continue
 		}
 		put(f.t, filepath.Join(f.machine.Systemd, name), text(filepath.Join(f.machine.UnitDir(), name)))

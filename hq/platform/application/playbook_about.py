@@ -1,55 +1,116 @@
 """What a playbook's command page and a held run's card say of it, from its
-adopted manifest: the facts its page states, its runs waiting for approval and
+terms: the facts its page states, its runs waiting for approval and
 its latest runs, and what approving a held run applies."""
+
+from collections.abc import Mapping
+from datetime import timedelta
+from typing import Any
 
 from django.utils.text import get_text_list
 
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.models import ApprovalRequest
 
-from .automation_manifest import REVISION_INPUT, OperationManifest
+from .automation_adoption import AdoptedProcedure
+from .automation_manifest import REVISION_INPUT, ProcedureTerms
 from .automation_runs import (
     CHECK,
     MACHINES,
     PREVIEW,
-    RETRY_WORDS,
-    access_words,
     capability_name,
     run_title,
-    stated_words,
-    timeout_words,
 )
 from .contracts import Effect
 from .integration_specs import CommandAbout
-from .labels import Listed, short_commit
+from .labels import Listed, prose, short_commit
+from .quoted import Quoted
 from .security import Principal
 from .tables import Fact
 from .tone import Tone
 lazy from . import automation_adoption, held_answer
+lazy from .absence import Unreadable
 lazy from .approval_review import ChangePreview
 lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
 lazy from .history import asked_by
 lazy from .json_schemas import json_schema
-lazy from .moments import when
+lazy from .moments import Span, when
 lazy from .page_body import Section, listed
-lazy from .payload_words import changed_words
+lazy from .payload_words import changed_words, field_words
 lazy from .playbook_reach import reachable
 lazy from .routes import reverse
 lazy from .run_readings import wording
 lazy from .service_context import machines_cell, recent_work
 lazy from .tables import Cell
+lazy from .ui import ended
 lazy from .work_runs import recent_runs
 
+# What a manifest's ``retry`` lets a run that stopped without a known
+# outcome do, in every page's words.
+RETRY_WORDS = {
+    "never": "Never",
+    "observe_first": "Only once the machines are looked at",
+    "safe": "Safe to run again",
+}
 
-def _rules(rules: tuple[str, ...]) -> str:
-    """The findings a playbook names, in those rules' words."""
 
-    return "; ".join(found.title for rule in rules if (found := rule_for(rule)))
+def timeout_words(timeout_seconds: object) -> str:
+    """How long a run of a playbook has, in every page's words: "10 minutes"."""
+
+    try:
+        return Span(timedelta(seconds=float(str(timeout_seconds))))
+    except ValueError:
+        return Unreadable("not a length of time").words
 
 
-def _held_runs(manifest: OperationManifest, principal: Principal) -> Section | None:
+def access_words(privilege: str | None) -> str:
+    """What a run may do on a machine beyond its login, in every page's words:
+    sudo as the profile ``privilege`` names, or none."""
+
+    return f"sudo ({privilege})" if privilege else "No sudo"
+
+
+def reading_words(kind: str) -> str:
+    """A kind of reading as every page names it: the label HQ declares for it (``run_readings.wording``), else its kind."""
+
+    declared = wording(kind)
+    return declared.label if declared is not None else kind
+
+
+def terms(playbook: ProcedureTerms | Mapping[str, Any]) -> dict[str, Any]:
+    """What a playbook may do and how a run of it goes, each term by its name
+    in the words every page says it with: of one as adopted, or of what a
+    record or a held run keeps of one (``pinned``). A term that says several
+    things is a list of them."""
+
+    held = dict(playbook)
+    effect, retry = held.get("effect", ""), str(held.get("retry", ""))
+    return {
+        "effect": Effect(effect).label if effect in Effect else str(effect),
+        "access": access_words(held.get("privilege")),
+        "timeout": timeout_words(held.get("timeout_seconds")),
+        **{name: list(held.get(name, ())) for name in ("preconditions", "verification", "recovery")},
+        "retry": RETRY_WORDS.get(retry, retry),
+        **{
+            name: [found.title if (found := rule_for(rule)) else rule for rule in held.get(name, ())]
+            for name in ("fixes", "investigates")
+        },
+        "readings": [reading_words(kind) for kind in held.get("readings", ())],
+    }
+
+
+def in_line(said: str | list[str]) -> str:
+    """A term as one text: its author's statements as sentences, still theirs, and any other list by semicolons."""
+
+    if isinstance(said, str):
+        return said
+    if said and all(isinstance(each, Quoted) for each in said):
+        return Quoted(prose(*map(ended, said)))
+    return "; ".join(said)
+
+
+def _held_runs(manifest: AdoptedProcedure, principal: Principal) -> Section | None:
     """The runs of ``manifest`` waiting for a person's approval that
     ``principal`` may read, each linked to the request it is decided on; None
     when none waits."""
@@ -62,7 +123,7 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> Section | N
             Cell.toned(
                 "Waiting for approval",
                 Tone.ATTENTION,
-                reverse("approvals:request", kwargs={"approval_id": held.id}),
+                held_answer.request_url(held.id),
             ),
             Cell(when(held.created_at), muted=True),
             Cell(who.get(str(held.pk), NOBODY).words),
@@ -74,7 +135,7 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> Section | N
     return Section("Waiting for approval", listed(("Machines", "State", "Asked", "By"), records))
 
 
-def about(manifest: OperationManifest, principal: Principal) -> CommandAbout:
+def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
     """What a procedure's command page says of it to ``principal``: what its
     adopted catalog declares, its runs waiting for approval, and how its
     latest runs went, with their evidence where they may read Runs. Its
@@ -83,19 +144,10 @@ def about(manifest: OperationManifest, principal: Principal) -> CommandAbout:
     facts = (
         # The machines a run of it can be asked on now.
         Fact("Runs on", Listed(*(entity_link("machine", host) for host in reachable(manifest)))),
-        Fact("Effect", manifest.effect.label),
-        Fact("Access", access_words(manifest.privilege)),
-        Fact("Timeout", timeout_words(manifest.timeout_seconds)),
-        Fact("Preconditions", stated_words(manifest.preconditions)),
-        Fact("Verification", stated_words(manifest.verification)),
-        Fact("Recovery", stated_words(manifest.recovery)),
-        Fact("Retry", RETRY_WORDS[manifest.retry]),
-        Fact("Fixes", _rules(manifest.fixes)),
-        Fact("Investigates", _rules(manifest.investigates)),
-        Fact("Reading", "; ".join(map(reading_words, manifest.readings))),
+        *(Fact(field_words(name), in_line(said)) for name, said in terms(manifest).items()),
         Fact("Previews", "Each new head of its branch, which you approve to apply" if manifest.previews_head else None),
         Fact("Adopted commit", short_commit(manifest.revision)),
-        Fact("Playbook file", manifest.playbook),
+        Fact("Playbook file", Quoted(manifest.playbook)),
     )
     every = with_query(reverse("jobs:list"), {"kind": capability_name(manifest.id)})
     sections = (
@@ -105,14 +157,15 @@ def about(manifest: OperationManifest, principal: Principal) -> CommandAbout:
     return CommandAbout(label="Playbook", facts=facts, sections=tuple(section for section in sections if section))
 
 
-def run_preview(manifest: OperationManifest, held: ApprovalRequest) -> ChangePreview:
+def run_preview(manifest: AdoptedProcedure, held: ApprovalRequest) -> ChangePreview:
     """What a held run would do, as its card shows it: its machines and its
     inputs, each by its form's label, then what it does, its access and the
     commit adopted. Read from what the run was measured against
     (``running``), so it shows what approving it applies; only the
     inputs' labels come from ``manifest``, the catalog adopted now."""
 
-    pinned = dict(held.baseline.get("spec") or {})
+    pinned = held.baseline.get("spec") or {}
+    said = terms(pinned)
     title = run_title(manifest.id, automation_adoption.playbook_titles())
     hosts = get_text_list([str(host) for host in held.baseline.get("hosts") or ()], "and")
     # Its title names the playbook and its machines, so its queue row says the inputs.
@@ -121,8 +174,8 @@ def run_preview(manifest: OperationManifest, held: ApprovalRequest) -> ChangePre
         *changed_words({}, held.baseline.get("parameters") or {}, schema=json_schema(manifest.input_type)),
     )
     pins = {
-        "effect": Effect(pinned["effect"]).label if pinned.get("effect") in Effect else "",
-        "access": access_words(str(pinned.get("privilege", ""))),
+        "effect": said["effect"],
+        "access": said["access"],
         "adopted_commit": short_commit(pinned.get("revision")),
         "correlation": str(held.payload.get("correlation") or ""),
     }
@@ -130,7 +183,7 @@ def run_preview(manifest: OperationManifest, held: ApprovalRequest) -> ChangePre
     return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads)
 
 
-def run_said(manifest: OperationManifest, held: ApprovalRequest) -> str:
+def run_said(manifest: AdoptedProcedure, held: ApprovalRequest) -> str:
     """What a held run wants done, after "wants to": its playbook by its own
     title, the machines it is bound to and the commit it applies, where it
     takes one, read from what the run was measured against (``running``)."""
@@ -142,10 +195,3 @@ def run_said(manifest: OperationManifest, held: ApprovalRequest) -> str:
     return "".join(
         (f"{verb} “{title}”", f" on {hosts}" if hosts else "", f" at {short_commit(revision)}" if revision else "")
     )
-
-
-def reading_words(kind: str) -> str:
-    """A kind of reading as every page names it: the label HQ declares for it (``run_readings.wording``), else its kind."""
-
-    declared = wording(kind)
-    return declared.label if declared is not None else kind

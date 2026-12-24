@@ -184,6 +184,15 @@ def started(name, at):
 _PHOTOS = {"type": "volume", "source": "immich_data", "destination": "/photos", "read_only": True}
 
 
+# The volume its image declares, which Docker named as nobody else did.
+_UNNAMED = {
+    "type": "volume",
+    "source": hexed("volume", FRONT_DOOR),
+    "destination": "/etc/letsencrypt",
+    "read_only": False,
+}
+
+
 def _runtime(name, port):
     mounts = [{"type": "volume", "source": f"{name}_data", "destination": "/data", "read_only": False}]
     if name == SOCKET_PROXY:
@@ -192,6 +201,8 @@ def _runtime(name, port):
         )
     if name == BUILT:
         mounts.append(_PHOTOS)
+    if name == FRONT_DOOR:
+        mounts.append(_UNNAMED)
     on_host = name == HOST_NETWORK
     return _on_machine(
         container=name,
@@ -247,6 +258,15 @@ def _volumes():
             ],
         )
         for name, _port, _image in CONTAINERS
+    ] + [
+        _on_machine(
+            type="volume",
+            name=_UNNAMED["source"],
+            driver="local",
+            source=f"/var/lib/docker/volumes/{_UNNAMED['source']}/_data",
+            created_at=iso(timedelta(days=200)),
+            used_by=[{"container": FRONT_DOOR, "destination": _UNNAMED["destination"], "read_only": False}],
+        )
     ]
 
 

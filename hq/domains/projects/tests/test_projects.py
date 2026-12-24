@@ -99,7 +99,7 @@ class RepositoryReadTests(TestCase):
         for name, pushed, reads in (("alpha", "2030-01-04T00:00:00+00:00", {"github"}), ("other", None, set())):
             Project.objects.create(name=name, slug=name, repository_url=f"https://github.com/example/{name}")
             with self.subTest(name):
-                self.assertEqual(projects.get_project(name)["last_push_at"], pushed)
+                self.assertEqual(projects.PROJECTS.detail.reader(name)["last_push_at"], pushed)
                 page = self.client.get(reverse("projects:detail", args=[name]))
                 asked = [parse_qs(urlsplit(each.attrs["formaction"]).query) for each in select(page, "formaction")]
                 self.assertEqual({ref for sent in asked for ref in sent.get("connection_ref", ())}, reads)

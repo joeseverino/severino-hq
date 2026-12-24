@@ -6,6 +6,7 @@ from django.db import models
 
 from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.lists import split_list
+from hq.platform.application.private_fields import SENTENCE, private
 from hq.platform.application.references import Kind, Referable
 from hq.platform.application.tone import Tone, TonedChoices
 from hq.platform.core.models import free_slug
@@ -52,9 +53,9 @@ class Project(TimestampedModel):
     # `project.dependency_updates.set` capability, which holds its precondition.
     dependency_updates = models.BooleanField(default=False)
     public_url = models.URLField("public URL", blank=True)
-    deployment_notes = models.TextField(blank=True)
-    security_notes = models.TextField(blank=True)
-    notes = models.TextField(blank=True)
+    deployment_notes = private(models.TextField(blank=True), SENTENCE)
+    security_notes = private(models.TextField(blank=True), SENTENCE)
+    notes = private(models.TextField(blank=True), SENTENCE)
 
     referable = Referable(kind="project", key="slug", shows=("name",))
 

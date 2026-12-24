@@ -11,9 +11,11 @@ from django.utils.html import strip_tags
 
 from hq.platform.application import cadence
 from hq.platform.application.asks import QUEUED
+from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.capabilities import command_spec, execute_capability
 from hq.platform.application.contracts import Effect
 from hq.platform.application.controller import ControllerReport, report_operation
+from hq.platform.application.history import chains_made
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
@@ -137,6 +139,42 @@ class PressTests(Estate):
 
         self.assertEqual(standing.state, QUEUED)
         self.assertIn("paused", standing.note)
+
+        # Its controller silent, it still waits its turn, since one that reports takes it.
+        controller_arrived(timedelta(days=1))
+        standing = asked_operation("example-web", Action.STOP).standing
+
+        self.assertEqual(standing.state, QUEUED)
+        for why in ("Starts when a controller reports", "paused"):
+            self.assertIn(why, standing.note)
+
+    def test_an_operations_answer_is_whole_on_its_own_page_which_its_records_history_opens(self):
+        run = OperationRequest.objects.create(
+            resource=self.web,
+            action=Action.RESTART,
+            idempotency_key="example-answered",
+            state=OperationRequest.State.SUCCEEDED,
+            completed_at=timezone.now(),
+            result={"message": "Restarted", "status": {"example_detail": "example-answer"}},
+        )
+        page = reverse("jobs:run", kwargs={"pk": run.pk})
+
+        history = self.client.get(reverse("control_plane:detail", kwargs={"key": "example-web"}))
+
+        self.assertContains(history, page)
+        self.assertNotContains(history, "example-answer")
+        self.assertContains(self.client.get(page), "example-answer")
+
+    def test_the_chain_of_a_verb_opens_its_operation_whose_page_leads_on_to_the_record(self):
+        self.press(Action.STOP)
+        # Filed in no workflow, as work HQ asks for itself is.
+        OperationRequest.objects.update(instance=None)
+        run = OperationRequest.objects.get()
+        page = reverse("jobs:run", kwargs={"pk": run.pk})
+
+        self.assertIn(page, {step.opens for step in chains_made(run)})
+        (acts_on,) = (fact for fact in self.client.get(page).context["view"].body()[0].body if fact.label == "Acts on")
+        self.assertEqual(acts_on.value.url, reverse("control_plane:detail", kwargs={"key": "example-web"}))
 
     def test_the_page_follows_the_read_and_then_offers_start(self):
         page = reverse("control_plane:detail", kwargs={"key": "example-web"})

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,8 +88,7 @@ const (
 	RehearsalReady = 2 * HealthStartPeriod
 	// rehearsalBound bounds the whole rehearsal, the controller's probe in it;
 	// the Deploy job's timeout allows for it.
-	rehearsalBound    = 10 * time.Minute
-	rehearsalReadyURL = "http://127.0.0.1:8000/health/ready/"
+	rehearsalBound = 10 * time.Minute
 	// rehearsalPagesBound bounds the walk of every page, inside the
 	// rehearsal's own bound.
 	rehearsalPagesBound = 3 * time.Minute
@@ -145,22 +145,23 @@ func (v verdict) result() runtime.HostRehearsalRecordResult {
 }
 
 // rehearse refuses image, whose tree is staged at tree, unless it passes its
-// rehearsal.
-func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
+// rehearsal, and is what that said of image running beside the live web
+// (overlap).
+func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, error) {
 	mountpoint, err := d.dataDir(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// The copy, and room for its migrations to rewrite it, above the floor
 	// the deploy keeps.
 	size := fileSize(filepath.Join(mountpoint, Database)) + fileSize(filepath.Join(mountpoint, Database+"-wal"))
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
-		return fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
+		return "", fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
 			(d.FreeBytes+2*size)>>20, free>>20)
 	}
 	log, err := d.privateLog("rehearsal")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer log.Discard()
 	fmt.Fprintln(d.Out, "Rehearsing the release on a copy of production's data.")
@@ -179,9 +180,9 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
 	}
 	if r.record.Result != runtime.Pass {
 		fmt.Fprintln(d.Out, "The rehearsal failed; inspect the private host log. Nothing live was held, synced or restarted.")
-		return fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
+		return "", fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
 	}
-	return nil
+	return r.overlap, nil
 }
 
 // RehearseUnits is what a release does on the host of the release before
@@ -216,6 +217,9 @@ type rehearsing struct {
 	// unset is each variable the release requires that the live application
 	// environment does not set.
 	unset []string
+	// overlap is what the release phase said of the live web serving through
+	// its migrations.
+	overlap string
 	// record is what it keeps for the controller to read.
 	record runtime.HostRehearsalRecord
 }
@@ -243,9 +247,16 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 		return said
 	}
 	// As live: the release phase migrates the copy before a web starts on it.
-	// Its outcome is the phase's state and its whole seconds ("ok,12").
-	state, took := releasePhase(ctx, r.docker, r.web(), r.Rehearsal.Migrate, r.Rehearsal.Poll, r.log)
-	if !said.says(runtime.Migrate, state+","+strconv.Itoa(int(took.Round(time.Second).Seconds())), state == "ok") {
+	// Its outcome is the phase's state and its whole seconds, then whether the
+	// live web could serve meanwhile ("ok,12,overlap=yes").
+	var phase strings.Builder
+	state, took := releasePhase(ctx, r.docker, r.web(), r.Rehearsal.Migrate, r.Rehearsal.Poll, io.MultiWriter(r.log, &phase))
+	outcome := state + "," + strconv.Itoa(int(took.Round(time.Second).Seconds()))
+	if state == "ok" {
+		r.overlap = overlap(phase.String())
+		outcome += ",overlap=" + r.overlap
+	}
+	if !said.says(runtime.Migrate, outcome, state == "ok") {
 		return said
 	}
 	if !said.ok(runtime.Ready, r.startWeb(ctx)) {
@@ -288,6 +299,21 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	pages := r.pages(ctx)
 	said.says(runtime.Pages, pages, pages == "ok" || pages == "unread")
 	return said
+}
+
+// overlapSaid is the release phase's last word (hq/platform/core/management/
+// commands/release.py): "yes", or "no:" and the first reason's word. Where the
+// reason is, a table or a migration, may be an extension's, so it stays in the
+// private log.
+var overlapSaid = regexp.MustCompile(`(?m)^overlap=(yes|no:[a-z-]+)(?: .*)?$`)
+
+// overlap is what the release phase said of the live web serving through its
+// migrations, "unread" where it said nothing, which is no yes.
+func overlap(phase string) string {
+	if said := overlapSaid.FindAllStringSubmatch(phase, -1); said != nil {
+		return said[len(said)-1][1]
+	}
+	return "unread"
 }
 
 // revision is the commit the image is built for, as its OCI label names it;
@@ -468,7 +494,8 @@ func (r *rehearsing) warmed(ctx context.Context) {
 	r.record.MemoryAnon, r.record.MemoryFile = measured(memory["anon"]), measured(memory["file"])
 }
 
-// visited follows the web container's log until its first visits end.
+// visited follows the web container's log until its first visits end, and
+// keeps the line that says how long they took.
 func (r *rehearsing) visited(ctx context.Context) bool {
 	ctx, stop := context.WithTimeout(ctx, rehearsalPagesBound)
 	defer stop()
@@ -476,14 +503,15 @@ func (r *rehearsing) visited(ctx context.Context) bool {
 	log, out := io.Pipe()
 	command.Stdout, command.Stderr = out, out
 	go func() { out.CloseWithError(command.Run()) }()
-	ended := false
+	ended, said := false, ""
 	for lines := bufio.NewScanner(log); !ended && lines.Scan(); {
-		ended = strings.Contains(lines.Text(), rehearsalVisited)
+		said = lines.Text()
+		ended = strings.Contains(said, rehearsalVisited)
 	}
 	stop()
 	// What it still writes is left unread until it has ended.
 	_, _ = io.Copy(io.Discard, log)
-	fmt.Fprintf(r.log, "$ docker logs --follow %s\nfirst visits ended: %t\n", rehearsalName, ended)
+	fmt.Fprintf(r.log, "$ docker logs --follow %s\nfirst visits ended: %t\n%s\n", rehearsalName, ended, said)
 	return ended
 }
 
@@ -543,7 +571,8 @@ type sandboxedService struct {
 
 // sandboxed is each service under units that runs a program of the tree: a
 // template once for each instance the units want, as that instance, and once
-// as itself when they want none.
+// as itself when they want none. A service that gives an X- key in [Service] is
+// refused whatever it runs: systemd ignores one there, and systemd-run does not.
 func sandboxed(units string) ([]sandboxedService, error) {
 	shipped, err := Shipped(units)
 	if err != nil {
@@ -565,6 +594,9 @@ func sandboxed(units string) ([]sandboxedService, error) {
 			}
 			program := ""
 			for _, set := range settings {
+				if set.section == "[Service]" && strings.HasPrefix(set.key, "X-") {
+					return nil, fmt.Errorf("%s gives %s in [Service], which systemd-run refuses: it belongs in [Unit]", name, set.key)
+				}
 				if set.section != "[Service]" || set.key != "ExecStart" {
 					continue
 				}
@@ -729,7 +761,7 @@ func (r *rehearsing) startWeb(ctx context.Context) string {
 	}
 	ready, running := false, true
 	for deadline := time.Now().Add(r.Rehearsal.Ready); time.Now().Before(deadline); {
-		if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "ready", rehearsalReadyURL); err == nil {
+		if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "ready", "unix:"+ProbeSocket, readyURL); err == nil {
 			r.record.ReadyMs = measured(r.sinceStart(ctx, time.Now()).Milliseconds())
 			r.record.ReadyCPUUs = measured(r.cgroup(ctx, "cpu.stat")["usage_usec"])
 			ready = true

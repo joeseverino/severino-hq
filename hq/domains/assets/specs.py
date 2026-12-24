@@ -5,27 +5,19 @@ from decimal import Decimal
 from django.db.models import Exists, OuterRef, Q
 
 from hq.domains.assets import services as assets
-from hq.domains.assets.services import AssetRow
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses import services as expenses
 from hq.platform.application.integration_specs import (
-    DetailRead,
     ListFilter,
     ListRead,
     ListSort,
     ListToggle,
     ResourceSpec,
 )
-from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
 
 from .models import ASSET_CATEGORY_CHOICES, Asset
-
-
-class AssetQuery(BoundedQuery):
-    query: SearchText = None
-
 
 # Each order the list is read in, the first where none is asked.
 SORTS = (
@@ -90,16 +82,12 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Assets and their safe cross-domain relationships.",
             Capability.READ,
             listing=ListRead(
-                assets.list_assets,
-                AssetQuery,
-                AssetRow,
+                assets.ASSETS,
                 sorts=SORTS,
                 filters=FILTERS,
                 toggles=(UNPRICED, NO_DOCS),
                 totals=expenses.list_totals,
             ),
-            detail=DetailRead(assets.get_asset, example="hallway-switch"),
-            identifier="slug",
             search=SearchDefinition.of(
                 Asset,
                 "slug",

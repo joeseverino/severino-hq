@@ -89,10 +89,19 @@
             argv: ["{{ host_program }}", rehearse-units, "{{ lookup('ansible.builtin.env', 'HQ_IMAGE') }}"]
           changed_when: true
 
+        - name: Install its web's units, as a deploy does before it restarts HQ
+          ansible.builtin.copy:
+            src: "/usr/local/lib/severino-hq/deploy/systemd/{{ item }}"
+            dest: "{{ systemd_dir }}/"
+            remote_src: true
+            mode: preserve
+          loop: [severino-hq-web.service, severino-hq-web.socket]
+
         - name: Restart HQ on it, as a deploy does before its setup
           ansible.builtin.systemd_service:
             name: severino-hq-web.service
             state: restarted
+            daemon_reload: true
 
         - name: Find this release's drop-in directories
           ansible.builtin.find:

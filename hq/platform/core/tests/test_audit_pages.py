@@ -28,9 +28,9 @@ class AuditDetailPageTests(SignedInTestCase):
 
             with self.subTest(operation):
                 self.assertEqual(bool(select(page, "id", "other-entries")), bool(others))
-                self.assertLessEqual(
-                    {reverse("core:audit_detail", args=[other.pk]) for other in others}, {*hrefs(page)}
-                )
+                # Each of the rest opens what it is about.
+                records = Project.objects.filter(pk__in=[other.object_id for other in others])
+                self.assertLessEqual({record.get_absolute_url() for record in records}, {*hrefs(page)})
 
     def test_a_row_whose_record_is_gone_or_unreadable_names_none(self):
         label = audited_labels()[ManagedResource]

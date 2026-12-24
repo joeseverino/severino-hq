@@ -20,24 +20,22 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
 from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, after_apply, apply_merged
 from .app_update_deployments import deployed
-from .app_update_open import OPEN as OPEN_PRESS, fix_of, proposed
+from .app_update_open import OPEN as OPEN_PRESS, fix_in, proposed
 from .app_updates import (
     BRINGS,
     AppUpdate,
     Managed,
     UpdateKind,
     UpdateState,
-    app_updates,
     head_of,
     managed_by,
     merged_as,
-    merged_of,
     move_of,
     of_app,
+    of_pull,
     placed,
     plan_for,
     state_as,
-    update_of,
     update_state,
 )
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, UNSTATED, Standing
@@ -61,12 +59,10 @@ lazy from .app_update_approval import (
     REACHES,
     REFUSED,
     made_in,
-    merged_in,
     moves_in,
     pull_applied,
     reached,
     rows_naming,
-    waits_on,
 )
 lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
@@ -78,12 +74,6 @@ if TYPE_CHECKING:
 
 # A step waiting on the steps before it, said in the words its declaration gives.
 WAITING = Read(Standing(IDLE))
-
-
-def _login_refused(state: UpdateState) -> Read:
-    """The person's step while a machine the run logs in to refuses its login, in its finding's words."""
-
-    return Read(Standing(FAILED, state.unoffered, word="Login refused"), yours=True)
 
 
 _OPENING = frozenset({UpdateKind.OPEN, UpdateKind.HELD})
@@ -222,13 +212,6 @@ def _approve(state: UpdateState) -> Read:
     if state.update is None and asked.proposal is not None:
         # Its press of Fix is its approval.
         return Read(Standing(DONE, word="Approved", ended=asked.proposal.created_at))
-    if state.approval.adopt:
-        return Read(
-            Standing(IDLE, state.unoffered, word="Needs a playbook", url=reverse("control_plane:playbooks")),
-            yours=True,
-        )
-    if state.approval.login:
-        return _login_refused(state)
     if state.kind != UpdateKind.OPEN:
         return Read(Standing(IDLE), yours=True)
     return _held(state)
@@ -240,8 +223,8 @@ def _fixed(state: UpdateState) -> Read | None:
     nothing refused its merge; else stopped, saying why, and theirs to
     approve as it stands. None for any other update."""
 
-    update = state.update
-    if update is None or not update.proposed or (fix := fix_of(update.repository, update.branch)) is None:
+    update, row = state.update, state.row
+    if update is None or not update.proposed or row is None or (fix := fix_in(row)) is None:
         return None
     if update.head != fix.head:
         return Read(Standing(FAILED, MOVED, word="Stopped"), yours=True)
@@ -255,12 +238,18 @@ MOVED = "Its branch has a commit HQ did not make"
 
 
 def _held(state: UpdateState) -> Read:
-    """The person's step: what its press does, and while something holds
-    the press, what clears it in a few words, linked to the run that says why;
-    nothing while its pull request's checks have not passed, which its
-    Checks step says."""
+    """The person's step, whichever press it takes: what the press does, and
+    while something holds it, what clears it in a few words, linked to where
+    that is done or shown (the Playbooks page, the run that says why); a login
+    a machine refused in its finding's words; and nothing while its pull
+    request's checks have not passed, which its Checks step says."""
 
     approval, update = state.approval, state.update
+    if approval.adopt:
+        playbooks = reverse("control_plane:playbooks")
+        return Read(Standing(IDLE, state.unoffered, word="Needs a playbook", url=playbooks), yours=True)
+    if approval.login:
+        return Read(Standing(FAILED, state.unoffered, word="Login refused"), yours=True)
     checking = update is not None and (update.checks.state if update.checks else "") != "success"
     word = "" if not approval.held or checking else approval.clears
     url = approval.run.url if approval.held and approval.run else ""
@@ -273,11 +262,7 @@ def _merge(state: UpdateState) -> Read:
         return WAITING
     stands = standing_of(asked.run(merge))
     if stands.live:
-        return Read(
-            Standing(
-                stands.state, str(dotted(stands.note, waits_on(merge))), stands.since, word=stands.label, url=stands.url
-            )
-        )
+        return Read(stands)
     if stands.state == DONE:
         return Read(Standing(DONE, word="Done", url=stands.url, ended=stands.ended))
     result = merge.result or {}
@@ -294,13 +279,7 @@ def _apply(state: UpdateState) -> Read | None:
     if asked.apply is None:
         if (refused := refusal(asked.merge)) is not None:
             return Read(refused, yours=True)
-        if state.action is None:
-            return WAITING
-        if state.kind == UpdateKind.MERGED and state.approval.login:
-            return _login_refused(state)
-        if state.kind == UpdateKind.MERGED:
-            return _held(state)
-        return WAITING
+        return _held(state) if state.action is not None and state.kind == UpdateKind.MERGED else WAITING
     apply = asked.apply
     run = asked.run(apply)
     # Each machine's deployment on GitHub, as GitHub says it stands.
@@ -314,7 +293,7 @@ def _apply(state: UpdateState) -> Read | None:
     if not pull_applied(run.evidence.stated):
         return Read(replace(stands, state=FAILED, word="Incomplete"), parts, yours=True)
     # Applied only once each container read since runs what the update moves it to.
-    if behind := [item for item in _read_since(_scope(state).items, apply) if _behind(state, item)]:
+    if behind := [item for item in _read_since(_scope(state).items, apply) if state.behind(item)]:
         said = str(dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind)))
         return Read(Standing(FAILED, said, word="Incomplete", url=run.url, ended=stands.ended), parts, yours=True)
     return Read(Standing(DONE, word="Done", url=run.url, ended=stands.ended), parts)
@@ -347,7 +326,7 @@ def _scope(state: UpdateState) -> _Scope:
     the one its container is of."""
 
     if (update := state.update) is not None:
-        pulls = tuple(each for each in app_updates() if each.pull_request == update.pull_request)
+        pulls = of_pull(update.pull_request)
         apps = tuple(dict.fromkeys(each.app for each in pulls))
         return _Scope(pulls, apps, tuple(item for each in pulls for item in each.containers))
     if (managed := state.managed) is None:
@@ -355,16 +334,6 @@ def _scope(state: UpdateState) -> _Scope:
     found = [move.what for move in carried(state.row).moves] if state.row is not None else [managed.app]
     apps = tuple(dict.fromkeys(found))
     return _Scope((), apps, tuple(item for app in apps for item in of_app(managed.repository, app)))
-
-
-def _behind(state: UpdateState, item: Container) -> bool:
-    """Whether ``item`` runs a release before the one ``state``'s update moves
-    it to: behind its default branch, where that is still what brought it there."""
-
-    managed = managed_by(item)
-    if managed is None or item not in merged_of(managed.repository, managed.app):
-        return False
-    return state.row is not None and merged_in((state.row,), item) is not None
 
 
 def _read_since(items: tuple[Container, ...], apply: OperationRequest) -> list[Container]:
@@ -395,7 +364,7 @@ def _health(state: UpdateState) -> Read | None:
     if not read or len(read) < len(items):
         # Waiting its turn on HQ's next read: work under way, which its row follows, never yet the person's.
         return Read(Standing(QUEUED, since=apply.completed_at, word="Once HQ reads it after the apply"))
-    released = [item for item in read if not _behind(state, item)]
+    released = [item for item in read if not state.behind(item)]
     if not released:
         return WAITING
     read_at = max(item.running.observed_at for item in read)
@@ -474,11 +443,10 @@ def _waited_on(filed: Filed | None) -> dict[str, UpdateState]:
         stands = placed(item, (filed.row,) if filed.row is not None else ())
         if stands is None or stands.way != filed.key:
             continue
-        if filed.row is None and (moving := update_of(item) or managed_by(item)) is not None:
+        if filed.row is None and (moving := stands.update or stands.managed) is not None:
             # Work under another key may move it already.
-            stands = placed(item, rows_naming(moving))
-        state = state_as(item, stands)
-        if state is not None and state.way == filed.key and state.workflow:
+            stands = placed(item, rows_naming(moving)) or stands
+        if stands.way == filed.key and (state := state_as(item, stands)).workflow:
             return {state.way: state}
     return {}
 
@@ -493,7 +461,7 @@ def _update(filed: Filed) -> UpdateState | None:
     held = carried(filed.row)
     app = held.moves[0].what if held.moves else ""
     managed = Managed(held.names.get("repository", ""), app, "", "")
-    return UpdateState(UpdateKind.MERGED, "", filed.key, managed=managed, row=filed.row)
+    return UpdateState(UpdateKind.MERGED, managed=managed, way=filed.key, row=filed.row)
 
 
 def moves_of(state: UpdateState) -> tuple[Move, ...]:
@@ -680,6 +648,8 @@ UPDATE = SequenceSpec(
         "applying-built": Example("update-built-applying", _SOURCE, APPLY, RUNNING, row="waiting"),
         "applied-built": Example("update-built-applied", _SOURCE, row="yours"),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY, row="run"),
+        # No playbook that applies updates is adopted, so its apply is held back saying so.
+        "merged-unadopted": Example("standard", _MERGED, APPLY, IDLE, APPLY, row="yours"),
         # Another playbook releases it on its machine, so its apply is held back saying so.
         "released-elsewhere": Example("app-update-released-elsewhere", _MERGED, APPLY, IDLE, APPLY, row="yours"),
     },

@@ -13,8 +13,8 @@ from hq.domains.control_plane.playbook_models import SourceProposal
 from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.platform.application import approval_review, held_answer
 from hq.platform.application.agent_devices import DeviceStanding
-from hq.platform.application.automation_adoption import ADOPT, catch_up, playbook_titles
-from hq.platform.application.automation_runs import capability_name, operation_registry
+from hq.platform.application.automation_adoption import ADOPT, catch_up, operation_registry, playbook_titles
+from hq.platform.application.automation_runs import capability_name
 from hq.platform.application.automation_sources import standing
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.capability_policy import Rule
@@ -81,7 +81,7 @@ class CrowdedEstateTests(TestCase):
     def test_the_newest_scan_waits_for_a_person_marks_what_it_widens_and_reads_each_procedure_apart(self):
         pending = standing().pending
         self.assertIsNotNone(pending, "a commit newer than the one adopted waits")
-        self.assertEqual(pending.proposal.revision, automation.WIDENED_REVISION)
+        self.assertEqual(pending.plan.proposal.revision, automation.WIDENED_REVISION)
         groups = {group.label: group for group in pending.preview.groups}
 
         self.assertTrue(

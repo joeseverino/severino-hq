@@ -6,7 +6,6 @@ from functools import cached_property
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, override
 
-from django.urls import reverse_lazy
 from django.utils.text import get_text_list
 from django.views.generic import TemplateView
 
@@ -399,7 +398,6 @@ class MachineDetailView(RecordPageMixin, TemplateView):
     resource = "machines"
     visits = "machine"
     record: MachineRecord
-    page_trail = (("Machines", reverse_lazy("control_plane:machines")),)
 
     @cached_property
     def found(self) -> Machine:

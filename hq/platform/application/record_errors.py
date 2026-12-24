@@ -7,9 +7,10 @@ dependency, since it is the only text an adapter answers with.
 """
 
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from .refusal_codes import Code
+lazy from .ui import ended
 
 # A sentence HQ wrote: a ``str``, which HQ's mypy reads as ``Written`` and
 # holds every value passed for one to (tools/lint/mypy_sentence.py).
@@ -57,13 +58,19 @@ class RecordNotFound(HostRefusal, LookupError):
     code = Code.NOT_FOUND
 
 
-def one_of[T](items: Iterable[T], matches: Callable[[T], bool], missing: Sentence) -> T:
+def missing(noun: Sentence, named_by: Sentence) -> RecordNotFound:
+    """The refusal of a name no record of a kind has, read or acted on."""
+
+    return RecordNotFound(cast("Sentence", ended(f"HQ holds no {noun} by that {named_by}")))
+
+
+def one_of[T](items: Iterable[T], matches: Callable[[T], bool], refusal: Sentence) -> T:
     """The first of a read's ``items`` that ``matches``, or the refusal that none does."""
 
     for item in items:
         if matches(item):
             return item
-    raise RecordNotFound(missing)
+    raise RecordNotFound(refusal)
 
 
 class RecordConflict(HostRefusal):

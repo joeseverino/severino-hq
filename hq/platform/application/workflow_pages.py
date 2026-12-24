@@ -19,6 +19,7 @@ from .labels import Listed
 from .page_body import History, Section, Steps
 from .pages import PageAction, offered
 from .projection import projection_scope
+from .quoted import Quoted
 from .routes import reverse
 from .security import web_principal
 from .sequences import named
@@ -95,7 +96,7 @@ def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:
         Fact("Changes", tuple(changes)),
         *(Fact(each.label, each.answer) for each in held.weighed),
         Fact("Acts on", Listed(*on)),
-        Fact("Asked", Listed(asked_by or None, row.opened_at) if row else None),
+        Fact("Asked", Listed(Quoted(asked_by) or None, row.opened_at) if row else None),
     )
 
 

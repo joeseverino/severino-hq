@@ -36,7 +36,8 @@ from hq.domains.control_plane.models import (
     ReadRequest,
 )
 from hq.platform.application import capabilities, instances, sequences
-from hq.platform.application.automation_runs import capability_name, operation_registry
+from hq.platform.application.automation_adoption import operation_registry
+from hq.platform.application.automation_runs import capability_name
 from hq.platform.application.command_routes import command_reach, command_url
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.findings import rules

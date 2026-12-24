@@ -50,6 +50,16 @@ type Web struct {
 	// ClientKey is what holds HQ's sign-in key (ClientKeyOf), live; a copy's
 	// is always a file (key).
 	ClientKey ClientKey
+	// Handoff is the host directory the web waits for its listener in
+	// (WebHandoffs). Without one, a copy's or a drill's, it serves on a listener
+	// of its own.
+	Handoff string
+	// Name is the web container's, hostcore.Container where it is empty.
+	Name string
+	// Overlaps is that another web serves while this one's release phase
+	// migrates, which keeps no database: what that web writes would be lost
+	// with it.
+	Overlaps bool
 	// Copy, when set, runs the containers on a copy of production rather
 	// than on it: the rehearsal's.
 	Copy *Copy
@@ -98,9 +108,17 @@ const Spool = "/spool"
 
 // WebSocketDir is the directory of the web's own sockets, its probe among them
 // (hq/config/serve.py PROBE_SOCKET), which the image makes HQ's account's
-// alone. The root is read-only, so it is given a tmpfs of its own there,
-// with the same owner and mode.
+// alone. The root is read-only, so it is given its handoff directory there,
+// or a tmpfs of its own with the same owner and mode.
 const WebSocketDir = "/run/hq-web"
+
+// ProbeSocket is where a web answers for itself, whichever web holds the
+// port, and readyURL what its health asks there, as the image's HEALTHCHECK
+// does.
+const (
+	ProbeSocket = WebSocketDir + "/ready.sock"
+	readyURL    = "http://127.0.0.1:8000/health/ready/"
+)
 
 // webSocketTmpfs is the --tmpfs value for WebSocketDir.
 func webSocketTmpfs() string {
@@ -126,21 +144,25 @@ func (w Web) name() string {
 	if w.Copy != nil {
 		return w.Copy.Name
 	}
-	return hostcore.Container
+	return cmp.Or(w.Name, hostcore.Container)
 }
 
-// Args are the web container's `docker run` arguments, after "docker". Live,
-// it is removed when it stops and has no restart policy: the unit restarts
-// it, so one thing decides when HQ runs. A copy's runs detached and stays
-// until the rehearsal removes it, so its log outlives its exit.
+// Args are the web container's `docker run` arguments, after "docker". It has
+// no restart policy: the unit restarts it, so one thing decides when HQ runs.
+// It runs detached and stays until what ran it removes it, so its log
+// outlives its exit, and a live one outlives the program that started it.
 func (w Web) Args() []string {
 	box := w.container()
 	box.healthStart = cmp.Or(w.StartPeriod, HealthStartPeriod)
-	if w.Copy != nil {
-		box.detached, box.kept = true, true
-	} else {
+	box.detached, box.kept = true, true
+	if w.Copy == nil {
 		// The real socket peer reaches HQ, not a bridge gateway address.
 		box.hostNetwork = true
+	}
+	if w.Handoff != "" {
+		box.tmpfs = nil
+		box.lend(writable(w.Handoff, WebSocketDir))
+		box.tell(handoffEnv, WebSocketDir+"/"+handoffSocket)
 	}
 	return box.arguments()
 }
@@ -153,7 +175,7 @@ func (w Web) Args() []string {
 func (w Web) ReleaseArgs(command ...string) []string {
 	box := w.container()
 	box.name += ReleaseSuffix
-	if w.Copy == nil {
+	if w.Copy == nil && !w.Overlaps {
 		box.tell("SEVERINO_SCHEMA_SNAPSHOT", "/data/"+SchemaSnapshot)
 	}
 	if box.args = command; len(command) == 0 {

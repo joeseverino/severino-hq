@@ -14,13 +14,16 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
+from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource
+from hq.domains.expenses.models import Expense
+from hq.platform.core.demo_mode import demo_scope
 from hq.platform.core.testing import operator
 
 from .. import approvals
-from ..approvals import APPROVE, MAX_PENDING_PER_ACTOR, Approval, Approved
+from ..approvals import APPROVE, MAX_PENDING_PER_ACTOR, REJECT, Approval, Approved
 from ..capabilities import command_spec, execute_approved, execute_capability, validate_command
 from ..held_answer import pending
+from ..held_reads import get_held
 from ..infrastructure import save_adopted
 from ..sealing import Sealed, sealer
 from ..security import (
@@ -132,6 +135,30 @@ class HeldRequestTests(TestCase):
         refused = pressed(APPROVE, approval_id=str(held.id), principal=an_operator(held.requested_actor))
         self.assertEqual(refused["error"]["code"], "forbidden")
 
+    def test_a_request_whose_call_is_refused_waits_unapproved(self):
+        """Demo data on, which no edit of a record holding a private value runs under."""
+
+        expense = Expense.objects.create(vendor="Example Host", item="A server", date=timezone.localdate())
+        CapabilityRule.objects.create(subject="example-agent", capability="expense.update", rule="approve")
+        agent = Principal("example-agent", "mcp", frozenset(command_spec("expense.update").required_capabilities))
+        asked = execute_capability(
+            "expense.update",
+            keyed({"date": "2026-07-25", "vendor": "Example Store", "item": "Cable"}),
+            principal=agent,
+            target=expense.pk,
+        )
+        held = ApprovalRequest.objects.get(pk=asked["approval"]["id"])
+
+        person = an_operator()
+        with demo_scope(showing=True):
+            (approve, _reject) = approvals.offers(person, (held,))[held.pk].actions
+            refused = pressed(APPROVE, approval_id=str(held.pk))
+
+        self.assertFalse(refused["ok"], refused)
+        self.assertTrue(approve.refusal)
+        held.refresh_from_db()
+        self.assertEqual(held.state, ApprovalRequest.State.PENDING)
+
     def test_the_sweep_leaves_a_live_request_and_marks_one_nobody_answered_lapsed(self):
         from ..approvals import lapse_expired
 
@@ -141,9 +168,10 @@ class HeldRequestTests(TestCase):
         self.assertEqual(pending(principal=cli_principal()), (held,))
 
         def decided_meanwhile(row):
-            return bool(ApprovalRequest.objects.filter(pk=row.pk).update(state="rejected", decided_at=timezone.now()))
+            ApprovalRequest.objects.filter(pk=row.pk).update(state="rejected", decided_at=timezone.now())
+            return ApprovalRequest.State.EXPIRED
 
-        with patch("hq.platform.application.approvals.ended_under", side_effect=decided_meanwhile):
+        with patch("hq.platform.application.approvals.stands", side_effect=decided_meanwhile):
             self.assertEqual(lapse_expired(), 0, "a decision taken meanwhile was overwritten")
         held.expires_at = timezone.now() - timezone.timedelta(minutes=1)
         held.state, held.decided_at = ApprovalRequest.State.PENDING, None
@@ -152,6 +180,19 @@ class HeldRequestTests(TestCase):
         self.assertEqual(lapse_expired(), 1)
         held.refresh_from_db()
         self.assertEqual(held.state, ApprovalRequest.State.EXPIRED)
+
+    def test_a_request_past_its_expiry_reads_expired_before_the_sweep_and_the_same_ask_waits_anew(self):
+        held = self.held()
+        ApprovalRequest.objects.filter(pk=held.pk).update(expires_at=timezone.now() - timezone.timedelta(minutes=1))
+
+        said = get_held(str(held.pk), principal=mcp_principal())
+        self.assertEqual((said["state"], said["answer"]["error"]["code"]), ("expired", "expired"))
+        self.assertFalse(pressed(REJECT, approval_id=str(held.pk))["ok"])
+        again = execute_capability(
+            "infrastructure.resource.reconcile", reconcile_payload(), principal=mcp_principal(), target=POLICY_KEY
+        )
+        self.assertNotEqual(again["approval"]["id"], str(held.pk))
+        self.assertEqual(again["approval"]["state"], "pending")
 
     def test_running_a_change_approved_takes_a_persons_approval_not_a_principal(self):
         name, wanted = "infrastructure.resource.update", update_payload(policy_document("group:else"))

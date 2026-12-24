@@ -8,7 +8,6 @@ docs/Architecture.md, "Running a playbook".
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, make_dataclass
-from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, NamedTuple, NotRequired, TypedDict
 
@@ -32,19 +31,17 @@ lazy from hq.domains.control_plane.providers import validate_spec
 lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.core.attribution import own_operation
 
-from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
+from .automation_manifest import sorted_unique
 from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
 from .command_target import Addressed
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
-from .process_caches import kept
-from .quoted import Quoted
 from .record_errors import HostRefusal
 from .security import Capability, Principal
 lazy from . import automation_adoption, pages
-lazy from .absence import Unreadable
 lazy from .action_links import Press
 lazy from .approval_subjects import Change, every_call
+lazy from .automation_adoption import AdoptedProcedure, operation_registry
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flow, waiting_changes
 lazy from .automation_verdict import (
     APPLICABLE,
@@ -60,9 +57,8 @@ lazy from .capability_policy import permit
 lazy from .command_routes import command_url
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
-lazy from .labels import prose, say
-lazy from .moments import Span
-lazy from .playbook_about import about, reading_words, run_preview, run_said
+lazy from .labels import say
+lazy from .playbook_about import about, in_line, reading_words, run_preview, run_said, terms
 lazy from .playbook_reach import delegated_hosts, reachable, resolved_hosts
 lazy from .resource_operations import (
     Prepared,
@@ -81,23 +77,6 @@ if TYPE_CHECKING:
     from .pages import PageAction
 
 
-# One catalog at a time: a process builds its commands from the catalog
-# adopted now, and builds them anew once another is.
-@kept
-def _registry(generation: str) -> OperationRegistry:
-    return OperationRegistry(automation_adoption.manifests(generation))
-
-
-def operation_registry(generation: str | None = None) -> OperationRegistry:
-    """Every procedure of the adopted catalog, by id, built once per adoption.
-
-    ``generation`` is the catalog's digest (``automation_adoption.generation``),
-    read now when not given.
-    """
-
-    return _registry(automation_adoption.generation() if generation is None else generation)
-
-
 # The variant of a playbook's run command that runs it again as it ran.
 AGAIN = "again"
 # The word of a run's input that makes it a preview, run in Ansible's check
@@ -108,14 +87,14 @@ RUN_HERE = "Run playbook"
 RUN_START, RUN_END = "automation.", ".run"
 
 
-def manifest_of(named: Mapping[str, Any] | None) -> OperationManifest | None:
+def manifest_of(named: Mapping[str, Any] | None) -> AdoptedProcedure | None:
     """The adopted playbook a run's input or a record's spec names by its
     ``operation``; None where none adopted is named."""
 
     return operation_registry().get(str((named or {}).get("operation", "")))
 
 
-def playbook_named(capability: str) -> OperationManifest | None:
+def playbook_named(capability: str) -> AdoptedProcedure | None:
     """The adopted playbook a run of ``capability`` runs, None for none."""
 
     return next((each for each in operation_registry().values() if capability_name(each.id) == capability), None)
@@ -202,7 +181,7 @@ class RunCommand:
 
     Closed like every command, so a playbook path, an inventory, extra-vars or
     another path sent beside the parameters is refused, and the playbook's
-    input type refuses one sent inside them (``automation_manifest._closed``).
+    input type refuses one sent inside them (``automation_inputs``).
     """
 
     hosts: Annotated[Hosts, MACHINES]
@@ -216,7 +195,7 @@ class RunCommand:
     check: Annotated[Preview, PREVIEW] = False
 
 
-def command_type(manifest: OperationManifest) -> type[RunCommand]:
+def command_type(manifest: AdoptedProcedure) -> type[RunCommand]:
     """The command one procedure is run with: the run's own fields, its
     parameters as its manifest's input type, and the retry key of a change."""
 
@@ -248,13 +227,13 @@ def command_type(manifest: OperationManifest) -> type[RunCommand]:
     )
 
 
-def pinned(manifest: OperationManifest) -> dict[str, Any]:
-    """The manifest as its record's spec holds it: what a run binds to.
+def pinned(manifest: AdoptedProcedure) -> dict[str, Any]:
+    """The playbook as its record's spec holds it: what a run binds to.
 
-    Every field but the input type, which its schema's digest stands for, so a
-    new revision or a changed input moves the spec and with it what a held run
-    is measured against, and but its finding rules and readings, which say
-    where it is offered and what to read back, and nothing of what a run does.
+    Its inputs' schema stands as its digest, so a new revision or a changed
+    input moves the spec and with it what a held run is measured against.
+    Left out are its title and files, which its revision pins, and its finding
+    rules and readings, which say where it is offered and what to read back.
     """
 
     return validate_spec(
@@ -264,7 +243,10 @@ def pinned(manifest: OperationManifest) -> dict[str, Any]:
                 mode="json",
                 exclude={
                     "id",
-                    "input_type",
+                    "title",
+                    "inputs",
+                    "files",
+                    "shared",
                     "privilege",
                     "fixes",
                     "investigates",
@@ -308,7 +290,7 @@ def run_profile(operation: OperationRequest) -> str:
 _BOUND: Final = ("operation", "revision", "parameters", "hosts", "correlation")
 
 
-def _bound(manifest: OperationManifest, command: RunCommand, hosts: tuple[str, ...]) -> dict[str, Any]:
+def _bound(manifest: AdoptedProcedure, command: RunCommand, hosts: tuple[str, ...]) -> dict[str, Any]:
     """What a run of ``command`` binds to: the procedure, its parameters as
     validated, and its ``hosts`` as resolved."""
 
@@ -322,7 +304,7 @@ def _bound(manifest: OperationManifest, command: RunCommand, hosts: tuple[str, .
     }
 
 
-def running(manifest: OperationManifest, command: RunCommand | None, hosts: tuple[str, ...]) -> Change | None:
+def running(manifest: AdoptedProcedure, command: RunCommand | None, hosts: tuple[str, ...]) -> Change | None:
     """What a run is about and measured against: the procedure as the catalog
     adopted now pins it, the parameters as validated and the hosts as they
     resolve now, refused where it could not run (``runnable``). Read
@@ -344,7 +326,7 @@ def running(manifest: OperationManifest, command: RunCommand | None, hosts: tupl
     return Change(kind=OPERATION_KIND, key=resource_key(manifest.id), read=read, again=True)
 
 
-def run_ends(manifest: OperationManifest, _held: object = None) -> str:
+def run_ends(manifest: AdoptedProcedure, _held: object = None) -> str:
     """What ends a held run of ``manifest`` before a person decides it:
     adopting the scan that waits, where it changes the playbook, which
     stales the run (``running``)."""
@@ -352,7 +334,7 @@ def run_ends(manifest: OperationManifest, _held: object = None) -> str:
     return ADOPTING if manifest.id in waiting_changes() else ""
 
 
-def request_run(manifest: OperationManifest, command: RunCommand, *, consented: Consented, change: Change) -> RunAsked:
+def request_run(manifest: AdoptedProcedure, command: RunCommand, *, consented: Consented, change: Change) -> RunAsked:
     """Queue one run of ``manifest`` for the automation worker. A read takes
     no retry key: asked again while it waits, it is answered with that run."""
 
@@ -362,7 +344,7 @@ def request_run(manifest: OperationManifest, command: RunCommand, *, consented: 
 
 @transaction.atomic
 def queue_run(
-    manifest: OperationManifest,
+    manifest: AdoptedProcedure,
     bound: dict[str, Any],
     *,
     reason: str,
@@ -385,7 +367,7 @@ def queue_run(
 
 
 def queue_own(
-    manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str, flow: Flow | None = None
+    manifest: AdoptedProcedure, bound: dict[str, Any], *, principal: Principal, once: str, flow: Flow | None = None
 ) -> str:
     """Queue a run HQ asks for itself, as ``principal``, once for ``once``, a
     step of ``flow``. Why none was, as a page says it, such as that no worker
@@ -400,7 +382,7 @@ def queue_own(
 
 
 def queue_read(
-    manifest: OperationManifest,
+    manifest: AdoptedProcedure,
     *,
     principal: Principal,
     once: str,
@@ -423,13 +405,13 @@ def queue_read(
 READS = "automation.reads"
 
 
-def readers(kind: str) -> tuple[OperationManifest, ...]:
+def readers(kind: str) -> tuple[AdoptedProcedure, ...]:
     """The adopted playbooks HQ runs itself to take ``kind``, by id (``reads``)."""
 
     return tuple(manifest for _id, manifest in sorted(operation_registry().items()) if reads(manifest, kind))
 
 
-def reads(manifest: OperationManifest, kind: str) -> bool:
+def reads(manifest: AdoptedProcedure, kind: str) -> bool:
     """Whether HQ runs ``manifest`` itself to take ``kind``: a read whose
     sidecar names the reading among those it states and that asks for no
     input, so HQ's run is the one anybody could ask for."""
@@ -439,7 +421,7 @@ def reads(manifest: OperationManifest, kind: str) -> bool:
 
 @transaction.atomic
 def queue_follow_up(
-    manifest: OperationManifest, bound: dict[str, Any], *, asked: OperationRequest, once: str
+    manifest: AdoptedProcedure, bound: dict[str, Any], *, asked: OperationRequest, once: str
 ) -> OperationRequest:
     """Queue the run another operation carries as its own next step, as that
     operation's requester and its approver, once for ``once``, a step of the
@@ -457,7 +439,7 @@ def queue_follow_up(
 
 
 def _enqueue_run(
-    manifest: OperationManifest,
+    manifest: AdoptedProcedure,
     bound: dict[str, Any],
     principal: Principal,
     *,
@@ -490,7 +472,7 @@ def run_authority(effect: str) -> Capability:
     return Capability.READ if effect == Effect.READ else Capability.MANAGE_INFRASTRUCTURE
 
 
-def may_run(manifest: OperationManifest, principal: Principal) -> None:
+def may_run(manifest: AdoptedProcedure, principal: Principal) -> None:
     """Refuse a principal the playbook's own run command would refuse: its
     authority, and an agent's rule that keeps it off that command."""
 
@@ -595,23 +577,23 @@ def playbooks_on(machine: str, principal: Principal) -> tuple[PlaybookHere, ...]
     return tuple(sorted(found, key=lambda each: each.title.casefold()))
 
 
-def asks_nothing(manifest: OperationManifest) -> bool:
+def asks_nothing(manifest: AdoptedProcedure) -> bool:
     """Whether a run of ``manifest`` can be asked with no input of its own."""
 
-    return not any(each.is_required() for each in manifest.input_type.model_fields.values())
+    return not any(each.required for each in manifest.inputs.values())
 
 
-def reads_what_is_named(manifest: OperationManifest, named: Iterable[str]) -> bool:
+def reads_what_is_named(manifest: AdoptedProcedure, named: Iterable[str]) -> bool:
     """Whether a run of ``manifest`` given the inputs ``named`` reads what
     they name: an input left to its default has the playbook read what it
     picks (the newest pull, not the one asked about), while one it requires
     is the reader's to fill."""
 
     given = set(named)
-    return all(name in given for name, each in manifest.input_type.model_fields.items() if not each.is_required())
+    return all(name in given for name, each in manifest.inputs.items() if not each.required)
 
 
-def playbooks_for(rule: str, machine: str) -> Iterable[OperationManifest]:
+def playbooks_for(rule: str, machine: str) -> Iterable[AdoptedProcedure]:
     """Adopted playbooks for the finding's rule that can run on the machine now."""
 
     return (
@@ -621,53 +603,23 @@ def playbooks_for(rule: str, machine: str) -> Iterable[OperationManifest]:
     )
 
 
-# What a manifest's ``retry`` lets a run that stopped without a known
-# outcome do, in every page's words.
-RETRY_WORDS = {
-    "never": "Never",
-    "observe_first": "Only once the machines are looked at",
-    "safe": "Safe to run again",
-}
-
-
-def stated_words(statements: tuple[str, ...]) -> Quoted:
-    """An author's statements as one text, each a sentence: still theirs."""
-
-    return Quoted(prose(*map(ended, statements)))
-
-
-def timeout_words(timeout_seconds: object) -> str:
-    """How long a run of a playbook has, in every page's words: "10 minutes"."""
-
-    try:
-        return Span(timedelta(seconds=float(str(timeout_seconds))))
-    except ValueError:
-        return Unreadable("not a length of time").words
-
-
-def access_words(privilege: str | None) -> str:
-    """What a run may do on a machine beyond its login, in every page's words:
-    sudo as the profile ``privilege`` names, or none."""
-
-    return f"sudo ({privilege})" if privilege else "No sudo"
-
-
-def _reviewed_notes(manifest: OperationManifest) -> tuple[str, ...]:
+def _reviewed_notes(manifest: AdoptedProcedure) -> tuple[str, ...]:
     """What the adopted catalog says of a run: what it may do on a machine,
     how long it has, what it checks before it works, how it shows it worked,
     how a failed one is recovered and whether it is run again, for an agent
     to read before it asks, as a person reads them on the command's page."""
 
-    said = (
-        ("Before it works, the playbook checks:", manifest.preconditions),
-        ("It shows it worked when:", manifest.verification),
-        ("If it fails:", manifest.recovery),
+    said = terms(manifest)
+    leads = (
+        ("Before it works, the playbook checks:", said["preconditions"]),
+        ("It shows it worked when:", said["verification"]),
+        ("If it fails:", said["recovery"]),
     )
     return (
-        ended(f"Access: {access_words(manifest.privilege)}"),
-        ended(f"Timeout: {timeout_words(manifest.timeout_seconds)}"),
-        *(f"{lead} {stated_words(statements)}" for lead, statements in said if statements),
-        ended(f"Retry: {RETRY_WORDS[manifest.retry]}"),
+        ended(f"Access: {said['access']}"),
+        ended(f"Timeout: {said['timeout']}"),
+        *(f"{lead} {in_line(statements)}" for lead, statements in leads if statements),
+        ended(f"Retry: {said['retry']}"),
     )
 
 
@@ -677,7 +629,7 @@ PREVIEW_NOTE = (
 )
 
 
-def _reading_notes(manifest: OperationManifest) -> tuple[str, ...]:
+def _reading_notes(manifest: AdoptedProcedure) -> tuple[str, ...]:
     """Which reading a run of ``manifest`` states, for an agent to read back once it ends."""
 
     return tuple(
@@ -686,7 +638,7 @@ def _reading_notes(manifest: OperationManifest) -> tuple[str, ...]:
     )
 
 
-def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> CapabilitySpec:
+def _capability(manifest: AdoptedProcedure, titles: Mapping[str, str]) -> CapabilitySpec:
     name = capability_name(manifest.id)
     longest = ApprovalRequest._meta.get_field("capability").max_length
     if longest is not None and len(name) > longest:

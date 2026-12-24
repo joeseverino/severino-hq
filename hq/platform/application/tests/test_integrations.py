@@ -8,7 +8,6 @@ from unittest import mock
 from django.test import TestCase
 
 from hq.domains.projects.models import Project
-from hq.domains.projects.specs import ProjectQuery
 from hq.platform.application.projection import page_of
 
 from ..capabilities import CapabilitySpec
@@ -91,7 +90,7 @@ class IntegrationGraphTests(TestCase):
             "Records",
             "Synthetic records.",
             Capability.READ,
-            listing=ListRead(lambda **kwargs: page_of([]), ProjectQuery, SyntheticRecord),
+            listing=ListRead(lambda **kwargs: page_of([]), item=SyntheticRecord),
         )
         capabilities = (
             CapabilitySpec(

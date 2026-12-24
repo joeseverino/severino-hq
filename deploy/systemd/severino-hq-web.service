@@ -8,7 +8,11 @@ Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Deployme
 # live-restore keeps the container running through it. hq-host attaches to
 # that container again, and a container the restart did end fails the unit.
 Wants=docker.service
-After=docker.service network-online.target
+After=docker.service network-online.target severino-hq-web.socket
+# HQ's port, which hq-host hands to the container once it is healthy. Stopping
+# the socket stops HQ and leaves the port closed; stopping this unit alone
+# leaves it to start again on the next request.
+Requires=severino-hq-web.socket
 # Not ordered after the renderer, which restarts this unit when the
 # environment changes: an ordering would have that restart wait for the
 # render that asked for it. hq-host waits for the rendered file instead, so a
@@ -22,13 +26,24 @@ Type=notify
 NotifyAccess=main
 User=root
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host run-web
+# A reload runs another web and hands it HQ's port while this one serves. The
+# command asks this unit's main process for it and waits for the answer, so a
+# reload that did not hand over fails, and HQ goes on as it was.
+ExecReload=/usr/local/lib/severino-hq/deploy/bin/hq-host hand-over
+# Where it is asked (WebAsksDir in controller/host/layout.go).
+RuntimeDirectory=severino-hq-web
 # The wait for the environment (four minutes), the release phase's migration
-# (three) and the image's start period.
+# (three) and the image's start period. It bounds a reload too, past
+# hq-host's own bound on one (AskBound in controller/host/layout.go).
 TimeoutStartSec=9min
 # Past hq-host's own bound on a stop (StopBound in controller/host/layout.go),
 # so hq-host ends the stop, never systemd's kill, which would leave the
 # container running for the next start to wait on.
 TimeoutStopSec=30s
+# A stop is hq-host's alone. The default signals every process of the unit, so
+# it can end the docker client hq-host stops the container with before Docker
+# has heard it.
+KillMode=mixed
 Restart=always
 RestartSec=5s
 # Once HQ is ready, hq-host pings the watchdog on every health poll that reads

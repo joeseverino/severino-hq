@@ -5,17 +5,14 @@ from typing import override
 from django.db.models import Q, QuerySet
 
 from hq.domains.docs_index import services as documentation
-from hq.domains.docs_index.services import DocumentationRow
 from hq.platform.application.contracts import Effect
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
-    DetailRead,
     ListFilter,
     ListRead,
     ListSort,
     ResourceSpec,
 )
-from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.sensitivity import untold_docs
@@ -48,10 +45,6 @@ class DocumentationSearch(SearchDefinition):
     @override
     def untold(self, principal: Principal) -> QuerySet[DocumentationRecord] | None:
         return untold_docs(principal)
-
-
-class DocumentationQuery(BoundedQuery):
-    query: SearchText = None
 
 
 # Each order the list is read in, the first where none is asked.
@@ -87,15 +80,11 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Sensitivity-aware documentation pointers indexed by HQ.",
             Capability.READ,
             listing=ListRead(
-                documentation.list_documentation,
-                DocumentationQuery,
-                DocumentationRow,
+                documentation.DOCS,
                 sorts=SORTS,
                 filters=FILTERS,
                 totals=documentation.list_totals,
             ),
-            detail=DetailRead(documentation.get_documentation, example="rb-upgrade-containers"),
-            identifier="doc_id",
             pass_principal=True,
             search=DocumentationSearch.of(
                 DocumentationRecord,

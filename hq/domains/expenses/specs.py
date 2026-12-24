@@ -3,9 +3,7 @@
 from django.db.models import Q
 
 from hq.domains.expenses import services as expenses
-from hq.domains.expenses.services import ExpenseRecord
 from hq.platform.application.integration_specs import (
-    DetailRead,
     ListFilter,
     ListRead,
     ListSort,
@@ -13,17 +11,10 @@ from hq.platform.application.integration_specs import (
     ResourceSpec,
 )
 from hq.platform.application.projection import years_of
-from hq.platform.application.records.fields import RecordId
-from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
 
 from .models import EXPENSE_CATEGORY_CHOICES, Expense
-
-
-class ExpenseQuery(BoundedQuery):
-    query: SearchText = None
-
 
 # Each order the list is read in, the first where none is asked.
 SORTS = (
@@ -70,17 +61,12 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Expense records with stable relationship identifiers.",
             Capability.READ,
             listing=ListRead(
-                expenses.list_expenses,
-                ExpenseQuery,
-                ExpenseRecord,
+                expenses.EXPENSES,
                 sorts=SORTS,
                 filters=FILTERS,
                 toggles=(NO_RECEIPT,),
                 totals=expenses.list_totals,
             ),
-            detail=DetailRead(expenses.get_expense, example=1),
-            identifier="id",
-            identifier_type=RecordId,
             pass_principal=True,
             search=SearchDefinition.of(
                 Expense,

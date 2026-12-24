@@ -5,13 +5,11 @@ from django.db.models import Exists, OuterRef, Q
 from hq.domains.content.models import ContentItem
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects import services as projects
-from hq.domains.projects.services import ProjectRow
 from hq.platform.application import dependency_updates, pull_requests, registry_import
 from hq.platform.application.contracts import Effect
 from hq.platform.application.domains import records_of
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
-    DetailRead,
     ListFilter,
     ListRead,
     ListSort,
@@ -19,7 +17,6 @@ from hq.platform.application.integration_specs import (
     ResourceSpec,
 )
 from hq.platform.application.records.commands import acts_on
-from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
 
@@ -84,10 +81,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             tools=("github_app",),
         ),
     )
-
-
-class ProjectQuery(BoundedQuery):
-    query: SearchText = None
 
 
 def _without(relation: str) -> Q:
@@ -164,7 +157,7 @@ FILTERS = (
 )
 
 # Each order the list is read in, the first where none is asked. Archived
-# projects come last in every one, ranked so by ``list_projects``.
+# projects come last in every one, ranked so by ``projects.PROJECTS``.
 SORTS = (
     ListSort("name", "Name A–Z", ("archive_rank", "name"), example=_archived_last),
     *(
@@ -187,15 +180,11 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Projects and their safe cross-domain relationships.",
             Capability.READ,
             listing=ListRead(
-                projects.list_projects,
-                ProjectQuery,
-                ProjectRow,
+                projects.PROJECTS,
                 sorts=SORTS,
                 filters=FILTERS,
                 toggles=(NEEDS_OUTPUT, NO_CONTENT, NO_DOCS, UPDATES_ON),
             ),
-            detail=DetailRead(projects.get_project, example="media-server"),
-            identifier="slug",
             search=SearchDefinition.of(
                 Project,
                 "slug",

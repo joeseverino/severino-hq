@@ -86,11 +86,12 @@ def static_live_needs_debug(app_configs=None, **kwargs):
 
 @checks.register(checks.Tags.urls)
 def every_page_is_reached(app_configs=None, **kwargs):
-    """A page nothing links to is one no reader finds."""
+    """A page nothing links to is one no reader finds, and one below no other opens with no way back."""
     return [
         checks.Error(
-            f"No link reaches the page {name!r}.",
-            hint="Give it a NavigationItem in its domain's declaration, or a page_trail naming the page it opens from.",
+            f"The page {name!r} hangs from no other.",
+            hint="Give it a NavigationItem in its domain's declaration, a page_trail naming the page it opens from, "
+            "or, for a page of one record, its resource a web_route.",
             id="hq.E120",
         )
         for name in unreached_pages()

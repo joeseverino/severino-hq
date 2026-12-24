@@ -10,6 +10,7 @@ from django import template
 from hq.platform.application.describe import Describe
 from hq.platform.core.template_parts import Example, Part, Purpose, slotted
 lazy from hq.platform.application import history
+lazy from hq.platform.application.held_answer import request_url
 lazy from hq.platform.application.pages import offered_now
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core.models import AuditLog
@@ -81,7 +82,7 @@ def _chain() -> dict[str, Any]:
         created_at=decided + timedelta(seconds=52),
         metadata={"actor": "example-worker", "interface": "controller"},
     )
-    approving = history.HistoryLine(decided, events=rows, opens=reverse("approvals:request", args=[approval]))
+    approving = history.HistoryLine(decided, events=rows, opens=request_url(approval))
     finished = history.HistoryLine(ended.created_at, events=(ended,), opens="/example/run/", began=decided)
     return {"groups": (history.HistoryGroup((approving, finished)),)}
 

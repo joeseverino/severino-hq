@@ -5,7 +5,6 @@ it as it is. The list is a database union, so a page costs the same however
 much work has run.
 """
 
-import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -42,13 +41,14 @@ from .tone import Phrase, Tone, Toned
 lazy from . import automation_adoption, held_answer, pages
 lazy from .action_links import Press
 lazy from .automation_runs import run_authority, run_profile
-lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
+lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, controller_standing, swept
 lazy from .capabilities import capability_spec
 lazy from .controller import held
 lazy from .derivations import as_of
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .labels import dotted
+lazy from .moments import Span
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
@@ -113,6 +113,7 @@ class WorkRun:
     created_at: datetime
     started: datetime | None
     finished: datetime | None
+    # How long it worked, in seconds (``_worked``).
     duration: float | None
     # What a run shows for itself; empty for a job.
     evidence: RunEvidence = field(default_factory=RunEvidence)
@@ -438,14 +439,17 @@ def _kinds() -> list[WorkKind]:
 
 
 def _untaken(operation: OperationRequest, seen: JobState) -> str:
-    """What a run or scan that waits is waiting for, in a sentence, while the
-    playbook worker that takes it does not report; "" while it does, or
-    for anything else. Read once per profile for a page."""
+    """What a queued operation waits for, in a sentence, while the worker that
+    takes it (its profile's playbook worker, else the controller) does not
+    report; "" for any other. Read once per worker for a page."""
 
-    if seen != JobState.QUEUED or operation.action not in AUTOMATION_WORK:
+    if seen != JobState.QUEUED:
         return ""
-    profile = run_profile(operation)
-    return read_once(f"work_runs.untaken.{profile}", lambda: automation_standing(profile).cannot(""))
+    profile = run_profile(operation) if operation.action in AUTOMATION_WORK else ""
+    return read_once(
+        f"work_runs.untaken.{profile}",
+        lambda: (automation_standing(profile) if profile else controller_standing()).cannot(""),
+    )
 
 
 def _held(operation: OperationRequest, seen: JobState) -> str:
@@ -566,7 +570,7 @@ def job_run(job: Job, title: str = "", by: Attribution = NOBODY) -> WorkRun:
         created_at=job.created_at,
         started=job.started_at,
         finished=job.finished_at,
-        duration=job.duration_seconds,
+        duration=_worked(seen, job.started_at, job.finished_at, job.heartbeat_at, timezone.now()),
         percent=100 if seen == JobState.SUCCEEDED else job.percent,
     )
 
@@ -675,8 +679,10 @@ def asked_operation(key: str, action: str) -> Followed:
 
 def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> WorkRun:
     """One operation as the row every list of work draws; one that waits
-    while no worker will take it (``_untaken``) says it has not started, and
-    why, and one no claim is offered yet (``_held``) says why."""
+    while no worker takes it (``_untaken``), or that no claim is offered yet
+    (``_held``), says why. HQ refuses to ask an absent playbook worker for a
+    run, so one left waiting has not started; it goes on queueing work for an
+    absent controller, which waits its turn."""
 
     seen = seen_state(operation, now)
     untaken = _untaken(operation, seen)
@@ -686,10 +692,8 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
     # None once the record it was done to is gone, as a merge's pull request is.
     record = operation.resource
     claimed = operation.state == OperationState.CLAIMED
-    lapsed = seen == JobState.LOST and claimed
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
-    word = NOT_STARTED if untaken else PROBLEM_FOUND if problem else seen
-    started, finished = operation.claimed_at, operation.completed_at
+    word = NOT_STARTED if untaken and operation.action in AUTOMATION_WORK else PROBLEM_FOUND if problem else seen
     procedure = str(asked.get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),
@@ -702,10 +706,6 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         stated=stated(result),
         expected=str(status.get("expected_fingerprint_sha256") or ""),
         consumers=tuple(status.get("consumers") or ()),
-        # A run or a scan has a page of its own, where its record is.
-        raw=""
-        if operation.action in AUTOMATION_WORK or not result
-        else json.dumps(shown_result(result), indent=2, sort_keys=True, default=str),
     )
     return WorkRun(
         source=RUN,
@@ -716,13 +716,13 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         procedure=procedure,
         state=seen.value,
         word=word,
-        note=untaken or (STOPPED_REPORTING if lapsed else _said(operation, seen, problem, evidence)),
+        note=_said(operation, seen, untaken, problem, evidence),
         by=by,
         created_at=operation.created_at,
-        started=started,
-        finished=finished,
-        # A lapsed run was last heard from when its lease ran out.
-        duration=_seconds(started, finished or (operation.lease_expires_at if lapsed else now)),
+        started=operation.claimed_at,
+        finished=operation.completed_at,
+        # A run whose worker stopped was last heard from when its lease ran out.
+        duration=_worked(seen, operation.claimed_at, operation.completed_at, operation.lease_expires_at, now),
         evidence=evidence,
         effect=str((record.spec or {}).get("effect", "")) if record else "",
         resource=record.key if record else "",
@@ -737,14 +737,17 @@ def _kind_of(action: str, procedure: str) -> str:
     return capability_name(procedure) if action == OperationRequest.Action.RUN else action
 
 
-def _said(operation: OperationRequest, seen: JobState, problem: dict[str, Any] | None, evidence: RunEvidence) -> str:
-    """How an operation went, in a sentence: one not yet ended says only its
-    state, in the State column, unless no claim is offered it (``_held``); a
-    run's from how it ended (``run_said``); any other's the condition that
-    says what went wrong, else what its controller said."""
+def _said(
+    operation: OperationRequest, seen: JobState, untaken: str, problem: dict[str, Any] | None, evidence: RunEvidence
+) -> str:
+    """How an operation went, in a sentence: one not yet ended says that its
+    worker stopped, or what it waits for (``_untaken``, ``_held``), else only
+    its state, in the State column; a run's from how it ended (``run_said``);
+    any other's the condition that says what went wrong, else what its
+    controller said."""
 
     if operation.state in UNENDED:
-        return _held(operation, seen)
+        return STOPPED_REPORTING if seen == JobState.LOST else str(dotted(untaken, _held(operation, seen)))
     result = operation.result or {}
     if operation.action == OperationRequest.Action.RUN:
         return run_said(result, evidence)
@@ -763,10 +766,23 @@ def shown_result(result: dict[str, Any]) -> dict[str, Any]:
     return {**result, "status": {k: v for k, v in status.items() if k != "certificate_pem"}} if status else result
 
 
-def _seconds(start: datetime | None, end: datetime | None) -> float | None:
-    if start is None or end is None:
+def _worked(
+    seen: JobState, started: datetime | None, finished: datetime | None, heard: datetime | None, now: datetime
+) -> float | None:
+    """How long a piece of work worked, in seconds: so far while it runs, only
+    until it was last ``heard`` from once its worker stopped, and None before
+    it starts."""
+
+    if started is None:
         return None
-    return max(timedelta(0), end - start).total_seconds()
+    ended = min(moment for moment in (finished, heard if seen == JobState.LOST else None, now) if moment)
+    return max(timedelta(0), ended - started).total_seconds()
+
+
+def worked_for(seconds: float | None) -> str:
+    """How long a piece of work worked, as every page draws it; "" before it starts."""
+
+    return "" if seconds is None else Span(timedelta(seconds=seconds))
 
 
 def runs_on(host: str, limit: int = RECENT) -> list[WorkRun]:

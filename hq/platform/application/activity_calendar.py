@@ -17,9 +17,10 @@ if TYPE_CHECKING:
 
 # What a calendar day can be, its ringed states in the legend's order. "planned"
 # is a commitment not yet due; "missed" is one whose day has passed. They call
-# for opposite reactions, so each draws a ring of its own.
+# for opposite reactions, so each draws a ring of its own. "no-data" is a day its
+# source does not reach, so nothing says what happened on it.
 RINGED = ("planned", "missed")
-CALENDAR_STATES = frozenset({"done", "empty", *RINGED})
+CALENDAR_STATES = frozenset({"done", "empty", "no-data", *RINGED})
 
 
 @display
@@ -135,7 +136,11 @@ class ActivityCalendar:
         training is real work and shows as a filled dot, but crediting it here
         would let extra sessions paper over a schedule that is not being kept;
         counting days still ahead would make every Monday look like a failure.
+        Blank too while a planned day has no data, since the count would claim
+        the month without it.
         """
+        if any(day.planned and day.state == "no-data" for day in self._days):
+            return ""
         kept = sum(1 for day in self._days if day.planned and day.state == "done")
         due = kept + self.missed
         return f"{kept}/{due}" if due else ""

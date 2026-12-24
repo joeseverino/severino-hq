@@ -6,12 +6,10 @@ from django.db.models import Q
 
 from hq.domains.expenses.models import Expense
 from hq.domains.receipts import services as receipts
-from hq.domains.receipts.services import ReceiptRow
 from hq.platform.application.contracts import Effect
 from hq.platform.application.domains import records_of
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
-    DetailRead,
     Kept,
     ListRead,
     ListSort,
@@ -20,9 +18,7 @@ from hq.platform.application.integration_specs import (
 )
 from hq.platform.application.labels import adding
 from hq.platform.application.records.commands import acts_on
-from hq.platform.application.records.fields import RecordId
 from hq.platform.application.records.saves import as_sent
-from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
 
@@ -66,10 +62,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     )
 
 
-class ReceiptQuery(BoundedQuery):
-    query: SearchText = None
-
-
 def _unlinked() -> tuple[tuple[int, ...], tuple[int, ...]]:
     """A receipt matched to nothing, kept, and one that proves an expense, left out."""
 
@@ -104,10 +96,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Receipts",
             "Receipt metadata without file contents, storage paths, or URLs.",
             Capability.READ,
-            listing=ListRead(receipts.list_receipts, ReceiptQuery, ReceiptRow, sorts=SORTS, toggles=(UNLINKED,)),
-            detail=DetailRead(receipts.get_receipt, example=1),
-            identifier="id",
-            identifier_type=RecordId,
+            listing=ListRead(receipts.RECEIPTS, sorts=SORTS, toggles=(UNLINKED,)),
             search=SearchDefinition.of(
                 Receipt,
                 "pk",

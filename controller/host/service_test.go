@@ -11,8 +11,8 @@ import (
 
 // plumbing is each [Service] setting that gives a service nothing: what it
 // runs, when, and for how long. Any other is a row of the table below.
-var plumbing = []string{"Type", "ExecStart", "ExecStartPre", "Restart", "RestartSec", "NotifyAccess", "WatchdogSec", "SuccessExitStatus", "WorkingDirectory",
-	"TimeoutStartSec", "TimeoutStopSec", "RuntimeMaxSec", "StandardInput", "StandardOutput", "StandardError", "SystemCallErrorNumber"}
+var plumbing = []string{"Type", "ExecStart", "ExecStartPre", "ExecReload", "Restart", "RestartSec", "NotifyAccess", "WatchdogSec", "SuccessExitStatus", "WorkingDirectory",
+	"TimeoutStartSec", "TimeoutStopSec", "KillMode", "RuntimeMaxSec", "StandardInput", "StandardOutput", "StandardError", "SystemCallErrorNumber"}
 
 // settings is what systemd ends with for each [Service] setting of a shipped
 // unit or drop-in, the later over the earlier: a list, since a setting given
@@ -84,7 +84,8 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 		eventsUnit:                             nil,
 		"severino-hq-listener-restart.service": nil,
 		"severino-hq-unit@.service":            nil,
-		hostcore.WebUnit:                       nil,
+		// It is asked to hand over there.
+		hostcore.WebUnit: {"RuntimeDirectory=" + filepath.Base(WebAsksDir)},
 	}
 	shipped, err := Shipped(shippedUnits)
 	if err != nil {

@@ -12,7 +12,7 @@ from hq.platform.core.timestamped import TimestampedModel
 
 class SourceProposal(TimestampedModel):
     """What one scan of the automation source found: the procedures its
-    repository declares at one commit, as HQ judged them.
+    repository declares at one commit, as the worker reported them.
 
     A proposal is never adopted and never runnable; it says what adopting
     that commit would bring. Written by ``automation_sources.propose``, its
@@ -29,8 +29,8 @@ class SourceProposal(TimestampedModel):
     verified = models.BooleanField()
     verification_reason = models.CharField(max_length=40)
     author = models.CharField(max_length=39, blank=True)
-    # Each procedure as the worker read it with HQ's problems added, every
-    # file with its object id, and each path Ansible reads that no setting pins.
+    # Each procedure as the worker read it, every file with its object id, and
+    # each path Ansible reads that no setting pins.
     procedures = models.JSONField(default=list)
     files = models.JSONField(default=list)
     unpinned = models.JSONField(default=list)
@@ -64,7 +64,7 @@ class AdoptedCatalog(TimestampedModel):
     branch = models.CharField(max_length=200)
     revision = models.CharField(max_length=40)
     author = models.CharField(max_length=39, blank=True)
-    # Each procedure as adopted: its manifest's fields, its inputs, the
+    # Each procedure as adopted: its sidecar's terms, its inputs, the
     # commit it runs at, the files it runs and the files of that commit no
     # playbook runs, which it may read.
     procedures = StoredJSONField(default=list, load="hq.platform.application.automation_adoption.adopted_procedures")

@@ -5,7 +5,7 @@ A traceback can carry configuration and data, so the read is the audit log's
 an agent granted only READ hold.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, TypedDict
 
@@ -16,26 +16,19 @@ from hq.platform.core.models import ServerError, exception_class
 from . import releases
 from .alike import alike
 from .answer_fields import DateTime, PageUrl
-from .answers.page import ResourceCollection
 from .describe import Describe
 from .display_words import Code
 from .doors import Attribution
-from .integration_specs import DetailRead, ListRead, ListSort, ResourceSpec
+from .integration_specs import ListRead, ListSort, ResourceSpec, StoredRead
 from .labels import Listed
 from .moments import moment
-from .projection import guarded, iso, page_of
+from .projection import iso
 from .quoted import Quoted
-from .record_errors import RecordNotFound
-from .resources import BoundedQuery, SearchText
 from .search_contracts import SearchDefinition
 from .security import Capability
 from .tables import Cell, Field
 
 SERVER_ERRORS = "server_errors"
-
-
-class ServerErrorQuery(BoundedQuery):
-    query: SearchText = None
 
 
 class ServerErrorItem(TypedDict):
@@ -86,7 +79,7 @@ MESSAGE = Field[ServerErrorItem]("Message", lambda e: Quoted(e["message"]), kind
 REQUEST = Field[ServerErrorItem](
     "Request", lambda e: Listed(e["method"], Code(e["path"]), join="spaced"), kind="prose", cut=True
 )
-BY = Field[ServerErrorItem]("By", lambda e: e["by"], kind="prose")
+BY = Field[ServerErrorItem]("By", lambda e: Quoted(e["by"]), kind="prose")
 # The release production ran when it failed.
 RELEASE = Field[ServerErrorItem](
     "Release",
@@ -96,7 +89,7 @@ RELEASE = Field[ServerErrorItem](
 WHEN = Field[ServerErrorItem]("When", lambda e: moment(e["occurred_at"]), sort="occurred_at")
 
 
-def _item(error: ServerError, live_at: Callable[[Any], Any]) -> ServerErrorItem:
+def _item(error: ServerError) -> ServerErrorItem:
     who = Attribution(error.user.get_username() if error.user else error.actor, error.interface, through=error.actor)
     return {
         "error_id": error.error_id,
@@ -108,15 +101,10 @@ def _item(error: ServerError, live_at: Callable[[Any], Any]) -> ServerErrorItem:
         "by": who.asker if who else "",
         "exception": error.exception,
         "message": error.message,
-        "release": releases.link(found) if (found := live_at(error.occurred_at)) is not None else None,
+        "release": releases.link(found)
+        if (found := releases.timeline().live_at(error.occurred_at)) is not None
+        else None,
     }
-
-
-def list_errors(*, limit: int = 50) -> ResourceCollection:
-    """The errors kept, newest first."""
-
-    live_at = releases.timeline().live_at
-    return page_of(guarded(ServerError.objects.select_related("user")), limit, each=lambda error: _item(error, live_at))
 
 
 def while_live(release: Mapping[str, Any], *, limit: int = 50) -> list[RaisedWhileLive]:
@@ -141,7 +129,7 @@ def while_live(release: Mapping[str, Any], *, limit: int = 50) -> list[RaisedWhi
     }
     return [
         {
-            **_item(run.item, line.live_at),
+            **_item(run.item),
             "repeated": run.repeated,
             "fixed_by": _fixed_by(line, raised.get((run.item.exception, run.item.message, run.item.path))),
         }
@@ -158,13 +146,17 @@ def _fixed_by(line: releases.Timeline, last: datetime | None) -> releases.Releas
     return releases.link(after[-1]) if after else None
 
 
-def get_error(error_id: str) -> ServerErrorRecord:
-    """One error by its id."""
+def _record(error: ServerError) -> ServerErrorRecord:
+    return {**_item(error), "traceback": error.traceback}
 
-    error = ServerError.objects.select_related("user").filter(error_id=error_id).first()
-    if error is None:
-        raise RecordNotFound("No error is kept for that id.")
-    return {**_item(error, releases.timeline().live_at), "traceback": error.traceback}
+
+ERRORS = StoredRead(
+    ServerError.objects.select_related("user"),
+    _item,
+    "error_id",
+    record=_record,
+    example="c2cfb816eef73708fc2d71fa36d3fe3e",
+)
 
 
 def resources() -> tuple[ResourceSpec, ...]:
@@ -175,13 +167,9 @@ def resources() -> tuple[ResourceSpec, ...]:
             "The unhandled errors of the requests HQ failed, each by its id, with its traceback.",
             Capability.READ_AUDIT_LOG,
             listing=ListRead(
-                list_errors,
-                ServerErrorQuery,
-                ServerErrorItem,
+                ERRORS,
                 sorts=ListSort.both("-occurred_at", "Newest error", "Oldest error"),
             ),
-            detail=DetailRead(get_error, example="c2cfb816eef73708fc2d71fa36d3fe3e"),
-            identifier="error_id",
             # A request id pasted into HQ's search finds its error; the traceback is never indexed.
             search=SearchDefinition.of(
                 ServerError,

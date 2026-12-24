@@ -17,7 +17,6 @@ from ..answers.page import ResourceCollection
 from ..integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from ..projection import iso, page_of, projection_scope
 from ..record_errors import one_of
-from ..resources import BoundedQuery
 from ..security import Capability
 lazy from ..app_update_flow import UPDATE
 lazy from ..app_updates import app_updates, managed_by
@@ -293,7 +292,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every running container: its image and whether it is current and safe, its runtime, "
             "memory and CPU, and its posture.",
             Capability.READ,
-            listing=ListRead(list_containers, BoundedQuery, ContainerRecord, fields=typed_keys(ContainerRow)),
+            listing=ListRead(list_containers, item=ContainerRecord, fields=typed_keys(ContainerRow)),
             detail=DetailRead(get_container, example="docker-host-01:jellyfin"),
             identifier="address",
             web_route="control_plane:containers",
@@ -304,7 +303,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every running container with a newer release: target digest, fixes, data, verification, "
             "blockers and steps. Read-only.",
             Capability.READ,
-            listing=ListRead(list_upgrades, BoundedQuery, UpgradeRecord, fields=typed_keys(UpgradeRow)),
+            listing=ListRead(list_upgrades, item=UpgradeRecord, fields=typed_keys(UpgradeRow)),
             detail=DetailRead(get_upgrade, example="docker-host-01:jellyfin"),
             identifier="address",
             web_route="control_plane:containers",
@@ -315,7 +314,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every open Renovate pull request that moves an app's Compose pins: each pin before and after, "
             "the containers it moves, its checks, and what it fixes and brings. Read-only.",
             Capability.READ,
-            listing=ListRead(list_app_updates, BoundedQuery, AppUpdateRecord, fields=typed_keys(AppUpdateRow)),
+            listing=ListRead(list_app_updates, item=AppUpdateRecord, fields=typed_keys(AppUpdateRow)),
             detail=DetailRead(get_app_update, example="example:homelab:58:home-automation"),
             identifier="key",
             web_route="control_plane:containers",

@@ -689,18 +689,12 @@ def _mounts_from_volumes() -> dict[tuple[str, str], tuple[RuntimeMount, ...]]:
             found.setdefault((_machine_name(record.host), user.container), []).append(
                 RuntimeMount(
                     type=record.type,
-                    source=_mounted(record),
+                    source=record.mounted,
                     destination=user.destination,
                     read_only=user.read_only,
                 )
             )
     return {key: tuple(value) for key, value in found.items()}
-
-
-def _mounted(record: VolumeRecord) -> str:
-    """What a mount of it names: the volume, or the path a bind mounts."""
-
-    return record.name if record.type == "volume" else record.source
 
 
 @projected
@@ -709,7 +703,7 @@ def _mount_users() -> dict[str, dict[str, set[str]]]:
 
     found: dict[str, dict[str, set[str]]] = {}
     for record in records_of(VolumeRecord):
-        users = found.setdefault(_machine_name(record.host), {}).setdefault(_mounted(record), set())
+        users = found.setdefault(_machine_name(record.host), {}).setdefault(record.mounted, set())
         users.update(user.container for user in record.used_by)
     return found
 

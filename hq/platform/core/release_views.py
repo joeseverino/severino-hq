@@ -181,7 +181,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
             Fact("Extensions", codes(f"{each['id']} {each['version']}" for each in record["extensions"])),
             Fact(
                 "Image",
-                image.short if image else None,
+                Quoted(image.short) if image else None,
                 Cell(Code(Truncator(image.digest).chars(20)), cut=True, tip=Code(image.exact)) if image else None,
             ),
         )

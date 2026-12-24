@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from hq.platform.core.stored_json import StoredJSONField
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters.contracts import REFUSALS
+lazy from hq.platform.application.private_fields import as_shown
 
 if TYPE_CHECKING:
     from .observations.contract import ObservationRecord
@@ -90,9 +91,9 @@ class ProviderInventory(TimestampedModel):
     @property
     def loaded(self) -> tuple[ObservationRecord, ...]:
         """``records`` as their kind's schema reads them, once per row: the
-        one form a reader holds them in."""
+        one form a reader holds them in, what is private stood in for in a demo."""
 
-        return self._admitted[0]
+        return as_shown(self._admitted[0])
 
     @property
     def misfits(self) -> int:

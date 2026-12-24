@@ -36,7 +36,7 @@ from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListT
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
-from .resources import BoundedQuery, SearchText, several_like
+from .resources import BoundedQuery, HeldText, several_like
 from .run_evidence import RunEvidence, TaskOutcome
 from .security import CONTROLLER_INTERFACE, Capability
 from .tone import Tone
@@ -129,7 +129,9 @@ class _Work(TypedDict):
     created_at: AskedAt
     started_at: Annotated[str | None, Describe("When a worker took it up; null while it waits.")]
     finished_at: Annotated[str | None, Describe("When it ended; null while it waits or works.")]
-    duration_seconds: Annotated[float | None, Describe("How long it worked for; null until it ends.")]
+    duration_seconds: Annotated[
+        float | None, Describe("How long it has worked, so far while it runs; null until it starts.")
+    ]
     stated: Annotated[
         list[StatedReading],
         Describe("Each reading its playbook stated, by machine then kind; empty when it stated none."),
@@ -192,8 +194,7 @@ def _work(run: WorkRun) -> _Work:
         "created_at": iso(run.created_at),
         "started_at": iso(run.started),
         "finished_at": iso(run.finished),
-        # Only an ended run's, so two reads of the same run answer alike.
-        "duration_seconds": run.duration if run.finished else None,
+        "duration_seconds": run.duration,
         "stated": list(run.evidence.stated),
         "check": run.preview,
     }
@@ -310,10 +311,10 @@ def get_run(run_id: str) -> RunItem:
     }
 
 
-def list_work(*, query: str | None = None, limit: int = 50) -> ResourceCollection:
+def list_work(*, query: str = "", limit: int = 50) -> ResourceCollection:
     """HQ's jobs and the automation runs it queued, as one list, a page at a time."""
 
-    return page_of(work(query or ""), limit, together=lambda rows: [work_item(run) for run in hydrated(rows)])
+    return page_of(work(query), limit, together=lambda rows: [work_item(run) for run in hydrated(rows)])
 
 
 def get_work(work_id: str) -> WorkItem:
@@ -329,7 +330,7 @@ def get_work(work_id: str) -> WorkItem:
 
 
 class WorkQuery(BoundedQuery):
-    query: SearchText = None
+    query: HeldText = ""
 
 
 def _jobs(*made: tuple[str, str, JobState, int]) -> list[str]:

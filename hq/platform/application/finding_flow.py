@@ -35,7 +35,7 @@ lazy from .findings.rules import COULD_NOT_RUN, rule_for
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
-    from .automation_manifest import OperationManifest
+    from .automation_adoption import AdoptedProcedure
     from .findings.model import Finding, LookInto
 
 
@@ -187,7 +187,7 @@ def finding_offers(capability: str, principal: Principal, key: str = "") -> dict
     }
 
 
-def _offered(finding: Finding, capability: str, manifest: OperationManifest | None) -> Iterator[Offer]:
+def _offered(finding: Finding, capability: str, manifest: AdoptedProcedure | None) -> Iterator[Offer]:
     """Each press of ``capability`` ``finding`` offers for its instance
     (``SequenceSpec.naming``), a cause folding several findings building its
     one over every member's machine (``fold._steps``)."""
@@ -200,7 +200,7 @@ def _offered(finding: Finding, capability: str, manifest: OperationManifest | No
             yield _offered_as(press, manifest, finding.look_into)
 
 
-def _offered_as(press: Press, manifest: OperationManifest | None, look_into: LookInto) -> Offer:
+def _offered_as(press: Press, manifest: AdoptedProcedure | None, look_into: LookInto) -> Offer:
     """``press`` as its instance offers it: on its record, or on the fields
     of its command it is given and those the finding fills."""
 
@@ -212,7 +212,7 @@ def _offered_as(press: Press, manifest: OperationManifest | None, look_into: Loo
     return Offer(press.capability, {name: value for name, value in named.items() if name in known} | filled)
 
 
-def _filled(manifest: OperationManifest, look_into: LookInto) -> dict[str, Any]:
+def _filled(manifest: AdoptedProcedure, look_into: LookInto) -> dict[str, Any]:
     """The inputs ``manifest`` declares that a finding fills, by their dotted names."""
 
     filled: dict[str, Any] = {}

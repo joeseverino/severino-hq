@@ -7,7 +7,6 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from hq.platform.application.contracts import Closed
 from hq.platform.core.testing import READER, operator
 
 from ..action_items import set_aside, with_aside_state
@@ -160,10 +159,7 @@ class OneCauseTests(TestCase):
         self.assertNotIn(names[0], str(told["evidence"]))
 
     def test_a_playbook_each_machine_runs_is_one_run_over_them_all_and_else_each_takes_its_own_step(self):
-        class Asks(Closed):
-            pass
-
-        Supply(self, manifest(id="example.update", input_type=Asks, fixes=("example-release",)))
+        Supply(self, manifest(id="example.update", inputs={}, fixes=("example-release",)))
         name = capability_name("example.update")
         plays = Plays(Do("Example update.", label="Example update"))
 

@@ -156,7 +156,7 @@ def _validate_capability_resources(
             )
             continue
         try:
-            resource.listing.query.model_validate(dict(capability.target.query), strict=True)
+            resource.query.model_validate(dict(capability.target.query), strict=True)
         except ValidationError as exc:
             violations.append(
                 IntegrationViolation(

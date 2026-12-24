@@ -410,7 +410,7 @@ class Connection:
             Fact("Measured by", measured_by if self.observer else None),
             Fact("Connection", carriage),
             Fact("WireGuard endpoint", presence and Code(presence.direct_endpoint)),
-            Fact("Last handshake", capfirst(self.handshake) if presence else None),
+            Fact("Last handshake", self.handshake if presence else None),
             Fact("Node traffic", self.carried),
             Fact("Browser round trip", Cell(piece=Piece(Partial.ROUND_TRIP, {}, words="round trip"))),
             Fact("Encryption", self.transport_path),

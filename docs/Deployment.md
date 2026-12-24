@@ -81,7 +81,7 @@ commit.
 
 Migrations run in a release phase, as Heroku's release phase and an init
 container run them. Every start of the web unit (a deploy's restart, a boot,
-the first start on an empty volume) runs `manage.py release` in a one-shot
+the first start on an empty volume) and each handover to another image runs `manage.py release` in a one-shot
 container of the release's image on the web's own mounts, with no network,
 within three minutes (`ReleaseBound`), its output in the unit's journal. Only
 once it exits 0 does the web container start, so the web serves only a schema
@@ -89,16 +89,21 @@ its release phase migrated, and never loads a migration itself. A release phase 
 running at its bound prints every process's stacks (`PYTHONFAULTHANDLER`)
 before it is removed, and fails the start.
 
-A release that fails is undone whole. Its release phase keeps a copy of the
-database before migrating it (`SEVERINO_SCHEMA_SNAPSHOT`, at the path
-`hq-host run-web` names). The rollback stops HQ, puts that copy back and starts the previous
-image on the schema it was built with. What the failed release wrote is lost
-with it. A rollback by hand, to a release that already stood, keeps the
-schema the newer release left: nothing unapplies a migration. So a migration is
-one the release before it can run on (add a table or a column with a default,
-remove one only in a later release), or that rollback starts from a backup
-([Backup](Backup.md)). `tools/pipeline/host-boot-drill.sh` deploys a migrating
-release that cannot serve and proves the previous one comes back on its schema.
+A release that fails is undone whole. Where its migrations only add to the
+schema, the previous image runs on what they leave, so HQ goes back to it with
+nothing restored. What the failed release wrote stays with it, so a row of its
+own that refers to an older one can refuse that one's deletion, until the
+release is tried again. Where they change anything, its release phase keeps a copy of
+the database before migrating it (`SEVERINO_SCHEMA_SNAPSHOT`, at the path
+`hq-host run-web` names). The rollback stops HQ, puts that copy back and starts
+the previous image on the schema it was built with. What the failed release
+wrote is lost with it. A rollback by hand, to a release that already stood,
+keeps the schema the newer release left: nothing unapplies a migration. So a
+migration is one the release before it can run on (add a table, or a column
+that is nullable or has a `db_default`, and remove one only in a later release),
+or that rollback starts from a backup ([Backup](Backup.md)).
+`tools/pipeline/host-boot-drill.sh` switches to a release of each kind that
+cannot serve and proves the previous one serves again.
 
 A release's migrations meet data before it merges, as GitLab's migration
 pipeline runs them on a production-like clone. `image:verify:upgrade`, one of
@@ -397,6 +402,9 @@ The security properties:
 | `/var/lib/severino-hq/sign/web/`, `/var/lib/severino-hq/sign/controller/` | each client's key as the TPM wrapped it, its signer account's alone, mode 0700 | `deploy/tmpfiles/severino-hq.conf`, `hq-host sign --provision` and `--renew` |
 | each grant's `path` under `/run` | a host grant's installation token, root's, mode 0400 ([Tokens on the host](#tokens-on-the-host)) | `hq-host controller` |
 | `/run/severino-hq-runs/` | root's, mode 0711: one empty file per hq-host run in flight that starts containers (a pass, a deploy, a worker, a dependency run), named by the nonce its containers carry as `severino-hq.run`, mounted read-only into a pass, which leaves those containers out of what it finds (`controller/host/runs.go`) | `deploy/tmpfiles/severino-hq.conf`, each such run |
+| `/run/severino-hq-deploy/web.lock` | root-only, mounted nowhere: held exclusively while a rollback puts HQ's database back, and taken shared as the web unit starts, so a request waiting on the port starts no web on a database being replaced | `deploy/tmpfiles/severino-hq.conf` |
+| `/run/severino-hq-handoff/` | root's alone: `a` and `b`, HQ's account's, of which each web container is given the one no other has, at `/run/hq-web`: its probe's socket, and the one it is handed HQ's port on. A web that left anything but a socket at either path keeps every later one from starting there, until root removes it or the host boots | `deploy/tmpfiles/severino-hq.conf` |
+| `/run/severino-hq-web/` | root's alone: how a handover is asked for and answered ([Handing over](#handing-over)) | `severino-hq-web.service` |
 | `/run/severino-hq-deploy/deploy.lock` | root-only, mounted nowhere: held exclusively by a deploy while it replaces the release, shared by the unit socket while it acts on a unit the release ships | `deploy/tmpfiles/severino-hq.conf` |
 | `/run/severino-hq-renovate/` | root-only: a validated dependency handoff waiting to run, and each run's environment files, removed when it ends | `deploy/tmpfiles/severino-hq.conf`, `hq-host controller`, `hq-host renovate` |
 | `/run/severino-hq-secrets/automation.*/` | one automation worker's lent connections, identities and token, the web account's, removed when it ends | `hq-host automation` |
@@ -417,12 +425,14 @@ no argument, it prints them. A test holds the first column here to it.
 
 | Command | Does |
 | :--- | :--- |
-| `run-web` | runs the web container (`severino-hq-web.service`); waits for the rendered environment, notifies systemd once HQ is healthy. On a Docker with `"live-restore": true`, a restart of Docker leaves HQ running: the unit wants `docker.service` rather than requiring it, and `run-web` attaches to the container again. A request body or an upload spools to the container's own `/spool` volume (its `TMPDIR`), which is removed with the container and backed up by nothing |
+| `run-web` | runs the web container (`severino-hq-web.service`); waits for the rendered environment, hands the container HQ's port once it is healthy, and then notifies systemd. On a Docker with `"live-restore": true`, a restart of Docker leaves HQ running: the unit wants `docker.service` rather than requiring it, and `run-web` follows the container again. A request body or an upload spools to the container's own `/spool` volume (its `TMPDIR`), which is removed with the container and backed up by nothing |
+| `hand-over` | the web unit's reload: asks `run-web` for a handover and waits for its answer, so `systemctl reload severino-hq-web.service` fails where HQ was not handed over ([Handing over](#handing-over)) |
 | `controller`, `controller --apply`, `controller --glance`, `controller --events` | one controller pass: ask every connection whether it answers, claim and apply queued work (`--apply`), or (`--glance`) read only the dashboard panels HQ is waiting on, or (`--events`) hold the inbound-events Worker's socket until stopped. The listener's container is given what a glance's is, but of the connections only the `cloudflare_events` one; with none configured it starts nothing. A glance's container is given the Portainer and SSH connections from the connections document and their identities, the host's roots, the bridge and the registry of runs, and nothing else a controller pass is given. It gets no certificate state, unit socket, host reading or out directory. A pass is told which of the host's grants are due, and an applying pass may leave a hand-off for each, and for a due dependency run, in its own out directory. Root opens each one without following links and validates it against its grant (each owner's repositories by GitHub's naming rules, a token that expires within the hour, no other key). It moves a dependency run's hand-off to `/run/severino-hq-renovate/` and writes a host grant's token to the grant's path ([Tokens on the host](#tokens-on-the-host)), or logs and drops the hand-off |
 | `renovate` | runs the spooled handoff: Renovate once per owner, in a container with no capability, a read-only root, caps on its memory and processes, no host path to read but `deploy/renovate/config.json`, and the token in an environment file; it first pulls the pinned image where the host lacks it, and records each owner's outcome for the next pass. The container reaches public IPv4 addresses and nothing else: not the host, the LAN, the tailnet, link-local, multicast or another container. It runs on its own bridge, `severino-hq-renovate` (10.231.0.0/24, interface `hq-renovate0`, no IPv6), made if absent and refused unless it is exactly that, with public resolvers. Before each run root loads the nftables table `inet severino_hq_renovate` (`controller/host/egress.go`) in one transaction. The table drops everything the bridge sends to a private, reserved or IPv6 destination and everything it sends to the host itself. A run that cannot load the table never starts |
 | `automation` | runs the automation worker until no run is queued, when `host.json` has an `automation` entry, and otherwise says so and exits 0. It runs only the image the release pins (`AutomationImage` in `controller/host/layout.go`), which the deploy verified and pulled, with `--pull never`, and refuses when the host does not hold it. It copies into a run directory on the renderer's tmpfs the runner-role SSH connections whose host is an IPv4 address, with their identities and pinned host keys. The grant's token goes beside them, kept current while the worker runs. It names each runner connection it leaves out. It lends the worker its own bridge socket's volume, never the controller's, and refuses to start it unless the journal is a `noexec` mount. Root loads the egress table `inet severino_hq_automation` (`controller/host/egress.go`) before the container starts, and removes the container at `AutomationBound`. What the container is given, and why: [The automation worker on the host](Architecture.md#the-automation-worker-on-the-host) |
 | `deploy IMAGE` | verifies the signature, refuses an image that drops an extension production runs, pulls, and hands over to the image's own `hq-host release` |
-| `release IMAGE`, `release --stage DIR IMAGE` | verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), restarts HQ on the image (its release phase, then its web) and applies the whole setup. Any failure rolls back, the database too when the release migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
+| `release IMAGE`, `release --stage DIR IMAGE` | verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), hands HQ over to the image or restarts it on it ([How a deploy runs](#how-a-deploy-runs), step 8) and applies the whole setup. Any failure rolls back, the database too when HQ restarted on a release that migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
+| `replace --overlap ANSWER IMAGE` | release's second half, from step 7: switches HQ to IMAGE, a digest-pinned image the host already holds, or rolls back, verifying and rehearsing nothing. ANSWER is what a rehearsal says of the overlap, `yes` or why not. The boot drill's; the runner's sudo rule does not reach it |
 | `install`, `install --config FILE`, `install --check` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--config` first makes `FILE` `host.json`, once this release reads it ([A new host](#a-new-host)). `--check` prints what an apply would change and changes nothing |
 | `setup RUNNER`, `setup --vars`, `setup --tls` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with. `setup --tls` applies only the playbook's `tls` tag, in the runner the tree pins, and restarts the events Worker on a certificate it issues (`severino-hq-workerd-tls.timer`) |
 | `sync IMAGE` | replaces the tree with the image's, refusing a unit that names a path the tree lacks |
@@ -509,20 +519,22 @@ A service reads its definition and its files once, when it starts, so every
 whole setup and every renewal end by restarting each running service of the
 release whose start changed (`controller/host/restart.go`): its installed unit
 and drop-ins, each file its `LoadCredential=` and `EnvironmentFile=` name, and
-each path its `X-Restart-Triggers=` names, as NixOS's restart triggers do. The
+each path its `X-Restart-Triggers=` names, in `[Unit]` as NixOS's restart
+triggers are. The
 digest of what each was last started on is kept under
 `/var/lib/severino-hq/started`. A oneshot reads what it needs at each run, and
-the web is restarted by every release, so neither is restarted there. A unit
+every release moves the web to its own definition, so neither is restarted there. A unit
 that reads a file of the tree at its start names it as its trigger.
 
 | Unit | Runs |
 | :--- | :--- |
+| `severino-hq-web.socket` | HQ's port, held from boot to shutdown and handed to the web unit. A request that comes while HQ is stopped starts it, so to keep HQ stopped, stop this unit, which stops the web unit too |
 | `severino-hq-web.service` | the web container; the only thing that starts it. Once HQ is ready, a health poll that reads unhealthy stops it and fails the unit, which restarts it, and a supervisor or health read that hangs for 90 seconds misses the watchdog (`WatchdogSec=`), which does the same |
 | `severino-hq-secrets.service` / `.timer` | `hq-secrets`, hourly ([Secrets](Secrets.md)) |
 | `severino-hq-controller.service` / `.timer` | `hq-host controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, and claims the work at once beside its sweep; the ring still stands when it ends, so the path unit starts the next pass, which finds nothing due when the work was claimed |
 | `severino-hq-glance.service` | `hq-host controller --glance`, the only pass that reads a dashboard panel, beside any controller pass, when HQ creates the glance doorbell (a Refresh press, or a page opening on a due reading). The pass removes the doorbell before it reads; one created while it reads still stands when it ends, and the path unit starts it again. It reads while HQ is still waiting on a panel, up to three times, and never counts as the controller arriving |
-| `severino-hq-listener.service` | `hq-host controller --events`, which runs `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`), so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it idles until stopped, holding nothing. `severino-hq-listener.path` restarts it, through `severino-hq-listener-restart.service`, when a render moves a changed connections document into place |
-| `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled), and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due and asks the settling read of a run HQ holds on that unit. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads the containers and units again for whatever it missed. It restarts with the web unit (`PartOf=`), so it runs the release's `hq-host` |
+| `severino-hq-listener.service` | `hq-host controller --events`, which runs `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`) and restarts where that goes over to another release, so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it idles until stopped, holding nothing. `severino-hq-listener.path` restarts it, through `severino-hq-listener-restart.service`, when a render moves a changed connections document into place |
+| `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled), and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due and asks the settling read of a run HQ holds on that unit. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads the containers and units again for whatever it missed. It restarts with the web unit (`PartOf=`) and where that goes over to another release, so it runs the release's `hq-host` |
 | `severino-hq-renovate.service` / `.path` | `hq-host renovate`, when a handoff reaches the spool |
 | `severino-hq-ring@.path` | starts `severino-hq-<name>.service` when HQ creates `/run/severino-hq/<name>-doorbell`, one instance for each service HQ rings (the controller, the glance and the automation worker), which `paths.target.d/severino-hq-ring.conf` wants, so systemd starts each at boot and an install starts each |
 | `severino-hq-automation.service` / `.timer` | `hq-host automation`, when HQ creates the automation doorbell (a run or a scan queued), at each setup on a host with an `automation` entry, else 15 minutes after each worker ends. The worker removes the doorbell before it claims; one created while it works still stands when it ends, and the path unit starts it again. It first asks `hq-controller waiting` in the web container which profiles HQ holds a queued run or scan for, and starts only those profiles' containers, none when nothing is queued, or every one when HQ cannot say |
@@ -653,7 +665,13 @@ nothing. `hq-host deploy`:
      (`Web` in `controller/host/web.go`, with the rehearsal's differences as
      its `Copy`), within the same three minutes. The verdict says
      `migrate=<state>,<seconds>`: `ok`, `failed`, or `timeout` with the stacks
-     in the private log. Nothing past it runs unless it is `ok`.
+     in the private log. Nothing past it runs unless it is `ok`, which also
+     says whether the live web could serve through these migrations:
+     `overlap=yes` when they only add to the schema it was built with, else
+     `overlap=no:<reason>`, whose table or migration goes to the private log.
+     The release phase judges that from the schema before and after, from what
+     its migrations ran (`hq/platform/core/schema_overlap.py`), and from
+     whether they took longer than a write of the live web's waits.
    - The image's web process boots on the migrated copy with no network,
      from the same `Web` as the live one. It is checked
      for readiness, its bridge socket, the copy's integrity, scheduled work
@@ -668,6 +686,7 @@ nothing. `hq-host deploy`:
      of the connections, identities and certificate state (`plan=ok`).
    - Once the web process has made its own first visits of the listed pages,
      its memory is read, so every release's is read with the same pages drawn.
+     The private log says how long they took.
    - The web process then renders every page the navigation and the header
      list, as the first operator on the copy (`manage.py page_costs`), within
      three minutes. A page answering anything but 200 or a redirect fails the
@@ -688,7 +707,7 @@ nothing. `hq-host deploy`:
    with what it found and whether that held; a check that fails ends the
    checks after it that need it. The public log gets one verdict line, printed
    from the record,
-   `Rehearsal: result=pass sandbox=ok env=ok copy=ok migrate=ok,12 ready=ok ...`, and
+   `Rehearsal: result=pass sandbox=ok env=ok copy=ok migrate=ok,12,overlap=yes ready=ok ...`, and
    `/var/log/severino-hq/rehearsal.log` each step's output. The deploy's
    Rehearsal step in HQ reads the same record. A failed check, or
    too little free space for the copy, refuses the release as not deployed,
@@ -698,23 +717,35 @@ nothing. `hq-host deploy`:
 7. Stops every active timer and path the tree ships and waits up to three
    minutes for a controller run or secret render already in flight.
 8. Replaces the tree with the image's, applies the setup's `web` tag (the web
-   unit, the credential mount, the renderer and every drop-in), records the
-   image and restarts `severino-hq-web.service`: the old HQ stops, the new
-   image's release phase migrates, and its web starts, and the restart returns
-   once HQ is healthy on it. The old HQ cuts a request or stream still open at
-   its graceful bound (`GRACEFUL_SHUTDOWN_SECONDS` in `hq/config/serve.py`),
-   so production is down for that, the release phase and the new web's start.
-   A release phase that fails or runs out of time fails the restart, and the
-   rollback below puts the database back as the release phase found it.
+   unit, the credential mount, the renderer and every drop-in) and records the
+   image. Then HQ moves to it, one of two ways, and the log says which, naming
+   what calls for a restart:
+   - The rehearsal said `overlap=yes`: `severino-hq-web.service` is reloaded,
+     which hands HQ over ([Handing over](#handing-over)). The old HQ serves
+     while the new image's release phase migrates and its web starts, and
+     stops once that one is healthy and has the port.
+   - It said no, or the setup changed the web unit, its drop-ins or its
+     socket (the release's change, or an edit on the host put back), or the running supervisor cannot hand over: the unit is
+     restarted. The old HQ stops, the release phase migrates, and the web
+     starts. A request that comes meanwhile waits on the socket systemd holds
+     and is refused nowhere. The socket is itself restarted, and refuses for
+     that moment, only by a release that changes its unit.
+
+   Either returns once HQ is healthy on the image, and fails where its release
+   phase fails or runs out of time. The old HQ cuts a request or stream still
+   open at its graceful bound (`GRACEFUL_SHUTDOWN_SECONDS` in
+   `hq/config/serve.py`).
 9. Applies the whole setup, which starts what step 7 stopped among every
    unit, and what starts a controller pass last: the controller preflight is
    the release's first pass against the new bridge.
 
 A failure from step 7 on puts back the previous image, tree and unit files,
-restarts HQ on them, then applies the previous tree's whole setup: it enables
-and starts every unit that release ships, those the failed setup disabled and
-those stopped with HQ (`PartOf=`) among them, retires each unit the failed
-release added, and starts what starts a controller pass last. When HQ does
+and HQ on them, the way it came: handed back, the schema left as it is, or
+restarted on the database the release phase found. It then applies the previous
+tree's whole setup: it enables and starts every unit that release ships, those
+the failed setup disabled and those stopped with HQ (`PartOf=`) among them,
+retires each unit the failed release added, and starts what starts a controller
+pass last. When HQ does
 not come back, only what step 7 stopped is started again. A failure of that
 rollback ends the deploy with a status of its own, so its deployment says
 production's state is unknown.
@@ -921,8 +952,14 @@ that variable names. `test_settings_env.py` holds this table to the code.
 
 ## Network exposure
 
-The container uses host networking and Uvicorn binds `127.0.0.1:8000`, so
-port 8000 answers only loopback. A co-located reverse proxy terminates TLS and
+systemd binds `127.0.0.1:8000` (`severino-hq-web.socket`) from boot to
+shutdown, so port 8000 answers only loopback and no other process on the host
+can bind it, a restart included. It hands the listening socket to `hq-host
+run-web`, which accepts nothing on it: once the container is healthy, `run-web`
+sends the socket to HQ's server through a directory that container alone is
+given, and the server takes it only from root (`controller/host/port.go`). While
+no web serves, a request waits in the kernel's queue for the next one. The
+container uses host networking, so HQ sees each caller's own socket peer. A co-located reverse proxy terminates TLS and
 forwards everything to it, the browser UI, `/api/mcp/` and
 `/.well-known/oauth-protected-resource/api` alike. Its address is the only entry
 in `SEVERINO_TRUSTED_PROXIES`, the one source whose forwarded address and
@@ -930,6 +967,23 @@ scheme HQ believes, so `/api/mcp/` sees the tailnet caller the proxy saw. MCP
 clients connect to `https://<hq-host>/api/mcp/`, and `SEVERINO_MCP_ALLOWED_HOSTS`
 names that host. Limit host ingress for 443 to the tailnet interface and
 loopback, and forward it from no router.
+
+### Handing over
+
+`systemctl reload severino-hq-web.service` replaces the web with no request
+refused or waiting. `run-web` starts itself again as the `hq-host` the tree
+holds now, keeping its process and the port, and takes up the container that
+serves. It starts another beside it on the recorded release and the rendered
+environment, and once that one is healthy gives it the name `severino-hq` and
+the port. The new web answers for HQ from that one moment, on the port and on
+the bridge's sockets alike (`Answering` in `hq/platform/core/unix_server.py`),
+rings for a pass and starts scheduled work from then on, and says so. Only then is the first stopped, which serves a moment longer
+(`LAME_DUCK_SECONDS` in `hq/config/serve.py`), so a request on a connection the
+proxy kept open is answered. Whatever fails before the new web says it answers
+leaves the first with the name, the port and the sockets, and fails the reload
+with the reason (`controller/host/handover.go`). A release other than
+the one that serves is refused unless a deploy found that both may run on its
+schema. The renderer reloads HQ this way when its environment changes.
 
 With Nginx Proxy Manager, attach an access list whose client rules allow
 exactly Tailscale's two ranges, `100.64.0.0/10` then `fd7a:115c:a1e0::/48`
@@ -1011,7 +1065,8 @@ you sign in; the audit log records the sign-in.
 
 | Symptom | Cause |
 | :--- | :--- |
-| 502 from the proxy | HQ is not answering on `127.0.0.1:8000`: `journalctl -u severino-hq-web.service` |
+| the proxy times out (504) | HQ is not serving, and requests wait on its port for it: `journalctl -u severino-hq-web.service` |
+| 502 from the proxy | nothing holds `127.0.0.1:8000`: `systemctl status severino-hq-web.socket` |
 | the web unit stays `activating` | the environment has not rendered: `journalctl -u severino-hq-secrets.service` |
 | CSRF errors on sign-in | `DJANGO_CSRF_TRUSTED_ORIGINS` lacks the full origin, scheme and host, or the proxy's address is not in `SEVERINO_TRUSTED_PROXIES`, so HQ does not believe its `X-Forwarded-Proto` |
 | Compose fails in "Resolve the host image" | CI for that commit failed, so the host image was never published |

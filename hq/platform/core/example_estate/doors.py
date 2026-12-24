@@ -11,6 +11,8 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 from uuid import uuid7
 
+from django.db import transaction
+
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import CLI_INTERFACE, CONTROLLER_INTERFACE, MCP_INTERFACE, MCP_OPERATION
@@ -73,6 +75,19 @@ def stamp(door: AbstractContextManager[None]) -> dict[str, Any]:
         "metadata": {"interface": context.interface, "operation": context.operation},
         "operation_id": context.operation_id,
     }
+
+
+@contextmanager
+def committed() -> Iterator[None]:
+    """A request that commits as the block ends, so what it starts once it
+    commits runs then: a set is planted in one transaction, which would run it
+    after everything planted since, or never."""
+
+    waiting = transaction.get_connection().run_on_commit
+    held = len(waiting)
+    yield
+    while len(waiting) > held:
+        waiting.pop(held)[1]()
 
 
 def settled(claims: tuple[str, str], status: dict[str, Any], *, works: Callable[[], None] = lambda: None) -> bool:

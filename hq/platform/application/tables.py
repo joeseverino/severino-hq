@@ -20,7 +20,7 @@ from .describe import Describe
 from .display_words import QUOTED, Code, display, quoted_when
 from .drawings import AllocationBar, Dots, Trend
 from .figured import Figure
-from .labels import Commit, Listed, as_later, prose, restates, short_commit
+from .labels import Commit, Listed, as_later, as_opening, prose, restates, short_commit
 from .linked import Linked
 from .moments import epoch
 from .pieces import Partial
@@ -288,6 +288,16 @@ class Cell:
         # An entity's link: its module reads the registry, which this one stands under.
         return replace(cls.of(said), parts=Listed(*quiet(said.detail), join="spaced"))
 
+    @classmethod
+    def opening(cls, said: Said) -> Cell:
+        """``said`` where it stands alone, as a fact's value and the words beside
+        a heading do: it, or the run it leads, opens on a raised letter."""
+
+        cell = cls.saying(said)
+        if cell.parts and replace(cell, parts=Listed()).says_nothing:
+            return replace(cell, parts=_opening_run(cell.parts))
+        return _cased(cell, as_opening)
+
     def leading_to(self, url: str) -> Cell:
         """It with its value a link to ``url``, or as it is for none, or where it says nothing."""
 
@@ -432,9 +442,10 @@ class Cell:
 type Said = Cell | Answer | tuple[Said, ...] | Listed[Any] | EntityLink | Absent | str | date | Decimal | int | None
 
 
-def _lowered(cell: Cell) -> Cell:
-    """A value in the middle of a line: HQ's own words open on a small
-    letter; a name, a link, a pill, code or a quotation is as written."""
+def _cased(cell: Cell, said_as: Callable[[Any], Any]) -> Cell:
+    """A value with its first letter as its place on a line takes it
+    (``said_as``), where its words are HQ's own: a name, a link, a pill, code
+    or a quotation is as written."""
 
     mark = cell.status
     words = mark.parts[0] if mark else cell.text
@@ -442,9 +453,15 @@ def _lowered(cell: Cell) -> Cell:
         return cell
     if cell.piece:
         # Its partial, told its place, words itself.
-        return replace(cell, piece=replace(cell.piece, context={**cell.piece.context, "later": True}))
-    said = as_later(words)
+        later = {"later": True} if said_as is as_later else {}
+        return replace(cell, piece=replace(cell.piece, context={**cell.piece.context, **later}))
+    said = said_as(words)
     return replace(cell, status=StatusMark(said, *mark.parts[1:], **mark.options)) if mark else replace(cell, text=said)
+
+
+def _opening_run(run: Listed[Cell]) -> Listed[Cell]:
+    first, *rest = run.items
+    return Listed(_opening_run(first) if isinstance(first, Listed) else Cell.opening(first), *rest, join=run.join)
 
 
 def _names(said: Any) -> bool:
@@ -469,7 +486,7 @@ def _run(said: Listed[Any], *, opens: bool = True) -> Listed[Cell]:
             # HQ's words that join a thing to its line are quieter than the thing.
             joins = names and type(each) is str and each[:1].islower()
             itself = replace(cell, parts=Listed(), muted=cell.muted or joins)
-            shown = itself if first else _lowered(itself)
+            shown = itself if first else _cased(itself, as_later)
             kept.append(Listed(None if itself.says_nothing else shown, *cell.parts, join=cell.parts.join))
     return Listed(*kept, join=said.join)
 
@@ -640,7 +657,7 @@ class Fact:
             object.__setattr__(self, "is_zero", True)
         # A state is its words in its tone beside its label; a pill is a ``Cell.state``.
         value = Phrase(self.value.label, self.value.tone) if isinstance(self.value, Toned) else self.value
-        said = Cell.saying(value).leading_to(self.url)
+        said = Cell.opening(Cell.saying(value).leading_to(self.url))
         under = self.detail if isinstance(self.detail, tuple) else (self.detail,)
         lines = (*said.lines, *(line for each in under if not (line := Cell.saying(each)).says_nothing))
         object.__setattr__(self, "said", replace(said, lines=lines))

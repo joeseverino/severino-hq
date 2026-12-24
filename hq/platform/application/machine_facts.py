@@ -10,7 +10,7 @@ from .card_items import Answer
 from .display_words import Code
 from .entity_links import EntityLink, entity_link
 from .hq_self import LABEL as HQ_LABEL
-from .labels import Listed, capfirst, human_bytes, lower_first, say
+from .labels import Listed, human_bytes, lower_first, say
 from .linked import Linked
 from .machine_context import labeled_addresses, reached_through
 from .moments import expiry_words, moment, when
@@ -50,14 +50,14 @@ def _reached_hq(device: PresencePart) -> Said:
 def _runs(device: PresencePart) -> Said:
     """Its system, and the release of its client without the build it was cut from."""
 
-    version = device["client_version"].partition("-")[0]
+    system, version = Quoted(device["os"]), device["client_version"].partition("-")[0]
     if not version:
-        return device["os"]
+        return system
     client = Cell(Quoted(f"Tailscale {version}"), title=device["client_version"])
     behind = Cell("(update available)", name=True) if device["update_available"] else None
     itself = device["auto_update"]
     return Listed(
-        device["os"], Listed(client, None if itself else behind, join="spaced"), "Updates itself" if itself else None
+        system, Listed(client, None if itself else behind, join="spaced"), "Updates itself" if itself else None
     )
 
 
@@ -174,7 +174,7 @@ def tailnet_facts(record: MachineRecord, approve: PageAction | None) -> tuple[Fa
         Fact("MagicDNS", Cell(link=dns, readout=True) if dns else None),
         Fact("State", _state(device)),
         Fact("Last reached HQ", _reached_hq(device)),
-        Fact("Node key", capfirst(expiry_words(expires)) if expires else "Does not expire"),
+        Fact("Node key", expiry_words(expires) if expires else "Does not expire"),
         Fact("Runs", _runs(device)),
         # Each said only when true: a row saying "no" on every machine's page is how a page stops being read.
         Fact("Tailscale SSH", "Enabled" if device["ssh_enabled"] else None),

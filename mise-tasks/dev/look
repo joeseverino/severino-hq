@@ -17,6 +17,7 @@
 #USAGE flag "--as <person>" default="owner" help="Who the estate's pages are asked as: the seed's owner, or the viewer the estate holds, whose refusals (a page answered 403, a decision withheld) are looked at. A gate page named with it is drawn as the estate page of its name, as with --seed" {
 #USAGE   choices "owner" "viewer"
 #USAGE }
+#USAGE flag "--demo" help="With the browser's Demo data switch on, so every private value is drawn as its stand-in (hq/platform/application/private_fields.py)"
 #USAGE flag "--eval <file>" help="Run the function in <file> on each shot the look takes, at each width, and print what it returns beside the shot: the page once --expand has opened its rows, each popover and each dialog, so it reads what each shot shows. An element it returns prints as the band file (.band-NN.png) that shows it; the page settles after it, so the shot draws what it changed"
 #USAGE flag "--dialog <ids>" help="Also shoot each page with these dialogs open, comma-separated ids or all; --rule runs again inside each. A dialog's region is asked of the seed's estate on any page, a gate page included, as a browser asks the server (--dialog connection connections)"
 #USAGE flag "--engine <engine>" default="webkit" help="The browser engine to draw in, installed first" {

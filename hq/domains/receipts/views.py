@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import override
 
 from django.db.models import Count
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBase
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import (
@@ -41,9 +41,11 @@ from hq.platform.application.page_body import Empty, Notice, Section, Words
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.pieces import Partial
 from hq.platform.application.printable import format_html
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, facts
+from hq.platform.core.demo_mode import showing_demo
 from hq.platform.core.writes import CapabilityFormMixin, CommandFormPage, CommandPress, RecordDeleteMixin
 
 from .models import Receipt
@@ -222,10 +224,10 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
         facts = Section(
             "Receipt",
             (
-                Fact("Vendor", receipt.vendor),
+                Fact("Vendor", Quoted(receipt.vendor)),
                 Fact("Date", receipt.date),
                 Fact("Amount", receipt.amount),
-                Fact("Original file", receipt.original_filename),
+                Fact("Original file", Quoted(receipt.original_filename)),
             ),
         )
         # Only suggest if it's currently unlinked.
@@ -378,7 +380,15 @@ class ReceiptDeleteView(ReceiptPage, RecordDeleteMixin, DeleteView):
         return (Cell("Deletes this receipt and its file permanently."),)
 
 
-def _file_response(receipt: Receipt, path: Path, content_type: str, *, inline: bool) -> FileResponse:
+# What a demo shows in place of a receipt's file: a blank page.
+_BLANK = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><path fill="#e7e5e4" d="M0 0h300v400H0z"/></svg>'
+)
+
+
+def _file_response(receipt: Receipt, path: Path, content_type: str, *, inline: bool) -> HttpResponseBase:
+    if showing_demo():
+        return HttpResponse(_BLANK, content_type="image/svg+xml")
     response = FileResponse(
         path.open("rb"),
         content_type=content_type,

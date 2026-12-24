@@ -9,7 +9,8 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.platform.application import roles
-from hq.platform.application.automation_runs import capability_name, operation_registry
+from hq.platform.application.automation_adoption import operation_registry
+from hq.platform.application.automation_runs import capability_name
 from hq.platform.application.cadence import AUTOMATION_WORK
 from hq.platform.application.integration_validation import required_capability_names
 from hq.platform.application.markup_testing import all_elements, within

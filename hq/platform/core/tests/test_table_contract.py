@@ -9,12 +9,15 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink
 from hq.platform.application.labels import Listed
 from hq.platform.application.machines import MachineState
 from hq.platform.application.markup_testing import texts, with_class
 from hq.platform.application.moments import when
+from hq.platform.application.page_body import Section
 from hq.platform.application.pages import PageAction
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.run_evidence import RunEvidence
 from hq.platform.application.tables import Below, Cell, DataTable, Fact, Field, Group, Row, links
 from hq.platform.core.part_examples import table
@@ -79,6 +82,17 @@ class ValueOnItsLineTests(SimpleTestCase):
         self.assertEqual(texts(drawn(shown), "td")[:3], said)
         facts = tuple(Fact("Due", cell) for cell in cells)
         self.assertEqual(texts(render("{% facts items=facts %}", facts=facts), "dd"), said)
+
+    def test_a_value_and_the_words_beside_a_heading_open_on_a_capital_and_a_name_as_written(self):
+        joined = str(Listed(Quoted("example"), "on the web", join="spaced"))
+        said = "at the commit", Listed("at", Code("a1b2c3")), Code("example"), joined, "example-01", "web/run.yml"
+        opens = "At the commit", "At · a1b2c3", "example", "example on the web", "example-01", "web/run.yml"
+        facts = tuple(Fact("Example", each) for each in said)
+        drawn_as = texts(render("{% facts items=facts %}", facts=facts), "dd")
+        self.assertEqual([" ".join(each.split()) for each in drawn_as], list(opens))
+        parts = tuple(Section("Example", Cell("Body"), aside=each) for each in said)
+        beside = with_class(render("{% page_sections parts %}", parts=parts), "section-aside")
+        self.assertEqual([" ".join(each.words.split()) for each in beside], list(opens))
 
     def test_a_dot_stands_between_the_things_a_cell_names(self):
         things = links(EntityLink(name, f"/example/{name}/") for name in ("example-one", "example-two"))

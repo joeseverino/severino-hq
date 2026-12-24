@@ -6,7 +6,7 @@ controller, in Architecture). A change it has not applied yet is laid over
 what it read (``_laid_over``).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -17,9 +17,11 @@ from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_
 from hq.domains.control_plane.provider_adapters.cloudflare import CONTACT_INBOX_KIND
 from hq.platform.application.conditions import DEGRADED, holding
 from hq.platform.application.moments import moment
+from hq.platform.application.private_fields import stand_ins
 from hq.platform.application.projection import projected
 from hq.platform.application.tables import Cell, Said
 from hq.platform.application.tone import Tally
+from hq.platform.core.demo_mode import stored_values
 lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.facts import loaded, stored_snapshot
 lazy from hq.platform.application.pages import reads_page
@@ -142,10 +144,16 @@ def _laid_over(rows: list[dict[str, Any]], spec: dict[str, Any]) -> list[dict[st
                 **reviewed,
                 "url": entity_link(Kind.MESSAGE, str(identifier)).url,
                 "pending": waiting,
-                "message_preview": str(reviewed.get("message", ""))[:PREVIEW_LENGTH],
             }
         )
     return shown
+
+
+def _as_shown(row: dict[str, Any]) -> dict[str, Any]:
+    """A row as this reader sees it, with the start of its message."""
+
+    row = {**row, **stand_ins(ContactSubmissionRecord, row)}
+    return {**row, "message_preview": str(row.get("message", ""))[:PREVIEW_LENGTH]}
 
 
 def _waiting(rows: list[dict[str, Any]], spec: dict[str, Any]) -> int:
@@ -163,14 +171,20 @@ def _refusal(resource: ManagedResource | None) -> str:
 
 @projected
 def current() -> Inbox:
-    """The inbox as stored, whole, for its own page and commands: its rows
-    newest first, with HQ's changes laid over. Anywhere else is told of it
-    through ``_told``.
+    """The inbox whole, for its own page and commands: its rows newest first,
+    with HQ's changes laid over. Anywhere else is told of it through ``_told``.
 
     Read once per projection: the header count, the dashboard card and the
     queue all ask, and must not disagree.
     """
 
+    # Whether a change still waits is told by what is stored.
+    with stored_values():
+        held = _held()
+    return replace(held, rows=tuple(map(_as_shown, held.rows)))
+
+
+def _held() -> Inbox:
     stored = _stored()
     if stored is None:
         return Inbox(NOT_READ)

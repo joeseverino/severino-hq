@@ -35,6 +35,7 @@ lazy from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 from .arrivals import Arrival
 from .checks import Need, Reading
 from .moments import span
+from .quoted import Quoted
 from .tone import Tone
 from .ui import ended
 lazy from . import machines
@@ -347,7 +348,7 @@ class Policy:
 
         rows: list[tuple[str, str]] = []
         if self.dns.dns:
-            rows.append((RESOLVES_THROUGH, ", ".join(self.dns.dns)))
+            rows.append((RESOLVES_THROUGH, Quoted(", ".join(self.dns.dns))))
         rows.append(("MagicDNS", "On" if self.dns.magicDNS else "Off"))
         if days := self.settings.devicesKeyDurationDays:
             rows.append(("Device keys expire after", span(days)))

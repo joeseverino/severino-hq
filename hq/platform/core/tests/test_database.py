@@ -30,6 +30,15 @@ class OptimizeTests(TestCase):
         self.assertEqual(optimizations(queries), [])
 
 
+class RowLockTests(TestCase):
+    def test_a_row_locked_outside_a_transaction_is_refused_though_a_test_holds_one(self):
+        locking = AuditLog.objects.select_for_update()
+        with self.assertRaises(transaction.TransactionManagementError):
+            locking.first()
+        with transaction.atomic():
+            self.assertIsNone(locking.first())
+
+
 class QueueTests(TransactionTestCase):
     """Writers get the lock in the order they asked, whatever writes back to back."""
 

@@ -5,14 +5,12 @@ synthetic ``example.*`` one, supplied as an extension supplies it."""
 import tempfile
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from pydantic import Field
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
@@ -28,19 +26,14 @@ from hq.platform.core.testing import AGENT, operator
 from .. import readings
 from ..capabilities import command_spec, run_capability
 from ..capability_policy import Rule, matrix, set_rule
-from ..command_fields import RequiredText
-from ..command_forms import command_form_class
-from ..command_targets import record_options
-from ..contracts import Closed
 from ..controller import claim_next_operation
 from ..inbound_events import channel
 from ..instance_rows import close_ended
-from ..integration_specs import capability_schema
 from ..machines import Machine
 from ..playbook_reach import reachable
 from ..security import Capability, Principal
 from .consent import decided
-from .procedures import APP, DB, EDGE, RESTART, RESTART_KEY, RESTART_RUN, REVISION, Supply, manifest, run_payload
+from .procedures import APP, DB, EDGE, RESTART, RESTART_KEY, RESTART_RUN, REVISION, Supply, manifest, run_payload, text
 
 # A person's own click in the browser, which is their consent.
 OPERATOR = Principal("example-operator", "web", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
@@ -88,18 +81,14 @@ class QueuedRunTests(RunTestCase):
         )
 
     def test_hq_runs_each_read_that_states_a_reading_only_a_run_takes_on_every_machine_and_the_newest_waits_alone(self):
-        from hq.platform.application.contracts import Closed
 
         from ..outbound_work import run_for_host
 
-        class Nothing(Closed):
-            pass
-
         states = {"readings": ("host.health",), "preconditions": (), "verification": ()}
         self.supply(
-            manifest(id="example.host_health", effect="read", retry="safe", input_type=Nothing, **states),
+            manifest(id="example.host_health", effect="read", retry="safe", inputs={}, **states),
             # A change, and a read that needs an input of its own, are never run by HQ alone.
-            manifest(id="example.health_fix", input_type=Nothing, readings=("host.health",)),
+            manifest(id="example.health_fix", inputs={}, readings=("host.health",)),
             manifest(id=LOGS, effect="read", retry="safe", **states),
         )
 
@@ -238,7 +227,7 @@ class RefusedRunTests(RunTestCase):
             with self.subTest(name):
                 error = self.refused(run_payload(APP), "precondition", name=name, key=name)
                 self.assertEqual(error["details"]["missing"], [{"machine": machine, "profile": profile}])
-        self.assertEqual(reachable(self.supply.manifests[0]), ())
+        self.assertEqual(reachable(self.supply.procedures[0]), ())
         self.assertFalse(OperationRequest.objects.exists())
 
         # A read, and a change that names no privilege, go through the read login.
@@ -249,16 +238,6 @@ class RefusedRunTests(RunTestCase):
         # The worker reads which machines to carry logins to from the record it claims.
         claimed = claim_next_operation("example-worker", capabilities=((KIND, "run"),))
         self.assertEqual((claimed["resource"]["spec"]["delegates_to"], claimed["input"]["hosts"]), ([EDGE], [APP]))
-
-
-class Window(Closed):
-    start: RequiredText
-    hours: Annotated[int, Field(ge=1, le=12)] = 2
-
-
-class Maintenance(Closed):
-    service: RequiredText
-    window: Window
 
 
 class RunPageTests(RunTestCase):
@@ -294,32 +273,6 @@ class RunPageTests(RunTestCase):
 
         self.assertEqual(self.post(RESTART_RUN, APP, check="on").status_code, 200)
         self.assertIs(OperationRequest.objects.get().input["check"], True)
-
-    def test_an_object_inside_the_inputs_is_drawn_as_its_fields_too(self):
-        self.supply(manifest(input_type=Maintenance))
-        machines = patch(
-            "hq.platform.application.machines.machine_catalog", side_effect=lambda **_: self.supply.machines
-        )
-        machines.start()
-        self.addCleanup(machines.stop)
-        spec = command_spec(RESTART_RUN)
-        form_class = command_form_class(
-            spec, record_choices=record_options(capability_schema(spec), principal=OPERATOR)
-        )
-
-        self.assertTrue(form_class.base_fields["parameters.window.start"].required)
-        self.assertFalse(form_class.base_fields["parameters.window.hours"].required)
-        form = form_class(
-            {
-                "hosts": [APP],
-                "parameters.service": "web",
-                "parameters.window.start": "02:00",
-                "__confirm_effect": "on",
-            }
-        )
-        self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(form.command_payload["parameters"], {"service": "web", "window": {"start": "02:00"}})
-        self.assertTrue(self.ask(form.command_payload)["ok"])
 
 
 class FindingInvestigationTests(TestCase):
@@ -361,35 +314,23 @@ class FindingInvestigationTests(TestCase):
             )
 
     def setUp(self):
-
-        from pydantic import StringConstraints
-
-        from hq.platform.application.contracts import Closed
-
-        class Unit(Closed):
-            service_unit: Annotated[str, StringConstraints(pattern=r"^[a-z.-]+[.]service$")]
-
-        class Mount(Closed):
-            mount: Annotated[str, StringConstraints(pattern=r"^/[A-Za-z0-9/_.-]*$")]
-
-        class Picks(Closed):
-            revision: str = ""
-
-        self.Unit, self.Mount, self.Picks = Unit, Mount, Picks
+        self.Unit = {"service_unit": text(r"^[a-z.-]+[.]service$", 200)}
+        self.Mount = {"mount": text(r"^/[A-Za-z0-9/_.-]*$", 200)}
+        self.Picks = {"revision": text(r"^.*$", 40, required=False, default="")}
         self.supply = Supply(self)
         self.supply.know(Machine(self.MACHINE))
         self.client.force_login(self.owner)
 
-    def offered(self, input_type, rule="unit-restarting", **fields):
+    def offered(self, inputs, rule="unit-restarting", **fields):
         """The queue's links to the playbook adopted to look into ``rule``."""
 
         terms = fields or {"effect": "read", "investigates": (rule,)}
-        self.supply(manifest(id=self.PLAYBOOK, input_type=input_type, **terms))
+        self.supply(manifest(id=self.PLAYBOOK, inputs=inputs, **terms))
         queue = self.client.get(reverse("action_items"))
         return [href for _, href in links(queue.content) if self.COMMAND in href]
 
-    def opens_on(self, input_type, rule="unit-restarting"):
-        (url,) = self.offered(input_type, rule)
+    def opens_on(self, inputs, rule="unit-restarting"):
+        (url,) = self.offered(inputs, rule)
         initial = self.client.get(url).context["form"].initial
         self.assertEqual(initial["hosts"], [self.MACHINE])
         return {name: value for name, value in initial.items() if name.startswith("parameters.")}

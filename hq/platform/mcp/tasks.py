@@ -13,7 +13,6 @@ docs/API.md states the properties.
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from django.core.exceptions import ValidationError as DjangoValidationError
 from mcp import types
 from mcp.shared.exceptions import MCPError
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
@@ -21,7 +20,7 @@ from pydantic import Field
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.jobs.models import JobState
-from hq.platform.application import approval_review, approvals, held_answer
+from hq.platform.application import approval_review, approvals, askers
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.held_reads import ran, standing
 from hq.platform.application.refusal_status import refusal_of
@@ -81,9 +80,9 @@ def created(answer: dict[str, Any], principal: Principal) -> dict[str, Any] | No
     """
 
     if approvals.is_held(answer):
-        record: Record | None = held_answer.own_held_request(str(answer["approval"]["id"]), principal=principal)
+        record: Record | None = askers.own(ApprovalRequest, str(answer["approval"]["id"]), principal=principal)
     else:
-        record = _own_operation(_queued(answer) or "", principal)
+        record = askers.own(OperationRequest, _queued(answer) or "", principal=principal)
         if record is not None and not run_standing(record).live:
             record = None
     if record is None:
@@ -156,29 +155,11 @@ def _queued(answer: Mapping[str, Any]) -> str | None:
 
 
 def _own(task_id: str, principal: Principal) -> Record:
-    found = held_answer.own_held_request(task_id, principal=principal) or _own_operation(task_id, principal)
+    held = askers.own(ApprovalRequest, task_id, principal=principal)
+    found = held or askers.own(OperationRequest, task_id, principal=principal)
     if found is None:
         raise MCPError(types.INVALID_PARAMS, _UNKNOWN)
     return found
-
-
-def _own_operation(operation_id: str, principal: Principal) -> OperationRequest | None:
-    """The operation ``principal`` itself asked for, by its id, or None, as
-    much for another caller's as for an id nothing holds."""
-
-    try:
-        return (
-            OperationRequest.objects.select_related("resource")
-            .filter(
-                pk=operation_id,
-                requested_actor=principal.actor,
-                requested_interface=principal.interface,
-                requested_person_key=principal.person_key,
-            )
-            .first()
-        )
-    except ValueError, DjangoValidationError:
-        return None
 
 
 def _task(record: Record) -> tuple[dict[str, Any], dict[str, Any] | None]:

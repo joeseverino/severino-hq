@@ -14,11 +14,12 @@ from uuid import uuid4
 
 from django.test import TestCase
 
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule
+from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, CapabilityRule
 from hq.platform.core.testing import operator, thrown_away
 
 from .approvals import APPROVE, offers
 from .capabilities import capability_registry, execute_capability, refusal
+from .held_answer import stands
 from .integration_specs import CapabilitySpec
 from .refusal_codes import Code
 from .refusal_status import refusal_of
@@ -141,8 +142,13 @@ def _refused_at_each_door(case: TestCase, example: CommandExample, check: str, b
             asked = ApprovalRequest.objects.filter(capability=example.command)
             case.assertEqual(asked.count(), 1, "a call that could not run was held")
             offered = {action.label: action.refusal for action in offers(decider, (held,))[held.pk].actions}
-            case.assertIn(said, offered.values(), "as Approve is drawn")
-            case.assertEqual(_why(case, _approve(held, decider), code), said, "at Approve")
+            if stands(held) is ApprovalState.PENDING:
+                case.assertIn(said, offered.values(), "as Approve is drawn")
+                case.assertEqual(_why(case, _approve(held, decider), code), said, "at Approve")
+            else:
+                # What broke ended the workflow it asked in, so nobody decides it.
+                case.assertEqual(offered, {}, "a request nothing waits on is offered")
+                case.assertFalse(_approve(held, decider)["ok"])
             held.refresh_from_db()
             case.assertEqual(held.state, ApprovalRequest.State.PENDING)
 

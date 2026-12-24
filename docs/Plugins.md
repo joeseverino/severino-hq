@@ -85,8 +85,9 @@ capabilities are its own: naming one of the host's fails there. The installed
 set is checked whole. Two extensions may not share an id, a distribution, a
 Django app or a URL prefix, and one prefix may not nest inside another. A
 navigation group says what it is for once, in the host or one manifest. Every
-page is reached: one whose address names no record is a navigation item or
-names the page it opens from in its `page_trail` (`hq.E120`).
+page has its place: it is a navigation item, or names the page it opens from in
+its `page_trail`, or draws one record of a resource whose `web_route` lists it
+(`hq.E120`).
 
 A navigation item gives a page its place, and the page gives its own name: the
 static `page_title` of the first route the item's name matches. A listed page
@@ -191,7 +192,10 @@ fails where it runs. A model whose rows are about another record (an operation o
 declaration, a decision on one) passes `register_audit(..., subject=about)`:
 `about` returns the reference to that thing (`hq_sdk.references.reference_to`), its
 kind the `entity_links` kind whose page it opens, so one indexed read of the
-log's `subject` is the thing's whole story. A change to a row is written by its model's
+log's `subject` is the thing's whole story. A `referable` model's own rows are
+about the row itself unless it passes another. In demo mode the log says of an
+extension's record what was done, its kind and which fields moved, never its
+name, message or values. A change to a row is written by its model's
 registration alone: the code saving it calls `say_on_save(row, sentence)`
 (`say_on_delete` before a delete, both from `hq_sdk.audit`) for the sentence its row says, and
 `register_audit(..., required=True)` fails the save when its row cannot be
@@ -970,9 +974,22 @@ while no row is stored.
 
 **Resources.** A `ResourceSpec` may expose a list read, a detail handler with
 one stable identifier, a `SearchDefinition`, or any combination. Its list read
-is one `hq_sdk.resources.ListRead`: its reader, the `BoundedQuery` subclass
-it takes, the TypedDict one item is whole, and the `fields` a list keeps when
-the caller names none, every key of the item where it names none. A list
+is one `hq_sdk.resources.ListRead`: its reader, and the `fields` a list keeps
+when the caller names none, every key of the item where it names none.
+
+The reader of a kind the package stores is a `StoredRead`: its rows (a model or
+a queryset), the function that says one row, annotated with the TypedDict it
+answers, and the unique field that names a record. The list and the read of one
+record both come from it, with the identifier, its type and the refusal of a
+name nothing has, so the spec declares no `detail` or `identifier`. `record=`
+is the function a read of one answers with where it says more than its row,
+`example=` a key for the API document, and `read=` what reads the rows at each
+read, for a caller, where they turn on who asks or on something stored (a
+setting): `rows` itself is made once, when the package loads.
+
+A list or a record the package derives is a function of its own: the `ListRead`
+then names the TypedDict of an `item`, and a `BoundedQuery` subclass where the
+function takes fields of its own. A list
 answers only its item's keys, and the API document types each item by it. HQ validates names, permissions, a query
 that refuses any field it does not declare, query and handler compatibility, identifier contracts, and duplicate resources and
 search scopes at startup. The API, MCP and global search derive from the spec.
@@ -985,15 +1002,14 @@ slug, a path, an account's digits) and the words a result's snippet is cut
 from (`fields`), each its own column of the index. A list's query subclasses
 `hq_sdk.resources.BoundedQuery` rather than declaring `limit` and `page`
 itself, so its schema carries the deployment's maximum and a larger ask is
-refused. A searched list types its `query` by `hq_sdk.resources.SearchText`,
-which says what it does in the words every list's does, so the API reference
-writes it once. Its sorts, filters and toggles are the `ListRead`'s
+refused. A kind that declares its `search` is searched by its list's `query`,
+which HQ adds. Its sorts, filters and toggles are the `ListRead`'s
 declarations, each a query field the API document says.
 
 | Field | Set it |
 | --- | --- |
 | `listing` | to its `ListRead`, whose handler is annotated with `ResourceCollection`, or with a TypedDict extending it where the list answers keys of its own; a list that answers a key its type does not name fails when it is read |
-| `detail` | to its `DetailRead`: the handler that reads one record, annotated with the TypedDict it answers, and, for the API document, an `example` identifier |
+| `detail` | for a record the package derives, to its `DetailRead`: the handler that reads one, annotated with the TypedDict it answers, and, for the API document, an `example` identifier |
 | `pass_principal=True` | when the answer depends on what the caller may see; both handlers then also receive `principal=` |
 | `web_route` | to the page the resource is read on, which must reverse without arguments; the Command Center finds that page by the resource's words |
 
@@ -1109,7 +1125,8 @@ its own, never drawn inside another.
 A page's `printed` is the date and provenance its printed copy needs. The page frame shows it only on paper.
 
 Where the page sits is declared too. `page_trail` is every crumb above it, from
-the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`. A
+the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`; a
+`RecordPageMixin` page needs none, since it hangs from its resource's `web_route`. A
 record's page adds its own crumb after them by naming it in
 `trail_label(record)`, never a `get_page_trail` that returns a fixed trail.
 One crumb written bare is refused where the view is
@@ -1192,9 +1209,7 @@ agent read the same rows. Which rows is the `ListRead`'s alone
 `ListSort.both`), `filters` (`ListFilter`, offered as boxes to tick, or `typed` for values
 that grow with the records) and `toggles` (`ListToggle`, each
 with the example that shows what it keeps), and the spec's `search`
-(`hq_sdk.search.SearchDefinition`) for the page's `q`. The reader takes a
-`BoundedQuery` and answers `hq_sdk.resources.listing(rows, serialize)`, which
-searches, narrows, orders and cuts the page. A column that sorts names a sort
+(`hq_sdk.search.SearchDefinition`) for the page's `q`. HQ searches, narrows, orders and cuts the page. A column that sorts names a sort
 the read declares both ways. A page adds what only it says of a row by
 overriding `row(item)`, or draws each row from its record (a form, a field the
 item leaves out) through `records(queryset)`, which reads the page's records
@@ -1257,7 +1272,11 @@ refuses a row that breaks it, whoever wrote the row, and `full_clean` and the
 command that writes its field say its `violation_error_message` beside that
 field. `has_text(field, name, message)` holds a text to a character besides
 spaces, and `one_of(field, choices, name)` a column to the values its
-`models.Choices` declares. A migration names a rule by `hq_sdk.rules.Rule`.
+`models.Choices` declares. What no two rows may share is a
+`hq_sdk.rules.UniqueRule`, which takes what Django's `UniqueConstraint` does and
+says its message about the row as a whole; one with no words for a person (a
+sync's key) is a plain `UniqueConstraint`. A migration names each rule by its
+`hq_sdk.rules` home.
 
 A model whose records a call may change is a `hq_sdk.timestamps.UpdatedModel`,
 or a `TimestampedModel` where it also says when a record was made. Its
@@ -1776,6 +1795,55 @@ bridge, seals a subscription to that key; the controller's reader, run against
 that bridge with the test seed and the fixture feed in place of the network,
 takes the plan, opens the address and sends its reading back as a sweep,
 which the scratch server stores as events.
+
+## Private fields
+
+A field that holds what a stranger must not read (an amount, a name, an
+address, someone's own words) says so where the model declares it, with the
+kind of stand-in it takes:
+
+```python
+from hq_sdk.demo import AMOUNT, IDENTIFIER, NAME, private, scaled
+
+
+class Account(models.Model):
+    name = private(models.CharField(max_length=200), NAME)
+    mask = private(models.CharField(max_length=8), IDENTIFIER)
+    balance = private(models.DecimalField(max_digits=16, decimal_places=2), AMOUNT)
+    limit = private(models.DecimalField(max_digits=16, decimal_places=2), scaled("balance"))
+```
+
+Nothing else is written. In a browser whose Demo data switch is on, the
+attribute itself is the stand-in, the same one each time for that record, so
+every page, table, finding and chart that reads `account.name` shows it. The
+API, an agent and every other browser read the stored value. `scaled` keeps an
+amount in proportion to another, on the record or on one it belongs to
+(`scaled("account.balance")` on a daily reading), so a chart ends at the
+figure beside it. An empty value stays empty. The field of a declared shape
+says it the same way (`private(Field(default=""), NAME)`), and the function
+that loads its records passes them through `as_shown`.
+
+Whether something is connected, overdue or failing is a fact, never private,
+and so is a date: beside a stand-in's name it gives nothing away, and a moved
+one would contradict the countdown next to it. A fact worked out from a private
+field is asked within `stored_values`, which also wraps a function.
+
+- **A stand-in is never stored.** A command runs on the stored values, and an
+  edit of a record that holds a private one is refused while demo data is on,
+  since its form would show the real value or send the stand-in back. HQ's
+  database refuses any other write while stand-ins are shown; work that writes
+  outside a command runs in `stored_values`.
+- **Read it off the record.** `values_list("name")`, `Sum("balance")` and any
+  other query that answers with a private column alone has no record to stand
+  in for, so it raises `RawPrivateRead` in a demo. Add amounts up in Python.
+- **What is derived from one varies by itself.** `derivation` keeps a demo's
+  answer apart from the real one.
+- **The audit log reads the same declaration.** A record's history keeps its
+  real words outside a demo, and in one hides only the private fields.
+- **One walk holds it.** A test plants a value in every private field of every
+  installed model and reads each page of the example estate in a demo, so an
+  extension's demo data is all its pages need
+  (`hq/platform/application/tests/test_private_fields.py`).
 
 ## Demo data
 

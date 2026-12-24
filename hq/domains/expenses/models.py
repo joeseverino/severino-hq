@@ -9,6 +9,7 @@ from hq.domains.assets.models import PAYMENT_METHOD_CHOICES
 from hq.platform.application import business_use
 from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.labels import dotted
+from hq.platform.application.private_fields import AMOUNT, NAME, SENTENCE, private, scaled
 from hq.platform.application.references import Kind, Referable, ReferenceField
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
@@ -35,15 +36,15 @@ DEFAULT_CATEGORY = "miscellaneous"
 
 class Expense(TimestampedModel):
     date = models.DateField()
-    vendor = QuotedCharField(max_length=160)
-    item = QuotedCharField(max_length=200)
+    vendor = private(QuotedCharField(max_length=160), NAME)
+    item = private(QuotedCharField(max_length=200), NAME)
     category = models.CharField(max_length=32, choices=EXPENSE_CATEGORY_CHOICES, default=DEFAULT_CATEGORY)
-    total_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    total_cost = private(models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00")), AMOUNT)
     business_use_percentage = models.PositiveSmallIntegerField(default=100, validators=business_use.VALIDATORS)
-    estimated_deductible_amount = business_use.deductible()
+    estimated_deductible_amount = private(business_use.deductible(), scaled("total_cost"))
     payment_method = models.CharField(max_length=20, choices=PAYMENT_METHOD_CHOICES, blank=True)
-    business_purpose = QuotedCharField(max_length=300, blank=True)
-    notes = models.TextField(blank=True)
+    business_purpose = private(QuotedCharField(max_length=300, blank=True), SENTENCE)
+    notes = private(models.TextField(blank=True), SENTENCE)
 
     related_project = models.ForeignKey(
         "projects.Project",
@@ -86,7 +87,7 @@ class Expense(TimestampedModel):
         shows=("vendor", "item", "date", "total_cost"),
         note="paid_note",
     )
-    paid_from_name = models.CharField(max_length=200, blank=True, default="", editable=False)
+    paid_from_name = private(models.CharField(max_length=200, blank=True, default="", editable=False), NAME)
     # What it was for, where that is not one of the four records above.
     about = ReferenceField(
         "also for",
@@ -95,7 +96,7 @@ class Expense(TimestampedModel):
         shows=("vendor", "item", "date", "total_cost"),
         note="paid_note",
     )
-    about_name = models.CharField(max_length=200, blank=True, default="", editable=False)
+    about_name = private(models.CharField(max_length=200, blank=True, default="", editable=False), NAME)
 
     referable = Referable(
         kind="expense", shows=("vendor", "item", "date", "total_cost"), note="paid_note", pickable=False

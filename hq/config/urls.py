@@ -32,6 +32,7 @@ from hq.platform.core.dashboard_views import (
     DashboardLinkChoiceView,
     DashboardView,
 )
+from hq.platform.core.demo_mode import stored_values
 from hq.platform.core.dev_sign_in import scratch_sign_in
 from hq.platform.core.health_views import health_live, health_ready
 from hq.platform.core.live import stream as live_stream
@@ -97,7 +98,7 @@ urlpatterns = [
     path(
         "accounts/logout/",
         # Signing out writes only for the session it ends.
-        writes(NOTHING)(login_not_required(OIDCLogoutView.as_view())),
+        writes(NOTHING)(login_not_required(stored_values()(OIDCLogoutView.as_view()))),
         name="logout",
     ),
     path("oidc/", public("mozilla_django_oidc.urls", HANDSHAKE)),

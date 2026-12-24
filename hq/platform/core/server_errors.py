@@ -26,6 +26,7 @@ lazy from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.request.identity import signed_in
 
 from . import log_lines
+from .demo_mode import stored_values
 from .tracing import NO_TRACE
 lazy from . import speculation
 lazy from .attribution import bound
@@ -71,6 +72,7 @@ class ServerErrorHandler(logging.Handler):
             )
 
 
+@stored_values()
 def keep(record: logging.LogRecord, exc: BaseException) -> None:
     """Write ``exc`` as one of its request's errors, unless it was served outside a request or on a guess."""
 

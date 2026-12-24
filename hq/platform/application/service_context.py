@@ -34,7 +34,6 @@ from .ui import counted, ended
 lazy from . import history, machines, worker_sections
 lazy from .automation_runs import PREVIEW
 lazy from .automation_workers import machines_cell
-lazy from .command_routes import command_url
 lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
@@ -48,7 +47,7 @@ lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
 lazy from .security import Principal
 lazy from .service_facets import CERTIFICATE_FACET
-lazy from .work_runs import WorkRun, listed_with_actions
+lazy from .work_runs import WorkRun, listed_with_actions, worked_for
 
 if TYPE_CHECKING:
     from django.db.models import Model, QuerySet
@@ -154,11 +153,14 @@ def recent_work(
 
 def operation_history(runs: Sequence[WorkRun]) -> Section | None:
     """The operations that changed a record, newest first, each in the row a
-    machine's page draws its runs in, its evidence beneath; None when none did."""
+    machine's page draws its runs in, its evidence beneath, linked to its own; None when none did."""
 
     if not runs:
         return None
-    rows = (Row((Cell(run.title), *_run_cells(run)), evidence=run.evidence or None, id=f"run-{run.id}") for run in runs)
+    rows = (
+        Row((Cell(run.title, run.url), *_run_cells(run)), evidence=run.evidence or None, id=f"run-{run.id}")
+        for run in runs
+    )
     table = listed(("Action", "State", "Started", "Duration", "Result", "By"), rows)
     return Section("History", table, follows=_following(runs))
 
@@ -176,7 +178,7 @@ def _run_cells(run: WorkRun) -> tuple[Cell, ...]:
     return (
         Cell.state(run.word),
         Cell(when(run.created_at), muted=True),
-        Cell(Span(timedelta(seconds=run.duration)) if run.duration is not None else ""),
+        Cell(worked_for(run.duration)),
         Cell(run.note),
         Cell(run.by.words),
     )
@@ -187,7 +189,7 @@ def _run_record(run: WorkRun, *, by_machine: bool) -> tuple[Cell, ...]:
     machine's page, else by when it was asked."""
 
     if by_machine:
-        return (Cell(run.title, run.url or command_url(run.kind)), *_run_cells(run))
+        return (Cell(run.title, run.url), *_run_cells(run))
     state, _asked, *rest = _run_cells(run)
     # Its playbook is the page's, so a preview is said beside when it was asked.
     previewed = Cell(str(PREVIEW.title)) if run.preview else None
@@ -301,7 +303,7 @@ def _where(path) -> Fact:
         # HQ's own name ends at HQ; where it runs is the machine HQ is on.
         return Fact("Where it runs", entity_link("machine", path.machine), lines(end.detail))
     if end is not None and end.step in ("served", "external", "origin", "hq"):
-        said = f"{end.label} {end.name}".strip()
+        said = Quoted(f"{end.label} {end.name}".strip())
         return Fact("Where it runs", replace(end.link, label=said) if end.link else said, lines(end.detail))
     if path.machine:
         detail = _container_detail(path.machine, path.answers.container)

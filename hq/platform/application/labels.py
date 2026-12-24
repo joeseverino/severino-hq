@@ -74,17 +74,17 @@ def adding(noun: str) -> str:
 # A day as HQ writes one, which opens on its month's name.
 _DAY = re.compile(r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s\d")
 
-# A word with a capital or a dot inside it, which an acronym or a name has and
-# a word of a sentence never does.
-_NAMED = re.compile(r"[\w*-]+(?:[A-Z]|\.\w)")
+# A word with a capital or a dot inside it, a number after its hyphen, or a
+# path's, an address's or a URL's mark, which an acronym or a name has and a word of a sentence never does.
+_NAMED = re.compile(r"[\w*-]+(?:[A-Z]|-\d|[.@/]\w|://)")
 
 
 def _as_written(text: object) -> bool:
     """Whether a first letter keeps its case whatever place the text takes: a
     ``Code`` value (a key, a hostname, a path) or a ``Quoted`` one (someone's
     own words) by its kind, a day ("Oct 3") by its month's name, and a word
-    with a capital or a dot inside ("HQ", "iOS", "MagicDNS", "example.com")
-    by its own spelling. A ``Phrase``
+    with a mark of a name inside ("HQ", "iOS", "example.com", "example-01",
+    "roles/web.yml") by its own spelling. A ``Phrase``
     of such a value keeps its kind beside its tone, and a run (``Listed``)
     its first item's."""
 
@@ -196,6 +196,16 @@ def as_later[W: str | Absent](words: W) -> W | Phrase:
         return replace(words, later=True)
     said, figure = lower_first(getattr(words, "label", words)), getattr(words, "figure", None)
     return words if said is words else Phrase(said, getattr(words, "tone", ""), as_written=True, figure=figure)
+
+
+def as_opening[W: str | Absent](words: W) -> W | Phrase:
+    """``words`` as a value opens on them, with the tone and the number they
+    carry; a declared state's label is already said so."""
+
+    if not isinstance(words, str) or hasattr(words, "label") or (said := capfirst(words)) == words:
+        return words
+    figure, ours = getattr(words, "figure", None), getattr(said, "ours", None)
+    return Phrase(said, getattr(words, "tone", ""), figure=figure, ours=ours)
 
 
 def restates(said: str, word: str, *, opening: bool = False, inside: bool = False) -> bool:
@@ -373,7 +383,7 @@ def _text(run: Listed) -> str:
     joined = [(_BETWEEN[join] if at else "", item) for at, (join, item) in enumerate(run.joined())]
     said = "".join(f"{between}{item}" for between, item in joined)
     ours = "".join(between + (own_words(item) if isinstance(item, str) else str(item)) for between, item in joined)
-    return said if ours == said else Phrase(said, ours=ours)
+    return said if ours == said else Phrase(said, as_written=run.as_written, ours=ours)
 
 
 def dotted[T](*parts: T | Listed[T] | None) -> Listed[T]:

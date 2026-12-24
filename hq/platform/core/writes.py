@@ -35,7 +35,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell
 from hq.platform.application.web_writes import form_payload, posted_answer, run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, refused
-lazy from hq.platform.application.capabilities import capability_words, command_spec
+lazy from hq.platform.application.capabilities import capability_words, command_spec, refusal
 lazy from hq.platform.application.command_fields import for_agents
 lazy from hq.platform.application.command_forms import command_form_class, switch_field
 lazy from hq.platform.application.command_targets import record_options
@@ -46,6 +46,7 @@ lazy from hq.platform.application.records.declaration import Records
 lazy from hq.platform.application.references import ReferenceField
 lazy from hq.platform.application.refusal_status import refusal_response
 lazy from hq.platform.application.security import safe_next, web_principal
+lazy from hq.platform.core.demo_mode import showing_demo
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
@@ -200,6 +201,19 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
     @property
     def updates(self) -> str:
         return ""
+
+    def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        """An edit a demo refuses never opens: its form would draw what the record holds."""
+
+        if (
+            showing_demo()
+            and not isinstance(self, BaseCreateView)
+            and (record := self.get_object()) is not None
+            and (why := refusal(self.updates, "" if self.one_row else str(self.stored_identity()))) is not None
+        ):
+            refused(request, {**why.answer()})
+            return redirect(page_of(record) or reverse("dashboard"))
+        return super().dispatch(request, *args, **kwargs)  # type: ignore[misc]  # the view it is mixed into
 
     @property
     def one_row(self) -> bool:

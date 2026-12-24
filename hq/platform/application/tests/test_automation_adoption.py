@@ -13,19 +13,21 @@ from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
 
+from django.test import SimpleTestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, ReadRequest
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.platform.core.models import AuditLog
 
-from ..automation_adoption import REJECT
+from ..automation_adoption import REJECT, refusals
 from ..automation_sources import queue_scan
 from ..capabilities import capability_spec, run_capability
 from ..machines import Machine
 from ..security import Capability, Principal, internal_principal, mcp_principal
 from .consent import decided
-from .test_automation_sources import DOORBELL, SOURCE, ScanTestCase
+from .procedures import APP, FIRST, SECOND, catalog, procedure
+from .test_automation_sources import DOORBELL, ScanTestCase
 
 ADOPT = "automation.source.adopt"
 OPERATOR = Principal(
@@ -33,73 +35,63 @@ OPERATOR = Principal(
     "web",
     frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE, Capability.ADOPT_PLAYBOOKS}),
 )
-FIRST, SECOND = "1" * 40, "2" * 40
-APP = "app.example.com"
+
+# The object id of a file whose content moved.
+MOVED = "b" * 40
 
 
-def procedure(name: str, *, effect: str = "read", privilege: str | None = None, **declared: Any) -> dict[str, Any]:
-    """One procedure as the worker's scan reports it: a sidecar, its playbook and its role's argument spec."""
+def taking(*names: str, **declared: Any) -> dict[str, Any]:
+    """A change to one machine that must be given each input of ``names``, a text its sidecar bounds."""
 
-    writes = effect != "read"
-    return {
-        "sidecar": f"playbooks/{name}.hq.yml",
-        "playbook": f"playbooks/{name}.yml",
-        "declaration": {
-            "id": f"example.{name}",
-            "target_kinds": ["machine"],
-            "effect": effect,
-            "timeout_seconds": 60,
-            "retry": "never" if writes else "safe",
-            "recovery": ["Look at the machine."],
-            **({"privilege": privilege} if privilege else {}),
-            **declared,
-        },
-        "title": f"The {name} procedure",
-        "roles": [
-            {
-                "role": name,
-                "argument_spec": {
-                    "options": {
-                        "service": {
-                            "type": "str",
-                            "choices": ["web", "db"],
-                            "default": "web",
-                            "description": "The service.",
-                        }
-                    }
-                },
-            }
-        ],
-        "preconditions": ["The service is installed."] if writes else [],
-        "verification": ["The service answers."] if writes else [],
-        "problems": [],
-    }
+    bounds = {name: {"pattern": "^[a-z0-9]+$", "max_length": 40} for name in names}
+    terms = {"effect": "infrastructure_change", "hosts": [APP], "inputs": bounds, **declared}
+    options = {name: {"type": "str", "required": True, "description": "What to take."} for name in names}
+    return procedure("check", options=options, **terms)
 
 
-def catalog(*procedures: dict[str, Any], revision: str = FIRST, changed: str = "", **fields: Any) -> dict[str, Any]:
-    """A commit holding ``procedures``, each file named by an object id; ``changed`` is a file whose content moved."""
+class RefusedPlaybookTests(SimpleTestCase):
+    def test_no_input_may_choose_what_runs_or_where_or_as_whom(self) -> None:
+        self.assertEqual(refusals(catalog(taking("service"))), ())
+        for name in ("playbook_path", "inventory", "extra_vars", "limit", "become"):
+            with self.subTest(name):
+                why = refusals(catalog(taking(name)))
+                self.assertIn(f"The input {name} is an execution field", " ".join(why))
 
-    paths = sorted(
-        {
-            *(path for found in procedures for path in (found["sidecar"], found["playbook"])),
-            *(f"roles/{role['role']}/tasks/main.yml" for found in procedures for role in found["roles"]),
-            *([changed] if changed else []),
-        }
-    )
-    return {
-        "repository": SOURCE,
-        "branch": "main",
-        "revision": revision,
-        "verification": {"verified": True, "reason": "valid", "author": "example-maintainer"},
-        "procedures": list(procedures),
-        "files": [{"path": path, "object": ("b" if path == changed else "a") * 40} for path in paths],
-        "unpinned": [],
-        # The worker logs in to the one machine as each profile its procedures run as.
-        "reaches": [
-            {"machine": APP, "profile": (found["declaration"] or {}).get("privilege") or "read"} for found in procedures
-        ],
-        **fields,
-    }
+    def test_an_input_hq_could_not_hold_a_run_to_is_refused(self) -> None:
+        lookahead = {"unit": {"pattern": "^(?=a)", "max_length": 8}}
+        for found in (taking("model_config"), taking("_unit"), taking("unit", inputs=lookahead)):
+            with self.subTest(found["declaration"]["inputs"]):
+                self.assertIn("can't check the input", " ".join(refusals(catalog(found))))
+
+    def test_every_problem_of_a_sidecar_is_said_at_once(self) -> None:
+        wrong = procedure(
+            "check", hosts=["App.Example.com"], effect="unknown", fixes=["example-unknown"], readings=["example.none"]
+        )
+        twin = procedure("twin", id="example.check", privilege="example.root")
+        alike = procedure("other", id="example.che_ck"), procedure("third", id="example.che.ck")
+
+        said = refusals(catalog(wrong, twin, *alike))
+
+        for sidecar, whys in {
+            "check": ("hosts", "effect", "example-unknown", "example.none", "the id example.check too"),
+            "twin": ("privilege", "the id example.check too"),
+            "other": ("ExampleCheCk",),
+            "third": ("ExampleCheCk",),
+        }.items():
+            for why in whys:
+                with self.subTest(sidecar, why=why):
+                    named = [each for each in said if each.startswith(f"playbooks/{sidecar}.") and why in each]
+                    self.assertEqual(len(named), 1, said)
+
+    def test_only_a_change_for_named_hosts_whose_one_required_input_is_its_revision_previews_each_head(self) -> None:
+        self.assertEqual(refusals(catalog(taking("revision", previews_head=True))), ())
+        for refused in (
+            taking("revision", previews_head=True, effect="read"),
+            taking("revision", previews_head=True, hosts=[]),
+            taking("revision", "mount", previews_head=True),
+        ):
+            with self.subTest(refused["declaration"]):
+                self.assertTrue(refusals(catalog(refused)))
 
 
 class AdoptionTestCase(ScanTestCase):
@@ -173,9 +165,7 @@ class AdoptTests(AdoptionTestCase):
 
     def test_a_commit_hq_cannot_trust_or_run_whole_is_refused_saying_why(self):
         def taking(**option):
-            found = procedure("check")
-            found["roles"][0]["argument_spec"]["options"] = {"cache": option}
-            return found
+            return procedure("check", options={"cache": option})
 
         check = procedure("check")
         unsigned = {"verified": False, "reason": "unsigned", "author": ""}
@@ -186,33 +176,11 @@ class AdoptTests(AdoptionTestCase):
             "playbooks/check.hq.yml": catalog(taking(type="str", required=True, description="The cache.")),
             "free-form": catalog(taking(type="dict", description="The cache.")),
             "cache says nothing": catalog(taking(type="str", choices=["web"])),
-            "example.unknown_reading": catalog(procedure("check", readings=["example.unknown_reading"])),
         }
         for n, (why, found) in enumerate(cases.items()):
             with self.subTest(why):
                 proposal = self.proposed({**found, "revision": str(n) * 40})
                 self.assertIn(why, self.refused(self.adopt(proposal, key=f"example-adopt-{n}")))
-
-    def test_a_procedure_s_inputs_are_its_role_s_argument_spec_bounded_by_its_sidecar(self):
-        bounded = procedure("check", inputs={"unit": {"pattern": "^[a-z]+$", "max_length": 8}})
-        bounded["roles"][0]["argument_spec"]["options"] = {
-            "unit": {"type": "str", "required": True, "description": "The unit to check."}
-        }
-        self.adopt(self.proposed(catalog(bounded)))
-        machines = patch("hq.platform.application.playbook_reach.machine_catalog", return_value=(Machine(APP),))
-
-        with machines:
-            refused = run_capability(
-                "automation.example.check.run",
-                {"hosts": [APP], "parameters": {"unit": "Not-A-Unit"}},
-                principal=OPERATOR,
-            ).answer
-            queued = run_capability(
-                "automation.example.check.run", {"hosts": [APP], "parameters": {"unit": "web"}}, principal=OPERATOR
-            ).answer
-
-        self.assertEqual(refused["error"]["code"], "invalid_input", refused)
-        self.assertTrue(queued.get("queued"), queued)
 
 
 class ReviewTests(AdoptionTestCase):
@@ -231,9 +199,11 @@ class ReviewTests(AdoptionTestCase):
             "a new write": catalog(procedure("check"), procedure("wipe", effect="destructive"), revision=SECOND),
             "a privilege": catalog(procedure("check", effect="infrastructure_change", privilege="example.root")),
             "a file every procedure may read": catalog(
-                procedure("check"), changed="group_vars/all.yml", unpinned=[{"path": "group_vars", "kind": "variables"}]
+                procedure("check"),
+                moved={"group_vars/all.yml": MOVED},
+                unpinned=[{"path": "group_vars", "kind": "variables"}],
             ),
-            "a read's files": catalog(procedure("check"), changed="roles/check/tasks/main.yml"),
+            "a read's files": catalog(procedure("check"), moved={"roles/check/tasks/main.yml": MOVED}),
         }
 
         # Each at a commit of its own, as a change to any file is.
@@ -265,9 +235,9 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         return run_capability(REJECT, payload, principal=OPERATOR, idempotency_key=key).answer
 
     def pinned(self) -> dict[str, Any]:
-        from ..automation_adoption import procedures
+        from ..automation_adoption import operation_registry
 
-        return {found.id: found for found in procedures()}
+        return dict(operation_registry())
 
     def waiting(self, proposal: int) -> dict[str, str]:
         from ..automation_adoption import judged
@@ -289,10 +259,9 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         return OperationRequest.objects.get(pk=answer["operation"]["id"]).input["revision"]
 
     def test_a_shared_role_changed_in_a_newer_commit_reaches_only_the_playbook_adopted_from_it(self):
-        from ..automation_runs import operation_registry
-
         self.adopt(self.proposed(catalog(sharing("check"), sharing("other"))))
-        newer = self.proposed(catalog(sharing("check"), sharing("other"), revision=SECOND, changed=self.ROLE))
+        other = self.pinned()["example.other"]
+        newer = self.proposed(catalog(sharing("check"), sharing("other"), revision=SECOND, moved={self.ROLE: MOVED}))
         self.assertEqual(self.waiting(newer), {"example.check": "changed", "example.other": "changed"})
 
         answer = self.adopt(newer, key="example-adopt-check", playbook="example.check")
@@ -301,13 +270,8 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         self.assertTrue(answer["widened"], "its new role files are said")
         self.assertFalse([said for said in answer["widened"] if not said.startswith("The check procedure ")])
         pinned = self.pinned()
-        self.assertEqual(
-            (pinned["example.check"].revision, pinned["example.check"].files[self.ROLE]), (SECOND, "b" * 40)
-        )
-        self.assertEqual(
-            (pinned["example.other"].revision, pinned["example.other"].files[self.ROLE]), (FIRST, "a" * 40)
-        )
-        self.assertEqual(operation_registry()["example.check"].revision, SECOND)
+        self.assertEqual((pinned["example.check"].revision, pinned["example.check"].files[self.ROLE]), (SECOND, MOVED))
+        self.assertEqual(pinned["example.other"], other)
         self.assertEqual(
             self.asked_at("other"), FIRST, "the worker checks out the commit the playbook was adopted from"
         )
@@ -317,7 +281,7 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         from ..automation_sources import standing
 
         self.adopt(self.proposed(catalog(sharing("check"), sharing("other"))))
-        newer = self.proposed(catalog(sharing("check"), sharing("other"), revision=SECOND, changed=self.ROLE))
+        newer = self.proposed(catalog(sharing("check"), sharing("other"), revision=SECOND, moved={self.ROLE: MOVED}))
 
         ReadRequest.objects.all().delete()
 
@@ -397,7 +361,7 @@ class ReadAgainTests(AdoptionTestCase):
         other,
         {**writes, "declaration": {**writes["declaration"], "timeout_seconds": 120}},
         revision=SECOND,
-        changed="roles/health/tasks/main.yml",
+        moved={"roles/health/tasks/main.yml": MOVED},
     )
 
     @property
@@ -433,7 +397,7 @@ class StaleRunTests(AdoptionTestCase):
             held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
             self.assertEqual(ends(held), "")
 
-            waiting = self.proposed(catalog(wipe, revision=SECOND, changed="roles/wipe/tasks/main.yml"))
+            waiting = self.proposed(catalog(wipe, revision=SECOND, moved={"roles/wipe/tasks/main.yml": MOVED}))
             self.assertTrue(ends(held), "the held run says adopting the waiting scan ends it")
             (named,) = reviewed(scan_result(waiting)).ends
             self.assertIn(str(held.id), named[1])

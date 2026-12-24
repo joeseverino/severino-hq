@@ -4,15 +4,13 @@ that applies app updates, as that person, once. Each step that ends badly says s
 update, and stops what comes after it."""
 
 from types import SimpleNamespace
-from typing import Annotated
 
 from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
-from pydantic import MISSING, Field
+from pydantic import MISSING
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
-from hq.platform.application.contracts import Closed
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import run_ended
 
@@ -24,7 +22,7 @@ from ..controller import ControllerReport, claim_next_operation, report_operatio
 from ..machines import Machine
 from ..security import Capability, Principal
 from .consent import decided, pressed
-from .procedures import APPROVER, Revision, Supply, manifest
+from .procedures import APPROVER, AT_REVISION, Supply, manifest, text
 from .test_app_updates import PINNED, RUNNING, UPDATER, arranged, moved, pull
 from .test_github_estate import store as github
 
@@ -47,7 +45,7 @@ REFUSED_SAID = "sudo does not let the deploy login start the pull unit."
 
 
 def applies(hosts=(APP,), **fields):
-    return manifest(id=APPLY, input_type=Revision, hosts=hosts, fixes=("container-image-update",), **fields)
+    return manifest(id=APPLY, **{"inputs": AT_REVISION, **fields}, hosts=hosts, fixes=("container-image-update",))
 
 
 def receipt(revision=MERGED, *, last=MERGED, ok=True, apps=()):
@@ -460,14 +458,11 @@ class ApproveUpdateTests(TestCase):
 
         from ..roles import Role, assign
 
-        class AnyRevision(Closed):
-            revision: Annotated[str, Field(max_length=40)]
-
         def no_longer_may():
             assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
 
         # A playbook that would take any text as its commit.
-        self.supply(applies().model_copy(update={"input_type": AnyRevision}))
+        self.supply(applies(inputs={"revision": text(r"^.*$", 40)}))
         for case, since, settled in (
             ("GitHub named no commit", lambda: None, {"status": {"merge_sha": "not-a-sha"}}),
             ("who approved may no longer run its playbook", no_longer_may, {}),
@@ -511,6 +506,19 @@ class ApproveUpdateTests(TestCase):
         payload = {"repository": "example/alpha", "app": "app", "head_sha": MERGED}
         second = run_capability(APPLY_UPDATE, payload, principal=PERSON, idempotency_key="example-second").answer
         self.assertEqual(second["error"]["details"]["holding"]["id"], str(again.pk))
+
+    def test_either_press_with_no_playbook_to_apply_it_says_so_and_links_where_one_is_adopted(self):
+        from ..app_updates import update_state
+        from ..containers.running import running_containers
+
+        self.supply()
+        for press, arrange in (("Approve", lambda: None), ("Apply", self.merged_on_main)):
+            with self.subTest(press):
+                arrange()
+                (app,) = (item for item in running_containers() if item.running.name == "app")
+                step = update_state(app).flow.yours
+                self.assertEqual((step.title, step.standing.url), (press, reverse("control_plane:playbooks")))
+                self.assertIn("No adopted playbook applies app updates", step.detail)
 
     def test_an_app_built_on_its_host_is_applied_at_main_only_while_changed_since_its_release(self):
         from hq.domains.control_plane.container_tables import standing_cells

@@ -27,6 +27,7 @@ lazy from playwright.sync_api import Error as BrowserError
 
 from demo.serve import serving
 from hq.platform.application import fragments
+from hq.platform.application.demo import DEMO_SESSION_KEY
 from hq.platform.core import seeds
 from hq.platform.core.isolation_testing import clock_from
 from hq.platform.core.outside_requests import connections_of_its_own
@@ -111,6 +112,7 @@ DRAWN_WITH = (
     "base",
     "seed",
     "as",
+    "demo",
     "widths",
     "dialog",
     "dark",
@@ -340,6 +342,10 @@ class Look(States):
         except LookupError:
             cls.refuse(f"--as viewer: the {seed} set holds no viewer; --seed showcase does")
         sign_in(client, person)
+        if _asked().switch("demo"):
+            session = client.session
+            session[DEMO_SESSION_KEY] = True
+            session.save()
         return client
 
     # Whether the page in the browser is the saved demo's (``demo``).

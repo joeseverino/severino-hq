@@ -5,7 +5,9 @@ A row stores what moved as data (``metadata.changes``) and its operation by
 name (``metadata.operation``). The same words are derived from those when the
 row is written and when an older row is read, so every row reads the same way.
 A reader that shows a row reads its words here, never its stored text, so a
-row whose words its reader may not be told (``audit_specs.told``) tells none.
+row whose words its reader may not be told (``audit_specs.told``) tells none,
+and one about a record that holds a private field (``private_fields``) tells a
+demo what was done, to what kind of thing, and none of that field's values.
 """
 
 from typing import Any
@@ -20,19 +22,27 @@ lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.reports.services import EXPORT
 lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.agent_access import DECLARE
-lazy from hq.platform.application.approvals import LAPSE, REQUEST
+lazy from hq.platform.application.approvals import (
+    AUDIT_LABEL as APPROVAL_AUDIT_LABEL,
+    LAPSE,
+    REQUEST,
+    private_requests,
+)
 lazy from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION
+lazy from hq.platform.core.demo_mode import showing_demo
 
-lazy from .audit import audited_labels, audited_subjects, derived_fields, subject_of
+lazy from .audit import audited_labels, audited_subjects, derived_fields, private_fields, subject_of
 lazy from .models import AuditLog
 
 # What a value whose words never reach the log is stored as.
 REDACTED = "«redacted»"
+# The change of a field whose values its reader is not told.
+HIDDEN = [REDACTED, REDACTED]
 # A message is one short line: past this many fields it counts the rest.
 FIELDS_SAID = 3
 MESSAGE_CHARS = 160
@@ -83,7 +93,10 @@ def _row(field: str, pair: list[Any]) -> ChangeRow:
 def changes_said(object_type: str, changes: Any) -> str:
     """What a row's ``changes`` moved, in one short line: "State: queued to claimed"."""
 
-    rows = change_rows(object_type, changes)
+    return _said(change_rows(object_type, changes))
+
+
+def _said(rows: tuple[ChangeRow, ...]) -> str:
     said = [row.said for row in rows[:FIELDS_SAID]]
     if len(rows) > FIELDS_SAID:
         said.append(counted(len(rows) - FIELDS_SAID, "more field", "more fields"))
@@ -150,11 +163,37 @@ def withheld(row: AuditLog) -> bool:
     return bool(vars(row).get("withheld"))
 
 
-def called(row: AuditLog) -> str:
-    """What a person called the thing ``row`` is about, or that it is a doc
-    this reader is not told the name of."""
+def masked(row: AuditLog) -> bool:
+    """Whether a demo is reading ``row`` and its record holds a private field,
+    as a request held for one does: the name and the message it stored may
+    hold that field's value."""
 
-    return NAME_WITHHELD if withheld(row) else row.object_repr
+    if not showing_demo():
+        return False
+    return bool(private_fields(row.object_type)) or (
+        row.object_type == APPROVAL_AUDIT_LABEL and row.object_id in private_requests()
+    )
+
+
+def called(row: AuditLog) -> str:
+    """What a person called the thing ``row`` is about, that it is a doc this
+    reader is not told the name of, or its kind to a demo (``masked``)."""
+
+    if withheld(row):
+        return NAME_WITHHELD
+    return row.type_label if masked(row) else row.object_repr
+
+
+def changed_in(row: AuditLog) -> tuple[ChangeRow, ...]:
+    """What ``row`` changed as its reader may be told it (``change_rows``):
+    a private field without its values to a demo."""
+
+    changes = row.metadata.get("changes") if isinstance(row.metadata, dict) else None
+    if masked(row) and changes:
+        # A held request's changes are its call's, whose fields are another record's.
+        hidden = (private_fields(row.object_type) or changes.keys()) & changes.keys()
+        changes = {**changes, **dict.fromkeys(hidden, HIDDEN)}
+    return change_rows(row.object_type, changes)
 
 
 def titled(row: AuditLog) -> str:
@@ -182,6 +221,8 @@ def message_of(row: AuditLog) -> str:
 
     if withheld(row):
         return ""
+    if masked(row):
+        return _said(changed_in(row))
     changes = row.metadata.get("changes") if isinstance(row.metadata, dict) else None
     if not isinstance(changes, dict):
         return row.message

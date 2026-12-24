@@ -988,7 +988,7 @@ func TestUnitWebDrivesHQThroughItsUnit(t *testing.T) {
 	script := `#!/bin/sh
 echo "$*" >> "` + dir + `/calls"
 env > "` + dir + `/env"
-case "$1" in show) echo activating ;; restart) exit "$(cat "` + dir + `/exit")" ;; *) exit 1 ;; esac
+case "$1" in show) cat "` + dir + `/state" ;; restart | reload) exit "$(cat "` + dir + `/exit")" ;; *) exit 1 ;; esac
 `
 	exits := func(code string) error { return os.WriteFile(filepath.Join(dir, "exit"), []byte(code), 0o600) }
 	if err := errors.Join(os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0o700), exits("0")); err != nil {
@@ -998,12 +998,18 @@ case "$1" in show) echo activating ;; restart) exit "$(cat "` + dir + `/exit")" 
 	t.Setenv("CREDENTIALS_DIRECTORY", "/run/credentials/example")
 	t.Setenv("SEVERINO_SECRETS_VAULT", connecttest.VaultName)
 	web := UnitWeb{Unit: "severino-hq-web.service"}
-	if !web.Installed(context.Background()) || web.Restart(context.Background()) != nil {
-		t.Fatal("HQ was not driven")
-	}
-	want := "show --property ActiveState --value severino-hq-web.service\nrestart severino-hq-web.service\n"
-	if calls := read(t, filepath.Join(dir, "calls")); calls != want {
-		t.Fatalf("called: %s", calls)
+	// One that serves goes on until another does; one still starting may have
+	// read the environment before this one.
+	for state, how := range map[string]string{"activating": "restart", "active": "reload", "reloading": "reload"} {
+		if err := errors.Join(os.WriteFile(filepath.Join(dir, "state"), []byte(state+"\n"), 0o600), os.RemoveAll(filepath.Join(dir, "calls"))); err != nil {
+			t.Fatal(err)
+		}
+		if !web.Installed(context.Background()) || web.Restart(context.Background()) != nil {
+			t.Fatalf("%s: HQ was not driven", state)
+		}
+		if calls := read(t, filepath.Join(dir, "calls")); !strings.HasSuffix(calls, "\n"+how+" severino-hq-web.service\n") {
+			t.Fatalf("%s: called %s", state, calls)
+		}
 	}
 	if env := read(t, filepath.Join(dir, "env")); strings.Contains(env, "CREDENTIALS_DIRECTORY") || strings.Contains(env, "SEVERINO_") {
 		t.Fatalf("the child inherited the renderer's environment: %s", env)

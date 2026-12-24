@@ -15,8 +15,8 @@ from ..capabilities import run_capability
 from ..controller import claim_next_operation
 from ..run_cancel import cancel_run
 from ..security import internal_principal, web_principal
-from .procedures import APP, Supply, manifest
-from .test_app_update_approval import PERSON, WORKER, Revision
+from .procedures import APP, AT_REVISION, Supply, catalog, manifest, reported
+from .test_app_update_approval import PERSON, WORKER
 
 APPLY = "automation.run.apply"
 PLAYBOOK = "example.host_apply"
@@ -24,7 +24,7 @@ HEAD = "a" * 40
 
 
 def previews(**fields):
-    return manifest(**{"id": PLAYBOOK, "input_type": Revision, "hosts": (APP,), "previews_head": True, **fields})
+    return manifest(**{"id": PLAYBOOK, "inputs": AT_REVISION, "hosts": (APP,), "previews_head": True, **fields})
 
 
 def recap(changed):
@@ -53,17 +53,7 @@ class HeadApplyTests(TestCase):
         hq = internal_principal("controller")
         with bindings.audit_operation(operation=SCAN, principal=hq):
             scan = queue_scan(principal=hq, once=HEAD)
-        catalog = {
-            "repository": "example/automation",
-            "branch": "main",
-            "revision": HEAD,
-            "verification": {"verified": True, "reason": "valid", "author": "example-author"},
-            "procedures": [],
-            "files": [{"path": "playbooks/host.yml", "object": "1" * 40}],
-            "unpinned": [],
-            "reaches": [],
-        }
-        propose(scan, catalog)
+        propose(scan, catalog(*map(reported, self.supply.procedures), revision=HEAD, files=[]))
 
     def runs(self, **filters):
         return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, **filters).order_by("created_at")

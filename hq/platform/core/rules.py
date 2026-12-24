@@ -1,10 +1,10 @@
-"""A row-level rule, declared once on the model.
+"""A model's rules, declared once on it, in the words a person reads.
 
-``Rule`` is a check constraint that also says which field its message belongs
-beside: the database refuses a row that breaks it, whatever wrote the row, and
-``full_clean`` reports it before the write, beside that field. A rule compares
-one row's columns with each other or with constants; one about other rows is a
-unique constraint or a query.
+The database refuses a row that breaks one, whatever wrote the row, and
+``full_clean`` says its message before the write. A ``Rule`` compares one row's
+columns with each other or with constants, and says which field its message
+belongs beside. A ``UniqueRule`` holds a row apart from every other. A rule
+about other rows in any other way is a query.
 """
 
 from collections.abc import Collection
@@ -20,7 +20,31 @@ from django.db.models.lookups import GreaterThan
 RULE = "rule"
 
 
-class Rule(models.CheckConstraint):  # noqa: PLW1641 - unhashable, as Django's CheckConstraint is, since both compare by value
+class _Worded(models.BaseConstraint):
+    """A constraint that says what it requires, in a message declared here."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        if not kwargs.get("violation_error_message"):
+            raise ValueError("A rule says what it requires in violation_error_message.")
+        kwargs.setdefault("violation_error_code", RULE)
+        super().__init__(*args, **kwargs)
+
+    @override
+    def deconstruct(self) -> tuple[str, tuple[Any, ...], dict[str, Any]]:
+        _path, args, kwargs = super().deconstruct()
+        # Every rule's code, so no migration states it.
+        if kwargs.get("violation_error_code") == RULE:
+            del kwargs["violation_error_code"]
+        # Named by its public home, so an extension's migration imports only hq_sdk.
+        return f"hq_sdk.rules.{type(self).__name__}", tuple(args), kwargs
+
+
+class UniqueRule(_Worded, models.UniqueConstraint):
+    """A unique constraint that says its own words, about the row as a whole.
+    One with no words of its own is Django's ``UniqueConstraint``."""
+
+
+class Rule(_Worded, models.CheckConstraint):  # noqa: PLW1641 - unhashable, as Django's CheckConstraint is, since both compare by value
     """A check constraint whose violation is reported beside ``field``.
 
     ``pattern``, for a rule about one text column, is what a value matches when
@@ -29,9 +53,6 @@ class Rule(models.CheckConstraint):  # noqa: PLW1641 - unhashable, as Django's C
     """
 
     def __init__(self, *, field: str = "", pattern: str = "", **kwargs: Any) -> None:
-        if not kwargs.get("violation_error_message"):
-            raise ValueError("A rule says what it requires in violation_error_message.")
-        kwargs.setdefault("violation_error_code", RULE)
         super().__init__(**kwargs)
         self.field = field
         self.pattern = pattern
@@ -54,17 +75,12 @@ class Rule(models.CheckConstraint):  # noqa: PLW1641 - unhashable, as Django's C
 
     @override
     def deconstruct(self) -> tuple[str, tuple[Any, ...], dict[str, Any]]:
-        _path, args, kwargs = super().deconstruct()
-        # Named by its public home, so an extension's migration imports only hq_sdk.
-        path = "hq_sdk.rules.Rule"
-        # Every rule's code, so no migration states it.
-        if kwargs.get("violation_error_code") == RULE:
-            del kwargs["violation_error_code"]
+        path, args, kwargs = super().deconstruct()
         if self.field:
             kwargs["field"] = self.field
         if self.pattern:
             kwargs["pattern"] = self.pattern
-        return path, tuple(args), kwargs
+        return path, args, kwargs
 
     @override
     def __eq__(self, other: object) -> bool:

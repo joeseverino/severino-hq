@@ -9,7 +9,7 @@ lazy from hq.domains.jobs.runner import SCHEDULER
 lazy from hq.platform.application.agent_access import client_names
 
 from .labels import dotted
-from .routes import reverse
+from .quoted import Quoted
 from .security import (
     API_INTERFACE,
     CLI_INTERFACE,
@@ -21,6 +21,7 @@ from .security import (
     WEB_INTERFACE,
     is_agent,
 )
+lazy from . import held_answer
 lazy from .tables import Cell
 
 # Each interface named on its own, as in a list of them: "MCP, API".
@@ -144,10 +145,10 @@ class Attribution:
         agent acted for a person, or HQ's own machinery by itself, "HQ's schedule"."""
 
         if self.through:
-            return self.named
+            return Quoted(self.named)
         if own := _machinery().get((self.actor, self.interface)):
             return own
-        return f"{self._actor}, {self.door}" if self.door else self._actor
+        return Quoted(f"{self._actor}, {self.door}" if self.door else self._actor)
 
     def words_as_stored(self, client: str) -> bool:
         """Whether ``client`` reads as the id it was verified as, never by its name."""
@@ -170,7 +171,7 @@ class Attribution:
     def approval_url(self) -> str:
         """The approval's own entry, or nothing where no held change was decided."""
 
-        return reverse("approvals:request", args=[self.approval]) if self.approval else ""
+        return held_answer.request_url(self.approval) if self.approval else ""
 
     @property
     def words(self) -> str:

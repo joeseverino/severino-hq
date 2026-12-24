@@ -507,16 +507,37 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    it, so an idle one leaves no empty line under it. */
 .ask-in-step:not(.is-refused) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); }
 .ask-in-step:not(.is-refused) > .ask-said { flex: 0 1 auto; min-block-size: 0; contain: none; }
-/* Beside the title its note stands on one line in the gap the head keeps
-   beneath it, at its end (the head is its containing block, page.css): drawn
-   over nothing and taking no room, so a press moves nothing. A long one is cut
+/* Beside the title its note ends a line the head already has, in the room
+   that line's words leave (`--head-words`, page.css): the trail's, or the
+   title's up to its controls on a page no trail leads to. So it takes no
+   room of the page, moves nothing and covers no words. A long one is cut
    (cuts.css). A head with a reading line says it there instead, and the note
    is heard alone (`heard`). */
 .ask-in-head:not(.is-refused) > .ask-said {
-  position: absolute; inset-block-start: 100%; inset-inline-end: 0; contain: none;
-  flex-wrap: nowrap; max-inline-size: 100%; block-size: var(--stack-gap); min-block-size: 0;
-  line-height: var(--stack-gap); white-space: nowrap;
+  position: absolute; position-anchor: --head-words; contain: none;
+  inset: anchor(top) 0 anchor(bottom) anchor(right);
+  flex-wrap: nowrap; align-items: center; justify-content: flex-end; min-block-size: 0;
+  padding-inline-start: var(--space-6); white-space: nowrap;
 }
+/* Up to the controls beside the title, its padding within the gap between the
+   two, or the whole line where they wrapped beneath it. Controls beside the
+   title start after it, so what lies between the two is a length; wrapped,
+   they start before its end, and it is none. A fallback position would say the
+   same, but a browser keeps one it took while it fits, so a page widened from
+   a phone's width would keep the whole line and cover its controls. The clock
+   gives its room to the words. */
+.page-head:not(:has(.page-trail)) .ask-in-head:not(.is-refused) > .ask-said {
+  inset-inline-end: min(
+    anchor(--head-controls left),
+    max(0px, (anchor(right) - anchor(--head-controls left)) * 999)
+  );
+  padding-inline: var(--space-2); text-indent: var(--space-4);
+}
+.page-head:not(:has(.page-trail)) .ask-in-head .ask-elapsed { display: none; }
+/* One note at a time: the last press that says something, before an earlier
+   one's and before what the page's own ask says there. */
+.ask-in-head:has(~ .ask-in-head > .ask-said > .ask-note:not(:empty)) > .ask-said,
+.page-head:has(.ask-in-head:not(.is-refused) > .ask-said > .ask-note:not(:empty)) .visit-status { opacity: 0; }
 /* A note says its state's word and its sentence (_ask.html): the sentence
    where the line is the row's, the word alone in a table's cell, where it is
    heard and not seen. There the sentence is the button's title, and the

@@ -21,7 +21,6 @@ from .derivations import derivation
 from .readings import HEARD, Heard, judged
 lazy from . import agent_access, first_seen, github_findings
 lazy from .cadence import recently_used, silent_after
-lazy from .demo import showing_demo
 lazy from .domains import composition
 lazy from .held_answer import is_no_credential
 lazy from .hq_self import listens_at
@@ -244,11 +243,10 @@ DASHBOARD_READS: tuple[str | Any, ...] = (*QUEUE_READS, "core.LinkedAccount")
 def composed_variant() -> tuple[Any, ...]:
     """What a composition of every domain depends on besides rows and the clock.
 
-    What the estate does, whether the reader asked for a demo, which an
-    extension's part is worded by, and which providers compose it.
+    What the estate does, and which providers compose it.
     """
 
-    return (*estate_variant(), showing_demo(), composition())
+    return (*estate_variant(), composition())
 
 
 def shared_reader(principal: Principal) -> Principal:

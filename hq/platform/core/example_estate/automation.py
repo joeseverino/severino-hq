@@ -8,7 +8,7 @@ seed can ask for a run knowing only its id.
 """
 
 import hashlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -41,10 +41,9 @@ from hq.platform.application import automation_logins
 from hq.platform.application.agent_registry import observe
 from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDATE
 from hq.platform.application.approvals import APPROVE, is_held
-from hq.platform.application.automation_adoption import ADOPT, catch_up, judged
+from hq.platform.application.automation_adoption import ADOPT, AdoptedProcedure, catch_up, judged, operation_registry
 from hq.platform.application.automation_catalog import SourceCatalog
-from hq.platform.application.automation_manifest import OperationManifest
-from hq.platform.application.automation_runs import capability_name, operation_registry, resource_key
+from hq.platform.application.automation_runs import asks_nothing, capability_name, resource_key, run_profile
 from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN, preview_heads, queue_scan
 from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbeat, note_automation
 from hq.platform.application.capabilities import run_capability
@@ -97,21 +96,24 @@ SOURCE_REPOSITORY = "example/playbooks"
 REVISION = hexed("playbooks", "revision", length=40)
 
 
-def _procedure(name: str, role: str, declaration: dict[str, Any], **found: Any) -> dict[str, Any]:
-    """One procedure as the worker's scan reports it (``ScannedProcedure``)."""
+def procedure(name: str, role: str, declaration: dict[str, Any], **found: Any) -> dict[str, Any]:
+    """One procedure as the worker's scan reports it (``ScannedProcedure``):
+    what its sidecar declares, and what ``found`` says Ansible does."""
 
     return {
         "sidecar": f"playbooks/{name}.hq.yml",
         "playbook": f"playbooks/{name}.yml",
         "declaration": {"target_kinds": ["machine"], **declaration},
         "roles": [{"role": role, "argument_spec": found.pop("argument_spec")}],
+        "preconditions": [],
+        "verification": [],
         "problems": [],
         **found,
     }
 
 
 PROCEDURES = (
-    _procedure(
+    procedure(
         "cache_flush",
         "cache",
         {
@@ -136,7 +138,7 @@ PROCEDURES = (
             },
         },
     ),
-    _procedure(
+    procedure(
         "disk_report",
         "disk",
         {
@@ -156,7 +158,7 @@ PROCEDURES = (
             "options": {"mount": {"type": "path", "default": "/", "description": "The mount point to report on."}},
         },
     ),
-    _procedure(
+    procedure(
         "package_upgrade",
         "packages",
         {
@@ -181,7 +183,7 @@ PROCEDURES = (
             },
         },
     ),
-    _procedure(
+    procedure(
         "reboot_verify",
         "uptime",
         {
@@ -194,27 +196,20 @@ PROCEDURES = (
             "readings": ["host.boot"],
         },
         title="Check a machine came back",
-        preconditions=[],
-        verification=[],
         argument_spec={"short_description": "Read how the machine started", "options": {}},
     ),
 )
 
 
-def _files(procedures: tuple[dict[str, Any], ...] = PROCEDURES) -> list[dict[str, str]]:
-    paths = sorted(
-        {
-            *(path for procedure in procedures for path in (procedure["sidecar"], procedure["playbook"])),
-            *(f"roles/{role['role']}/tasks/main.yml" for procedure in procedures for role in procedure["roles"]),
-            *(
-                f"roles/{role['role']}/meta/argument_specs.yml"
-                for procedure in procedures
-                for role in procedure["roles"]
-            ),
-            "README.md",
-        }
-    )
-    return [{"path": path, "object": hashlib.sha1(path.encode(), usedforsecurity=False).hexdigest()} for path in paths]
+def _files(procedures: Iterable[dict[str, Any]]) -> dict[str, str]:
+    """Each file of a commit holding ``procedures``, by its object id."""
+
+    paths = {"README.md"}
+    for each in procedures:
+        paths |= {each["sidecar"], each["playbook"]}
+        for role in each["roles"]:
+            paths |= {f"roles/{role['role']}/{file}" for file in ("tasks/main.yml", "meta/argument_specs.yml")}
+    return {path: hashlib.sha1(path.encode(), usedforsecurity=False).hexdigest() for path in paths}
 
 
 # The profiles of the worker's logins: the read account's, and each
@@ -235,10 +230,14 @@ def _reaches() -> list[dict[str, str]]:
 
 
 def catalog(
-    procedures: tuple[dict[str, Any], ...] = PROCEDURES, revision: str = REVISION, plugins: tuple[str, ...] = ()
+    procedures: tuple[dict[str, Any], ...] = PROCEDURES,
+    revision: str = REVISION,
+    *,
+    moved: Mapping[str, str] = frozendict(),
+    **found: Any,
 ) -> dict[str, Any]:
     """The example repository as the worker's scan reports it (``SourceCatalog``),
-    holding each plugins directory of ``plugins``."""
+    each file of ``moved`` at the object id it names."""
 
     return {
         "repository": SOURCE_REPOSITORY,
@@ -246,9 +245,10 @@ def catalog(
         "revision": revision,
         "verification": {"verified": True, "reason": "valid", "author": GITHUB_LOGIN},
         "procedures": [dict(procedure) for procedure in procedures],
-        "files": _files(procedures),
-        "unpinned": [{"path": path, "kind": "plugins"} for path in plugins],
-        "reaches": _reaches(),
+        "files": [{"path": path, "object": name} for path, name in sorted({**_files(procedures), **moved}.items())],
+        "unpinned": [],
+        "reaches": [],
+        **found,
     }
 
 
@@ -325,7 +325,7 @@ UNREADY_REVISION = _commit("Move the upgrade onto a new role; add a cache warm."
 # the new disk cleanup, and the cache warm, which it can't.
 PARTLY = (*WIDENED, _UPGRADE, UNREADY[-1])
 PARTLY_REVISION = _commit("Escalate the cache flush; add a disk cleanup and a cache warm.")
-UNREADY_PLUGINS = ("collections",)
+UNREADY_PLUGINS = [{"path": "collections", "kind": "plugins"}]
 
 
 def _scanned(key: str, found: dict[str, Any] | MISSING, message: str, ago: timedelta | None = None) -> OperationRequest:
@@ -353,7 +353,9 @@ def _scanned(key: str, found: dict[str, Any] | MISSING, message: str, ago: timed
             success=found is not MISSING,
             observed_generation=scan.input["generation"],
             message=message,
-            catalog=found if found is MISSING else TypeAdapter(SourceCatalog).validate_python(found),
+            catalog=MISSING
+            if found is MISSING
+            else TypeAdapter(SourceCatalog).validate_python({**found, "reaches": _reaches()}),
         )
         with doors.controller("report"):
             report_operation(claimed["id"], report, controller_id=WORKER)
@@ -376,8 +378,8 @@ def _adopt(scan: OperationRequest, person: Principal) -> None:
     """What ``scan`` found, adopted by ``person`` the day it was read."""
 
     adopted_at = scan.created_at + timedelta(hours=1)
-    with stamped(lambda *_: {"created_at": adopted_at}), doors.page("command", name="automation.source.adopt"):
-        _ran(ADOPT, {"proposal": scan.result["proposal"]}, principal=person, key=f"example-adopt-{scan.pk}")
+    with stamped(lambda *_: {"created_at": adopted_at}):
+        pressed(ADOPT, {"proposal": scan.result["proposal"]}, person=person, key=f"example-adopt-{scan.pk}")
     AdoptedCatalog.objects.filter(proposal_id=scan.result["proposal"]).update(
         created_at=adopted_at, updated_at=adopted_at
     )
@@ -399,7 +401,7 @@ def _at_commit(name: str, playbook: str, hosts: tuple[str, ...], **declared: Any
     verification and words), and the rest is what every such procedure says."""
 
     title, verification, words = declared.pop("title"), declared.pop("verification"), declared.pop("words")
-    return _procedure(
+    return procedure(
         name,
         playbook,
         {
@@ -449,7 +451,7 @@ def applies_updates(person: Principal, hosts: tuple[str, ...]) -> None:
 
 
 RESTART_REVISION = _commit("Restart a machine an update waits on.")
-_RESTART = _procedure(
+_RESTART = procedure(
     "restart",
     "reboot",
     {
@@ -475,7 +477,7 @@ def restarts(person: Principal) -> None:
     _adopt(_scanned("example-scan-restart", found, "Read the playbooks.", timedelta(days=2)), person)
 
 
-_SCHEDULE_RESTART = _procedure(
+_SCHEDULE_RESTART = procedure(
     "restart_schedule",
     "reboot",
     {
@@ -548,21 +550,11 @@ def released_elsewhere(person: Principal, app: str) -> None:
 def flushing_cache(person: Principal) -> None:
     """The cache flush asked on the server by ``person`` six minutes ago, once
     the runs there ended, and taken by its worker, so an update applied
-    there waits behind it. Claimed by name: the worker's next claim may be
-    another machine's run."""
-
-    def taken(run: OperationRequest) -> None:
-        claimed = timezone.now() - timedelta(minutes=5, seconds=50)
-        OperationRequest.objects.filter(pk=run.pk).update(
-            state=OperationRequest.State.CLAIMED,
-            claimed_by=WORKER,
-            claimed_at=claimed,
-            lease_expires_at=timezone.now() + WORKING_LEASE,
-        )
+    there waits behind it."""
 
     _freed(MACHINE)
     with numbered(_FLUSHING):
-        _asked(operation_registry()[CACHE_FLUSH], MACHINE, person, timedelta(minutes=6), taken, approver=person)
+        _asked(operation_registry()[CACHE_FLUSH], MACHINE, person, timedelta(minutes=6), _working(()), approver=person)
 
 
 def _freed(host: str) -> None:
@@ -620,16 +612,10 @@ def _host_catalog(revision: str, **changed: str) -> dict[str, Any]:
         *(_moved(procedure, declared={"paths": ["**", "!compose/**"]}) for procedure in PROCEDURES),
         _host_apply((MACHINE,)),
     )
-    found = catalog(procedures, revision)
     moved = {RELEASED: "", **changed}
-    found["files"] = sorted(
-        [
-            *(entry for entry in found["files"] if entry["path"] not in moved),
-            *({"path": path, "object": hexed("playbooks", path, name, length=40)} for path, name in moved.items()),
-        ],
-        key=lambda entry: entry["path"],
+    return catalog(
+        procedures, revision, moved={path: hexed("playbooks", path, name, length=40) for path, name in moved.items()}
     )
-    return found
 
 
 def _read_again(at: datetime) -> None:
@@ -823,7 +809,7 @@ def proposed() -> None:
 
     _scanned(
         "example-scan-unready",
-        catalog(UNREADY, UNREADY_REVISION, UNREADY_PLUGINS),
+        catalog(UNREADY, UNREADY_REVISION, unpinned=UNREADY_PLUGINS),
         "Read the playbooks.",
         timedelta(days=1),
     )
@@ -878,8 +864,7 @@ def _adopt_widened(person: Principal) -> None:
     """The newest commit, which waits for a person, adopted by ``person``."""
 
     proposal = SourceProposal.objects.get(revision=WIDENED_REVISION)
-    with doors.page("command", name="automation.source.adopt"):
-        _ran(ADOPT, {"proposal": proposal.pk}, principal=person, key="example-adopt-widened")
+    pressed(ADOPT, {"proposal": proposal.pk}, person=person, key="example-adopt-widened")
     catch_up()
 
 
@@ -913,13 +898,8 @@ def read_changed(person: Principal) -> None:
     for machine in machine_catalog():
         if machine.is_server:
             _freed(machine.name)
-    found = catalog(revision=_commit("Read a mount's use another way."))
-    found["files"] = [
-        {**entry, "object": hexed("playbooks", entry["path"], "read again", length=40)}
-        if entry["path"] == DISK_ROLE
-        else entry
-        for entry in found["files"]
-    ]
+    moved = {DISK_ROLE: hexed("playbooks", DISK_ROLE, "read again", length=40)}
+    found = catalog(revision=_commit("Read a mount's use another way."), moved=moved)
     _adopt(_scanned("example-scan-read-changed", found, "Read the playbooks.", timedelta(hours=1)), person)
 
 
@@ -927,7 +907,9 @@ def unadoptable() -> None:
     """A scan after the estate's that read the commit HQ can't adopt again,
     so it is the one that waits."""
 
-    _scanned("example-scan-unadoptable", catalog(UNREADY, UNREADY_REVISION, UNREADY_PLUGINS), "Read the playbooks.")
+    _scanned(
+        "example-scan-unadoptable", catalog(UNREADY, UNREADY_REVISION, unpinned=UNREADY_PLUGINS), "Read the playbooks."
+    )
 
 
 def partly_adoptable() -> None:
@@ -1168,14 +1150,13 @@ HOST_CHANGES = Ended(
 )
 
 
-def procedures() -> list[OperationManifest]:
+def procedures() -> list[AdoptedProcedure]:
     """The ``homelab.*`` procedures adopted, each one a seed can ask for with no inputs, by id."""
 
     return [
         manifest
         for operation_id, manifest in sorted(operation_registry().items())
-        if operation_id.split(".")[0] == "homelab"
-        and not any(field.is_required() for field in manifest.input_type.model_fields.values())
+        if operation_id.split(".")[0] == "homelab" and asks_nothing(manifest)
     ]
 
 
@@ -1368,22 +1349,46 @@ def _carry_out(run: OperationRequest, queued: datetime, carried_out: Callable[[O
 
 def finished(run: OperationRequest, ended: Ended | None = None) -> None:
     """``run`` claimed, if no worker holds it yet, and reported as ``ended``,
-    or as its procedure ends well (``ENDS_WELL``), dated from when it was queued."""
+    or as its procedure ends well (``ENDS_WELL``)."""
 
-    _carry_out(run, run.created_at, _reported(ended or ENDS_WELL[run.input["operation"]]))
+    _reported(ended or ENDS_WELL[run.input["operation"]])(run)
 
 
-def released(app: str) -> Ended:
-    """The applier's pull that released ``app`` alone, each other app left as it ran."""
+def started(run: OperationRequest, events: Events) -> None:
+    """``run`` claimed, its worker holding it through ``events`` so far."""
 
+    _working(events)(run)
+    run.refresh_from_db()
+
+
+def released(app: str, revision: str, image: str = "") -> Ended:
+    """The applier's pull of ``revision`` that released ``app`` alone, on
+    ``image`` where a registry publishes it, each other app left as it ran."""
+
+    moved = {"changed": True, **({"image": image} if image else {})}
     return Ended(
         Ending.SUCCEEDED,
         events=(("Fetch the commit", "ok", ""), (f"Release {app}", "changed", "Released.")),
         readings={
-            "apps.pull": [{**release, "changed": release["project"] == app} for release in RELEASES],
-            "apps.receipt": APPLIED.readings["apps.receipt"] if APPLIED.readings else [],
+            "apps.pull": [{**each, **(moved if each["project"] == app else {"changed": False})} for each in RELEASES],
+            "apps.receipt": [{"revision": revision, "last_attempt": revision, "ok": True}],
         },
     )
+
+
+def released_before(person: Principal, app: str, revision: str) -> None:
+    """The applier's run that released ``app`` at ``revision``, asked by ``person`` nine days ago."""
+
+    applier, asked = operation_registry()[APPS_APPLY], {"revision": revision}
+    ended = _reported(released(app, revision))
+    _asked(applier, MACHINE, person, timedelta(days=9), ended, approver=person, parameters=asked)
+
+
+def pressed(name: str, payload: dict[str, Any], *, person: Principal, key: str) -> dict[str, Any]:
+    """What ``person`` pressing ``name`` on its page answers (``_ran``)."""
+
+    with doors.page("command", name=name):
+        return _ran(name, payload, principal=person, key=key)
 
 
 def _ran(
@@ -1444,14 +1449,14 @@ def _defaults_to(field: UUIDField, default: Callable[[], UUID]) -> None:
 
 
 def _claimed(run: OperationRequest) -> None:
-    """Its worker's claim, unless it was claimed by name (``_applying``)."""
+    """Its worker's claim, of its own profile's runs, unless one holds it already."""
 
     if run.state == OperationRequest.State.CLAIMED:
         return
-    with doors.controller("claim"):
-        claimed = claim_next_operation(WORKER, capabilities=CLAIMS_RUNS, attempt=f"claim-{run.pk.hex[:12]}")[
-            "operation"
-        ]
+    with doors.controller("claim"), doors.committed():
+        claimed = claim_next_operation(
+            WORKER, capabilities=CLAIMS_RUNS, attempt=f"claim-{run.pk.hex[:12]}", profile=run_profile(run)
+        )["operation"]
     if claimed is None or claimed["id"] != str(run.pk):
         raise RuntimeError("The estate's run was not the one its worker claimed.")
 
@@ -1592,7 +1597,7 @@ def _tried(host: str, profile: str, *, refused: bool) -> AutomationLoginRecord:
 
 CHECKS_REVISION = _commit("Check a machine before and after its restart.")
 _CHECKS = (
-    _procedure(
+    procedure(
         "reboot_readiness",
         "reboot_inhibitors",
         {
@@ -1711,9 +1716,5 @@ def _checked(ended: Ended, ago: timedelta, *, working: bool = False) -> None:
         ask_due(("host.reboot",), principal=hq)
     for run in OperationRequest.objects.filter(instance__workflow=RESTART.name, state=OperationRequest.State.QUEUED):
         at = timezone.now() - ago
-        # Ahead of every other run waiting, so the worker's claim takes it however long ago the estate was built.
-        waiting = OperationRequest.objects.filter(state=OperationRequest.State.QUEUED).exclude(pk=run.pk)
-        if (first := waiting.order_by("created_at").values_list("created_at", flat=True).first()) and first <= at:
-            at = first - timedelta(seconds=1)
         OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
         _carry_out(run, at, _working(()) if working else _reported(ended))

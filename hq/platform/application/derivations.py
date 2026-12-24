@@ -33,6 +33,7 @@ lazy from django.core.cache import caches
 lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
 lazy from django.db import OperationalError, connection, transaction
 
+from hq.platform.core.demo_mode import showing_demo, stored_values
 lazy from hq.platform.core import revisions
 lazy from hq.platform.core.attribution import bound
 lazy from hq.platform.core.database import holds_write_lock, reads_before_writing, without_waiting
@@ -185,6 +186,13 @@ class Derivation:
     # The function that answers it, as ``@derivation`` returned it.
     _answer: list[Callable[..., Any]] = field(default_factory=list, compare=False, repr=False)
 
+    def variant(self, args: tuple, kwargs: dict) -> str:
+        """What tells one of its answers from another: what it is asked, and
+        whether for a demo, whose private values are stand-ins."""
+
+        asked = repr(self.vary(*args, **kwargs) if self.vary else (args, sorted(kwargs.items())))
+        return f"demo {asked}" if showing_demo() else asked
+
     @property
     def declared(self) -> frozenset[str]:
         """The database tables behind ``reads``, resolved once models load."""
@@ -253,7 +261,7 @@ def derivation[**P, T](
 
         @wraps(function)
         def answer(*args: P.args, **kwargs: P.kwargs) -> T:
-            variant = repr(vary(*args, **kwargs) if vary else (args, sorted(kwargs.items())))
+            variant = declared.variant(args, kwargs)
             _may_ask(declared)
             value, until, refreshed = read_once(
                 f"derivation:{name}:{variant}",
@@ -737,7 +745,8 @@ def _keep(key: _Key | None, value: bytes | None, until: datetime | None) -> bool
     # an answer it already has, and the pass stores it once the import commits.
     waits = _AHEAD.get()
     try:
-        with nullcontext() if waits else without_waiting():
+        # An answer made of a demo's stand-ins is kept under its own variant.
+        with nullcontext() if waits else without_waiting(), stored_values():
             _store().set(key.slot, _Entry(key.stamp, key.total, key.access, value, until), timeout=timeout)
     except OperationalError:
         if waits:
@@ -897,9 +906,7 @@ def _again(ask: _Ask) -> tuple[bool, bool]:
 
     declared: Derivation = ask.answer.derivation  # type: ignore[attr-defined]  # set by @derivation
     with _AHEAD.set(True), projection_scope(ask.seed, apart=True):
-        variant = repr(
-            declared.vary(*ask.args, **ask.kwargs) if declared.vary else (ask.args, sorted(ask.kwargs.items()))
-        )
+        variant = declared.variant(ask.args, ask.kwargs)
         key = _key(declared, variant)
         if key is None:
             # Nothing is kept while the revisions are not: deriving ahead

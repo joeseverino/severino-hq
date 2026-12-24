@@ -2,12 +2,15 @@
 approval queued, refused, applying or applied on its host, and the Create PR of an
 app Renovate holds, from its press to the pull request its run opened."""
 
+from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 from uuid import NAMESPACE_URL, uuid5
 
+from django.test import override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.github import (
     DEPENDENCY_RUN_KIND,
     PULL_REQUEST_KIND,
@@ -17,14 +20,18 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import inbound_testing
+from hq.platform.application.app_update_approval import APPROVE
+from hq.platform.application.app_update_open import OPEN
+from hq.platform.application.derivation_testing import TICK, frozen
 from hq.platform.application.images import ImageRef
-from hq.platform.application.run_outcome import OUTCOME, Ending, ended_as
-from hq.platform.core.audit import stamped
+from hq.platform.application.instance_rows import close_ended
+from hq.platform.application.run_outcome import Ending
+from hq.platform.application.security import web_principal
 
-from . import docker, doors
-from .automation import RELEASES, numbered
-from .names import GITHUB, HQ, MACHINE, hexed, iso
-from .sweep import amend, store
+from . import automation, docker, doors
+from .automation import numbered
+from .names import GITHUB, HQ, hexed, iso
+from .sweep import amend, containers_read, store
 from .work import APPS, BUILT, HELD_APP, UPDATED_APP, app_update, check_run, held_branch, source_update, update_opened
 
 # How the app update's approval ends in each seed that draws one: its merge
@@ -34,8 +41,6 @@ from .work import APPS, BUILT, HELD_APP, UPDATED_APP, app_update, check_run, hel
 # or applied by a run that left its container on the release before, read
 # from GitHub since; and still applying, its merge read beside an older pull
 # request of the same app that Renovate has yet to rebase.
-# The namespace of each approval's operations' ids, the same on every build.
-_STEPS = uuid5(NAMESPACE_URL, "https://example.com/update-steps")
 MERGING, NOT_APPLIED, APPLYING = "merging", "not-applied", "applying"
 APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
 BESIDE_STALE = "applying-beside-stale"
@@ -46,14 +51,21 @@ APPLIED_UNREAD = "applied-unread"
 _UNDER_WAY = (APPLYING, BESIDE_STALE)
 # The release the older pull request moves the updated app to.
 _STALE_RELEASE = "2024.11.4"
-# The approval's steps in the order each queues the next, and how long each
-# waits for its worker and then takes.
-_MERGE, _APPLY = range(2)
-_CLAIMED, _TOOK = timedelta(seconds=5), timedelta(seconds=40)
-# The steps a run stops on when the host refuses to start the pull.
-_REFUSED = (
-    ("Ask sudo whether the deploy login may start the pull unit", "ok", ""),
-    ("Require sudo to let the deploy login start the pull unit", "failed", "sudo refuses to start the pull unit."),
+# The namespace of each approval's operations' ids, the same on every build.
+_STEPS = uuid5(NAMESPACE_URL, "https://example.com/update-steps")
+type Passes = Callable[[timedelta], None]
+# How long each step takes: the merge made, the run claimed and done, and its
+# deployment written; and how long after the last HQ read its machine again.
+_MERGES, _APPLIES, _WRITES = timedelta(seconds=9), timedelta(minutes=4), timedelta(seconds=3)
+_READ_SINCE = timedelta(minutes=1)
+_PULLING = (("Pull the apps and start what changed", "started", ""),)
+# How a run ends that the host refuses to start the pull for.
+REFUSED = automation.Ended(
+    Ending.TASK_FAILED,
+    events=(
+        ("Ask sudo whether the deploy login may start the pull unit", "ok", ""),
+        ("Require sudo to let the deploy login start the pull unit", "failed", "sudo refuses to start the pull unit."),
+    ),
 )
 
 
@@ -64,76 +76,44 @@ def opened() -> None:
     update_opened()
 
 
-def _applying(applied) -> None:
-    """``applied`` taken by the playbook worker a minute ago and still running."""
-
-    from hq.domains.control_plane.models import OperationRequest
-
-    claimed = timezone.now() - timedelta(minutes=1)
-    OperationRequest.objects.filter(pk=applied.pk).update(
-        state=OperationRequest.State.CLAIMED,
-        claimed_by="example-worker",
-        claimed_at=claimed,
-        completed_at=None,
-        lease_expires_at=claimed + timedelta(seconds=1500),
-        result={
-            "events": [
-                {
-                    "host": MACHINE,
-                    "task": "Pull the apps and start what changed",
-                    "outcome": "started",
-                    "message": "",
-                    "warnings": [],
-                    "data": "",
-                }
-            ]
-        },
-    )
-
-
 def _moved_on(merged: str) -> None:
     """A commit merged after ``merged`` that changes none of the apps: the default branch's head moves alone."""
 
     amend(REPOSITORY_KIND, change={"head": {"sha": hexed("since", merged, length=40)}}, repository=f"example/{APPS}")
 
 
-def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
-    """``applied``'s deployment to its machine on GitHub, as the apply asked
-    for it and GitHub says it stands at ``state``: in the repository's read,
-    or told by GitHub's deployment_status event since that read."""
+def merge_made(merged: str, passes: Passes) -> OperationRequest:
+    """The merge the press queued made by the controller as ``merged``: the apply its report queued."""
 
-    from hq.platform.application.work_runs import run_url
+    doors.settled(("github.pull_request", "merge"), {"merge_sha": merged}, works=partial(passes, _MERGES))
+    return OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__parameters__revision=merged)
 
-    repository, run = f"example/{APPS}", str(applied.pk)
-    log = f"https://{HQ}{run_url(run)}"
-    spec = {"repository": repository, "environment": MACHINE, "sha": merged, "run": run, "log_url": log}
-    applied.refresh_from_db()
-    asked = applied.claimed_at
-    with stamped(lambda *_: {"created_at": asked}), doors.controller("report"):
-        ManagedResource.objects.create(
-            key=f"example-deployment-{APPS}-{MACHINE}", kind=delivery.DEPLOYMENT_KIND, spec={**spec, "state": state}
-        )
-    if told:
+
+def applied(run: OperationRequest, ended: automation.Ended | None, passes: Passes, *, site: str = HQ) -> None:
+    """The apply ``run`` taken by its worker and reported as ``ended``, or
+    still running given None, and each GitHub deployment it asked for written
+    by the controller. HQ is reached at ``site``: with none, it can name no
+    deployment, and refuses to ask."""
+
+    written = partial(doors.settled, (delivery.DEPLOYMENT_KIND, "reconcile"), {}, works=partial(passes, _WRITES))
+    with override_settings(SEVERINO_SITE_HOST=site):
+        automation.started(run, _PULLING)
+        written()
+        if ended is not None:
+            passes(_APPLIES)
+            automation.finished(run, ended)
+            written()
+
+
+def _deployment_told() -> None:
+    """GitHub's event of the update's deployment, standing as the controller asked for it."""
+
+    for deployment in ManagedResource.objects.filter(kind=delivery.DEPLOYMENT_KIND):
+        asked = deployment.spec
+        said = {"environment": asked["environment"], "run": asked["run"], "state": asked["state"]}
         inbound_testing.told(
-            repository,
-            "deployment_status.created",
-            merged,
-            {"environment": MACHINE, "run": run, "state": state, "url": log},
+            asked["repository"], "deployment_status.created", asked["sha"], {**said, "url": asked["log_url"]}
         )
-        return
-    deployment = {
-        "environment": MACHINE,
-        "sha": merged,
-        "run": run,
-        "state": state,
-        "url": log,
-        "created_at": asked.isoformat(),
-    }
-    amend(
-        REPOSITORY_KIND,
-        change=lambda each: {**each, "deployments": [deployment, *each.get("deployments", [])]},
-        repository=repository,
-    )
 
 
 def _merged_on_main(update: dict, merged: str) -> None:
@@ -206,163 +186,50 @@ def _paired(update: dict) -> dict:
 
 
 def approval(owner, ended: str, *, paired: bool = False, built: bool = False) -> None:
-    """The open app update approved and ended as ``ended`` says, each step
-    queued as its approval queues it and ended as its worker leaves it;
-    given ``paired``, its pull request moves a second app (``_paired``);
-    given ``built``, it is the update of an image its host builds, which
-    pins none and which GitHub squashes into a commit of its own."""
-
-    with numbered(_STEPS):
-        _approval(owner, ended, paired=paired, built=built)
-
-
-def _pull_stated(app: str, revision: str, image: str = "") -> dict:
-    """What the applier states once it released ``app`` at ``revision``, on
-    ``image`` where a registry publishes it: it, and
-    each other app its machine releases left as it ran."""
-
-    release = {"project": app, "service": app, "image": image, "result": "ok", "changed": True, "health": "healthy"}
-    left = ({**each, "changed": False} for each in RELEASES if each["project"] != app)
-    receipt = {"revision": revision, "last_attempt": revision, "ok": True}
-    return {
-        OUTCOME: ended_as(Ending.SUCCEEDED),
-        "stated": {"readings": {MACHINE: {"apps.receipt": [receipt], "apps.pull": [release, *left]}}},
-    }
-
-
-def _approval(owner, ended: str, *, paired: bool, built: bool) -> None:
-
-    from hq.domains.control_plane.models import OperationRequest
-    from hq.platform.application.app_update_approval import APPROVE, applier
-    from hq.platform.application.app_update_deployments import UNNAMED
-    from hq.platform.application.app_update_flow import UPDATE
-    from hq.platform.application.app_updates import app_updates
-    from hq.platform.application.automation_runs import resource_key
-    from hq.platform.application.controller import release_anchor
-    from hq.platform.application.instance_rows import close_ended
-    from hq.platform.application.resource_operations import REFUSED, THEN, asked_fields, enqueue
-    from hq.platform.application.security import web_principal
+    """The open app update approved by ``owner`` and left as ``ended`` says,
+    each step through the path a real one takes; given ``paired``, its pull
+    request moves a second app (``_paired``); given ``built``, it is the
+    update of an image its host builds, which pins none and which GitHub
+    squashes into a commit of its own."""
 
     update = source_update() if built else app_update(APPS)
     if paired:
         update = _paired(update)
-    repository = f"example/{APPS}"
-    # The playbook the real approval applies with.
-    manifest = applier()
-    updates = [each for each in app_updates() if (each.repository, each.number) == (repository, update["number"])]
-    applies = {"operation": manifest.id, "revision": manifest.revision, "hosts": [MACHINE]}
-    # The step the real approval files its merge as.
-    filed = UPDATE.flow(updates[0].pull_request, hands=applies)
-    events = [
-        {"host": MACHINE, "task": task, "outcome": outcome, "message": said, "warnings": [], "data": ""}
-        for task, outcome, said in _REFUSED
-    ]
-    # The press five minutes ago, and each step after it queued a minute after the one before.
-    pressed = timezone.now() - timedelta(minutes=5)
-    queued = {step: pressed + timedelta(minutes=step) for step in (_MERGE, _APPLY)}
-
-    def queue(resource, action, asked, step, flow=filed):
-        """``asked`` queued as the person's press of Approve on the web."""
-
-        fields = asked_fields(web_principal(owner), reason="", generation=resource.generation, **asked)
-        stamp = {"created_at": queued[step], "user": owner}
-        with stamped(lambda *_: stamp), doors.page("command", name=APPROVE):
-            operation, _ = enqueue(action, lambda: (resource, fields), flow=flow)
-        return operation
-
-    def dated(operation, step, **finished):
-        """``operation`` as queued at ``step``'s time, and claimed and ended as its worker leaves it."""
-
-        claimed = queued[step] + _CLAIMED
-        times = {"claimed_at": claimed, "completed_at": claimed + _TOOK} if finished.get("state") != "queued" else {}
-        OperationRequest.objects.filter(pk=operation.pk).update(
-            created_at=queued[step], updated_at=claimed + _TOOK, **times, **finished
-        )
-
-    if built:
-        # The release its machine runs, which an apply before this one brought.
-        before = hexed("before", APPS, length=40)
-        asked = {**applies, "parameters": {"revision": before}}
-        run = queue(ManagedResource.objects.get(key=resource_key(manifest.id)), "run", asked, _MERGE, flow=None)
-        long_ago = queued[_MERGE] - timedelta(days=9)
-        stated = {"created_at": long_ago, "completed_at": long_ago + _TOOK, "result": _pull_stated(BUILT, before)}
-        OperationRequest.objects.filter(pk=run.pk).update(state="succeeded", **stated)
-    # Declared by the press that approves it.
-    with stamped(lambda *_: {"created_at": queued[_MERGE], "user": owner}), doors.page("command", name=APPROVE):
-        pull = ManagedResource.objects.create(
-            key=f"pull-request-{APPS}-{update['number']}",
-            kind=delivery.PULL_REQUEST_KIND,
-            spec={"repository": repository, "number": update["number"], "head_sha": update["head"]},
-        )
-    merge = queue(pull, "merge", {"head_sha": update["head"]}, _MERGE)
-    if ended == MERGING:
-        return
-    merged = hexed("merged", APPS, length=40)
-    # The controller reports the merge made, and its report queues the apply
-    # as the real one does (``resource_operations.follow``): the approver's,
-    # in the chain the press began.
-    with stamped(lambda *_: {"created_at": queued[_APPLY]}):
-        doors.settled(("github.pull_request", "merge"), {"merge_sha": merged})
-    dated(merge, _MERGE)
-    merge.refresh_from_db()
-    applied = OperationRequest.objects.get(pk=merge.result[THEN]["run"])
-    if ended == APPLY_QUEUED:
-        dated(applied, _APPLY, state="queued")
-        _merged_on_main(update, merged)
-    else:
-        failed = ended in (NOT_APPLIED, MERGED_SINCE)
-        refused = {THEN: {REFUSED: UNNAMED}} if ended == MERGED_SINCE else {}
-        dated(
-            applied,
-            _APPLY,
-            state="failed" if failed else "succeeded",
-            result={"message": "A task failed.", "events": events, **refused}
-            if failed
-            else _pull_stated(BUILT, merged)
-            if built
-            else _pull_stated(UPDATED_APP, merged, update["apps"][0]["images"][0]["after"]),
-        )
-        if built and ended == APPLYING:
+    app, image = (BUILT, "") if built else (UPDATED_APP, update["apps"][0]["images"][0]["after"])
+    merged, person = hexed("merged", APPS, length=40), web_principal(owner)
+    failed = ended in (NOT_APPLIED, MERGED_SINCE)
+    with numbered(_STEPS):
+        if built:
+            # The release its machine runs, which an apply before this one brought.
+            automation.released_before(person, app, hexed("before", APPS, length=40))
+        with frozen(timezone.now() - _MERGES - _APPLIES - _WRITES - _READ_SINCE) as clock:
+            clock.step = TICK
+            containers_read()
+            asked = {"repository": f"example/{APPS}", "number": update["number"], "head_sha": update["head"]}
+            automation.pressed(APPROVE, asked, person=person, key="example-approve")
+            run = merge_made(merged, clock.shift) if ended != MERGING else None
+            if run is not None and ended != APPLY_QUEUED:
+                finished = REFUSED if failed else automation.released(app, merged, image)
+                site = "" if ended == MERGED_SINCE else HQ
+                applied(run, None if ended in _UNDER_WAY else finished, clock.shift, site=site)
+        if ended != APPLIED_UNREAD:
+            containers_read()
+        # GitHub's events make the read that holds the merge long before an apply ends.
+        if run is not None and (built or ended != APPLYING):
             _merged_on_main(update, merged)
-        _ended_as(ended, applied, update, merged, refused=bool(refused), built=built)
-    # Ended as the controller's report ends it.
-    with doors.controller("report"):
-        release_anchor(merge)
+        if ended == APPLIED and not built:
+            # Read after its apply, the container runs what the pull request pins.
+            docker.recreated(app, image)
+            _opened_by_last_run(update)
+        if ended == BESIDE_STALE:
+            _stale_pull()
+        if failed:
+            _stopped()
+        if ended == MERGED_SINCE:
+            _moved_on(merged)
+        _deployment_told()
     with doors.controller("sweep"):
         close_ended()
-    if ended == APPLIED_UNREAD:
-        # Its apply ended just now, after HQ last read its containers.
-        OperationRequest.objects.filter(pk=applied.pk).update(completed_at=timezone.now(), updated_at=timezone.now())
-
-
-def _ended_as(ended: str, applied, update: dict, merged: str, *, refused: bool, built: bool) -> None:
-    """What was read after ``applied`` ended as ``ended`` says."""
-
-    failed = ended in (NOT_APPLIED, MERGED_SINCE)
-    if ended in _UNDER_WAY:
-        _applying(applied)
-    if ended == APPLIED and not built:
-        # Read after its apply, the container runs what the pull request pins.
-        (image,) = (each["after"] for app in update["apps"] for each in app["images"])
-        docker.recreated(UPDATED_APP, image)
-        _opened_by_last_run(update)
-    # GitHub's events make the read that holds the merge long before an apply ends.
-    if ended != APPLYING:
-        _merged_on_main(update, merged)
-    if ended == BESIDE_STALE:
-        _stale_pull()
-    if failed and not built:
-        _stopped()
-    if ended == MERGED_SINCE:
-        _moved_on(merged)
-    # GitHub's event tells of the apply under way before any read holds it.
-    if not refused:
-        _deployed(
-            applied,
-            merged,
-            "in_progress" if ended in _UNDER_WAY else "failure" if failed else "success",
-            told=ended in _UNDER_WAY,
-        )
 
 
 # How the Create PR of the app Renovate holds stands, by the seed that leaves it so.
@@ -378,14 +245,8 @@ def opening(owner, at: str) -> None:
     its run asked, taken and running, failed, or ended having opened the
     app's pull request."""
 
-    from hq.platform.application.capabilities import run_capability
-    from hq.platform.application.refusal_status import refused
-    from hq.platform.application.security import web_principal
-
     payload = {"repository": f"example/{APPS}", "app": HELD_APP}
-    answer = run_capability("app_update.open", payload, principal=web_principal(owner), idempotency_key="example-open")
-    if refused(answer.answer):
-        raise RuntimeError(f"The estate's Create PR was refused: {answer.answer}")
+    automation.pressed(OPEN, payload, person=web_principal(owner), key="example-open")
     if at == ASKED:
         return
     opened = {**held_branch(), "result": "pr-created", "pull_request": 61}

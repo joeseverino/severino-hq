@@ -19,9 +19,10 @@ from django.urls import Resolver404, resolve
 
 from hq.platform.application.arrivals import ARRIVALS, note as note_arrival
 from hq.platform.application.cadence import note_activity
-from hq.platform.application.demo import DEMO_SESSION_KEY, demo_scope
+from hq.platform.application.demo import DEMO_SESSION_KEY
 from hq.platform.application.request import context as request_context
 from hq.platform.core import doorway, live, speculation, tracing
+from hq.platform.core.demo_mode import demo_scope
 from hq.platform.core.outbound import serving
 from hq.platform.core.write_bounds import NOTHING, writes
 lazy from hq.platform.application import automation_adoption, derivations, derived_flight, fragments
@@ -52,7 +53,8 @@ class DemoModeMiddleware:
         # nothing to substitute, and a flag that survives sign-out belongs to nobody.
         showing = bool(signed_in(request) is not None and request.session.get(DEMO_SESSION_KEY))
         request.showing_demo = showing
-        with demo_scope(showing):
+        # A saved copy is drawn from an example estate, which holds nothing of anybody's.
+        with demo_scope(showing and not settings.SEVERINO_RENDERED_COPY):
             return self.get_response(request)
 
 

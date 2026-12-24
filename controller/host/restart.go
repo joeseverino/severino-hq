@@ -20,8 +20,10 @@ import (
 
 // restartTriggers is the key a unit names what else it reads at its start
 // by: each file, or directory read whole, beside its definition and the
-// files systemd hands it. systemd leaves an X- key to its readers
-// (systemd.unit(5)), as NixOS's switch reads its own.
+// files systemd hands it. It stands in [Unit], where NixOS writes its own of
+// that name: systemd leaves an X- key in a unit's file to its readers
+// (systemd.unit(5)), and systemd-run, which a rehearsal hands a [Service] to,
+// refuses one (sandboxed).
 const restartTriggers = "X-Restart-Triggers"
 
 // startedDir is where each unit the setup keeps running has the digest of
@@ -42,8 +44,8 @@ const startedDir = "started"
 // A unit with no digest yet is restarted when it was running before since,
 // when this setup began, since what it started on is unknown, and is
 // otherwise recorded as it is. A oneshot reads what it needs at each run,
-// and the web is restarted by every release (Deployer.Release), so neither
-// is restarted here.
+// and every release brings the web and its port onto its own definitions
+// (Deployer.restartWeb), so none of them is restarted here.
 func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 	shipped, err := Shipped(m.UnitDir())
 	if err != nil {
@@ -63,7 +65,7 @@ func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 		for _, unit := range shipped {
 			if !strings.HasSuffix(unit, kind) || strings.Contains(unit, "/") || strings.Contains(unit, "@.") ||
 				!slices.Contains(installed, unit) ||
-				unit == hostcore.WebUnit {
+				unit == hostcore.WebUnit || unit == WebSocketUnit {
 				continue
 			}
 			settings, err := unitSettings(m.Systemd, unit, installed)
@@ -159,17 +161,14 @@ func (m *Machine) startDigest(unit string, installed []string, settings []settin
 	}
 	var read []string
 	for _, set := range settings {
-		if set.section != "[Service]" {
-			continue
-		}
-		switch set.key {
-		case "LoadCredential", "LoadCredentialEncrypted":
+		switch set.section + set.key {
+		case "[Service]LoadCredential", "[Service]LoadCredentialEncrypted":
 			if _, source, ok := strings.Cut(set.value, ":"); ok && filepath.IsAbs(source) {
 				read = append(read, source)
 			}
-		case "EnvironmentFile":
+		case "[Service]EnvironmentFile":
 			read = append(read, strings.TrimPrefix(set.value, "-"))
-		case restartTriggers:
+		case "[Unit]" + restartTriggers:
 			read = append(read, strings.Fields(set.value)...)
 		}
 	}

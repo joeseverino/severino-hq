@@ -181,7 +181,7 @@ instead ([below](#calls-as-mcp-tasks)). Runs list with HQ's jobs at `/v2/resourc
 playbook's command), `host`, `correlation` and `state`.
 
 - Each is a read under the caller's own `read` grant.
-- A hold is its asker's alone (`held_answer.own_held_request`, as a task is): another
+- A hold is its asker's alone (`askers.own`, as a task is): another
   caller's id answers `not_found`, as an id nothing holds does.
 - A run shows what Runs shows of it: its machines, who asked and approved it,
   its worker while one runs it, and each task's host, name, outcome and
@@ -1020,9 +1020,8 @@ Each schema is a document of its own and cannot reference another tool's: its
 definitions are written out where they are used, without titles or descriptions
 (`shapes.answer_schema`). A tool's shape is open, since a client validates each
 answer by it as it comes, and a field the answer gains must not break the
-client. Only a type declared with `extra="forbid"` is closed (`get_findings`'),
-so a field its serializer adds fails the output-shape tests until it is
-declared. A part the application writes whole from a dataclass
+client. No type closes it, one declared with `extra="forbid"` included
+(`json_schemas.AnswerSchema`). A part the application writes whole from a dataclass
 (`json_schemas.Written`, a topology node, a hop's link or a finding's operator
 steps) is typed whole in the API document, every field it writes required, and
 left an object in the tool's shape. `json_schemas.as_written` writes it, so a

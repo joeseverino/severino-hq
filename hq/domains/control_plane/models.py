@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 
 from hq.domains.jobs.models import JobState
+from hq.platform.application.private_fields import IDENTIFIER, NAME, Kind, private
 from hq.platform.application.routes import reverse
 from hq.platform.application.tone import Tone, Toned, TonedChoices
 from hq.platform.application.url_query import with_query
@@ -23,7 +24,10 @@ from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.provider_adapters.contracts import FAILURES
 lazy from hq.platform.application.approval_review import title as approval_title
-lazy from hq.platform.application.capabilities import capability_title
+lazy from hq.platform.application.capabilities import capability_title, private_in_command
+lazy from hq.platform.application.finding_flow import said_of
+lazy from hq.platform.application.findings.model import rule_of
+lazy from hq.platform.application.findings.rules import rule_for
 lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
@@ -458,8 +462,9 @@ class DashboardConfiguration(TimestampedModel):
 
     id = models.PositiveSmallIntegerField("ID", primary_key=True, default=1, editable=False)
     infrastructure_label = models.CharField(max_length=40, default="Homelab")
-    weather_point = models.CharField(max_length=64, blank=True)
-    weather_label = models.CharField(max_length=40, default="Weather")
+    # Where the operator is, as coordinates and as they say it.
+    weather_point = private(models.CharField(max_length=64, blank=True), IDENTIFIER)
+    weather_label = private(models.CharField(max_length=40, default="Weather"), NAME)
 
     class Meta:
         constraints = [singleton("dashboard_configuration_is_one_row")]
@@ -747,6 +752,21 @@ class OperationHost(models.Model):
         return self.host
 
 
+class Retold(Kind):
+    """An instance's title, which was said of its subject as it was opened,
+    said again from the held call or the finding it was opened for."""
+
+    @override
+    def stand_in(self, record: Any, real: Any, key: str) -> Any:
+        held = next(iter(record.requests), None)
+        if held is not None and private_in_command(held.capability):
+            return approval_title(held)
+        if not record.finding:
+            return real
+        rule = rule_for(rule_of(record.finding))
+        return said_of(record.finding) or (rule.title if rule is not None else record.workflow)
+
+
 class WorkflowInstance(models.Model):
     """One time through a workflow, opened as the first work is filed in it
     and ended once its own steps end (``instance_rows``, its one writer).
@@ -761,7 +781,7 @@ class WorkflowInstance(models.Model):
     # The workflow by its name, and what it is of there (an update's pull request, a finding's key).
     workflow = models.CharField(max_length=64)
     key = models.CharField(max_length=253)
-    title = models.TextField(blank=True)
+    title = private(models.TextField(blank=True), Retold("retold"))
     # The person or agent who first asked in it, by name; "" while only HQ has.
     asked_by = models.CharField(max_length=200, blank=True)
     # The key of the finding its work was started from, "" for none.
@@ -834,6 +854,33 @@ class ApprovalState(TonedChoices):
 APPROVAL_LAPSE = Lapse(((ApprovalState.PENDING, "expires_at", timedelta(0)),))
 
 
+class Sent(Kind):
+    """A held call's values, or what its record held as it was asked: each one
+    private where the command's record keeps it as private."""
+
+    @override
+    def stand_in(self, record: Any, real: Any, key: str) -> Any:
+        if (kind_of := private_in_command(record.capability)) is None:
+            return real
+        held = vars(record)["baseline"]
+
+        def shown(name: str, value: Any) -> Any:
+            if isinstance(value, dict):
+                return {inner: shown(inner, each) for inner, each in value.items()}
+            if isinstance(value, list):
+                return [shown(name, each) for each in value]
+            if not value or (kind := kind_of(name)) is None:
+                return value
+            # What the call leaves as it was stays the same beside it.
+            side = "held" if held.get(name) == value else "sent"
+            return type(value)(kind.stand_in(record, value, f"{record._meta.label}/{record.pk}/{side}/{name}"))
+
+        return shown("", real)
+
+
+SENT = Sent("sent")
+
+
 class ApprovalRequest(TimestampedModel):
     """A change something other than a person asked for, held until one agrees.
 
@@ -849,7 +896,7 @@ class ApprovalRequest(TimestampedModel):
     id = models.UUIDField("ID", primary_key=True, default=uuid.uuid4, editable=False)
     capability = models.CharField(max_length=64)
     target = models.CharField(max_length=200, blank=True)
-    payload = models.JSONField(default=dict, blank=True)
+    payload = private(models.JSONField(default=dict, blank=True), SENT)
     # The kind is why this was held at all, and the key is what it is about.
     # Stored rather than re-derived: the declaration may be gone by the time a
     # person reads the queue, and "which resource was this" still has an answer.
@@ -858,7 +905,7 @@ class ApprovalRequest(TimestampedModel):
     # What the requested change was measured against, as it stood when asked.
     # The diff a person is shown is rendered from this, so the page cannot show
     # one comparison and the fingerprint cover another.
-    baseline = models.JSONField(default=dict, blank=True)
+    baseline = private(models.JSONField(default=dict, blank=True), SENT)
     # Covers the requested call and the baseline, so a declaration that moves
     # before the decision invalidates the approval instead of widening it.
     content_fingerprint = models.CharField(max_length=64, editable=False)

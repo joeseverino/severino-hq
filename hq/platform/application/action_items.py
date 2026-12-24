@@ -19,6 +19,7 @@ from django.utils.text import slugify
 from pydantic import Field
 
 from hq.platform.core.audit import record_operation
+from hq.platform.core.demo_mode import stored_values
 from hq.platform.core.models import ActionItemRead
 
 from .asks import DONE, LIVE
@@ -210,6 +211,7 @@ def split_waiting[Item: Mapping[str, Any]](items: Iterable[Item]) -> tuple[list[
     )
 
 
+@stored_values()
 def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) -> None:
     """Set the named items aside (at their current revision), or bring them back.
 
@@ -361,6 +363,7 @@ def named_rows(values) -> dict[str, str]:
     return named
 
 
+@stored_values()
 def dismiss_rows(user, rows: dict[str, str]) -> None:
     """Dismiss the named rows at the revisions they were drawn with.
 
@@ -375,6 +378,7 @@ def dismiss_rows(user, rows: dict[str, str]) -> None:
             ActionItemRead.objects.update_or_create(user=user, key=key, defaults={"revision": revision, "read_at": now})
 
 
+@stored_values()
 def restore_rows(user, keys) -> None:
     """Bring the named items back. Needs nothing but their keys."""
 

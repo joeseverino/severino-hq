@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/host/hosttest"
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
@@ -40,7 +41,8 @@ func newDeployer(f *fakeHost) *Deployer {
 			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
 			Poll:     time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
 		},
-		Lock: filepath.Join(f.root, "deploy.lock"),
+		Lock: filepath.Join(f.root, "deploy.lock"), WebLock: filepath.Join(f.root, "web.lock"),
+		Asks: Asks(filepath.Join(f.root, "asks")),
 	}
 }
 
@@ -82,10 +84,14 @@ func TestAForkDeploysItsOwnImagesAndAnUnnamedBuildNone(t *testing.T) {
 
 // release is a host about to deploy next over running: the timers and paths
 // its tree ships are up, HQ is too with a unit that goes with it, and next
-// migrates the database, retires one of the units and adds others.
+// migrates the database, retires one of the units and adds others, the one
+// that holds HQ's port among them, which the web of running binds itself.
 type release struct {
 	f *fakeHost
 	d *Deployer
+	// overlaps is that both images run on one schema, under one definition of
+	// the web, so HQ is handed over where it is else restarted.
+	overlaps bool
 	// unhealthy fails HQ's first restart, on next. at is another program that
 	// fails, counted from the deploy's first or from that restart, 0 for none,
 	// after doing its work when late; failed is what it ran.
@@ -105,10 +111,24 @@ const (
 	goesWithHQ               = "severino-hq-example-listener.service"
 )
 
-func newRelease(t *testing.T) *release {
+func newRelease(t *testing.T, overlaps bool) *release {
 	t.Helper()
 	f := newFakeHost(t)
-	r := &release{f: f}
+	r := &release{f: f, overlaps: overlaps}
+	nextUnits := map[string]string{
+		hostcore.WebUnit: "[Unit]\nRequires=" + WebSocketUnit + "\n\n[Service]\nExecStart=/bin/true next\n",
+		WebSocketUnit:    "[Socket]\nListenStream=127.0.0.1:8000\n",
+	}
+	if overlaps {
+		for name, body := range nextUnits {
+			f.ship(name, body)
+		}
+		f.rehearsal.phase = "overlap=yes"
+		put(t, Asks(filepath.Join(f.root, "asks")).supervisor(), "1")
+		f.active = append(f.active, WebSocketUnit)
+	} else {
+		f.rehearsal.phase = "overlap=no:column-removed example_table.field"
+	}
 	f.ship(goesWithHQ, "[Unit]\nPartOf="+hostcore.WebUnit+"\n\n[Service]\nExecStart=/bin/true\n")
 	f.ship("severino-hq-retired.timer", "[Timer]\nOnBootSec=30s\n")
 	f.setUp(false)
@@ -120,13 +140,17 @@ func newRelease(t *testing.T) *release {
 	f.images[olderRunner] = true
 	f.files = map[string]map[string]string{running: {ExtensionLock: lockOf()}, next: {ExtensionLock: lockOf()}}
 	added := "severino-hq-web.service.d/30-added.conf"
+	if !overlaps {
+		nextUnits[added] = "[Service]\n"
+		put(t, filepath.Join(f.image, "deploy", "systemd", added), nextUnits[added])
+	}
 	r.ships = map[string]map[string]string{
 		running: {hostcore.WebUnit: f.installed(hostcore.WebUnit), added: ""},
-		next:    {hostcore.WebUnit: "[Service]\nExecStart=/bin/true next\n", added: "[Service]\n"},
+		next:    nextUnits,
 	}
 	for name, body := range map[string]string{
-		hostcore.WebUnit:          r.ships[next][hostcore.WebUnit],
-		added:                     r.ships[next][added],
+		hostcore.WebUnit:          nextUnits[hostcore.WebUnit],
+		WebSocketUnit:             nextUnits[WebSocketUnit],
 		goesWithHQ:                "[Unit]\nPartOf=" + hostcore.WebUnit + "\n\n[Service]\nExecStart=/bin/true next\n",
 		"severino-hq-added.timer": "[Timer]\nOnBootSec=30s\n",
 	} {
@@ -139,7 +163,7 @@ func newRelease(t *testing.T) *release {
 	answer := f.Answer
 	f.Answer = func(c hosttest.Call) error {
 		r.watch(c)
-		restart := c.Line == "systemctl restart "+hostcore.WebUnit
+		restart := c.Line == "systemctl restart "+hostcore.WebUnit || c.Line == "systemctl reload "+hostcore.WebUnit
 		if restart {
 			r.restarts++
 		}
@@ -162,19 +186,35 @@ func newRelease(t *testing.T) *release {
 // watch holds what no step may break, whichever failed before it: the
 // registry's token is on no command line, HQ comes up only as the release
 // recorded defines it, with its sealing key made, and a controller pass can
-// start only once every held unit whose state it reads is up.
+// start only once every held unit whose state it reads is up. A web that
+// binds the port itself finds it free, and no request the held port queues
+// starts HQ while its database is put back.
 func (r *release) watch(c hosttest.Call) {
 	f := r.f
 	if strings.Contains(c.Line, "secret-token") {
 		f.t.Errorf("the token reached a command line: %s", c.Line)
 	}
+	starts, _ := flock.Lock{Path: r.d.WebLock}.Shared(context.Background())
+	if starts != nil {
+		starts()
+	}
 	switch c.Line {
-	case "systemctl restart " + hostcore.WebUnit:
+	case "systemctl stop " + hostcore.WebUnit:
+		if starts != nil {
+			f.t.Error("a queued request can start HQ on the database being put back")
+		}
+	case "systemctl restart " + hostcore.WebUnit, "systemctl reload " + hostcore.WebUnit:
+		if starts == nil {
+			f.t.Error("HQ is restarted while it may not start")
+		}
 		unheld := r.unhealthy && strings.HasPrefix(r.failed, asked) || strings.HasPrefix(r.failed, "systemctl stop")
 		if !unheld && slices.ContainsFunc(f.active, func(unit string) bool { return filepath.Ext(unit) == ".timer" || filepath.Ext(unit) == ".path" }) {
 			f.t.Errorf("HQ restarts with what the hold stops up: %v", f.active)
 		}
 		release := strings.TrimSpace(text(f.machine.ReleasePath()))
+		if !r.overlaps && release == running && slices.Contains(f.active, WebSocketUnit) && r.failed != "systemctl stop "+WebSocketUnit {
+			f.t.Error("the previous release restarts with its port held by the failed one's unit")
+		}
 		for unit, want := range r.ships[release] {
 			if have := f.installed(unit); have != want {
 				f.t.Errorf("%s restarts under a %s it does not ship: %q", release, unit, have)
@@ -191,13 +231,17 @@ func (r *release) watch(c hosttest.Call) {
 }
 
 // boots is the release phase of the HQ a restart started: it keeps the
-// database it migrates, and no image reads one a later one migrated.
+// database it migrates, and no image reads one a later one migrated. Images
+// that may run at once keep none, since the web that serves writes to it.
 func (r *release) boots(restarted bool, err error) error {
 	if !restarted {
 		return err
 	}
 	database, kept := filepath.Join(r.f.data(), Database), filepath.Join(r.f.data(), SchemaSnapshot)
 	switch schema := text(database); {
+	case r.overlaps && r.f.running == next:
+		put(r.f.t, database, migratesTo)
+	case r.overlaps:
 	case r.f.running == next && schema == migratesFrom:
 		put(r.f.t, kept, schema)
 		put(r.f.t, database, migratesTo)
@@ -237,6 +281,7 @@ func (r *release) again(t *testing.T) *release {
 	f.out.Reset()
 	f.machine.Command = f.command
 	r.d, r.at, r.late, r.unhealthy, r.failed, r.restarts = newDeployer(f), 0, false, false, "", 0
+	put(t, filepath.Join(f.data(), Database), migratesFrom)
 	return r
 }
 
@@ -247,7 +292,7 @@ func (f *fakeHost) stands() map[string]string {
 		entries, _ := os.ReadDir(dir)
 		for _, entry := range entries {
 			// The private log, and the registry of runs, which newFakeHost reads.
-			if entry.Name() != filepath.Base(f.machine.LogDir) && entry.Name() != filepath.Base(f.machine.Runs) && entry.Name() != "deploy.lock" {
+			if entry.Name() != filepath.Base(f.machine.LogDir) && entry.Name() != filepath.Base(f.machine.Runs) && filepath.Ext(entry.Name()) != ".lock" {
 				held = append(held, entry.Name())
 			}
 		}
@@ -314,19 +359,36 @@ func ways(call string) []bool {
 // too, says production's state is unknown and why it was rolled back, and
 // starts what it held. Each program a deploy runs fails in turn, having done
 // nothing and having done its work. What no step may break is watched
-// throughout.
+// throughout. A release that may run beside the one before it is handed HQ,
+// which nothing then stops or restarts, but where a handover fails twice; its
+// schema stays, which the one before runs on too.
 func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
-	host := newRelease(t)
+	for name, overlaps := range map[string]bool{"restarted": false, "handed over": true} {
+		t.Run(name, func(t *testing.T) { testEveryStep(t, overlaps) })
+	}
+}
+
+func testEveryStep(t *testing.T, overlaps bool) {
+	how := "restart"
+	var schema []string
+	if overlaps {
+		how, schema = "reload", []string{"data/" + Database}
+	}
+	host := newRelease(t, overlaps)
 	before := host.f.stands()
 	host.unhealthy = true
 	if err := host.deploy(); OutcomeOf(err) != DeployNotDeployed {
 		t.Fatalf("a release rolled back ended %s: %v", OutcomeOf(err).Name, err)
 	}
-	same(t, before, host.f.stands())
+	same(t, before, host.f.stands(), schema...)
 	if !host.f.called("journalctl --unit " + hostcore.WebUnit) {
 		t.Error("no diagnostics were kept")
 	}
-	rollback := host.f.Lines()[host.f.index("systemctl restart "+hostcore.WebUnit)+1:]
+	rollback := host.f.Lines()[host.f.index("systemctl "+how+" "+hostcore.WebUnit)+1:]
+	if overlaps && (!slices.Contains(rollback, "systemctl reload "+hostcore.WebUnit) || slices.Contains(rollback, "systemctl restart "+hostcore.WebUnit) ||
+		slices.Contains(rollback, "systemctl stop "+hostcore.WebUnit)) {
+		t.Errorf("HQ was not handed back alone:\n%s", strings.Join(rollback, "\n"))
+	}
 	if err := host.again(t).deploy(); err != nil {
 		t.Fatalf("%v\n%s", err, host.f.out.String())
 	}
@@ -334,6 +396,10 @@ func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 	if after["recorded"] != next+"\n" || after["running"] != next || after["tree/hq/config/synced-release"] != "next's" ||
 		after["data/"+Database] != migratesTo || exists(filepath.Join(host.f.data(), SchemaSnapshot)) || host.f.images[olderRunner] {
 		t.Errorf("a deploy that passed leaves %q and %v", after, host.f.images)
+	}
+	if overlaps && (host.f.called("systemctl restart "+hostcore.WebUnit) || host.f.called("systemctl stop "+hostcore.WebUnit) ||
+		exists(filepath.Join(host.f.machine.State, filepath.Base(OverlapFile)))) {
+		t.Errorf("HQ was not handed over alone:\n%s", strings.Join(host.f.Lines(), "\n"))
 	}
 	ended := map[DeployOutcome]int{}
 	whole := t
@@ -344,7 +410,7 @@ func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 				t.Run(fmt.Sprintf("unhealthy=%v %d late=%v", unhealthy, at+1, late), func(t *testing.T) {
 					// Each host is deployed to until a deploy leaves it another.
 					if host == nil {
-						host = newRelease(whole)
+						host = newRelease(whole, overlaps)
 					}
 					r := host.again(t)
 					host = nil
@@ -381,14 +447,15 @@ func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 						return
 					}
 					stood := r.f.stands()
-					same(t, stands, stood, left(r.failed)...)
+					same(t, stands, stood, append(left(r.failed), schema...)...)
 					if !r.f.images[image] || !r.f.images[runner] {
 						t.Errorf("an image of the release that stands is gone: %v", r.f.images)
 					}
 					if kept := text(filepath.Join(r.f.data(), SchemaSnapshot)); kept != "" && kept != "stale" {
 						t.Error("the database kept before migrating outlived the deploy")
 					}
-					if maps.Equal(stood, before) {
+					delete(stood, "data/"+Database)
+					if maps.Equal(stood, without(before, "data/"+Database)) {
 						host = r
 					}
 				})
@@ -403,6 +470,108 @@ func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 	walk(rollback, true)
 	if ended[DeployRollbackFailed] == 0 {
 		t.Error("no rollback failed")
+	}
+}
+
+func without(held map[string]string, name string) map[string]string {
+	held = maps.Clone(held)
+	delete(held, name)
+	return held
+}
+
+// HQ is handed over only by a supervisor that takes asks, and only while
+// nothing it was started under changes, which a reload would not bring it onto.
+func TestHQIsRestartedWhereAReloadWouldLeaveItOnAnEarlierDefinition(t *testing.T) {
+	// Each beside what the deploy's log says of it, so one cause is never read as another.
+	for name, change := range map[string]struct {
+		says string
+		make func(r *release)
+	}{
+		"its migrations may not overlap": {"(no:data-rewritten)", func(r *release) { r.f.rehearsal.phase = "overlap=no:data-rewritten" }},
+		"another release was recorded since it was rehearsed": {"(no:another-release)", func(r *release) {
+			answer := r.f.Answer
+			r.f.Answer = func(c hosttest.Call) error {
+				if strings.HasSuffix(c.Line, " release") {
+					_ = r.f.machine.Record(next)
+				}
+				return answer(c)
+			}
+		}},
+		"its supervisor takes no asks": {"its supervisor takes no asks", func(r *release) { os.Remove(r.d.Asks.supervisor()) }},
+		"its unit changed": {"another " + hostcore.WebUnit + ".", func(r *release) {
+			put(r.f.t, filepath.Join(r.f.image, "deploy", "systemd", hostcore.WebUnit), "[Service]\n")
+		}},
+		// The setup puts the release's own back.
+		"its unit was edited on the host": {"another " + hostcore.WebUnit + ".", func(r *release) {
+			unit := filepath.Join(r.f.machine.Systemd, hostcore.WebUnit)
+			put(r.f.t, unit, r.f.installed(hostcore.WebUnit)+"# edited\n")
+		}},
+		"a drop-in it reads is new": {"another severino-hq-.service.d/20-example.conf.", func(r *release) {
+			put(r.f.t, filepath.Join(r.f.image, "deploy", "systemd", "severino-hq-.service.d", "20-example.conf"), "[Service]\n")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRelease(t, true)
+			r.ships = nil
+			change.make(r)
+			if err := r.deploy(); err != nil {
+				t.Fatalf("%v\n%s", err, r.f.out.String())
+			}
+			if !strings.Contains(r.f.out.String(), change.says) {
+				t.Errorf("the log does not say %q: %s", change.says, r.f.out.String())
+			}
+			if r.f.called("systemctl reload "+hostcore.WebUnit) || r.f.running != next {
+				t.Errorf("HQ was handed over, or does not run the release: %s", r.f.running)
+			}
+		})
+	}
+}
+
+// Only a restart binds the address a socket lists anew, and one refuses what
+// comes meanwhile, so HQ's port is restarted with HQ only where it changed.
+func TestARollbackStopsAStartUnderWayBeforeItLooksForItsCopy(t *testing.T) {
+	r := newRelease(t, false)
+	r.ships = nil
+	r.unhealthy = true
+	answer := r.f.Answer
+	underWay := false
+	r.f.Answer = func(c hosttest.Call) error {
+		switch c.Line {
+		case "systemctl restart " + hostcore.WebUnit, "systemctl stop " + hostcore.WebUnit:
+			if r.restarts == 0 {
+				r.restarts++
+				underWay = true
+				return c.Fails("canceled")
+			}
+			if underWay {
+				underWay = false
+				r.f.running = next
+				_ = r.boots(true, nil)
+			}
+		}
+		return answer(c)
+	}
+
+	if err := r.deploy(); OutcomeOf(err) != DeployNotDeployed {
+		t.Fatalf("ended %v", err)
+	}
+
+	if schema := text(filepath.Join(r.f.data(), Database)); r.f.running != running || schema != migratesFrom {
+		t.Errorf("%s runs on %q", r.f.running, schema)
+	}
+}
+
+func TestHQsPortIsBoundAgainOnlyWhereItChanged(t *testing.T) {
+	f := newFakeHost(t)
+	put(t, filepath.Join(f.machine.Systemd, WebSocketUnit), "[Socket]\nListenStream=127.0.0.1:8000\n")
+	d := newDeployer(f)
+	held := unitFiles{WebSocketUnit: []byte(f.installed(WebSocketUnit))}
+	moved := unitFiles{WebSocketUnit: []byte("[Socket]\nListenStream=127.0.0.1:8001\n")}
+	if err := errors.Join(d.restartWeb(t.Context(), held), d.restartWeb(t.Context(), moved)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"systemctl restart " + hostcore.WebUnit, "systemctl restart " + WebSocketUnit + " " + hostcore.WebUnit}; !slices.Equal(f.Lines(), want) {
+		t.Errorf("ran %q, not %q", f.Lines(), want)
 	}
 }
 

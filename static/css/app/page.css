@@ -44,8 +44,14 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    their own from the head's start, never squeezing the name. The copy steps
    aside (`display: contents`) so its parts are the head's items. A container,
    so its controls fold by the head's width (surfaces.css). */
-.page-head { position: relative; container: page-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
+.page-head {
+  position: relative; container: page-head / inline-size; anchor-scope: --head-words, --head-controls;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5);
+}
 .page-head-copy { display: contents; }
+/* The words a press's note follows on its line, and the controls it stops at (forms.css). */
+.page-head .page-trail, .page-head:not(:has(.page-trail)) .page-name > :last-child { anchor-name: --head-words; }
+.page-head > .page-actions { anchor-name: --head-controls; }
 .page-head > *, .page-head-copy > * { flex: 1 1 100%; min-width: 0; }
 .page-head-copy > .page-name { flex: 1 1 auto; }
 .page-head-copy > :not(.page-trail-row, .page-name) { order: 1; }
@@ -87,8 +93,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 /* Never squeezed by the lede beside it. A flex item defaults to shrinking at
    its content, which would wrap a control's label onto two lines and leave the
    controls beside it different heights. Its controls wrap rather than spill
-   past its start onto the title. An ask's note beside the title stands
-   under the head, the box that holds it (forms.css). */
+   past its start onto the title. An ask's note beside the title ends
+   the trail's line (forms.css). */
 .page-head .page-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
 .page-head .page-actions > * { white-space: nowrap; }
 /* A run of short things on one line (links, values, figures): one separator

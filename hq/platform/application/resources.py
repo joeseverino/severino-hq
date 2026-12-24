@@ -27,7 +27,6 @@ from .projection import MAX_PAGE_SIZE, PageScope, answering, paging, projection_
 from .record_errors import HostRefusal, RecordNotFound
 from .refusal_status import next_call
 from .resource_refusals import (
-    FOUND_BY,
     ResourceError,
     UnsupportedResourceOperation,
     missed,
@@ -75,9 +74,8 @@ type PageNumber = Annotated[
 ]
 
 
-# What a list's own ``status`` and ``query`` narrow by, wherever a query declares them.
+# What a list's own ``status`` narrows by, wherever a query declares it.
 STATUS_FILTER = "Only the records in this status; absent, every status."
-TEXT_FILTER = "Only the records whose text holds this, ignoring case; absent, every record."
 # The ``query`` of a kind that declares its search, which looks it up there.
 type SearchText = Annotated[
     str | None,
@@ -85,6 +83,10 @@ type SearchText = Annotated[
         description="Only the records a search for this finds, the best match first unless a sort is asked; absent, "
         "every record."
     ),
+]
+# And of one whose own reader finds it.
+type HeldText = Annotated[
+    str, Field(description="Only the records whose text holds this, ignoring case; absent, every record.")
 ]
 # A ranked list's ``limit``: the deployment-wide ceiling, declared so a caller
 # reads it in the schema and a page past it is refused rather than quietly cut.
@@ -165,7 +167,7 @@ class InvalidResourceInput(ResourceError):
         spec = resource_registry().get(name)
         details: dict[str, Any] = {"errors": refusal.details, "next": next_call("describe_resources", name=name)}
         if spec is not None and spec.listing:
-            details["filters"] = list(list_filters(spec.listing.query))
+            details["filters"] = list(list_filters(spec.query))
         super().__init__(refusal.message)
         self.details = details
 
@@ -320,11 +322,11 @@ def describe_resources(*, principal: Principal | None = None, name: str | None =
 def _listing(spec: ResourceSpec, *, whole: bool) -> ListOperation | None:
     if not spec.listing:
         return None
-    listing: ListOperation = {"filters": list(list_filters(spec.listing.query))}
+    listing: ListOperation = {"filters": list(list_filters(spec.query))}
     if whole:
         listing["fields"] = list(spec.listing.fields)
         listing["all_fields"] = _top_level(spec, listed=True)
-        schema = sent_schema(spec.listing.query)
+        schema = sent_schema(spec.query)
         properties = schema.get("properties", {})
         listing["query_schema"] = narrowed(schema, properties.keys() - PAGING)
         if PAGING & properties.keys():
@@ -400,7 +402,7 @@ def list_resource(
     try:
         # Read as JSON, the form every caller sends it in, as a record's
         # identifier is: a strict day is its text there.
-        parsed = read.query.model_validate_json(to_json(query or {}), strict=strict)
+        parsed = spec.query.model_validate_json(to_json(query or {}), strict=strict)
     except ValidationError as exc:
         raise InvalidResourceInput(name, exc.errors()) from exc
     asked = parsed.model_dump()
@@ -526,13 +528,8 @@ def get_resource(
         with answering(masked_kind(spec, listed=False), kept):
             result = spec.detail.reader(parsed, **_caller(spec, principal))
     except RecordNotFound as exc:
-        # The host's own sentence, with what finds the record beside it.
+        # The refusal's own sentence, with what finds the record beside it.
         raise missed(exc, spec, parsed, _held(spec, principal)) from None
-    except spec.not_found_errors as exc:
-        # An extension declares these types; their text is written for the
-        # extension, not for a caller, so answer with this module's own.
-        refusal = RecordNotFound("No record matches the requested identifier." + FOUND_BY)
-        raise missed(refusal, spec, parsed, _held(spec, principal)) from exc
     if not isinstance(result, dict):
         raise TypeError(f"Resource {name!r} detail handler returned a non-object.")
     if fields is None:

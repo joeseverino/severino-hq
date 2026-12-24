@@ -300,19 +300,6 @@ def set_device_blocked(
     return {"ok": True, "device": str(row.pk), "blocked": blocking}
 
 
-def device_approved(key: str) -> bool:
-    return AgentDevice.objects.filter(pk=_pk(key), approved_at__isnull=False).exists()
-
-
-def device_blocked(key: str) -> bool:
-    return AgentDevice.objects.filter(pk=_pk(key), blocked_at__isnull=False).exists()
-
-
-def _pk(key: str) -> int:
-    text = str(key).strip()
-    return int(text) if text.isdigit() else 0
-
-
 def awaiting(principal: Principal) -> QuerySet[AgentDevice]:
     """Each device whose agent's calls wait for ``principal``'s approval: their
     own, and a machine's, which anyone who governs agents approves."""

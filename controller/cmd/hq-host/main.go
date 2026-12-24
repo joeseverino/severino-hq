@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/born"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
@@ -16,6 +17,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -62,6 +65,9 @@ var commands = []command{
 	{usage.Form{Words: "run-web", Does: "run the web container, until it stops (severino-hq-web.service)"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(runWeb(ctx, c))
 	}},
+	{usage.Form{Words: "hand-over", Does: "have another web take over from the one that serves (the reload of severino-hq-web.service)"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(handOver(ctx, c))
+	}},
 	{usage.Form{Words: "controller", Does: "ask every connection whether it answers, and change nothing"}, false, pass(host.Probe)},
 	{usage.Form{Words: "controller --apply", Does: "run one controller pass that applies what is queued and sweeps"}, false, pass(host.Apply)},
 	{usage.Form{Words: "controller --glance", Does: "read only the dashboard panels HQ waits on"}, false, pass(host.Glance)},
@@ -81,6 +87,11 @@ var commands = []command{
 	{usage.Form{Words: "release --stage DIR IMAGE", Does: "the same, from DIR, where deploy copied this program, which is removed when done"}, false, func(ctx context.Context, c call, values []string) int {
 		defer os.RemoveAll(values[0])
 		return c.ended(deployer(c.stdout).Release(ctx, values[1]))
+	}},
+	// The boot drill's, which runs a release's switch and its rollback on
+	// images nothing signed.
+	{usage.Form{Words: "replace --overlap ANSWER IMAGE", Does: "release's second half: switch HQ to IMAGE, a digest this host holds, verified by nothing here, install it, or roll back; ANSWER is what its rehearsal said of the overlap"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Replace(ctx, values[1], values[0]))
 	}},
 	{usage.Form{Words: "install", Does: "set the host up for the release in the root-owned tree"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(deployer(c.stdout).Install(ctx))
@@ -297,7 +308,27 @@ func runWeb(ctx context.Context, c call) error {
 	if err != nil {
 		return err
 	}
+	listener, err := host.HeldListener(c.getenv)
+	if err != nil {
+		return err
+	}
+	handover, err := host.HandoverOf(c.getenv(host.HandoverEnv))
+	if err != nil {
+		return err
+	}
 	runner := &host.WebRunner{
+		Hand:     func(ctx context.Context, dir string) error { return listener.Hand(ctx, dir, hostcore.WebUID) },
+		Handoffs: host.WebHandoffs,
+		Asks:     host.WebAsksDir,
+		HandOver: handover,
+		Again: func(handover host.Handover) error {
+			// The later of two values counts, to this program and to the next.
+			env := slices.DeleteFunc(os.Environ(), func(held string) bool { return strings.HasPrefix(held, host.HandoverEnv+"=") })
+			env = append(env, host.HandoverEnv+"="+handover.String())
+			return listener.Again(&hostcore.Cmd{Cmd: hostcore.Process(ctx, env, host.HostProgram, "run-web")})
+		},
+		Overlaps:  host.OverlapFile,
+		Lock:      host.WebLock,
 		Release:   host.ReleaseFile,
 		SecretDir: host.WebSecretDir,
 		RootUID:   0, WebUID: hostcore.WebUID,
@@ -314,15 +345,24 @@ func runWeb(ctx context.Context, c call) error {
 		TailscaledUnit: host.TailscaledEnabledUnit,
 		TailscaleRun:   host.TailscaleRunDir,
 		Stdout:         c.stdout, Stderr: c.stderr, Log: c.log,
+		// HQ starts only on a configuration that reads, so what holds its
+		// sign-in key is the host's choice and never a default.
+		Key: func() (host.ClientKey, error) {
+			config, err := host.LoadConfig(host.ConfigFile)
+			return host.ClientKeyOf(config, host.SignWebDir), err
+		},
 	}
-	// HQ starts only on a configuration that reads, so what holds its
-	// sign-in key is the host's choice and never a default.
-	config, err := host.LoadConfig(host.ConfigFile)
-	if err != nil {
-		return err
-	}
-	runner.ClientKey = host.ClientKeyOf(config, host.SignWebDir)
 	return runner.Run(ctx)
+}
+
+// handOver asks the web unit's main process, which systemd names to the
+// unit's ExecReload=, for a handover.
+func handOver(ctx context.Context, c call) error {
+	pid, err := strconv.Atoi(c.getenv("MAINPID"))
+	if err != nil {
+		return errors.New("run it as systemctl reload " + hostcore.WebUnit)
+	}
+	return host.Asks(host.WebAsksDir).Ask(ctx, pid, time.Second)
 }
 
 func hostChecker(out io.Writer) *host.Checker {
@@ -486,7 +526,7 @@ func deployer(stdout io.Writer) *host.Deployer {
 			SecretDir: hostcore.SecretDir, ACME: host.ACMEDir,
 			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,
 		},
-		Lock: host.DeployLock,
+		Lock: host.DeployLock, WebLock: host.WebLock, Asks: host.WebAsksDir,
 	}
 }
 

@@ -20,7 +20,7 @@ from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListS
 from .projection import answered, guarded, iso, page_of
 from .record_errors import RecordNotFound
 from .records.fields import RecordId
-from .resources import BoundedQuery, SearchText
+from .resources import BoundedQuery
 from .routes import reverse
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability, Principal
@@ -32,7 +32,6 @@ lazy from .records.timeline import record_timeline
 
 
 class AuditQuery(BoundedQuery):
-    query: SearchText = None
     about: RequiredText | None = Field(
         default=None, max_length=200, description="Only the rows about the record with this key; absent, every row."
     )

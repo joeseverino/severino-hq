@@ -36,6 +36,7 @@ class InboundEventListView(ListPageMixin, TemplateView):
     model = InboundEvent
     page_title = "Events"
     page_size = 50
+    table_search_placeholder = "Search events and deliveries…"
     table_empty = "No events yet."
     table_empty_remedy = False
     table_columns = EVENT_COLUMNS

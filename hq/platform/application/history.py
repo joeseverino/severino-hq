@@ -36,7 +36,7 @@ from django.db.models.functions import RowNumber
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import RuntimeRecord
-lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, ReadRequest
+lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, ReadRequest
 lazy from hq.domains.docs_index.models import DocumentationRecord
 lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_type_plural
 lazy from hq.platform.core.audit_words import called, message_of, operation_title, subject_reference, titled, who
@@ -45,21 +45,21 @@ lazy from hq.platform.core.tracing import chain_of
 
 from .derivations import written_with
 from .doors import Attribution
-from .entity_links import container_link, entity_link
+from .entity_links import container_link
 from .facts import records_of
 from .figured import Figure
 from .labels import Listed, lower_first, short_commit
 from .moments import Span, epoch, moment
 from .projection import read_once
 from .quoted import Quoted
-from .references import Kind
+from .references import Reference, pages_of
 from .routes import reverse
 from .tables import Cell, DataTable, Field, Group, Row
 from .ui import counted
 from .url_query import with_query
 from .web_addresses import web_url
-lazy from .cadence import AUTOMATION_WORK
 lazy from .github_estate import repositories
+lazy from .held_answer import request_url
 lazy from .instances import workflow_of
 lazy from .inventory import READING_AUDIT_TYPE
 lazy from .work_runs import run_url
@@ -297,7 +297,7 @@ class HistoryLine:
         """Where the line's title opens, or nothing when it has nowhere to go.
 
         An event opens the workflow its work is filed in, else its entry; a
-        step of a chain filed in none its run or its record. The row
+        step of a chain filed in none its operation or its record. The row
         counting what a fold leaves out opens the log of every row of its
         operation. A moment opens what it names; a run of them the one page
         all its moments are shown on, when they share one.
@@ -381,7 +381,8 @@ class HistoryLine:
     @property
     def type_label(self) -> str:
         head = self.head
-        return head.type_label if head is not None and head.object_repr else ""
+        # Said once, where its title is no more than its kind.
+        return head.type_label if head is not None and called(head) not in ("", head.type_label) else ""
 
     @property
     def who(self) -> Attribution:
@@ -676,7 +677,7 @@ def _step_pages(chains: Iterable[dict[str, list[Any]]], *, alone: bool) -> dict[
     """The page each operation of ``chains`` opens, by its id: that of the
     workflow the work it asked for, decided or did is filed in
     (``workflow_of``). Filed in none, a step of several, or one read ``alone``,
-    opens that work's own page (``_work_page``), else its record's (``_record_page``)."""
+    opens that work's own page (``_work_page``), else its record's (``_record``)."""
 
     asked, held = (audited_labels()[model] for model in (OperationRequest, ApprovalRequest))
     names = {
@@ -698,36 +699,26 @@ def _step_pages(chains: Iterable[dict[str, list[Any]]], *, alone: bool) -> dict[
         for operation, found in about.items()
         if (link := next(filter(None, map(workflow_of, found)), None)) is not None
     }
-    several = [steps for steps in chains if alone or len(steps) > 1]
-    kept = _kept(several)
-    for operation, rows in (step for steps in several for step in steps.items()):
-        if operation and operation not in pages:
-            own = next(filter(None, map(_work_page, about[operation])), "")
-            pages[operation] = own or _record_page(rows, kept)
-    return pages
+    for operation, each in about.items():
+        if each and operation not in pages:
+            pages[operation] = _work_page(each[0])
+    records = {
+        operation: record
+        for steps in chains
+        if alone or len(steps) > 1
+        for operation, rows in steps.items()
+        if operation and operation not in pages and (record := _record(rows)) is not None
+    }
+    opened = pages_of(records.values())
+    return {operation: opened.get(record, "") for operation, record in records.items()} | pages
 
 
 def _work_page(work: ApprovalRequest | OperationRequest) -> str:
-    """The page that holds the whole of ``work``: a held request's entry, a run's or a scan's; "" for any other."""
+    """The page that holds the whole of ``work``: a held request's entry, or an operation's."""
 
     if isinstance(work, ApprovalRequest):
-        return reverse("approvals:request", args=[work.pk])
-    return run_url(str(work.pk)) if work.action in AUTOMATION_WORK else ""
-
-
-def _kept(chains: Iterable[dict[str, list[Any]]]) -> frozenset[str]:
-    """The declarations the rows of ``chains`` are about that HQ still holds,
-    read in one query, so a step about one since removed opens no page."""
-
-    about = {
-        subject.identity
-        for steps in chains
-        for rows in steps.values()
-        for row in rows
-        if row.subject and (subject := subject_reference(row.subject)).kind == Kind.RESOURCE
-    }
-    held = ManagedResource.objects.filter(key__in=about).values_list("key", flat=True) if about else ()
-    return frozenset(held)
+        return request_url(work.pk)
+    return run_url(str(work.pk))
 
 
 def _uuids(operations: Iterable[str]) -> list[UUID]:
@@ -743,17 +734,14 @@ def _uuid(operation: str) -> UUID | None:
         return None
 
 
-def _record_page(rows: list[Any], kept: frozenset[str]) -> str:
-    """The page of the record a step's ``rows`` are about (its own rows'
-    ``subject``, else the rest's: a merge's, never the run it queued), as
-    ``subject_reference`` reads it, else none; none for a declaration HQ no
-    longer holds (``kept``)."""
+def _record(rows: list[Any]) -> Reference | None:
+    """The one record a step's ``rows`` are about: its own rows' ``subject``,
+    else the rest's (a merge's, never the run it queued), as ``subject_reference``
+    reads it; None for a step about several, which its entry lists."""
 
     own = HistoryLine(rows[0].created_at, events=tuple(rows)).own
-    about = next((subject_reference(row.subject) for row in (*own, *rows) if row.subject), None)
-    if about is None or (about.kind == Kind.RESOURCE and about.identity not in kept):
-        return ""
-    return entity_link(about.kind, about.identity).url
+    about = {row.subject for row in own if row.subject} or {row.subject for row in rows if row.subject}
+    return subject_reference(about.pop()) if len(about) == 1 else None
 
 
 def runs(found: Iterable[Moment]) -> list[HistoryLine]:

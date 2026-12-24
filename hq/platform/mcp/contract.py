@@ -29,7 +29,7 @@ def served_resources() -> ResourceContract:
 
     specs = sorted(resource_registry().values(), key=lambda spec: spec.name)
     return ResourceContract(
-        tuple(Resource(spec.name, filters=list_filters(spec.listing.query)) for spec in specs if spec.listing),
+        tuple(Resource(spec.name, filters=list_filters(spec.query)) for spec in specs if spec.listing),
         tuple(Resource(spec.name, spec.identifier) for spec in specs if spec.identifier),
         tuple(Resource(spec.name) for spec in specs),
     )

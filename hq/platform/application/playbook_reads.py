@@ -9,7 +9,8 @@ from typing import Annotated, TypedDict
 
 from . import automation_adoption, automation_runs, playbook_about
 from .answers.page import ResourceCollection
-from .automation_manifest import OperationManifest, PlaybookEffect
+from .automation_adoption import AdoptedProcedure, operation_registry
+from .automation_manifest import PlaybookEffect
 from .automation_sources import PLAYBOOKS as PAGE, Reviewed, standing
 from .describe import Describe
 from .integration_specs import DetailRead, ListRead, ResourceSpec
@@ -102,11 +103,7 @@ class ScanResult(TypedDict):
     ]
 
 
-def _manifests() -> tuple[OperationManifest, ...]:
-    return tuple(automation_runs.operation_registry().values())
-
-
-def _row(manifest: OperationManifest, titles: dict[str, str]) -> PlaybookRow:
+def _row(manifest: AdoptedProcedure, titles: dict[str, str]) -> PlaybookRow:
     return {
         "playbook": manifest.id,
         "title": automation_runs.run_title(manifest.id, titles),
@@ -127,14 +124,14 @@ def list_playbooks(**_caller: Principal) -> ResourceCollection:
     """Every adopted playbook, in the catalog's order."""
 
     titles = automation_adoption.playbook_titles()
-    return page_of([_row(manifest, titles) for manifest in _manifests()])
+    return page_of([_row(manifest, titles) for manifest in operation_registry().values()])
 
 
 def get_playbook(playbook_id: str, *, principal: Principal) -> PlaybookRecord:
     """One adopted playbook by its id, with its Run page's facts as ``principal`` reads them."""
 
     try:
-        manifest = automation_runs.operation_registry()[playbook_id]
+        manifest = operation_registry()[playbook_id]
     except KeyError:
         raise RecordNotFound("No adopted playbook has that id.") from None
     row = _row(manifest, automation_adoption.playbook_titles())
@@ -142,7 +139,8 @@ def get_playbook(playbook_id: str, *, principal: Principal) -> PlaybookRecord:
 
 
 def _scan(reviewed: Reviewed) -> ScanResult:
-    proposal = reviewed.proposal
+    plan = reviewed.plan
+    proposal = plan.proposal
     return {
         "id": proposal.pk,
         "revision": proposal.revision,
@@ -152,10 +150,10 @@ def _scan(reviewed: Reviewed) -> ScanResult:
         "adopted": reviewed.adopted,
         "changes": [
             {"playbook": change.key, "title": change.title, "change": change.change, "refused": list(change.problems)}
-            for change in reviewed.changes
+            for change in plan.changes
         ],
-        "refused": list(reviewed.refused),
-        "widens": list(reviewed.widens),
+        "refused": list(plan.refused),
+        "widens": list(plan.widens),
         "pending": reviewed.pending,
     }
 

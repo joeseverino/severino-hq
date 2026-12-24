@@ -93,18 +93,25 @@ def problem(error: Mapping[str, Any]) -> tuple[str, str]:
 
 def django_refusal(subject: str, exc: DjangoValidationError) -> InputRefusal:
     """A refusal from a Django error, described by field and code, never text,
-    since a model's messages interpolate values freely."""
+    since a model's messages interpolate values freely. A row rule's message
+    is the exception: declared, it holds nothing sent, and where only rules
+    beside no field refused, their own sentences are the whole answer."""
 
     # Django gives an error built from a dict an error_dict, and any other none.
     grouped = exc.error_dict.items() if hasattr(exc, "error_dict") else [(NON_FIELD_ERRORS, exc.error_list)]
     details: dict[str, list[str]] = {}
     problems = []
+    rules = []
     for grouped_under, errors in grouped:
         for error in errors:
             field = error.params["field"] if error.code in _POSTED and error.params else grouped_under
             details.setdefault(field, []).append(error.code or "invalid")
             where = "" if field == NON_FIELD_ERRORS else field
             problems.append((where, _django_reason(error)))
+            if error.code == RULE and not where:
+                rules.append(ended(str(error.message)))
+    if rules and len(rules) == len(problems):
+        return InputRefusal(cast("Sentence", " ".join(rules)), details)
     return InputRefusal(_message(subject, problems), details)
 
 
@@ -173,7 +180,7 @@ def _text_refused(error: Mapping[str, Any]) -> str:
     kind, context = error.get("type", ""), error.get("ctx") or {}
     if (kind, context.get("min_length")) == ("string_too_short", 1) or context.get("pattern") == _SOMETHING:
         return "is required"
-    return "is not in the form its schema's pattern gives" if kind == "string_pattern_mismatch" else ""
+    return "is not in the expected format" if kind == "string_pattern_mismatch" else ""
 
 
 def _said(error: Mapping[str, Any]) -> str:

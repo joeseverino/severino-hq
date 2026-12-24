@@ -86,7 +86,8 @@ class CertificatePageTests(TestCase):
 
                 (history,) = (each for each in sections if getattr(each, "id", "") == "history")
                 (evidence,) = (row.evidence for table in history.bodies for row in table.rows)
-                self.assertEqual([(item["consumer"], item["domain"]) for item in evidence.affected], affected)
+                shown = evidence.affected if evidence else ()
+                self.assertEqual([(item["consumer"], item["domain"]) for item in shown], affected)
 
     def test_a_failed_report_keeps_the_last_verified_status(self):
         verified = {"not_after": "2026-10-23T00:00:00+00:00", "certificate_pem": "public"}
@@ -217,6 +218,13 @@ class ToolsTests(TestCase):
         with mock.patch("hq.platform.core.writes.run_posted", return_value=Ran({"ok": True})) as run:
             self.client.post(again.attrs["formaction"], form_keyed({"address": address}))
         self.assertEqual(run.call_args.args[2], {"address": address, "refresh": True})
+
+    def test_a_refused_lookup_says_why_beside_its_own_field(self):
+        operator(self.client)
+        page = self.client.get(reverse("control_plane:tools"), {"name": "not a name"})
+        (field,) = select(page, "name", "name")
+        self.assertEqual(field.attrs["aria-invalid"], "true")
+        self.assertContains(page, "Is not in the expected format.", count=1)
 
 
 class DeclaredShapeTests(SimpleTestCase):

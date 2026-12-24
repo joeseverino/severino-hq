@@ -811,7 +811,7 @@ FACTS_STATES = {
             ),
             "more": (
                 Fact("Example port", "8123"),
-                Fact("Example restart", "unless-stopped"),
+                Fact("Example restart", Code("unless-stopped")),
                 Fact("Example network", Code("example-network")),
             ),
         },

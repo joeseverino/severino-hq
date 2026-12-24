@@ -19,7 +19,9 @@ from hq.platform.application.inventory_testing import whole_sweep
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.test_cadence import swept
 from hq.platform.core import ahead
+from hq.platform.core.duties import Duty
 from hq.platform.core.testing import declare
+from hq.platform.core.unix_server import ANSWERING
 
 # A bound on a wait for the other thread, never a pause: a ring that is coming
 # arrives long before it.
@@ -95,6 +97,17 @@ class AnyWriterRingsTests(TransactionTestCase):
                 resource=resource, action=OperationRequest.Action.RECONCILE, idempotency_key="example-follow-on"
             )
             self.assertTrue(self.rung.wait(ARRIVES_WITHIN), "Work queued outside a capability did not ring.")
+
+    def test_a_web_started_beside_another_rings_only_once_it_answers_for_hq(self):
+        ANSWERING.wait()
+        self.addCleanup(ANSWERING.begin)
+        with (
+            mock.patch.object(cadence, "pass_due", return_value="A sweep is due."),
+            ahead.keeping((Duty(("control_plane.OperationRequest",), cadence.ring_when_due),)),
+        ):
+            self.assertEqual(ahead.KEEPER.duties, ())
+            ANSWERING.begin()
+            self.assertTrue(self.rung.wait(ARRIVES_WITHIN), "A pass that was due as it started did not ring.")
 
     def test_a_pass_that_comes_due_with_time_alone_rings_at_its_moment(self):
         # Due a moment after the keeper first asks, with nothing written since.

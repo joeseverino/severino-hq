@@ -224,7 +224,7 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 	for path, body := range map[string]string{credential: "first", filepath.Join(triggers, "worker.capnp"): "first"} {
 		put(t, path, body)
 	}
-	reads := "LoadCredential=KEY:" + credential + "\n" + restartTriggers + "=" + triggers + "\n"
+	reads := "LoadCredential=KEY:" + credential + "\n[Unit]\n" + restartTriggers + "=" + triggers + "\n"
 	listens := "[Socket]\nListenStream=/run/example/listener.sock\n"
 	units := map[string]string{
 		"severino-hq-example.service": "[Service]\nExecStart=/bin/true\n" + reads,
