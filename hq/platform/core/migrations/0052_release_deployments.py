@@ -32,7 +32,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="releasesnapshot",
             name="deployments",
-            field=models.JSONField(default=list),
+            field=models.JSONField(blank=True, default=list),
         ),
         migrations.RunPython(deployed, migrations.RunPython.noop),
     ]

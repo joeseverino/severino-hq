@@ -35,9 +35,8 @@ if [ "$3" = --input ]; then
   exit 0
 fi
 case "$2" in
-  *"/deployments?"*) cat "$FAKE/deployments.json" ;;
+  graphql) cat "$FAKE/deployments.json" ;;
   */jobs*) [ "$GH_TOKEN" = example-actions-token ] && [ "$4" = --slurp ] && { printf "["; cat "$FAKE/jobs.json" && printf "]"; } ;;
-  */statuses) id="${2%/statuses}"; cat "$FAKE/statuses-${id##*/}.json" ;;
   *) exit 1 ;;
 esac
 """
@@ -48,23 +47,9 @@ def declared():
     return json.loads((ROOT / "deploy" / "outcomes.json").read_text())["outcomes"]
 
 
-def deployment(ident, sha, created_at):
-    """One entry of `GET /repos/{owner}/{repo}/deployments`, as the REST API returns it."""
-    return {
-        "id": ident,
-        "sha": sha,
-        "ref": sha,
-        "task": "deploy",
-        "environment": "production",
-        "production_environment": True,
-        "created_at": created_at,
-        "payload": {"image": IMAGE},
-    }
-
-
-def status(state):
-    """One entry of `GET .../deployments/{id}/statuses`."""
-    return {"state": state, "environment": "production", "created_at": "2026-10-31T00:00:00Z"}
+def deployment(sha, *states):
+    """One node of GraphQL's ``Repository.deployments``, its statuses newest first."""
+    return {"commitOid": sha, "statuses": {"nodes": [{"state": state, "description": ""} for state in states]}}
 
 
 def step(name, number, conclusion):
@@ -97,18 +82,14 @@ class DeployOutcomeTests(SimpleTestCase):
         (bin_dir / "python3").symlink_to(sys.executable)
         self.path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
         self.history(
-            {
-                2: (BEFORE, "2026-10-25T00:36:00Z", [status("inactive"), status("success")]),
-                5: (RELEASE, "2026-10-31T02:19:12Z", [status("in_progress"), status("queued")]),
-            }
+            deployment(RELEASE, "IN_PROGRESS", "QUEUED"),
+            deployment(BEFORE, "INACTIVE", "SUCCESS"),
         )
 
-    def history(self, deployments):
-        """GitHub's production deployments: id to (commit, created_at, statuses, newest first)."""
-        listed = [deployment(ident, sha, at) for ident, (sha, at, _) in deployments.items()]
-        (self.fake / "deployments.json").write_text(json.dumps(sorted(listed, key=lambda each: each["created_at"])))
-        for ident, (_, _, kept) in deployments.items():
-            (self.fake / f"statuses-{ident}.json").write_text(json.dumps(kept))
+    def history(self, *deployments):
+        """GitHub's production deployments, newest first, as its one query answers them."""
+        answer = {"data": {"repository": {"deployments": {"nodes": deployments}}}}
+        (self.fake / "deployments.json").write_text(json.dumps(answer))
 
     def run_step(self, step, **env):
         body = self.fake / "step.sh"
@@ -262,11 +243,9 @@ class DeployOutcomeTests(SimpleTestCase):
         _, (failed, _) = self.ended(self.outcomes["live-check-failed"]["exit"])
         self.assertNotIn("environment_url", failed)
         self.history(
-            {
-                2: (BEFORE, "2026-10-25T00:36:00Z", [status("inactive"), status("success")]),
-                5: (RELEASE, "2026-10-31T02:19:12Z", [failed]),
-                6: (NEWER, "2026-10-31T05:00:00Z", [status("in_progress")]),
-            }
+            deployment(NEWER, "IN_PROGRESS"),
+            deployment(RELEASE, failed["state"].upper()),
+            deployment(BEFORE, "INACTIVE", "SUCCESS"),
         )
 
         posted, summary = self.reported({"status": "0"}, "success", commit=NEWER, HQ_URL="https://hq.example.com/")

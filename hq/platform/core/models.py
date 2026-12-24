@@ -695,7 +695,9 @@ class ReleaseSnapshot(models.Model):
     commit = models.CharField(max_length=40, primary_key=True)
     taken_at = models.DateTimeField(default=timezone.now)
     readings = StoredJSONField(default=dict, load="hq.platform.application.release_snapshots.loaded")
-    deployments = StoredJSONField(default=list, load="hq.platform.application.release_snapshots.deployments")
+    deployments = StoredJSONField(
+        default=list, blank=True, load="hq.platform.application.release_snapshots.deployments"
+    )
 
     class Meta:
         ordering = ("-taken_at",)
