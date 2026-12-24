@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from typing import Annotated, Literal, TypedDict
 
 from django.db import transaction
-from django.utils import timezone
 
 from hq.platform.application.security import Principal, person
 from hq.platform.core.models import Appearance
@@ -63,7 +62,6 @@ def set_theme(command: ThemeCommand, *, principal: Principal) -> ThemeSet:
         if row.theme == theme:
             return {"ok": True, "theme": theme}
         row.theme = theme
-        row.changed_at = timezone.now()
         say_on_save(row, f"Theme set to {Theme(theme).label}")
         row.save()
     return {"ok": True, "theme": theme}

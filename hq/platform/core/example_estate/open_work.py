@@ -1,5 +1,6 @@
 """What the repository opted in to updates has open on GitHub: a person's
-draft with its head's checks, and its workflows' newest runs."""
+draft with its head's checks and what it waits for, its latest release, and
+its workflows' newest runs."""
 
 from datetime import timedelta
 
@@ -25,10 +26,14 @@ def everyday(name):
                 "updated_at": iso(timedelta(hours=6)),
                 "head": hexed("draft", name, length=40),
                 "branch": "thumbnail-size",
+                "base_branch": "main",
+                "mergeable_state": "behind",
+                "review_state": "review_required",
                 "labels": [],
                 "check_runs": check_runs(lint="success", test="success"),
             },
         ],
+        "release": {"tag": "v1.8.0", "url": f"{url}/releases/tag/v1.8.0", "published_at": iso(timedelta(days=12))},
         "runs": [
             {
                 "name": workflow,

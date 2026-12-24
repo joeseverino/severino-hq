@@ -97,7 +97,7 @@ def keep(*, actor: str, key: str, request_sha256: str, response: dict[str, Any])
         actor_sha256=_actor_sha256(actor),
         key=key,
         defaults={
-            "actor": actor[:255],
+            "actor": actor,
             "request_sha256": request_sha256,
             "expires_at": now + timedelta(seconds=settings.SEVERINO_API_IDEMPOTENCY_TTL_SECONDS),
             "response": response,

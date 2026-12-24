@@ -25,7 +25,8 @@ from jwt.algorithms import ECAlgorithm
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 from hq.platform.application import roles, tokens
-from hq.platform.application.agent_access import DeclaredAPI
+from hq.platform.application.agent_access import DeclaredAPI, Signing
+from hq.platform.application.agent_activity import standings
 from hq.platform.application.agent_admission import admit
 from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import execute_capability
@@ -204,8 +205,8 @@ class AcceptedTokenTests(Admitted):
         held.refresh_from_db()
         self.assertEqual(held.state, ApprovalRequest.State.APPROVED)
         self.assertTrue(paused["ok"], paused)
-        row = AgentAccess.objects.get(pk=1)
-        self.assertEqual((row.paused, row.changed_by), (True, self.person))
+        self.assertTrue(AgentAccess.objects.get(pk=1).paused)
+        self.assertEqual(AuditLog.objects.filter(object_type="Agent access").latest("pk").user, self.person)
 
 
 class WhatHQKeepsTests(Admitted):
@@ -258,7 +259,7 @@ class WhatHQKeepsTests(Admitted):
         # its keys ahead of the first token signed with the new one.
         changed = timezone.now()
         ManagedResource.objects.filter(key="pocket-id-api").update(
-            status={"signing": "ES384", "signing_since": changed.isoformat()}
+            status={"signing": "ES384", "signed_before": "", "signing_since": changed.isoformat()}
         )
         with (
             patch.object(tokens.KEYS, "wanted", threading.Event()) as wanted,
@@ -266,6 +267,38 @@ class WhatHQKeepsTests(Admitted):
         ):
             self._each(token)
         self.assertTrue(wanted.is_set())
+
+    @override_settings(SEVERINO_SITE_HOST="hq.example.test")
+    def test_a_grant_is_in_force_on_the_agents_page_as_it_is_at_the_door(self):
+        """HQ's own holds no token of another issuer, and one that cannot be read lets nothing through."""
+
+        operator(self.client)
+        self.client.post(reverse("agent_grant", args=[CLIENT]), form_keyed({"machine": ["read"]}))
+        token = _token(CLIENT, scope="read write_projects")
+        record = ManagedResource.objects.filter(key="pocket-id-api")
+        spec = record.get().spec
+
+        elsewhere = {**spec, "issuer": "https://elsewhere.example.test"}
+        signed = {"signing": "", "signed_before": "", "signing_since": ""}
+        for case, change, held in (
+            ("HQ's own", {}, {"read"}),
+            ("another issuer's", {"spec": elsewhere}, {"read", "write_projects"}),
+            # What a controller of another release reports beside what admission needs.
+            ("a report HQ knows a part of", {"spec": spec, "status": {**signed, "example_new": 1}}, {"read"}),
+            ("a switch at no instant", {"status": {**signed, "signing_since": "soon"}}, set()),
+            ("an algorithm that is none", {"status": {**signed, "signing": 1}}, set()),
+            ("a report that leaves out when it switched", {"status": {"signing": "", "signed_before": ""}}, set()),
+        ):
+            if change:
+                record.update(**change)
+            doors = self._each(token)
+            (agent,) = standings()
+            with self.subTest(case, on="the page"):
+                self.assertEqual(set(agent.in_force), held)
+                self.assertEqual(bool(agent.grant), held == {"read"})
+            for door, answer in doors.items():
+                with self.subTest(case, door=door):
+                    self.assertEqual(set() if isinstance(answer, Refused) else set(answer.capabilities), held)
 
 
 class SigningKeyTests(SimpleTestCase):
@@ -318,7 +351,7 @@ class SigningKeyTests(SimpleTestCase):
         """None is refused across a switch, and none signed otherwise is taken."""
 
         switched = timezone.now() - timedelta(minutes=10)
-        api = DeclaredAPI(status={"signing": "ES384", "signing_since": switched.isoformat()})
+        api = DeclaredAPI(signed=Signing(signing="ES384", signed_before="", signing_since=switched.isoformat()))
         curve = ec.generate_private_key(ec.SECP384R1())
         public = {**ECAlgorithm.to_jwk(curve.public_key(), as_dict=True), "kid": KID, "alg": "ES384"}
         rsa, elliptic = _held(_KEY), {KID: jwt.PyJWK(public)}

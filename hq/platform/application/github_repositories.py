@@ -28,15 +28,13 @@ from hq.domains.control_plane.observations.github import (
     CODE_SCANNING_ALERT_EVENT,
     FULL_READ_EVERY,
     PROVIDER,
-    CheckRun,
     ComposeImage,
     HostBuild,
-    JobFailure,
-    PullRequestRecord,
     ReleasePull,
     RepositoryRecord,
     WorkflowRunRecord,
 )
+from hq.domains.control_plane.observations.github_pulls import CheckRun, JobFailure, PullRequestRecord
 from hq.platform.application.json_schemas import MESSAGE
 
 lazy from .facts import last_held

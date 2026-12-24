@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from .check_refusals import Refused, refused
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.observations.github import JobFailure
+    from hq.domains.control_plane.observations.github_pulls import JobFailure
 
 
 def failing_said(failing: Sequence[str], failures: Mapping[str, JobFailure], *first: str) -> tuple[str, str]:

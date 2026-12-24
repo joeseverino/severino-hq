@@ -12,19 +12,18 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Iterable
 from functools import cached_property
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from django.utils import timezone
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-lazy import jwt
 lazy from asgiref.sync import sync_to_async
-lazy from django.conf import settings
 lazy from mcp import types
 lazy from mcp.server.auth.handlers.metadata import ProtectedResourceMetadataHandler
 lazy from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
 lazy from mcp.server.auth.provider import AccessToken
+lazy from mcp.server.auth.routes import build_resource_metadata_url
 lazy from mcp.server.transport_security import RequestBodyLimitMiddleware
 lazy from mcp.shared.auth import ProtectedResourceMetadata
 lazy from pydantic import AnyHttpUrl
@@ -39,7 +38,7 @@ from hq.platform.core.outside_requests import thread_of_its_own
 from hq.platform.mcp.identity import set_principal
 lazy from hq.domains.control_plane.provider_adapters.pocket_id import ROLE_SCOPES
 lazy from hq.platform.application import uploads
-lazy from hq.platform.application.agent_access import accepted
+lazy from hq.platform.application.agent_access import declared_api
 lazy from hq.platform.application.agent_admission import Stopped, carrying, challenge
 lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable
@@ -158,7 +157,7 @@ class MCPBoundary:
         authenticated = presented.authenticated
         outcome = presented.outcome
         if authenticated is None and isinstance(outcome, Refused) and outcome.scope:
-            await _insufficient_scope(scope, receive, send, metadata_url(self.resource), outcome)
+            await _insufficient_scope(scope, receive, send, str(self._metadata), outcome)
             return
 
         scope["auth"], scope["user"] = authenticated or (AuthCredentials(), UnauthenticatedUser())
@@ -178,20 +177,19 @@ class MCPBoundary:
                 set_principal(caller),
                 request_context.bind(arrived),
                 bindings.audit_operation(operation=MCP_INTERFACE, principal=caller),
-                listen.ending_at(self._stream_ends(presented.token) if listens else None),
+                listen.ending_at(self._stream_ends(caller) if listens else None),
             ):
                 await self._strict(scope, receive, send)
 
         await RequireAuthMiddleware(bound, [], self._metadata)(scope, receive, send)
 
-    def _stream_ends(self, bearer: str) -> float:
-        """When a listen stream this bearer opens ends, on the loop's clock: when
-        its admission would refuse the token. One that cannot be read ends at once."""
+    @staticmethod
+    def _stream_ends(caller: Principal) -> float:
+        """When a listen stream ``caller`` opens ends, on the loop's clock: when
+        its admission would refuse the token. One whose end is unknown ends at once."""
 
-        try:
-            remaining = token_expiry(bearer) - timezone.now().timestamp()
-        except Exception:  # noqa: BLE001 - a stream whose end is unknown is not kept open
-            remaining = 0
+        until = caller.admitted_until
+        remaining = 0 if until is None else until - timezone.now().timestamp()
         return asyncio.get_running_loop().time() + remaining
 
     @cached_property
@@ -202,7 +200,7 @@ class MCPBoundary:
 
     @cached_property
     def _metadata(self) -> AnyHttpUrl | None:
-        return AnyHttpUrl(metadata_url(self.resource)) if self.resource else None
+        return build_resource_metadata_url(AnyHttpUrl(self.resource)) if self.resource else None
 
     async def _admitted(self, bearer: str, source: str) -> Any:
         """HQ's admission of one bearer. Fails closed: an admission that
@@ -280,12 +278,10 @@ class _Presented:
         self._admitted = admitted
         self.source = source
         self.outcome: Any = None
-        self.token = ""
         self.authenticated: tuple[AuthCredentials, Any] | None = None
 
     async def verify_token(self, token: str) -> AccessToken | None:
         self.outcome = await self._admitted(token, self.source)
-        self.token = token
         # A throttled agent's token is good: the rate is answered in the protocol.
         principal = self.outcome.principal if isinstance(self.outcome, Stopped) else self.outcome
         if not isinstance(principal, Principal):
@@ -300,7 +296,7 @@ class ResourceMetadata:
 
     It names the identity provider as the one authorization server and the
     API resource as what a token is asked for, which is the audience the
-    admission checks on either door. It is served at ``metadata_url``'s path.
+    admission checks on either door. It is served at each of ``metadata_paths``.
     """
 
     def __init__(self, *, gate: TailnetGate, resource: str, authorization_server: str) -> None:
@@ -338,16 +334,6 @@ class ResourceMetadata:
         await self._answer([*scopes, *ROLE_SCOPES])(scope, receive, send)
 
 
-def token_expiry(bearer: str) -> float:
-    """When the admission would refuse ``bearer``: its ``exp``, with the clock skew the admission allows.
-
-    Read only from a bearer the admission verified, so its signature is not checked again.
-    """
-
-    claims = jwt.decode(bearer, options={"verify_signature": False})
-    return float(claims["exp"]) + settings.SEVERINO_API_LEEWAY_SECONDS
-
-
 def token_scopes() -> list[str]:
     """The permission keys an agent's token could carry: every capability HQ
     and its extensions declare, less those held only by a person, and of
@@ -355,16 +341,8 @@ def token_scopes() -> list[str]:
     so a sign-in never asks for a scope the provider would refuse."""
 
     offered = agent_grantable()
-    held = accepted()
+    held = declared_api().accepted
     return sorted(offered if held is None else offered & held)
-
-
-def metadata_url(resource: str) -> str:
-    """Where the metadata of ``resource`` is, as the SDK's ``build_resource_metadata_url`` places it."""
-
-    parts = urlsplit(resource)
-    path = "" if parts.path == "/" else parts.path
-    return urlunsplit((parts.scheme, parts.netloc, f"{WELL_KNOWN}{path}", "", ""))
 
 
 def metadata_paths(resource: str, door: str) -> tuple[str, ...]:
@@ -374,7 +352,10 @@ def metadata_paths(resource: str, door: str) -> tuple[str, ...]:
     at the root. A client that finds none signs in at HQ's own address."""
 
     under = f"{WELL_KNOWN}{door.rstrip('/')}"
-    return tuple(dict.fromkeys((urlsplit(metadata_url(resource)).path, under, f"{under}/", WELL_KNOWN)))
+    # The path alone, since the routes are made at boot and the SDK, whose
+    # address a client is told, loads with the first MCP request.
+    placed = f"{WELL_KNOWN}{urlsplit(resource).path}"
+    return tuple(dict.fromkeys((placed, under, f"{under}/", WELL_KNOWN)))
 
 
 async def _insufficient_scope(scope: Scope, receive: Receive, send: Send, location: str, refused: Refused) -> None:

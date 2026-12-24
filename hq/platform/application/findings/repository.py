@@ -12,7 +12,8 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from hq.domains.control_plane.observations.contract import ReadingPart
-from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDABOT, LEAKED_CREDENTIALS, JobFailure
+from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDABOT, LEAKED_CREDENTIALS
+from hq.domains.control_plane.observations.github_pulls import JobFailure
 from hq.domains.projects.models import Project
 from hq.platform.application.routes import reverse
 

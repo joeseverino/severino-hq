@@ -88,11 +88,13 @@ class SpecTests(SimpleTestCase):
         self.assertEqual(rest, f"and {len(titles) - len(shown)} more")
 
 
+@SITE
 class AdvertisedTests(TestCase):
     def test_only_the_scopes_pocket_id_accepted_are_advertised(self):
         self.assertEqual(set(token_scopes()), agent_grantable())
 
-        declare(API_RECORD, API_KIND, status={"accepted": ["read", DEVICE_SCOPE]})
+        signed = {"signing": "", "signed_before": "", "signing_since": ""}
+        declare(API_RECORD, API_KIND, {"issuer": ISSUER}, status={**signed, "accepted": ["read", DEVICE_SCOPE]})
 
         self.assertEqual(token_scopes(), ["read"])
 
@@ -155,6 +157,17 @@ class GrantPageTests(TestCase):
             with self.subTest(subject):
                 self.client.post(command_url(REMOVE_AGENT), form_keyed({"__target": subject, CONFIRMATION: "on"}))
                 self.assertEqual(self.grants(), left)
+
+    def test_removing_an_agent_with_no_grant_declares_nothing(self):
+        subject = self.refused()
+        record = agent_access.declared()
+        # A declaration the next sweep would write anew.
+        ManagedResource.objects.filter(pk=record.pk).update(spec={**record.spec, "permissions": {}})
+
+        self.client.post(command_url(REMOVE_AGENT), form_keyed({"__target": subject, CONFIRMATION: "on"}))
+
+        self.assertFalse(agent_registry.identity_of(subject).exists())
+        self.assertEqual(agent_access.declared().generation, record.generation)
 
     def test_hqs_api_is_written_only_from_its_catalog_and_the_grants(self):
         record = agent_access.declared()

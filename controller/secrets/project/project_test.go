@@ -207,6 +207,8 @@ func TestAnItemDeclaresItsOwnConnection(t *testing.T) {
 		"an empty provider":    one(want{"EXAMPLE_PROVIDER": "example_api"}, apiToken(1, "example", "EXAMPLE_API", f("provider", ""))),
 		"a bootstrap":          one(want{"EXAMPLE_BOOTSTRAP": bootstrap}, apiToken(1, "example", "EXAMPLE", f("bootstrap", bootstrap))),
 		"a hostile credential": one(want{"EXAMPLE_API_TOKEN": hostile}, changed(apiToken(1, "example", "EXAMPLE"), set("credential", hostile))),
+		"a note of several lines": one(nil, apiToken(1, "example", "EXAMPLE",
+			field{ID: "notesPlain", Type: "STRING", Label: "notesPlain", Purpose: "NOTES", Value: new("line one\nline two")})),
 		"among what is no such": {items: []item{
 			apiToken(1, "example", "EXAMPLE"), {ID: id(2), Title: "Unrelated", Fields: []field{f("username", "someone")}},
 			// An SSH key item spans lines, and nothing renders it as a connection.

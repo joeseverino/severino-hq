@@ -74,11 +74,9 @@ func (g *githubRepository) headChecks(ctx context.Context, head string, newest [
 
 // checksSaid is each check run as HQ is told of it.
 func checksSaid(runs []githubapi.CheckRun) []runtime.CheckRun {
-	said := []runtime.CheckRun{}
-	for _, run := range runs {
-		said = append(said, runtime.CheckRun{Name: run.Name, Status: string(run.Status), Conclusion: string(run.Conclusion)})
-	}
-	return said
+	return mapped(runs, func(run githubapi.CheckRun) runtime.CheckRun {
+		return runtime.CheckRun{Name: run.Name, Status: string(run.Status), Conclusion: string(run.Conclusion)}
+	})
 }
 
 // checksFailing is the failing checks among checks by name.

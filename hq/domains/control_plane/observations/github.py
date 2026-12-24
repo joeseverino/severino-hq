@@ -9,18 +9,15 @@ schema has nowhere to put them; of a log, only a failing step's last lines
 are (``JobFailure``).
 """
 
-import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
 
 from django.utils.text import get_text_list
-from pydantic import Field, StrictInt
+from pydantic import Field
 from pydantic.json_schema import SkipJsonSchema
 
-from hq.platform.application.display_words import Code
-from hq.platform.application.labels import capfirst, say
-from hq.platform.application.reasons import Checked
+from hq.platform.application.labels import say
 lazy from hq.platform.application import dependency_updates
 lazy from hq.platform.application.deploy_outcomes import AWAITING, DEPLOYING, ENDED_STATES, outcome, standing
 lazy from hq.platform.application.moments import moment, since_when, when
@@ -29,6 +26,17 @@ lazy from hq.platform.application.ui import counted
 from .. import github_permissions
 from ..permissions import GitHub
 from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
+from .github_access import RepositoryAccess
+from .github_pulls import (
+    FAILURES_KEPT,
+    AlertCounts,
+    AlertPart,
+    CheckRun,
+    JobFailure,
+    PullRequestRecord,
+    check_word,
+    run_id_of,
+)
 
 PROVIDER = "github_app"
 REPOSITORY_KIND = "github.repository"
@@ -36,36 +44,12 @@ REPOSITORY_KIND = "github.repository"
 WORKFLOW_RUN_KIND = "github.workflow_run"
 PULL_REQUEST_KIND = "github.open_pull_request"
 REPOSITORY_KINDS: tuple[str, ...] = (REPOSITORY_KIND, WORKFLOW_RUN_KIND, PULL_REQUEST_KIND)
-# The workflow run an address of it, or of its log, names.
-_RUN = re.compile(r"/actions/runs/(\d+)")
 # How often each repository is read in full when GitHub's change query sees
 # nothing new: the bound on how stale what the query cannot see gets (alerts,
 # variables, runners, environments, branch rules, access, artifacts).
 FULL_READ_EVERY = timedelta(hours=1)
 
 
-def _run_id(url: str) -> int:
-    named = _RUN.search(url)
-    return int(named[1]) if named else 0
-
-
-# The conclusions that fail a check, a job or a run, as GitHub words them,
-# which the controller reads from the bridge contract (GitHubFailingConclusion).
-FAILING_CONCLUSIONS: frozenset[str] = frozenset({"failure", "timed_out", "action_required", "startup_failure"})
-# Each word GitHub says a check in, a job or a run included: its conclusion
-# once it completed, else its status, or the head's combined state.
-_CHECK_WORDS = {
-    "success": "Passed",
-    "failure": "Failed",
-    "timed_out": "Timed out",
-    "action_required": "Action required",
-    "startup_failure": "Failed to start",
-    "pending": "Running",
-    "in_progress": "Running",
-    "queued": "Queued",
-    "waiting": "Waiting",
-    "requested": "Queued",
-}
 # The event GitHub sends as a code scanning alert is raised, fixed, dismissed
 # or reopened, whose ref names the pull request whose merge it was found on.
 CODE_SCANNING_ALERT_EVENT = "code_scanning_alert"
@@ -123,214 +107,6 @@ PARTS = (
 # The most Compose files a record keeps, which the controller reads from the
 # record's schema in the bridge contract.
 COMPOSE_KEPT = 500
-# The most failing jobs a commit's checks say why of: the causes a failing
-# finding shows, and so the logs the controller reads, from the record's schema.
-FAILURES_KEPT = 4
-# The most annotations one failing job's check run says it with, as GitHub
-# lists them, its first page (``github_failures.go``).
-ANNOTATIONS_KEPT = 50
-# The most logs a failed job's sealed failure logs are read for.
-WITHHELD_KEPT = 8
-
-
-# The parts a record counts open alerts of, by their part names.
-AlertPart = Literal["code_scanning", "dependabot", "leaked_credentials"]
-# One part's open alerts by severity, as the controller lowercases it. A count
-# is a number, never its text: every reader sums them.
-AlertCounts = dict[str, Annotated[StrictInt, Field(ge=0)]]
-
-
-class Collaborator(ObservationRecord):
-    login: str
-    role: str = ""
-
-
-class DeployKey(ObservationRecord):
-    # Its owner's name for it ("example-pull on example-host"), said as written.
-    title: Annotated[str, Checked(Code)] = ""
-    read_only: bool = False
-    last_used: Stamp = None
-    created_at: Stamp = None
-
-
-# A feature's status, as GitHub's security_and_analysis answers it; None where
-# GitHub answered no status.
-FeatureStatus = Literal["enabled", "disabled"] | None
-
-
-class Security(ObservationRecord):
-    """Each feature of GitHub's ``security_and_analysis`` HQ reads, by
-    GitHub's own name; one the plan does not offer is absent.
-
-    Declared here so the bridge's door takes the names as the contract's own,
-    though several hold the word "secret": each holds only a status.
-    """
-
-    advanced_security: FeatureStatus = None
-    code_security: FeatureStatus = None
-    dependabot_security_updates: FeatureStatus = None
-    secret_scanning: FeatureStatus = None
-    secret_scanning_push_protection: FeatureStatus = None
-    secret_scanning_non_provider_patterns: FeatureStatus = None
-    secret_scanning_validity_checks: FeatureStatus = None
-    secret_scanning_ai_detection: FeatureStatus = None
-    secret_scanning_delegated_alert_dismissal: FeatureStatus = None
-    secret_scanning_delegated_bypass: FeatureStatus = None
-
-
-class RepositoryAccess(ObservationRecord):
-    """Who and what can reach a repository, and how its Actions may run."""
-
-    visibility: str = ""
-    collaborators: tuple[Collaborator, ...] = ()
-    deploy_keys: tuple[DeployKey, ...] = ()
-    allowed_actions: str = ""
-    pinning_required: bool = False
-    # The workflow token's default permission, GitHub's word for it: a name
-    # the door would strike, holding only one of two words.
-    token: Literal["read", "write"]
-    token_approves_reviews: bool = False
-    vulnerability_alerts: bool = False
-    # None where the plan offers none of the features, which is not "off".
-    security: Security | None = None
-
-
-class PullFile(ObservationRecord):
-    """One file a pull request changes."""
-
-    path: str = ""
-    # The app whose directory, ``compose/<app>/``, holds it at any depth, or
-    # "" for a file outside every app's.
-    app: str = ""
-
-
-class Annotation(ObservationRecord):
-    """One annotation of a failing job's check run: the file and line it
-    names, its level (``failure``, ``warning``, ``notice``) and its message,
-    in GitHub's words."""
-
-    path: str = ""
-    line: int = 0
-    level: str = ""
-    message: str = ""
-
-
-class WithheldLog(ObservationRecord):
-    """One log a failed job withheld from its public log and sealed: its file
-    name and its last lines."""
-
-    name: str = ""
-    log: list[str] = []
-
-
-class JobFailure(ObservationRecord):
-    """Why one failing check failed: for a workflow's job, the step it failed
-    at, the error GitHub's log of that step marks, the step's last lines of
-    output before it, the annotations its check run carries, and what its
-    sealed failure logs say where the controller holds their identity; for
-    any other check, no step, its output's title as the error and its summary
-    as the log. Each is the check's own words, bounded (``github_failures.go``,
-    ``github_checks.go``)."""
-
-    step: str = ""
-    error: str = ""
-    log: list[str] = []
-    annotations: list[Annotation] = Field(default=[], max_length=ANNOTATIONS_KEPT)
-    withheld: list[WithheldLog] = Field(default=[], max_length=WITHHELD_KEPT)
-    # The job's id, 0 for a check no workflow owns: a job that ended never
-    # changes, so a later read takes its failure from HQ's plan by this id.
-    job: int = 0
-
-
-class CheckRun(ObservationRecord):
-    """One check as its last run stands: a workflow run's job, another app's
-    check, or a commit status, in GitHub's words, lower-cased, with when it
-    started and finished and its page where GitHub says them."""
-
-    name: str = ""
-    status: str = ""
-    conclusion: str = ""
-    started_at: Stamp = None
-    completed_at: Stamp = None
-    url: str = ""
-
-    @property
-    def run_id(self) -> int:
-        """The workflow run its page names, 0 for a check that is no run's job."""
-
-        return _run_id(self.url)
-
-
-class ImageMove(TypedDict, total=False):
-    """One service whose image a pull request changes; ``before`` is "" for a
-    service it adds."""
-
-    service: str
-    before: str
-    after: str
-
-
-class AppChange(TypedDict, total=False):
-    """One app whose Compose files an update changes. ``read`` is whether its
-    files at base and head both loaded and each image resolved without the
-    host's environment; an app read false moves nothing HQ can say."""
-
-    app: str
-    read: bool
-    images: list[ImageMove]
-
-
-class PullRequestRecord(ObservationRecord):
-    """One open pull request. ``check_runs`` is every check on its head, none
-    where ``pull_states`` is refused, ``failures`` why the failing ones
-    failed, by name, and ``mergeable_state`` and ``review_state`` GitHub's own
-    words for whether it can merge and where its review stands
-    (``github_pulls.go``). ``alerts`` is the open code scanning alerts on its
-    merge ref, absent where they were not read. For an app update's (its
-    branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each
-    file it changes, one page of them, and ``changed_files`` how many GitHub
-    says it changes; they are None and 0 for any other, or where
-    ``pull_states`` is refused. ``apps`` is each app whose directory it changes, in a
-    repository opted in to updates, and None otherwise (``github_compose.go``).
-    """
-
-    connection_ref: str
-    repository: str
-    number: int = 0
-    title: str = ""
-    url: str = ""
-    # The login that opened it.
-    author: str = ""
-    draft: bool = False
-    created_at: Stamp = None
-    updated_at: Stamp = None
-    # The head and base commits, and the branches they are the tips of.
-    head: str = ""
-    base: str = ""
-    branch: str = ""
-    base_branch: str = ""
-    labels: list[str] = []
-    # The repository its head branch lives in, owner/name: another
-    # repository's for a fork, "" once that fork is gone.
-    head_repository: str = ""
-    # GitHub's merge state (``clean``, ``blocked``, ``behind``, ``dirty``,
-    # ``unstable``, ``has_hooks``, ``unknown``) and review decision
-    # (``approved``, ``changes_requested``, ``review_required``, or "" where
-    # none is asked for).
-    mergeable_state: str = ""
-    review_state: str = ""
-    check_runs: list[CheckRun] = []
-    failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
-    alerts: dict[AlertPart, AlertCounts] = {}
-    files: list[PullFile] | None = None
-    changed_files: int = 0
-    apps: list[AppChange] | None = None
-    # What the update run's artifact problem comment says it could not
-    # update, read while its checks fail.
-    artifact_problem: list[str] = []
-    # Sent in place of a repository's records when the change query found
-    # it unchanged (``carry_held``).
-    carried: bool = False
 
 
 class WorkflowRunRecord(ObservationRecord):
@@ -416,7 +192,7 @@ class Deployment(ObservationRecord):
     def run_id(self) -> int:
         """The workflow run its log names, 0 for a log that names none."""
 
-        return _run_id(self.url)
+        return run_id_of(self.url)
 
     @property
     def awaiting(self) -> bool:
@@ -923,13 +699,6 @@ def with_others_spent(last: Iterable[Mapping[str, Any]], records: list[dict[str,
     for record in records:
         record["others_spent"], record["others_since"] = _others(earlier.get(_installation(record)), record)
     return records
-
-
-def check_word(said: str) -> str:
-    """A check's conclusion, status or combined state in the one word every
-    page says it in; one GitHub adds is its own name in words."""
-
-    return _CHECK_WORDS.get(said) or capfirst(said.replace("_", " "))
 
 
 def _run_said(record: WorkflowRunRecord) -> str:

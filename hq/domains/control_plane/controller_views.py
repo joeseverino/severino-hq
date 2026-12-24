@@ -22,11 +22,10 @@ from hq.platform.application.pieces import Partial
 from hq.platform.application.read_requests import ForcedRead
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Fact, Piece, Row, Said
+from hq.platform.application.service_context import change_table, work_cells
+from hq.platform.application.tables import Cell, Fact, Piece, Said
 from hq.platform.application.tone import Phrase
 from hq.platform.application.ui import ended
-
-from .views import CHANGE_COLUMNS, change_cells
 
 
 class ControllerView(PageMixin, TemplateView):
@@ -66,28 +65,21 @@ class ControllerView(PageMixin, TemplateView):
         )
 
     def _pending(self) -> Section:
-        rows = (
-            *(Row(change_cells(run)) for run in self.controller.waiting),
-            *(Row(_read_cells(read, standing)) for read, standing in self.controller.reads),
-        )
-        table = DataTable("Pending", CHANGE_COLUMNS, rows, region={"empty": "Nothing pending."})
+        reads = (_read_cells(read, standing) for read, standing in self.controller.reads)
+        waiting = change_table(self.controller.waiting, *reads, principal=web_principal(self.request.user))
+        table = replace(waiting, region={"empty": "Nothing pending."})
         return Section("Pending", table, id="pending", follows="estate")
 
     regions = frozendict({"pending": _pending})
 
 
-def _read_cells(read: ForcedRead, standing: Standing) -> tuple[Cell, ...]:
-    """A read asked of the controller, in ``CHANGE_COLUMNS``: what it reads,
-    how it stands, why where it failed, and when it was asked."""
+def _read_cells(read: ForcedRead, standing: Standing) -> tuple[tuple[Cell, ...], tuple[Cell, ...]]:
+    """A read asked of the controller, beside the changes: what it reads, how
+    it stands, why where it failed, and when it was asked."""
 
-    why = Cell(standing.note) if standing.state == FAILED else None
-    return (
-        Cell.of(read.reads),
-        Cell(CONTROLLER_REFRESH.words()),
-        replace(Cell.state(standing.mark) if standing.mark else Cell(), parts=Listed(why, join="spaced")),
-        Cell(),
-        Cell(moment=read.requested_at, muted=True),
-    )
+    state = Cell.state(standing.mark) if standing.mark else Cell()
+    why = standing.note if standing.state == FAILED else ""
+    return (Cell.of(read.reads), Cell(CONTROLLER_REFRESH.words())), work_cells(state, why, read.requested_at)
 
 
 def _starting(anchor: str) -> Section:

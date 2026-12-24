@@ -247,6 +247,7 @@ class AgentAccess(models.Model):
     """The operator's switch pausing every agent. One row at pk=1; no row means not paused."""
 
     paused = models.BooleanField(default=False)
+    # Read by nothing: both go in the release after this one.
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -290,7 +291,7 @@ class AgentIdentity(models.Model):
     granted = models.JSONField(default=list)
     first_seen = models.DateTimeField(default=timezone.now, editable=False)
     last_seen = models.DateTimeField(default=timezone.now)
-    # How its latest token was signed in; blank for one not seen since HQ asked.
+    # Read by nothing: it goes, with its rule and ``AgentSignIn``, in the release after this one.
     signs_in = models.CharField(max_length=16, choices=AgentSignIn.choices, blank=True, default="")
     # A person's stop on this one client, asked on its every call
     # (``agent_access.refusal``): blocked while ``blocked_at`` is set.
@@ -526,6 +527,9 @@ class IdempotencyRecord(models.Model):
     """
 
     actor = models.CharField(max_length=255)
+    # The hash of ``actor``, which answers a key kept while ``actor`` was cut
+    # to its first 255 characters. It goes in the release after this one, its
+    # rule moving to ``actor``.
     actor_sha256 = models.CharField(max_length=64)
     key = models.CharField(max_length=128)
     request_sha256 = models.CharField(max_length=64)
@@ -656,6 +660,7 @@ class Appearance(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="appearance")
     theme = models.CharField(max_length=8, choices=Theme.choices, default=Theme.SYSTEM)
+    # Read by nothing: it goes in the release after this one.
     changed_at = models.DateTimeField(default=timezone.now)
 
     @override

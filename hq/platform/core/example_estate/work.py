@@ -209,6 +209,8 @@ def repositories():
         "collaborators": [{"login": "example", "role": "admin"}],
         "token": "read",
         "token_approves_reviews": False,
+        "visibility": "private",
+        "allowed_actions": "all",
         "pinning_required": True,
         "vulnerability_alerts": True,
         "security": None,
@@ -293,6 +295,14 @@ def repositories():
             ]
         if name == UPDATED:
             record.update(everyday(name))
+            # Its plan offers these features and no other.
+            record["access"]["allowed_actions"] = "selected"
+            record["access"]["security"] = {
+                "dependabot_security_updates": "enabled",
+                "secret_scanning": "enabled",
+                "secret_scanning_push_protection": "enabled",
+                "secret_scanning_validity_checks": "disabled",
+            }
         if name == APPS:
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_built()]
@@ -1079,6 +1089,7 @@ def source_update() -> dict:
     files = [{"app": BUILT, "path": f"compose/{BUILT}/src/{name}"} for name in ("go.mod", "go.sum")]
     update |= {
         "title": "Update module example.com/imaging to v1.4.2",
+        "mergeable_state": "behind",
         "files": files,
         "changed_files": len(files),
         "apps": [{"app": BUILT, "read": True, "images": []}],

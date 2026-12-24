@@ -34,7 +34,7 @@ from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link
 from hq.platform.application.github_profile import KIND as PROFILE_KIND, profile
 from hq.platform.application.github_public import repository_key
-from hq.platform.application.labels import Listed, dotted
+from hq.platform.application.labels import Listed, capfirst, dotted
 from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
@@ -63,7 +63,7 @@ lazy from hq.platform.application.findings.derived import resolved
 lazy from hq.platform.application.findings.repository import POSTURE, PROJECTS
 lazy from hq.platform.application.freshness import never_read
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
-lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
+lazy from hq.platform.application.github_posture import STANDARD, features_of, posture_of, postures
 lazy from hq.platform.application.linked_accounts import linked_login
 lazy from hq.platform.application.page_reads import Remedy
 lazy from hq.platform.core.models import LinkedAccount
@@ -542,18 +542,29 @@ def _written_as(url: str) -> str:
     return str(url or "").removeprefix("https://").removeprefix("http://").rstrip("/")
 
 
+def _visibility(repo) -> str:
+    """Who can see a repository, in GitHub's word: an organization's may be internal."""
+
+    return capfirst(repo.access.visibility if repo.access else "") or ("Private" if repo.private else "Public")
+
+
+def _linked(row) -> Cell:
+    """A repository's name, leading to its project where it has one."""
+
+    subject = row["posture"].subject
+    if row["project"] is not None:
+        return Cell.of(replace(record_link(row["project"]), label=subject.short))
+    return Cell(subject.short, web_url(subject.url), external=True)
+
+
 def _checked(row) -> Cell:
     """A repository's name, over whether it is public and its meter: a
     segment per check it is held to, so one check stands in the same place
     on every row."""
 
     posture, subject = row["posture"], row["posture"].subject
-    if row["project"] is not None:
-        named = Cell.of(replace(record_link(row["project"]), label=subject.short))
-    else:
-        named = Cell(subject.short, web_url(subject.url), external=True)
-    shown = Cell("Private" if subject.private else "Public", muted=True)
-    return replace(named, lines=(shown, Cell.meter(posture.results, posture.summary)))
+    shown = Cell(_visibility(subject), muted=True)
+    return replace(_linked(row), lines=(shown, Cell.meter(posture.results, posture.summary)))
 
 
 def _access(subject) -> Cell:
@@ -597,6 +608,18 @@ _POSTURE_COLUMNS = (
 )
 
 
+def _settings(row, access) -> Cell:
+    """What GitHub says of a repository that no check judges: whose actions it
+    may use, and its security features by how each stands."""
+
+    features = features_of(row["posture"].subject, access)
+    lacks = "" if features else "No security features available"
+    return replace(
+        _linked(row).beside(str(dotted(lacks, access.actions_said))),
+        lines=tuple(Cell(f"{how}: {names}", muted=True) for how, names in features),
+    )
+
+
 class PostureView(PageMixin, TemplateView):
     """Every repository the GitHub App reads, against the standard it is held to.
 
@@ -615,6 +638,11 @@ class PostureView(PageMixin, TemplateView):
             return (Empty(never_read(self.page_reads[0])),)
         projects = by_repository()
         rows = [{"posture": item, "project": projects.get(repository_key(item.subject.name))} for item in found]
+        settings = [
+            (_settings(row, access),)
+            for item, row in zip(found, rows, strict=True)
+            if (access := item.subject.access) is not None
+        ]
         results = [result for item in found for result in item.results]
         measured = {result.check.id for result in results}
         everywhere = [
@@ -626,6 +654,7 @@ class PostureView(PageMixin, TemplateView):
             self._failing(),
             Section("By repository", DataTable.of("Repositories", _POSTURE_COLUMNS, rows)),
             Section("Passing everywhere", Cell(parts=Listed(*everywhere), fit=True), folded=True),
+            Section("Other settings", short_list("Other settings", settings), folded=True),
         )
 
     def _failing(self) -> Section | None:

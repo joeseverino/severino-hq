@@ -49,7 +49,7 @@ def _audit_people_and_agents() -> None:
     register_audit(AgentAccess, "Agent access")
     # What a call shows of its agent and device as it arrives is HQ looking;
     # a grant, a person, an approval or a block is the event.
-    register_audit(AgentIdentity, "Agent identity", observation=("last_seen", "interfaces", "signs_in"))
+    register_audit(AgentIdentity, "Agent identity", observation=("last_seen", "interfaces"))
     register_audit(AgentDevice, "Agent device", observation=("last_seen", "name", "os", "owner"))
     # What HQ kept of a release it ran, written as HQ.
     register_audit(ReleaseSnapshot, "Release snapshot")

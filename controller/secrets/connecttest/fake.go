@@ -29,6 +29,8 @@ type Field struct {
 	Type  string  `json:"type"`
 	Label string  `json:"label,omitempty"`
 	Value *string `json:"value,omitempty"`
+	// Purpose is what 1Password keeps a built-in field for, such as NOTES.
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // URL is one item URL.

@@ -60,7 +60,18 @@ from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, P
 
 from . import doors
 from .infra import CERTIFICATE
-from .names import HQ, LAPTOP_NAME, MACHINE, TAILNET, VIEWER, VIEWER_PHONE_NAME, VIEWER_USERNAME, now, tailnet_v4
+from .names import (
+    HQ,
+    LAPTOP_NAME,
+    MACHINE,
+    SIGN_IN,
+    TAILNET,
+    VIEWER,
+    VIEWER_PHONE_NAME,
+    VIEWER_USERNAME,
+    now,
+    tailnet_v4,
+)
 from .network import POLICY, POLICY_KEY, ZONE_KEY
 from .records import SERVER_ASSET
 from .sweep import amend
@@ -298,7 +309,7 @@ def signing_in_through_pocket_id():
     """HQ signing in through the estate's Pocket ID, where it declares its API."""
 
     return override_settings(
-        OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
+        OIDC_ISSUER=f"https://{SIGN_IN}", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
     )
 
 
@@ -423,7 +434,7 @@ def ruled(owner, capability, rule):
     """The owner's rule for the agent on ``capability``, set as the Agents page sets it."""
 
     with _deciding(owner):
-        set_rule(subject=AGENT, spec=command_spec(capability), rule=rule, user=owner)
+        set_rule(subject=AGENT, spec=command_spec(capability), rule=rule)
 
 
 @contextmanager
@@ -589,6 +600,8 @@ def pocket_id_manager(state: PocketIDState) -> None:
         if state == "unusable"
         else "",
         "key_command": EXAMPLE_RENEW if state == "unusable" else "",
+        # The API signed with Pocket ID's default key, and never switched.
+        **dict.fromkeys(("signing", "signed_before", "signing_since"), ""),
         **(_pocket_id_reading(state, record.spec["grants"]) if registered else {}),
     }
     ManagedResource.objects.filter(pk=record.pk).update(

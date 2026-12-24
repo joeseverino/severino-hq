@@ -21,20 +21,22 @@ from hq.domains.control_plane.observations.contract import ObservationRecord, Re
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
-    FAILING_CONCLUSIONS,
     LEAKED_CREDENTIALS,
     PROVIDER,
     REPOSITORY_KIND,
-    AlertCounts,
-    CheckRun,
     DependabotAlert,
     Deployment,
     HeadCommit,
-    JobFailure,
-    PullRequestRecord,
     RepositoryRecord,
     WaitingRun,
     WorkflowRunRecord,
+)
+from hq.domains.control_plane.observations.github_pulls import (
+    FAILING_CONCLUSIONS,
+    AlertCounts,
+    CheckRun,
+    JobFailure,
+    PullRequestRecord,
     check_word,
 )
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, UPDATE_BRANCH
@@ -206,10 +208,13 @@ def _age(stamp: datetime | None) -> str:
     return when(stamp) if stamp else ""
 
 
-def _pull_row(pull: PullRequestRecord, checks: PullChecks, *details: str, age: str) -> tuple[Said, ...]:
-    """A pull request as a row: its title leading to it on GitHub, its number first in the detail."""
+def _pull_row(pull: PullRequestRecord, *details: str, age: str) -> tuple[Said, ...]:
+    """A pull request as a row: its title leading to it on GitHub, its number
+    first in the detail, then ``details``, what it waits for, its failing
+    checks and why, and how its checks stand."""
 
-    said = str(dotted(f"#{pull.number}", *details))
+    checks = pull_checks(pull)
+    said = str(dotted(f"#{pull.number}", *details, *checks.waits, checks.failing, checks.why))
     return Cell(pull.title).leading_to(web_url(pull.url)).beside(said, Phrase(checks.badge, checks.tone)), age
 
 
@@ -218,7 +223,8 @@ class PullChecks(NamedTuple):
     the failing ones named while they fail, why, in the failing tool's own
     words (what its update run could not update, else its first failing
     job's cause, ``failure_cause``) or that nothing says, and the page that
-    shows it: the failing check's run, else the pull request's checks."""
+    shows it: the failing check's run, else the pull request's checks; and
+    what else GitHub says it waits for."""
 
     badge: str
     tone: Tone
@@ -227,29 +233,27 @@ class PullChecks(NamedTuple):
     run: str
     # What the failing checks refused, where every one states a refusal HQ knows (``check_refusals``).
     refused: Refused | None = None
+    # What it waits for besides, in GitHub's answer (``waits_beside``).
+    waits: tuple[str, ...] = ()
 
 
-def pull_checks(checks: CommitChecks, artifact_problem: Sequence[str], url: str) -> PullChecks:
+def pull_checks(pull: PullRequestRecord) -> PullChecks:
+    checks = CommitChecks.of(pull)
+    waits = pull.waits_beside(checks.state)
     state = check_state(checks.state) if checks.state else None
     badge, tone = (f"Checks {state.word.lower()}", state.tone) if state else ("No checks", Tone.NEUTRAL)
     if not checks.failing:
-        return PullChecks(badge, tone, "", "", "")
-    failing, why = failing_said(checks.failing, checks.failures, stated(artifact_problem))
+        return PullChecks(badge, tone, "", "", "", waits=waits)
+    failing, why = failing_said(checks.failing, checks.failures, stated(pull.artifact_problem))
     failed = next((link for run in checks.runs if run.name in checks.failing and (link := web_url(run.url))), "")
-    shown = web_url(url)
+    shown = web_url(pull.url)
     known = (
         None
-        if artifact_problem or any(job not in checks.failures for job in checks.failing)
+        if pull.artifact_problem or any(job not in checks.failures for job in checks.failing)
         else refused_by(*(checks.failures[job] for job in checks.failing))
     )
     run = failed or (f"{shown}/checks" if shown else "")
-    return PullChecks(badge, tone, failing, why or NO_CAUSE, run, known)
-
-
-def pull_checks_of(pull: PullRequestRecord) -> PullChecks:
-    """``pull_checks`` of a ``github.open_pull_request`` record."""
-
-    return pull_checks(CommitChecks.of(pull), pull.artifact_problem, pull.url)
+    return PullChecks(badge, tone, failing, why or NO_CAUSE, run, known, waits)
 
 
 def check_step(run: CheckRun) -> Step:
@@ -503,21 +507,16 @@ class Repository:
     @property
     def pull_rows(self) -> tuple[tuple[Said, ...], ...]:
         """``other_pulls`` as rows: each one's number, author, whether it is a
-        draft, its failing checks and why, the code scanning alerts open on its
-        merge ref, its age, and how its checks stand."""
+        draft, the code scanning alerts open on its merge ref, and its age."""
 
         rows = []
         for pull in self.other_pulls:
-            checks = pull_checks_of(pull)
             alerts = sum(pull.alerts.get("code_scanning", {}).values())
             rows.append(
                 _pull_row(
                     pull,
-                    checks,
                     pull.author,
                     "draft" if pull.draft else "",
-                    checks.failing,
-                    checks.why,
                     counted(alerts, "code scanning alert", "code scanning alerts") if alerts else "",
                     age=_age(pull.updated_at),
                 )
@@ -536,10 +535,9 @@ class Repository:
             if update.repository == self.name:
                 apps.setdefault(update.number, []).extend((update.app, update.fixes_counted))
         for pull in self.update_pulls:
-            checks = pull_checks_of(pull)
             opened = say(t"opened {when(pull.created_at)}") if pull.created_at else ""
             said = apps.get(pull.number, ())
-            rows.append(_pull_row(pull, checks, *said, checks.failing, checks.why, age=opened))
+            rows.append(_pull_row(pull, *said, age=opened))
         for alert in self.unmatched_alerts:
             fixed = alert.get("first_patched_version")
             severity = Severity.of(alert.get("severity")) if alert.get("severity") else None

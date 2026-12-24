@@ -8,14 +8,14 @@ import logging
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from itertools import chain
-from typing import Annotated, Any, Literal, NamedTuple, TypedDict
+from typing import Annotated, Any, Literal, NamedTuple, Self, TypedDict
 from urllib.parse import quote
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.db.models import Q, QuerySet
-from django.utils import timezone
 from pydantic import Field, ValidationError
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
@@ -226,21 +226,17 @@ class AgentsPaused(TypedDict):
     paused: Annotated[bool, Describe("Whether every agent is paused now.")]
 
 
+@transaction.atomic
 def set_agents_paused(command: AgentAccessCommand, *, principal: Principal) -> AgentsPaused:
     """Set, not toggle, so a repeated request cannot undo itself. People only."""
 
-    user = person(principal)
-    paused = command.paused
-    with transaction.atomic():
-        row = AgentAccess.objects.select_for_update().filter(pk=1).first() or AgentAccess(pk=1)
-        if row.paused == paused:
-            return {"ok": True, "paused": paused}
-        row.paused = paused
-        row.changed_by = user
-        row.changed_at = timezone.now()
-        say_on_save(row, "Agents paused" if paused else "Agents resumed")
+    person(principal)
+    row = AgentAccess.objects.select_for_update().filter(pk=1).first() or AgentAccess(pk=1)
+    if row.paused != command.paused:
+        row.paused = command.paused
+        say_on_save(row, "Agents paused" if row.paused else "Agents resumed")
         row.save()
-    return {"ok": True, "paused": paused}
+    return {"ok": True, "paused": row.paused}
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,21 +278,14 @@ def _kept_in_pocket_id(row: AgentIdentity) -> tuple[Fact, ...]:
     return (Fact("Stays in Pocket ID", Cell(name, page, external=True), "Delete it there to end its sign-in"),)
 
 
+@transaction.atomic
 def set_agent_blocked(command: AgentBlockCommand, *, principal: Principal, current: AgentIdentity) -> AgentBlocked:
     """Block or allow one agent HQ has seen, by its subject (``security.agent_subject``). Set, not toggled. People only."""
 
-    user = person(principal)
-    blocking = command.blocked
-    with transaction.atomic():
-        row = held(current)
-        answer: AgentBlocked = {"ok": True, "client_id": row.client_id, "subject": _subject(row), "blocked": blocking}
-        if (row.blocked_at is not None) == blocking:
-            return answer
-        row.blocked_at = timezone.now() if blocking else None
-        row.blocked_by = user if blocking else None
-        say_on_save(row, f"{'Blocked' if blocking else 'Allowed'} {row}")
-        row.save(update_fields=["blocked_at", "blocked_by"])
-    return answer
+    user, on = person(principal), command.blocked
+    row = held(current)
+    agent_devices.stamp(row, "blocked", user, on=on, said="Blocked" if on else "Allowed")
+    return {"ok": True, "client_id": row.client_id, "subject": _subject(row), "blocked": on}
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,12 +334,11 @@ def _withdraw(client_id: str, *, principal: Principal) -> None:
     """Take ``client_id``'s grant out of HQ's API once no agent of it is
     left, so nothing in Pocket ID outlives the last row that shows it."""
 
-    if AgentIdentity.objects.filter(client_id=client_id).exists():
-        return
     current = declared()
-    grants = {**(current.spec.get("grants") or {} if current else {})}
-    if grants.pop(client_id, None) is not None:
-        declare(principal=principal, grants=grants)
+    if current is None or client_id not in DeclaredAPI(current.spec).grants:
+        return
+    if not AgentIdentity.objects.filter(client_id=client_id).exists():
+        declare(principal=principal, grants={client_id: None})
 
 
 SET_AGENT_GRANT = "agent.grant.set"
@@ -388,32 +376,28 @@ def applied(api: ManagedResource) -> PocketIDAPIStatus:
 def client_names() -> Mapping[str, str]:
     """The name Pocket ID lists each client by, by its client id, as the last apply found it."""
 
-    api = _granted()
-    return api.status.names if api is not None else {}
+    return drawn_api().status.names
 
 
 def client_read(client_id: str) -> PocketIDClient | None:
     """``client_id`` as the last apply found it in Pocket ID; None where it read none."""
 
-    api = _granted()
-    return next((each for each in api.status.agents if each.client == client_id), None) if api else None
+    return next((each for each in drawn_api().status.agents if each.client == client_id), None)
 
 
 def client_page(client_id: str) -> str:
     """The page of ``client_id`` in Pocket ID, or "" where the last apply found none."""
 
-    api = _granted()
-    if api is None or client_id not in api.status.names:
+    if client_id not in client_names():
         return ""
-    return f"{api.issuer}/settings/admin/clients/{quote(client_id, safe='')}"
+    return f"{settings.OIDC_ISSUER}/settings/admin/clients/{quote(client_id, safe='')}"
 
 
 def machine_clients() -> frozenset[str]:
     """Each client that signs in to HQ as itself, called yet or not: those
     Pocket ID lists, and those HQ grants, which it may list no more."""
 
-    if (api := _granted()) is None:
-        return frozenset()
+    api = drawn_api()
     granted = (client for client, grant in api.grants.items() if grant.get("machine"))
     return frozenset(chain((client.client for client in api.status.agents if client.itself), granted))
 
@@ -426,15 +410,16 @@ def grant_standing(identity: AgentIdentity) -> GrantStanding:
     for: a person's agent on their behalf, a machine's as itself. Granted
     once Pocket ID holds it, granting while HQ declared it and Pocket ID has
     not, absent where a machine's client is gone from there, none while HQ
-    declares nothing for it, and "" while HQ manages no API there to know. A metadata document's agents share the grant Pocket ID
-    gives every document."""
+    declares nothing for it, and "" while HQ manages no API there to know. A
+    metadata document's agents share the grant Pocket ID gives every document."""
 
-    if (api := _granted()) is None:
+    api = drawn_api()
+    if api.spec is None:
         return ""
     client = identity.client_id
     if not REGISTERED.fullmatch(client):
         return "granted" if api.status.documents and identity.person_key else "none"
-    grant = api.grants.get(client) or {}
+    grant = api.grants.get(client, {})
     if not (grant.get("delegated") if identity.person_key else grant.get("machine")):
         return "none"
     read = client_read(client)
@@ -449,29 +434,7 @@ def grant_standing(identity: AgentIdentity) -> GrantStanding:
 def machine_grant(client_id: str) -> tuple[str, ...]:
     """The permissions HQ declares ``client_id`` holds as itself."""
 
-    api = _granted()
-    return tuple((api.grants.get(client_id) or {}).get("machine") or ()) if api else ()
-
-
-class _Granted(NamedTuple):
-    """What HQ declares of its agents' clients, and what the last apply found of them."""
-
-    issuer: str
-    grants: Mapping[str, Any]
-    status: PocketIDAPIStatus
-
-
-@projected
-def _granted() -> _Granted | None:
-    """None while HQ manages no API in Pocket ID. Read once however many
-    agents a page names."""
-
-    try:
-        if (record := declared()) is None:
-            return None
-        return _Granted(record.spec["issuer"], record.spec.get("grants") or {}, applied(record))
-    except DatabaseError, ValidationError:
-        return None
+    return tuple(drawn_api().grants.get(client_id, {}).get("machine") or ())
 
 
 def machine_grantable() -> frozenset[str]:
@@ -514,15 +477,64 @@ def machine_permissions() -> tuple[Permission, ...]:
 
 
 @dataclass(frozen=True, slots=True)
+class Signing:
+    """The three facts of the last apply's report that admission verifies a
+    token by, each empty before the first apply. The report's other fields are
+    not judged here, so one that another release's controller adds or drops
+    locks no agent out."""
+
+    signing: str = ""
+    signed_before: str = ""
+    signing_since: str = ""
+
+    @classmethod
+    def of(cls, report: Mapping[str, Any]) -> Self:
+        """``report``'s, or a ValueError where it leaves one out or says one HQ cannot read."""
+
+        if not report:
+            return cls()
+        said = [fact for name in cls.__slots__ if isinstance(fact := report.get(name), str)]
+        if len(said) != len(cls.__slots__) or (said[-1] and moment(said[-1]) is None):
+            raise ValueError("The report does not say how Pocket ID signs.")
+        return cls(*said)
+
+
+@dataclass(frozen=True)
 class DeclaredAPI:
-    """HQ's API in Pocket ID as one admission reads it, once: what HQ declares
-    (``spec``, None while it declares no API at the issuer that signs its
-    tokens) and what the last apply found there (``status``). One that could
-    not be read admits nothing."""
+    """HQ's API in Pocket ID as one admission or one page reads it, once: what
+    HQ declares (``spec``, None while it declares no API at the issuer that
+    signs its tokens), what the last apply said of signing (``signed``), and
+    its whole report (``report``). One that could not be read admits nothing."""
 
     spec: Mapping[str, Any] | None = None
-    status: Mapping[str, Any] = field(default_factory=dict)
+    signed: Signing = Signing()
+    report: Mapping[str, Any] = field(default_factory=dict)
     unread: bool = False
+
+    @cached_property
+    def status(self) -> PocketIDAPIStatus:
+        """The report whole, for a page and for what is advertised: one whose
+        shape HQ does not know says nothing of Pocket ID, so nothing is accepted."""
+
+        try:
+            return PocketIDAPIStatus.model_validate(self.report)
+        except ValidationError:
+            logger.warning("Pocket ID's last report unreadable.", extra={"event": "agents.report.unreadable"})
+            return PocketIDAPIStatus()
+
+    @property
+    def grants(self) -> Mapping[str, Mapping[str, Any]]:
+        """What HQ declares each client may ask for, by its client id."""
+
+        return (self.spec or {}).get("grants") or {}
+
+    @property
+    def accepted(self) -> frozenset[str] | None:
+        """The keys Pocket ID accepted at the last apply, or None while HQ
+        declares no API there, where the catalog is all HQ knows of. One that
+        could not be read accepted nothing."""
+
+        return None if self.spec is None and not self.unread else frozenset(self.status.accepted)
 
     def signed_with(self, issued: float | None) -> tuple[str, ...]:
         """The algorithm Pocket ID signed HQ's API's tokens with at ``issued``.
@@ -536,8 +548,8 @@ class DeclaredAPI:
 
         if self.unread:
             return ()
-        now = str(self.status.get("signing") or DEFAULT_SIGNING)
-        before = str(self.status.get("signed_before") or DEFAULT_SIGNING)
+        now = self.signed.signing or DEFAULT_SIGNING
+        before = self.signed.signed_before or DEFAULT_SIGNING
         since = self.switched
         if since is None or issued is None:
             return (now,)
@@ -552,7 +564,7 @@ class DeclaredAPI:
     def switched(self) -> float | None:
         """When an apply last changed the algorithm, as a POSIX time; None while none has."""
 
-        since = moment(self.status.get("signing_since"))
+        since = moment(self.signed.signing_since)
         return since.timestamp() if since is not None else None
 
     def held(self, principal: Principal) -> Principal:
@@ -585,7 +597,7 @@ class DeclaredAPI:
         listed = frozenset(self.spec.get("permissions") or ())
         if not REGISTERED.fullmatch(client_id):
             return listed if person_key else frozenset()
-        grant = (self.spec.get("grants") or {}).get(client_id) or {}
+        grant = self.grants.get(client_id, {})
         if person_key:
             return listed if grant.get("delegated") else frozenset()
         return listed.intersection(grant.get("machine") or ())
@@ -596,13 +608,21 @@ def declared_api() -> DeclaredAPI:
 
     try:
         found = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).values_list("spec", "status").first()
-    except DatabaseError:
+        # A declaration at another issuer says nothing of the tokens this one signs.
+        if found is None or found[0].get("issuer") != settings.OIDC_ISSUER:
+            return DeclaredAPI()
+        spec, report = found
+        return DeclaredAPI(spec, Signing.of(report), report)
+    except DatabaseError, ValueError:
         logger.warning("HQ's API unreadable; refusing tokens.", extra={"event": "agents.grant.unreadable"})
         return DeclaredAPI(unread=True)
-    # A declaration at another issuer says nothing of the tokens this one signs.
-    if found is None or found[0].get("issuer") != settings.OIDC_ISSUER:
-        return DeclaredAPI()
-    return DeclaredAPI(found[0], found[1] or {})
+
+
+@projected
+def drawn_api() -> DeclaredAPI:
+    """``declared_api`` as a page draws it, read once however many agents it names. No door asks this."""
+
+    return declared_api()
 
 
 def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:
@@ -618,20 +638,6 @@ def agent_label(identity: AgentIdentity, names: Mapping[str, str]) -> str:
     return name if identity.person is None else f"{name} for {identity.person.get_username()}"
 
 
-def accepted() -> frozenset[str] | None:
-    """The keys Pocket ID accepted at the last apply, or None while HQ declares
-    no API there, where the catalog is all HQ knows of. Fails closed: a record
-    that cannot be read accepted nothing."""
-
-    try:
-        record = declared()
-        if record is None:
-            return None
-        return frozenset(applied(record).accepted)
-    except DatabaseError, ValidationError:
-        return frozenset()
-
-
 def _declares() -> bool:
     return bool(settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE)
 
@@ -643,16 +649,17 @@ DECLARES_API = Need(
 
 
 @transaction.atomic
-def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = None) -> bool:
-    """Write HQ's API as the catalog and ``grants`` (else the grants held) say
-    now, as ``principal``. False while HQ names no issuer or no resource, so it
+def declare(*, principal: Principal, grants: Mapping[str, Mapping[str, Any] | None] | None = None) -> bool:
+    """Write HQ's API as the catalog and the grants held say now, as
+    ``principal``: each client's in ``grants`` in place of the one it held, or
+    withdrawn for None. False while HQ names no issuer or no resource, so it
     declares none; unchanged, it writes nothing."""
 
     if not _declares():
         return False
     current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
     permissions = catalog()
-    held = (current.spec.get("grants") or {} if current else {}) if grants is None else grants
+    held = {**(DeclaredAPI(current.spec).grants if current else {}), **(grants or {})}
     spec = validate_spec(
         API_KIND,
         {
@@ -664,7 +671,8 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
             # A permission a release took out of the catalog is no longer held.
             "grants": {
                 client: {**grant, "machine": [key for key in grant.get("machine") or () if key in permissions]}
-                for client, grant in held.items()
+                for client, grant in sorted(held.items())
+                if grant
             },
         },
     )
@@ -711,12 +719,8 @@ def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current
     machine = sorted(set(command.machine))
     if unknown := set(machine) - machine_grantable():
         raise InputError("Name only permissions an agent may hold as itself.", details={"refused": sorted(unknown)})
-    api = declared()
-    grants = {**(api.spec.get("grants") or {} if api else {})}
-    grants.pop(current, None)
-    if command.delegated or machine:
-        grants[current] = {"delegated": command.delegated, "machine": machine}
-    declare(principal=principal, grants=dict(sorted(grants.items())))
+    grant = {"delegated": command.delegated, "machine": machine} if command.delegated or machine else None
+    declare(principal=principal, grants={current: grant})
     return {"ok": True, "client_id": current, "delegated": command.delegated, "machine": machine}
 
 

@@ -23,6 +23,7 @@ from ..credential_spec import Granted, Grants
 from ..inbound_spec import EventFact, InboundSpec, SignatureScheme, Text
 from ..observations import github as readings
 from ..observations.github import PROVIDER
+from ..observations.github_pulls import FAILING_CONCLUSIONS
 from ..permissions import GitHub, Permission
 from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
 
@@ -345,7 +346,7 @@ SHARED = (
     ),
     SharedValue(
         "GitHubFailingConclusion",
-        tuple(sorted(readings.FAILING_CONCLUSIONS)),
+        tuple(sorted(FAILING_CONCLUSIONS)),
         "A conclusion that fails a check, a job or a run, as GitHub words it.",
     ),
 )
@@ -663,7 +664,7 @@ INBOUND = {
                 },
                 about="/workflow_job/head_sha",
                 said_at=("/workflow_job/completed_at", "/workflow_job/started_at", "/workflow_job/created_at"),
-                asks_when={"conclusion": readings.FAILING_CONCLUSIONS},
+                asks_when={"conclusion": FAILING_CONCLUSIONS},
                 asking={
                     "action": "completed",
                     "workflow_job": {

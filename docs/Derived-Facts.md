@@ -1026,7 +1026,8 @@ and the open code scanning alerts on its merge ref by severity. An update's
 also holds the files it changes with the app directory each lies in, how many
 GitHub says it changes, and, while its checks fail, what the update run's
 artifact problem comment says it could not update. Its `pull_states` part, one GraphQL
-query a repository, reads GitHub's mergeable state, its review state, each check and
+query a repository, reads GitHub's merge state and review decision, which every pull
+row says as what it waits for (`PullRequestRecord.waits_beside`), each check and
 an update's files; a token without Contents, Pull requests, Checks, Commit statuses
 or Actions read refuses that part alone, and HQ then lists no update of the
 repository. Whether a commit's checks passed is worked out once

@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from hq.platform.core import bindings
 from hq.platform.core.attribution import bound
-from hq.platform.core.models import AgentIdentity, AgentSignIn, LinkedAccount
+from hq.platform.core.models import AgentIdentity, LinkedAccount
 lazy from hq.platform.core.audit import say_on_save
 
 from . import agent_devices, denials
@@ -149,14 +149,11 @@ def identities() -> dict[str, AgentIdentity]:
 def _observe(principal: Principal) -> tuple[AgentIdentity, object]:
     now = timezone.now()
     granted = sorted(principal.granted)
-    signs_in = AgentSignIn.PERSON if principal.person_key else AgentSignIn.MACHINE
     person = signed_in_as(principal.person_key)
     keyed = {"client_id": principal.actor, "person_key": principal.person_key}
     row = AgentIdentity.objects.filter(**keyed).first()
     if row is None:
-        first = AgentIdentity(
-            **keyed, interfaces=[principal.interface], granted=granted, signs_in=signs_in, person=person, last_seen=now
-        )
+        first = AgentIdentity(**keyed, interfaces=[principal.interface], granted=granted, person=person, last_seen=now)
         say_on_save(
             first,
             f"First seen: {Attribution(str(first), principal.interface, stored=True).asker}, "
@@ -175,9 +172,6 @@ def _observe(principal: Principal) -> tuple[AgentIdentity, object]:
     if principal.interface not in row.interfaces:
         row.interfaces = sorted({*row.interfaces, principal.interface})
         changed.append("interfaces")
-    if signs_in != row.signs_in:
-        row.signs_in = signs_in
-        changed.append("signs_in")
     if (None if person is None else person.pk) != row.person_id:
         named = "nobody" if person is None else str(person)
         said.append(f"{principal.actor} now acts for {named}" + (f", was {row.person}" if row.person else ""))

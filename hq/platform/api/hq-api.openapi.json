@@ -2329,6 +2329,7 @@
               "draft",
               "head",
               "branch",
+              "waits",
               "checks",
               "failing",
               "why",
@@ -2365,6 +2366,7 @@
               "draft",
               "head",
               "branch",
+              "waits",
               "checks",
               "failing",
               "why",
@@ -28220,6 +28222,9 @@
           "url": {
             "$ref": "#/components/schemas/PullRequestRow/properties/url"
           },
+          "waits": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/waits"
+          },
           "why": {
             "$ref": "#/components/schemas/PullRequestRow/properties/why"
           }
@@ -28234,6 +28239,7 @@
           "draft",
           "head",
           "branch",
+          "waits",
           "checks",
           "failing",
           "why",
@@ -28292,6 +28298,9 @@
           },
           "url": {
             "$ref": "#/components/schemas/PullRequestRowPartial/properties/url"
+          },
+          "waits": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/waits"
           },
           "why": {
             "$ref": "#/components/schemas/PullRequestRowPartial/properties/why"
@@ -28361,6 +28370,13 @@
           "url": {
             "$ref": "#/components/schemas/PullUrl"
           },
+          "waits": {
+            "description": "What else GitHub says it waits for: `Behind main`, `Review required`; empty for nothing.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "why": {
             "description": "Why, in the failing tool's own words.",
             "type": "string"
@@ -28376,6 +28392,7 @@
           "draft",
           "head",
           "branch",
+          "waits",
           "checks",
           "failing",
           "why"
@@ -28468,6 +28485,9 @@
           },
           "url": {
             "$ref": "#/components/schemas/PullUrl"
+          },
+          "waits": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/waits"
           },
           "why": {
             "$ref": "#/components/schemas/PullRequestRow/properties/why"

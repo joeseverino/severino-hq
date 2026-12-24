@@ -70,7 +70,7 @@ class JobListView(ListPageMixin, TemplateView):
             kind="status",
             value=lambda row: Cell.state(run_word(row["state_label"])),
         ),
-        Field("Started", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
+        Field("Asked", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
         Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
         Field("Result", kind="prose", value=lambda row: Cell(row["headline"] or "")),
         Field("Requested by", kind="prose", value=lambda row: Cell(row["by"], cut=bool(row["by"]))),

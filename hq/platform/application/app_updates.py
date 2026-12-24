@@ -16,7 +16,7 @@ from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.observations.github import PullRequestRecord
+from hq.domains.control_plane.observations.github_pulls import PullRequestRecord
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH
 
 from .asks import IDLE, Standing
@@ -116,8 +116,7 @@ class AppUpdate:
     brings: tuple[Vulnerability, ...]
     # Its head's checks, as read and as GitHub told HQ since.
     checks: CommitChecks
-    # What its update run said it could not update, while its checks fail.
-    artifact_problem: tuple[str, ...]
+    checks_said: PullChecks
     # Whether its Compose files loaded at base and head with every image
     # resolved: otherwise its pins are read on GitHub alone.
     readable: bool
@@ -156,10 +155,6 @@ class AppUpdate:
         from files no scan reads."""
 
         return self.readable and bool(self.pins) and all(pin.scanned for pin in self.pins)
-
-    @property
-    def checks_said(self) -> PullChecks:
-        return pull_checks(self.checks, self.artifact_problem, self.url)
 
     @property
     def publisher(self) -> str:
@@ -400,7 +395,7 @@ def _update(
         fixes=ranked(fixes.values()),
         brings=ranked(brings.values()),
         checks=CommitChecks.of(pull),
-        artifact_problem=tuple(pull.artifact_problem),
+        checks_said=pull_checks(pull),
         opened_at=pull.created_at,
         readable=bool(change.get("read")),
         renovates=bool(repository.updater)

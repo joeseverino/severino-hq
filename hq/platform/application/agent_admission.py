@@ -18,7 +18,7 @@ from .record_errors import Refused
 from .refusal_codes import Code
 from .refusal_status import wants_scope
 from .security import AuthorizationError, Capability, Principal, agent_subject
-from .tokens import KEYS, TokenError, Ungranted, token_principal, verify
+from .tokens import KEYS, TokenError, Ungranted, verified_principal
 from .ui import ended
 
 
@@ -60,7 +60,7 @@ def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | 
             api = agent_access.declared_api()
             if (switched := api.switched) is not None:
                 KEYS.read_since(switched)
-            principal = api.held(token_principal(verify(bearer, api.signed_with), interface))
+            principal = api.held(verified_principal(bearer, api.signed_with, interface))
         except TokenError as exc:
             unadmitted = exc.refused
         except Ungranted as exc:

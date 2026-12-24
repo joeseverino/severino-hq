@@ -153,11 +153,14 @@ def _kept(state: UpdateState, title: str) -> Read | None:
 
 def _pull_request(state: UpdateState) -> Read:
     if (update := state.update) is not None:
-        return Read(Standing(DONE, update.label, word="Opened", url=update.url, ended=update.opened_at))
+        said = str(dotted(update.label, *update.checks_said.waits))
+        return Read(Standing(DONE, said, word="Opened", url=update.url, ended=update.opened_at))
     asked = _asked(state)
-    if (kept := _kept(state, PULL_REQUEST.title)) is not None:
+    if state.row is not None and (kept := _kept(state, PULL_REQUEST.title)) is not None:
         landed = asked.merge is None or not _ended_badly(asked)
-        return replace(kept, standing=replace(kept.standing, word="Merged")) if landed else kept
+        # Closed, it waits for nothing it did as it was approved.
+        label = "#" + carried(state.row).names["pull_request"].rpartition("#")[2]
+        return Read(replace(kept.standing, note=label, word="Merged" if landed else kept.standing.word), kept.parts)
     if asked.proposal is not None:
         return _proposed(state, asked.proposal, standing_of(asked.run(asked.proposal)))
     if state.kind == UpdateKind.MERGED:

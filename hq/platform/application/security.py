@@ -1,7 +1,7 @@
 """Application-level principals and capability enforcement."""
 
 from collections.abc import Iterable
-from dataclasses import KW_ONLY, dataclass, replace
+from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
@@ -303,6 +303,9 @@ class Principal:
     # when it is newer than its own (``agent_registry.observe``); None for
     # principals no person's token made.
     resolution: Resolution | None = None
+    # When admission would refuse its token, as a POSIX time; None for a
+    # principal no token made. The same caller, whichever token it holds.
+    admitted_until: float | None = field(default=None, compare=False)
 
     @property
     def held(self) -> frozenset[Capability | str]:

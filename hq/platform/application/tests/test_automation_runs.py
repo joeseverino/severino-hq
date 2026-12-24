@@ -131,7 +131,6 @@ class AgentAskedRunTests(RunTestCase):
         )
 
     def test_no_agent_rule_can_allow_a_change(self):
-        user = operator(username="example-operator")
         _columns, groups = matrix()
         offered = {
             row.name: {value for cell in row.cells for value, _ in cell.options}
@@ -143,7 +142,7 @@ class AgentAskedRunTests(RunTestCase):
             with self.subTest(name):
                 self.assertNotIn(Rule.ALLOW, offered[name])
                 with self.assertRaises(ValueError):
-                    set_rule(subject=AGENT.actor, spec=command_spec(name), rule=Rule.ALLOW, user=user)
+                    set_rule(subject=AGENT.actor, spec=command_spec(name), rule=Rule.ALLOW)
                 # A rule stored past that refusal still lifts nothing.
                 CapabilityRule.objects.create(subject=AGENT.actor, capability=name, rule=Rule.ALLOW)
 

@@ -538,6 +538,16 @@ func deref[T any](p *T) T {
 	return *p
 }
 
+// mapped is what each makes of every value, never nil, so a list of none is
+// told as one.
+func mapped[A, B any](values []A, each func(A) B) []B {
+	made := make([]B, 0, len(values))
+	for _, value := range values {
+		made = append(made, each(value))
+	}
+	return made
+}
+
 func hostname(value string) string {
 	return strings.TrimRight(strings.ToLower(strings.TrimSpace(value)), ".")
 }

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, override
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
-from django.utils.text import Truncator, get_text_list
+from django.utils.text import get_text_list
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -28,7 +28,7 @@ from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
 from hq.platform.application.labels import Listed, field_label, say
 from hq.platform.application.moments import moment
-from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select, listed
+from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
 from hq.platform.application.pages import PAGE, PageAction, page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.pieces import Partial
@@ -61,7 +61,7 @@ from hq.platform.application.resource_operations import (
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
-from hq.platform.application.service_context import operation_history
+from hq.platform.application.service_context import change_table, operation_history
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Piece, Row, codes, links, quiet
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.topology_model import RELATIONS
@@ -314,9 +314,8 @@ class InfrastructureListView(RecordListMixin, TemplateView):
             ),
             Section(
                 "Recent changes",
-                listed(
-                    CHANGE_COLUMNS,
-                    (Row(change_cells(run)) for run in run_rows(changes(OperationRequest.objects.all(), 12))),
+                change_table(
+                    run_rows(changes(OperationRequest.objects.all(), 12)), principal=web_principal(self.request.user)
                 ),
             ),
         )
@@ -327,15 +326,6 @@ RECORD_COLUMNS = (
     Field("State", kind="status", css="key-col"),
     Field("Reading", kind="status", css="date-col", drop=1),
 )
-CHANGE_COLUMNS = (
-    Field("Record", kind="identifier"),
-    Field("Change", drop=3),
-    Field("Result", css="key-col"),
-    Field("By", drop=2),
-    Field("Time", kind="status", css="date-col", drop=1),
-)
-# The characters of a change's note its row shows; its run's page says it whole.
-_NOTE_SHOWN = 120
 
 
 def _record_cells(row: dict) -> tuple[Cell, ...]:
@@ -360,20 +350,6 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
             lines=(Cell(moment=since, muted=True),) if since else (),
         ),
         Cell(piece=reading_age(at=moment(row["last_observed_at"])), muted=True),
-    )
-
-
-def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
-    """A change's row: its record, what was asked, how it ended or stands, who asked and when."""
-
-    note = Truncator(asked.note).chars(_NOTE_SHOWN)
-    return (
-        # A record a change ended (a pull request its merge closed) is gone, the change kept.
-        Cell.of(asked.record) if asked.record else Cell("Record ended", muted=True),
-        Cell(asked.title),
-        replace(Cell.state(asked.word), parts=Listed(Cell(note) if note else None, join="spaced")),
-        Cell(asked.by.words),
-        Cell(moment=asked.created_at, muted=True),
     )
 
 
@@ -580,7 +556,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         """Each operation that changed something: a check that ran and found
         what the row above it found is not a row."""
 
-        return operation_history(self.runs)
+        return operation_history(self.runs, principal=web_principal(self.request.user))
 
     regions = frozendict({"upgrade": _upgrade, "history": _history})
 

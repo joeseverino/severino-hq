@@ -142,11 +142,7 @@ func (g *githubRepository) pullStates(ctx context.Context, pulls []runtime.GitHu
 func (p githubRollupPage) checks(head string) ([]runtime.CheckRun, githubHeadRuns) {
 	runs, said, workflows := rollupRuns(p.Contexts.Nodes, head)
 	latest := latestChecks(runs, nil)
-	checks := make([]runtime.CheckRun, 0, len(latest))
-	for _, run := range latest {
-		checks = append(checks, said[run.ID])
-	}
-	return checks, githubHeadRuns{latest, workflows}
+	return mapped(latest, func(run githubapi.CheckRun) runtime.CheckRun { return said[run.ID] }), githubHeadRuns{latest, workflows}
 }
 
 // githubHeadRuns is one head's check runs and which of their suites are

@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Self
 
@@ -177,6 +178,15 @@ def is_configured() -> bool:
     """
 
     return bool(settings.SEVERINO_API_RESOURCE)
+
+
+def verified_principal(token: str, signed_with: Callable[[float | None], Sequence[str]], interface: str) -> Principal:
+    """Whom ``token`` names once verified (``token_principal``), and until when
+    it stays so: its ``exp``, with the clock skew it is verified with."""
+
+    claims = verify(token, signed_with)
+    until = float(claims["exp"]) + settings.SEVERINO_API_LEEWAY_SECONDS
+    return replace(token_principal(claims, interface), admitted_until=until)
 
 
 def verify(token: str, signed_with: Callable[[float | None], Sequence[str]]) -> dict[str, Any]:

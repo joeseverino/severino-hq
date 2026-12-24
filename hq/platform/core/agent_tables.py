@@ -106,8 +106,9 @@ def _about(standing: AgentStanding) -> list[Cell]:
     if person := identity.person:
         role = standing.role_label.lower() if standing.role else "no role"
         said.append(Cell(f"For {person.get_username()}, {role}", data={"person": ""}))
-    elif identity.signs_in:
-        said.append(Cell(f"Signs in {identity.get_signs_in_display().lower()}"))
+    else:
+        how = "through an operator's sign-in" if identity.person_key else "as itself"
+        said.append(Cell(f"Signs in {how}"))
     if identity.interfaces:
         said.append(Cell(f"Over {', '.join(map(interface_label, identity.interfaces))}"))
     if standing.secret:

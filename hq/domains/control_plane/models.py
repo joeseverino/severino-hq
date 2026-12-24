@@ -1004,6 +1004,7 @@ class CapabilityRule(models.Model):
     subject = models.CharField(max_length=255)
     capability = models.CharField(max_length=64)
     rule = models.CharField(max_length=16, choices=Rule.choices)
+    # Read by nothing: both go in the release after this one.
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

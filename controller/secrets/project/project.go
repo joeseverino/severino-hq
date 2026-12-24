@@ -246,6 +246,12 @@ func manages(value string) bool {
 	return false
 }
 
+// isNote reports 1Password's own note, by what the item says the field is for:
+// one someone labeled "notes" is a field like any other.
+func isNote(field connectapi.Field) bool {
+	return field.Purpose != nil && *field.Purpose == connectapi.FieldPurposeNOTES
+}
+
 // connection projects the item at position in the read, or returns nil for an
 // item that is not a connection.
 func connection(input Input, item connectapi.FullItem, position int) (*projected, error) {
@@ -262,9 +268,10 @@ func connection(input Input, item connectapi.FullItem, position int) (*projected
 	if !connections.ValidRef(ref) {
 		return nil, refuseConnection(unchecked, " has an invalid connection_ref.")
 	}
-	// Every field, projected or not: a connection item holds single-line values.
+	// Every field, projected or not: a connection item holds single-line
+	// values. 1Password's own note is no setting, so it may hold several.
 	for _, field := range fields(item) {
-		if strings.ContainsAny(Text(field.Value), "\x00\r\n") {
+		if !isNote(field) && strings.ContainsAny(Text(field.Value), "\x00\r\n") {
 			return nil, refuseConnection(ref, " has a NUL byte or a line break in field ", strconv.Quote(Text(field.Label)), ".")
 		}
 	}
