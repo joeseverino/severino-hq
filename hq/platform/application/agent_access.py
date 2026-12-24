@@ -280,12 +280,10 @@ def _kept_in_pocket_id(row: AgentIdentity) -> tuple[Fact, ...]:
 
 @transaction.atomic
 def set_agent_blocked(command: AgentBlockCommand, *, principal: Principal, current: AgentIdentity) -> AgentBlocked:
-    """Block or allow one agent HQ has seen, by its subject (``security.agent_subject``). Set, not toggled. People only."""
+    """Block or allow one agent HQ has seen, by its subject (``security.agent_subject``)."""
 
-    user, on = person(principal), command.blocked
-    row = held(current)
-    agent_devices.stamp(row, "blocked", user, on=on, said="Blocked" if on else "Allowed")
-    return {"ok": True, "client_id": row.client_id, "subject": _subject(row), "blocked": on}
+    row = agent_devices.set_blocked(current, on=command.blocked, principal=principal)
+    return {"ok": True, "client_id": row.client_id, "subject": _subject(row), "blocked": command.blocked}
 
 
 @dataclass(frozen=True, slots=True)

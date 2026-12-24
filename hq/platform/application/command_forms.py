@@ -24,13 +24,13 @@ from .contracts import Effect
 from .describe import meanings
 from .forms import FieldWords, ListField, ReadAt, UploadField, mark
 from .input_errors import posted_field_error
-from .integration_specs import capability_schema, command_schema
+from .integration_specs import STALE_WRITE_KEYWORD, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
 from .labels import field_label, prose
 from .references import keeping_held, leave_off_unoffered, options_of
 from .tables import Fact
 from .ui import ended
-from .web_writes import RETRY_KEY_FIELD
+from .web_writes import DRAWN_FIELD, INSIDE, RETRY_KEY_FIELD, Child, takes_null
 
 # What a choice of records offers when there are none to choose.
 NOTHING_TO_CHOOSE = "Nothing to choose from yet"
@@ -76,14 +76,6 @@ def _is_closed(schema: dict[str, Any]) -> bool:
     )
 
 
-# What a field left blank holds: a closed object's, when every field it holds was.
-_BLANK: tuple[object, ...] = (None, "", [], {})
-
-# Between a closed object's name and each of its fields' names in the form,
-# so ``parameters.cache`` is the ``cache`` the ``parameters`` object holds.
-_INSIDE = "."
-
-
 def _inside(
     name: str, schema: dict[str, Any], definitions: Mapping[str, Any], *, required: bool, nested: dict
 ) -> dict[str, forms.Field]:
@@ -93,10 +85,10 @@ def _inside(
     effective = one_type(schema)
     held = frozenset(effective.get("required", ())) if required else frozenset()
     children = whole_fields({"properties": effective["properties"], "$defs": definitions})
-    nested[name] = tuple((child, child in held) for child in children)
+    nested[name] = tuple(Child(child, child in held, takes_null(field)) for child, field in children.items())
     drawn: dict[str, forms.Field] = {}
     for child, field in children.items():
-        path = f"{name}{_INSIDE}{child}"
+        path = f"{name}{INSIDE}{child}"
         if _is_closed(field):
             drawn |= _inside(path, field, definitions, required=child in held, nested=nested)
         else:
@@ -328,14 +320,12 @@ class CapabilityCommandForm(forms.Form):
 
     submission_errors: tuple[forms.ValidationError, ...] = ()
 
-    payload_names: tuple[str, ...] = ()
     payload_schema: ClassVar[dict[str, Any]] = {}
     effect = "read"
     # The fields offered as a choice of the records they name.
     record_names: tuple[str, ...] = ()
-    # Each closed object drawn as its own fields: its name, to each field it
-    # holds and whether that is asked for (``_INSIDE``).
-    nested: ClassVar[Mapping[str, tuple[tuple[str, bool], ...]]] = {}
+    # Each closed object drawn as its own fields: its name, to each field it holds (``INSIDE``).
+    nested: ClassVar[Mapping[str, tuple[Child, ...]]] = {}
     # The field a switch sets, which its buttons post instead of a checkbox.
     switch = ""
     # What its button says (``capability_words``), and the field that makes
@@ -389,9 +379,9 @@ class CapabilityCommandForm(forms.Form):
         )
         if not self.is_bound or not isinstance(self.data, MultiValueDict):
             return
-        # And what ``{% write_token %}``, a page's ``next`` and the shared form's
+        # And what ``{% write_token %}``, ``drawn_holding``, a page's ``next`` and the shared form's
         # confirmation (``base.html``'s ``hq-post``) draw beside the fields.
-        allowed = set(self.fields) | {"csrfmiddlewaretoken", RETRY_KEY_FIELD, "next", CONFIRMATION}
+        allowed = set(self.fields) | {"csrfmiddlewaretoken", RETRY_KEY_FIELD, DRAWN_FIELD, "next", CONFIRMATION}
         unknown = sorted(set(self.data) - allowed)
         repeated = sorted(
             name
@@ -411,30 +401,7 @@ class CapabilityCommandForm(forms.Form):
         cleaned = super().clean() or {}
         for error in self.submission_errors:
             self.add_error(None, error)
-        if self.errors:
-            return cleaned
-        self.command_payload = {}
-        for name in self.payload_names:
-            value = self._gathered(name, cleaned) if name in self.nested else cleaned.get(name)
-            # A blank the command may be sent without is left out, as a caller
-            # leaves it out: it takes its default, or an update keeps it.
-            if value in _BLANK and name not in self.payload_schema["required"]:
-                continue
-            self.command_payload[name] = value
         return cleaned
-
-    def _gathered(self, name: str, cleaned: Mapping[str, Any]) -> dict[str, Any]:
-        """A closed object as its fields were filled, leaving out a blank one
-        it may be sent without."""
-
-        value = {}
-        for child, asked in self.nested[name]:
-            path = f"{name}{_INSIDE}{child}"
-            held = self._gathered(path, cleaned) if path in self.nested else cleaned.get(path)
-            if held in _BLANK and not asked:
-                continue
-            value[child] = held
-        return value
 
 
 def holding(field: forms.ChoiceField, held: Any, named: str = "") -> None:
@@ -570,7 +537,7 @@ def command_form_class(
     # choose from is a fact with no value.
     for name in [name for name, listed in offered.items() if listed == () and name not in required and fields is None]:
         del offered[name], properties[name]
-    nested: dict[str, tuple[tuple[str, bool], ...]] = {}
+    nested: dict[str, tuple[Child, ...]] = {}
     controls = schema_fields(
         schema, properties, required=required, offered=offered, said=meanings(spec.command_type), nested=nested
     )
@@ -592,8 +559,7 @@ def command_form_class(
         f"{schema.get('title', 'Capability')}WebForm",
         (CapabilityCommandForm,),
         {
-            "payload_names": tuple(properties),
-            "payload_schema": {**properties, "required": tuple(required)},
+            "payload_schema": properties,
             "effect": spec.effect,
             "record_names": tuple(name for name, choices in offered.items() if choices is not None),
             "nested": nested,
@@ -631,5 +597,5 @@ def _command_page_controls(
         if spec.checks_stale:
             # Filled from the record a chosen target loads, so a write over a
             # change made since is refused.
-            controls["__expected_updated_at"] = ReadAt()
+            controls[STALE_WRITE_KEYWORD] = ReadAt()
     return {**controls, "next": forms.CharField(required=False, widget=forms.HiddenInput())}

@@ -3,23 +3,24 @@ field left out keeps what the record holds; a new record takes its defaults.
 Every command that writes to a record it targets is told which fields its
 caller sent, says what it keeps, and so requires none of them."""
 
-from decimal import Decimal
-
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
-from hq.platform.core.testing import SignedInTestCase, operator
+from hq.domains.projects.models import Project
+from hq.platform.core.testing import SignedInTestCase
 
 from ..capabilities import capability_registry, execute_capability
 from ..command_routes import command_url
 from ..domains import host_records
 from ..integration_specs import SENT_KEYWORD, capability_schema, command_schema
+from ..markup_testing import select
 from ..plugin_testing import form_keyed
 from ..records.commands import KEPT
 from ..security import OPERATOR_CAPABILITIES, Principal
 
+DRAWN_FIELD = "__drawn_holding"
 OPERATOR = Principal("operator", "cli", OPERATOR_CAPABILITIES)
 
 
@@ -57,53 +58,46 @@ class AnUpdateKeepsWhatItWasNotSentTests(TestCase):
         self.assertEqual(Entry.objects.get(uid=weekly).repeat, "daily")
 
 
-class TheWebFormsWriteEveryFieldTests(SignedInTestCase):
-    """A record's web form posts every field it shows, so a field left blank there is cleared."""
+class ABlankClearsOnlyWhatItsReaderSawTests(SignedInTestCase):
+    """A field left blank clears the value its form was drawn holding, and one
+    drawn blank writes nothing over what the record holds."""
 
-    def test_an_asset_form_clears_a_blank_field_and_sets_the_rest(self):
-        Asset.objects.create(item_name="Example box", slug="example-box", notes="Old.", business_use_percentage=40)
+    def _posted(self, url: str, **sent: str):
+        """The form at ``url`` sent as its page drew it, but for ``sent``."""
 
-        response = self.client.post(
-            reverse("assets:edit", args=["example-box"]),
-            form_keyed(
-                {
-                    "item_name": "Example box",
-                    "slug": "example-box",
-                    "category": "other",
-                    "total_cost": "0.00",
-                    "business_use_percentage": "100",
-                    "status": "active",
-                    "notes": "",
-                }
-            ),
-        )
+        page = self.client.get(url)
+        form = page.context["form"]
+        drawn = {field.html_name: field.value() for field in form if field.value() not in (None, False)}
+        held = {field.attrs["name"]: field.attrs["value"] for field in select(page, "name", DRAWN_FIELD)}
+        return lambda: self.client.post(url, form_keyed({**drawn, **held, **sent}))
 
-        self.assertEqual(
-            response.status_code, 302, getattr(response, "context", None) and response.context["form"].errors
-        )
-        asset = Asset.objects.get(slug="example-box")
-        self.assertEqual((asset.notes, asset.business_use_percentage), ("", 100))
+    def test_a_blank_clears_what_its_page_drew_and_keeps_what_it_did_not(self):
+        project = Project.objects.create(name="Example", slug="example")
+        stored = Project.objects.filter(pk=project.pk)
+        edit, command = reverse("projects:edit", args=["example"]), command_url("project.update", "example")
+        for url, drawn, since, kept in (
+            (edit, "Old.", "Old.", ""),
+            (edit, "", "Filled since.", "Filled since."),
+            # The command's own page opens this field blank whatever the record holds.
+            (command, "Old.", "Old.", "Old."),
+        ):
+            with self.subTest(url=url, drawn=drawn):
+                stored.update(description=drawn)
+                send = self._posted(url, description="")
+                stored.update(description=since)
 
+                self.assertEqual(send().status_code, 302)
+                self.assertEqual(stored.get().description, kept)
 
-class TheCommandFormKeepsWhatIsLeftBlankTests(TestCase):
-    """The generic command form posts every field it shows; a blank one an
-    update may be sent without is left out, so the record keeps it."""
+    def test_a_form_refused_and_sent_again_still_clears_what_it_first_drew(self):
+        Project.objects.create(name="Example", slug="example", description="Old.")
+        url = reverse("projects:edit", args=["example"])
 
-    def test_an_asset_update_form_filled_with_only_its_cost_changes_only_its_cost(self):
-        operator(self.client)
-        Asset.objects.create(item_name="Example box", slug="example-box", notes="Kept.", vendor="Example Supply")
+        refused = self._posted(url, description="", name="")()
+        (held,) = select(refused, "name", DRAWN_FIELD)
 
-        response = self.client.post(
-            command_url("asset.update"),
-            form_keyed({"__target": "example-box", "total_cost": "12.00", "item_name": "", "notes": "", "vendor": ""}),
-        )
-
-        self.assertEqual(response.status_code, 302, response.context and response.context["form"].errors)
-        asset = Asset.objects.get(slug="example-box")
-        self.assertEqual(
-            (asset.total_cost, asset.item_name, asset.notes, asset.vendor),
-            (Decimal("12.00"), "Example box", "Kept.", "Example Supply"),
-        )
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("description", held.attrs["value"].split())
 
 
 class EveryUpdateIsToldWhatWasSentTests(SimpleTestCase):

@@ -227,7 +227,7 @@ class SwitchPageTests(TestCase):
             {
                 "__target": "example-on",
                 RETRY_KEY_FIELD: drawn_key(page, "data-command-form"),
-                "__expected_updated_at": form.initial["__expected_updated_at"],
+                "expected_updated_at": form.initial["expected_updated_at"],
                 "dependency_updates": "false",
             },
         )

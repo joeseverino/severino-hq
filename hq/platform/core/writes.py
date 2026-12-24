@@ -93,6 +93,11 @@ class PostedOnce(_FormView):
                 raise
             return self._replay(answer)
 
+    def capability(self, form: BaseForm) -> str:
+        """The capability this post runs."""
+
+        raise NotImplementedError
+
     def press(self, form: BaseForm) -> Press | None:
         """What sending ``form`` asks, as far as its address says; None for a
         view that names no one command."""
@@ -110,12 +115,8 @@ class PostedOnce(_FormView):
 
     def form_invalid(self, form: BaseForm) -> HttpResponse:
         self.form = form
-        if not getattr(self, "_refusing", False) and (answer := posted_answer(self.request)) is not None:
-            return self._replay(answer)
-        # A form sent with what it refuses is drawn again as a bad request.
-        response = super().form_invalid(form)
-        response.status_code = 400
-        return response
+        answer = posted_answer(self.request)
+        return self._refuse(form, form_refusal(self.capability(form), form)) if answer is None else self._replay(answer)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         """Where the write's ``answer`` goes, said again: the first post's or a resend's."""
@@ -123,11 +124,19 @@ class PostedOnce(_FormView):
         raise NotImplementedError
 
     def _refuse(self, form: BaseForm, refused: Refused) -> HttpResponse:
-        """The form again, carrying why the write was refused, with the refusal's status."""
+        """Why the form or its write was refused, with the refusal's status: its
+        sentence to a page's script, which draws no page it is answered with,
+        else on the page (``_drawn_refused``)."""
 
-        say_refused(self.request, refused, form=form)
-        self._refusing = True
-        response = self.form_invalid(form)
+        return refusal_response(refused) if scripted(self.request) else self._drawn_refused(form, refused)
+
+    def _drawn_refused(self, form: BaseForm, refused: Refused) -> HttpResponse:
+        """The form again, carrying why it was refused."""
+
+        if form.is_valid():
+            say_refused(self.request, refused, form=form)
+        self.form = form
+        response = super().form_invalid(form)
         response.status_code = refused.status
         return response
 
@@ -229,9 +238,8 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
     def reload(self, answer: Mapping[str, Any]) -> Any:
         return self.get_object() if self.one_row else super().reload(answer)
 
+    @override
     def capability(self, form: BaseForm) -> str:
-        """The capability this post runs."""
-
         return self.creates if self.adding else self.updates
 
     @property
@@ -269,7 +277,7 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
 
     def form_valid(self, form: BaseForm) -> HttpResponse:
         name = self.capability(form)
-        payload = form_payload(form, command_spec(name).command_type)
+        payload = form_payload(form, command_spec(name))
         target = None if self.adding or self.one_row else self.stored_identity()
         return self._answered(form, run_posted(self.request, name, payload, target=target))
 
@@ -302,6 +310,10 @@ class CapabilityDeleteMixin(RecordWrite, PageMixin):
     def runs(self) -> Runs:
         return (self.deletes,)
 
+    @override
+    def capability(self, form: BaseForm) -> str:
+        return self.deletes
+
     def consequences(self) -> tuple[Body, ...]:
         """What the delete takes with it, and what stays."""
 
@@ -322,10 +334,10 @@ class CapabilityDeleteMixin(RecordWrite, PageMixin):
         return redirect(self.success_url)
 
     @override
-    def _refuse(self, form: BaseForm, refused: Refused) -> HttpResponse:
+    def _drawn_refused(self, form: BaseForm, refused: Refused) -> HttpResponse:
         # The confirmation page draws no form of its own to carry an error.
         say_refused(self.request, refused)
-        return super()._refuse(form, refused)
+        return super()._drawn_refused(form, refused)
 
 
 class CommandForm(CapabilityFormMixin, PageMixin):
@@ -473,15 +485,17 @@ class CapabilityCommandMixin(PostedOnce):
     def runs(self) -> Runs:
         return (self.submits,)
 
+    @override
     def capability(self, form: BaseForm) -> str:
-        """The capability this post runs."""
-
         return self.submits
 
     def target(self) -> str | int | None:
-        """The record it runs on, or None for a command that takes none."""
+        """The record it runs on: its route's (``target_argument``), else the
+        posted ``__target``; None for a command that takes none."""
 
-        return self.kwargs[self.target_argument] if self.target_argument else None
+        if self.target_argument:
+            return self.kwargs[self.target_argument]
+        return self.request.POST.get("__target", "").strip() or None
 
     @override
     def press(self, form: BaseForm) -> Press | None:
@@ -493,7 +507,7 @@ class CapabilityCommandMixin(PostedOnce):
     def payload(self, form: BaseForm) -> dict[str, Any]:
         """What the form sends its capability: its values as the command takes them."""
 
-        return form_payload(form, command_spec(self.capability(form)).command_type)
+        return form_payload(form, command_spec(self.capability(form)))
 
     def get_form_class(self) -> Any:
         return self.form_class or _command_form(self.request, self.submits)
@@ -549,7 +563,8 @@ class CommandPress(CapabilityCommandMixin, FormView):
     of its own: it takes a POST alone, sends what the control posts as the
     command's form reads it, and answers as ``answers`` says. A refusal is
     said where it was pressed: to a page's script as its sentence, else on the
-    page it goes back to.
+    page it goes back to. One with no more to say than its command and that
+    page is its route: ``CommandPress.as_view(submits=…, success_url_name=…)``.
 
     The command's fields are those the control posts, overruled by the
     values its route fixes (``fixed``) and by each of the route's arguments
@@ -567,10 +582,15 @@ class CommandPress(CapabilityCommandMixin, FormView):
     flips = False
     fixed: Mapping[str, str] = frozendict()
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        if not cls.success_url_name:
-            raise ImproperlyConfigured(f"{cls.__name__} names no page to go back to.")
+    @classmethod
+    def as_view(cls, **initkwargs: Any) -> Any:
+        """The press at one route, refused as the route is made where it names no command or no page to go back to."""
+
+        if missing := [
+            name for name in ("submits", "success_url_name") if not (initkwargs.get(name) or getattr(cls, name))
+        ]:
+            raise ImproperlyConfigured(f"A route of {cls.__name__} names no {' and no '.join(missing)}.")
+        return super().as_view(**initkwargs)
 
     @cached_property
     def _form(self) -> Any:
@@ -593,15 +613,8 @@ class CommandPress(CapabilityCommandMixin, FormView):
         kwargs["data"] = data
         return kwargs
 
-    def target(self) -> str | int | None:
-        if self.target_argument or not command_spec(self.submits).target:
-            return super().target()
-        return self.request.POST.get("__target") or None
-
     def payload(self, form: BaseForm) -> dict[str, Any]:
-        # Only what was sent: a field the control leaves out is one a
-        # command that keeps what it is not sent keeps.
-        sent = {name: value for name, value in super().payload(form).items() if name in form.data}
+        sent = form_payload(form, command_spec(self.capability(form)), pressed=True)
         if self.flips:
             spec = command_spec(self.submits)
             switch = switch_field(spec)
@@ -610,14 +623,8 @@ class CommandPress(CapabilityCommandMixin, FormView):
             sent[switch] = not spec.state()
         return sent
 
-    def form_invalid(self, form: BaseForm) -> HttpResponse:
-        if (answer := posted_answer(self.request)) is not None:
-            return self._replay(answer)
-        return self._refuse(form, form_refusal(self.submits, form))
-
-    def _refuse(self, form: BaseForm, refused: Refused) -> HttpResponse:
-        if scripted(self.request):
-            return refusal_response(refused)
+    @override
+    def _drawn_refused(self, form: BaseForm, refused: Refused) -> HttpResponse:
         say_refused(self.request, refused)
         return redirect(self.refused_to())
 

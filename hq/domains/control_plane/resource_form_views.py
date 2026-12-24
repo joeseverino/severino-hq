@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import FormView, TemplateView
 
-from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE
+from hq.platform.application.adoption import ADOPT_SERVICE
 from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.certificates import UPLOAD
 from hq.platform.application.display_words import Code
@@ -423,15 +423,3 @@ class CertificateUploadView(PageMixin, CapabilityCommandMixin, FormView):
                 tone="error",
             ),
         )
-
-
-class AdoptRecordView(CommandPress):
-    """Take on one record a sweep found, identified by what makes it that record.
-
-    Separate from adopting a service, which is a hostname, because some records
-    have none: a container answers wherever its ports are pointed. The spec is read
-    back out of the sweep, not posted, so the first reconciliation changes nothing.
-    """
-
-    submits = ADOPT
-    success_url_name = "control_plane:list"

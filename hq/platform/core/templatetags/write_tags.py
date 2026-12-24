@@ -23,7 +23,7 @@ from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, Purpose, answers, slotted
 from hq.platform.core.templatetags.part_tags import drawn_ids
 from hq.platform.core.templatetags.value_tags import _request
-lazy from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
+lazy from hq.platform.application.web_writes import DRAWN_FIELD, RETRY_KEY_FIELD, drawn_holding, new_key
 
 register = template.Library()
 
@@ -50,6 +50,14 @@ def csrf_token(context: Context) -> str:
     if request is None:
         raise template.TemplateSyntaxError("A form that writes is drawn for a request, which this context has none of.")
     return get_token(request)
+
+
+@register.filter
+def says_drawn(form: BaseForm | None) -> SafeString | str:
+    """What a form sends back of how it was drawn, so a field left blank clears only a value its reader saw."""
+
+    held = drawn_holding(form) if form else ()
+    return format_html('<input type="hidden" name="{}" value="{}">', DRAWN_FIELD, " ".join(held)) if held else ""
 
 
 # A control that takes a line of words or one choice; a box to tick, a set of

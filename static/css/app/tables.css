@@ -231,13 +231,15 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A row's line (`row-line`) is its title and the rest of the row (`row-rest`): who asked, its mark (how its step stands, an urgency's pill), its quiet words, and its presses at the end. Each is a box of its own on the one line, which breaks before the first that does not fit; so a mark wraps under the title whole rather than sit inside a wrapped link's box, where it would be no target of its own ("small targets"). Its lines stand the same gap apart in every row: a control's rise, which presses take out of the line they are on, and the room a title under a target's height keeps from the press beneath it. */
 .data-table .row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: calc(var(--control-rise) + (var(--target-min) - 1lh) / 2 + 1px) var(--space-3); }
 .data-table :is(.row-rest, .row-said) { display: contents; }
+/* A box of the line gives way to the line's width, so a word longer than it (a test's id, a path) breaks inside the box: a flex item is otherwise never narrower than its longest word. */
+.data-table :is(.row-line, .row-rest, .row-said) > * { min-inline-size: 0; }
 /* Its title is the one bold part of it, a name in it no bolder. */
 .data-table .row-line > :first-child, .data-table .row-line > :first-child strong { font-weight: 600; }
 /* A mark wrapped under its title stands the whole line gap below it, its pill's lift (below) undone above it, so the area it is hit through (page.css) clears the title's. */
 .data-table .row-said > .is-mark { margin-block-start: 0; }
 /* The presses are as tall on the line as a word, their rise taken from the row's pad as a cell of controls takes it, so a row holding them is as tall as a row of words, and are centered on what stands beside them. They wrap between them only where a line is too narrow for them all. */
 .data-table .row-rest > .row-actions {
-  display: flex; flex-wrap: wrap; min-inline-size: 0; align-self: center; gap: var(--space-2) var(--space-4);
+  display: flex; flex-wrap: wrap; align-self: center; gap: var(--space-2) var(--space-4);
   margin-inline-start: auto; margin-block: calc(-1 * var(--control-rise)); white-space: nowrap;
 }
 .data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="name"] > .row-line .row-actions > *) > [data-kind="name"] { --row-content-start: calc(var(--row-pad) + var(--control-rise)); padding-block-start: var(--row-content-start); }

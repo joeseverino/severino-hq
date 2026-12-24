@@ -35,8 +35,8 @@ from werkzeug.test import Client
 from hq.domains.control_plane.models import ApprovalRequest, ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
-from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
-from hq.platform.application import pins
+from hq.platform.api.tests.tokens import ISSUER, _token
+from hq.platform.application import agent_access, pins
 from hq.platform.application.answers.reading import record_filter
 from hq.platform.application.capabilities import CapabilitySpec, capability_spec
 from hq.platform.application.command_fields import Describe
@@ -51,10 +51,11 @@ from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subjec
 from hq.platform.application.outward_links import offered_links
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.resources import resource_registry
-from hq.platform.application.security import API_INTERFACE, host_capabilities
+from hq.platform.application.security import API_INTERFACE, cli_principal, host_capabilities
 from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import seeds
+from hq.platform.core.example_estate import agents
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import ROLE_GROUPS, resolving, thrown_away
 from hq.platform.core.tests.shards import share
@@ -264,9 +265,6 @@ def drawn_by_name(case) -> bool:
 
 
 @override_settings(
-    OIDC_ISSUER=ISSUER,
-    OIDC_RP_SIGN_ALGO="RS256",
-    SEVERINO_API_RESOURCE=RESOURCE,
     SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY,
     SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True,
     SEVERINO_OIDC_ROLE_GROUPS=ROLE_GROUPS,
@@ -286,6 +284,7 @@ class APIProperties(InProcessAPITestCase):
     def setUpTestData(cls):
         with throwaway_media(), seeds.built("app-updates") as owner:
             bind_sign_in(owner, sign_in_subject(ISSUER, PERSON))
+            agents.grant(owner, AGENT, {"delegated": True})
         # A held request is read by the agent that asked, so this run's asked for the one the document names.
         asked = resource_registry()[HELD].detail.example
         waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
@@ -305,8 +304,6 @@ class APIProperties(InProcessAPITestCase):
         )
         self.enterContext(patch("socket.getaddrinfo", side_effect=gaierror("No network in API property test")))
         self.enterContext(throwaway_media())
-        self.enterContext(_serving())
-        self.enterContext(patch("hq.platform.application.agent_access.paused_interfaces", return_value=frozenset()))
 
     def load(self):
         schema = schemathesis.openapi.from_wsgi(
@@ -449,6 +446,9 @@ class APIPropertyTests(APIProperties):
                 return_value=host_capabilities() | {"example.write"},
             ),
         ):
+            # As the sweep after a release declares the permissions it brings.
+            with agents.signing_in_through_pocket_id():
+                agent_access.declare(principal=cli_principal())
             operation = self.load()["/api/v2/capabilities/example.properties.set/"]["POST"]
 
             def retried(case, first):

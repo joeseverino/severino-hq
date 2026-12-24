@@ -28,7 +28,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    it is never cut to nothing. Its one track asks its column for nothing at its
    narrowest, so a long word never widens the row past its frame. */
 .data-table .row-said > .row-gist[data-phrase] {
-  display: grid; grid-template-columns: minmax(0, max-content); flex-basis: 16ch; min-inline-size: 0; align-self: baseline;
+  display: grid; grid-template-columns: minmax(0, max-content); flex-basis: 16ch; align-self: baseline;
 }
 .data-table .row-said > .row-gist[data-phrase] > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Page furniture: a label, a name or a note held to its line. */

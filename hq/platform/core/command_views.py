@@ -3,15 +3,15 @@
 import json
 import secrets
 from dataclasses import replace
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, override
 
 from django import forms
 from django.contrib import messages
-from django.core.serializers.json import DjangoJSONEncoder
 from django.http import Http404
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
-from django.views import View
+from django.views.generic import FormView
 
 from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.action_links import Press
@@ -52,20 +52,14 @@ from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tables import Cell, Fact, Field
-from hq.platform.application.web_writes import run_posted, said, scripted
-from hq.platform.core.web_refusals import form_refusal, say_refused
+from hq.platform.application.web_writes import posted_answer, said, scripted
+from hq.platform.core.writes import CapabilityCommandMixin
 lazy from hq.platform.application.automation_verdict import run_again
 lazy from hq.platform.application.instances import opened, started, taken_by
 lazy from hq.platform.application.sequence_steps import INSTANCE
 
 if TYPE_CHECKING:
     from hq.platform.application.integration_specs import CapabilitySpec
-
-
-def _json_value(value):
-    """Normalize native form values to the same JSON contract as API/MCP."""
-
-    return json.loads(json.dumps(value, cls=DjangoJSONEncoder))
 
 
 _SCALAR = (str, int, float, bool, type(None))
@@ -236,12 +230,14 @@ def _blanks(resource, url: str) -> Cell:
     return Cell(f"{said}, from", parts=Listed(Cell(resource.label, url, after="."), join="spaced"))
 
 
-class CommandView(View):
+class CommandView(CapabilityCommandMixin, FormView):
     """Render and execute any permitted capability without reimplementing it."""
 
     runs = RouteNamed()
+    template_name = PAGE
     # The command its route names, set as it dispatches.
     spec: CapabilitySpec
+    form_class: Any
 
     @classmethod
     def read_capabilities(cls, name: str = "", **_named: Any) -> tuple[str, ...]:
@@ -253,7 +249,7 @@ class CommandView(View):
     def dispatch(self, request, name: str, *args, **kwargs):
         if (spec := capability_spec(name)) is None:
             raise Http404("Unknown command.")
-        self.spec = as_here(spec)
+        self.spec, self.submits = as_here(spec), name
         self.principal = web_principal(request.user)
         self.target_options = capability_target_options(self.spec, principal=self.principal)
         if self.target_options is not None:
@@ -295,7 +291,7 @@ class CommandView(View):
         form.opened_for_one = chosen is not None
         about = self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None
         sections = (
-            self._answered(result, resource, resource_url) if result else None,
+            self._shown(result, resource, resource_url) if result else None,
             # A field left out of a call keeps what the record holds when the
             # command is an update, and is saved as its default otherwise, from
             # every door. This form leaves a blank field out.
@@ -337,7 +333,7 @@ class CommandView(View):
             )
         return None
 
-    def _answered(self, result, resource, resource_url: str) -> Section:
+    def _shown(self, result, resource, resource_url: str) -> Section:
         """The answer in the shape a person reads: the facts it states and the
         one list it carries. The JSON is the same answer as API and MCP see
         it, folded unless there is nothing else to show."""
@@ -441,19 +437,16 @@ class CommandView(View):
         change = None if taken_by(self.spec.name) else Linked("Change", command_url(self.spec.name))
         return Fact(field.label, Quoted(chosen.label), change)
 
-    def get(self, request, name: str):
-        return self._page(*self._opened())
+    @override
+    def get(self, request, *args, **kwargs):
+        return self._page(*self.opened)
 
     def _page(self, start: dict[str, Any], press: Press, *, status: int = 200):
         """The page as a link opens it, its form holding ``start``."""
 
         request = self.request
-        initial = {"next": safe_next(request)}
         target = request.GET.get("target", "") if self.spec.target else ""
-        known_targets = {option.value for option in self.target_options or ()}
-        if target and (self.target_options is None or target in known_targets):
-            initial["__target"] = target
-            initial.update(capability_target_initial(self.spec, target, principal=self.principal))
+        initial = {"next": safe_next(request), **self._held(target)}
         named = start or _named_records(self.form_class(initial=initial), request.GET)
         result = self._result()
         # A read's form holds what it was just asked, so the next question
@@ -466,7 +459,8 @@ class CommandView(View):
         context = self._context(form, press, result=result, unoffered=unoffered)
         return TemplateResponse(request, PAGE, context, status=status)
 
-    def _opened(self) -> tuple[dict[str, Any], Press]:
+    @cached_property
+    def opened(self) -> tuple[dict[str, Any], Press]:
         """What the form opens holding from the link that opened it, the run
         it asks again or what the workflow instance it names knows of its
         press, and that press, answered as refused where it is a workflow's
@@ -491,13 +485,14 @@ class CommandView(View):
         return {}, replace(press, answered=(refused,))
 
     def _held(self, target: str) -> dict:
-        """What the record a form edits holds, so a posted value its source no
-        longer lists is still the one it keeps (``CapabilityCommandForm._hold``)."""
+        """The record a form edits, where the form may offer it, and what it
+        holds, so a posted value its source no longer lists is still the one
+        it keeps (``command_forms.holding``)."""
 
         known = {option.value for option in self.target_options or ()}
         if not target or (self.target_options is not None and target not in known):
             return {}
-        return capability_target_initial(self.spec, target, principal=self.principal)
+        return {"__target": target, **capability_target_initial(self.spec, target, principal=self.principal)}
 
     def _landing(self, result: dict, target: str) -> str:
         """The page a press that ran rests on, "" for this one, showing its result.
@@ -516,39 +511,43 @@ class CommandView(View):
             return started
         return back if self.spec.effect.changes and set(result) <= {"ok", "message"} else ""
 
-    def post(self, request, name: str):
-        start, press = self._opened()
-        if press.answered:
-            if scripted(request):
-                return refusal_response(press.answered[0])
-            return self._page(start, press, status=409)
+    @override
+    def get_form(self, form_class=None):
+        """The form as it was posted."""
+
+        start, _press = self.opened
+        request = self.request
         initial = {**self._held(request.POST.get("__target", "")), **start}
-        form = self.form_class(request.POST, request.FILES, initial=initial)
-        # A page's script draws no page it is answered with, so a refusal is said to it as its sentence.
-        if not form.is_valid():
-            if scripted(request):
-                return refusal_response(form_refusal(self.spec.name, form))
-            return TemplateResponse(request, PAGE, self._context(form, press), status=400)
+        return self.form_class(request.POST, request.FILES, initial=initial)
 
-        payload = _json_value(form.command_payload)
-        target = form.cleaned_data.get("__target")
-        expected_updated_at = form.cleaned_data.get("__expected_updated_at") or None
-        ran = run_posted(
-            request,
-            self.spec.name,
-            payload,
-            target=target,
-            expected_updated_at=expected_updated_at,
-        )
-        if isinstance(ran, Refused):
-            if scripted(request):
-                return refusal_response(ran)
-            say_refused(request, ran, form=form)
-            return TemplateResponse(request, PAGE, self._context(form, press), status=ran.status)
+    @override
+    def get_context_data(self, **_kwargs):
+        return self._context(self.form, self.opened[1])
 
-        result, replayed = ran
+    @override
+    def post(self, request, *args, **kwargs):
+        start, press = self.opened
+        if not press.answered:
+            return super().post(request, *args, **kwargs)
+        # The first post may have moved the workflow past the step it was pressed from.
+        if (answer := posted_answer(request)) is not None:
+            return self._replay(answer)
+        if scripted(request):
+            return refusal_response(press.answered[0])
+        return self._page(start, press, status=409)
 
-        target = "" if target is None else str(target)
+    @override
+    def _answered(self, form, ran):
+        return self._refuse(form, ran) if isinstance(ran, Refused) else self._went(form, *ran)
+
+    @override
+    def _replay(self, answer):
+        return self._went(self.form, answer, replayed=True)
+
+    def _went(self, form, result: dict[str, Any], replayed: bool):
+        """Where a press that ran goes (``_landing``), else this page, showing its result."""
+
+        request, target = self.request, str(self.target() or "")
         if landing := self._landing(result, target):
             if _started(result) and not result.get("message"):
                 # The work stands on its own page, so the toast says only that it was asked for, as the button said it.

@@ -13,6 +13,7 @@ from hq.platform.application.capabilities import validate_command
 from hq.platform.application.command_fields import Day, ForAgents
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.integration_specs import CapabilitySpec
+from hq.platform.application.web_writes import form_payload
 
 
 class CapabilityCommandFormTests(SimpleTestCase):
@@ -31,7 +32,7 @@ class CapabilityCommandFormTests(SimpleTestCase):
                 "example.check.run", "Check it.", "remote_write", "example.write", command, lambda command: {}
             )
 
-        self.assertEqual(set(command_form_class(spec(ExampleCommand)).payload_names), {"note"})
+        self.assertEqual(set(command_form_class(spec(ExampleCommand)).payload_schema), {"note"})
         with self.assertRaises(ValueError):
             command_form_class(spec(ExampleAsked))
 
@@ -49,7 +50,7 @@ class CapabilityCommandFormTests(SimpleTestCase):
         form = command_form_class(spec, fields=("targets",))(QueryDict("targets=3.50&targets=3.75"))
 
         self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(validate_command(spec, form.command_payload).targets, (Decimal("3.50"), Decimal("3.75")))
+        self.assertEqual(validate_command(spec, form_payload(form, spec)).targets, (Decimal("3.50"), Decimal("3.75")))
 
 
 class DayTests(SimpleTestCase):

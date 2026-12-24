@@ -32,7 +32,6 @@ from .labels import restates
 from .moments import Elapsed, Span
 from .projection import projected
 from .quoted import Quoted
-from .record_errors import Sentence, worded
 from .routes import reverse
 from .tone import Phrase, Tone, Toned
 from .ui import button_classes, ended
@@ -433,11 +432,6 @@ class AskMixin:
     def target(self) -> str | None:
         return None
 
-    def cannot(self) -> Sentence:
-        """Why the person cannot ask at all, before anything runs; "" when they can."""
-
-        return worded("")
-
     def answered(self, request: HttpRequest) -> HttpResponse:
         """What the page's script is answered with once the ask ran: the page
         it was pressed on, which draws the control from what is stored."""
@@ -449,11 +443,6 @@ class AskMixin:
         page again (``answered``), or a refusal's sentence. To a plain form
         post: back there, and the ask's sentence."""
 
-        if cannot := self.cannot():
-            if scripted(request):
-                return refusal_response(Refused(cannot, code=Code.FORBIDDEN))
-            messages.error(request, cannot)
-            return redirect(self.went_back(request))
         # A script's ask is answered with the control drawn again, so its
         # answer's sentence is said only to a plain post, and work that failed
         # as it was asked, which nothing stores, is said as a refusal.

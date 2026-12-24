@@ -9,10 +9,9 @@ once, as a token's write does. A refused answer is
 
 import json
 import secrets
-from collections.abc import Iterable
-from dataclasses import fields
+from collections.abc import Iterable, Mapping
 from functools import cache
-from typing import Any, TypeAliasType, Unpack, get_type_hints
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeAliasType, Unpack, get_type_hints
 
 from django.contrib import messages
 from django.core.exceptions import ImproperlyConfigured
@@ -28,16 +27,36 @@ from . import capabilities
 from .call_envelope import Beside
 from .capabilities import Ran, enveloped, first_answer, run_capability
 from .forms import file_as_sent
-from .integration_specs import command_adapter, command_schema
+from .integration_specs import STALE_WRITE_KEYWORD, capability_schema, command_adapter
 from .json_schemas import fields as whole_fields
 from .security import web_principal
 from .sequence_steps import INSTANCE
 lazy from .record_errors import Refused
 lazy from .records.commands import records_for
 
+if TYPE_CHECKING:
+    from .integration_specs import CapabilitySpec
+
 # The hidden field the key travels in: a name no command declares, like the
 # command form's other fields of its own.
 RETRY_KEY_FIELD = "__retry_key"
+# The hidden field a form's page names ``drawn_holding`` in.
+DRAWN_FIELD = "__drawn_holding"
+
+# What a field left blank holds: a closed object's, when every field it holds was.
+_BLANK: tuple[object, ...] = (None, "", [], {})
+
+# Between a closed object's name and each of its fields' names in the form,
+# so ``parameters.cache`` is the ``cache`` the ``parameters`` object holds.
+INSIDE = "."
+
+
+class Child(NamedTuple):
+    """One field of an object a form fills: its name, and whether it must be sent and may be null."""
+
+    name: str
+    asked: bool
+    nullable: bool
 
 
 def new_key() -> str:
@@ -174,32 +193,89 @@ def posted_answer(request: HttpRequest) -> dict[str, Any] | None:
     return answer
 
 
-def form_payload(form: BaseForm, command: type) -> dict[str, Any]:
-    """A valid form's values as ``command``'s payload, the JSON every door sends.
+def _beside(name: str) -> bool:
+    """Whether a form's field ``name`` is the call's or the page's, never the command's."""
 
-    A record a field chose is sent by its key, the field its domain names it
-    by, and a file picked as ``file_as_sent`` makes it. A field the command
-    does not take is left out when it holds what the form was drawn with (a
-    stored file not replaced), and refused when it changed, since its value
-    would be lost.
+    return name.startswith("__") or name in {"next", STALE_WRITE_KEYWORD}
+
+
+def drawn_holding(form: BaseForm) -> tuple[str, ...]:
+    """The fields ``form`` may be sent without that it was drawn holding a value in.
+
+    Its page posts them back (``DRAWN_FIELD``), so a form drawn again after a
+    refusal says what the first drawing held. A file is left out, since its
+    control sends nothing for the file kept, and so is a value never drawn
+    back, a key.
     """
 
-    takes = {field.name for field in fields(command)}
-    lost = [name for name in form.changed_data if name in form.cleaned_data and name not in takes]
+    if form.is_bound:
+        return tuple(str(form.data.get(DRAWN_FIELD) or "").split())
+    return tuple(
+        bound.name
+        for bound in form
+        if not (bound.field.required or bound.field.widget.needs_multipart_form or _beside(bound.name))
+        and (value := bound.value()) not in _BLANK
+        and bound.field.widget.format_value(value) is not None
+    )
+
+
+def form_payload(form: BaseForm, spec: CapabilitySpec, *, pressed: bool = False) -> dict[str, Any]:
+    """A valid form's values as ``spec``'s payload, the JSON every door sends.
+
+    A record a field chose is sent by its key, the field its domain names it
+    by, and a file picked as ``file_as_sent`` makes it. A field left blank
+    clears what the form was drawn holding (``drawn_holding``), as null where
+    the command takes one. One drawn blank, or that the post does not say held
+    a value, is left out, as a caller leaves it out: it takes its default, or
+    an update keeps it. So is one the command cannot hold empty (an amount). A
+    form ``pressed`` posts only what its control sends, so a field that leaves
+    out is no blank.
+
+    A field the command does not take is left out when it holds what the form
+    was drawn with, and refused when it changed, since its value would be lost.
+    """
+
+    schema = capability_schema(spec)
+    takes, required = whole_fields(schema), schema.get("required", ())
+    held = drawn_holding(form)
+    lost = [
+        name
+        for name in form.changed_data
+        if name in form.cleaned_data and name.partition(INSIDE)[0] not in takes and not _beside(name)
+    ]
     if lost:
-        raise ImproperlyConfigured(f"{command.__name__} takes no {', '.join(lost)}, which {type(form).__name__} sends.")
-    # A field left blank that the command cannot hold empty (an amount) is
-    # left out, as a caller leaves it out: it takes its default, or an update keeps it.
-    nullable = {name for name, field in whole_fields(command_schema(command)).items() if _takes_null(field)}
-    sent = {
-        name: _as_sent(value)
-        for name, value in form.cleaned_data.items()
-        if name in takes and (value is not None or name in nullable)
-    }
-    return json.loads(json.dumps(sent, cls=DjangoJSONEncoder))
+        raise ImproperlyConfigured(f"{spec.name} takes no {', '.join(lost)}, which {type(form).__name__} sends.")
+    posted = {name.partition(INSIDE)[0] for name in (*form.data, *held)}
+    # A value the form makes from controls of its own (a week from a choice a
+    # day) held one where any of those did.
+    made = any(name.partition(INSIDE)[0] not in takes for name in held)
+    # Each closed object the form draws as its own fields (``CapabilityCommandForm.nested``).
+    nested: Mapping[str, tuple[Child, ...]] = getattr(form, "nested", {})
+
+    def filled(within: str, children: Iterable[Child]) -> dict[str, Any]:
+        found = {}
+        for name, asked, nullable in children:
+            path = f"{within}{name}"
+            value = filled(f"{path}{INSIDE}", nested[path]) if path in nested else _as_sent(form.cleaned_data.get(path))
+            if value in _BLANK and not asked and not (path in held if path in form.fields else made):
+                continue
+            if value == "" and nullable:
+                value = None
+            if value is not None or nullable:
+                found[name] = value
+        return found
+
+    drawn = (
+        Child(name, name in required, takes_null(field))
+        for name, field in takes.items()
+        if (name in form.cleaned_data or name in nested) and (name in posted or not pressed)
+    )
+    return json.loads(json.dumps(filled("", drawn), cls=DjangoJSONEncoder))
 
 
-def _takes_null(field: dict[str, Any]) -> bool:
+def takes_null(field: dict[str, Any]) -> bool:
+    """Whether a field of this schema may be null."""
+
     arms = field.get("anyOf", [field])
     return any(arm.get("type") == "null" or not {"type", "$ref", "enum"} & arm.keys() for arm in arms)
 

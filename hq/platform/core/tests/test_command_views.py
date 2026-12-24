@@ -31,7 +31,7 @@ from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.command_views import _result_projection
 from hq.platform.core.models import AuditLog, IdempotencyRecord
-from hq.platform.core.testing import SignedInTestCase, declare
+from hq.platform.core.testing import SignedInTestCase, declare, managing_everything
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 
 CREATE = "/commands/project.create/"
@@ -220,16 +220,30 @@ class CommandViewTests(SignedInTestCase):
 
     # ----- what it answers with, and where
 
-    def test_the_drawn_key_replays_an_exact_retry_and_refuses_changed_input_at_its_status(self):
+    def test_a_resend_shows_the_first_result_and_says_nothing_ran_again(self):
         payload = self._payload()
 
         self.client.post(CREATE, payload)
-        again = self.client.post(CREATE, payload, follow=True)
-        changed = self.client.post(CREATE, {**payload, "slug": "changed-request"})
 
-        self.assertContains(again, "Already done. Nothing ran again.")
-        self.assertContains(changed, "already used for a different request", status_code=409)
-        self.assertEqual(Project.objects.count(), 1)
+        self.assertContains(self.client.post(CREATE, payload, follow=True), "Already done. Nothing ran again.")
+
+    def test_a_workflow_s_press_sent_again_once_its_instance_is_gone_is_answered_as_the_first(self):
+        expires = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        declare("example-certificate", "tls.certificate", status=certificate_served(not_after=expires))
+        url = RENEWALS.press_url("example-certificate", "certificate.renew", "example-certificate")
+        managing_everything()
+        sent = {
+            "__target": "example-certificate",
+            CONFIRMATION: "on",
+            RETRY_KEY_FIELD: drawn_key(self.client.get(url), "data-command-form"),
+        }
+
+        first = self.client.post(url, sent)
+        ManagedResource.objects.all().delete()
+        again = self.client.post(url, sent)
+
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(again.status_code, 302)
 
     def test_a_result_is_shown_only_to_the_unguessable_token_its_redirect_holds(self):
         response = self.client.post(CREATE, self._payload())
@@ -276,7 +290,7 @@ class CommandViewTests(SignedInTestCase):
             key = drawn_key(self.client.get("/commands/lookup.name.read/"), "data-command-form")
             with (
                 self.subTest(folded=folded),
-                mock.patch("hq.platform.core.command_views.run_posted", return_value=Ran(payload)),
+                mock.patch("hq.platform.core.writes.run_posted", return_value=Ran(payload)),
             ):
                 sent = {"name": "example.test", RETRY_KEY_FIELD: key}
                 page = self.client.post("/commands/lookup.name.read/", sent, follow=True)

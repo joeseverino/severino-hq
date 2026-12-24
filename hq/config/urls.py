@@ -13,6 +13,9 @@ lazy from debug_toolbar.toolbar import debug_toolbar_urls
 
 from hq.domains.projects.views import PostureView, WatchingView
 from hq.platform.application.action_items import PRESS_EACH, RESTORE, SET_ASIDE
+from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLOCK
+from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
+from hq.platform.application.appearance import SET_THEME
 from hq.platform.application.denials import REFUSED_CREDENTIALS
 from hq.platform.application.host_sections import HOST_DOMAINS
 from hq.platform.application.plugins import installed_plugins
@@ -43,10 +46,6 @@ from hq.platform.core.static import root_icon
 from hq.platform.core.views import (
     AddressFragmentLookUpView,
     AddressLookUpView,
-    AgentAccessView,
-    AgentBlockView,
-    AgentDeviceApprovalView,
-    AgentDeviceBlockView,
     AgentGrantView,
     AgentPolicyView,
     AvatarView,
@@ -56,11 +55,10 @@ from hq.platform.core.views import (
     HQView,
     PublicAddressView,
     SearchView,
-    ThemeView,
     ThrottledLoginView,
 )
 from hq.platform.core.write_bounds import NOTHING, Bound, writes
-from hq.platform.core.writes import PressEach
+from hq.platform.core.writes import CommandPress, PressEach
 
 
 def public(urlconf: str, first: Bound, *rest: Bound):
@@ -125,15 +123,31 @@ urlpatterns = [
         name="action_items_bring_back",
     ),
     path("demo/", DemoModeView.as_view(), name="demo_mode"),
-    path("agent-access/", AgentAccessView.as_view(), name="agent_access"),
-    path("theme/", ThemeView.as_view(), name="theme"),
+    path(
+        "agent-access/",
+        CommandPress.as_view(submits=SET_AGENT_ACCESS, success_url_name="dashboard"),
+        name="agent_access",
+    ),
+    path("theme/", CommandPress.as_view(submits=SET_THEME, success_url_name="dashboard"), name="theme"),
     path("avatar/<str:digest>/", AvatarView.as_view(), name="avatar"),
     path("agents/", AgentPolicyView.as_view(), name="agent_policy"),
     path("agents/add/", AddAgentView.as_view(), name="agent_add"),
-    path("agents/block/", AgentBlockView.as_view(), name="agent_block"),
+    path(
+        "agents/block/",
+        CommandPress.as_view(submits=SET_AGENT_BLOCK, success_url_name="agent_policy"),
+        name="agent_block",
+    ),
     path("agents/grants/<str:client_id>/", AgentGrantView.as_view(), name="agent_grant"),
-    path("agents/agent-devices/approval/", AgentDeviceApprovalView.as_view(), name="agent_device_approval"),
-    path("agents/agent-devices/block/", AgentDeviceBlockView.as_view(), name="agent_device_block"),
+    path(
+        "agents/agent-devices/approval/",
+        CommandPress.as_view(submits=APPROVE_AGENT_DEVICE, success_url_name="agent_policy"),
+        name="agent_device_approval",
+    ),
+    path(
+        "agents/agent-devices/block/",
+        CommandPress.as_view(submits=BLOCK_AGENT_DEVICE, success_url_name="agent_policy"),
+        name="agent_device_block",
+    ),
     path("connection/", ConnectionPageView.as_view(), name="connection"),
     path("hq/", HQView.as_view(), name="hq_self"),
     path("design/", DesignView.as_view(), name="design"),

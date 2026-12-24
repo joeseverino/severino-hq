@@ -25,7 +25,6 @@ from hq.platform.application import (
 from hq.platform.application.action_links import Press
 from hq.platform.application.agent_access import REMOVE_AGENT, SET_AGENT_ACCESS, SET_AGENT_BLOCK, SET_AGENT_GRANT
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
-from hq.platform.application.appearance import SET_THEME
 from hq.platform.application.avatars import avatar_of
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_center import command_center
@@ -161,34 +160,6 @@ class DemoModeView(CommandPress):
     success_url_name = "dashboard"
 
 
-class AgentAccessView(CommandPress):
-    """Pause or resume every agent. The form sends a state, never a toggle."""
-
-    submits = SET_AGENT_ACCESS
-    success_url_name = "dashboard"
-
-
-class AgentBlockView(CommandPress):
-    """Block or allow one agent's client. The form sends a state, never a toggle."""
-
-    submits = SET_AGENT_BLOCK
-    success_url_name = "agent_policy"
-
-
-class AgentDeviceApprovalView(CommandPress):
-    """Approve one device an agent called from, or withdraw the approval."""
-
-    submits = APPROVE_AGENT_DEVICE
-    success_url_name = "agent_policy"
-
-
-class AgentDeviceBlockView(CommandPress):
-    """Block one device an agent called from, or let it back in."""
-
-    submits = BLOCK_AGENT_DEVICE
-    success_url_name = "agent_policy"
-
-
 def _set(
     command: str, state: str, target: dict[str, str], name: str, value: str, primary: bool = False
 ) -> PageAction | None:
@@ -296,13 +267,6 @@ class AgentGrantView(CommandPress):
     submits = SET_AGENT_GRANT
     target_argument = "client_id"
     success_url_name = "agent_policy"
-
-
-class ThemeView(CommandPress):
-    """Choose system, light or dark. The form sends a choice, never a toggle."""
-
-    submits = SET_THEME
-    success_url_name = "dashboard"
 
 
 class AvatarView(View):

@@ -1,9 +1,11 @@
 from django.urls import path
 
+from hq.platform.application.adoption import ADOPT
 from hq.platform.application.app_update_approval import APPLY, APPROVE
 from hq.platform.application.app_update_open import FIX, OPEN
 from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
+from hq.platform.core.writes import CommandPress
 
 from . import (
     approval_views,
@@ -104,7 +106,7 @@ urlpatterns = [
     # above and would otherwise be adoptable only through the API.
     path(
         "adopt/record/<str:kind>/<str:token>/",
-        resource_form_views.AdoptRecordView.as_view(),
+        CommandPress.as_view(submits=ADOPT, success_url_name="control_plane:list"),
         name="adopt_record",
     ),
     path("containers/", ContainerListView.as_view(), name="containers"),

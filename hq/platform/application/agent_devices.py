@@ -274,6 +274,16 @@ def stamp(row: AgentIdentity | AgentDevice, act: Literal["approved", "blocked"],
     row.save(update_fields=[at, by])
 
 
+def set_blocked[Row: (AgentIdentity, AgentDevice)](current: Row, *, on: bool, principal: Principal) -> Row:
+    """Block an agent or one device of it, or let it back in: the row as it
+    stands after. Set, not toggled. People only."""
+
+    user = person(principal)
+    row = held(current)
+    stamp(row, "blocked", user, on=on, said="Blocked" if on else "Allowed")
+    return row
+
+
 @transaction.atomic
 def set_device_approved(
     command: AgentDeviceApprovalCommand, *, principal: Principal, current: AgentDevice
@@ -298,12 +308,10 @@ def set_device_approved(
 def set_device_blocked(
     command: AgentDeviceBlockCommand, *, principal: Principal, current: AgentDevice
 ) -> AgentDeviceBlocked:
-    """Block an agent's device, or let it back in. Set, not toggled. People only."""
+    """Block an agent's device, or let it back in (``set_blocked``)."""
 
-    user, on = person(principal), command.blocked
-    row = held(current)
-    stamp(row, "blocked", user, on=on, said="Blocked" if on else "Allowed")
-    return {"ok": True, "device": str(row.pk), "blocked": on}
+    row = set_blocked(current, on=command.blocked, principal=principal)
+    return {"ok": True, "device": str(row.pk), "blocked": command.blocked}
 
 
 def awaiting(principal: Principal) -> QuerySet[AgentDevice]:
