@@ -4,6 +4,7 @@ import contextlib
 import functools
 import itertools
 import re
+from collections.abc import Iterable
 from typing import Any, override
 
 from django.conf import settings
@@ -65,6 +66,15 @@ def free_slug(rows: models.Manager[Any], column: str, text: str, fallback: str) 
     if base not in taken:
         return base
     return next(slug for n in itertools.count(2) if (slug := f"{base}-{n}") not in taken)
+
+
+def named_in(column: str, values: Iterable[str]) -> models.Q:
+    """The audit rows whose ``column`` is one of ``values``. Few rows name a
+    record, a device or a connection, and each one's index holds those alone
+    (``AuditLog.Meta``), which SQLite takes only for a query that leaves the
+    blanks out in the index's own words."""
+
+    return models.Q(**{f"{column}__in": list(values)}) & ~models.Q(**{column: ""})
 
 
 class AuditLog(models.Model):
@@ -171,15 +181,17 @@ class AuditLog(models.Model):
         # Ascending: SQLite scans an index either way and keeps the rowid as
         # its last key, so read backwards it is a list's newest first with its
         # id tie-break (sqlite.org/queryplanner.html#_sorting_by_index).
+        # One of a column most rows leave blank holds the rest (``named_in``).
         indexes = [
             models.Index(fields=("created_at",)),
             models.Index(fields=("object_type", "object_id")),
             models.Index(fields=("action",)),
-            models.Index(fields=("connection", "created_at")),
+            models.Index(
+                fields=("connection", "created_at"), name="audit_named_connection", condition=~models.Q(connection="")
+            ),
             models.Index(fields=("actor", "created_at")),
-            models.Index(fields=("device", "created_at")),
-            models.Index(fields=("subject", "created_at")),
-            models.Index(fields=("cause",)),
+            models.Index(fields=("device", "created_at"), name="audit_named_device", condition=~models.Q(device="")),
+            models.Index(fields=("subject", "created_at"), name="audit_named_subject", condition=~models.Q(subject="")),
             models.Index(fields=("trace", "created_at")),
         ]
 

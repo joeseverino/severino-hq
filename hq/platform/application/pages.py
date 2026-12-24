@@ -12,7 +12,6 @@ from dataclasses import KW_ONLY, dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack, overload, override
 from urllib.parse import urlsplit
-from weakref import WeakKeyDictionary
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser
@@ -887,16 +886,15 @@ def page_reader() -> Principal | None:
     return offering_for(request).reader if request is not None else replace(cli_principal(), interface=WEB_INTERFACE)
 
 
-# One Offering for each request, so its reader's principal is built once for
-# the nav, the head and every remedy the page draws, however many links each asks of.
-_OFFERINGS: WeakKeyDictionary[HttpRequest, Offering] = WeakKeyDictionary()
-
-
 def offering_for(request: HttpRequest) -> Offering:
-    """The links HQ offers the person ``request`` is for, built again if a sign-in changed who that is."""
+    """The links HQ offers the person ``request`` is for, built again if a sign-in changed who that is.
+
+    Kept on the request, so its reader's principal is built once for the nav, the head and every remedy the page
+    draws, and goes with it: the person holds the request that names them, so a table beside it would hold both.
+    """
 
     user = signed_in(request)
-    kept = _OFFERINGS.get(request)
+    kept: Offering | None = request.__dict__.get("_offering")
     if kept is None or kept.user is not user:
-        kept = _OFFERINGS[request] = Offering(user)
+        kept = request.__dict__["_offering"] = Offering(user)
     return kept

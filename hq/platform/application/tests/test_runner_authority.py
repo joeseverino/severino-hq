@@ -7,7 +7,6 @@ runner."""
 from django.test import TestCase
 
 from hq.platform.core.models import AuditLog, Revision
-from hq.platform.search_index.models import SearchDocument
 
 from ..capabilities import capability_registry, execute_capability
 from ..integration_specs import IDEMPOTENCY_FIELD, CapabilitySpec
@@ -80,8 +79,8 @@ class RefusedAtTheRunnerTests(TestCase):
         self.assertTrue(any(name in result["error"]["message"] for name in named), result)
         after = _written()
         moved = {table for table in after.keys() | before.keys() if after.get(table) != before.get(table)}
-        # The refusal itself is recorded, and indexed for search, and nothing else.
-        self.assertLessEqual(moved, {AuditLog._meta.db_table, SearchDocument._meta.db_table})
+        # The refusal itself is recorded, and nothing else.
+        self.assertLessEqual(moved, {AuditLog._meta.db_table})
         self.assertEqual(
             set(AuditLog.objects.order_by("pk")[audited:].values_list("action", flat=True)),
             {AuditLog.Action.DENIED},

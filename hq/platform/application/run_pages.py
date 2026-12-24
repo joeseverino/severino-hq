@@ -13,7 +13,7 @@ from .command_routes import command_url
 from .doors import NOBODY
 from .entity_links import EntityLink, entity_link
 from .history import ENTRIES, asked_by, chain_url, chains_made
-from .instance_rows import may_read
+from .instance_rows import way
 from .labels import Listed
 from .linked import Linked
 from .moments import moment
@@ -28,6 +28,7 @@ from .run_evidence import RunEvidence
 from .run_preview import MachinePreview, Part
 from .run_reads import evidence_of
 from .security import web_principal
+from .sequences import named
 from .tables import Cell, Fact, Piece
 from .work_runs import worked_for
 lazy from .instances import workflow_of
@@ -101,10 +102,11 @@ def workflow_for(work: OperationRequest | ApprovalRequest, *, user: Any) -> Enti
     its page (``instances.workflow_of``), whether or not it ended: what its own
     page's trail leads back to."""
 
-    row, link = work.instance, workflow_of(work)
-    if row is None or link is None or not may_read(row, web_principal(user)):
-        return None
-    return EntityLink(row.title, link.url)
+    row = work.instance
+    spec = named(row.workflow) if row is not None else None
+    found = way(spec, row, web_principal(user)) if spec is not None and row is not None else None
+    link = workflow_of(work)
+    return EntityLink(found.about, link.url) if found is not None and link is not None else None
 
 
 def _declared_reading(record: Mapping[str, Any]) -> Fact:

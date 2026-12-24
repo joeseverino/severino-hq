@@ -21,6 +21,7 @@ STANDS = (
     "CREATE INDEX example_by_size ON example_thing (size)",
     "CREATE UNIQUE INDEX example_one_name ON example_thing (name) WHERE size IS NULL",
     "CREATE TRIGGER example_counts AFTER INSERT ON example_thing BEGIN SELECT 1; END",
+    'CREATE VIEW example_words AS SELECT name FROM "example_thing"',
 )
 
 
@@ -28,6 +29,7 @@ def remade(sql: str) -> tuple[str, ...]:
     """The table made again as ``sql`` says, as Django remakes one on SQLite, with what else stood on it."""
 
     return (
+        "DROP VIEW example_words",
         sql.replace("example_thing", "new__example_thing", 1),
         "DROP TABLE example_thing",
         "ALTER TABLE new__example_thing RENAME TO example_thing",
@@ -82,6 +84,7 @@ class SchemaOverlapTests(TestCase):
             ("a check changed past a quoted parenthesis", "check-changed", remade(THING.replace("< 9", "< 8"))),
             ("a check gone", "check-changed", remade(THING.replace(' CHECK ("size" >= 0)', ""))),
             ("a reference on an old column", "reference-added", remade(THING.replace("NOT NULL, size", "NOT NULL REFERENCES example_maker (code), size"))),
+            ("the words of a view", "trigger-changed", ("DROP VIEW example_words", 'CREATE VIEW example_words AS SELECT size FROM "example_thing"')),
             ("a trigger", "trigger-changed", ("CREATE TRIGGER example_refuses BEFORE DELETE ON example_thing BEGIN SELECT 1; END",)),
             ("an operation that adds", "", (), adds),
             ("a column emptied and made again", "data-rewritten", ("ALTER TABLE example_thing DROP COLUMN maker_id", "ALTER TABLE example_thing ADD COLUMN maker_id integer NULL REFERENCES example_maker (id)"), RemoveField("thing", "maker"), adds),

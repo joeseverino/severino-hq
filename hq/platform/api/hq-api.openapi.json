@@ -19589,7 +19589,7 @@
             "type": "string"
           },
           "audit": {
-            "description": "The audit log narrowed to the chain it arrived in, which the reads it asked join; empty for none.",
+            "description": "The audit log narrowed to the chain it arrived in, which the reads it asked join; empty while no row is in it.",
             "type": "string"
           },
           "delivery_id": {

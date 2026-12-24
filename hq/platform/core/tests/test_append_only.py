@@ -30,6 +30,7 @@ class AppendOnlyTests(TestCase):
         )
         rows = AuditLog.objects.filter(pk=row.pk)
         table = connection.ops.quote_name(AuditLog._meta.db_table)
+        columns = ", ".join(field.column for field in AuditLog._meta.concrete_fields if not field.generated)
 
         def sql(statement: str) -> None:
             with connection.cursor() as cursor:
@@ -44,6 +45,10 @@ class AppendOnlyTests(TestCase):
             ("delete", rows.delete),
             ("raw update", lambda: sql(f"UPDATE {table} SET message = 'rewritten' WHERE id = %s")),
             ("raw delete", lambda: sql(f"DELETE FROM {table} WHERE id = %s")),
+            (
+                "raw replace",
+                lambda: sql(f"REPLACE INTO {table} ({columns}) SELECT {columns} FROM {table} WHERE id = %s"),
+            ),
         ):
             with (
                 self.subTest(name),

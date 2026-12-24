@@ -507,16 +507,17 @@ class SequenceSpec[Subject]:
 
     def live(self, row: WorkflowInstance, reader: Principal | None = None) -> Sequence:
         """The way of the open instance ``row`` as ``reader`` may read it,
-        under the title it was opened with: said by its work alone, or by the
-        request it was opened for, once nothing HQ reads says it (its record
-        is gone), so its page always has one."""
+        named for what it does now, or by the finding it was started from:
+        said by its work alone, or by the request it was opened for, once
+        nothing HQ reads says it (its record is gone), so its page always has one."""
 
         subject = self.being(row, self._holds(reader).get(row.key))
         if subject is not None and (sequence := self.of(subject, row.key)).steps:
             return replace(sequence, about=row.title or sequence.about)
         work = (Step(each.title, standing(each), by=HOST) for each in reversed(row.runs))
         asked = (Step(self.steps[0].title, approval_of(held), held=str(held.pk)) for held in row.requests[:1])
-        return Sequence(row.name, row.title, tuple(work) or tuple(asked))
+        newest = next(iter((*row.runs, *row.requests)), "")
+        return Sequence(row.name, row.title or str(newest), tuple(work) or tuple(asked))
 
     def open(self) -> Mapping[str, WorkflowInstance]:
         """Each open instance of this workflow, by its key."""

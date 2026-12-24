@@ -43,7 +43,13 @@ from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDAT
 from hq.platform.application.approvals import APPROVE, is_held
 from hq.platform.application.automation_adoption import ADOPT, AdoptedProcedure, catch_up, judged, operation_registry
 from hq.platform.application.automation_catalog import SourceCatalog
-from hq.platform.application.automation_runs import asks_nothing, capability_name, resource_key, run_profile
+from hq.platform.application.automation_runs import (
+    APPLY as APPLY_PREVIEW,
+    asks_nothing,
+    capability_name,
+    resource_key,
+    run_profile,
+)
 from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN, preview_heads, queue_scan
 from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbeat, note_automation
 from hq.platform.application.capabilities import run_capability
@@ -576,11 +582,13 @@ EARLIER_HEAD = hexed("playbooks", "earlier head", length=40)
 NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
 PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
+_APPLYING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/applying-head")
 _STALE = uuid5(NAMESPACE_URL, "https://example.com/stale-preview")
 # An app's Compose file, which the pull releases and no playbook reads, and
 # the role host.yml plays.
 RELEASED = "compose/photos/compose.yaml"
 HOST_ROLE = "roles/host/tasks/main.yml"
+_ROLE = {HOST_ROLE: "changed"}
 DISK_ROLE = "roles/disk/tasks/main.yml"
 
 
@@ -635,13 +643,10 @@ def _read_again(at: datetime) -> None:
         preview_heads(principal=hq)
 
 
-def head_superseded(person: Principal) -> None:
+def _heads_previewed(person: Principal, ended: Ended) -> None:
     """The procedure HQ previews at each head adopted by ``person`` on the
-    server: HQ's own preview failed at the head before the newest and again
-    at the newest, which changed its role and was adopted, and ``person``'s
-    preview at the newest passed since, saying nothing would change. A head
-    since moves only an app's pin, which nothing HQ runs reads: it waits for
-    no adoption and is previewed by nobody."""
+    server, and HQ's own preview ended as ``ended`` at the head before the
+    newest and again at the newest, which changed its role and was adopted."""
 
     _adopt(
         _scanned("example-scan-host-apply", _host_catalog(HOST_REVISION), "Read the playbooks.", timedelta(days=1)),
@@ -653,19 +658,44 @@ def head_superseded(person: Principal) -> None:
     previews = OperationRequest.objects.filter(
         resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
     )
-    role = {HOST_ROLE: "changed"}
+    for head, ago, changed in ((EARLIER_HEAD, timedelta(hours=6), {}), (NEWEST_HEAD, timedelta(hours=3), _ROLE)):
+        amend(REPOSITORY_KIND, change={"head": {"sha": head}}, repository=SOURCE_REPOSITORY)
+        scan = _scanned(f"example-scan-{head}", _host_catalog(head, **changed), "Read the playbooks.", ago)
+        if changed:
+            if [change.key for change in judged(scan.result["proposal"]).changes] != [HOST_APPLY]:
+                raise RuntimeError("A change to the role host.yml plays waits to adopt more than its playbook.")
+            _adopt(scan, person)
+        _read_again(scan.created_at)
+        run = previews.get()
+        OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
+        _carry_out(run, scan.created_at, _reported(ended))
+
+
+def head_applying(person: Principal) -> None:
+    """HQ's preview of the newest head passed with changes
+    (``_heads_previewed``), and the apply ``person`` pressed from it four
+    minutes ago runs on the server."""
+
+    with numbered(_APPLYING_HEAD):
+        _heads_previewed(person, HOST_CHANGES)
+        preview = _previews().latest("created_at")
+        at = timezone.now() - timedelta(minutes=4)
+        with stamped(lambda *_: {"created_at": at}), doors.request(f"/commands/{APPLY_PREVIEW}/"):
+            asked = {"operation_id": str(preview.pk)}
+            answer = _ran(APPLY_PREVIEW, asked, principal=person, key=f"example-apply-{preview.pk}")
+        run = OperationRequest.objects.get(pk=answer["operation"]["id"])
+        OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
+        _carry_out(run, at, _working((("Start the host unit for the revision and wait for it to end", "started", ""),)))
+
+
+def head_superseded(person: Principal) -> None:
+    """HQ's own preview failed at the newest head (``_heads_previewed``),
+    and ``person``'s preview at it passed since, saying nothing would change.
+    A head since moves only an app's pin, which nothing HQ runs reads: it
+    waits for no adoption and is previewed by nobody."""
+
     with numbered(_HEADS):
-        for head, ago, changed in ((EARLIER_HEAD, timedelta(hours=6), {}), (NEWEST_HEAD, timedelta(hours=3), role)):
-            amend(REPOSITORY_KIND, change={"head": {"sha": head}}, repository=SOURCE_REPOSITORY)
-            scan = _scanned(f"example-scan-{head}", _host_catalog(head, **changed), "Read the playbooks.", ago)
-            if changed:
-                if [change.key for change in judged(scan.result["proposal"]).changes] != [HOST_APPLY]:
-                    raise RuntimeError("A change to the role host.yml plays waits to adopt more than its playbook.")
-                _adopt(scan, person)
-            _read_again(scan.created_at)
-            run = previews.get()
-            OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
-            _carry_out(run, scan.created_at, _reported(HOST_PREVIEW_FAILED))
+        _heads_previewed(person, HOST_PREVIEW_FAILED)
         _asked(
             operation_registry()[HOST_APPLY],
             MACHINE,
@@ -677,10 +707,10 @@ def head_superseded(person: Principal) -> None:
             check=True,
         )
         amend(REPOSITORY_KIND, change={"head": {"sha": PINNED_HEAD}}, repository=SOURCE_REPOSITORY)
-        pinned = _host_catalog(PINNED_HEAD, **role, **{RELEASED: "pinned"})
+        pinned = _host_catalog(PINNED_HEAD, **_ROLE, **{RELEASED: "pinned"})
         scan = _scanned("example-scan-pinned", pinned, "Read the playbooks.", timedelta(minutes=30))
         _read_again(scan.created_at)
-    if previews.exists() or judged(scan.result["proposal"]).changes:
+    if _previews().filter(state=OperationRequest.State.QUEUED).exists() or judged(scan.result["proposal"]).changes:
         raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")
 
 

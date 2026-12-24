@@ -11,7 +11,7 @@ from django.db.models import Model, Q, QuerySet
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.platform.core.audit import audit_events, audited_labels
-from hq.platform.core.models import AuditLog
+from hq.platform.core.models import AuditLog, named_in
 lazy from hq.platform.application.references import reference_to
 
 
@@ -25,7 +25,7 @@ def record_timeline(*keys: str) -> QuerySet[AuditLog]:
         str(pk) for pk in OperationRequest.objects.filter(resource__key__in=keys).values_list("pk", flat=True)
     ]
     about = (
-        Q(subject__in=keys)
+        named_in("subject", keys)
         | Q(object_type=labels[ManagedResource], object_id__in=resources)
         | Q(object_type=labels[OperationRequest], object_id__in=operations)
         | Q(object_type=labels[ApprovalRequest], object_id__in=approvals)
@@ -50,5 +50,5 @@ def row_timeline(row: Model) -> QuerySet[AuditLog]:
     about = Q(object_type=label, object_id=str(row.pk))
     # A row of a model that declares ``referable`` is named by others' rows too.
     with suppress(LookupError):
-        about |= Q(subject=str(reference_to(row)))
+        about |= named_in("subject", [str(reference_to(row))])
     return audit_events().filter(about).order_by("created_at", "pk")

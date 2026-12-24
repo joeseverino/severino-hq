@@ -124,9 +124,9 @@ EXTERNAL = frozenset(TOLD_BY)
 def read_request_type() -> str:
     """What the log calls an ask for a fresh reading.
 
-    HQ records one each time a page asks the controller to read, and removes
-    it when the reading arrives. Neither is a change to anything he runs, so
-    the log leaves them out until asked.
+    A person's or an agent's is recorded as it is asked and as it is
+    answered. Neither is a change to anything HQ manages, so the log leaves
+    them out until asked. What HQ asks of itself leaves no row.
     """
 
     return audited_labels()[ReadRequest]

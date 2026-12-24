@@ -663,6 +663,8 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(seeded_updates.updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
+    # HQ's preview of the newest head ended, and the apply a person pressed from it runs.
+    "head-applying": _on_estate(lambda owner: example_estate.automation.head_applying(web_principal(owner))),
     # A head whose change to its playbook waits for a person, which HQ has not previewed.
     "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
     # A person's passed preview of a head whose change to its playbook was adopted since, and HQ's preview after it.

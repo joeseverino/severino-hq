@@ -1,11 +1,15 @@
 """The events HQ was told of, as a readable resource: the one list its page,
 the API and MCP's ``list_resource`` read."""
 
+from collections.abc import Mapping
 from typing import Annotated, Any, TypedDict, override
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q, QuerySet, Value
+from django.db.models.expressions import Expression
+from django.db.models.functions import Concat, Replace, Substr
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
+from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.platform.core.tracing import chain_of
@@ -17,7 +21,7 @@ from .labels import field_label
 from .page_reads import here
 from .projection import iso
 from .resources import several_like
-from .search_contracts import SearchDefinition
+from .search_contracts import SearchDefinition, lines, said
 from .security import Capability
 from .tone import words_and_tone
 from .ui import ended
@@ -63,7 +67,9 @@ class InboundEventItem(TypedDict):
     applied_at: Annotated[str, DateTime(), Describe("When HQ stored it, an ISO 8601 date-time.")]
     audit: Annotated[
         str,
-        Describe("The audit log narrowed to the chain it arrived in, which the reads it asked join; empty for none."),
+        Describe(
+            "The audit log narrowed to the chain it arrived in, which the reads it asked join; empty while no row is in it."
+        ),
     ]
 
 
@@ -89,9 +95,30 @@ class EventSearchDefinition(SearchDefinition):
     def title(self, instance: Any) -> str:
         return event_title(instance.provider, instance.event, instance.subject)
 
+    @override
+    def words(self) -> Mapping[str, Expression]:
+        provider = said("provider", {name: provider_label(name) for name in sorted(INBOUND)})
+        subject = said("subject")
+        # What systemd escapes in a unit's name, as a person reads it (``SystemdName.said``).
+        for mark in "-@ ":
+            subject = Replace(subject, Value(f"\\x{ord(mark):02x}"), Value(mark))
+        return {
+            "title": Concat(provider, Value(" "), said("event"), Value(" on "), subject),
+            "identifiers": lines(said("delivery_id")),
+            "body": lines(),
+        }
+
+
+def events() -> QuerySet[InboundEvent]:
+    """Every event, each with whether the audit log holds a row of the chain
+    it arrived in: HQ's own asks leave none, so one that changed nothing has none."""
+
+    chain = Substr(OuterRef("traceparent"), len("00-") + 1, 32)
+    return InboundEvent.objects.annotate(audited=Exists(AuditLog.objects.filter(trace=chain)))
+
 
 def item_of(event: InboundEvent) -> InboundEventItem:
-    """``event`` as the list and a read of one answer it."""
+    """``event``, one of ``events``, as the list and a read of one answer it."""
 
     return {
         "id": event.pk,
@@ -105,7 +132,8 @@ def item_of(event: InboundEvent) -> InboundEventItem:
         "reads": list(event.reads),
         "received_at": iso(event.received_at),
         "applied_at": iso(event.applied_at),
-        "audit": chain_url(chain_of(event.traceparent)),
+        # The annotation ``events`` adds; the model has no such field.
+        "audit": chain_url(chain_of(event.traceparent)) if vars(event)["audited"] else "",
     }
 
 
@@ -155,7 +183,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "newest first: narrowed by provider, event, subject and when HQ received it.",
             Capability.READ,
             listing=ListRead(
-                StoredRead(InboundEvent, item_of, "id", example=1),
+                StoredRead(events(), item_of, "id", example=1),
                 sorts=ListSort.both("-applied_at", "Newest event", "Oldest event"),
                 filters=(
                     ListFilter(
@@ -204,7 +232,6 @@ def resources() -> tuple[ResourceSpec, ...]:
                 InboundEvent,
                 "pk",
                 (),
-                identifiers=("delivery_id",),
                 badge_field="source",
                 timestamp_field="applied_at",
             ),

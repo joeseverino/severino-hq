@@ -188,6 +188,18 @@ OPENINGS = {
         ("controller_reports_the_merge", False),
         ("person_presses_the_first", "app_update:"),
     ),
+    # Its pull request is unread past its reading's age as the merge's controller goes quiet.
+    "a merge whose controller went quiet while HQ read nothing": (
+        ("github_reads_the_pull_request", "passing", HEAD),
+        ("agent_asks_to_approve", "agent", HEAD),
+        ("person_decides", _DECISIONS[0]),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", False),
+        ("person_presses_the_first", "app_update:"),
+        ("time_passes", 25 * 60),
+        ("controller_claims_the_merge",),
+        ("time_passes", 16),
+    ),
     "an agent's update approved, merged and applied": (
         ("agent_asks_to_approve", "agent", HEAD),
         ("person_decides", _DECISIONS[0]),

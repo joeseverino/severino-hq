@@ -143,7 +143,7 @@ class RequestContextMiddleware:
             # available to anything that manages to run in the page.
             response.setdefault(
                 "Permissions-Policy",
-                "geolocation=(), microphone=(), camera=(), usb=(), payment=(), interest-cohort=()",
+                "geolocation=(), microphone=(), camera=(), usb=(), payment=()",
             )
             # Nothing here is meant to be read by another origin. Django's
             # default opener policy already isolates the browsing context;

@@ -289,8 +289,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   newest or the one adopted now; each adopted
   catalog is kept, so the history of what HQ ran from stays whole.
 - The audit log is append-only by SQLite's own rule
-  (`hq/platform/core/append_only.py`). Two triggers refuse an UPDATE or
-  DELETE of an audit row from every write path (the ORM, raw SQL, a shell).
+  (`hq/platform/core/append_only.py`). Three triggers refuse an UPDATE or
+  DELETE of an audit row, and an INSERT that would replace one (SQLite's
+  REPLACE deletes with no DELETE a trigger sees), from every write path (the
+  ORM, raw SQL, a shell).
   They let through three changes: the prune above, a deleted user's
   `SET_NULL`, and a coalesced refusal's count, which only grows, and its last
   time, which only moves forward. The triggers are installed after every

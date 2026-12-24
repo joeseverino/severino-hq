@@ -50,6 +50,12 @@ PREVIEW = (
     "   chain input {\n" + _rules(120) + "   }\n"
     f"changed: [{MACHINE}]\n"
     "\n"
+    "TASK [render_secrets : Send the tree] ***\n"
+    f"changed: [{MACHINE}]\n"
+    "\n"
+    "TASK [render_secrets : Send the tree] ***\n"
+    f"changed: [{MACHINE}]\n"
+    "\n"
     "TASK [Check the guard covers the live subnet] ***\n"
     f'fatal: [{MACHINE}]: FAILED! => {{"msg": "The guard does not cover 198.51.100.0/24"}}\n'
     "...ignoring\n"

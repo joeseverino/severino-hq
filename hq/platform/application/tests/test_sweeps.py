@@ -94,7 +94,8 @@ class SweepTests(TestCase):
     def test_a_real_change_is_seen_by_the_very_next_request(self):
         url = reverse("action_item_count")
         first = self.client.get(url)
-        record = ManagedResource.objects.earliest("pk")
+        # One nothing waits on yet, by name: a key is random, and a record already on Needs you moves no count.
+        record = ManagedResource.objects.filter(kind="machine").earliest("key")
         fault = [{"type": "Degraded", "status": True, "reason": "Failed", "message": "The provider refused it."}]
 
         for conditions, ahead_of_it in ((fault, False), (record.conditions, True)):

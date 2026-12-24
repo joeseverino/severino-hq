@@ -7,6 +7,7 @@ from functools import cache
 lazy from hq.domains.control_plane.bridge_actions import CONTROLLER
 lazy from hq.domains.jobs.runner import SCHEDULER
 lazy from hq.platform.application.agent_access import client_names
+lazy from hq.platform.core.attribution import bound
 
 from .labels import dotted
 from .quoted import Quoted
@@ -66,6 +67,18 @@ def is_hq(actor: str, interface: str) -> bool:
     its asker's own name, which may be one of HQ's."""
 
     return interface == CONTROLLER_INTERFACE or (interface == INTERNAL_INTERFACE and (actor, interface) in _machinery())
+
+
+def hq_asks() -> bool:
+    """Whether the work under way here is HQ's own (``is_hq``), a job nobody
+    but its schedule asked for included."""
+
+    here = bound()
+    if here is None:
+        return False
+    if (here.actor, here.interface) == (SCHEDULER, JOB_INTERFACE):
+        return here.person is None or here.person() is None
+    return is_hq(here.actor, here.interface)
 
 
 def interface_label(interface: str) -> str:

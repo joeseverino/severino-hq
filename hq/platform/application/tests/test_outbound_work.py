@@ -513,9 +513,11 @@ class LeftByTheStartTests(TransactionTestCase):
         self.assertEqual(set(Job.objects.values_list("state", flat=True)), {Job.State.LOST, Job.State.QUEUED})
 
     def test_the_reads_a_release_moved_are_asked_once_as_hq(self):
-        """A read asked before is asked again, its row the job's in words."""
+        """A person's read asked before is asked again, its row the job's in
+        words, and one only HQ asks for is on no record but its own."""
 
-        ProviderInventory.objects.create(kind="github.delivery", records=[], reachable=True, observed_at=timezone.now())
+        for kind in ("github.delivery", "github.repository"):
+            ProviderInventory.objects.create(kind=kind, records=[], reachable=True, observed_at=timezone.now())
         before = timezone.now() - timedelta(hours=1)
         asked = ReadRequest.objects.create(kind="github.delivery", requested_at=before)
         with outside_every_door(), held_jobs() as jobs:
@@ -529,6 +531,8 @@ class LeftByTheStartTests(TransactionTestCase):
         row = AuditLog.objects.filter(object_id=str(asked.pk), action=AuditLog.Action.UPDATED).get()
         self.assertEqual(who(row).interface, JOB_INTERFACE)
         self.assertIsNotNone(title_of(row.metadata["operation"]))
+        hqs = ReadRequest.objects.get(kind="github.repository")
+        self.assertFalse(AuditLog.objects.filter(object_type=row.object_type, object_id=str(hqs.pk)).exists())
 
 
 class HostWorkStartsTests(TestCase):

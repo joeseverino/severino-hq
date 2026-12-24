@@ -33,6 +33,7 @@ from .instance_rows import (
     over,
     recent_rows,
     under_way,
+    unended,
     way as way_of,
     work_ended,
 )
@@ -110,13 +111,11 @@ def _listed(row: WorkflowInstance) -> Instance | None:
     sequence = way_of(spec, row) if spec is not None else None
     if spec is None or sequence is None or not sequence.steps:
         return None
-    if sequence.unread and not under_way(row):
-        # It waits on HQ's next read, never on a person.
-        return None
-    # A step read stalled while its work waits or runs says what it waits on, and stays.
-    if (row.ended_at is None and not over(sequence)) or under_way(row):
+    # Work that has not ended keeps its row, whatever its steps or their reading's age say.
+    if unended(row) or (row.ended_at is None and not sequence.unread and not over(sequence)):
         return Instance(spec, row, sequence)
-    ended = row.ended_at or work_ended(row, sequence.steps)
+    # A way that is unread waits on HQ's next read, never on a person: only how its work ended is shown.
+    ended = row.ended_at or work_ended(row, () if sequence.unread else sequence.steps)
     return Instance(spec, row, sequence) if ended and not reached(ended + OUTCOME_SHOWN) else None
 
 

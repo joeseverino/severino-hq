@@ -12,6 +12,7 @@ from unittest import mock
 
 from django.apps import apps
 from django.conf import settings
+from django.db import connection
 from django.db.models import UUIDField
 from django.test import Client, SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
@@ -52,6 +53,9 @@ from hq.platform.core.stored_json import refusals
 from hq.platform.core.testing import person, thrown_away
 from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser import estate_pages
+from hq.platform.search_index.backends import DRAWN
+from hq.platform.search_index.in_place import index_of
+from hq.platform.search_index.registry import by_scope
 
 # The sets only tests build are registered as their modules load, which a lazy
 # import would leave to whichever test read one first.
@@ -117,6 +121,10 @@ class BuiltTests(TestCase):
         def holds(seed, owner):
             with self.subTest(seed=seed):
                 self.assertEqual([str(refused) for refused in refusals()], [])
+                # However the set stored its records, search stands for exactly what they say (FTS5's own check, sqlite.org/fts5.html).
+                with connection.cursor() as cursor:
+                    for index in (DRAWN, *(index_of(each) for each in by_scope().values() if each.in_place)):
+                        cursor.execute(f"INSERT INTO {index}({index}, rank) VALUES ('integrity-check', 1)")
             pages = {}
             with projection_scope():
                 waiting = pending(principal=web_principal(owner), limit=None)

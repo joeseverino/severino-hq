@@ -101,7 +101,11 @@ wrote is lost with it. A rollback by hand, to a release that already stood,
 keeps the schema the newer release left: nothing unapplies a migration. So a
 migration is one the release before it can run on (add a table, or a column
 that is nullable or has a `db_default`, and remove one only in a later release),
-or that rollback starts from a backup ([Backup](Backup.md)).
+or that rollback starts from a backup ([Backup](Backup.md)). A release that
+draws its own copy of what a newer one searches in place (the audit log,
+events) finds almost nothing of them after such a rollback, since the newer one
+removed the copies, until `manage.py rebuild_search_index` has run on it. The
+way forward again removes that copy by itself.
 `tools/pipeline/host-boot-drill.sh` switches to a release of each kind that
 cannot serve and proves the previous one serves again.
 

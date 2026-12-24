@@ -33,7 +33,7 @@ lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KI
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
 
-from .asks import DONE, IDLE, Standing
+from .asks import DONE, IDLE, RUNNING, Standing
 from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
@@ -61,6 +61,7 @@ lazy from .automation_runs import (
     queue_own,
     reads,
     resource_key,
+    run_title,
 )
 lazy from .automation_verdict import OUTDATED, outdated
 lazy from .automation_workers import machines_cell
@@ -649,6 +650,15 @@ def _apply(way: HeadWay) -> Read | None:
     return Read(Standing(DONE, word="Nothing to apply", ended=way.stands[0].ended))
 
 
+def _about(way: HeadWay) -> str:
+    """Its playbook's run as it stands now: a preview until that passed with
+    something to apply, then the run that applies it, asked for or yet to be."""
+
+    applies = way.asked[1] is not None or bool(way.passed and way.changes)
+    operation = str((way.record.spec or {}).get("operation", ""))
+    return run_title(operation, automation_adoption.playbook_titles(), check=bool(way.head) and not applies)
+
+
 def _at(key: str, revision: str) -> str:
     return f"{key}@{revision}"
 
@@ -779,7 +789,7 @@ APPLY = StepSpec("Apply", _apply, HOST, asked=PERSON)
 HEAD = SequenceSpec(
     "head_apply",
     (PREVIEW, APPROVE, APPLY),
-    about=lambda way: "Apply the new head",
+    about=_about,
     record=OPERATION_KIND,
     subject=lambda filed: HeadWay(filed.record),
     # Its preview and its apply each ran at the head they name.
@@ -796,6 +806,8 @@ HEAD = SequenceSpec(
         "adopted": Example(
             "head-previewed-then-adopted", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
         ),
+        # HQ's preview passed with changes and ended, and the apply a person asked for from it runs.
+        "applying": Example("head-applying", "automation-homelab-host_apply", APPLY, RUNNING, row="waiting"),
     },
 )
 RULES = HEAD.rules()

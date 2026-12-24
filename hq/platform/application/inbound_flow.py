@@ -23,7 +23,7 @@ lazy from hq.domains.control_plane.provider_adapters import INBOUND, OBSERVATION
 from .answer_clock import reached
 from .asks import DONE, FAILED, QUEUED, Standing
 from .entity_links import kind_label
-from .inbound_reads import event_title, item_of
+from .inbound_reads import event_title, events, item_of
 from .moments import moment
 from .read_requests import ReadMoments, forced_reads, read_request_lifetime
 from .sequence_steps import Step
@@ -101,7 +101,7 @@ def _events(filed: Filed | None) -> dict[str, InboundEvent]:
     is done, as the events list says, and on its way no longer."""
 
     if filed is not None:
-        found = InboundEvent.objects.filter(pk=filed.key) if filed.key.isdigit() else ()
+        found = events().filter(pk=filed.key) if filed.key.isdigit() else ()
         return {str(event.pk): event for event in found}
     adapt = connection.ops.adapt_datetimefield_value
     read = json.dumps({kind: adapt(at) for kind, at in ReadMoments.now().with_own_work().read.items()})
@@ -111,7 +111,7 @@ def _events(filed: Filed | None) -> dict[str, InboundEvent]:
         (read,),
         output_field=BooleanField(),
     )
-    return {str(event.pk): event for event in InboundEvent.objects.filter(unread)}
+    return {str(event.pk): event for event in events().filter(unread)}
 
 
 # An event, or a person's press, is its own ask: received and asked are each

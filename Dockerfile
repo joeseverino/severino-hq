@@ -218,6 +218,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # rehearsal still waiting for ready at its deadline signals it, so its log
 # shows where the boot stood.
 ENV PYTHONFAULTHANDLER=1
+# One heap for every thread. By default glibc gives threads heaps of their own,
+# up to eight a CPU, and each keeps the largest work it held: a request runs on
+# a thread of its own, so page after page fills them all, to allocate in
+# parallel what Python's one running thread seldom does. The thresholds are held
+# because glibc otherwise raises them to the largest buffer freed (mallopt(3)),
+# which for Brotli is about 8 MB, and stops handing memory back below it. Held,
+# a buffer of 1 MB or more is mapped alone and returned when freed; the trim
+# threshold is twice that, glibc's own ratio.
+ENV GLIBC_TUNABLES=glibc.malloc.arena_max=1:glibc.malloc.mmap_threshold=1048576:glibc.malloc.trim_threshold=2097152
 
 # Install Python deps from the build stage.
 COPY --from=build /install /usr/local

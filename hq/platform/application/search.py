@@ -1,14 +1,14 @@
 """Canonical search use case shared by web, CLI, TUI, and MCP adapters."""
 
+from collections.abc import Mapping
 from typing import Annotated, Any
 
-from django.db.models import CharField, F, IntegerField, QuerySet, Value
-from django.db.models.functions import Cast
+from django.db.models import IntegerField, QuerySet, Value
 from pydantic import Field
 
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.core.demo_mode import showing_demo
-from hq.platform.search_index.backends import SnippetParts, search_backend
+from hq.platform.search_index.backends import Key, SnippetParts, search_backend
 from hq.platform.search_index.registry import by_scope
 
 from .alike import alike
@@ -49,18 +49,10 @@ def apply_search(queryset: QuerySet, *, scope: str, query: str, principal: Princ
     """
     _authorize(scope, principal)
     definition = by_scope()[scope]
-    identifier_field = definition.identifier_field
     if (untold := definition.untold(principal)) is not None:
         queryset = queryset.exclude(pk__in=untold.values("pk"))
-    position = search_backend.position(
-        scope=scope,
-        query=query,
-        limit=MAX_SEARCH_RESULTS,
-        identifier=Cast(F(identifier_field), CharField()),
-    )
-    if position is None:
-        return _no_matches(queryset)
-    return queryset.annotate(_search_rank=position).filter(_search_rank__isnull=False)
+    found = search_backend.matched(queryset, definition, query=query, limit=MAX_SEARCH_RESULTS)
+    return _no_matches(queryset) if found is None else found
 
 
 def _no_matches(queryset: QuerySet) -> QuerySet:
@@ -91,23 +83,15 @@ def _may_search(scope: str, principal: Principal) -> bool:
     return principal.permits(*_required(scope))
 
 
-def _identifiers(records: QuerySet, definition: SearchDefinition) -> QuerySet:
-    """What the index files each of ``records`` under, as the text it holds."""
-
-    return records.order_by().values_list(Cast(F(definition.identifier_field), CharField()))
-
-
 def _global_search(query: str, *, principal: Principal, limit_per_scope: int, found: frozenset[str]) -> dict:
     # Authorization decides which scopes the index is asked about, so a scope
     # the principal may not search is never read, not read and then dropped.
     definitions = by_scope()
     permitted = [scope for scope in definitions if _may_search(scope, principal)]
-    untold = {
-        scope: _identifiers(hidden, definitions[scope])
-        for scope in permitted
-        if (hidden := definitions[scope].untold(principal)) is not None
-    }
-    hits_by_scope = search_backend.search_scopes(scopes=permitted, query=query, limit=limit_per_scope, untold=untold)
+    untold = {scope: hidden for scope in permitted if (hidden := definitions[scope].untold(principal)) is not None}
+    hits_by_scope = search_backend.search_scopes(
+        scopes=[definitions[scope] for scope in permitted], query=query, limit=limit_per_scope, untold=untold
+    )
     groups = []
     for scope in permitted:
         definition = definitions[scope]
@@ -129,15 +113,20 @@ def _global_search(query: str, *, principal: Principal, limit_per_scope: int, fo
 
 def _global_items(
     definition: SearchDefinition,
-    hits: list[tuple[str, SnippetParts]],
+    hits: list[tuple[Key, SnippetParts]],
     estate: frozenset[str],
 ) -> list[dict]:
     if not hits:
         return []
-    records = definition.records([object_id for object_id, _ in hits])
+    keys = [key for key, _ in hits]
+    records: Mapping[Any, Any] = (
+        definition.model._default_manager.in_bulk(keys)
+        if definition.in_place
+        else definition.records([str(key) for key in keys])
+    )
     found: list[dict[str, Any]] = [
         {
-            "id": object_id,
+            "id": definition.object_id(record),
             # A record's name is its author's, shown as written.
             "title": Quoted(definition.title(record)),
             "badge": definition.badge(record),
@@ -146,8 +135,8 @@ def _global_items(
             # Cut from the index, which holds what is stored.
             "snippet": () if showing_demo() else snippet,
         }
-        for object_id, snippet in hits
-        if (record := records.get(object_id)) is not None
+        for key, snippet in hits
+        if (record := records.get(key)) is not None
         and definition.listed(record)
         and definition.url(record) not in estate
     ]

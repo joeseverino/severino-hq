@@ -85,7 +85,8 @@ def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:
         Fact("Changes", tuple(changes)),
         *(Fact(each.label, each.answer) for each in held.weighed),
         Fact("Acts on", Listed(*on)),
-        Fact("Asked", Listed(Quoted(asked_by) or None, row.opened_at) if row else None),
+        Fact("Asked by", Quoted(asked_by)),
+        Fact("Opened", row.opened_at if row else None),
     )
 
 

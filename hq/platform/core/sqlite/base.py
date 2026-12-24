@@ -73,6 +73,10 @@ def writes(sql: str) -> bool:
     return verb is not None and verb[1].upper() not in UNLOCKED
 
 
+# A schema change that leaves a view of its table naming what is gone.
+_TAKES_AWAY = re.compile(r'(?:DROP TABLE|ALTER TABLE(?= "[^"]+" (?!ADD ))) ("[^"]+")', re.IGNORECASE)
+
+
 class Stale(DatabaseError):
     """Another connection committed, or was writing, while this transaction read before its first write."""
 
@@ -96,6 +100,24 @@ class DatabaseSchemaEditor(schema.DatabaseSchemaEditor):
             self._remake_table(model, create_field=field)  # type: ignore[attr-defined]  # private, left out of django-stubs
         else:
             super().add_field(model, field)
+
+    @override
+    def execute(self, sql, params=()):
+        # SQLite refuses to rename a table, or drop a column, while a view
+        # names a table that is not there, as one being remade is not. So the
+        # views of that table, and the triggers that read them, go first, and
+        # are made again after the migrate (``search_index.in_place``).
+        if not self.collect_sql and (taken := _TAKES_AWAY.match(str(sql))):
+            with self.connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT made.type, made.name FROM sqlite_master AS made JOIN sqlite_master AS view"
+                    " ON view.type = 'view' AND instr(view.sql, %s) AND (made.name = view.name"
+                    " OR made.type = 'trigger' AND instr(made.sql, view.name)) GROUP BY 1, 2 ORDER BY 1",
+                    [taken[1]],
+                )
+                for kind, name in cursor.fetchall():
+                    cursor.execute(f"DROP {kind} {self.quote_name(name)}")
+        super().execute(sql, params)
 
 
 class Cursor(base.SQLiteCursorWrapper):

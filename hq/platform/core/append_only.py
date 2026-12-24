@@ -68,7 +68,14 @@ def triggers(connection=default_connection) -> dict[str, str]:
         f"WHEN NOT (OLD.{user} IS NULL AND ({routine or '0'})) "
         f"BEGIN SELECT {_REFUSE}(abort, {_literal(REFUSAL)}); END"
     )
-    return {TRIGGER_PREFIX + "update": update, TRIGGER_PREFIX + "delete": delete}
+    # A REPLACE takes the row it stands in for away without a DELETE any trigger sees.
+    key = quote(AuditLog._meta.pk.column)
+    standing = f"SELECT 1 FROM {table} WHERE {key} = NEW.{key}"  # noqa: S608 - the model's own names, quoted
+    replaced = (
+        f"CREATE TRIGGER {quote(TRIGGER_PREFIX + 'insert')} BEFORE INSERT ON {table} FOR EACH ROW "
+        f"WHEN EXISTS ({standing}) BEGIN SELECT {_REFUSE}(abort, {_literal(REFUSAL)}); END"
+    )
+    return {TRIGGER_PREFIX + "update": update, TRIGGER_PREFIX + "delete": delete, TRIGGER_PREFIX + "insert": replaced}
 
 
 def installed(connection=default_connection) -> dict[str, str]:

@@ -97,8 +97,15 @@ def read() -> dict[str, Table]:
                         table,
                     )
                 ),
+                # A view of it too: what reads one is built again as its words change,
+                # under the write lock (``search_index.in_place``).
                 triggers=frozenset(
-                    rows("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = %s", table)
+                    rows(
+                        "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = %s"
+                        """ OR type = 'view' AND instr(sql, '"' || %s || '"')""",
+                        table,
+                        table,
+                    )
                 ),
             )
             for table, sql in rows("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
