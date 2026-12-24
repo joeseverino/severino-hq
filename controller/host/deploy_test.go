@@ -398,8 +398,8 @@ func testEveryStep(t *testing.T, overlaps bool) {
 		t.Errorf("a deploy that passed leaves %q and %v", after, host.f.images)
 	}
 	if overlaps && (host.f.called("systemctl restart "+hostcore.WebUnit) || host.f.called("systemctl stop "+hostcore.WebUnit) ||
-		host.f.Lines()[host.f.index("systemctl reload "+hostcore.WebUnit)+1] != "systemctl try-restart "+goesWithHQ || exists(filepath.Join(host.f.machine.State, filepath.Base(OverlapFile)))) {
-		t.Errorf("HQ was not handed over alone, with the unit that goes with it restarted:\n%s", strings.Join(host.f.Lines(), "\n"))
+		exists(filepath.Join(host.f.machine.State, filepath.Base(OverlapFile)))) {
+		t.Errorf("HQ was not handed over alone:\n%s", strings.Join(host.f.Lines(), "\n"))
 	}
 	ended := map[DeployOutcome]int{}
 	whole := t
@@ -484,7 +484,16 @@ func without(held map[string]string, name string) map[string]string {
 func TestHQIsRestartedWhereAReloadWouldLeaveItOnAnEarlierDefinition(t *testing.T) {
 	for name, change := range map[string]func(r *release){
 		"its migrations may not overlap": func(r *release) { r.f.rehearsal.phase = "overlap=no:data-rewritten" },
-		"its supervisor takes no asks":   func(r *release) { os.Remove(r.d.Asks.supervisor()) },
+		"another release was recorded since it was rehearsed": func(r *release) {
+			answer := r.f.Answer
+			r.f.Answer = func(c hosttest.Call) error {
+				if strings.HasSuffix(c.Line, " release") {
+					_ = r.f.machine.Record(next)
+				}
+				return answer(c)
+			}
+		},
+		"its supervisor takes no asks": func(r *release) { os.Remove(r.d.Asks.supervisor()) },
 		"its unit changed": func(r *release) {
 			put(r.f.t, filepath.Join(r.f.image, "deploy", "systemd", hostcore.WebUnit), "[Service]\n")
 		},
@@ -508,6 +517,38 @@ func TestHQIsRestartedWhereAReloadWouldLeaveItOnAnEarlierDefinition(t *testing.T
 
 // Only a restart binds the address a socket lists anew, and one refuses what
 // comes meanwhile, so HQ's port is restarted with HQ only where it changed.
+func TestARollbackStopsAStartUnderWayBeforeItLooksForItsCopy(t *testing.T) {
+	r := newRelease(t, false)
+	r.ships = nil
+	r.unhealthy = true
+	answer := r.f.Answer
+	underWay := false
+	r.f.Answer = func(c hosttest.Call) error {
+		switch c.Line {
+		case "systemctl restart " + hostcore.WebUnit, "systemctl stop " + hostcore.WebUnit:
+			if r.restarts == 0 {
+				r.restarts++
+				underWay = true
+				return c.Fails("canceled")
+			}
+			if underWay {
+				underWay = false
+				r.f.running = next
+				_ = r.boots(true, nil)
+			}
+		}
+		return answer(c)
+	}
+
+	if err := r.deploy(); OutcomeOf(err) != DeployNotDeployed {
+		t.Fatalf("ended %v", err)
+	}
+
+	if schema := text(filepath.Join(r.f.data(), Database)); r.f.running != running || schema != migratesFrom {
+		t.Errorf("%s runs on %q", r.f.running, schema)
+	}
+}
+
 func TestHQsPortIsBoundAgainOnlyWhereItChanged(t *testing.T) {
 	f := newFakeHost(t)
 	put(t, filepath.Join(f.machine.Systemd, WebSocketUnit), "[Socket]\nListenStream=127.0.0.1:8000\n")

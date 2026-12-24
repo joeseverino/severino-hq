@@ -1794,6 +1794,55 @@ that bridge with the test seed and the fixture feed in place of the network,
 takes the plan, opens the address and sends its reading back as a sweep,
 which the scratch server stores as events.
 
+## Private fields
+
+A field that holds what a stranger must not read (an amount, a name, an
+address, someone's own words) says so where the model declares it, with the
+kind of stand-in it takes:
+
+```python
+from hq_sdk.demo import AMOUNT, IDENTIFIER, NAME, private, scaled
+
+
+class Account(models.Model):
+    name = private(models.CharField(max_length=200), NAME)
+    mask = private(models.CharField(max_length=8), IDENTIFIER)
+    balance = private(models.DecimalField(max_digits=16, decimal_places=2), AMOUNT)
+    limit = private(models.DecimalField(max_digits=16, decimal_places=2), scaled("balance"))
+```
+
+Nothing else is written. In a browser whose Demo data switch is on, the
+attribute itself is the stand-in, the same one each time for that record, so
+every page, table, finding and chart that reads `account.name` shows it. The
+API, an agent and every other browser read the stored value. `scaled` keeps an
+amount in proportion to another, on the record or on one it belongs to
+(`scaled("account.balance")` on a daily reading), so a chart ends at the
+figure beside it. An empty value stays empty. The field of a declared shape
+says it the same way (`private(Field(default=""), NAME)`), and the function
+that loads its records passes them through `as_shown`.
+
+Whether something is connected, overdue or failing is a fact, never private,
+and so is a date: beside a stand-in's name it gives nothing away, and a moved
+one would contradict the countdown next to it. A fact worked out from a private
+field is asked within `stored_values`, which also wraps a function.
+
+- **A stand-in is never stored.** A command runs on the stored values, and an
+  edit of a record that holds a private one is refused while demo data is on,
+  since its form would show the real value or send the stand-in back. HQ's
+  database refuses any other write while stand-ins are shown; work that writes
+  outside a command runs in `stored_values`.
+- **Read it off the record.** `values_list("name")`, `Sum("balance")` and any
+  other query that answers with a private column alone has no record to stand
+  in for, so it raises `RawPrivateRead` in a demo. Add amounts up in Python.
+- **What is derived from one varies by itself.** `derivation` keeps a demo's
+  answer apart from the real one.
+- **The audit log reads the same declaration.** A record's history keeps its
+  real words outside a demo, and in one hides only the private fields.
+- **One walk holds it.** A test plants a value in every private field of every
+  installed model and reads each page of the example estate in a demo, so an
+  extension's demo data is all its pages need
+  (`hq/platform/application/tests/test_private_fields.py`).
+
 ## Demo data
 
 An extension's pages are worth looking at only with records in them, so it

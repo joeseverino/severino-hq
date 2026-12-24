@@ -27,9 +27,14 @@ env_file="$secrets/severino_hq_env"
 dropin=/etc/systemd/system/severino-hq-web.service.d
 pinned=$(cat /var/lib/severino-hq/release)
 
+# A step starts here: one that fails shows what the unit said since.
+begins() { since=$(date '+%Y-%m-%d %H:%M:%S'); }
+
 fail() {
   echo "::error title=Host boot drill::$1"
-  sudo systemctl status --no-pager --lines 30 severino-hq-web.service || true
+  sudo docker ps --all --format 'table {{.Names}}\t{{.CreatedAt}}\t{{.Status}}\t{{.Image}}' || true
+  sudo systemctl status --no-pager --lines 0 severino-hq-web.service || true
+  sudo journalctl --no-pager --unit severino-hq-web.service --since "$since" || true
   exit 1
 }
 
@@ -52,19 +57,44 @@ with closing(sqlite3.connect("/data/severino.sqlite3")) as db:
     print(db.execute(sys.argv[1]).fetchone()[0])' "$1"
 }
 
-# Ask HQ a few times a second, each request's wait bounded past any restart, and
-# keep how each that was not answered ended, until `answered`.
+# Ask HQ a few times a second, on a connection of the request's own and in a
+# POST on one kept open as a proxy keeps it, each wait bounded past any restart,
+# and keep how each that was not answered ended, until `answered`.
 asks() {
+  begins
   misses=$(mktemp)
   going=$(mktemp)
   served=$(mktemp)
-  while [ -e "$going" ]; do
-    if took=$(curl --fail --silent --show-error --max-time 120 --output /dev/null \
-      --write-out '%{time_total}' http://127.0.0.1:8000/health/ready/ 2>>"$misses"); then
-      echo "$took" >>"$served"
-    fi
-    sleep 0.2
-  done &
+  python3 - "$going" 2>"$misses" >"$served" <<'EOF' &
+import http.client
+import os
+import sys
+import time
+
+
+def connection():
+    return http.client.HTTPConnection("127.0.0.1", 8000, timeout=120)
+
+
+kept = connection()
+while os.path.exists(sys.argv[1]):
+    for method, asked in (("GET", connection()), ("POST", kept)):
+        began = time.monotonic()
+        try:
+            asked.request(method, "/health/ready/")
+            answer = asked.getresponse()
+            answer.read()
+            # HQ refuses a POST with no token, which is an answer.
+            if answer.status != 200 and (method == "GET" or answer.status >= 500):
+                raise OSError(f"answered {answer.status}")
+            print(f"{time.monotonic() - began:.3f}", flush=True)
+        except (OSError, http.client.HTTPException) as error:
+            print(time.strftime("%X"), method, repr(error), file=sys.stderr, flush=True)
+            asked.close()
+        if method == "GET":
+            asked.close()
+    time.sleep(0.2)
+EOF
   asking=$!
 }
 
@@ -85,8 +115,10 @@ render() { sudo sh "$root/deploy/ansible/molecule/shared/render"; }
 
 # A boot: /run is empty, and the unit starts before the render.
 boot() {
-  sudo systemctl stop severino-hq-web.service
+  begins
+  # Gone first, so a request the held port queues starts nothing on it.
   sudo rm -rf "$secrets"
+  sudo systemctl stop severino-hq-web.service
   sudo systemctl start --no-block severino-hq-web.service
   sleep 6
   [ "$(systemctl show --property ActiveState --value severino-hq-web.service)" = activating ] \
@@ -113,18 +145,25 @@ sudo systemctl daemon-reload
 boot "Boot"
 
 # A pass in the sandbox its unit ships asks systemd for each unit on the system
-# bus, and what it read reaches HQ. What else of the pass this host has nothing
-# for (a tailnet, a provider) may fail it, so the reading is what is judged.
-sudo systemctl start severino-hq-controller.service || true
-read_web="SELECT count(*) FROM control_plane_providerinventory AS held, json_each(held.records) AS unit
-  WHERE held.kind = 'host.unit' AND held.reachable AND json_extract(unit.value, '\$.unit') = 'severino-hq-web.service'
-  AND json_extract(unit.value, '\$.active') = 'active'"
-if [ "$(query "$read_web")" != 1 ]; then
-  sudo journalctl --no-pager --lines 60 --unit severino-hq-controller.service || true
-  fail "Pass: HQ holds no reading of the running web unit."
-fi
-echo "Pass: the controller's unit read the host's units from systemd."
+# bus, and what it read reaches HQ on its bridge. What else of the pass this
+# host has nothing for (a tailnet, a provider) may fail it, so a reading taken
+# since is what is judged.
+passes() {
+  local from
+  from=$(date -u '+%Y-%m-%d %H:%M:%S')
+  sudo systemctl start severino-hq-controller.service || true
+  if [ "$(query "SELECT count(*) FROM control_plane_providerinventory AS held, json_each(held.records) AS unit
+    WHERE held.kind = 'host.unit' AND held.reachable AND held.read_at >= '$from'
+    AND json_extract(unit.value, '\$.unit') = 'severino-hq-web.service'
+    AND json_extract(unit.value, '\$.active') = 'active'")" != 1 ]; then
+    sudo journalctl --no-pager --lines 60 --unit severino-hq-controller.service || true
+    fail "$1: HQ holds no reading of the running web unit."
+  fi
+  echo "$1: the controller's unit read the host's units from systemd."
+}
+passes "Pass"
 
+begins
 sudo docker kill severino-hq >/dev/null
 await activating 30 || await active 1 || fail "Crash: the unit did not notice the container died."
 await active 180 || fail "Crash: HQ did not come back."
@@ -189,7 +228,6 @@ said() { grep -q "^overlap=$1" <<<"$(sudo journalctl --no-pager --output cat --u
 # A release that only adds to the schema and cannot serve: the web before it
 # serves throughout, and after.
 image=$(drilled refused "$(adds refused)" "$broken")
-since=$(date '+%Y-%m-%d %H:%M:%S')
 supervised=$(supervisor)
 asks
 if sudo "$host" replace --overlap yes "$image"; then
@@ -200,6 +238,19 @@ migrated refused || fail "Refused release: it did not migrate, so the drill prov
 said yes || fail "Refused release: its release phase does not say it may overlap."
 runs "$pinned" || fail "Refused release: the previous release does not serve."
 [ "$(supervisor)" = "$supervised" ] || fail "Refused release: HQ was restarted."
+
+# A reload that is refused, which no deploy rolls back, leaves the web before it
+# all of HQ, the sockets the controller reaches it by among them.
+echo "$image" | sudo tee /var/lib/severino-hq/release /var/lib/severino-hq/overlaps >/dev/null
+asks
+if sudo systemctl reload severino-hq-web.service; then
+  fail "Refused reload: HQ was handed to a web that cannot serve."
+fi
+answered "Refused reload"
+sudo rm /var/lib/severino-hq/overlaps
+echo "$pinned" | sudo tee /var/lib/severino-hq/release >/dev/null
+runs "$pinned" || fail "Refused reload: the previous release does not serve."
+passes "Refused reload"
 
 # One that only adds and serves is handed HQ, and the next starts from it.
 image=$(drilled handed "$(adds handed)")
@@ -215,7 +266,6 @@ pinned=$image
 # meanwhile waits, and the release before comes back on the schema it knows.
 image=$(drilled undone 'migrations.RunSQL("CREATE TABLE core_undone (id integer)")' "$broken")
 before=$(applied)
-since=$(date '+%Y-%m-%d %H:%M:%S')
 asks
 if sudo "$host" replace --overlap no:data-rewritten "$image"; then
   fail "Schema rollback: a release that cannot serve was kept."

@@ -20,6 +20,7 @@ from django.db.models import FETCH_PEERS, FETCH_RAISE, Q, QuerySet, Value
 lazy from django.utils import timezone
 lazy from pydantic import ConfigDict
 
+from hq.platform.core.demo_mode import Demo, current_demo
 lazy from hq.platform.core import database
 
 from .answer_clock import Shared, reuse, sharing
@@ -46,6 +47,7 @@ class _Scope:
     # What making a value was told, by its key, where it was told anything.
     told: dict[object, Shared] = field(default_factory=dict)
     closed: bool = False
+    demo: Demo | None = field(default_factory=current_demo)
 
     def forget(self) -> None:
         """Hold its seed alone."""
@@ -60,7 +62,8 @@ _READ_SCOPE: ContextVar[_Scope | None] = ContextVar("hq_projection_read_scope", 
 
 def _current() -> _Scope | None:
     scope = _READ_SCOPE.get()
-    return scope if scope is not None and not scope.closed else None
+    # A read made of a demo's stand-ins is never shared with one made of stored values.
+    return scope if scope is not None and not scope.closed and scope.demo is current_demo() else None
 
 
 @contextmanager

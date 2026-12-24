@@ -21,6 +21,11 @@ from hq_bridge.protocol import peer_uid
 from .unix_serving import post, served, socket_directory
 
 
+async def another(scope, receive, send):
+    await send({"type": "http.response.start", "status": 201, "headers": []})
+    await send({"type": "http.response.body", "body": b""})
+
+
 async def hello(scope, receive, send):
     await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
     await send({"type": "http.response.body", "body": str(scope["server"][1]).encode()})
@@ -159,6 +164,18 @@ class ServingTests(SimpleTestCase):
                 self.assertEqual(post(self.path, "/"), (200, b"None"))
             self.assertFalse(self.path.exists())
 
+    def test_a_web_started_beside_another_takes_its_socket_only_once_it_answers_for_hq(self):
+        self.addCleanup(unix_server.ANSWERING.begin)
+        with served(hello, self.path):
+            for answers, status in ((False, 200), (True, 201)):
+                unix_server.ANSWERING.wait()
+                with self.subTest(answers=answers), served(another, self.path):
+                    self.assertEqual(post(self.path, "/")[0], 200)
+                    if answers:
+                        unix_server.ANSWERING.begin()
+                    self.assertEqual(post(self.path, "/")[0], status)
+                self.assertEqual(list(self.directory.iterdir()), [] if answers else [self.path])
+
     def test_another_accounts_connection_is_dropped_unheard(self):
         for answered in (os.geteuid() + 1, 0, None):
             with self.subTest(peer=answered), patch.object(unix_server, "peer_uid", return_value=answered):
@@ -187,9 +204,10 @@ async def answering(scope, receive, send):
 
 
 class ImageServerTests(SimpleTestCase):
-    """The image's server takes its listener only from root."""
+    """The image's server takes its listener only from root, and says so once it answers for HQ."""
 
-    def test_a_listener_from_any_account_but_root_is_refused_unheard(self):
+    def test_a_listener_from_any_account_but_root_is_refused_unheard_and_roots_is_served(self):
+        self.addCleanup(unix_server.ANSWERING.begin)
         directory = self.enterContext(socket_directory())
         handoff = directory / "listener.sock"
         for patched in (
@@ -230,3 +248,17 @@ class ImageServerTests(SimpleTestCase):
 
         self.assertIn("handoff_refused", logs.output[0])
         self.assertFalse([sock for each in server.servers for sock in each.sockets if sock.family == socket.AF_INET])
+
+        answered = []
+        unix_server.ANSWERING.then(lambda: answered.append(True))
+        with (
+            patch.object(serve, "HANDED_BY", os.geteuid()),
+            socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sender,
+        ):
+            sender.settimeout(30)
+            sender.connect(str(handoff))
+            socket.send_fds(sender, [b"x"], [listener.fileno()])
+            self.assertEqual((sender.recv(1), answered), (b"1", [True]))
+        with contextlib.closing(http.client.HTTPConnection(*listener.getsockname(), timeout=30)) as caller:
+            caller.request("GET", "/")
+            self.assertEqual(caller.getresponse().status, 200)

@@ -20,6 +20,8 @@ WorkingDirectory=/usr/local/lib/severino-hq
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host events
 Restart=always
 RestartSec=5s
+# HQ goes over to another release without stopping, and this restarts then.
+X-Restart-Triggers=/usr/local/lib/severino-hq/deploy/bin/hq-host
 
 [Install]
 WantedBy=multi-user.target

@@ -12,6 +12,7 @@ from pydantic_core import to_json
 
 from hq.platform.core import bindings
 from hq.platform.core.audit import Outcome, audit_connection, tallied, work_ended
+from hq.platform.core.demo_mode import current_demo, demo_scope, showing_demo, stored_values
 from hq.platform.core.tracing import note, span
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
@@ -59,8 +60,10 @@ from .security import (
 lazy from . import agent_registry, automation_runs, history
 lazy from .cadence import ringing
 lazy from .instances import filed_for, taken_by, unoffered
+lazy from .private_fields import NAME, Kind, private_in
 lazy from .record_needs import declaring
 lazy from .records.saves import read_at
+lazy from .resources import resource_registry
 
 if TYPE_CHECKING:
     from .sequence_steps import Flow
@@ -108,7 +111,8 @@ def refusal(
     rows draw it."""
 
     spec = capability_spec(name)
-    if spec is None or not (spec.addressed or spec.needs or spec.change or taken_by(name)):
+    hides = spec is not None and spec.keeps is not None and showing_demo()
+    if spec is None or not (hides or spec.addressed or spec.needs or spec.change or taken_by(name)):
         return None
     # A command about one record is named by it; any other by the fields its
     # address carries, as its form reads them.
@@ -138,7 +142,27 @@ def refused_now(
     workflow's own, where a step takes it and no instance offers it
     (``instances.unoffered``). None where it would run."""
 
-    return unmet(spec, named, None if drawn else asker, command, drawn=drawn) or unoffered(spec.name, named, asker)
+    return (
+        _would_store_stand_ins(spec, named)
+        or unmet(spec, named, None if drawn else asker, command, drawn=drawn)
+        or unoffered(spec.name, named, asker)
+    )
+
+
+def _would_store_stand_ins(spec: CapabilitySpec, named: Named) -> Refused | None:
+    """Why a demo does not edit a record that holds a private value: its form
+    opens on what the record holds, which would show the real value or send
+    its stand-in back to be saved."""
+
+    if spec.keeps is None or current_demo() is None:
+        return None
+    if spec.target is not None and (not isinstance(named, str) or spec.target.find(named) is None):
+        return None
+    with demo_scope(showing=True) as demo:
+        spec.keeps.read(*(() if spec.target is None else (spec.target.record(str(named)),)))
+    if demo is None or not demo.told:
+        return None
+    return Refused("Demo data is on, which hides what this record holds. Turn it off to edit it.", settles=False)
 
 
 def unmet(
@@ -391,7 +415,11 @@ class Performed(TypedDict):
 def first_answer(principal: Principal, key: str) -> dict[str, Any] | None:
     """What ``principal``'s call under retry ``key`` was answered when it ran, or None while it has none."""
 
-    return idempotency.answered(actor=agent_subject(principal), key=key)
+    answer = idempotency.answered(actor=agent_subject(principal), key=key)
+    if answer is not None and showing_demo():
+        # Its words were kept as they were said when it ran, by the real names.
+        return {name: value for name, value in answer.items() if name != "message"}
+    return answer
 
 
 class Ran(NamedTuple):
@@ -425,6 +453,7 @@ def run_capability(
     # transaction reads in one of its own (``serialized_reads``).
     with (
         span(f"capability {name}", **{"hq.capability": name, "hq.interface": principal.interface}),
+        stored_values() as demo,
         shared_until_written(),
     ):
         ran = _named_run(
@@ -442,7 +471,46 @@ def run_capability(
             **{"hq.ok": not failed, "hq.replayed": ran.replayed},
             **({"error.type": refusal_of(ran.answer).code} if failed else {}),
         )
+        if demo is not None and (demo.told or ran.replayed):
+            return Ran(_said_in_a_demo(name, ran.answer), ran.replayed)
         return ran
+
+
+def private_in_command(name: str) -> Callable[[str], Kind | None] | None:
+    """What stands in for each value a call of the capability ``name`` sends,
+    or a read of its record says, by its field: what the record's model keeps
+    as private, and each name the read makes of one (``label``, ``asset_name``).
+    None where the record keeps nothing private."""
+
+    spec = capability_spec(name)
+    if spec is None:
+        return None
+    if spec.keeps is not None and spec.keeps.shape is not None:
+        return private_in(spec.keeps.shape).get
+    resource = resource_registry().get(spec.subject_resource or "")
+    model = resource.search.model if resource is not None and resource.search is not None else None
+    if model is None or not (kinds := private_in(model)):
+        return None
+    columns = {field.name for field in model._meta.concrete_fields}
+
+    def kind_of(field: str) -> Kind | None:
+        if (kind := kinds.get(field)) is not None:
+            return replace(kind, scaled="")
+        made = field not in columns and field.removesuffix("_label") not in columns
+        return NAME if made and field.rsplit("_", maxsplit=1)[-1] in ("name", "label", "title") else None
+
+    return kind_of
+
+
+def _said_in_a_demo(name: str, answer: dict[str, Any]) -> dict[str, Any]:
+    """A command's answer without its words, which it made knowing private
+    values as stored: the command's own title where it ran, its code where it
+    was refused."""
+
+    if refused(answer):
+        return {**refuse(refusal_of(dict(answer)).code, "HQ refused this. Turn demo data off to read why.")}
+    spec = capability_spec(name)
+    return {**answer, "message": spec.title} if spec is not None and answer.get("message") else answer
 
 
 def _named_run(
@@ -516,6 +584,8 @@ def _authorized_run(
     refused = _target_refusal(spec, target, expected_updated_at, instance)
     if refused is not None:
         return Ran(refused)
+    if (hidden := _would_store_stand_ins(spec, "" if target is None else str(target))) is not None:
+        return Ran({**hidden.answer()})
     key, payload = _retry_key(spec, payload, sent_key, key_in_payload=key_in_payload)
     if not key and key_required(spec.effect, principal):
         # A retry of a change sent without a key could act twice.

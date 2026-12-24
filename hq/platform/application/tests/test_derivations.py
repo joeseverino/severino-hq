@@ -97,15 +97,18 @@ class RevisionTests(TestCase):
         ]
         self.assertEqual(missing, [])
 
-    def test_a_table_without_its_triggers_has_no_revision(self):
+    def test_a_table_without_its_triggers_has_no_revision_and_a_new_one_once_it_has(self):
+        before = revisions.read().of([READING])
         with connection.cursor() as cursor:
             cursor.execute(f'DROP TRIGGER "{revisions.TRIGGER_PREFIX}{READING}_update"')
 
         with self.assertLogs("severino.revisions", "ERROR"):
             self.assertIsNone(revisions.read().of([READING]))
 
-        revisions.install()
-        self.assertIsNotNone(revisions.read().of([READING]))
+        # What was written meanwhile moved nothing.
+        for _ in range(2):
+            revisions.install()
+            self.assertEqual(revisions.read().of([READING]), (before[0] + 1,))
 
     def test_install_forgets_a_table_no_model_owns(self):
         """A deleted model leaves its trigger and its revision behind; once

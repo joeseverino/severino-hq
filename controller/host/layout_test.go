@@ -29,17 +29,16 @@ func unitSetting(t *testing.T, unit, key string) time.Duration {
 	return span
 }
 
-// graceful is how long HQ's servers let a request in flight finish once asked
-// to stop, as hq/config/serve.py declares it.
-func graceful(t *testing.T) time.Duration {
+// serveSeconds is the bound hq/config/serve.py declares under name.
+func serveSeconds(t *testing.T, name string) time.Duration {
 	t.Helper()
 	source, err := os.ReadFile(filepath.Join("..", "..", "hq", "config", "serve.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := regexp.MustCompile(`(?m)^GRACEFUL_SHUTDOWN_SECONDS = (\d+)$`).FindSubmatch(source)
+	found := regexp.MustCompile(`(?m)^` + name + ` = (\d+)$`).FindSubmatch(source)
 	if found == nil {
-		t.Fatal("hq/config/serve.py declares no GRACEFUL_SHUTDOWN_SECONDS")
+		t.Fatal("hq/config/serve.py declares no " + name)
 	}
 	seconds, _ := strconv.Atoi(string(found[1]))
 	return time.Duration(seconds) * time.Second
@@ -77,7 +76,7 @@ func TestTheUnitsKeepTheBoundsTheirWorkNests(t *testing.T) {
 		{"a healthy HQ's pings keep its watchdog", unitSetting(t, hostcore.WebUnit, "WatchdogSec"), 2*WebPoll - 1, false},
 		// Its server's bound, then the bridge's within the lifespan, then a
 		// request cut on a thread as the process exits.
-		{"HQ is given its three graceful bounds before docker kills it", StopGrace, 3 * graceful(t), true},
+		{"HQ is given its last moment and three graceful bounds before docker kills it", StopGrace, serveSeconds(t, "LAME_DUCK_SECONDS") + 3*serveSeconds(t, "GRACEFUL_SHUTDOWN_SECONDS"), true},
 		// A container past its bound is removed, which has a minute.
 		{"the worker's unit waits out its removal", unitSetting(t, AutomationUnit, "TimeoutStartSec"), AutomationBound + time.Minute, false},
 		// Every owner's run ends by its token's expiry, which the hand-off

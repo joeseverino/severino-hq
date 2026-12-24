@@ -1,13 +1,22 @@
-"""Substituted values for a domain that can be shown to somebody else.
+"""A demo: what a domain keeps that a stranger must not read.
 
-A domain calls a substitution on each value of its own worth hiding
-(``amount(record.total, key=record.id)``), unconditionally: with no demo asked
-for it returns the real value, so there is no second code path. Whether
-something is connected, failing or waiting is a fact, never substituted.
+A model wraps each such field in ``private`` where it declares it, with the
+kind of stand-in it takes, and nothing else is written: every page, table,
+finding and chart that reads the field shows the stand-in to a browser whose
+demo switch is on, and the stored value to anyone else. Whether something is
+connected, failing or waiting is a fact, and never private, and neither is a
+date. A fact worked out from a private field is asked within ``stored_values``.
 """
 
-# showing_demo is for the rare case that has to branch, a chart that would plot
-# a real series; a branch is a place the real value can escape through.
-from hq.platform.application.demo import amount, day, label, showing_demo
+from hq.platform.application.private_fields import AMOUNT, IDENTIFIER, NAME, SENTENCE, private, scaled
+from hq.platform.core.demo_mode import stored_values
 
-__all__ = ["amount", "day", "label", "showing_demo"]
+__all__ = [
+    "AMOUNT",
+    "IDENTIFIER",
+    "NAME",
+    "SENTENCE",
+    "private",
+    "scaled",
+    "stored_values",
+]

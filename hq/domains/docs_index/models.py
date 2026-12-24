@@ -11,6 +11,7 @@ from django.db.models import Q
 
 from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.labels import dotted
+from hq.platform.application.private_fields import SENTENCE, private
 from hq.platform.application.references import Kind
 from hq.platform.application.tone import Tone, TonedChoices
 from hq.platform.application.ui import ended
@@ -80,7 +81,7 @@ class DocumentationRecord(TimestampedModel):
     # The vault stamps it on every edit of the doc, so it is when the doc last changed.
     last_reviewed = models.DateField("last changed", null=True, blank=True)
     published_at = models.DateField(null=True, blank=True)
-    notes = models.TextField(blank=True)
+    notes = private(models.TextField(blank=True), SENTENCE)
 
     related_projects = models.ManyToManyField("projects.Project", blank=True, related_name="documentation_records")
     related_assets = models.ManyToManyField("assets.Asset", blank=True, related_name="documentation_records")

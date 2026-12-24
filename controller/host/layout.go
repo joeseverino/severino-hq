@@ -31,12 +31,13 @@ const (
 	// that cannot serve fails its start sooner. Only the boot drill sets it.
 	StartPeriodEnv = "SEVERINO_HQ_HEALTH_START_PERIOD"
 	// StopGrace is how long HQ is given to exit on its own before docker
-	// kills it. Its server lets a request in flight run for its graceful
-	// bound (hq/config/serve.py GRACEFUL_SHUTDOWN_SECONDS), then its lifespan
+	// kills it. Its server goes on serving for a moment (hq/config/serve.py
+	// LAME_DUCK_SECONDS), then lets a request in flight run for its graceful
+	// bound (GRACEFUL_SHUTDOWN_SECONDS there), then its lifespan
 	// gives the bridge's server the same, and a request cut while it ran on
-	// a thread, which the process waits for as it exits, has one more: three
-	// bounds, which a test holds it to.
-	StopGrace = 15 * time.Second
+	// a thread, which the process waits for as it exits, has one more: that
+	// moment and three bounds, which a test holds it to.
+	StopGrace = 17 * time.Second
 	// StopBound is the whole stop: StopGrace, then docker's kill and the
 	// removal of the stopped container, which take a second or two and are
 	// given ten. The web unit's TimeoutStopSec is longer, so systemd never

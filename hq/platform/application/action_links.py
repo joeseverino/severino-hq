@@ -25,6 +25,7 @@ lazy from .command_routes import command_reach, command_url
 lazy from .connections.catalog import permissions_missing
 lazy from .connections.setup import documentation
 lazy from .integration_specs import TARGET
+lazy from .private_fields import StandIn
 
 if TYPE_CHECKING:
     from .cadence import ControllerSweepCommand
@@ -172,7 +173,9 @@ class Press:
         if self.sends and self.opens:
             raise ValueError(f"A press of {self.capability} opens a page that asks, so it sends nothing.")
         # A press is a key of the findings a cause folds, so what it holds is frozen.
-        object.__setattr__(self, "given", frozendict(self.given))
+        # A stand-in opens no form, which would send it back to be stored.
+        given = {name: value for name, value in self.given.items() if not isinstance(value, StandIn)}
+        object.__setattr__(self, "given", frozendict(given))
         object.__setattr__(self, "at", frozendict(self.at))
         object.__setattr__(self, "sends", frozendict(self.sends))
         if isinstance(self.target, Mapping):

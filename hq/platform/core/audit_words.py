@@ -6,7 +6,8 @@ name (``metadata.operation``). The same words are derived from those when the
 row is written and when an older row is read, so every row reads the same way.
 A reader that shows a row reads its words here, never its stored text, so a
 row whose words its reader may not be told (``audit_specs.told``) tells none,
-and one an extension wrote tells a demo what was done and to what kind of thing.
+and one about a record that holds a private field (``private_fields``) tells a
+demo what was done, to what kind of thing, and none of that field's values.
 """
 
 from typing import Any
@@ -21,21 +22,27 @@ lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.reports.services import EXPORT
 lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.agent_access import DECLARE
-lazy from hq.platform.application.approvals import LAPSE, REQUEST
+lazy from hq.platform.application.approvals import (
+    AUDIT_LABEL as APPROVAL_AUDIT_LABEL,
+    LAPSE,
+    REQUEST,
+    private_requests,
+)
 lazy from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN
-lazy from hq.platform.application.demo import showing_demo
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.outbound_work import job_names
-lazy from hq.platform.application.plugins import installed_plugin_apps
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION
+lazy from hq.platform.core.demo_mode import showing_demo
 
-lazy from .audit import audited_labels, audited_subjects, derived_fields, subject_of
+lazy from .audit import audited_labels, audited_subjects, derived_fields, private_fields, subject_of
 lazy from .models import AuditLog
 
 # What a value whose words never reach the log is stored as.
 REDACTED = "«redacted»"
+# The change of a field whose values its reader is not told.
+HIDDEN = [REDACTED, REDACTED]
 # A message is one short line: past this many fields it counts the rest.
 FIELDS_SAID = 3
 MESSAGE_CHARS = 160
@@ -157,16 +164,14 @@ def withheld(row: AuditLog) -> bool:
 
 
 def masked(row: AuditLog) -> bool:
-    """Whether a demo is reading ``row`` and an extension wrote it. The row
-    keeps the words its record had, which no stand-in is made of, and only the
-    extension knows which of them its pages mask, so a demo is told none."""
+    """Whether a demo is reading ``row`` and its record holds a private field,
+    as a request held for one does: the name and the message it stored may
+    hold that field's value."""
 
     if not showing_demo():
         return False
-    packages = {name.partition(".")[0] for name in installed_plugin_apps()}
-    return any(
-        label == row.object_type and model.__module__.partition(".")[0] in packages
-        for model, label in audited_labels().items()
+    return bool(private_fields(row.object_type)) or (
+        row.object_type == APPROVAL_AUDIT_LABEL and row.object_id in private_requests()
     )
 
 
@@ -181,13 +186,14 @@ def called(row: AuditLog) -> str:
 
 def changed_in(row: AuditLog) -> tuple[ChangeRow, ...]:
     """What ``row`` changed as its reader may be told it (``change_rows``):
-    each field without its values to a demo (``masked``)."""
+    a private field without its values to a demo."""
 
     changes = row.metadata.get("changes") if isinstance(row.metadata, dict) else None
-    if not masked(row):
-        return change_rows(row.object_type, changes)
-    # By its field alone, since an entry within one may be named by its value.
-    return change_rows(row.object_type, {field: [REDACTED, REDACTED] for field in changes or ()})
+    if masked(row) and changes:
+        # A held request's changes are its call's, whose fields are another record's.
+        hidden = (private_fields(row.object_type) or changes.keys()) & changes.keys()
+        changes = {**changes, **dict.fromkeys(hidden, HIDDEN)}
+    return change_rows(row.object_type, changes)
 
 
 def titled(row: AuditLog) -> str:

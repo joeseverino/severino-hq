@@ -210,7 +210,8 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := d.recorded(); err != nil {
+	serves, err := d.recorded()
+	if err != nil {
 		return err
 	}
 	// Before anything live is held: a release refused here leaves production
@@ -236,6 +237,10 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	overlap, err := d.rehearse(ctx, image, tree)
 	if err != nil {
 		return err
+	}
+	// What the rehearsal said is of the release that served as it began.
+	if now, _ := d.recorded(); now != serves {
+		overlap = "no:another-release"
 	}
 	if err := d.replace(ctx, image, runner, overlap); err != nil {
 		return err
@@ -506,7 +511,7 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	// The previous image knows only the schema it was built with, so the
 	// database goes back first; an error here leaves HQ and its port stopped,
 	// not running on a schema it cannot read.
-	if err := d.restoreSchema(ctx, kept.data); err != nil {
+	if err := d.restoreSchema(ctx, kept); err != nil {
 		errs = append(errs, err)
 	} else if !kept.overlaps || !d.handsOver(failed) || d.handOver(ctx, kept.image) != nil {
 		errs = append(errs, d.restartWeb(ctx, failed))
@@ -536,44 +541,21 @@ func (d *Deployer) handsOver(before unitFiles) bool {
 	if err != nil || !d.Asks.open() {
 		return false
 	}
-	startedUnder := func(units unitFiles) string {
-		var under strings.Builder
-		for _, name := range append([]string{WebSocketUnit, hostcore.WebUnit}, dropInsOf(hostcore.WebUnit, slices.Collect(maps.Keys(units)))...) {
-			fmt.Fprintf(&under, "%s\x00%s\x00", name, units[name])
-		}
-		return under.String()
-	}
-	return startedUnder(before) == startedUnder(installed)
+	both := maps.Clone(before)
+	maps.Copy(both, installed)
+	under := append(dropInsOf(hostcore.WebUnit, slices.Collect(maps.Keys(both))), WebSocketUnit, hostcore.WebUnit)
+	return !slices.ContainsFunc(under, func(name string) bool { return !bytes.Equal(before[name], installed[name]) })
 }
 
 // handOver has HQ serve image, which is recorded, in the place of the web that
-// serves, which goes on until then, and stays where image cannot serve. A
-// restart would take each unit PartOf HQ with it, and these run the release's
-// programs too.
+// serves, which goes on until then, and stays where image cannot serve.
 func (d *Deployer) handOver(ctx context.Context, image string) error {
 	overlaps := filepath.Join(d.State, filepath.Base(OverlapFile))
 	if err := atomicfile.WriteFile(overlaps, []byte(image+"\n"), 0o600); err != nil {
 		return err
 	}
 	defer os.Remove(overlaps)
-	if err := d.run(ctx, "systemctl", "reload", hostcore.WebUnit); err != nil {
-		return err
-	}
-	installed, err := Shipped(d.Systemd)
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, unit := range installed {
-		if strings.Contains(unit, "/") {
-			continue
-		}
-		settings, err := unitSettings(d.Systemd, unit, installed)
-		if errs = append(errs, err); err == nil && ends(settings, "[Unit]", "PartOf") == hostcore.WebUnit {
-			errs = append(errs, d.run(ctx, "systemctl", "try-restart", unit))
-		}
-	}
-	return errors.Join(errs...)
+	return d.run(ctx, "systemctl", "reload", hostcore.WebUnit)
 }
 
 // restartWeb restarts HQ, which returns once it serves, or fails. Its port's
@@ -609,19 +591,21 @@ func unitsToRestore(kept, failed unitFiles) unitFiles {
 }
 
 // restoreSchema puts back the database the failed release's release phase
-// kept before migrating it. What that release wrote since is discarded: it
-// never became healthy.
-func (d *Deployer) restoreSchema(ctx context.Context, data string) (err error) {
-	dir, err := os.OpenRoot(data)
+// kept before migrating it, where it may not overlap kept. What that release
+// wrote since is discarded: it never became healthy. A start of it may still
+// be under way and about to keep that copy, so HQ is stopped before one is
+// looked for.
+func (d *Deployer) restoreSchema(ctx context.Context, kept *undo) (err error) {
+	if kept.overlaps {
+		return nil
+	}
+	dir, err := os.OpenRoot(kept.data)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	}
 	defer dir.Close()
-	if _, err := dir.Stat(SchemaSnapshot); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
 	// A request the held port queues starts HQ, which waits for this first.
 	release, err := flock.Lock{Path: d.WebLock, Wait: StopBound}.Exclusive(ctx)
 	if err != nil {
@@ -636,12 +620,14 @@ func (d *Deployer) restoreSchema(ctx context.Context, data string) (err error) {
 	if err := d.run(ctx, "systemctl", "stop", hostcore.WebUnit); err != nil {
 		return fmt.Errorf("could not stop HQ to restore its database: %w", err)
 	}
-	if err := dir.Rename(SchemaSnapshot, Database); err != nil {
+	if err := dir.Rename(SchemaSnapshot, Database); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	// The log of the migrated database is not this one's.
 	for _, log := range []string{Database + "-wal", Database + "-shm"} {
-		if err := removeIn(data, log); err != nil {
+		if err := removeIn(kept.data, log); err != nil {
 			return err
 		}
 	}

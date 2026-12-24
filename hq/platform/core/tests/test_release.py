@@ -67,6 +67,12 @@ class ReleaseTests(TransactionTestCase):
 
         self.migrate.assert_not_called()
 
+    def test_a_migration_a_live_webs_writes_cannot_wait_out_may_not_overlap(self):
+        said = StringIO()
+        with patch.dict(release.connection.settings_dict["OPTIONS"], timeout=0):
+            call_command("release", stdout=said)
+        self.assertEqual(said.getvalue().splitlines()[-1], "overlap=no:too-long migrate")
+
     def test_only_a_standing_schema_with_a_migration_unapplied_is_pending(self):
         applied = release.MigrationExecutor(release.connection).loader.applied_migrations
         latest = max(key for key in applied if key[0] == "jobs")

@@ -6,6 +6,7 @@ from django.db import models
 
 from hq.platform.application import business_use
 from hq.platform.application.display_words import QuotedCharField
+from hq.platform.application.private_fields import AMOUNT, IDENTIFIER, NAME, SENTENCE, private, scaled
 from hq.platform.application.references import CERTIFICATE, Kind, Referable, ReferenceField
 from hq.platform.application.tone import Tone, TonedChoices
 from hq.platform.core.models import free_slug
@@ -46,20 +47,20 @@ class Asset(TimestampedModel):
         RETURNED = "returned", Tone.NEUTRAL, "Returned"
         REPLACED = "replaced", Tone.NEUTRAL, "Replaced"
 
-    item_name = QuotedCharField(max_length=160)
+    item_name = private(QuotedCharField(max_length=160), NAME)
     slug = models.SlugField(max_length=180, unique=True, blank=True)
-    vendor = QuotedCharField(max_length=120, blank=True)
+    vendor = private(QuotedCharField(max_length=120, blank=True), NAME)
     category = models.CharField(max_length=30, choices=ASSET_CATEGORY_CHOICES, default="other")
     purchase_date = models.DateField(null=True, blank=True)
     # Null until it is known: a cost of zero is a free asset.
-    total_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    total_cost = private(models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True), AMOUNT)
     business_use_percentage = models.PositiveSmallIntegerField(default=100, validators=business_use.VALIDATORS)
-    estimated_deductible_amount = business_use.deductible(null=True)
+    estimated_deductible_amount = private(business_use.deductible(null=True), scaled("total_cost"))
     payment_method = models.CharField(max_length=20, choices=PAYMENT_METHOD_CHOICES, blank=True)
-    serial_number = models.CharField(max_length=120, blank=True)
+    serial_number = private(models.CharField(max_length=120, blank=True), IDENTIFIER)
     warranty_date = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
-    notes = models.TextField(blank=True)
+    notes = private(models.TextField(blank=True), SENTENCE)
 
     related_projects = models.ManyToManyField("projects.Project", blank=True, related_name="assets")
     # The machine, domain or certificate this asset is.

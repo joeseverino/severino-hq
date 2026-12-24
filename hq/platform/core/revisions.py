@@ -82,6 +82,8 @@ def install(connection=default_connection) -> list[str]:
     """Put the triggers on every counted table, and the audit log's guard
     (``append_only``); return the tables counted.
 
+    A table found without its triggers has been written to uncounted, as one
+    SQLite made again is while a release migrates it, so its revision moves.
     A table no model owns any longer (a deleted model's, an uninstalled
     extension's) loses its triggers and its revision with them, so only a
     counted table has a revision to read."""
@@ -97,24 +99,26 @@ def install(connection=default_connection) -> list[str]:
             "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB %s",
             [f"{TRIGGER_PREFIX}*"],
         )
-        for (name,) in cursor.fetchall():
-            if name not in wanted:
-                cursor.execute(f"DROP TRIGGER {quote(name)}")
+        found = {name for (name,) in cursor.fetchall()}
+        for name in found - wanted:
+            cursor.execute(f"DROP TRIGGER {quote(name)}")
         cursor.execute(
             f"DELETE FROM {revision} WHERE name NOT IN (SELECT value FROM json_each(%s))",  # noqa: S608 - a model's own table, quoted
             [json.dumps(tables)],
         )
         for table in tables:
-            for event in EVENTS:
-                # The table name is a model's own, quoted as an identifier and
-                # as a literal; nothing a request supplies reaches this SQL, and
-                # SQLite takes no parameter in a trigger's body.
+            # The table name is a model's own, quoted as an identifier and
+            # as a literal; nothing a request supplies reaches this SQL, and
+            # SQLite takes no parameter in a trigger's body.
+            counts = f"INSERT INTO {revision} (name, value) VALUES ('{table}', 1) ON CONFLICT (name) DO UPDATE SET value = value + 1"  # noqa: S608 - see above
+            made = [event for event in EVENTS if _trigger(table, event) not in found]
+            for event in made:
                 cursor.execute(
-                    f"CREATE TRIGGER IF NOT EXISTS {quote(_trigger(table, event))} "  # noqa: S608 - see above
-                    f"AFTER {event.upper()} ON {quote(table)} BEGIN "
-                    f"INSERT INTO {revision} (name, value) VALUES ('{table}', 1) "
-                    "ON CONFLICT (name) DO UPDATE SET value = value + 1; END"
+                    f"CREATE TRIGGER {quote(_trigger(table, event))} AFTER {event.upper()} ON {quote(table)} "
+                    f"BEGIN {counts}; END"
                 )
+            if made:
+                cursor.execute(counts)
     append_only.install(connection)
     return tables
 

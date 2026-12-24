@@ -93,8 +93,8 @@ def sentences(registrar: str) -> None:
     ui.short_list("Groups", ("Backup host",))  # type: ignore[arg-type]
 
 
-def the_demo(due: date, at: datetime) -> None:
-    demo.amount(Decimal(1))  # type: ignore[call-arg]
+def the_demo() -> None:
+    demo.private(models.CharField(), "name")  # type: ignore[arg-type]
 
 
 def a_demo_made_by_hand(at: datetime) -> None:

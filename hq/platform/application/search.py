@@ -7,6 +7,7 @@ from django.db.models.functions import Cast
 from pydantic import Field
 
 from hq.platform.application.search_contracts import SearchDefinition
+from hq.platform.core.demo_mode import showing_demo
 from hq.platform.search_index.backends import SnippetParts, search_backend
 from hq.platform.search_index.registry import by_scope
 
@@ -142,7 +143,8 @@ def _global_items(
             "badge": definition.badge(record),
             "url": definition.url(record),
             "timestamp": definition.timestamp(record),
-            "snippet": snippet,
+            # Cut from the index, which holds what is stored.
+            "snippet": () if showing_demo() else snippet,
         }
         for object_id, snippet in hits
         if (record := records.get(object_id)) is not None

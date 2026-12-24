@@ -1,6 +1,6 @@
 """The pages drawn from a resource kind's own read: its list, and one record of it."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, override
 from urllib.parse import unquote, urlsplit
@@ -146,12 +146,13 @@ class RecordPageMixin(DrawnPage):
         identifier = self.identifier
         return self.model.objects.prefetch_related(*self.stored_related).get(**{identifier: self.record[identifier]})
 
-    def closing(self, *groups: Mentions) -> tuple[Section | None, ...]:
-        """What ends its page: the ``groups`` it is related to, whatever else names it,
-        and its latest changes, which a row HQ only reads in has none of."""
+    def closing(self, *groups: Mentions, drawn: Collection[str] = ()) -> tuple[Section | None, ...]:
+        """What ends its page: the ``groups`` it is related to, whatever else names it
+        except under a heading the page has ``drawn``, and its latest changes, which a
+        row HQ only reads in has none of."""
 
         principal = web_principal(self.request.user)
-        named = referenced_by_row(self.stored, principal=principal)
+        named = (group for group in referenced_by_row(self.stored, principal=principal) if group.heading not in drawn)
         changes = record_changes(self.stored) if self.model in audited_labels() else None
         return (*related(*groups, *named), changes)
 

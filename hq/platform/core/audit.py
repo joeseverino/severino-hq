@@ -30,9 +30,11 @@ lazy from django.utils import timezone
 
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.request import context as request_context
+from hq.platform.core.demo_mode import stored_values
 lazy from hq.platform.application import derivations
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.labels import capfirst, plural
+lazy from hq.platform.application.private_fields import private_in
 lazy from hq.platform.application.references import Kind, Reference, reference_to
 lazy from hq.platform.application.request.identity import signed_in
 
@@ -166,6 +168,14 @@ def derived_fields(object_type: str) -> frozenset[str]:
 
     return frozenset[str]().union(
         *(_derived(model) for model, label in _AUDITED_MODELS.items() if label == object_type)
+    )
+
+
+def private_fields(object_type: str) -> frozenset[str]:
+    """The private fields of the models whose rows are stored as ``object_type``."""
+
+    return frozenset(
+        name for model, label in _AUDITED_MODELS.items() if label == object_type for name in private_in(model)
     )
 
 
@@ -581,6 +591,7 @@ def record_event(
     return _record(action, type_label, message, required=required, **about)
 
 
+@stored_values()
 def _record(
     action: AuditLog.Action,
     type_label: str,

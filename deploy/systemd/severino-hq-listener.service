@@ -23,5 +23,8 @@ RestartSec=5s
 # Never more than the controller unit is given, and no certificate state.
 ReadWritePaths=/run
 
+# HQ goes over to another release without stopping, and this restarts then.
+X-Restart-Triggers=/usr/local/lib/severino-hq/deploy/bin/hq-host /var/lib/severino-hq/release
+
 [Install]
 WantedBy=multi-user.target

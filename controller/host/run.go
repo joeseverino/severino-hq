@@ -48,11 +48,10 @@ type WebRunner struct {
 	// (WebHandoffs on a host).
 	Hand     func(ctx context.Context, dir string) error
 	Handoffs [2]string
-	// Asks is how a handover is asked for and answered. Asked is each ask as
-	// it comes, HandOver the one this process was started again to do, and
-	// Again starts it again to do one, returning only where it could not.
+	// Asks is how a handover is asked for and answered. HandOver is the one
+	// this process was started again to do, and Again starts it again to do
+	// one, returning only where it could not.
 	Asks     Asks
-	Asked    <-chan os.Signal
 	HandOver *Handover
 	Again    func(Handover) error
 	// Overlaps names the image a deploy found may serve beside the one before
@@ -113,11 +112,14 @@ func (r *WebRunner) Run(ctx context.Context) error {
 	if err != nil {
 		if ctx.Err() == nil {
 			return err
-		} else if web == nil {
-			return nil
 		}
 		_ = r.Notify("STOPPING=1")
-		return r.stop(web)
+		if web != nil {
+			return r.stop(web)
+		} else if r.HandOver != nil {
+			r.clear(context.Background())
+		}
+		return nil
 	}
 	return r.supervise(ctx, web)
 }
@@ -127,17 +129,14 @@ func (r *WebRunner) Run(ctx context.Context) error {
 // comes back with an error only where a stop found it still starting.
 func (r *WebRunner) first(ctx context.Context) (*serving, error) {
 	if r.HandOver != nil {
-		return r.adopt(ctx, r.HandOver.Since)
+		return r.adopt(ctx, *r.HandOver)
 	}
 	web, err := r.web(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// Containers left by a crash hold the names. Each is stopped as a deploy
-	// would stop it, then removed with its own temporary space. Nothing else
-	// may run as HQ.
-	_ = r.Docker(ctx, stopping(webNames...)...).Run()
-	_ = r.Docker(ctx, removal(webNames...)...).Run()
+	// Containers left by a crash hold the names, and nothing else may run as HQ.
+	r.clear(ctx)
 	// Every start migrates first, in a container of its own, as an init
 	// container runs before its pod's: a deploy's restart, a boot and the first
 	// start on an empty volume alike. A web never starts on a schema its image
@@ -150,7 +149,10 @@ func (r *WebRunner) first(ctx context.Context) (*serving, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := r.serves(ctx, started); err != nil {
+	if err = r.healthy(ctx, started); err == nil {
+		err = r.Hand(ctx, started.handoff)
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return started, err
 		}
@@ -164,6 +166,13 @@ func (r *WebRunner) first(ctx context.Context) (*serving, error) {
 	}
 	r.Log.Info("HQ is healthy.", slog.String("event", "host.web.ready"))
 	return started, nil
+}
+
+// clear stops each web, whoever started it, as a deploy would stop it, then
+// removes it with its own temporary space.
+func (r *WebRunner) clear(ctx context.Context) {
+	_ = r.Docker(ctx, stopping(webNames...)...).Run()
+	_ = r.Docker(ctx, removal(webNames...)...).Run()
 }
 
 // web is the web container the release recorded now runs, with the
@@ -223,17 +232,17 @@ func (r *WebRunner) start(web Web) (*serving, error) {
 	return r.follow(&serving{id: id, image: web.Image, handoff: web.Handoff}, time.Time{}), nil
 }
 
-// adopt is the web that serves already, whose output is followed from since.
-func (r *WebRunner) adopt(ctx context.Context, since time.Time) (*serving, error) {
+// adopt is the web that serves already, which over hands over from.
+func (r *WebRunner) adopt(ctx context.Context, over Handover) (*serving, error) {
 	const held = `{{.State.Status}} {{.Id}} {{.Config.Image}} {{range .Mounts}}{{if eq .Destination "` + WebSocketDir + `"}}{{.Source}}{{end}}{{end}}`
 	for {
-		out, err := r.Docker(ctx, "inspect", "--format", held, hostcore.Container).Output()
+		out, err := r.Docker(ctx, "inspect", "--format", held, over.Web).Output()
 		if err == nil {
 			found := strings.Fields(string(out))
 			if len(found) != 4 || found[0] != "running" {
 				return nil, fmt.Errorf("no web serves to hand over from: %q", strings.TrimSpace(string(out)))
 			}
-			return r.follow(&serving{id: found[1], image: found[2], handoff: found[3]}, since), nil
+			return r.follow(&serving{id: found[1], image: found[2], handoff: found[3]}, over.Since), nil
 		}
 		// Docker may be restarting. The watchdog ends a wait that lasts.
 		if err := clock.Sleep(ctx, r.Poll); err != nil {
@@ -321,8 +330,8 @@ func (r *WebRunner) containerState(ctx context.Context, id string) (state, said 
 	return state, said, true
 }
 
-// serves waits until web is healthy and hands it HQ's port.
-func (r *WebRunner) serves(ctx context.Context, web *serving) error {
+// healthy waits until web is.
+func (r *WebRunner) healthy(ctx context.Context, web *serving) error {
 	for {
 		if err := clock.Sleep(ctx, r.Poll); err != nil {
 			return err
@@ -334,7 +343,7 @@ func (r *WebRunner) serves(ctx context.Context, web *serving) error {
 		}
 		switch hostcore.Health(ctx, r.Docker, web.id) {
 		case "healthy":
-			return r.Hand(ctx, web.handoff)
+			return nil
 		case "unhealthy":
 			// Past its start period and failing: the start fails now, so a
 			// deploy of an image that cannot serve rolls back.
@@ -374,12 +383,10 @@ func (r *WebRunner) supervise(ctx context.Context, web *serving) error {
 		return errors.Join(why, <-stopped)
 	}
 	for {
-		// Asks wait while one is under way.
-		asked := r.Asked
 		var taken chan *serving
 		var done chan error
 		if under != nil {
-			asked, taken, done = nil, under.taken, under.done
+			taken, done = under.taken, under.done
 		}
 		select {
 		case <-web.exited:
@@ -387,13 +394,15 @@ func (r *WebRunner) supervise(ctx context.Context, web *serving) error {
 		case <-ctx.Done():
 			_ = r.Notify("STOPPING=1")
 			return end(nil)
-		case <-asked:
-			r.again(web)
 		case web = <-taken:
 		case err := <-done:
 			r.answer(r.HandOver.Nonce, err)
 			under = nil
 		case <-ticker.C:
+			// An ask waits while a handover is under way.
+			if under == nil {
+				r.again(web)
+			}
 			switch hostcore.Health(ctx, r.Docker, web.id) {
 			case "healthy":
 				// A ping that is not delivered is a missed one, which the

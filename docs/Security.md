@@ -391,7 +391,12 @@ is refused the audit log (`read_audit_log`) and the calendar
 - Demo data (`appearance.demo.set`) lives in one browser's session, so its
   `show_demo` capability is held only by a person (`HELD_ONLY_AT`): no agent
   is offered it, a device is refused it for having no session, and it ends
-  with the session.
+  with the session. While it is on, a field declared private
+  (`private_fields.py`) reads as a stand-in, and none is ever stored: commands
+  run on the stored values (`demo_mode.stored_values`), an edit of a record that
+  holds one is refused, and the database refuses every write outside a command
+  (`StandInsShown`) and every query that answers with a private column alone
+  (`RawPrivateRead`).
 - Sign out (a POST; a GET is refused) ends Pocket ID's session as well as
   HQ's. The library's `OIDCLogoutView` sends a session signed in through the
   provider to its end-session endpoint (`end_session_url`) with the ID token

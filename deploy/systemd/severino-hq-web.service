@@ -40,6 +40,10 @@ TimeoutStartSec=9min
 # so hq-host ends the stop, never systemd's kill, which would leave the
 # container running for the next start to wait on.
 TimeoutStopSec=30s
+# A stop is hq-host's alone. The default signals every process of the unit, so
+# it can end the docker client hq-host stops the container with before Docker
+# has heard it.
+KillMode=mixed
 Restart=always
 RestartSec=5s
 # Once HQ is ready, hq-host pings the watchdog on every health poll that reads

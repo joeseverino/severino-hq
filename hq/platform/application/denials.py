@@ -15,6 +15,7 @@ from time import monotonic
 from django.utils import timezone
 
 from hq.platform.core.audit import best_effort, emit_line, record_event
+from hq.platform.core.demo_mode import stored_values
 from hq.platform.core.models import AuditLog
 from hq.platform.core.write_bounds import Bound
 
@@ -37,6 +38,7 @@ REFUSED_CREDENTIALS = Bound(
 )
 
 
+@stored_values()
 def record_denial(
     *,
     interface: str,
@@ -161,6 +163,7 @@ def settle(actor: str) -> None:
         best_effort(partial(_write_count, window))
 
 
+@stored_values()
 def _write_count(window: _Window) -> None:
     if window.row is None or window.count <= window.written:
         return

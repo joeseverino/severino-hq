@@ -8,7 +8,10 @@ stored as a part refusal, never in a record.
 
 from datetime import datetime
 
+from pydantic import Field
+
 from hq.platform.application.labels import field_label
+from hq.platform.application.private_fields import IDENTIFIER, NAME, SENTENCE, private
 from hq.platform.application.tone import Phrase, Tone
 
 from ..certificate_authorities import authority_name
@@ -110,14 +113,14 @@ class ContactSubmissionRecord(ObservationRecord):
     id: int
     created_at: Stamp = None
     updated_at: Stamp = None
-    name: str = ""
-    email: str = ""
-    message: str = ""
+    name: str = private(Field(default=""), NAME)
+    email: str = private(Field(default=""), IDENTIFIER)
+    message: str = private(Field(default=""), SENTENCE)
     status: str = ""
-    assigned_to: str = ""
-    admin_notes: str = ""
+    assigned_to: str = private(Field(default=""), NAME)
+    admin_notes: str = private(Field(default=""), SENTENCE)
     country: str = ""
-    ip_address: str = ""
+    ip_address: str = private(Field(default=""), IDENTIFIER)
     browser: str = ""
     device: str = ""
     user_agent: str = ""

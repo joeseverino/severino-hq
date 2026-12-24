@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strconv"
 	"syscall"
@@ -64,10 +62,8 @@ func HeldListener(getenv func(string) string) (Listener, error) {
 }
 
 // Again starts this process again as program, which takes the listener as
-// this one did, and returns only where it could not. SIGHUP is ignored until
-// that program listens for it, since its default would end it.
+// this one did, and returns only where it could not.
 func (l Listener) Again(program *hostcore.Cmd) error {
-	signal.Ignore(syscall.SIGHUP)
 	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(l), syscall.F_SETFD, 0); errno != 0 {
 		return errno
 	}
@@ -77,7 +73,7 @@ func (l Listener) Again(program *hostcore.Cmd) error {
 }
 
 // Hand sends the listener to the web waiting in dir, which runs as uid, and
-// returns once it serves on it, which it says by closing the connection
+// returns once it answers for HQ, which it says in a byte
 // (hq/config/serve.py take).
 func (l Listener) Hand(ctx context.Context, dir string, uid int) error {
 	ctx, cancel := context.WithTimeout(ctx, handBound)
@@ -100,7 +96,7 @@ func (l Listener) Hand(ctx context.Context, dir string, uid int) error {
 	if _, _, err := conn.WriteMsgUnix([]byte{0}, syscall.UnixRights(int(l)), nil); err != nil {
 		return fmt.Errorf("the listener was not sent: %w", err)
 	}
-	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+	if _, err := conn.Read(make([]byte, 1)); err != nil {
 		return fmt.Errorf("the web did not serve on the listener it was sent: %w", err)
 	}
 	return nil

@@ -17,8 +17,11 @@ def _unpriced() -> tuple[EntityLink, ...]:
 
     found = Asset.objects.filter(UNPRICED.keeps).order_by("item_name")
     return tuple(
-        replace(entity_link("asset", slug, label=name), detail=_lacks(bought is None, cost is None))
-        for name, slug, bought, cost in found.values_list("item_name", "slug", "purchase_date", "total_cost")
+        replace(
+            entity_link("asset", asset.slug, label=asset.item_name),
+            detail=_lacks(asset.purchase_date is None, asset.total_cost is None),
+        )
+        for asset in found.only("item_name", "slug", "purchase_date", "total_cost")
     )
 
 

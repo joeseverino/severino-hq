@@ -23,6 +23,7 @@ from pydantic_core import to_jsonable_python
 
 from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ApprovalState, ManagedResource
 from hq.platform.core.attribution import own_operation
+from hq.platform.core.demo_mode import stored_values
 lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 lazy from hq.platform.core.audit import bound_who, say_on_save
 
@@ -550,6 +551,7 @@ def _refused_now(held: ApprovalRequest, decision: str, principal: Principal) -> 
 _RETIRED: Final = "HQ can no longer do what this request asks."
 
 
+@stored_values()
 def _unappliable(held: ApprovalRequest, principal: Principal) -> str:
     """Why ``principal`` approving ``held`` now could not apply it, or "":
     its subject moved since it was asked, so its press would settle it stale,
@@ -813,6 +815,16 @@ def for_audit_event(event) -> ApprovalRequest | None:
         return ApprovalRequest.objects.filter(pk=event.object_id).first()
     except ValueError, DjangoValidationError:
         return None
+
+
+def private_requests() -> frozenset[str]:
+    """The id of each request whose command's record keeps something private."""
+
+    def read() -> frozenset[str]:
+        held = ApprovalRequest.objects.values_list("pk", "capability")
+        return frozenset(str(pk) for pk, name in held if capabilities.private_in_command(name) is not None)
+
+    return read_once("approvals.private_requests", read)
 
 
 def baseline_of(resource: ManagedResource) -> dict[str, Any]:

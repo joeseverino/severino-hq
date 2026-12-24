@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 from django.db import connection
 from django.db.migrations.migration import Migration
-from django.db.migrations.operations import RunPython, RunSQL, SeparateDatabaseAndState
+from django.db.migrations.operations import DeleteModel, RemoveField, RunPython, RunSQL, SeparateDatabaseAndState
 
 # Each token that opens, closes or hides a CHECK in the SQL a table was made with.
 _CHECKS = re.compile(r"""'(?:[^']|'')*'|"(?:[^"]|"")*"|\bCHECK\b|[()]""", re.IGNORECASE)
@@ -106,16 +106,16 @@ def read() -> dict[str, Table]:
 
 
 def _rewritten(operations: Iterable[Any], migration: Migration) -> Reason | None:
-    """The first operation that may write rows: one of Django's own that runs
-    code or SQL, or any that is not Django's."""
+    """The first operation that may write or drop rows, which a later one can make
+    again: one of Django's own that runs code or SQL or removes, or any that is not Django's."""
 
     for operation in operations:
         if isinstance(operation, SeparateDatabaseAndState):
             if found := _rewritten(operation.database_operations, migration):
                 return found
-        elif isinstance(operation, (RunPython, RunSQL)) or not type(operation).__module__.startswith(
-            "django.db.migrations.operations."
-        ):
+        elif isinstance(operation, (DeleteModel, RemoveField, RunPython, RunSQL)) or not type(
+            operation
+        ).__module__.startswith("django.db.migrations.operations."):
             return Reason("data-rewritten", f"{migration.app_label}.{migration.name}")
     return None
 
@@ -133,8 +133,8 @@ def _changed(name: str, was: Table, now: Table) -> Reason | None:
             return Reason("column-required", f"{name}.{column}")
     if now.unique != was.unique:
         return Reason("unique-changed", name)
-    if now.checks - was.checks:
-        return Reason("check-added", name)
+    if now.checks != was.checks:
+        return Reason("check-changed", name)
     if any(reference[0] in was.columns for reference in now.references - was.references):
         return Reason("reference-added", name)
     if now.triggers != was.triggers:

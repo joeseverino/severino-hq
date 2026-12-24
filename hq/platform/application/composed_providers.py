@@ -27,7 +27,6 @@ from functools import lru_cache, partial
 from types import CodeType
 from typing import Any
 
-from .demo import showing_demo
 from .derivations import derivation
 
 # The providers answered with one value for everybody, by field.
@@ -153,7 +152,7 @@ def provided(
             return answer
 
         def vary(*args: Any) -> tuple[Any, ...]:
-            return (*(keyed(*args) if keyed else args), showing_demo(), _identity(_PROVIDERS[name]))
+            return (*(keyed(*args) if keyed else args), _identity(_PROVIDERS[name]))
 
         def compute(*args: Any) -> Any:
             return _kept(_PROVIDERS[name](*args))

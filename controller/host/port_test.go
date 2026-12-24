@@ -13,9 +13,9 @@ import (
 )
 
 // waitingWeb is a web that waits for its listener in the directory it
-// returns, and does with the descriptor it is sent what take does, before it
-// closes the connection.
-func waitingWeb(t *testing.T, take func(fd int)) string {
+// returns, and does with the descriptor it is sent what take does, which is
+// whether it says it answers for HQ before it closes the connection.
+func waitingWeb(t *testing.T, take func(fd int) bool) string {
 	t.Helper()
 	// Short, since a socket path is bounded at about a hundred bytes.
 	dir, err := os.MkdirTemp("/tmp", "hq")
@@ -43,7 +43,9 @@ func waitingWeb(t *testing.T, take func(fd int)) string {
 		for _, message := range messages {
 			fds, _ := syscall.ParseUnixRights(&message)
 			for _, fd := range fds {
-				take(fd)
+				if take(fd) {
+					_, _ = conn.Write([]byte{1})
+				}
 			}
 		}
 	}()
@@ -81,13 +83,13 @@ func TestARequestWaitsForTheWebHQsPortIsHandedTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer waits.Close()
-	dir := waitingWeb(t, func(fd int) {
+	dir := waitingWeb(t, func(fd int) bool {
 		file := os.NewFile(uintptr(fd), "listener")
 		defer file.Close()
 		serving, err := net.FileListener(file)
 		if err != nil {
 			t.Error(err)
-			return
+			return false
 		}
 		defer serving.Close()
 		if conn, err := serving.Accept(); err != nil {
@@ -96,6 +98,7 @@ func TestARequestWaitsForTheWebHQsPortIsHandedTo(t *testing.T) {
 			_, _ = io.WriteString(conn, "answered")
 			conn.Close()
 		}
+		return true
 	})
 
 	if err := port.Hand(t.Context(), dir, os.Getuid()); err != nil {
@@ -111,10 +114,15 @@ func TestARequestWaitsForTheWebHQsPortIsHandedTo(t *testing.T) {
 	}
 }
 
-// The port is sent to HQ's account alone, and only a web that took it counts.
+// The port is sent to HQ's account alone, and only a web that says it answers
+// for HQ took it.
 func TestHQsPortGoesToHQsAccountAlone(t *testing.T) {
 	port, _ := boundPort(t)
-	dir := waitingWeb(t, func(int) { t.Error("another account was sent HQ's port") })
+	refuses := waitingWeb(t, func(fd int) bool { syscall.Close(fd); return false })
+	if err := port.Hand(t.Context(), refuses, os.Getuid()); err == nil {
+		t.Error("a web that refused the port is taken to serve on it")
+	}
+	dir := waitingWeb(t, func(int) bool { t.Error("another account was sent HQ's port"); return false })
 	if err := port.Hand(t.Context(), dir, os.Getuid()+1); err == nil || !strings.Contains(err.Error(), "not HQ's account") {
 		t.Errorf("sent to another account: %v", err)
 	}

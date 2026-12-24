@@ -3,11 +3,12 @@
 from pydantic import Field, create_model
 
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
+from hq.platform.core.demo_mode import showing_demo
 
 from . import action_items, dashboard_reads, derived_reads, glance, glance_refresh, pins
 from .appearance import SET_THEME, ThemeCommand, set_theme
 from .contracts import Effect
-from .demo import SET_DEMO, DemoCommand, set_demo, showing_demo
+from .demo import SET_DEMO, DemoCommand, set_demo
 from .domains import queue_sources
 from .findings.told import ACTION_ITEM
 from .freshness import READ_AGAIN

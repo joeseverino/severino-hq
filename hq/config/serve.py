@@ -33,6 +33,10 @@ LISTENS_AT = ("127.0.0.1", 8000)
 # idempotency key. The host's stop (controller/host/layout.go StopGrace) is
 # held above it.
 GRACEFUL_SHUTDOWN_SECONDS = 5
+# How long before that it goes on serving, each answer closing its connection:
+# a request sent on a connection the proxy kept open is answered rather than
+# reset, and the proxy's next goes to the web that serves then.
+LAME_DUCK_SECONDS = 2
 
 APPLICATION = "hq.config.asgi:application"
 # The image's directory for the web's own sockets, this account's alone
@@ -68,6 +72,7 @@ def config(application: Any = APPLICATION) -> uvicorn.Config:
         # side hangs up first decides, and it should be the one that knows a
         # request is not in flight.
         timeout_keep_alive=120,
+        timeout_lame_duck=LAME_DUCK_SECONDS,
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
 
@@ -142,6 +147,8 @@ class Server(uvicorn.Server):
         super().__init__(config)
         self.handoff = handoff
         self.waiting: asyncio.Task[None] | None = None
+        if handoff:
+            unix_server.ANSWERING.wait()
 
     @override
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
@@ -170,8 +177,8 @@ class Server(uvicorn.Server):
         """Serve the first listener handed on ``waiting``, then stop waiting.
 
         A peer the kernel does not name as root is dropped unheard. The
-        connection closes once the listener is served, which is how the
-        sender knows it was taken.
+        sender is told once this process answers for HQ, there and on every
+        socket of its own, and a connection that closes untold took nothing.
         """
 
         loop = asyncio.get_running_loop()
@@ -192,6 +199,8 @@ class Server(uvicorn.Server):
                     if listener is None:
                         continue
                     self.servers.append(await self.serving(listener, self.config.http_protocol_class))
+                    unix_server.ANSWERING.begin()
+                    connection.send(b"1")
                     serves_at(*listener.getsockname())
                     logger.info("serve.handed address=%s:%d", *listener.getsockname())
                     return

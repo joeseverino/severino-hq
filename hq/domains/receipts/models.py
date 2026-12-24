@@ -7,6 +7,7 @@ from django.db import models
 
 from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.labels import dotted
+from hq.platform.application.private_fields import AMOUNT, NAME, SENTENCE, private
 from hq.platform.application.references import Kind
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
@@ -19,14 +20,14 @@ class Receipt(TimestampedModel):
     """A receipt file linked to an expense and/or an asset."""
 
     file = models.FileField(upload_to=receipt_upload_path, storage=PrivateReceiptStorage())
-    original_filename = QuotedCharField(max_length=255, blank=True)
+    original_filename = private(QuotedCharField(max_length=255, blank=True), NAME)
     content_type = models.CharField(max_length=100, blank=True)
     size_bytes = models.PositiveIntegerField(default=0)
 
-    vendor = QuotedCharField(max_length=160, blank=True)
+    vendor = private(QuotedCharField(max_length=160, blank=True), NAME)
     date = models.DateField(null=True, blank=True)
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
-    notes = models.TextField(blank=True)
+    amount = private(models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00")), AMOUNT)
+    notes = private(models.TextField(blank=True), SENTENCE)
 
     related_expense = models.ForeignKey(
         "expenses.Expense",

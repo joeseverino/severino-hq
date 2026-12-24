@@ -310,8 +310,8 @@ var overlapSaid = regexp.MustCompile(`(?m)^overlap=(yes|no:[a-z-]+)(?: .*)?$`)
 // overlap is what the release phase said of the live web serving through its
 // migrations, "unread" where it said nothing, which is no yes.
 func overlap(phase string) string {
-	if said := overlapSaid.FindStringSubmatch(phase); said != nil {
-		return said[1]
+	if said := overlapSaid.FindAllStringSubmatch(phase, -1); said != nil {
+		return said[len(said)-1][1]
 	}
 	return "unread"
 }

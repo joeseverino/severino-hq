@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/host/hosttest"
-	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
@@ -25,7 +25,7 @@ func (h *webHost) takesOver(t *testing.T) *heldWeb {
 	t.Helper()
 	old := &heldWeb{id: "old", name: hostcore.Container, image: servedImage, handoff: WebHandoffs[0], health: []string{"healthy"}, stopped: make(chan struct{}), healthy: true}
 	h.webs, h.port = []*heldWeb{old}, []*heldWeb{old}
-	h.runner.HandOver = &Handover{Nonce: "ask", Since: time.Now()}
+	h.runner.HandOver = &Handover{Nonce: "ask", Web: old.id, Since: time.Now()}
 	return old
 }
 
@@ -67,6 +67,39 @@ func TestAHandoverStopsTheOldWebOnlyOnceTheNewOneServes(t *testing.T) {
 				if h.called("docker run --pull never --rm") != tc.migrates || slices.ContainsFunc(calls, func(call string) bool { return strings.Contains(call, "SEVERINO_SCHEMA_SNAPSHOT") }) {
 					t.Errorf("a release phase ran where none was due, or kept a database the serving web writes to:\n%s", strings.Join(calls, "\n"))
 				}
+			})
+		})
+	}
+}
+
+// Once the port is handed on, neither the handover's bound nor a web that is
+// slow to stop undoes it or says it did not happen.
+func TestAHandoverThatHasHappenedStands(t *testing.T) {
+	for name, change := range map[string]func(h *webHost, old *heldWeb){
+		"past its bound": func(h *webHost, _ *heldWeb) {
+			hand := h.runner.Hand
+			h.runner.Hand = func(ctx context.Context, dir string) error {
+				time.Sleep(HandoverBound)
+				return hand(ctx, dir)
+			}
+		},
+		"with the old web slow to stop": func(_ *webHost, old *heldWeb) { old.deaf = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newWebHost(t)
+				old := h.takesOver(t)
+				change(h, old)
+				h.during(t, HandoverBound+time.Minute, func() {
+					h.mu.Lock()
+					serves := h.named(hostcore.Container)
+					h.mu.Unlock()
+					if said := h.runner.Asks.answer("ask"); said != handedOver || serves == nil || serves == old || !serves.running() {
+						t.Errorf("answered %q, and HQ is %+v", said, serves)
+					}
+					old.deaf = false
+					_ = h.runner.Docker(t.Context(), removal(old.id)...).Run()
+				})
 			})
 		})
 	}
@@ -114,6 +147,12 @@ func TestAStopDuringAHandoverLeavesNoWeb(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newWebHost(t)
 		h.takesOver(t)
+		h.down = 1
+		h.during(t, WebPoll/2, nil)
+	})
+	synctest.Test(t, func(t *testing.T) {
+		h := newWebHost(t)
+		h.takesOver(t)
 		h.health = []string{"starting"}
 		h.during(t, 5*WebPoll, func() {
 			if len(h.left()) != 2 {
@@ -128,22 +167,17 @@ func TestAStopDuringAHandoverLeavesNoWeb(t *testing.T) {
 func TestASupervisorStartsAgainOnlyForAnAskThatWaits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newWebHost(t)
-		asked := make(chan os.Signal, 1)
-		h.runner.Asked = asked
 		var started []string
 		h.runner.Again = func(handover Handover) error {
 			started = append(started, handover.Nonce)
-			if back, err := HandoverOf(handover.String()); err != nil || back.Nonce != handover.Nonce || !back.Since.Equal(handover.Since) {
+			if back, err := HandoverOf(handover.String()); err != nil || back.Nonce != handover.Nonce || back.Web != handover.Web || !back.Since.Equal(handover.Since) {
 				t.Errorf("the handover %q reads back as %+v (%v)", handover, back, err)
 			}
 			return errors.New("example refusal")
 		}
 		h.during(t, 5*WebPoll, func() {
-			for _, nonce := range []string{"", "one", "one", "two"} {
-				if nonce != "" {
-					put(t, h.runner.Asks.asked(), nonce)
-				}
-				asked <- os.Interrupt
+			for _, nonce := range []string{"one", "two"} {
+				put(t, h.runner.Asks.asked(), nonce)
 				time.Sleep(3 * WebPoll)
 				synctest.Wait()
 			}
@@ -162,7 +196,7 @@ func TestASupervisorStartsAgainOnlyForAnAskThatWaits(t *testing.T) {
 func supervising(t *testing.T, what string) (Asks, int) {
 	t.Helper()
 	asks := Asks(t.TempDir())
-	program := exec.CommandContext(t.Context(), "/bin/sh", "-c", `on() { nonce=$(cat asked); echo asked >> signaled; `+what+`; }; trap on HUP; : > ready; while :; do sleep 0.02; done`)
+	program := exec.CommandContext(t.Context(), "/bin/sh", "-c", `: > ready; while :; do sleep 0.02; if [ -e asked ]; then nonce=$(cat asked); rm asked; `+what+`; fi; done`)
 	program.Dir = string(asks)
 	if err := program.Start(); err != nil {
 		t.Fatal(err)
@@ -201,31 +235,17 @@ func TestAnAskIsAnsweredByItsOwnAnswerAlone(t *testing.T) {
 	}
 }
 
-// Nothing but a supervisor that says it takes asks is signaled, and none is
-// while another ask waits.
-func TestOnlyASupervisorThatTakesAsksIsSignaled(t *testing.T) {
-	for name, tc := range map[string]struct {
-		change func(asks Asks)
-		says   string
-	}{
-		"one that says nothing": {func(asks Asks) { os.Remove(asks.supervisor()) }, "restart " + hostcore.WebUnit},
-		"another process":       {func(asks Asks) { put(t, asks.supervisor(), "1") }, "restart " + hostcore.WebUnit},
-		"one asked already": {func(asks Asks) {
-			release, err := flock.Lock{Path: filepath.Join(string(asks), "asking.lock")}.Exclusive(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(release)
-		}, "already"},
+// Nothing but a supervisor that says it takes asks is asked.
+func TestOnlyASupervisorThatTakesAsksIsAsked(t *testing.T) {
+	for name, change := range map[string]func(asks Asks){
+		"one that says nothing": func(asks Asks) { os.Remove(asks.supervisor()) },
+		"another process":       func(asks Asks) { put(t, asks.supervisor(), "1") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			asks, pid := supervising(t, `printf '%s handed over' "$nonce" > answered`)
-			tc.change(asks)
-			if err := asks.Ask(t.Context(), pid, 5*time.Millisecond); err == nil || !strings.Contains(err.Error(), tc.says) {
-				t.Errorf("asked: %v, not %q", err, tc.says)
-			}
-			if _, err := os.Stat(filepath.Join(string(asks), "signaled")); err == nil {
-				t.Error("it was signaled")
+			change(asks)
+			if err := asks.Ask(t.Context(), pid, 5*time.Millisecond); err == nil || !strings.Contains(err.Error(), "restart "+hostcore.WebUnit) {
+				t.Errorf("asked: %v", err)
 			}
 		})
 	}

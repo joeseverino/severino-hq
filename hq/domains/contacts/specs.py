@@ -9,6 +9,7 @@ from hq.domains.contacts.services import (
     execute_contact_delete,
     execute_contact_review,
 )
+from hq.domains.control_plane.observations.cloudflare import ContactSubmissionRecord
 from hq.domains.control_plane.provider_adapters.cloudflare import SubmissionStatus
 from hq.platform.application.contracts import Effect
 from hq.platform.application.deletion import DeleteCommand
@@ -40,7 +41,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ContactReviewCommand,
             execute_contact_review,
             contact_submissions.MESSAGE,
-            keeps=Kept(contact_submissions.review_of),
+            keeps=Kept(contact_submissions.review_of, shape=ContactSubmissionRecord),
             needs=contact_submissions.CHANGEABLE,
             execution_notes=(
                 "Read the selected submission and validate its new review state.",

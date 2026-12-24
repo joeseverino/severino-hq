@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 from django.db import connection, transaction
-from django.db.migrations import AddField, RunPython, RunSQL, SeparateDatabaseAndState
+from django.db.migrations import AddField, DeleteModel, RemoveField, RunPython, RunSQL, SeparateDatabaseAndState
 from django.db.migrations.operations.base import Operation
 from django.db.models import TextField
 from django.test import TestCase
@@ -36,8 +36,10 @@ def remade(sql: str) -> tuple[str, ...]:
 
 
 class SchemaOverlapTests(TestCase):
-    def refused(self, *changes: str) -> str:
-        """The word for why the older web may not serve through ``changes``, or none."""
+    def refused(self, changes: tuple[str, ...], operations: tuple[Operation, ...]) -> str:
+        """The word for why the older web may not serve through ``changes``, which ``operations`` made, or none."""
+
+        ran = [SimpleNamespace(app_label="example", name="0002_next", operations=operations)]
 
         with transaction.atomic(), connection.cursor() as cursor:
             for sql in STANDS:
@@ -45,12 +47,16 @@ class SchemaOverlapTests(TestCase):
             before = schema_overlap.read()
             for sql in changes:
                 cursor.execute(sql)
-            reason = schema_overlap.refused(before, schema_overlap.read(), ())
+            reason = schema_overlap.refused(before, schema_overlap.read(), ran)
             transaction.set_rollback(True)
         return reason.word if reason else ""
 
     def test_what_only_adds_lets_the_older_web_serve_and_nothing_else_does(self):
-        for case, word, changes in (
+        class Unknown(Operation):
+            pass
+
+        adds = AddField("thing", "note", TextField(null=True))
+        for case, word, changes, *operations in (
             ("nothing", "", ()),
             ("a table, whatever it holds", "", ('CREATE TABLE example_new (id integer NOT NULL UNIQUE CHECK ("id" > 0))',)),
             ("a nullable column", "", ("ALTER TABLE example_thing ADD COLUMN note text NULL",)),
@@ -71,33 +77,20 @@ class SchemaOverlapTests(TestCase):
             ("a unique rule on other rows", "unique-changed", ("DROP INDEX example_one_name", "CREATE UNIQUE INDEX example_one_name ON example_thing (name)")),
             ("a unique rule an upsert names, gone", "unique-changed", ("DROP INDEX example_one_name",)),
             ("a unique column", "unique-changed", remade(THING.replace("NOT NULL, size", "NOT NULL UNIQUE, size"))),
-            ("a check", "check-added", remade(THING[:-1] + ", CHECK (id > 0))")),
-            ("another check in one's place", "check-added", remade(THING.replace(">= 0", "> 0"))),
-            ("a check changed past a quoted parenthesis", "check-added", remade(THING.replace("< 9", "< 8"))),
+            ("a check", "check-changed", remade(THING[:-1] + ", CHECK (id > 0))")),
+            ("another check in one's place", "check-changed", remade(THING.replace(">= 0", "> 0"))),
+            ("a check changed past a quoted parenthesis", "check-changed", remade(THING.replace("< 9", "< 8"))),
+            ("a check gone", "check-changed", remade(THING.replace(' CHECK ("size" >= 0)', ""))),
             ("a reference on an old column", "reference-added", remade(THING.replace("NOT NULL, size", "NOT NULL REFERENCES example_maker (code), size"))),
             ("a trigger", "trigger-changed", ("CREATE TRIGGER example_refuses BEFORE DELETE ON example_thing BEGIN SELECT 1; END",)),
+            ("an operation that adds", "", (), adds),
+            ("a column emptied and made again", "data-rewritten", ("ALTER TABLE example_thing DROP COLUMN maker_id", "ALTER TABLE example_thing ADD COLUMN maker_id integer NULL REFERENCES example_maker (id)"), RemoveField("thing", "maker"), adds),
+            ("a table emptied and made again", "data-rewritten", remade(THING), DeleteModel("Thing")),
+            ("code", "data-rewritten", (), adds, RunPython(RunPython.noop)),
+            ("SQL", "data-rewritten", (), RunSQL("SELECT 1")),
+            ("SQL beside the state it stands for", "data-rewritten", (), SeparateDatabaseAndState([RunSQL("SELECT 1")])),
+            ("the state alone", "", (), SeparateDatabaseAndState(state_operations=[RemoveField("thing", "maker")])),
+            ("an operation that is not Django's", "data-rewritten", (), Unknown()),
         ):  # fmt: skip
             with self.subTest(case):
-                self.assertEqual(self.refused(*changes), word)
-
-    def test_a_migration_that_may_write_rows_stops_the_older_web(self):
-        class Unknown(Operation):
-            pass
-
-        def ran(*operations):
-            return [SimpleNamespace(app_label="example", name="0002_next", operations=operations)]
-
-        adds = AddField("thing", "note", TextField(null=True))
-        for case, operations, refuses in (
-            ("a field", (adds,), False),
-            ("code", (adds, RunPython(RunPython.noop)), True),
-            ("SQL", (RunSQL("SELECT 1"),), True),
-            ("SQL beside the state it stands for", (SeparateDatabaseAndState([RunSQL("SELECT 1")]),), True),
-            ("the state alone", (SeparateDatabaseAndState(state_operations=[RunSQL("SELECT 1")]),), False),
-            ("an operation that is not Django's", (Unknown(),), True),
-        ):
-            with self.subTest(case):
-                self.assertEqual(
-                    schema_overlap.refused({}, {}, ran(*operations)),
-                    ("data-rewritten", "example.0002_next") if refuses else None,
-                )
+                self.assertEqual(self.refused(changes, operations), word)

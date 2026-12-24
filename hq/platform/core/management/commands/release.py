@@ -13,6 +13,7 @@ and then where, which names a table or a migration.
 """
 
 import os
+import time
 from pathlib import Path
 from typing import Any, override
 
@@ -57,7 +58,10 @@ class Command(BaseCommand):
         if named and not Path(named).exists() and plan:
             keep(Path(named))
             self.stdout.write(f"Kept the database before migrating, at {named}.")
-        before = schema_overlap.read()
+        before, began = schema_overlap.read(), time.monotonic()
         call_command("migrate", interactive=False, verbosity=options["verbosity"])
         reason = schema_overlap.refused(before, schema_overlap.read(), plan)
+        # One writer at a time: a web's write waits this long for a migration, then fails.
+        if time.monotonic() - began > connection.settings_dict["OPTIONS"]["timeout"]:
+            reason = reason or schema_overlap.Reason("too-long", "migrate")
         self.stdout.write(f"overlap=no:{reason.word} {reason.where}" if reason else "overlap=yes")

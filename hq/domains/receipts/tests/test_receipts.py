@@ -153,6 +153,12 @@ class FormTests(_PrivateMedia):
         ]
         self.assertEqual(self.client.get(upload).context["form"].initial["related_expense"], expense.pk)
 
+        # What a demo shows of a receipt is not sent on to be saved as the expense's.
+        self.client.post(reverse("demo_mode"), form_keyed())
+        (line,) = select(shown := self.client.get(reverse("receipts:match", args=[receipt.pk])), "data-empty-state")
+        (add,) = [link for link in elements(shown, "a") if line in link.ancestors]
+        self.assertEqual(add.attrs["href"], reverse("expenses:create"))
+
 
 class ReceiptPageFileTests(_PrivateMedia):
     """A receipt's page shows its file beside its facts: a picture of an
@@ -201,6 +207,13 @@ class ReceiptPageFileTests(_PrivateMedia):
         # Read to the end, as a server would, which closes the file.
         b"".join(self.client.get(reverse("receipts:file", args=[receipt.pk])).streaming_content)
         self.assertEqual(AuditLog.objects.count(), before + 1)
+
+    def test_a_demo_serves_no_byte_of_a_file(self):
+        receipt = self.receipt("photo.png", "image/png", b"\x89PNG")
+        self.client.post(reverse("demo_mode"), form_keyed())
+        for name in ("picture", "file"):
+            served = self.client.get(reverse(f"receipts:{name}", args=[receipt.pk]))
+            self.assertEqual((served.streaming, served["Content-Type"]), (False, "image/svg+xml"))
 
     def test_a_file_is_shown_in_place_only_as_a_type_that_runs_nothing(self):
         """A receipt must not be able to become a page on HQ's own origin, whatever its name says."""

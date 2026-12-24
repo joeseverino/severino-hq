@@ -24,6 +24,7 @@ from django.db.models.functions import Cast
 from django.utils.choices import normalize_choices
 
 from hq.platform.core.columns import column, longest
+from hq.platform.core.demo_mode import stored_values
 lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
@@ -31,7 +32,6 @@ from .projection import projected
 from .refusal_codes import Code
 from .tone import Tone
 lazy from . import entity_links
-lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name, page_url
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 lazy from .findings.steps import Do, Yours
@@ -381,7 +381,10 @@ def _rows(
     # The union would take the first model's own ordering, which names a column it does not select.
     combined = queries[0].union(*queries[1:], all=True).order_by() if len(queries) > 1 else queries[0]
     found: list[list[models.Model]] = [[] for _ in parts]
-    for index, *values in combined:
+    # Read raw, and put back at once on the record that shows a stand-in for what is private.
+    with stored_values():
+        answered = list(combined)
+    for index, *values in answered:
         model, columns, _where = parts[index]
         found[index].append(_hydrate(model, columns, values))
     return found
@@ -508,9 +511,9 @@ def resolve_many(stored: Sequence[tuple[str, str]], *, principal: Principal) -> 
             links.append(found[reference])
         else:
             noun = _safe_noun(reference.kind)
-            # A stored name is the real one, which a demonstration does not show.
-            label = noun if showing_demo() else (name or reference.identity)
-            links.append(entity_links.EntityLink(label=label, kind=reference.kind, kind_label=noun))
+            links.append(
+                entity_links.EntityLink(label=name or reference.identity, kind=reference.kind, kind_label=noun)
+            )
     return links
 
 

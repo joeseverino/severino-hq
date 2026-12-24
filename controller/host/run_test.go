@@ -31,6 +31,8 @@ type heldWeb struct {
 	// stopped closes as it stops, and healthy is that it once read healthy.
 	stopped chan struct{}
 	healthy bool
+	// deaf is that a stop does not stop it.
+	deaf bool
 }
 
 func (w *heldWeb) running() bool {
@@ -221,7 +223,7 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 	case c.Is("docker stop "), c.Is("docker rm "):
 		for _, word := range words[2:] {
 			web := h.named(word)
-			if web == nil || h.deaf {
+			if web == nil || h.deaf || web.deaf {
 				continue
 			}
 			if web.running() {

@@ -3,16 +3,16 @@
 It substitutes *values*, never *facts*: whether a credential is connected or
 something needs attention stays true, since a screenshot of a green board that
 was really red is the one outcome this must never produce. The host owns the
-switch and the substitutions; what a "financial number" or a "personal record"
-is belongs to each domain, which reaches them through ``hq_sdk.demo``.
+switch and the stand-ins. A model says which of its fields hold what a stranger
+must not read (``private_fields.private``), and nothing that draws one asks.
+
+What HQ writes is never a stand-in: a command runs, and every row is written,
+inside ``demo_mode.stored_values``, and the database refuses a write outside it.
 """
 
 import hashlib
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
+import string
 from dataclasses import dataclass
-from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal, TypedDict
 
@@ -25,11 +25,6 @@ from .request import context as request_context
 SET_DEMO = "appearance.demo.set"
 DEMO_SESSION_KEY = "showing_demo"
 
-# Set per request from the session of the one browser that turned the mode on,
-# so it cannot follow an operator to another device, reach the API or the MCP,
-# or be left on for somebody else. Nothing is written, so leaving it on costs a
-# page refresh rather than a restore.
-_SHOWING: ContextVar[bool] = ContextVar("hq_demo_showing", default=False)
 
 # The same record shows the same stand-in every time, since a balance that
 # changes on every refresh reads as a bug in the page rather than as a number.
@@ -83,20 +78,6 @@ _SECOND = (
 )
 
 
-@contextmanager
-def demo_scope(showing: bool) -> Iterator[None]:
-    """Show substituted values for the duration of one request or call."""
-
-    with _SHOWING.set(bool(showing)):
-        yield
-
-
-def showing_demo() -> bool:
-    """Whether the caller is inside a request that asked for substitutions."""
-
-    return _SHOWING.get()
-
-
 def _fraction(key: str, stream: str = "") -> float:
     """A stable 0–1 from a record's key, and nothing derived from its value."""
 
@@ -111,19 +92,15 @@ def _fraction(key: str, stream: str = "") -> float:
 DEMO_MAX_DIGITS = 4
 
 
-def amount(value: Decimal, *, key: str) -> Decimal:
-    """A stand-in with the same sign, or the real value.
+def amount_for(real: Decimal, key: str) -> Decimal:
+    """A stand-in amount of ``real``'s sign.
 
-    Small amounts keep their size, because the shape of a page depends on it:
-    a coffee replaced by a salary reads as broken. Large ones do not: anything
-    of ``DEMO_MAX_DIGITS`` figures or more is shown at that many, so the
-    stand-in says only "a thousand or more" about what it replaced. The sign
-    is kept: what is owed must go on reading as owed.
+    A small one keeps its size, because the shape of a page depends on it: a
+    coffee replaced by a salary reads as broken. One of ``DEMO_MAX_DIGITS``
+    figures or more is shown at that many, so the stand-in says only "a
+    thousand or more" about what it replaced.
     """
 
-    real = quantize_money(value)
-    if not showing_demo():
-        return real
     size = abs(real)
     if size < 1:
         return quantize_money(Decimal(0))
@@ -134,42 +111,46 @@ def amount(value: Decimal, *, key: str) -> Decimal:
     return quantize_money(-stand_in if real < 0 else stand_in)
 
 
-def label(value: object, *, key: str) -> str:
-    """A stable stand-in name, or the real one.
+def name_for(key: str) -> str:
+    """The stand-in for the name kept under ``key``.
 
-    Two neutral words rather than a scrambled original: a partially masked name
-    is still a name, and reading half of one is how somebody works out the
-    other half.
+    Two neutral words, since a partially masked name is still a name, and
+    reading half of one is how somebody works out the other half.
     """
 
-    if not showing_demo():
-        return str(value)
     first = _FIRST[int(_fraction(key, "first") * len(_FIRST)) % len(_FIRST)]
     second = _SECOND[int(_fraction(key, "second") * len(_SECOND)) % len(_SECOND)]
     return f"{first} {second}"
 
 
-# One offset for every date, rather than one per record. Per-record shifts read
-# as order-preserving and are not: two records move by different amounts, so a
-# page sorted by date reorders and something due next week can be drawn after
-# something due next year. A single shift moves the calendar, and every
-# relationship in it survives exactly, which is the only version of this that
-# a date-sorted page can be shown with.
-_DAY_OFFSET = timedelta(days=int(_fraction("calendar", "day") * 90) - 45)
+_SENTENCES = (
+    "Kept for the yearly review.",
+    "Replaces the older one.",
+    "Set up over a weekend.",
+    "Worth another look in spring.",
+    "Agreed by phone.",
+)
 
 
-def day[T](value: T, *, key: str = "") -> T:
-    """The date, moved with every other date, or the real one.
+def sentence_for(key: str) -> str:
+    """The stand-in for words somebody wrote."""
 
-    Shifted rather than invented, by under two months, so what falls due first
-    still does and urgency reads the same. ``key`` is unused, so a caller reads
-    the same as every other substitution.
-    """
+    return _SENTENCES[int(_fraction(key, "sentence") * len(_SENTENCES)) % len(_SENTENCES)]
 
-    del key
-    if not showing_demo() or not isinstance(value, date):
-        return value
-    return value + _DAY_OFFSET
+
+def identifier_for(real: str, key: str) -> str:
+    """A stand-in of ``real``'s shape: each letter and digit another, and the marks between them kept."""
+
+    def other(character: str, drawn: int) -> str:
+        if character.isdigit():
+            return string.digits[drawn % 10]
+        if not character.isalpha():
+            return character
+        letter = string.ascii_lowercase[drawn % 26]
+        return letter.upper() if character.isupper() else letter
+
+    digest = hashlib.shake_256(f"{_SALT}/identifier/{key}".encode()).digest(len(real))
+    return "".join(map(other, real, digest, strict=True))
 
 
 @dataclass(frozen=True, slots=True)

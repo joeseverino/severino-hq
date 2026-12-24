@@ -6,6 +6,7 @@ from django.db import models
 
 from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.lists import split_list
+from hq.platform.application.private_fields import SENTENCE, private
 from hq.platform.application.references import Kind
 from hq.platform.application.tone import Tone, TonedChoices
 from hq.platform.core.models import free_slug
@@ -38,7 +39,7 @@ class ContentItem(TimestampedModel):
     tags = models.CharField(max_length=300, blank=True)
     published_url = models.URLField("published URL", blank=True)
     published_at = models.DateField(null=True, blank=True)
-    notes = models.TextField(blank=True)
+    notes = private(models.TextField(blank=True), SENTENCE)
 
     related_projects = models.ManyToManyField("projects.Project", blank=True, related_name="content_items")
     related_assets = models.ManyToManyField("assets.Asset", blank=True, related_name="content_items")

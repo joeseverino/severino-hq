@@ -313,15 +313,15 @@ def _expenses_by_category(expenses) -> list[dict[str, Any]]:
 def _largest_expenses(expenses) -> list[dict[str, Any]]:
     """The year's ten costliest expenses."""
 
-    rows = expenses.order_by("-total_cost").values("id", "date", "vendor", "item", "category", "total_cost")[:10]
+    rows = expenses.order_by("-total_cost").only("id", "date", "vendor", "item", "category", "total_cost")[:10]
     return [
         {
-            "id": row["id"],
-            "date": iso(row["date"]),
-            "vendor": row["vendor"],
-            "item": row["item"],
-            "category": row["category"],
-            "total_cost": _money(row["total_cost"]),
+            "id": row.pk,
+            "date": iso(row.date),
+            "vendor": row.vendor,
+            "item": row.item,
+            "category": row.category,
+            "total_cost": _money(row.total_cost),
         }
         for row in rows
     ]

@@ -397,7 +397,7 @@ def _checked(records: task.Records | None) -> Asked:
 
 # The flags only the estate's pages read: a gate page and a catalog entry draw
 # their own data, as their own reader.
-_ESTATE_ONLY = ("seed", "as")
+_ESTATE_ONLY = ("seed", "as", "demo")
 
 
 def _on_the_estate(asked: tuple[str, ...], pages: list[str]) -> list[str]:
@@ -409,7 +409,7 @@ def _on_the_estate(asked: tuple[str, ...], pages: list[str]) -> list[str]:
 
     given, flags = _asked(), declared_flags()
     set_off = [
-        f"--{name} {given.text(name)}"
+        f"--{name}" if given.switch(name) else f"--{name} {given.text(name)}"
         for name in _ESTATE_ONLY
         if name in flags and given.given(name) and [given.text(name)] != flags[name].get("default")
     ]

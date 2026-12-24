@@ -168,12 +168,14 @@ class Kept:
     record, or with nothing for a write to a single-row one, whose command
     and handler take none (and answers nothing while no row is stored). The
     fields sent are laid over it and validated as one command.
-    ``always_sent`` names a field the record cannot send back.
+    ``always_sent`` names a field the record cannot send back, and ``shape``
+    what declares the private fields of a record no model holds.
     """
 
     read: Callable[..., Mapping[str, Any]]
     _: KW_ONLY
     always_sent: frozenset[str] = frozenset()
+    shape: type[BaseModel] | None = None
 
 
 # What a press names of one call: its target, else its command's fields as

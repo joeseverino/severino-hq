@@ -316,21 +316,16 @@ func runWeb(ctx context.Context, c call) error {
 	if err != nil {
 		return err
 	}
-	asked := make(chan os.Signal, 1)
-	signal.Notify(asked, syscall.SIGHUP)
 	runner := &host.WebRunner{
 		Hand:     func(ctx context.Context, dir string) error { return listener.Hand(ctx, dir, hostcore.WebUID) },
 		Handoffs: host.WebHandoffs,
 		Asks:     host.WebAsksDir,
-		Asked:    asked,
 		HandOver: handover,
 		Again: func(handover host.Handover) error {
 			// The later of two values counts, to this program and to the next.
 			env := slices.DeleteFunc(os.Environ(), func(held string) bool { return strings.HasPrefix(held, host.HandoverEnv+"=") })
 			env = append(env, host.HandoverEnv+"="+handover.String())
-			err := listener.Again(&hostcore.Cmd{Cmd: hostcore.Process(ctx, env, host.HostProgram, "run-web")})
-			signal.Notify(asked, syscall.SIGHUP)
-			return err
+			return listener.Again(&hostcore.Cmd{Cmd: hostcore.Process(ctx, env, host.HostProgram, "run-web")})
 		},
 		Overlaps:  host.OverlapFile,
 		Lock:      host.WebLock,

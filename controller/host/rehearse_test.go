@@ -287,8 +287,8 @@ func keptRehearsal(f *fakeHost) (runtime.HostRehearsalRecord, error) {
 // verified image alone, at the least share of the CPU.
 func TestTheVerdictSaysWhetherTheLiveWebMayServeMeanwhile(t *testing.T) {
 	for phase, says := range map[string]string{
-		"overlap=yes": "yes",
-		"overlap=no:column-removed example_secret.field": "no:column-removed",
+		"overlap=no:column-removed example_table.field\noverlap=yes": "yes",
+		"overlap=no:column-removed example_secret.field":             "no:column-removed",
 		"overlap=no": "unread",
 	} {
 		f := newFakeHost(t)

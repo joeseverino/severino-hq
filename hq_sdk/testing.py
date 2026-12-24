@@ -7,7 +7,6 @@ from django.db.models import Manager
 
 from hq.domains.jobs.testing import held_jobs
 from hq.platform.application.command_testing import CommandExample, walked
-from hq.platform.application.demo import demo_scope
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.markup_testing import (
     elements,
@@ -25,6 +24,7 @@ from hq.platform.application.plugin_testing import (
     raised_by,
     sibling,
 )
+from hq.platform.core.demo_mode import demo_scope
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import OutboundInRequest
 
