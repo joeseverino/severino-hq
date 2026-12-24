@@ -208,14 +208,15 @@ class DerivedOnceTests(TestCase):
         self.client.force_login(self.seeded.user)
 
     def test_what_ended_long_ago_costs_a_page_or_an_agents_read_nothing(self):
-        reads: dict[str, Callable[[], object]] = {
-            url: partial(self.client.get, url, secure=True) for url in page_costs.listed_pages()
-        }
-        reads |= {
-            name: partial(list_resource, name, principal=web_principal(self.seeded.user))
-            for name, spec in resource_registry().items()
-            if spec.listing is not None
-        }
+        with host_only():
+            reads: dict[str, Callable[[], object]] = {
+                url: partial(self.client.get, url, secure=True) for url in page_costs.listed_pages()
+            }
+            reads |= {
+                name: partial(list_resource, name, principal=web_principal(self.seeded.user))
+                for name, spec in resource_registry().items()
+                if spec.listing is not None
+            }
         # A page of jobs and runs is full before and after, so what grows is what reads past it.
         for kept, anew in HISTORY[-2:]:
             long_ago(kept(), HISTORY_ROWS, anew)
