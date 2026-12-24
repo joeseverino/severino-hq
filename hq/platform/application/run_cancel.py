@@ -23,7 +23,7 @@ from .security import Capability, Principal
 lazy from . import held_answer
 lazy from .automation_sources import PLAYBOOKS
 lazy from .controller import release_lapsed
-lazy from .resource_operations import RunAsked, cancel_waiting, operation_asked, serialize_operation
+lazy from .resource_operations import RunAsked, end, operation_asked, serialize_operation
 lazy from .work_runs import CANCEL, cancel_authority
 
 
@@ -90,7 +90,7 @@ def cancel_run(_command: CancelRunCommand, *, principal: Principal, current: Ope
     release_lapsed(timezone.now())
     operation.refresh_from_db()
     if operation.state in UNENDED:
-        cancel_waiting(operation, {OUTCOME: ended_as(Ending.CANCELLED)}, now=timezone.now())
+        end(operation, OperationRequest.State.CANCELLED, {OUTCOME: ended_as(Ending.CANCELLED)})
     return operation_asked(operation, queued=False)
 
 

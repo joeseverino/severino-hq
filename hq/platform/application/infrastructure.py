@@ -6,7 +6,6 @@ from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union
 
 from django.db import transaction
-from django.utils import timezone
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
 lazy from django.utils.text import slugify
 lazy from pydantic import BaseModel
@@ -45,7 +44,6 @@ from .labels import any_of, capfirst
 from .projection import projected
 from .record_errors import PolicyError
 from .records.saves import as_sent, held, row, written
-from .run_outcome import OUTCOME, Ending, ended_as
 from .security import Principal
 from .tone import Tone, Toned
 lazy from .absence import NOT_CHECKED
@@ -64,7 +62,7 @@ lazy from .moments import Span
 lazy from .page_reads import here
 lazy from .record_needs import EDITED_HERE, declaring, writable
 lazy from .resource_capabilities import kind_converges
-lazy from .resource_operations import WHILE_OFF, ResourceSaved, cancel_waiting, queue_reconcile
+lazy from .resource_operations import WHILE_OFF, ResourceSaved, call_off, queue_reconcile
 lazy from .run_reads import OperationItem
 lazy from .ui import ended
 
@@ -619,18 +617,6 @@ def _save(
     }
 
 
-# How work its record's switch-off called off ends, waiting or claimed
-# (``controller.release_lapsed``); its row names the record, and a run reads
-# as cancelled for it.
-SWITCHED_OFF = "Switched off"
-CALLED_OFF = {
-    "ok": False,
-    "message": SWITCHED_OFF,
-    "reason": "SwitchedOff",
-    OUTCOME: ended_as(Ending.CANCELLED, message=SWITCHED_OFF),
-}
-
-
 def _call_off_waiting(resource: ManagedResource) -> None:
     """Cancel the work queued for a record switched off, all but its removal.
 
@@ -640,10 +626,9 @@ def _call_off_waiting(resource: ManagedResource) -> None:
     thing still asked of a switched-off record (``request_removal``).
     """
 
-    now = timezone.now()
     waiting = resource.operations.select_for_update().filter(state=OperationRequest.State.QUEUED)
     for operation in waiting.exclude(action__in=WHILE_OFF):
-        cancel_waiting(operation, CALLED_OFF, now=now)
+        call_off(operation)
 
 
 SAVED_REASON = "HQ's copy of it changed."

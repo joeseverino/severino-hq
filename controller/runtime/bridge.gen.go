@@ -4815,11 +4815,10 @@ type ResourceAction string
 // ResourceKind Every kind of resource or reading HQ's provider registry declares.
 type ResourceKind string
 
-// RunArtifact defines model for RunArtifact.
+// RunArtifact The last to lapse of the artifacts a repository's runs uploaded under one name.
 type RunArtifact struct {
 	ExpiresAt string `json:"expires_at"`
 	Name      string `json:"name"`
-	Sha       string `json:"sha"`
 }
 
 // RunEvent One task on one machine: started while it is under way, else how it ended.
@@ -5458,16 +5457,11 @@ type Waiting struct {
 
 // WaitingRun A run held for an operator's approval, and the environments it waits on.
 type WaitingRun struct {
-	Branch       string   `json:"branch"`
-	Conclusion   string   `json:"conclusion"`
 	CreatedAt    string   `json:"created_at"`
 	Environments []string `json:"environments"`
-	Event        string   `json:"event"`
 	ID           int      `json:"id"`
 	Name         string   `json:"name"`
 	Sha          string   `json:"sha"`
-	Status       string   `json:"status"`
-	UpdatedAt    string   `json:"updated_at"`
 	URL          string   `json:"url"`
 }
 

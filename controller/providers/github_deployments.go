@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,12 +17,22 @@ import (
 // environment, and production's releases, each with how it ended.
 
 // deployments is the newest deployment to each environment, and production's
-// last githubReleasesKept, newest first: GitHub lists them so. Each carries
-// its latest status, and the outcome its deploy reported.
+// last githubReleasesKept, newest first: GitHub lists them so. A full page may
+// have left a release off for other environments' deployments, so production's
+// are then listed alone. Each carries its latest status, and the outcome its
+// deploy reported.
 func (g *githubRepository) deployments(ctx context.Context) ([]runtime.Deployment, error) {
 	listed, err := json200(g.api.ReposListDeploymentsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeploymentsParams{PerPage: new(githubDeploymentsPage)}))
 	if err != nil {
 		return nil, err
+	}
+	if len(listed) == githubDeploymentsPage {
+		releases, err := json200(g.api.ReposListDeploymentsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeploymentsParams{Environment: new(githubProduction), PerPage: new(githubReleasesKept)}))
+		if err != nil {
+			return nil, err
+		}
+		others := slices.DeleteFunc(listed, func(each githubapi.Deployment) bool { return each.Environment == githubProduction })
+		listed = slices.Concat(releases, others)
 	}
 	kept := map[string]int{}
 	found := []runtime.Deployment{}

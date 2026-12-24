@@ -26,7 +26,7 @@ from hq.domains.control_plane.models import (
     OperationState,
 )
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
-lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE, SCHEDULER
+lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
 from .asks import DONE, FAILED, LIVE, UNSTATED, Standing, read_standing
 from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
@@ -319,13 +319,6 @@ def _holds(condition: Q) -> Case:
     return Case(When(condition, then=Value(True)), default=Value(False), output_field=BooleanField())
 
 
-def _routine() -> Q:
-    """A job that is HQ's own bookkeeping: started by its schedule, ended
-    well and saying nothing it did, which Runs leaves out until asked."""
-
-    return Q(actor=SCHEDULER, state=JobState.SUCCEEDED, note="")
-
-
 # What the list keeps while its routine toggle is off.
 NOT_ROUTINE = Q(routine=False)
 
@@ -343,7 +336,7 @@ def work(search: str = "") -> Combined:
     database; ``hydrated`` turns a page of it into ``WorkRun`` rows."""
 
     now = timezone.now()
-    jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), routine=_holds(_routine()))
+    jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title())
     runs = OperationRequest.objects.annotate(seen=run_seen_state(now), kind=_run_kind())
     if search:
         jobs = jobs.filter(Q(label__icontains=search) | Q(note__icontains=search))
@@ -764,10 +757,10 @@ def runs_on(host: str, limit: int = RECENT) -> list[WorkRun]:
     return hydrated(work().kept(on_hosts((host,))).order_by(*NEWEST)[:limit])
 
 
-def recent_runs(operation_id: str, limit: int = RECENT) -> list[WorkRun]:
+def recent_runs(operation_id: str) -> list[WorkRun]:
     """The latest runs of the procedure ``operation_id``, newest first."""
 
-    return hydrated(work().kept(Q(kind=capability_name(operation_id))).order_by(*NEWEST)[:limit])
+    return hydrated(work().kept(Q(kind=capability_name(operation_id))).order_by(*NEWEST)[:RECENT])
 
 
 # The command that cancels a run nothing has claimed (``run_cancel``).

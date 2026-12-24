@@ -100,7 +100,7 @@ def recent_changes(
     reader = page_reader()
     if reader is None or not reads_every_hold(reader):
         of = of.exclude(object_type=audited_labels()[ApprovalRequest])
-    lines = history.recent(limit=limit, of=of)
+    lines = history.recent(of, limit=limit)
     if not lines:
         return None
     return Section(label, History(tuple(lines), hide_who=hide_who))

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -55,7 +56,6 @@ const (
 	githubStatusesPage    = 10
 	githubReleasesKept    = 10
 	githubListPage        = 100
-	githubArtifactsKept   = 20
 )
 
 var (
@@ -499,11 +499,11 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	if err := g.pullAlerts(ctx, pulls, record.Alerts); err != nil {
 		return record, runs, pulls, err
 	}
-	artifacts, err := json200(g.api.ActionsListArtifactsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListArtifactsForRepoParams{PerPage: new(githubRunsPage)}))
+	artifacts, err := json200(g.api.ActionsListArtifactsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListArtifactsForRepoParams{PerPage: new(githubListPage)}))
 	if err != nil {
 		return record, runs, pulls, err
 	}
-	record.Artifacts = liveArtifacts(artifacts.Artifacts)
+	record.Artifacts = lastArtifacts(artifacts.Artifacts)
 	if rules, ok := part(ctx, g, runtime.PartBranchRules, func() (runtime.BranchRules, error) {
 		found, err := json200(g.api.ReposGetBranchRulesWithResponse(ctx, g.owner, g.repo, branch))
 		if err != nil {
@@ -697,24 +697,23 @@ func (g *githubRepository) waiting(ctx context.Context, runs []githubapi.Workflo
 			}
 		}
 		found = append(found, runtime.WaitingRun{
-			ID: run.ID, Name: run.Name, Status: run.Status, Conclusion: run.Conclusion, Event: run.Event, Branch: run.HeadBranch,
-			Sha: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt, Environments: sortedKeys(environments),
+			ID: run.ID, Name: run.Name, Sha: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, Environments: sortedKeys(environments),
 		})
 	}
 	return found, nil
 }
 
-// liveArtifacts is the artifacts that have not expired, soonest to expire first.
-func liveArtifacts(artifacts []githubapi.Artifact) []runtime.RunArtifact {
-	live := []runtime.RunArtifact{}
-	for _, artifact := range artifacts {
-		if !artifact.Expired && artifact.ExpiresAt != "" {
-			live = append(live, runtime.RunArtifact{Name: artifact.Name, ExpiresAt: artifact.ExpiresAt, Sha: artifact.WorkflowRun.HeadSha})
+// lastArtifacts is the last to expire of the artifacts that have not, under
+// each name, soonest first: every run uploads its own, and a name lapses with
+// the last of them.
+func lastArtifacts(artifacts []githubapi.Artifact) []runtime.RunArtifact {
+	last := map[string]runtime.RunArtifact{}
+	for _, each := range artifacts {
+		if !each.Expired && each.ExpiresAt > last[each.Name].ExpiresAt {
+			last[each.Name] = runtime.RunArtifact{Name: each.Name, ExpiresAt: each.ExpiresAt}
 		}
 	}
-	slices.SortStableFunc(live, func(a, b runtime.RunArtifact) int { return cmp.Compare(a.ExpiresAt, b.ExpiresAt) })
-	if len(live) > githubArtifactsKept {
-		live = live[:githubArtifactsKept]
-	}
-	return live
+	return slices.SortedFunc(maps.Values(last), func(a, b runtime.RunArtifact) int {
+		return cmp.Or(cmp.Compare(a.ExpiresAt, b.ExpiresAt), cmp.Compare(a.Name, b.Name))
+	})
 }

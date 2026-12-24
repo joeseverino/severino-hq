@@ -35,7 +35,6 @@ from hq.domains.control_plane.observations.github import (
     JobFailure,
     PullRequestRecord,
     RepositoryRecord,
-    RunArtifact,
     WaitingRun,
     WorkflowRunRecord,
     check_word,
@@ -53,7 +52,7 @@ from .github_public import RepositoryKey, repository_key
 from .inbound_events import Told, told
 from .labels import say
 from .moments import Span, moment, when
-from .projection import projected, read_once
+from .projection import iso, projected, read_once
 from .sequence_steps import Step
 from .tables import Cell, Said
 from .thresholds import Threshold
@@ -363,13 +362,30 @@ class Repository:
 
     @property
     def waiting(self) -> list[WaitingRun]:
-        """Its runs held for a reviewer as read, less each whose deployment
-        an event since says its reviewer decided (``deployments``)."""
+        """Its runs held for a reviewer: production's newest release while its
+        status, read or told since, says it waits, then each run the read
+        holds whose own deployments say neither that nor that they began."""
 
-        if not self.told:
-            return self.record.waiting
-        decided = {item.run_id for item in self.deployments if item.told and item.run_id and not item.awaiting}
-        return [run for run in self.record.waiting if run.get("id") not in decided]
+        newest = {(item.run_id, item.environment): item for item in reversed(self.deployments) if item.run_id}
+        said = {at for at, item in newest.items() if item.awaiting or item.ended or item.state == "in_progress"}
+        held = [
+            run
+            for run in self.record.waiting
+            if not any((run.get("id"), environment) in said for environment in run.get("environments") or ())
+        ]
+        release = next(iter(self.releases), None)
+        if release is None or not release.awaiting:
+            return held
+        run = self._run(release.run_id)
+        waits = WaitingRun(
+            id=release.run_id,
+            name=run.name if run is not None else "",
+            sha=release.sha,
+            url=release.url,
+            created_at=iso(release.created_at) or "",
+            environments=[PRODUCTION],
+        )
+        return [waits, *held]
 
     def __getattr__(self, item: str) -> Any:
         """A field of the record, as its kind's schema reads it."""
@@ -653,7 +669,9 @@ class Repository:
         it ends after its last job, so a step that follows the deploy (the
         events Worker's) is under way until it does. None where none is held."""
 
-        run_id = self.running.run_id if self.running is not None else 0
+        return self._run(self.running.run_id) if self.running is not None else None
+
+    def _run(self, run_id: int) -> WorkflowRunRecord | None:
         return next((run for run in self.runs if run_id and run.id == run_id), None)
 
     @property
@@ -707,22 +725,15 @@ class Repository:
     def expiring(self, names: Collection[str]) -> list[dict[str, Any]]:
         """The artifacts called one of ``names`` that lapse within ``ARTIFACT_ATTENTION_DAYS``, soonest first.
 
-        Each admission run uploads its own under one name, and Compose reads the
-        newest run's, so a name lapses when the last of its artifacts does.
+        Compose reads the newest admission run's, the one the reading holds under its name.
         """
 
-        last: dict[str, tuple[datetime, RunArtifact]] = {}
-        for item in self.record.artifacts:
-            when = moment(item.get("expires_at", ""))
-            name = item.get("name", "")
-            if when is None or name not in names:
-                continue
-            if name not in last or last[name][0] < when:
-                last[name] = (when, item)
         found = []
-        for when, item in sorted(last.values(), key=lambda pair: pair[0]):
-            days = days_until(when)
-            if days <= ARTIFACT_ATTENTION_DAYS.value:
+        for item in self.record.artifacts:
+            lapses = moment(item.get("expires_at", ""))
+            if lapses is None or item.get("name", "") not in names:
+                continue
+            if (days := days_until(lapses)) <= ARTIFACT_ATTENTION_DAYS.value:
                 found.append({**item, "days": max(days, 0)})
         return found
 

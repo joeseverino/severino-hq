@@ -335,9 +335,10 @@ class ResourceTests(TestCase):
         self.assertEqual((release["behind"], release["runs_deployed"]), (True, True))
 
     def test_what_each_event_of_a_deploy_tells_is_what_the_next_read_says(self):
-        """A release's run started, its deploy approved and ended live with a
-        check failed, then its run ended: what every answer says after each
-        event is what it says once GitHub is read again."""
+        """A release's run started, its deploy waited for its reviewer, was
+        approved and ended live with a check failed, then its run ended: what
+        every answer says after each event is what it says once GitHub is
+        read again."""
 
         from .. import deploy_outcomes, releases
         from ..derivation_testing import uncached
@@ -347,12 +348,12 @@ class ResourceTests(TestCase):
         from ..resources import get_resource, list_resource
 
         principal = cli_principal()
-        began, live = deploy_outcomes.standings()[deploy_outcomes.DEPLOYING], deploy_outcomes.declared()
+        standings, live = deploy_outcomes.standings(), deploy_outcomes.declared()
+        waits, began = standings[deploy_outcomes.AWAITING], standings[deploy_outcomes.DEPLOYING]
         minutes = [timedelta(minutes=each) for each in range(60)]
-        # As the controller reports each, read while the release waited for its reviewer and before its run started.
-        waited = {
-            **deployment(HEAD, outcome=""), **deploy_outcomes.standings()[deploy_outcomes.AWAITING],
-            "created_at": stamp(minutes[40]), "url": f"{RUN}/8/job/8", "subject": "Show each release",
+        # As the controller reports each, read once Deploy recorded the release and before it said how it stands.
+        recorded = {
+            **deployment(HEAD, outcome="", state=""), "created_at": stamp(minutes[40]), "subject": "Show each release",
         }  # fmt: skip
         run = {
             "connection_ref": "github", "repository": HQ, "branch": "main", "name": "Deploy", "id": 8,
@@ -361,7 +362,10 @@ class ResourceTests(TestCase):
 
         def read(at: timedelta, release: dict, *runs: dict) -> None:
             older = deployment("e" * 40, PREVIOUS)
-            store("github.repository", repository(deployments=[release, older], read_at=stamp(at)))
+            # The run GitHub holds for the release, as the controller lists it.
+            held = {key: run[key] for key in ("id", "name", "sha", "url", "created_at")}
+            waiting = [{**held, "environments": ["production"]}] if release["state"] == waits["state"] else []
+            store("github.repository", repository(deployments=[release, older], waiting=waiting, read_at=stamp(at)))
             store("github.workflow_run", *runs)
 
         def answers() -> dict:
@@ -377,12 +381,14 @@ class ResourceTests(TestCase):
                     "container": get_resource("containers", "example-box:app", principal=principal)["repository"],
                     "run": releases.live_run(),
                     "runs": repositories()[HQ].runs,
+                    "waiting": repositories()[HQ].waiting,
                 }
 
         estate()
-        found, release = [], waited
+        found, release = [], recorded
         for state, status, at in (
             (None, "in_progress", minutes[35]),
+            (waits, "", minutes[33]),
             (began, "", minutes[30]),
             (live["live-check-failed"], "", minutes[20]),
             (None, "completed", minutes[10]),
@@ -395,10 +401,10 @@ class ResourceTests(TestCase):
                 else:
                     said = {"state": state["state"], "description": state["description"]}
                     tell(HEAD, said=at, made=minutes[40], **said)
-                    ended = {} if state is began else {"outcome": "live-check-failed", "ended_at": stamp(at)}
-                    release = {**release, **said, "state_at": stamp(at), **ended}
+                    ended = {} if state in (waits, began) else {"outcome": "live-check-failed", "ended_at": stamp(at)}
+                    release = {**release, **said, "url": f"{RUN}/8/job/8", "state_at": stamp(at), **ended}
                 # Every event so far laid over the one read before them all.
-                read(minutes[39], waited)
+                read(minutes[39], recorded)
                 found.append(told := answers())
                 read(at - minutes[1], release, run)
                 self.assertEqual(told, answers())
@@ -407,7 +413,8 @@ class ResourceTests(TestCase):
                 signature = (told["hq"]["verification"], told["container"]["verified"])
                 self.assertEqual(signature, ("Signature verified", True))
 
-        *_, went, over = found
+        _, held, approved, went, over = found
+        self.assertEqual([[run["sha"] for run in each["waiting"]] for each in (held, approved)], [[HEAD], []])
         self.assertTrue(went["page"]["live_from"] and not went["page"]["live_until"])
         self.assertTrue(went["page"]["check_failed"])
         self.assertIn("release-check-failed", {rule for rule, *_ in went["findings"]})

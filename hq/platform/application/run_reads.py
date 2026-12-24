@@ -16,7 +16,6 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.jobs.models import Job, JobState
-from hq.domains.jobs.runner import SCHEDULER
 
 from .answer_fields import AsRead
 from .answers.managed import (
@@ -366,10 +365,9 @@ def _failed_first() -> tuple[str, ...]:
 
 
 def _routine() -> tuple[tuple[str, ...], tuple[()]]:
-    """A job HQ's schedule started that ended well and said nothing, and work
-    HQ asked for that ended well changing nothing, which the toggle brings back."""
+    """A job and an operation that were HQ's own upkeep, which the toggle brings back."""
 
-    job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, actor=SCHEDULER)
+    job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, routine=True)
     operation = _applied("example-unchanged", CONTROLLER_INTERFACE, [])
     OperationRequest.objects.filter(pk=operation.pk).update(
         state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now(), routine=True
@@ -424,9 +422,8 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListToggle(
                         "routine",
                         "Routine work",
-                        "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, "
-                        "and the work it asked for itself that ended well and changed nothing; absent, they "
-                        "are left out.",
+                        "True for HQ's own upkeep too: the work it asked for itself that ended well and changed "
+                        "nothing; absent, it is left out.",
                         Q(),
                         _routine,
                         unasked=NOT_ROUTINE,

@@ -120,10 +120,10 @@ def projected(example: Example, **fields: Any) -> Example:
     return replace(example, given=given)
 
 
-def admission(*lapses: float) -> list[dict]:
-    """The admission every run uploads under one name, lapsing in each of ``lapses`` days."""
+def admission(days: float) -> list[dict]:
+    """example.alpha's admission, lapsing in ``days`` days."""
 
-    return [{"name": "admission-example.alpha", "expires_at": ago(days=-days, hours=-1)} for days in lapses]
+    return [{"name": "admission-example.alpha", "expires_at": ago(days=-days, hours=-1)}]
 
 
 def composing(example: Example, *extensions: str) -> Example:
@@ -258,6 +258,12 @@ EXAMPLES = (
             alpha(waiting=waiting(ago(hours=3)), raises=(Raised(WAITS, severity=SERIOUS),)),
             # A run held for its reviewer is a change to approve, though its approval is GitHub's.
             alpha(waiting=waiting(ago(minutes=5)), raises=(Raised(WAITS, asks=Doing.APPROVE),)),
+            # The run deployed to another environment first, which decides nothing of production's.
+            alpha(
+                waiting=waiting(ago(minutes=5)),
+                deployments=[{"environment": "staging", "state": "success", "url": RUN}],
+                raises=(WAITS,),
+            ),
         ),
         # Approved: the event that says its deploy began clears it before the next read.
         quiet=(QUIET, approved_since_read()),
@@ -456,11 +462,11 @@ EXAMPLES = (
     ),
     Examples(
         "github-artifact",
-        # An admission uploaded by two runs lapses with the newer, and leads to the workflow that makes it.
+        # It leads to the workflow that makes it.
         fires=(
             composing(
                 alpha(
-                    artifacts=admission(2, 6),
+                    artifacts=admission(6),
                     raises=(
                         Raised(
                             "alpha: Its admission lapses in 6\xa0days",

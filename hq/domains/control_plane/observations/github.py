@@ -450,14 +450,9 @@ class WaitingRun(TypedDict, total=False):
 
     id: int
     name: str
-    status: str
-    conclusion: str
-    event: str
-    branch: str
     sha: str
     url: str
     created_at: Instant
-    updated_at: Instant
     environments: list[str]
 
 
@@ -479,9 +474,10 @@ class DependabotAlert(TypedDict, total=False):
 
 
 class RunArtifact(TypedDict, total=False):
+    """The last to lapse of the artifacts a repository's runs uploaded under one name."""
+
     name: str
     expires_at: Instant
-    sha: str
 
 
 class BranchRules(TypedDict, total=False):

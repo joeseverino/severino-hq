@@ -1384,7 +1384,10 @@ writes nothing to its playbook's record: a `status` is refused, and it
 carries no tasks, which its renewals already said. Each changed or failed
 task is an audit row under the run's own id that leads back to the ask, and
 the run's end is one DONE or FAILED row (`audit.work_ended`), as a job's is,
-never a change to its record's state.
+never a change to its record's state. Every operation ends through
+`resource_operations.end`, which writes that row, closes its workflow and rings
+the next run. A cancelled one is DONE and says "Cancelled", and why where HQ
+called it off, whoever cancelled it and whether or not it had started.
 
 A run ends when its playbook does, as an AWX job does. A playbook that
 starts a long unit waits for it (`systemctl start --wait`), under its
@@ -2139,7 +2142,7 @@ the merge.
 
 What follows a step is declared on the step, by the action of its work
 (`StepSpec.then`), and `follow` asks it as a worker claims that work and again
-once it ends, however it ended (`_end`). What the work hands on is held by its
+once it ends, however it ended (`resource_operations.end`). What the work hands on is held by its
 instance, by that work's id (`Flow.hands`, `instance_rows.handed`), so a later
 press changes nothing an earlier one fixed. A merge GitHub refused is asked again by the next approval at the
 same head, and the controller reads the pull request and refuses a merge into

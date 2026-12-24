@@ -64,7 +64,7 @@ class ControlPlaneConfig(AppConfig):
         register_audit(
             OperationRequest,
             OPERATION_AUDIT_TYPE,
-            # A worker taking it up: how it ended has a row of its own (``controller._end``).
+            # A worker taking it up: how it ended has a row of its own (``resource_operations.end``).
             observation=("state", "claimed_by", "claimed_at"),
             own=lambda operation: (
                 operation.approval_id is None and is_hq(operation.requested_actor, operation.requested_interface)

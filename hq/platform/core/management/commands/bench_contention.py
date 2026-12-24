@@ -29,6 +29,7 @@ from django.test.utils import setup_databases, teardown_databases
 
 from hq.platform.application.cadence import RINGS
 from hq.platform.application.derivations import counting
+from hq.platform.application.security import cli_principal
 from hq.platform.core.ahead import keeping
 from hq.platform.core.bench import Seeded, seed, unchanged_sweep
 from hq.platform.core.bench_requests import held_outside, machine_client, pages
@@ -173,7 +174,7 @@ def _importer(seeded: Seeded, tally: RoleTimings, batch: int, stop: threading.Ev
             _once(tally, write)
         return {}
 
-    return lambda: runner.run("example.bench.import", "Bench import", batches)
+    return lambda: runner.run("example.bench.import", "Bench import", batches, principal=cli_principal())
 
 
 def _percentile(values: list[float], share: float) -> float:

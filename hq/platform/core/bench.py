@@ -954,6 +954,7 @@ def _busy_jobs(user, count: int) -> None:
                 actor=SCHEDULER if index % 4 else "operator",
                 requested_by=None if index % 4 else user,
                 note="" if index % 4 else "Example note.",
+                routine=bool(index % 4 and index % 23),
             )
             for index in range(count)
         ],

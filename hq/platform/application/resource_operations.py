@@ -8,7 +8,6 @@ before the controller runs it.
 import secrets
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime
 from functools import partial
 from typing import Annotated, Any, Final, Literal, TypedDict, cast
 
@@ -20,6 +19,8 @@ from pydantic import Field
 from hq.domains.control_plane.desired_state import advance_dependents
 from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
+from hq.platform.core.audit import Outcome, work_ended
+from hq.platform.core.facets import Failure
 lazy from hq.platform.core.attribution import own_operation
 
 from . import askers
@@ -31,9 +32,8 @@ from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .checks import require
 from .command_fields import Describe, stored_in
-from .conditions import holding
+from .conditions import PROBLEMS, holding
 from .infrastructure import (
-    CALLED_OFF,
     ManagedResourceCommand,
     save_adopted,
     save_managed_resource,
@@ -55,9 +55,11 @@ lazy from .instance_rows import close_ended
 lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
+lazy from .labels import dotted
 lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
+lazy from .run_evidence import run_said
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
@@ -316,28 +318,84 @@ def _switched_off(resource: ManagedResource, action: str) -> bool:
     return not resource.enabled and action not in WHILE_OFF
 
 
+def switched_off(operation: OperationRequest) -> bool:
+    """Whether ``operation`` may not run, since its record is off."""
+
+    return operation.resource is not None and _switched_off(operation.resource, operation.action)
+
+
+# How work its record's switch-off called off ends, waiting or claimed; its
+# row names the record, and a run reads as cancelled for it.
+_SWITCHED_OFF = "Switched off"
+CALLED_OFF = {
+    "ok": False,
+    "message": _SWITCHED_OFF,
+    "reason": "SwitchedOff",
+    OUTCOME: ended_as(Ending.CANCELLED, message=_SWITCHED_OFF),
+}
+
+
 # Every route back to the queue relinquishes the entire claim, including
 # the attempt id under which its worker can ask for the same lease again.
 RELEASED = {"claimed_by": "", "claimed_at": None, "lease_expires_at": None, "claim_attempt": ""}
 
 
-def _save_unclaimed(operation: OperationRequest) -> None:
-    """Save work queued again or called off without acting, under its caller's audit binding."""
+def end(operation: OperationRequest, state: str, result: dict[str, Any], *, given_back: bool = False) -> None:
+    """End ``operation`` in ``state``: the one way an operation ends.
 
-    for name, value in RELEASED.items():
+    It ended now, or when its lease ran out. Its one ending row
+    (``work_ended``), under the binding in force, says how, so its record is
+    written past its audit signal. Then its workflow goes on (``follow``) and
+    closes where this was its last step, and the next run is rung. A claim
+    ``given_back`` is let go whole, so the work reads as never started
+    (``automation_runs.NEVER_STARTED``).
+    """
+
+    now = timezone.now()
+    ended_at = min(now, operation.lease_expires_at or now)
+    outcome = result.get(OUTCOME) or {}
+    cancelled = outcome.get("ending") == Ending.CANCELLED
+    succeeded = state == OperationRequest.State.SUCCEEDED
+    routine = (
+        succeeded
+        and is_hq(operation.requested_actor, operation.requested_interface)
+        and result.get("changed") is False
+        and not holding(result.get("conditions"), *PROBLEMS)
+    )
+    fields = {
+        "state": state,
+        "result": result,
+        "routine": routine,
+        "completed_at": ended_at,
+        "updated_at": now,
+        **(RELEASED if given_back else {"lease_expires_at": None, "claim_attempt": ""}),
+    }
+    OperationRequest.objects.filter(pk=operation.pk).update(**fields)
+    for name, value in fields.items():
         setattr(operation, name, value)
-    operation.save(update_fields=(*RELEASED, "state", "completed_at", "result"))
-
-
-def cancel_waiting(operation: OperationRequest, result: dict[str, Any], *, now: datetime) -> None:
-    """End work still waiting or returned unperformed by its worker."""
-
-    operation.state = OperationRequest.State.CANCELLED
-    operation.completed_at = now
-    operation.result = dict(result)
-    _save_unclaimed(operation)
+    word = operation.get_state_display()
+    # That it was cancelled and why, else what a run did, else what the
+    # controller said, else the state it ended in.
+    if cancelled:
+        message = str(dotted(word, outcome["message"]))
+    else:
+        message = (run_said(result) if outcome else str(result.get("message") or "")) or word
+    failure = Failure(message=message[:400], kind=str(outcome.get("ending") or result.get("reason") or state))
+    seconds = (ended_at - operation.claimed_at).total_seconds() if operation.claimed_at else None
+    ok = succeeded or cancelled
+    facets = () if ok else (failure,)
+    work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
+    # One cancelled before any worker took it began no step to go on from.
+    if operation.attempt_count or not cancelled:
+        follow(operation)
     close_ended(operation)
     ring_next_run(operation)
+
+
+def call_off(operation: OperationRequest) -> None:
+    """End work its record's switch-off called off, waiting or claimed."""
+
+    end(operation, OperationRequest.State.CANCELLED, CALLED_OFF, given_back=True)
 
 
 def ring_next_run(ended: OperationRequest) -> None:
@@ -354,12 +412,13 @@ def ring_next_run(ended: OperationRequest) -> None:
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
     """Return work its worker could not perform, respecting a switch-off during the claim."""
 
-    if operation.resource is not None and _switched_off(operation.resource, operation.action):
-        cancel_waiting(operation, CALLED_OFF, now=timezone.now())
+    if switched_off(operation):
+        call_off(operation)
         return
-    operation.state = OperationRequest.State.QUEUED
-    operation.result = result
-    _save_unclaimed(operation)
+    fields = {**RELEASED, "state": OperationRequest.State.QUEUED, "result": result}
+    for name, value in fields.items():
+        setattr(operation, name, value)
+    operation.save(update_fields=tuple(fields))
 
 
 # What queued work an ask for its record as it stands replaced says it ended as.
@@ -373,9 +432,8 @@ def _supersede(asked: QuerySet[OperationRequest], ending: dict[str, Any]) -> Non
     """End the work of ``asked`` still queued, whose place the ask being
     queued takes, row by row so each end is audited as the ask's."""
 
-    now = timezone.now()
     for operation in asked.select_for_update().filter(state=OperationRequest.State.QUEUED):
-        cancel_waiting(operation, ending, now=now)
+        end(operation, OperationRequest.State.CANCELLED, ending)
 
 
 def _run_waiting(

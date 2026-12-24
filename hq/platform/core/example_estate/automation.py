@@ -52,7 +52,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.instance_rows import close_ended, rows, work_ended
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
-from hq.platform.application.resource_operations import cancel_waiting
+from hq.platform.application.resource_operations import end
 from hq.platform.application.restart_flow import RESTART, ask_due
 from hq.platform.application.run_evidence import RunEvent, TaskOutcome
 from hq.platform.application.run_outcome import OUTCOME, Ending, ended_as
@@ -564,7 +564,7 @@ def _freed(host: str) -> None:
     for held in on_host.filter(operation__state=OperationRequest.State.CLAIMED):
         _reported(DONE)(held.operation)
     for held in on_host.filter(operation__state=OperationRequest.State.QUEUED):
-        cancel_waiting(held.operation, {OUTCOME: ended_as(Ending.CANCELLED)}, now=timezone.now())
+        end(held.operation, OperationRequest.State.CANCELLED, {OUTCOME: ended_as(Ending.CANCELLED)})
 
 
 HOST_APPLY = "homelab.host_apply"

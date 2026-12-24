@@ -285,26 +285,26 @@ url_api = "https://api.github.com/repos/github/codeql-action/releases/assets/833
 provenance = "github-attestations"
 
 [[tools."github:pocket-id/pocket-id"]]
-version = "3.3.0"
+version = "3.4.0"
 backend = "github:pocket-id/pocket-id"
-specifiers = ["3.3.0"]
+specifiers = ["3.4.0"]
 
 [tools."github:pocket-id/pocket-id"."platforms.linux-arm64"]
-checksum = "sha256:9d1cf4178e0331124508225395bacbf0e01783cb706ec38de037752ef9024ca9"
-url = "https://github.com/pocket-id/pocket-id/releases/download/v3.3.0/pocket-id_linux_arm64"
-url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/911352397"
+checksum = "sha256:0eebee6a8eb605f57485f94d81eeff10e3c634f30e641cf103519e32f7038710"
+url = "https://github.com/pocket-id/pocket-id/releases/download/v3.4.0/pocket-id_linux_arm64"
+url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/933216504"
 provenance = "github-attestations"
 
 [tools."github:pocket-id/pocket-id"."platforms.linux-x64"]
-checksum = "sha256:e9cec3381099e1b01fbfd4a6abb53f756ded7377c7a2df229dcc041a9eb880d9"
-url = "https://github.com/pocket-id/pocket-id/releases/download/v3.3.0/pocket-id_linux_amd64"
-url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/911353044"
+checksum = "sha256:28a7c76402e4103a8812ae9a88a83e1b42eb4fb71a970d0400edcd72f57e805c"
+url = "https://github.com/pocket-id/pocket-id/releases/download/v3.4.0/pocket-id_linux_amd64"
+url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/933216036"
 provenance = "github-attestations"
 
 [tools."github:pocket-id/pocket-id"."platforms.macos-arm64"]
-checksum = "sha256:51589e4c28af7e1b991880d87573166c1fb9bbfb858c89b1dafbe232078f075f"
-url = "https://github.com/pocket-id/pocket-id/releases/download/v3.3.0/pocket-id_darwin_arm64"
-url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/911352394"
+checksum = "sha256:beb6ef538d96b70342511bed6cc949cf8a4d75217f2f386fed585e8572af042d"
+url = "https://github.com/pocket-id/pocket-id/releases/download/v3.4.0/pocket-id_darwin_arm64"
+url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/933216783"
 provenance = "github-attestations"
 
 [[tools.gitleaks]]
@@ -411,27 +411,26 @@ checksum = "sha256:61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6
 url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-arm64.tar.gz"
 
 [[tools.osv-scanner]]
-version = "2.8.0"
+version = "2.8.1"
 backend = "aqua:google/osv-scanner"
-specifiers = ["2.8.0"]
+specifiers = ["2.8.1"]
 
 [tools.osv-scanner."platforms.linux-arm64"]
-checksum = "sha256:ec0fa80a543d7d932b9dbc2e8dab5ccf683a10ca236dde51070509bb04a43f63"
+checksum = "sha256:883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc"
 checksum_source = "mise-versions"
-url = "https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_arm64"
-url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/893654677"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64"
+url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/919886885"
 
 [tools.osv-scanner."platforms.linux-x64"]
-checksum = "sha256:8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494"
+checksum = "sha256:57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
 checksum_source = "mise-versions"
-url = "https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64"
-url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/893654807"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64"
+url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/919886681"
 
 [tools.osv-scanner."platforms.macos-arm64"]
-checksum = "sha256:43dae2cfd45e3ccddeef50218a098a89b35e6f72aad500b94095cea58fad3ee8"
-checksum_source = "mise-versions"
-url = "https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_darwin_arm64"
-url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/893654673"
+checksum = "sha256:93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_arm64"
+url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/919886679"
 
 [[tools.ripgrep]]
 version = "16.0.0"
@@ -571,27 +570,26 @@ url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257654"
 provenance = "github-attestations"
 
 [[tools.vale]]
-version = "3.32.0"
+version = "3.33.1"
 backend = "aqua:vale-cli/vale"
-specifiers = ["3.32.0"]
+specifiers = ["3.33.1"]
 
 [tools.vale."platforms.linux-arm64"]
-checksum = "sha256:5c51964e2cdac552a960603a66f08a9bc117843761dbafc579aa701390bfe7f3"
+checksum = "sha256:5b1f5264c0062dbeda43b1e8ed05d7217089082c1789117652f5804775eb0e7b"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887422969"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924166055"
 
 [tools.vale."platforms.linux-x64"]
-checksum = "sha256:2ef171fe912ba94b3d0c41460920140484704c78d5fcb21207b7279938124252"
+checksum = "sha256:72ea3b5b3fd73a06c036e30327feba0d0f90b76bb0921164be389f3feeea6bf1"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_Linux_64-bit.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887423066"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Linux_64-bit.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924165903"
 
 [tools.vale."platforms.macos-arm64"]
-checksum = "sha256:890a9d03d22e3552f5086f456f6f9e87dd4d50ffb77619a113fe3410c32be260"
-checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_macOS_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887422966"
+checksum = "sha256:1fb26df729afdce1c932b22bcbaea08bedbec8d81d45dbf7760ffe371f8366c8"
+url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_macOS_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924166132"
 
 [[tools.yq]]
 version = "4.55.1"

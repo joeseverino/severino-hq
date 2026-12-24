@@ -628,7 +628,7 @@ def _ran(declared, ago):
             declared.name,
             declared.label,
             lambda _progress: {},
-            actor=runner.SCHEDULER,
+            principal=internal_principal(runner.SCHEDULER),
             request={outbound_work.SUBJECT_FIELD: ""},
         )
     took = timedelta(seconds=2) + share(timedelta(seconds=40), declared.name, ago)

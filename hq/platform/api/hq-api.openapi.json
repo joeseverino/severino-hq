@@ -52093,7 +52093,7 @@
             "style": "form"
           },
           {
-            "description": "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, and the work it asked for itself that ended well and changed nothing; absent, they are left out.",
+            "description": "True for HQ's own upkeep too: the work it asked for itself that ended well and changed nothing; absent, it is left out.",
             "explode": true,
             "in": "query",
             "name": "routine",

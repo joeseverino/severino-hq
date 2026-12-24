@@ -194,10 +194,7 @@ def _approval(deploy: Deploy) -> Read | None:
         note = f"To {', '.join(environments)}" if environments else ""
         standing = Standing(QUEUED, note, since=since, word=REVIEWED, url=str(run.get("url") or ""))
         return Read(standing, until=since + timedelta(minutes=wait) if since and wait else None)
-    # Held before the repository's next read names the run: its release's
-    # status says it waits, or the controller's stage of the delivery does.
-    if (release := deploy.release) is not None and release.awaiting:
-        return Read(Standing(QUEUED, since=release.created_at, word=REVIEWED, url=release.url))
+    # The repository unread, only the controller's stage of the delivery says it waits.
     if (stage := deploy.stage) is not None and stage.get("stage_state") == _WAITING:
         url = str(stage.get("run_url") or "")
         return Read(Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=REVIEWED, url=url))
@@ -271,11 +268,11 @@ def _carried(deploy: Deploy) -> str:
 
 
 def _carrying(deploy: Deploy) -> tuple[str, str]:
-    """The subject and commit of what is on its way: the held run's, else its release's."""
+    """The subject and commit of what is on its way: its release's, else the held run's commit."""
 
-    if deploy.held is not None:
-        return str(deploy.held.get("subject") or ""), str(deploy.held.get("sha") or "")
-    return (deploy.release.subject, deploy.release.sha) if deploy.release else ("", "")
+    if deploy.release is not None:
+        return deploy.release.subject, deploy.release.sha
+    return "", str((deploy.held or {}).get("sha") or "")
 
 
 ON_ITS_WAY = Finds(

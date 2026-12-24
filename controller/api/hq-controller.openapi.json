@@ -10801,22 +10801,19 @@
       },
       "RunArtifact": {
         "additionalProperties": false,
+        "description": "The last to lapse of the artifacts a repository's runs uploaded under one name.",
         "properties": {
           "name": {
             "type": "string"
           },
           "expires_at": {
             "type": "string"
-          },
-          "sha": {
-            "type": "string"
           }
         },
         "type": "object",
         "required": [
           "name",
-          "expires_at",
-          "sha"
+          "expires_at"
         ]
       },
       "RunEvent": {
@@ -13388,18 +13385,6 @@
           "name": {
             "type": "string"
           },
-          "status": {
-            "type": "string"
-          },
-          "conclusion": {
-            "type": "string"
-          },
-          "event": {
-            "type": "string"
-          },
-          "branch": {
-            "type": "string"
-          },
           "sha": {
             "type": "string"
           },
@@ -13407,9 +13392,6 @@
             "type": "string"
           },
           "created_at": {
-            "type": "string"
-          },
-          "updated_at": {
             "type": "string"
           },
           "environments": {
@@ -13423,14 +13405,9 @@
         "required": [
           "id",
           "name",
-          "status",
-          "conclusion",
-          "event",
-          "branch",
           "sha",
           "url",
           "created_at",
-          "updated_at",
           "environments"
         ]
       },
