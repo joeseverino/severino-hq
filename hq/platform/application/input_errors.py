@@ -180,7 +180,7 @@ def _text_refused(error: Mapping[str, Any]) -> str:
     kind, context = error.get("type", ""), error.get("ctx") or {}
     if (kind, context.get("min_length")) == ("string_too_short", 1) or context.get("pattern") == _SOMETHING:
         return "is required"
-    return "is not in the form its schema's pattern gives" if kind == "string_pattern_mismatch" else ""
+    return "is not in the expected format" if kind == "string_pattern_mismatch" else ""
 
 
 def _said(error: Mapping[str, Any]) -> str:

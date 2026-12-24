@@ -13,6 +13,7 @@ from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Empty, Form, Section
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.tables import Cell
+from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application import security
 lazy from hq.platform.application.capabilities import capability_words, command_spec
 lazy from hq.platform.application.command_forms import command_form_class
@@ -42,18 +43,20 @@ class ToolsView(PageMixin, TemplateView):
         if not spec.permitted_to(principal):
             return None
         asked = self.request.GET.get(field, "").strip()
-        # Both lookups stand on one page, so each names its own ids.
-        form = command_form_class(spec, fields=(field,))(initial={field: asked}, auto_id=f"{field}-lookup-%s")
+        # Both lookups stand on one page, so each names its own ids. An empty
+        # field is not a lookup of the empty string.
+        form = command_form_class(spec, fields=(field,))(
+            {field: asked} if asked else None, auto_id=f"{field}-lookup-%s"
+        )
         asks = Form(form, capability_words(name), method="get")
-        # An empty field is not a lookup of the empty string.
-        read: Any = run_capability(name, {field: asked}, principal=principal).answer if asked else None
-        if not read:
+        if not form.is_valid():
             return Section(heading, asks)
-        if not read.get("ok"):
-            return Section(heading, (asks, Cell(read["error"]["message"], muted=True)))
+        read: Any = run_capability(name, {field: asked}, principal=principal).answer
+        if refused(self.request, read, form=form):
+            return Section(heading, asks)
         if name == LOOK_UP_NAME:
-            by = Cell(say(t"Answered by {Code(read['resolver'])}."), muted=True) if read["resolver"] else Cell()
-            return Section(heading, (asks, answers_table(read["answers"]), by))
+            by = Cell(say(t"Answered by {Code(read['resolver'])}"), muted=True) if read["resolver"] else None
+            return Section(heading, (asks, answers_table(read["answers"])), aside=by)
         # A stored answer is read again by a press of its own, beside the
         # moment it was read, which comes back to this page.
         stored = moment(read.get("observed_at"), naive="keep")

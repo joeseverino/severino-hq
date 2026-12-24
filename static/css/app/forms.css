@@ -520,14 +520,19 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   padding-inline-start: var(--space-6); white-space: nowrap;
 }
 /* Up to the controls beside the title, its padding within the gap between the
-   two. Controls that wrapped beneath the title start where the head does,
-   which leaves the note no room there, so it falls back to the whole line.
-   The clock gives its room to the words. */
+   two, or the whole line where they wrapped beneath it. Controls beside the
+   title start after it, so what lies between the two is a length; wrapped,
+   they start before its end, and it is none. A fallback position would say the
+   same, but a browser keeps one it took while it fits, so a page widened from
+   a phone's width would keep the whole line and cover its controls. The clock
+   gives its room to the words. */
 .page-head:not(:has(.page-trail)) .ask-in-head:not(.is-refused) > .ask-said {
-  inset-inline-end: anchor(--head-controls left); position-try-fallbacks: --to-the-line-end;
+  inset-inline-end: min(
+    anchor(--head-controls left),
+    max(0px, (anchor(right) - anchor(--head-controls left)) * 999)
+  );
   padding-inline: var(--space-2); text-indent: var(--space-4);
 }
-@position-try --to-the-line-end { inset-inline-end: 0; }
 .page-head:not(:has(.page-trail)) .ask-in-head .ask-elapsed { display: none; }
 /* One note at a time: the last press that says something, before an earlier
    one's and before what the page's own ask says there. */

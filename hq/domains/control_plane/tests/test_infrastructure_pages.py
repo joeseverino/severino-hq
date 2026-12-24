@@ -219,6 +219,13 @@ class ToolsTests(TestCase):
             self.client.post(again.attrs["formaction"], form_keyed({"address": address}))
         self.assertEqual(run.call_args.args[2], {"address": address, "refresh": True})
 
+    def test_a_refused_lookup_says_why_beside_its_own_field(self):
+        operator(self.client)
+        page = self.client.get(reverse("control_plane:tools"), {"name": "not a name"})
+        (field,) = select(page, "name", "name")
+        self.assertEqual(field.attrs["aria-invalid"], "true")
+        self.assertContains(page, "Is not in the expected format.", count=1)
+
 
 class DeclaredShapeTests(SimpleTestCase):
     def test_a_dns_record_reads_as_drifted_exactly_when_the_world_departs(self):

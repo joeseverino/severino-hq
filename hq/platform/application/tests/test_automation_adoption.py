@@ -80,7 +80,8 @@ class RefusedPlaybookTests(SimpleTestCase):
         }.items():
             for why in whys:
                 with self.subTest(sidecar, why=why):
-                    (_found,) = [each for each in said if each.startswith(f"playbooks/{sidecar}.") and why in each]
+                    named = [each for each in said if each.startswith(f"playbooks/{sidecar}.") and why in each]
+                    self.assertEqual(len(named), 1, said)
 
     def test_only_a_change_for_named_hosts_whose_one_required_input_is_its_revision_previews_each_head(self) -> None:
         self.assertEqual(refusals(catalog(taking("revision", previews_head=True))), ())
