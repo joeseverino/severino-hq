@@ -86,7 +86,8 @@ class CertificatePageTests(TestCase):
 
                 (history,) = (each for each in sections if getattr(each, "id", "") == "history")
                 (evidence,) = (row.evidence for table in history.bodies for row in table.rows)
-                self.assertEqual([(item["consumer"], item["domain"]) for item in evidence.affected], affected)
+                shown = evidence.affected if evidence else ()
+                self.assertEqual([(item["consumer"], item["domain"]) for item in shown], affected)
 
     def test_a_failed_report_keeps_the_last_verified_status(self):
         verified = {"not_after": "2026-10-23T00:00:00+00:00", "certificate_pem": "public"}

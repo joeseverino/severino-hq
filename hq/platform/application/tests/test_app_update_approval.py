@@ -512,6 +512,19 @@ class ApproveUpdateTests(TestCase):
         second = run_capability(APPLY_UPDATE, payload, principal=PERSON, idempotency_key="example-second").answer
         self.assertEqual(second["error"]["details"]["holding"]["id"], str(again.pk))
 
+    def test_either_press_with_no_playbook_to_apply_it_says_so_and_links_where_one_is_adopted(self):
+        from ..app_updates import update_state
+        from ..containers.running import running_containers
+
+        self.supply()
+        for press, arrange in (("Approve", lambda: None), ("Apply", self.merged_on_main)):
+            with self.subTest(press):
+                arrange()
+                (app,) = (item for item in running_containers() if item.running.name == "app")
+                step = update_state(app).flow.yours
+                self.assertEqual((step.title, step.standing.url), (press, reverse("control_plane:playbooks")))
+                self.assertIn("No adopted playbook applies app updates", step.detail)
+
     def test_an_app_built_on_its_host_is_applied_at_main_only_while_changed_since_its_release(self):
         from hq.domains.control_plane.container_tables import standing_cells
 

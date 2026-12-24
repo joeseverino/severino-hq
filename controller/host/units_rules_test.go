@@ -52,6 +52,9 @@ func unitRuleBreaks(t *testing.T, dir string) []string {
 	breaks = append(breaks, openSocketBreaks(t, dir, shipped)...)
 	breaks = append(breaks, uncollectedConnectionBreaks(t, dir, shipped)...)
 	breaks = append(breaks, startLimitBreaks(t, dir, shipped)...)
+	if _, err := sandboxed(dir); err != nil {
+		breaks = append(breaks, err.Error())
+	}
 	return append(breaks, sudoUnitBreaks(t, dir, shipped)...)
 }
 
@@ -302,6 +305,7 @@ func TestAUnitThatBreaksARuleIsNamed(t *testing.T) {
 		}, "example.socket"},
 		"a socket of no stated mode":         {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nDirectoryMode=0700\n"}, "example.socket"},
 		"a socket open to every account":     {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nSocketMode=0666\n"}, "example.socket"},
+		"a key the rehearsal cannot start":   {map[string]string{"severino-hq-workerd.service.d/40-restart.conf": "[Service]\n" + restartTriggers + "=/etc/example\n"}, "severino-hq-workerd.service"},
 		"a service with a start limit":       {map[string]string{"example.service": "[Service]\nExecStart=/bin/true\n"}, "example.service"},
 		"sudo kept from starting":            {map[string]string{sudoRuns + ".d/40-harden.conf": "[Service]\nNoNewPrivileges=yes\n"}, sudoRuns},
 		"sudo kept from starting everywhere": {map[string]string{"severino-hq-.service.d/40-harden.conf": "[Service]\nNoNewPrivileges=true\n"}, sudoRuns},

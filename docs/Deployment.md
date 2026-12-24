@@ -519,7 +519,8 @@ A service reads its definition and its files once, when it starts, so every
 whole setup and every renewal end by restarting each running service of the
 release whose start changed (`controller/host/restart.go`): its installed unit
 and drop-ins, each file its `LoadCredential=` and `EnvironmentFile=` name, and
-each path its `X-Restart-Triggers=` names, as NixOS's restart triggers do. The
+each path its `X-Restart-Triggers=` names, in `[Unit]` as NixOS's restart
+triggers are. The
 digest of what each was last started on is kept under
 `/var/lib/severino-hq/started`. A oneshot reads what it needs at each run, and
 every release moves the web to its own definition, so neither is restarted there. A unit

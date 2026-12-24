@@ -2282,7 +2282,7 @@ Its security properties:
   it names. An update is offered it only when its author is the reading's
   `updater` and its head lives in the repository itself, every file it
   changes lies under `compose/<app>/` of an app it names, and HQ read as many
-  files as GitHub says it changes (`app_update_approval._unapprovable`).
+  files as GitHub says it changes (`app_update_approval._unreviewed`).
   Anything else reads "Review it on GitHub".
 - The review is the pull request's: its diff and its checks. Nothing runs on
   a host before the merge, and only a merge that is a step of an update

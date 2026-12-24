@@ -571,7 +571,8 @@ type sandboxedService struct {
 
 // sandboxed is each service under units that runs a program of the tree: a
 // template once for each instance the units want, as that instance, and once
-// as itself when they want none.
+// as itself when they want none. A service that gives an X- key in [Service] is
+// refused whatever it runs: systemd ignores one there, and systemd-run does not.
 func sandboxed(units string) ([]sandboxedService, error) {
 	shipped, err := Shipped(units)
 	if err != nil {
@@ -593,6 +594,9 @@ func sandboxed(units string) ([]sandboxedService, error) {
 			}
 			program := ""
 			for _, set := range settings {
+				if set.section == "[Service]" && strings.HasPrefix(set.key, "X-") {
+					return nil, fmt.Errorf("%s gives %s in [Service], which systemd-run refuses: it belongs in [Unit]", name, set.key)
+				}
 				if set.section != "[Service]" || set.key != "ExecStart" {
 					continue
 				}
