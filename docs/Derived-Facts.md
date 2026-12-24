@@ -115,10 +115,9 @@ Rules:
   "<part> not read: missing <permissions>". The sweep's result (`kinds`) uses
   the same words, and `Not connected` for a kind no connection reads. A part
   the service does not offer on its subject (a plan without the feature, a
-  setting that leaves it off, a registry that takes no app token for a private
-  image) is refused as `unoffered`: a limit no permission lifts, so the kind
-  still reads **Readable**, counts toward no connection's state, and says the
-  part beneath it.
+  setting that leaves it off) is refused as `unoffered`: a limit no permission
+  lifts, so the kind still reads **Readable**, counts toward no connection's
+  state, and says the part beneath it.
 - **A join key is a member's type.** A record attaches to a machine, a
   service, a zone or a container through the members typed as what they name
   (`hq/domains/control_plane/observations/join_keys.py`): `Hostname`,
@@ -490,9 +489,9 @@ its image's digest records (`Repository.commit_of`), for an image a repository
 HQ reads deploys: an image promoted from its pull request names that head, a
 commit no branch holds. Only an image no deployment records is named by its own
 label or provenance. HQ's release panel reads the same rule, and says what root's
-hq-host found of the image's signature before deploying it, as the deploy's
-outcome in `deploy/outcomes.json` declares it (`Repository.verification_said`), in
-the words the container step says it.
+hq-host found of the signature on the image production runs before deploying
+it, as that deploy's outcome in `deploy/outcomes.json` declares it
+(`Repository.verification_said`), in the words the container step says it.
 `request.path.request_path(request)` is the connection page's projection and
 the `request.path` read. HQ also records which devices reached it
 (`hq.request_path`, read by `request`: per source device, how it arrived, last
@@ -1027,9 +1026,13 @@ and the open code scanning alerts on its merge ref by severity. An update's
 also holds the files it changes with the app directory each lies in, how many
 GitHub says it changes, and, while its checks fail, what the update run's
 artifact problem comment says it could not update. Its `pull_states` part, one GraphQL
-query a repository, adds GitHub's mergeable state, its review state and each
-check's conclusion; a token without Checks, Commit statuses or Actions read refuses
-that part alone. The three kinds are asked for, read and carried together
+query a repository, reads GitHub's merge state and review decision, which every pull
+row says as what it waits for (`PullRequestRecord.waits_beside`), each check and
+an update's files; a token without Contents, Pull requests, Checks, Commit statuses
+or Actions read refuses that part alone, and HQ then lists no update of the
+repository. Whether a commit's checks passed is worked out once
+(`github_estate.CommitChecks`), over each check as it was read and as GitHub's
+events told of it since. The three kinds are asked for, read and carried together
 (`ObservationSpec.read_with`), so a repository and its runs and pull requests
 always come from one read.
 

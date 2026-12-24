@@ -1,9 +1,9 @@
 """Application-level principals and capability enforcement."""
 
 from collections.abc import Iterable
-from dataclasses import KW_ONLY, dataclass, replace
+from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 from django.utils.http import url_has_allowed_host_and_scheme
 lazy from django.contrib.auth import get_user_model
@@ -11,6 +11,7 @@ lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.contrib.auth.models import AnonymousUser, User
 lazy from django.http import HttpRequest
 
+from .record_errors import HostRefusal, RecordNotFound
 from .refusal_codes import Code
 from .titled import Titled
 lazy from . import roles
@@ -19,7 +20,7 @@ lazy from .domains import host_records
 lazy from .doors import is_hq
 lazy from .linked_accounts import signed_in_as
 lazy from .plugins import plugin_capabilities
-lazy from .record_errors import RecordNotFound
+lazy from .record_errors import Refused
 
 if TYPE_CHECKING:
     from .roles import Resolution
@@ -199,14 +200,16 @@ def has_a_person(principal: Principal) -> bool:
     return is_interactive(principal) or bool(principal.person_key)
 
 
-class AuthorizationError(PermissionError):
+class AuthorizationError(HostRefusal, PermissionError):
     """Refused for want of a capability. Its message is written for the caller."""
 
     code = Code.FORBIDDEN
 
-    def __init__(self, reason: str = "", *args: object) -> None:
-        super().__init__(reason, *args)
-        self.reason = reason
+    @classmethod
+    def naming(cls, said: str) -> Self:
+        """The refusal whose words name the caller or the permission, which HQ's own ``Sentence`` holds none of."""
+
+        return cls(Refused(said, code=cls.code))
 
 
 class InsufficientScope(AuthorizationError):
@@ -221,7 +224,10 @@ class InsufficientScope(AuthorizationError):
 
     code = Code.INSUFFICIENT_SCOPE
 
-    def __init__(self, principal: Principal, scope: str) -> None:
+    scope: str
+
+    @classmethod
+    def of(cls, principal: Principal, scope: str) -> Self:
         # A machine's own grant is chosen permission by permission. A person's
         # agent or device is granted every one, and its sign-in asks for them.
         if not has_a_person(principal):
@@ -229,10 +235,11 @@ class InsufficientScope(AuthorizationError):
         else:
             again = "sign in on it again." if principal.interface == DEVICE_INTERFACE else "sign it in again."
             fix = f"Check that it is granted on HQ's Agents page, then {again}"
-        super().__init__(
+        refusal = cls.naming(
             f"{principal.interface} principal {principal.actor!r} lacks {scope!r}: its token does not carry it. {fix}"
         )
-        self.scope = scope
+        refusal.scope = scope
+        return refusal
 
 
 class PolicyDenied(AuthorizationError):
@@ -296,6 +303,9 @@ class Principal:
     # when it is newer than its own (``agent_registry.observe``); None for
     # principals no person's token made.
     resolution: Resolution | None = None
+    # When admission would refuse its token, as a POSIX time; None for a
+    # principal no token made. The same caller, whichever token it holds.
+    admitted_until: float | None = field(default=None, compare=False)
 
     @property
     def held(self) -> frozenset[Capability | str]:
@@ -332,19 +342,21 @@ class Principal:
         name = capability.value if isinstance(capability, Capability) else capability
         # Asked first, since no grant or new sign-in gives a machine a person.
         if name in NEEDS_A_PERSON and not has_a_person(self):
-            raise AuthorizationError(
+            raise AuthorizationError.naming(
                 f"{name!r} needs a signed-in account, and the {self.interface} principal {self.actor!r} "
                 "is a machine token with none. Sign the agent in through your account."
             )
         # A Capability is a StrEnum, equal to and hashed as its value, so the
         # held set answers for a name as it stands.
         if name in self.grantable:
-            raise InsufficientScope(self, name)
+            raise InsufficientScope.of(self, name)
         if name not in self.capabilities:
-            raise AuthorizationError(f"{self.interface} principal {self.actor!r} lacks {name!r}.")
+            raise AuthorizationError.naming(f"{self.interface} principal {self.actor!r} lacks {name!r}.")
         if not could_hold(self.interface, (name,)):
             where = " or ".join(sorted(HELD_ONLY_AT[name]))
-            raise AuthorizationError(f"{name!r} is held only through {where}, never by a {self.interface} principal.")
+            raise AuthorizationError.naming(
+                f"{name!r} is held only through {where}, never by a {self.interface} principal."
+            )
 
 
 def could_ever_hold(principal: Principal, capabilities: Iterable[Capability | str]) -> bool:
@@ -469,7 +481,7 @@ def person(principal: Principal) -> User:
     """The signed-in person a principal is, for a use case that keeps something of theirs."""
 
     if not has_a_person(principal):
-        raise AuthorizationError(
+        raise AuthorizationError.naming(
             f"This needs a signed-in account, and a {principal.interface} principal is a machine token with none."
         )
     found = person_of(principal)

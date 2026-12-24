@@ -83,7 +83,7 @@ class PlanTests(TestCase):
                             "number": 5,
                             "head": "bbbb",
                             "check_runs": [check],
-                            "checks": {"failures": {"test": failure}},
+                            "failures": {"test": failure},
                             "alerts": {"code_scanning": {"high": 1}},
                         },
                         {"connection_ref": "github", "repository": "example/alpha", "number": 6, "head": "eeee"},

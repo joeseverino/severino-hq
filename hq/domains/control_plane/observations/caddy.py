@@ -3,7 +3,7 @@
 import re
 from typing import Any
 
-from .contract import ObservationRecord, Stamp
+from .contract import ObservationRecord, ProxyCertificate
 from .join_keys import Hostname, Upstream
 
 # A Caddy placeholder: text Caddy replaces while it handles each request.
@@ -20,15 +20,6 @@ def decided_per_request(upstream: Any) -> bool:
     return bool(_PLACEHOLDER.search(str(upstream or "")))
 
 
-class LoadedCertificate(ObservationRecord):
-    """A certificate the edge loads from a file: its public facts alone."""
-
-    name: str = ""
-    provider: str = ""
-    expires_on: Stamp = None
-    domains: tuple[str, ...] = ()
-
-
 class CaddyRouteRecord(ObservationRecord):
     """One hostname an edge answers for."""
 
@@ -40,7 +31,7 @@ class CaddyRouteRecord(ObservationRecord):
     # Whether that is the host each request names.
     to_requested_host: bool = False
     # What it is served with, or why that could not be read.
-    certificate: LoadedCertificate | None = None
+    certificate: ProxyCertificate | None = None
     certificate_unread: str = ""
 
     @property

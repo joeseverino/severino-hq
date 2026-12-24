@@ -1230,7 +1230,9 @@ posts its form is `CapabilityCommandMixin` with Django's `FormView`, naming
 the command it `submits`, a record's create or edit page is
 `CommandFormPage`, and a control's press on a route with no page of its own is
 `CommandPress`, which takes a POST alone, names the page it goes back to
-(`success_url_name`) and answers as its `answers` says. The plugin check refuses any other routed view
+(`success_url_name`) and answers as its `answers` says. A press with no more
+to say than those two is its route, with no class of its own:
+`CommandPress.as_view(submits=..., success_url_name=...)`. The plugin check refuses any other routed view
 that takes a POST, naming each by its route and class
 (`test_architecture_pages`, as it holds the host's). Each acts as the signed-in person
 under that key, so the form sent twice acts once; HQ refuses a change from the
@@ -1240,6 +1242,8 @@ it on the next page's messages and says nothing of its own
 A refused answer is drawn on the form again, each detail
 beside its field, at the refusal's status, and a form sent with what it
 refuses answers 400.
+A field left blank clears the value its form was drawn holding. One drawn
+blank is left out of the call, so an update keeps what the record holds.
 A service refuses in words the person reads by raising
 `hq_sdk.capabilities.InputError(sentence)`, a sentence the extension wrote
 that never names what the caller sent. A record that is not there is its

@@ -25,6 +25,7 @@ from .findings.model import Finding, FindingRule, Level, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .freshness import last_read
 from .infrastructure import ResourceState, declared_resources, resource_health
+from .instance_rows import asker
 from .json_schemas import as_written
 from .labels import capfirst, say
 from .projection import projected
@@ -270,6 +271,12 @@ def _told(principal: Principal, item: Mapping[str, Any]) -> list[Kept]:
     that it may not read, or, where it may not read the item, each thing that
     follows from it that it may, so no reader loses one."""
 
+    if (
+        item.get("asked_by")
+        and not item["held"]
+        and (listed := instances.instances().get(item["instance"])) is not None
+    ):
+        item = {**item, "asked_by": asker(listed.row, principal)}
     beneath = [told for each in item["consequences"] for told in _told(principal, each)]
     if not principal.permits(*item["finding"].read_capabilities):
         return standing_rows(beneath)

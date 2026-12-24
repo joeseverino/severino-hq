@@ -9,18 +9,16 @@ from pydantic import Field, TypeAdapter, ValidationError as PydanticValidationEr
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.docs_index.importer import validate_manifest_data
-from hq.platform.core.testing import READER, declare, managing_everything
+from hq.platform.core.testing import managing_everything
 from hq.platform.mcp.shapes import REFUSED
 
 from ..capabilities import execute_capability
 from ..certificates import material_for
 from ..command_fields import RequiredText
 from ..input_errors import django_refusal, pydantic_refusal
-from ..record_errors import CertificateError, RecordNotFound
+from ..record_errors import CertificateError, Refused
 from ..refusal_codes import Code
-from ..refusal_status import Refusal, next_call
-from ..topology import derive_topology, topology
-from .host_only import host_only
+from ..refusal_status import next_call
 from .test_approvals import POLICY_KEY, an_operator, declare_policy
 from .writers import keyed
 
@@ -50,17 +48,6 @@ class OwnWordsTests(TestCase):
             material_for("example-sent-key")
 
         self.assertNotIn("example-sent-key", refused.exception.reason)
-
-    def test_a_topology_focus_outside_its_lens_is_refused(self):
-        declare("lonely-record", "adguard.rewrite", {"domain": "lonely.example.test", "answer": "192.0.2.10"})
-        with host_only():
-            every = {node.id for node in derive_topology(principal=READER).nodes}
-            kept = {node["id"] for node in topology(principal=READER, lens="unobserved-resources")["nodes"]}
-            outside = sorted(every - kept)
-            self.assertTrue(outside)
-
-            with self.assertRaises(RecordNotFound):
-                topology(principal=READER, lens="unobserved-resources", focus=outside[0])
 
 
 class DetailsTests(SimpleTestCase):
@@ -97,5 +84,5 @@ class DetailsTests(SimpleTestCase):
             "records": validate_manifest_data([{}]),
         }.items():
             with self.subTest(shape):
-                answer = Refusal(Code.INVALID_INPUT, "Example refused.", details).answer()
+                answer = Refused("Example refused.", code=Code.INVALID_INPUT, details=details).envelope()
                 self.assertTrue(Draft202012Validator(REFUSED).is_valid(answer))

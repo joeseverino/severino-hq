@@ -23,6 +23,7 @@ from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.work_runs import run_rows
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import automation
+from hq.platform.core.example_estate.agents import signing_in_through_pocket_id
 from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 from hq.platform.core.tests import crowding, crowding_agents
@@ -39,6 +40,7 @@ class CrowdedEstateTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.enterClassContext(throwaway_media())
+        cls.enterClassContext(signing_in_through_pocket_id())
         with seeds.built(crowding.NAME) as owner:
             cls.user = owner
 

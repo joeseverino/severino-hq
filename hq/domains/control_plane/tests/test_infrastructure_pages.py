@@ -113,7 +113,7 @@ class PageTests(TestCase):
     def test_a_proxy_names_the_machine_it_runs_on_and_the_one_it_forwards_to(self):
         declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.9"]})
         declare("app-server", "machine", {"name": "app-server", "addresses": ["192.0.2.10"]})
-        connection("npm", "an-npm", controller_id="example-host", endpoint="https://npm.example.test")
+        declare("a-controller", "machine", {"name": "a-controller", "addresses": ["192.0.2.11"]})
         proxy = declare(
             "an-app-proxy",
             "npm.proxy_host",
@@ -125,10 +125,18 @@ class PageTests(TestCase):
             },
         )
 
-        read = get_resource(INFRASTRUCTURE, proxy.key, principal=READER)
+        for endpoint, runs_on in (
+            ("https://192.0.2.9:81", "example-host"),
+            # Loopback is the machine of the controller that reads through it.
+            ("http://127.0.0.1:81", "a-controller"),
+        ):
+            with self.subTest(endpoint):
+                connection("npm", "an-npm", controller_id="a-controller", endpoint=endpoint)
 
-        named = {edge: read[edge]["name"] for edge in ("provider_machine", "origin_machine")}
-        self.assertEqual(named, {"provider_machine": "example-host", "origin_machine": "app-server"})
+                read = get_resource(INFRASTRUCTURE, proxy.key, principal=READER)
+
+                named = {edge: read[edge]["name"] for edge in ("provider_machine", "origin_machine")}
+                self.assertEqual(named, {"provider_machine": runs_on, "origin_machine": "app-server"})
 
     def test_every_check_search_offers_opens_its_row_on_the_checks_page(self):
         managing_everything()

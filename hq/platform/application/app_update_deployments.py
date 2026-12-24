@@ -29,7 +29,7 @@ from .labels import capfirst
 from .record_errors import PolicyError
 from .sequence_steps import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
-lazy from .github_estate import repositories
+lazy from .github_estate import repository_for
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import named_by
 lazy from .projection import read_once
@@ -88,7 +88,7 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
     the ask, while GitHub holds none of it yet; refused, where HQ refused to ask."""
 
     repository, sha, hosts = _applied(run)
-    held = repositories().get(repository) if repository else None
+    held = repository_for(repository)
     if held is None:
         return ()
     # A deployment HQ refused to ask for stands refused, whatever GitHub last held of it.

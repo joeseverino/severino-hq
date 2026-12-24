@@ -9,8 +9,8 @@
 # mise.toml reads Go's release from go.mod, so mise loads neither without it.
 # mise is the release min_version names, from its image by digest
 # (lint:toolchain holds the tag to min_version).
-FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS tools
-COPY --from=ghcr.io/jdx/mise:2026.12.15@sha256:a91c955b883f6ea1f24d595685e2e5d5b59e5c664b90fa9145f309e596ce16e2 /usr/local/bin/mise /usr/local/bin/mise
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS tools
+COPY --from=ghcr.io/jdx/mise:2026.12.16@sha256:56408e625c655ac0a9ae581fbfc88f986ac84c2493baa4ece90601d526d872e9 /usr/local/bin/mise /usr/local/bin/mise
 ENV MISE_TRUSTED_CONFIG_PATHS=/tools
 WORKDIR /tools
 COPY mise.toml mise.lock go.mod ./
@@ -21,7 +21,7 @@ RUN mise install go uv \
 
 # uv and the lock, which the web image's dependencies and the worker's are
 # each installed from.
-FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS locked
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS locked
 COPY --from=tools /opt/bin/uv /usr/local/bin/uv
 # The cache mount and /install are different filesystems, so files are copied.
 ENV UV_COMPILE_BYTECODE=1 \
@@ -155,7 +155,7 @@ RUN purelib=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib", v
 # /tmp, the scratch tmpfs and the one place its read-only root lets it write:
 # a task on the worker itself (connection local, delegate_to localhost) keeps
 # its module under ~/.ansible/tmp, and Ansible finds ~ from the passwd entry.
-FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS runner
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS runner
 # As the runtime stage's: Debian's fixes since the base was built, keyed on
 # the security archive's release date.
 ARG DEBIAN_SECURITY_RELEASE=
@@ -181,7 +181,7 @@ USER severino
 ENTRYPOINT ["python", "-m", "hq_runner"]
 
 
-FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS runtime
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS runtime
 
 # Non-root user. UID/GID 10001 to be predictable in volume permissions.
 # `apt-get upgrade` applies Debian security fixes published after the base
@@ -218,6 +218,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # rehearsal still waiting for ready at its deadline signals it, so its log
 # shows where the boot stood.
 ENV PYTHONFAULTHANDLER=1
+# One heap for every thread. By default glibc gives threads heaps of their own,
+# up to eight a CPU, and each keeps the largest work it held: a request runs on
+# a thread of its own, so page after page fills them all, to allocate in
+# parallel what Python's one running thread seldom does. The thresholds are held
+# because glibc otherwise raises them to the largest buffer freed (mallopt(3)),
+# which for Brotli is about 8 MB, and stops handing memory back below it. Held,
+# a buffer of 1 MB or more is mapped alone and returned when freed; the trim
+# threshold is twice that, glibc's own ratio.
+ENV GLIBC_TUNABLES=glibc.malloc.arena_max=1:glibc.malloc.mmap_threshold=1048576:glibc.malloc.trim_threshold=2097152
 
 # Install Python deps from the build stage.
 COPY --from=build /install /usr/local

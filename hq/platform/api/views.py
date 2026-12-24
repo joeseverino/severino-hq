@@ -22,7 +22,6 @@ from pydantic import (
     ConfigDict,
     Field,
     GetPydanticSchema,
-    ValidationError as PydanticValidationError,
     with_config,
 )
 
@@ -35,17 +34,15 @@ from hq.platform.application.access import (
     Access,
     holding,
 )
-from hq.platform.application.agent_access import AgentRefusal
-from hq.platform.application.agent_limits import Limited
 from hq.platform.application.answer_fields import Outcome, Pinned, SchemaVersion
 from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.approvals import is_held
-from hq.platform.application.call_envelope import ENVELOPE_SCHEMA, read_body
+from hq.platform.application.call_envelope import ENVELOPE_SCHEMA
 from hq.platform.application.capabilities import (
     CapabilityDescription,
     describe_capabilities,
     key_required,
-    run_capability,
+    run_call,
 )
 from hq.platform.application.command_target import TARGET_KINDS
 from hq.platform.application.connections.reachable import ConnectionCatalog, describe_connections
@@ -54,7 +51,6 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.findings.read import Findings, FindingsQuery, findings as application_findings
 from hq.platform.application.held_answer import AwaitingApproval
 from hq.platform.application.integration_specs import (
-    IDEMPOTENCY_FIELD,
     IDEMPOTENCY_HEADER,
     RESERVED_QUERY_FIELD,
     CapabilitySpec,
@@ -64,9 +60,9 @@ from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import merged_definitions, sent_schema
 from hq.platform.application.lists import split_list
 from hq.platform.application.pages import page_refusal
-from hq.platform.application.projection import QueryRefusal
+from hq.platform.application.record_errors import HostRefusal, Refused
 from hq.platform.application.refusal_codes import Code, Door, answered_by
-from hq.platform.application.refusal_status import Refusal, RefusalEnvelope, capability_doors, refusal_of, wants_scope
+from hq.platform.application.refusal_status import RefusalEnvelope, capability_doors, refusal_of
 from hq.platform.application.request.identity import signed_in
 from hq.platform.application.resources import (
     ResourceCatalog,
@@ -209,10 +205,10 @@ def _ok(data: Any, *, status: int = 200) -> HttpResponse:
     return _json(answer, status=status)
 
 
-def _answer(refusal: Refusal) -> HttpResponse:
+def _answer(refusal: Refused) -> HttpResponse:
     """A refusal, at the status its code has everywhere (``refusal_status``)."""
 
-    response = _json(refusal.answer(), status=refusal.status)
+    response = _json(refusal.envelope(), status=refusal.status)
     if refusal.status == 401:
         # A native client cannot use an HTML login page. Saying *how* to
         # authenticate is the difference between a retryable failure and a
@@ -228,18 +224,14 @@ def _answer(refusal: Refusal) -> HttpResponse:
     return response
 
 
-def _fail(message: str, *, code: Code, details: Any = None) -> HttpResponse:
-    return _answer(Refusal(code, message, details))
-
-
 def no_such_address() -> HttpResponse:
     """What an address this API does not serve answers, in the one refusal shape."""
 
-    return _fail("HQ's API has no such address.", code=Code.NOT_FOUND)
+    return _answer(Refused("HQ's API has no such address.", code=Code.NOT_FOUND))
 
 
-def _answering(principal: Principal, view: Callable[[], HttpResponse]) -> HttpResponse:
-    """What ``view`` answers, or the refusal for what it raised, recorded when it is a denial.
+def _answering(principal: Principal, view: Callable[[], HttpResponse], subject: str) -> HttpResponse:
+    """What ``view`` answers, or the refusal of ``subject`` for what it raised, recorded when it is a denial.
 
     The one place an API view's failure becomes its answer, so none reaches
     the client as an HTML error page.
@@ -248,7 +240,7 @@ def _answering(principal: Principal, view: Callable[[], HttpResponse]) -> HttpRe
     try:
         return view()
     except Exception as exc:  # noqa: BLE001 - every failure is answered in the one refusal shape
-        return _answer(refusal_of(exc, principal=principal))
+        return _answer(refusal_of(exc, name=subject, principal=principal))
 
 
 def _bearer(request: HttpRequest) -> str:
@@ -285,15 +277,6 @@ def _target(kind: str, words: str) -> dict[str, Any]:
     }
 
 
-def _over_http(command: Mapping[str, Any]) -> dict[str, Any]:
-    """``command``'s schema as this API takes it: its retry key in the header, never the payload."""
-
-    if IDEMPOTENCY_FIELD not in command.get("properties", {}):
-        return dict(command)
-    properties = {name: field for name, field in command["properties"].items() if name != IDEMPOTENCY_FIELD}
-    return {**command, "properties": properties}
-
-
 def request_schema(spec: Mapping[str, Any]) -> dict[str, Any]:
     """The body one capability takes: ``CallEnvelope``, its command under ``payload`` and its target typed by kind."""
 
@@ -301,7 +284,7 @@ def request_schema(spec: Mapping[str, Any]) -> dict[str, Any]:
     # schema is nested under ``payload`` those refs still resolve from the
     # document root, so hoist its definitions into the envelope root instead
     # of publishing a schema that only looks valid for flat commands.
-    command = {key: value for key, value in _over_http(spec["input_schema"]).items() if key != "$defs"}
+    command = {key: value for key, value in spec["input_schema"].items() if key != "$defs"}
     properties = dict(ENVELOPE_SCHEMA["properties"])
     envelope_payload = properties["payload"]
     # The command's own words say more than the envelope's, where it has them.
@@ -325,15 +308,9 @@ def _unserved(request: HttpRequest, methods: tuple[str, ...], *, configured: boo
     """The refusal an endpoint answers before it asks who is calling, if any."""
 
     if not configured:
-        return _fail(
-            "The machine API is not configured on this deployment.",
-            code=Code.NOT_CONFIGURED,
-        )
+        return _answer(Refused("The machine API is not configured on this deployment.", code=Code.NOT_CONFIGURED))
     if request.method not in methods:
-        response = _fail(
-            f"{request.method} is not allowed here.",
-            code=Code.METHOD_NOT_ALLOWED,
-        )
+        response = _answer(Refused(f"{request.method} is not allowed here.", code=Code.METHOD_NOT_ALLOWED))
         response["Allow"] = ", ".join(methods)
         return response
     return None
@@ -347,7 +324,7 @@ def _authenticated(request: HttpRequest, principal: Principal) -> APIRequest:
 
 
 def _run_for_operator(
-    request: HttpRequest, user: AbstractBaseUser, route: View, view: Callable[[APIRequest], HttpResponse]
+    request: HttpRequest, user: AbstractBaseUser, route: View, view: Callable[[APIRequest], HttpResponse], subject: str
 ) -> HttpResponse:
     """``view`` for a signed-in operator's request, while the rule every page opens by opens ``route`` to them."""
 
@@ -355,7 +332,7 @@ def _run_for_operator(
     if refused is not None:
         return _answer(refused)
     operator = web_principal(user)
-    return _answering(operator, lambda: view(_authenticated(request, operator)))
+    return _answering(operator, lambda: view(_authenticated(request, operator)), subject)
 
 
 def _admit_token(request: HttpRequest) -> APIRequest | HttpResponse:
@@ -364,31 +341,22 @@ def _admit_token(request: HttpRequest) -> APIRequest | HttpResponse:
 
     source = client_ip(request)
     admitted = agent_admission.admit(_bearer(request), interface=API_INTERFACE, source=source)
-    if isinstance(admitted, agent_admission.Unadmitted):
-        return _fail(
-            admitted.reason, code=admitted.code, details=wants_scope(admitted.scope) if admitted.scope else None
-        )
-    refusal = agent_admission.refused(admitted, source=source)
-    if refusal is not None:
-        return _refused(refusal)
+    if isinstance(admitted, Refused):
+        return _answer(admitted)
+    if (refused := agent_admission.refused(admitted, source=source)) is not None:
+        return _answer(refused)
     with agent_admission.carrying(admitted) as principal:
         return _authenticated(request, principal)
 
 
-def _refused(refusal: AgentRefusal | Limited) -> HttpResponse:
-    """A brake, or asking too much, with when to ask again."""
-
-    return _answer(refusal.refusal)
-
-
-def _run_for_agent(request: HttpRequest, view: Callable[[APIRequest], HttpResponse]) -> HttpResponse:
+def _run_for_agent(request: HttpRequest, view: Callable[[APIRequest], HttpResponse], subject: str) -> HttpResponse:
     """``view`` for a bearer's request, while its agent holds one of its calls at once."""
 
     admitted = _admit_token(request)
     if isinstance(admitted, HttpResponse):
         return admitted
     with agent_admission.at_once(admitted.principal, source=client_ip(request)) as busy:
-        return _answering(admitted.principal, lambda: view(admitted)) if busy is None else _refused(busy)
+        return _answering(admitted.principal, lambda: view(admitted), subject) if busy is None else _answer(busy)
 
 
 # What every endpoint can answer, admitting its caller or once its view fails.
@@ -410,6 +378,7 @@ def _endpoint(
     operator_session: bool = False,
     page: str = "",
     query: Query | None = None,
+    subject: str = "",
 ) -> Callable[[APIView], View]:
     """Authenticate, then put every failure in the same envelope.
 
@@ -417,6 +386,7 @@ def _endpoint(
     ``requires`` refuses a call before the view runs, as an MCP tool's does, so
     the read behind it asks nobody again. ``query`` is the only way a view
     reads its query parameters, which it is handed as keyword arguments.
+    ``subject`` opens a refusal: the read's MCP tool name, so both doors say it alike.
     """
 
     # ``operator_session`` lets a signed-in operator's session read a GET view
@@ -454,8 +424,8 @@ def _endpoint(
                 return view(admitted, *args, **kwargs, **narrowing)
 
             if operator is not None:
-                return _run_for_operator(request, operator, wrapper, run)
-            return _run_for_agent(request, run)
+                return _run_for_operator(request, operator, wrapper, run, subject)
+            return _run_for_agent(request, run, subject)
 
         wrapper.__name__ = view.__name__
         wrapper.__doc__ = view.__doc__
@@ -554,7 +524,6 @@ def capabilities(request: APIRequest, **narrowing: str) -> HttpResponse:
         "capabilities": [
             {
                 **spec,
-                "input_schema": _over_http(spec["input_schema"]),
                 "idempotency_key_required": key_required(Effect(spec["effect"]), request.principal),
                 "request_schema": request_schema(spec),
             }
@@ -597,8 +566,10 @@ def resources(request: APIRequest, **narrowing: str) -> HttpResponse:
 QueryFields = Mapping[str, Mapping[str, Any]]
 
 
-class _UnreadableQuery(QueryRefusal):
-    """A declared parameter sent more than once."""
+def _once(field: str) -> HostRefusal:
+    """The refusal of the query parameter ``field`` sent more than once."""
+
+    return HostRefusal(Refused(f"Query field {field!r} may appear only once.", code=Code.INVALID_INPUT))
 
 
 # A count in ASCII digits, signed as a JSON integer may be, short enough that
@@ -644,7 +615,7 @@ def _narrowing(request: APIRequest, fields: QueryFields) -> dict[str, Any]:
     for field, schema in fields.items():
         sent = request.GET.getlist(field)
         if len(sent) > 1:
-            raise _UnreadableQuery(f"Query field {field!r} may appear only once.")
+            raise _once(field)
         if not sent:
             continue
         (raw,) = sent
@@ -652,78 +623,48 @@ def _narrowing(request: APIRequest, fields: QueryFields) -> dict[str, Any]:
     return values
 
 
-def _projection(
-    serve: Callable[..., Any],
-    answers: Any,
-    query: type[BaseModel],
-    name: str,
-    subject: str,
-    title: str,
-    doc: str,
-    page: str,
-    codes: tuple[Code, ...] = (Code.INVALID_INPUT,),
-) -> View:
-    """One principal-scoped projection, served with its query model's inputs.
-
-    `topology` and `findings` are the same adapter, so it is written once.
-    ``answers`` is the type ``serve`` returns, and ``query`` the model ``serve``
-    judges its narrowing by, which MCP's tool takes as its arguments.
-    ``subject`` opens the refusal of an input the model refuses: the read's MCP
-    tool name, so both doors say it alike.
-    """
-
-    def view(request: APIRequest, **narrowing: Any) -> HttpResponse:
-        # A repeat, or a focus that names nothing, is answered as
-        # invalid_input in HQ's own words, never the value sent.
-        try:
-            return _ok(serve(principal=request.principal, **narrowing))
-        except PydanticValidationError as exc:
-            return _answer(refusal_of(exc, name=subject))
-
-    # Named explicitly: `_endpoint` copies these onto its wrapper, and the
-    # route-walking security test reads them.
-    view.__name__ = name
-    view.__doc__ = doc
-    return _endpoint(
-        ("GET",), title=title, requires=holding(Capability.READ), data=answers, codes=codes, page=page, query=query
-    )(view)
-
-
-topology: View = _projection(
-    application_topology,
-    TopologyAnswer,
-    TopologyQuery,
-    "topology",
-    "get_topology",
-    "Read the topology",
+@_endpoint(
+    ("GET",),
+    title="Read the topology",
+    requires=holding(Capability.READ),
+    data=TopologyAnswer,
+    # A focus no node on the map has is not found.
+    codes=(Code.INVALID_INPUT, Code.NOT_FOUND),
+    page="control_plane:topology",
+    query=TopologyQuery,
+    subject="get_topology",
+)
+def topology(request: APIRequest, **narrowing: Any) -> HttpResponse:
     """The live infrastructure graph your token may read, with each node's safe actions.
 
     `?lens=` narrows it to one predefined view. `?focus=`, with `direction`
     and a bounded `depth`, traces the dependencies around one node. With
     neither, it returns the counts and the lenses.
-    """,
-    "control_plane:topology",
-    # A focus no node on the map has.
-    (Code.INVALID_INPUT, Code.NOT_FOUND),
-)
+    """
 
-findings: View = _projection(
-    application_findings,
-    Findings,
-    FindingsQuery,
-    "findings",
-    "get_findings",
-    "List findings",
+    return _ok(application_topology(principal=request.principal, **narrowing))
+
+
+@_endpoint(
+    ("GET",),
+    title="List findings",
+    requires=holding(Capability.READ),
+    data=Findings,
+    # A rule no rule of the composition has is not found.
+    codes=(Code.INVALID_INPUT, Code.NOT_FOUND),
+    page="control_plane:findings",
+    query=FindingsQuery,
+    subject="get_findings",
+)
+def findings(request: APIRequest, **narrowing: Any) -> HttpResponse:
     """The open problems HQ found that your token can read, each with its evidence and a remedy.
 
     Each remedy is an existing capability. `?severity=` sets the lowest
     severity, and `?limit=` caps how many come back, most severe first. The
     summary still counts every finding.
-    """,
-    "control_plane:findings",
-    # A rule no rule of the composition has.
-    (Code.INVALID_INPUT, Code.NOT_FOUND),
-)
+    """
+
+    return _ok(application_findings(principal=request.principal, **narrowing))
 
 
 def connection_query() -> QueryFields:
@@ -761,7 +702,7 @@ def _selection(request: APIRequest) -> list[str] | None:
 
     asked = request.GET.getlist(RESERVED_QUERY_FIELD)
     if len(asked) > 1:
-        raise _UnreadableQuery(f"Query field {RESERVED_QUERY_FIELD!r} may appear only once.")
+        raise _once(RESERVED_QUERY_FIELD)
     return split_list(asked[0]) if asked else None
 
 
@@ -784,10 +725,7 @@ def resource_list(request: APIRequest, name: str) -> HttpResponse:
         found = _member(key)
         into, place = (filters.setdefault(found[0], {}), found[1]) if found else (filters, key)
         if len(values) != 1 or not isinstance(into, dict) or place in into:
-            return _fail(
-                f"Query field {key!r} may appear only once.",
-                code=Code.INVALID_INPUT,
-            )
+            raise _once(key)
         into[place] = values[0]
     return _ok(list_application_resource(name, filters, principal=request.principal, strict=False, fields=fields))
 
@@ -809,18 +747,8 @@ def resource_detail(request: APIRequest, name: str, identifier: str) -> HttpResp
     return _ok(get_application_resource(name, identifier, principal=request.principal, strict=False, fields=fields))
 
 
-class EnvelopeError(Exception):
-    """A request body that never reaches a capability, and why."""
-
-    def __init__(self, message: str, *, code: Code = Code.INVALID_INPUT) -> None:
-        super().__init__(message)
-        self.message = message
-        self.code = code
-
-
 def _body_json(request: HttpRequest, limit: int) -> dict[str, Any]:
-    """The request body as a JSON object of at most ``limit`` bytes, or an
-    EnvelopeError saying why not.
+    """The request body as a JSON object of at most ``limit`` bytes.
 
     Read here rather than through ``request.body``, which holds every body to
     the one ``DATA_UPLOAD_MAX_MEMORY_SIZE``, since a call's limit is its
@@ -828,28 +756,22 @@ def _body_json(request: HttpRequest, limit: int) -> dict[str, Any]:
     """
 
     if request.content_type != "application/json":
-        raise EnvelopeError(
-            "Content-Type must be application/json.",
-            code=Code.UNSUPPORTED_MEDIA_TYPE,
-        )
+        raise HostRefusal(Refused("Content-Type must be application/json.", code=Code.UNSUPPORTED_MEDIA_TYPE))
     declared = request.META.get("CONTENT_LENGTH") or ""
     # Refused on its stated length before a byte is read, and on what it sends
     # past the limit when it states none or too little.
     too_large = declared.isdigit() and int(declared) > limit
     body = b"" if too_large else request.read(limit + 1)
     if too_large or len(body) > limit:
-        raise EnvelopeError(
-            "Request body exceeds this deployment's safety limit.",
-            code=Code.REQUEST_TOO_LARGE,
-        )
+        raise HostRefusal(Refused("Request body exceeds this deployment's safety limit.", code=Code.REQUEST_TOO_LARGE))
     if not body:
         return {}
     try:
         payload = strict_json.loads(body)
     except ValueError, UnicodeDecodeError:
-        raise EnvelopeError("Request body is not valid JSON.", code=Code.INVALID_JSON) from None
+        raise HostRefusal(Refused("Request body is not valid JSON.", code=Code.INVALID_JSON)) from None
     if not isinstance(payload, dict):
-        raise EnvelopeError("Request body must be a JSON object.", code=Code.INVALID_JSON)
+        raise HostRefusal(Refused("Request body must be a JSON object.", code=Code.INVALID_JSON))
     return payload
 
 
@@ -916,29 +838,16 @@ type CommandAnswer = Annotated[
 def execute(request: APIRequest, name: str) -> HttpResponse:
     """Run one HQ capability. A retry with the same idempotency key returns the first answer."""
 
-    try:
-        body = _body_json(request, uploads.call_body(name))
-    except EnvelopeError as exc:
-        return _fail(exc.message, code=exc.code)
-    envelope = read_body(name, body)
-    if isinstance(envelope, Refusal):
-        return _answer(envelope)
-
-    result, replayed = run_capability(
+    ran = run_call(
         name,
-        envelope.get("payload", {}),
+        _body_json(request, uploads.call_body(name)),
         principal=request.principal,
-        target=envelope.get("target"),
-        expected_updated_at=envelope.get("expected_updated_at"),
         idempotency_key=request.headers.get(IDEMPOTENCY_HEADER),
-        key_in_payload=False,
-        instance=envelope.get("instance"),
     )
-    if result.get("ok", False):
-        data = {key: value for key, value in result.items() if key != "ok"}
-        response = _ok(data, status=HELD_STATUS if is_held(result) else HTTPStatus.OK)
-    else:
-        response = _answer(refusal_of(result))
-    if replayed:
+    if isinstance(ran, Refused):
+        return _answer(ran)
+    data = {key: value for key, value in ran.answer.items() if key != "ok"}
+    response = _ok(data, status=HELD_STATUS if is_held(ran.answer) else HTTPStatus.OK)
+    if ran.replayed:
         response["Idempotency-Replayed"] = "true"
     return response

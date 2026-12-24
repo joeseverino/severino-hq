@@ -28,11 +28,11 @@ lazy from django.utils import timezone
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.application.automation_adoption import scan_result
 lazy from hq.platform.application.automation_sources import SCAN, queue_scan
-lazy from hq.platform.application.capabilities import execute_capability
+lazy from hq.platform.application.capabilities import run_capability
 lazy from hq.platform.application.hq_self import own_addresses
 lazy from hq.platform.application.infrastructure import suggest_key
 lazy from hq.platform.application.machines import machine_catalog
-lazy from hq.platform.application.refusal_status import refusal_of
+lazy from hq.platform.application.record_errors import Refused as RefusedCall
 lazy from hq.platform.application.security import cli_principal, internal_principal
 lazy from hq.platform.core.attribution import as_hq
 lazy from hq_runner import __main__ as entry, ansible, catalog, connections as logins
@@ -172,19 +172,19 @@ def declare_here(addresses: Iterable[str]) -> list[str]:
     if not addresses:
         return []
     spec = {"name": HERE, "addresses": addresses}
-    answer = execute_capability(
+    ran = run_capability(
         "infrastructure.resource.create",
         {
             "key": suggest_key(MACHINE_KIND, spec),
             "kind": MACHINE_KIND,
             "spec": spec,
             "enabled": True,
-            "idempotency_key": str(uuid.uuid4()),
         },
         principal=cli_principal(),
+        idempotency_key=str(uuid.uuid4()),
     )
-    if answer.get("ok") is False:
-        print(f"automation: {HERE} was not declared: {refusal_of(answer).message}")
+    if isinstance(ran, RefusedCall):
+        print(f"automation: {HERE} was not declared: {ran.said}")
         return []
     print(f"automation: declared {HERE} at {', '.join(addresses)}, the machine this server runs on")
     return [HERE]

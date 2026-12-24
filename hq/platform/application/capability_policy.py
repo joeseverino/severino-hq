@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from typing import Annotated, Literal, TypedDict
 
 from django.db import transaction
-from django.utils import timezone
 
 from hq.domains.control_plane.models import CapabilityRule
 from hq.platform.core.models import AgentIdentity
@@ -69,7 +68,7 @@ def permit(spec, principal: Principal) -> None:
 
     spec.authorize(principal)
     if is_agent(principal.interface) and _own_rule(spec, principal) == Rule.DENY:
-        raise PolicyDenied(f"{spec.name} is refused by {principal.actor} policy.")
+        raise PolicyDenied.naming(f"{spec.name} is refused by {principal.actor} policy.")
 
 
 def _own_rule(spec, principal: Principal) -> str | None:
@@ -121,13 +120,7 @@ def rules() -> dict[tuple[str, str], str]:
     return {(row.subject, row.capability): row.rule for row in CapabilityRule.objects.all()}
 
 
-def set_rule(
-    *,
-    subject: str,
-    spec,
-    rule: str | None,
-    user,
-) -> bool:
+def set_rule(*, subject: str, spec, rule: str | None) -> bool:
     """Set an agent's rule, or clear it with None. Returns whether anything changed.
 
     Refuses approval on a read, allowing a call that always waits for a
@@ -169,8 +162,6 @@ def set_rule(
         else:
             row = existing or CapabilityRule(subject=subject, capability=spec.name)
             row.rule = rule
-            row.changed_by = user
-            row.changed_at = timezone.now()
             say_on_save(row, said)
             row.save()
     return True
@@ -484,7 +475,7 @@ def apply_changes(command: PolicyCommand, *, principal: Principal) -> PolicyAppl
     left as it was, so one refusal does not undo the rest.
     """
 
-    user = person(principal)
+    person(principal)
     current = rules()
     changed, problems = 0, []
     for cell in command.rules:
@@ -496,7 +487,7 @@ def apply_changes(command: PolicyCommand, *, principal: Principal) -> PolicyAppl
         if current.get((cell.subject, cell.capability)) == wanted:
             continue
         try:
-            if set_rule(subject=cell.subject, spec=spec, rule=wanted, user=user):
+            if set_rule(subject=cell.subject, spec=spec, rule=wanted):
                 changed += 1
         except ValueError as exc:
             problems.append(str(exc))

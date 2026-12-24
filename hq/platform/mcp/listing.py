@@ -15,13 +15,14 @@ from typing import Any
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from mcp import Client, types
+from mcp.server.auth.routes import build_resource_metadata_url
+from pydantic import AnyHttpUrl
 
 from hq.platform.application.labels import restates
 from hq.platform.application.security import DEVICE_INTERFACE, Principal, operator_capabilities
 
 from . import address
 from .identity import set_principal
-from .security import metadata_url
 from .server import mcp
 
 
@@ -108,7 +109,7 @@ def endpoint() -> Endpoint | None:
     protocol, instructions, offers = _ask()
     return Endpoint(
         url=address(),
-        sign_in=metadata_url(resource),
+        sign_in=str(build_resource_metadata_url(AnyHttpUrl(resource))),
         protocol=protocol,
         instructions=instructions,
         offers=offers,

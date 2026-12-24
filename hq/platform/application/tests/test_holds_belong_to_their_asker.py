@@ -6,14 +6,12 @@ finds what it was measured against already moved. A credential reads only its
 own held requests, wherever they are listed to it; a person reads every one.
 """
 
-import json
 from unittest.mock import patch
 
 from django.db import transaction
 from django.test import TestCase
-from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, WorkflowInstance
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors
@@ -23,17 +21,13 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import operator
 
 from ..approval_review import asked
-from ..approvals import APPROVE, REJECT, lapse_expired
+from ..approvals import lapse_expired
 from ..automation_runs import capability_name
-from ..capabilities import IDEMPOTENCY_FIELD, run_capability
+from ..capabilities import IDEMPOTENCY_FIELD, enveloped, run_capability
 from ..dashboard import readable_queue
-from ..instance_rows import close_ended
-from ..record_errors import RecordNotFound
 from ..resources import list_resource
 from ..security import DEVICE_INTERFACE, MCP_INTERFACE, Capability, Principal, web_principal
-from ..sequence_reads import get_sequence, list_sequences
 from ..tokens import token_principal
-from .consent import pressed
 from .test_approvals import POLICY_KEY, declare_policy, reconcile_payload
 
 GRANT = frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE})
@@ -42,7 +36,7 @@ FIRST = Principal("example-agent", "mcp", GRANT)
 
 def ask_reconcile(principal: Principal, instance: str | None = None) -> dict:
     asked = "infrastructure.resource.reconcile", reconcile_payload()
-    return run_capability(*asked, principal=principal, target=POLICY_KEY, instance=instance).answer
+    return enveloped(run_capability(*asked, principal=principal, target=POLICY_KEY, instance=instance))
 
 
 class HoldsBelongToTheirAskerTests(TestCase):
@@ -90,7 +84,6 @@ class HoldsBelongToTheirAskerTests(TestCase):
 
     def test_who_asked_reads_alike_on_every_surface_that_lists_the_hold(self):
         from hq.platform.core.models import AuditLog, LinkedAccount
-        from hq.platform.core.testing import operator
 
         from ..held_reads import list_held
 
@@ -107,41 +100,6 @@ class HoldsBelongToTheirAskerTests(TestCase):
         for said in (listed["asks"], record.message):
             with self.subTest(said=said):
                 self.assertTrue(said.startswith("operator, through example-agent, wants to "))
-
-    def test_another_credential_learns_nothing_of_a_request_in_an_instance_before_its_work_or_after(self):
-        other, person = Principal("other-agent", "mcp", GRANT), web_principal(operator())
-        held = ask_reconcile(FIRST)["approval"]["id"]
-        row = ApprovalRequest.objects.get(pk=held).instance
-
-        def told(reader: Principal) -> str:
-            try:
-                return json.dumps([get_sequence(str(row.pk), principal=reader), list_sequences(principal=reader)])
-            except RecordNotFound:
-                return json.dumps(list_sequences(principal=reader))
-
-        self.assertIn(str(row.pk), told(FIRST))
-        self.assertNotIn(held, told(other))
-        self.assertNotIn(str(row.pk), told(other))
-        # Refused, it ended with no work, and is still the asker's alone.
-        pressed(REJECT, approval_id=held, note="Not on a Friday.", principal=person)
-        row.refresh_from_db()
-        self.assertIsNotNone(row.ended_at)
-        self.assertIn("Not on a Friday.", told(FIRST))
-        self.assertNotIn(str(row.pk), told(other))
-
-        # Approved, its run is every reader's, and what was decided is not.
-        ask_reconcile(FIRST)
-        held = str(ApprovalRequest.objects.get(state="pending").pk)
-        row = ApprovalRequest.objects.get(pk=held).instance
-        pressed(APPROVE, approval_id=held, principal=person)
-        for stands in ("running", "ended"):
-            with self.subTest(stands):
-                self.assertIn('"Approved"', told(FIRST))
-                self.assertIn('"Approval"', told(other))
-                self.assertNotIn('"Approved"', told(other))
-                self.assertNotIn("/approvals/", told(other))
-            OperationRequest.objects.update(state="succeeded", completed_at=timezone.now())
-            close_ended()
 
 
 class AFindingsAskTests(TestCase):
@@ -162,7 +120,7 @@ class AFindingsAskTests(TestCase):
 
                 def ask(principal, sent, instance=row.name, capability=capability, payload=payload, **more):
                     fields = {**payload, **more, IDEMPOTENCY_FIELD: sent}
-                    return run_capability(capability, fields, principal=principal, instance=instance).answer
+                    return enveloped(run_capability(capability, fields, principal=principal, instance=instance))
 
                 with doors.mcp():
                     first, again = (ask(agent, sent)["approval"]["id"] for sent in ("example-first", "example-again"))

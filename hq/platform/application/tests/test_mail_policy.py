@@ -46,7 +46,8 @@ class DmarcTests(SimpleTestCase):
 
     def test_what_a_policy_leaves_open_is_said(self):
         for record, said in (
-            ("v=DMARC1; p=none", "delivered anyway"),
+            # A receiver reads the policy in any case.
+            ("v=DMARC1; p=None", "delivered anyway"),
             # Without reports there is no way to tighten safely.
             ("v=DMARC1; p=none", "nothing shows who sends as this domain"),
             # A partial rollout is not full enforcement.
@@ -65,6 +66,8 @@ class SpfTests(SimpleTestCase):
             ("v=spf1 all", "forgeries get through"),
             ("v=spf1 include:a.example", "says nothing"),
             ("v=spf1 -all", "any sender is rejected"),
+            # What the record does not decide, the one it redirects to does.
+            ("v=spf1 +A/24 Include:a.example redirect=b.example", "record of b.example"),
         ):
             with self.subTest(record):
                 policy = parse_spf(f'"{record}"')
@@ -84,6 +87,9 @@ class SpfTests(SimpleTestCase):
             (policy("include:h{}.example", SPF_LOOKUP_LIMIT), SPF_LOOKUP_LIMIT, False),
             (policy("include:h{}.example", SPF_LOOKUP_LIMIT + 1), SPF_LOOKUP_LIMIT + 1, True),
             (policy("ip4:192.0.2.{}", 20), 0, False),
+            # A prefix length or a redirect in force is a lookup all the same; an all term voids the redirect.
+            (parse_spf("v=spf1 a/24 mx/24 redirect=b.example"), 3, False),
+            (parse_spf("v=spf1 a/24 mx/24 -all redirect=b.example"), 2, False),
         ):
             with self.subTest(lookups=lookups):
                 self.assertEqual((found.lookups, found.over_limit), (lookups, over))
@@ -106,6 +112,7 @@ class SummaryTests(SimpleTestCase):
             (_receiving((mx("."),)).answer, "None, on purpose"),
             (_receiving((mx("mx1.example.net", 10), mx("mx2.example.net", 20))).answer, "example.net"),
             (_senders(parse_spf("v=spf1 -all")), "Nobody"),
+            (_senders(parse_spf("v=spf1 redirect=b.example")), "Set by b.example"),
             (_senders(parse_spf("v=spf1 include:example.net -all")), "1 rule"),
             (_signing(())[0], "Nothing"),
             (_signing((dkim("*", ""),))[0], "Nothing, on purpose"),
@@ -169,6 +176,15 @@ class MailPageTests(TestCase):
         self.assertIn("p=reject", self.content("dmarc"))
         self.assertIn("fo=1", self.content("dmarc"))
         self.assertEqual(self.content("spf").strip('"'), "v=spf1 include:example.net include:other.example ~all")
+
+    def test_a_policy_that_redirects_keeps_its_redirect_when_a_sender_is_added(self):
+        record = ManagedResource.objects.get(key="spf")
+        record.spec = {**record.spec, "content": '"v=spf1 redirect=b.example"'}
+        record.save()
+
+        self.client.post(self.url, form_keyed({"section": "spf", "rule": ["include:example.net"]}))
+
+        self.assertEqual(self.content("spf").strip('"'), "v=spf1 include:example.net redirect=b.example")
 
     def test_a_policy_saved_over_a_change_made_since_the_page_was_drawn_is_refused(self):
         drawn = self.client.get(self.url).context["form"]["expected_updated_at"].value()

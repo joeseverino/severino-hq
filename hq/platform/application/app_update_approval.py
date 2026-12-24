@@ -30,9 +30,9 @@ lazy from hq.platform.core.attribution import own_operation
 from .command_fields import Describe
 from .command_target import Addressed
 from .contracts import Effect
-from .integration_specs import CapabilitySpec, Refused
+from .integration_specs import CapabilitySpec
 from .projection import projected
-from .record_errors import HostRefusal, PolicyError, Sentence, StaleRecord, worded
+from .record_errors import HostRefusal, PolicyError, Refused, Sentence, StaleRecord, worded
 from .records.fields import RecordId
 from .resource_operations import (
     ACTION_CAPABILITY,
@@ -78,7 +78,7 @@ lazy from .card_items import Answer
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
 lazy from .findings.model import opens
-lazy from .github_estate import repositories
+lazy from .github_estate import repository_for
 lazy from .images import ImageRef
 lazy from .infrastructure import save_carried, save_managed_resource
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
@@ -440,7 +440,7 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
             raise PolicyError("It changes more than the one file HQ committed. Review it on GitHub.")
         # A press is carried through one conclusion of its checks: a running
         # or unread one waits, and a failure ends it, never resumed on a pass.
-        if update.checks is None or update.checks.state == "pending":
+        if update.checks.state in ("", "pending"):
             return None
         if update.checks.state != "success":
             raise PolicyError("Its checks failed. Run them again, then press Fix again.")
@@ -564,8 +564,8 @@ class ApplyUpdateCommand:
 def _behind(named: Mapping[str, Any]) -> tuple[Container, ...] | None:
     """The containers of the app ``named`` that run something older than its default branch pins."""
 
-    repository = named.get("repository", "")
-    return (merged_of(repository, named.get("app", "")) if repository in repositories() else ()) or None
+    repository = repository_for(named.get("repository", ""))
+    return (merged_of(repository.name, named.get("app", "")) if repository else ()) or None
 
 
 def _applying(command: ApplyUpdateCommand | None, items: tuple[Container, ...]) -> Change | Refused:
@@ -716,8 +716,8 @@ def _unapprovable(update: AppUpdate) -> Approval | None:
     """What holds approving ``update`` back as it stands, None where nothing does."""
 
     if said := _unreviewed(update):
-        return Approval(Refused(said, settles=False), clears="Review it on GitHub")
-    if (checks := update.checks.state if update.checks else "") == "pending":
+        return Approval(Refused(said), clears="Review it on GitHub")
+    if (checks := update.checks.state) == "pending":
         running = Refused("Its checks are running. Approve it once they pass.", settles=True)
         return Approval(running, clears="Wait for its checks")
     if checks != "success":
@@ -726,7 +726,7 @@ def _unapprovable(update: AppUpdate) -> Approval | None:
         if (known := update.checks_said.refused) is not None and known.waits:
             return Approval(Refused(known.waits, settles=True), clears=known.waits.removesuffix("."), waits=True)
         return Approval(
-            Refused("Its checks are not passing. Approve it once they pass.", settles=False),
+            Refused("Its checks are not passing. Approve it once they pass."),
             clears="Open its checks",
             run=opens("Open failing check", failed) if failed else None,
         )
@@ -936,17 +936,17 @@ def _approval(items: tuple[Container, ...], does: str, refused: Approval | None 
     try:
         manifest = applier()
     except PolicyError as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Adopt its playbook", adopt=True)
+        return Approval(Refused(str(refusal)), clears="Adopt its playbook", adopt=True)
     if refused is not None:
         return refused
     try:
         hosts = applied_on(manifest, items)
         runnable(manifest, hosts)
     except ReleasedElsewhere as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Released by another playbook")
+        return Approval(Refused(str(refusal)), clears="Released by another playbook")
     except LoginRefused as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Authorize its run's login", login=True)
+        return Approval(Refused(str(refusal)), clears="Authorize its run's login", login=True)
     except HostRefusal as refusal:
-        return Approval(Refused(str(refusal), settles=False), clears="Check its playbook")
+        return Approval(Refused(str(refusal)), clears="Check its playbook")
     reaches = (f"{label} {answer.short}" for label, answer in reached(items))
     return Approval(said=" ".join(map(ended, (f"{does} on {get_text_list(list(hosts), 'and')}", *reaches))))

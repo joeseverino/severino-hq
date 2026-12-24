@@ -6,35 +6,36 @@ declarations by the hostname each already names and stores nothing, so there is
 no Service model to disagree with them (docs/Architecture.md#providers).
 """
 
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
+from operator import itemgetter
 from typing import Any
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
-from hq.platform.core.network import host_of, split_endpoint
+from hq.platform.core.network import host_of
 
 from .containers.running import Running, container_watchers
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
 from .entity_links import EntityLink, entity_link
-from .facts import Joined, Readings, Subject, last_held, readings as stored_readings, stored_snapshots
+from .facts import Joined, Subject, last_held, readings as stored_readings
 from .infrastructure import enabled_resources
 from .labels import lower_first, plural
 from .naming import name_context
 from .path_model import Forward
 from .projection import projected
 from .published_sites import published_projects
-from .reach import is_documentation
-from .service_declarations import Claim, declarations, runtime_claim
+from .service_declarations import Claim, declarations, declared_names, runtime_claim
 from .service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET, ServiceFacet
 from .tone import Tone
-from .whereabouts import Origin, Whereabouts, locate, machine_for, whereabouts
+from .whereabouts import Origin, locate, machine_for
 lazy from . import dashboard
+lazy from .certificate_expiry import served_by_proxies
 lazy from .exposure import exposure_of_name
 lazy from .findings import contradiction as contradiction_findings
 lazy from .findings.told import Told
@@ -234,58 +235,11 @@ def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[
     return dashboard.estate_rows(contradiction_findings.WIRING_INCOMPLETE.says((found,)), reader)
 
 
-def _served_over_tls() -> frozenset[str]:
-    """Each proxied name that is actually served with a certificate.
-
-    Observed, never declared: HQ never holds an internally signed certificate,
-    whose CA is air-gapped, so counting only what HQ declares would report "no
-    certificate covers this" for names served over TLS.
-    """
-
-    # The sweeps of the kinds that declare ``served_certificate``, because the
-    # proxy is the thing that chooses which certificate answers.
-
-    readers = {kind: spec.served_certificate for kind, spec in PROVIDERS.items() if spec.served_certificate is not None}
-    found: set[str] = set()
-    for snapshot in (row for kind in sorted(readers) for row in stored_snapshots().get(kind, ())):
-        for record in snapshot.loaded:
-            served = readers[snapshot.kind](record)
-            if served is not None and not served.unread:
-                found.update(served.hostnames)
-    return frozenset(found)
-
-
 @derivation("estate.services", reads=ESTATE_READS, vary=estate_variant)
 def _service_catalog() -> tuple[Service, ...]:
     """Every hostname HQ declares, assembled from the resources that name it."""
 
-    (
-        declared,
-        covering,
-        origins,
-        aliases,
-        alias_claims,
-        machines,
-        routed,
-        served_with,
-    ) = declarations()
-    estate = _Estate.read(covering, machines)
-    by_target: dict[str, list[str]] = {}
-    for alias, target in sorted(aliases.items()):
-        by_target.setdefault(target, []).append(alias)
-    return tuple(
-        _assemble(
-            hostname,
-            facets,
-            estate,
-            origins.get(hostname, ""),
-            tuple(by_target.get(hostname, ())),
-            tuple(alias_claims.get(hostname, ())),
-            routed=hostname in routed,
-            served_with=served_with.get(hostname, frozenset()),
-        )
-        for hostname, facets in sorted(declared.items())
-    )
+    return tuple(_assemble(hostname) for hostname in sorted(declarations().declared))
 
 
 def ordered_services(found: tuple[Service, ...], favorites: tuple[str, ...]) -> tuple[Service, ...]:
@@ -352,18 +306,7 @@ def alias_target(hostname: str) -> str:
     """
 
     wanted = normalized_hostname(hostname)
-    aliases = declarations().aliases
-    return aliases.get(wanted, "")
-
-
-def _serves(hostname: str, names, claim: Claim, served_with: frozenset[str]) -> bool:
-    """Whether a certificate that covers the name is the one it is served with.
-
-    Where the ingress names the certificate it serves, only that one applies;
-    covering the name is not serving it.
-    """
-
-    return certificate_covers(hostname, names) and (not served_with or claim.resource_key in served_with)
+    return declared_names().aliases.get(wanted, "")
 
 
 def served_here(origin: Origin | None, readings: Iterable[Joined] = ()) -> bool:
@@ -384,16 +327,7 @@ def certificates_serving(hostname: str) -> tuple[str, ...]:
     service = find_service(wanted)
     if service is not None and not service.served_here:
         return ()
-    found = declarations()
-    covering, served_with = found.covering, found.served_with
-    named = served_with.get(wanted, frozenset())
-    return tuple(
-        dict.fromkeys(
-            claim.resource_key
-            for facet_id, names, claim in covering
-            if facet_id == CERTIFICATE_FACET and _serves(wanted, names, claim, named)
-        )
-    )
+    return declared_names().serving(wanted)
 
 
 @dataclass(frozen=True, slots=True)
@@ -417,42 +351,18 @@ def certificate_use(key: str, names: Iterable[str]) -> CertificateUse:
     )
 
 
+@projected
 def prospects(hostnames: tuple[str, ...]) -> tuple[Service, ...]:
-    """The service for each name, or the empty shape of one not declared yet,
-    from one reading of the declarations.
+    """The service for each name, or the empty shape of one not declared yet.
 
     A service with nothing behind it is a coherent thing to look at: every facet
     reads "not declared" and offers what could supply it, seeded with the name.
     Nothing is stored to make one."""
 
-    if not hostnames:
-        return ()
-    (
-        declared,
-        covering,
-        origins,
-        aliases,
-        alias_claims,
-        machines,
-        routed,
-        served_with,
-    ) = declarations()
-    estate = _Estate.read(covering, machines)
-    return tuple(
-        _assemble(
-            name,
-            declared.get(name, {}),
-            estate,
-            origins.get(name, ""),
-            tuple(alias for alias, target in sorted(aliases.items()) if target == name),
-            tuple(alias_claims.get(name, ())),
-            routed=name in routed,
-            served_with=served_with.get(name, frozenset()),
-        )
-        for name in hostnames
-    )
+    return tuple(_assemble(name) for name in hostnames)
 
 
+@projected
 def _container_declarations() -> dict[tuple[str, str], Any]:
     """Container declarations, keyed by the machine and name they identify."""
 
@@ -463,109 +373,40 @@ def _container_declarations() -> dict[tuple[str, str], Any]:
     }
 
 
-class _ContainersRunning:
-    """The container sweep, read at most once and only if a service runs in one.
+@projected
+def _containers_running() -> dict[tuple[str, str], tuple[ContainerRecord, datetime | None]]:
+    """The container sweep, by the machine and name each runs under."""
 
-    A catalog asks once per service; each asking the database made the page
-    cost a query, and a parse of every container, per hostname.
-    """
-
-    def __init__(self) -> None:
-        self._found: dict[tuple[str, str], tuple[ContainerRecord, datetime | None]] | None = None
-
-    def on(self, host: str, name: str) -> tuple[ContainerRecord, datetime | None] | None:
-        if self._found is None:
-            self._found = {}
-            for snapshot, record in last_held(ContainerRecord):
-                # The first record wins, as a scan of the sweep would find it.
-                self._found.setdefault((record.host, record.name), (record, snapshot.observed_at))
-        return self._found.get((host, name))
+    found: dict[tuple[str, str], tuple[ContainerRecord, datetime | None]] = {}
+    for snapshot, record in last_held(ContainerRecord):
+        # The first record wins, as a scan of the sweep would find it.
+        found.setdefault((record.host, record.name), (record, snapshot.observed_at))
+    return found
 
 
-@dataclass(frozen=True, slots=True)
-class _Estate:
-    """One reading of the world, shared by every service assembled from it.
+def _assemble(hostname: str) -> Service:
+    """The service of one name, from the readings every service of a projection shares."""
 
-    Everything here is the same for every service in one build. What varies per
-    name stays a parameter.
-    """
-
-    covering: list[tuple[str, frozenset[str], Claim]]
-    projects: dict[str, dict[str, str]]
-    machines: tuple[dict[str, Any], ...]
-    containers: dict[tuple[str, str], Any]
-    # What places an address: whose machine it is, and what answers there. Read
-    # at most once for the whole catalog, and not at all by a page that lists
-    # no service.
-    at: Whereabouts | None = None
-    in_use: _CertificatesInUse | None = None
-    readings: Readings | None = None
-    running: _ContainersRunning = field(default_factory=_ContainersRunning)
-
-    @classmethod
-    def read(cls, covering, machines) -> _Estate:
-        """The readings a catalog needs, taken once."""
-
-        return cls(
-            readings=stored_readings(),
-            covering=covering,
-            projects=published_projects(),
-            machines=machines,
-            containers=_container_declarations(),
-            at=whereabouts(machines),
-            # Only if something asks. Most services carry a declared
-            # certificate and never reach the question; a dashboard listing
-            # published sites never asks it at all, and a query nobody needs is
-            # one every page pays for.
-            in_use=_CertificatesInUse(_served_over_tls),
-        )
-
-
-def _assemble(
-    hostname: str,
-    declared: dict[str, list[Claim]],
-    estate: _Estate,
-    origin_address: str,
-    aliases: tuple[str, ...] = (),
-    alias_claims: tuple[tuple[str, Claim], ...] = (),
-    *,
-    routed: bool = True,
-    served_with: frozenset[str] = frozenset(),
-) -> Service:
-    covering = estate.covering
-    projects = estate.projects
-    machines = estate.machines
-    containers = estate.containers
-    in_use = estate.in_use
-    by_name = estate.readings.about(Subject.of(hostnames=(hostname,))) if estate.readings is not None else ()
-    origin = (
-        replace(
-            locate(origin_address, machines, estate.at),
-            routed=routed,
-            serving=_serving(estate.readings, origin_address),
-        )
-        if origin_address
-        else None
-    )
+    found, names = declarations(), declared_names()
+    by_name = stored_readings().about(Subject.of(hostnames=(hostname,)))
+    address = names.origins.get(hostname, "")
+    origin = replace(locate(address), routed=hostname in names.routed, serving=_serving(address)) if address else None
     context = name_context(hostname)
-    certified_here = served_here(origin, by_name)
+    certificates = names.serving(hostname) if served_here(origin, by_name) else ()
+    declared = found.declared.get(hostname, {})
     # A container declaration names a machine and a container, not a hostname,
     # so nothing else ties it to the name it serves. The origin resolves both
     # halves, which is the tie.
-    runtime = runtime_claim(origin, containers)
+    runtime = runtime_claim(origin, _container_declarations())
     facets = tuple(
         ServiceFacet(
             id=facet_id,
             label=label,
             claims=tuple(declared.get(facet_id, ()))
             + ((runtime,) if runtime and facet_id == RUNTIME_FACET else ())
-            + tuple(
-                claim
-                for covered_facet, names, claim in covering
-                if covered_facet == facet_id and certified_here and _serves(hostname, names, claim, served_with)
-            ),
-            observed=_observed(facet_id, origin, estate.running),
-            machine=(machine_for(origin, machines) if facet_id == RUNTIME_FACET else None),
+            + (tuple(found.covering[key] for key in certificates) if facet_id == CERTIFICATE_FACET else ()),
+            observed=_observed(facet_id, origin),
+            machine=(machine_for(origin) if facet_id == RUNTIME_FACET else None),
             context=context,
             readings=tuple(item for item in by_name if item.facet == facet_id),
         )
@@ -576,11 +417,11 @@ def _assemble(
         served_by=tuple(dict.fromkeys(item.title for item in by_name if item.facet in _SERVES and item.title)),
         hostname=hostname,
         facets=facets,
-        aliases=aliases,
-        alias_claims=alias_claims,
+        aliases=tuple(sorted(alias for alias, target in names.aliases.items() if target == hostname)),
+        alias_claims=tuple(sorted(found.alias_claims.get(hostname, ()), key=itemgetter(0))),
         origin=origin,
-        project=projects.get(hostname),
-        faults=_faults(facets, origin, in_use, hostname),
+        project=published_projects().get(hostname),
+        faults=_faults(facets, origin, hostname),
     )
 
 
@@ -588,21 +429,19 @@ def _assemble(
 _SERVES = ("runtime", "network")
 
 
-def _serving(index: Readings | None, origin_address: str) -> tuple[str, ...]:
+def _serving(origin_address: str) -> tuple[str, ...]:
     """Readings joined to an origin that say what serves it, by name. The
     column is "Runs on", so the name is the answer: "Example Registrar", not "on the
     network of Example Registrar". The relation is for the relationships table."""
 
-    if index is None:
-        return ()
     # An origin names its host as the record forwarding to it does: a DNS
     # name, a machine's own name or an address.
     host = host_of(origin_address)
-    found = index.about(Subject.of(hostnames=(host,), machines=(host,), addresses=(host,)), facets=_SERVES)
+    found = stored_readings().about(Subject.of(hostnames=(host,), machines=(host,), addresses=(host,)), facets=_SERVES)
     return tuple(dict.fromkeys(item.title for item in found if item.title))
 
 
-def _observed(facet_id: str, origin: Origin | None, running: _ContainersRunning) -> Running | None:
+def _observed(facet_id: str, origin: Origin | None) -> Running | None:
     """What HQ found supplying this facet without having been told.
 
     Never a Claim: HQ does not manage this, cannot reconcile it, and a card
@@ -615,36 +454,14 @@ def _observed(facet_id: str, origin: Origin | None, running: _ContainersRunning)
 
     if facet_id != "runtime" or origin is None or not origin.container:
         return None
-    found = running.on(origin.host, origin.container)
+    found = _containers_running().get((origin.host, origin.container))
     if found is None:
         return None
     record, observed_at = found
     return Running.of(record, observed_at, container_watchers())
 
 
-class _CertificatesInUse:
-    """The names a proxy serves with a certificate, read at most once and only if asked.
-
-    Named for what it holds rather than for how it defers, so no call site
-    reads as a plain dict lookup.
-    """
-
-    def __init__(self, read: Callable[[], frozenset[str]]):
-        self._read = read
-        self._found: frozenset[str] | None = None
-
-    def covering(self, hostname: str) -> bool:
-        if self._found is None:
-            self._found = self._read()
-        return hostname in self._found
-
-
-def _faults(
-    facets: tuple[ServiceFacet, ...],
-    origin: Origin | None,
-    in_use: _CertificatesInUse | None = None,
-    hostname: str = "",
-) -> tuple[str, ...]:
+def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: str) -> tuple[str, ...]:
     """Wiring gaps: the failures that exist only in the join.
 
     Deliberately not a health report. Whether a declared resource reconciled is
@@ -657,9 +474,10 @@ def _faults(
     by_id = {facet.id: facet for facet in facets}
     faults: list[str] = []
 
-    parked = _points_nowhere(origin, by_id.get(DNS_FACET))
-    if parked:
-        faults.append(parked)
+    # A proxied record's address is a placeholder: the redirect or page the
+    # provider serves there is the point, so it is no fault.
+    if origin is not None and origin.parked and not _served_by_the_provider(by_id.get(DNS_FACET)):
+        faults.append(f"Resolves to {host_of(origin.address)}, where nothing answers.")
 
     for facet in facets:
         slots = [(claim.kind, claim.slot) for claim in facet.claims]
@@ -683,8 +501,11 @@ def _faults(
         return tuple(faults)
 
     serves = proxy.present
-    served_with = in_use.covering(hostname) if serves and not certificate.present and in_use else False
-    if serves and not certificate.present and not served_with:
+    if (
+        serves
+        and not certificate.present
+        and all(each.certificate.unread for each in served_by_proxies().get(hostname, ()))
+    ):
         faults.append("Served without TLS. No certificate in HQ covers this name, and the proxy host uses none.")
     if serves and origin is not None and not origin.known:
         faults.append(
@@ -692,30 +513,6 @@ def _faults(
             " If it belongs to one, add it to that machine's addresses."
         )
     return tuple(faults)
-
-
-def _points_nowhere(origin: Origin | None, dns: ServiceFacet | None = None) -> str:
-    """Why an address answers nothing, when that is knowable from the address.
-
-    A parked name is a legitimate thing to have and an easy thing to forget, so
-    HQ says which it is looking at rather than reporting the record as healthy
-    because the record exists.
-    """
-
-    if origin is None:
-        return ""
-    # A proxied record's address is a placeholder: the redirect or page the
-    # provider serves there is the point, and reading it as "nothing answers"
-    # would report a working redirect as a fault.
-    if _served_by_the_provider(dns):
-        return ""
-
-    address = split_endpoint(origin.address)[0] or origin.address
-    if is_documentation(address):
-        return f"Resolves to {address}, which is reserved for documentation."
-    if address in {"0.0.0.0", "::"}:  # noqa: S104 - an address read from a record, never bound
-        return f"Resolves to {address}, which is not a reachable address."
-    return ""
 
 
 def _served_by_the_provider(dns: ServiceFacet | None) -> bool:

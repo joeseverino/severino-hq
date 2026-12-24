@@ -80,18 +80,6 @@ def _fresh(*, writing: bool) -> Iterator[_Scope]:
             scope.forget()
 
 
-class QueryRefusal(ValueError):
-    """A narrowing input a projection cannot be read by.
-
-    ``reason`` is HQ's own sentence for the caller, and the only text an
-    adapter answers with: never ``str(exc)``, never the value sent.
-    """
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
 # A read's query model, which every door that serves the read publishes and
 # validates by: an input the read does not take, or one not of its type, is
 # refused rather than dropped or coerced, and the refusal never quotes it.

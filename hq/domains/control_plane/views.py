@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, override
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
-from django.utils.text import Truncator, get_text_list
+from django.utils.text import get_text_list
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -25,19 +25,20 @@ from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
 from hq.platform.application.instances import of_record, record_way, taken_by
-from hq.platform.application.inventory import service_hostnames
+from hq.platform.application.inventory import changed_outside, service_hostnames
 from hq.platform.application.labels import Listed, field_label, say
 from hq.platform.application.moments import moment
-from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select, listed
+from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
 from hq.platform.application.pages import PAGE, PageAction, page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.pieces import Partial
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.record_ways import WayHere, way_here
 from hq.platform.application.references import Kind
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import refusal_response, refuse
+from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.relationships import relationships_for
 from hq.platform.application.resource_capabilities import (
     REMOVAL_CAPABILITY,
@@ -60,7 +61,7 @@ from hq.platform.application.resource_operations import (
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
-from hq.platform.application.service_context import operation_history
+from hq.platform.application.service_context import change_table, operation_history
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Piece, Row, codes, links, quiet
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.topology_model import RELATIONS
@@ -152,17 +153,15 @@ def _titled(row: ReadoutRow, title: str) -> bool:
     value is the title, or where the title's name leads ("app at 192.0.2.10")."""
 
     value = row.observed or row.desired
-    if not value or (row.observed and row.desired and row.observed != row.desired):
-        return False
-    return title == value or title.endswith(f"{LEADS_TO}{value}")
+    return bool(value) and (title == value or title.endswith(f"{LEADS_TO}{value}"))
 
 
 def _readout_facts(
-    readout: tuple[ReadoutRow, ...], relationships: Any, on: Mapping[str, EntityLink]
+    readout: tuple[ReadoutRow, ...], relationships: Any, on: Mapping[str, EntityLink], changed: frozenset[str]
 ) -> tuple[Fact, ...]:
     """The readout as facts: what was read, else what HQ asks, each value that
-    names a related entity its link, what HQ asks after a reading that differs,
-    and the machine ``on`` names after the row it is for."""
+    names a related entity its link, what HQ asks where a field it says was
+    ``changed`` outside HQ, and the machine ``on`` names after the row it is for."""
 
     related = {
         said: item.entity
@@ -172,12 +171,10 @@ def _readout_facts(
         if said
     }
     rows = []
-    for label, desired, observed, _covers in readout:
+    for label, desired, observed, covers in readout:
         value = str(observed or desired or "")
         said = replace(Cell.of(related[value]) if value in related else Cell(value), readout=True)
-        differs = (
-            Cell.toned(f"HQ expects {desired}", Tone.SERIOUS) if observed and desired not in ("", observed) else None
-        )
+        differs = Cell.toned(f"HQ expects {desired}", Tone.SERIOUS) if desired and changed & {*covers} else None
         machine = Listed("on", on[label], join="spaced") if label in on else None
         rows.append(Fact(label, Listed(said, machine, differs, join="spaced") if value else None))
     return tuple(rows)
@@ -268,8 +265,9 @@ class ResourceRemoveView(CommandPress):
     def went_to(self, answer):
         # Its confirmation is where it was pressed: it goes to the record, or
         # to the list once the record is forgotten.
-        if answer["ok"] and "forgotten" in answer:
-            return reverse("control_plane:list")
+        return reverse("control_plane:list") if "forgotten" in answer else self.refused_to()
+
+    def refused_to(self):
         return page_url(Kind.RESOURCE, self.kwargs["key"])
 
 
@@ -316,9 +314,8 @@ class InfrastructureListView(RecordListMixin, TemplateView):
             ),
             Section(
                 "Recent changes",
-                listed(
-                    CHANGE_COLUMNS,
-                    (Row(change_cells(run)) for run in run_rows(changes(OperationRequest.objects.all(), 12))),
+                change_table(
+                    run_rows(changes(OperationRequest.objects.all(), 12)), principal=web_principal(self.request.user)
                 ),
             ),
         )
@@ -329,15 +326,6 @@ RECORD_COLUMNS = (
     Field("State", kind="status", css="key-col"),
     Field("Reading", kind="status", css="date-col", drop=1),
 )
-CHANGE_COLUMNS = (
-    Field("Record", kind="identifier"),
-    Field("Change", drop=3),
-    Field("Result", css="key-col"),
-    Field("By", drop=2),
-    Field("Time", kind="status", css="date-col", drop=1),
-)
-# The characters of a change's note its row shows; its run's page says it whole.
-_NOTE_SHOWN = 120
 
 
 def _record_cells(row: dict) -> tuple[Cell, ...]:
@@ -362,20 +350,6 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
             lines=(Cell(moment=since, muted=True),) if since else (),
         ),
         Cell(piece=reading_age(at=moment(row["last_observed_at"])), muted=True),
-    )
-
-
-def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
-    """A change's row: its record, what was asked, how it ended or stands, who asked and when."""
-
-    note = Truncator(asked.note).chars(_NOTE_SHOWN)
-    return (
-        # A record a change ended (a pull request its merge closed) is gone, the change kept.
-        Cell.of(asked.record) if asked.record else Cell("Record ended", muted=True),
-        Cell(asked.title),
-        replace(Cell.state(asked.word), parts=Listed(Cell(note) if note else None, join="spaced")),
-        Cell(asked.by.words),
-        Cell(moment=asked.created_at, muted=True),
     )
 
 
@@ -582,7 +556,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         """Each operation that changed something: a check that ran and found
         what the row above it found is not a row."""
 
-        return operation_history(self.runs)
+        return operation_history(self.runs, principal=web_principal(self.request.user))
 
     regions = frozendict({"upgrade": _upgrade, "history": _history})
 
@@ -666,7 +640,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             *(_line(where, machine) for where, machine in apart.items()),
             _line("For", *services),
             declared_facts(container) if container else (),
-            _readout_facts(shown, self.relationships, on),
+            _readout_facts(shown, self.relationships, on, changed_outside(self.row)),
             Section("Other settings", (*settings["primary"], *settings["advanced"]), folded=True),
         )
         return Section(kind_label(kind), said)
@@ -893,10 +867,10 @@ class CertificateDownloadView(View):
         held = served(resource)
         certificate_pem = held.certificate_pem if held else ""
         if not certificate_pem:
-            return refusal_response(refuse(Code.NOT_FOUND, "No verified certificate to download."))
+            return refusal_response(Refused("No verified certificate to download.", code=Code.NOT_FOUND))
         if "PRIVATE KEY-----" in certificate_pem:
             # HQ stored something it should never have: its fault, never the asker's.
-            return refusal_response(refuse(Code.OPERATION_FAILED, "The certificate file contains a private key."))
+            return refusal_response(Refused("The certificate file contains a private key.", code=Code.OPERATION_FAILED))
         return attachment(certificate_pem, f"{resource.key}-public.pem")
 
 

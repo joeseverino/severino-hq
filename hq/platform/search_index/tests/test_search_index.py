@@ -3,13 +3,15 @@
 from datetime import timedelta
 from unittest import mock
 
-from django.db import connection
-from django.test import TestCase
+from django.core.management import call_command
+from django.db import DEFAULT_DB_ALIAS, connection
+from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects.models import Project
+from hq.platform.application.inbound import apply_events
 from hq.platform.application.search import apply_search, global_search
 from hq.platform.application.security import MCP_INTERFACE, AuthorizationError, agent_principal, cli_principal
 from hq.platform.core import revisions
@@ -72,35 +74,55 @@ class IndexTests(TestCase):
             cursor.execute("INSERT INTO search_index_fts(search_index_fts) VALUES ('integrity-check')")
 
     def test_reprojection_redraws_each_row_from_its_record_and_drops_the_rest(self):
-        missing = Project.objects.create(name="Recovery target")
-        stale = Project.objects.create(name="Lighthouse")
-        SearchDocument.objects.filter(scope="projects", object_id=missing.slug).delete()
-        SearchDocument.objects.filter(scope="projects", object_id=stale.slug).update(body="harbor")
-        SearchDocument.objects.create(scope="projects", object_id="example-gone", body="orphan")
-        SearchDocument.objects.create(scope="example.retired", object_id="1", body="orphan")
+        missing, stale = (declare(key, "example.device", {"hostname": key}) for key in ("recovery", "lighthouse"))
+        drawn = SearchDocument.objects.filter(scope="infrastructure")
+        drawn.filter(object_id=missing.key).delete()
+        drawn.filter(object_id=stale.key).update(title="", identifiers="", body="harbor")
+        SearchDocument.objects.create(scope="infrastructure", object_id="example-gone", body="orphan")
+        # A record now searched where it lies keeps no drawn row.
+        SearchDocument.objects.create(scope="projects", object_id="1", body="orphan")
 
         counts = reproject()
 
         self.assertEqual((counts["created"], counts["updated"], counts["deleted"]), (1, 1, 2))
-        self.assertEqual(hits("projects", "recovery"), [missing.slug])
-        self.assertEqual(hits("projects", "lighthouse"), [stale.slug])
-        self.assertEqual((hits("projects", "harbor"), hits("projects", "orphan")), ([], []))
-        self.assertFalse(SearchDocument.objects.filter(scope="example.retired").exists())
+        self.assertEqual(hits("infrastructure", "recovery"), [missing.key])
+        self.assertEqual(hits("infrastructure", "lighthouse"), [stale.key])
+        self.assertEqual((hits("infrastructure", "harbor"), hits("infrastructure", "orphan")), ([], []))
+        self.assertFalse(SearchDocument.objects.filter(scope="projects").exists())
         # Every row already stands as drawn, so a second pass writes nothing.
         self.assertEqual((reproject()["created"], reproject()["updated"]), (0, 0))
 
     def test_no_word_a_change_takes_out_lingers_in_the_index(self):
+        from ..in_place import index_of
+
         # A row's own delete scrubs its words, and a redraw's are scrubbed at its end.
         first, second = (
-            SearchDocument.objects.create(scope="projects", object_id=each, title=f"Quartermaster {each}")
+            SearchDocument.objects.create(scope="infrastructure", object_id=each, title=f"Quartermaster {each}")
             for each in ("one", "two")
         )
+        project = Project.objects.create(name="Quartermaster", notes="Quartermaster's")
         first.delete()
         with search_backend.scrubbed_after():
             second.delete()
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT count(*) FROM search_index_fts_data WHERE instr(block, CAST('uartermast' AS BLOB))")
-            self.assertEqual(cursor.fetchone(), (0,))
+        project.name, project.slug, project.notes = "Lighthouse", "lighthouse", ""
+        project.save()
+        for index in ("search_index_fts", index_of(by_scope()["projects"])):
+            with self.subTest(index), connection.cursor() as cursor:
+                cursor.execute(f"SELECT count(*) FROM {index}_data WHERE instr(block, CAST('uartermast' AS BLOB))")
+                self.assertEqual(cursor.fetchone(), (0,))
+
+    def test_an_event_is_found_however_it_was_stored(self):
+        arrived = {
+            "provider": "host",
+            "event": "unit.job.done",
+            "subject": "example.service",
+            "delivery_id": "example-delivery-1",
+            "received_at": timezone.now().isoformat(),
+        }
+        apply_events({"source": "host", "events": [arrived]}, principal=OPERATOR)
+
+        self.assertEqual(len(hits("inbound_events", "example-delivery-1")), 1)
+        self.assertEqual(group("example-delivery-1", "inbound_events")["count"], 1)
 
     def test_a_structured_field_is_indexed_as_words_on_one_line_each(self):
         """The snippet under a result is cut out of the body, a fixed number of
@@ -141,29 +163,45 @@ class IndexTests(TestCase):
         self.assertEqual(hits("infrastructure", "example-dns"), ["example-zone"])
 
 
+class RemadeTableTests(TransactionTestCase):
+    def test_an_index_not_as_declared_is_built_again_from_its_table(self):
+        """What a restored database, an older release's or a migration that made the table anew leaves."""
+
+        from .. import in_place
+
+        kept = Project.objects.create(name="Lighthouse")
+        with connection.schema_editor() as editor:
+            editor._remake_table(Project)
+        late = Project.objects.create(name="Lighthouse annex")
+
+        call_command("migrate", verbosity=0)
+
+        self.assertEqual(set(hits("projects", "lighthouse")), {kept.slug, late.slug})
+        self.assertEqual(in_place.install(by_scope().values(), DEFAULT_DB_ALIAS), [])
+
+
 class RankTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        # Bodies that differ only in one token, created out of id order, then a better and a worse match.
-        cls.tied = sorted(Project.objects.create(name=f"Tied ledger {letter}").slug for letter in "cadb")
+        # Titles that differ only in one token, newest first, then a better and a worse match.
+        cls.tied = [Project.objects.create(name=f"Tied ledger {letter}").slug for letter in "cadb"][::-1]
         cls.best = Project.objects.create(name="Zebra ledger ledger ledger").slug
         cls.least = Project.objects.create(name="Aardvark", notes="ledger " + "filler " * 40).slug
         cls.logs = [
             AuditLog.objects.create(action="login", object_type="user", message="tied entry") for _ in range(11)
         ]
 
-    def test_a_better_match_leads_and_a_tie_is_broken_by_the_id_as_text(self):
-        """Object ids are text in the index, so 10 sorts before 9: the rule is
-        one comparison for every scope, not one per identifier type."""
-
+    def test_a_better_match_leads_and_of_equals_the_newest(self):
         ranked = [self.best, *self.tied, self.least]
         self.assertEqual(hits("projects", "ledger"), ranked)
-        self.assertEqual(hits("audit", "tied entry"), sorted(str(log.pk) for log in self.logs))
+        self.assertEqual(hits("audit", "tied entry"), [str(log.pk) for log in reversed(self.logs)])
         # A search of everything answers the same order, cut to each scope's own few.
+        scopes = [by_scope()[scope] for scope in ("projects", "audit")]
+        slugs = dict(Project.objects.values_list("pk", "slug"))
         for limit in (1, 3, 8):
             with self.subTest(limit=limit):
-                found = search_backend.search_scopes(scopes=["projects", "audit"], query="ledger", limit=limit)
-                self.assertEqual([identifier for identifier, _snippet in found["projects"]], ranked[:limit])
+                found = search_backend.search_scopes(scopes=scopes, query="ledger", limit=limit)
+                self.assertEqual([slugs[key] for key, _snippet in found["projects"]], ranked[:limit])
 
     def test_a_searched_list_is_one_statement_that_filters_orders_counts_and_caps_as_any_other(self):
         # The first search in a process also asks whether the index exists.
@@ -175,8 +213,10 @@ class RankTests(TestCase):
             self.assertEqual(listed.all().count(), 6)
         # However many match, the statement is the same one.
         self.assertEqual(listed.query.sql_with_params()[0], searched("projects", "zebra").query.sql_with_params()[0])
+        # SQLite reads a text no further than a null byte.
+        self.assertEqual([each.slug for each in searched("projects", "zeb\0ledger")], [self.best])
         tied = listed.filter(name__startswith="Tied").order_by("-name")
-        self.assertEqual([project.slug for project in tied], self.tied[::-1])
+        self.assertEqual([project.slug for project in tied], sorted(self.tied, reverse=True))
         self.assertEqual(Project.objects.filter(pk__in=listed.values("pk")).count(), 6)
         with self.assertNumQueries(0):
             self.assertEqual(list(searched("projects", "  ")), [])
@@ -228,6 +268,17 @@ class ResultTests(TestCase):
                 self.assertEqual((item["title"], item["badge"]), (doc.title, doc.doc_id))
                 self.assertEqual("".join(text for text, _hit in item["snippet"]), doc.notes)
                 self.assertEqual("".join(text for text, hit in item["snippet"] if hit), matched)
+
+    def test_a_private_field_hq_fills_is_found_by_no_older_message_that_lists_it(self):
+        changes = {"about_name": ["Quartermaster", "Lighthouse"], "category": ["Domains", "Harbor"]}
+        AuditLog.objects.create(
+            action="updated",
+            object_type="Expense",
+            message="About name: Quartermaster to Lighthouse; Category: Domains to Harbor",
+            metadata={"changes": changes},
+        )
+
+        self.assertEqual([len(hits("audit", word)) for word in ("quartermaster", "harbor")], [0, 1])
 
     def test_hits_that_read_alike_are_one_result_counted_and_dated_by_the_latest(self):
         stamps = [timezone.now() - timedelta(days=days) for days in (3, 1, 2)]

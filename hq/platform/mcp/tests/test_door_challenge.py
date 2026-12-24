@@ -27,11 +27,12 @@ from hq.platform.application import agent_admission
 from hq.platform.application.security import agent_grant, operator_capabilities
 from hq.platform.core.models import AgentIdentity, AuditLog
 
-from ..security import MCPBoundary, ResourceMetadata, TailnetGate, metadata_url, token_scopes
+from ..security import MCPBoundary, ResourceMetadata, TailnetGate, metadata_paths, token_scopes
 
 HOST = "a-docker-host"
 IPV6_HOST = "fd7a:115c:a1e0::20"
 AGENT_ORIGIN = "https://agent.example.com"
+SIGN_IN = str(build_resource_metadata_url(AnyHttpUrl(RESOURCE)))
 GATE = TailnetGate(
     allowed_hosts=(HOST, IPV6_HOST),
     allowed_networks=("100.64.0.0/10", "fd7a:115c:a1e0::/48"),
@@ -79,7 +80,7 @@ class ChallengeTests(TestCase):
                 self.assertEqual(response.json()["error"], "invalid_token")
                 # RFC 6750 section 3.1: a request that sent no token is told no error.
                 self.assertEqual(challenge.get("error"), "invalid_token" if bearer else None)
-                self.assertEqual(challenge["resource_metadata"], metadata_url(RESOURCE))
+                self.assertEqual(challenge["resource_metadata"], SIGN_IN)
                 # A client asks first for the scope a 401 names, so a narrower one would cap every sign-in.
                 if named := challenge.get("scope"):
                     self.assertEqual(set(named.split()), set(token_scopes()))
@@ -93,7 +94,7 @@ class ChallengeTests(TestCase):
         _, challenge = _challenge(response)
         self.assertEqual((response.status_code, response.json()["error"]), (403, "insufficient_scope"))
         self.assertEqual((challenge["error"], challenge["scope"]), ("insufficient_scope", "read"))
-        self.assertEqual(challenge["resource_metadata"], metadata_url(RESOURCE))
+        self.assertEqual(challenge["resource_metadata"], SIGN_IN)
         self.assertEqual(AgentIdentity.objects.get(client_id="example-automation").granted, [])
 
     def test_a_door_that_cannot_admit_admits_nobody(self):
@@ -164,9 +165,10 @@ class MetadataTests(TestCase):
     def test_it_is_where_an_mcp_client_looks_with_a_challenge_and_without(self):
         """Else the client signs in at HQ's own address, which serves no sign-in."""
 
-        for resource in (RESOURCE, f"{RESOURCE}/", f"{RESOURCE}/mcp", f"{RESOURCE}:8443/api"):
+        for resource in (RESOURCE, f"{RESOURCE}/", f"{RESOURCE}/mcp", "https://hq.example.test:8443"):
             with self.subTest(resource=resource):
-                self.assertEqual(metadata_url(resource), str(build_resource_metadata_url(AnyHttpUrl(resource))))
+                told = str(build_resource_metadata_url(AnyHttpUrl(resource)))
+                self.assertIn(urlsplit(told).path, metadata_paths(resource, MCP_DOOR))
         (mount,) = [route for route in application.routes if getattr(route, "app", None) is mcp_application]
         self.assertEqual(mount.path, MCP_DOOR)
         served = {route.path for route in application.routes if getattr(route, "endpoint", None) is mcp_metadata}

@@ -153,10 +153,10 @@ class ConnectionProjectionTests(TestCase):
         self.assertEqual(ssh["machine"]["name"], "example-host")
         self.assertEqual(ssh["peer_path"], "direct")
         self.assertEqual(ssh["direct_endpoint"], "198.51.100.7:41641")
-        self.assertEqual(ssh["summary"], "Reached over the tailnet at example-host")
+        self.assertEqual(ssh["summary"], "Tailnet at example-host")
         api = rows["example-tailnet"]["reach"]
         self.assertEqual(api["network"], "public")
-        self.assertEqual(api["summary"], "Reached over the internet")
+        self.assertEqual(api["summary"], "Internet")
         self.assertIsNone(api["peer_path"])
 
     def test_a_controller_that_is_the_machine_reached_is_said_once(self):

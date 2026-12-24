@@ -40,8 +40,8 @@ lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
 lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of
-lazy from hq.platform.application.integration_specs import Refused
 lazy from hq.platform.application.plugins import installed_plugins
+lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
 
@@ -216,7 +216,7 @@ def switched(command: DependencyUpdatesCommand | None, project: Project) -> Chan
 
     on = not project.dependency_updates if command is None else command.dependency_updates
     if on and (refused := _updates_refusal(project)):
-        return Refused(refused, settles=False)
+        return Refused(refused)
     return Change(
         kind="projects",
         key=project.slug,

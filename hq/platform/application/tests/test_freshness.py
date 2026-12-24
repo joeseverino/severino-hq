@@ -12,6 +12,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.platform.application.markup_testing import links, text
 from hq.platform.core.testing import connection, operator
 
+from ..connections.lifecycle import last_seen
 from ..entity_links import entity_link
 from ..freshness import (
     CURRENT,
@@ -160,10 +161,7 @@ class CarriedConnectionTests(TestCase):
         self.assertGreater(row.reported_at, earlier + timedelta(minutes=47))
         self.assertTrue(row.probed)
 
-        from ..connections.reachable import connection_readings
-
-        (reading,) = connection_readings()
-        self.assertEqual(reading.observed_at, row.reported_at)
+        self.assertEqual(last_seen(row), row.reported_at)
 
 
 class OldestReadingTests(TestCase):

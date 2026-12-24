@@ -14,7 +14,7 @@ id: authorization-refused-in-one-place
 language: python
 severity: error
 message: An except clause catches AuthorizationError outside refusal_status.refusal_of.
-note: Let it reach the adapter's one refusal mapper (adapter_refusal, refusal_of), or ask Principal.permits for a yes or no.
+note: Let it reach the adapter's one refusal mapper (refusal_of), or ask Principal.permits for a yes or no.
 files:
   - "hq/platform/application/**"
   - "hq/platform/api/**"

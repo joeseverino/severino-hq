@@ -34,7 +34,7 @@ from .containers.state import ContainerCount
 from .contracts import Effect
 from .freshness import freshness
 from .labels import Listed, dotted, human_bytes, lower_first
-from .machines import machine_catalog
+from .machines import machine
 from .moments import Span, hour_of
 from .pieces import Partial
 from .projection import projected
@@ -219,12 +219,10 @@ def chosen_machines() -> tuple[ManagedResource, ...]:
 def machine_routes(
     resources: tuple[ManagedResource, ...],
 ) -> dict[UUID, tuple[str, ...]]:
-    catalog = {item.name.lower(): item for item in machine_catalog()}
     controller_ids = set(ProviderConnection.objects.filter(reachable=True).values_list("controller_id", flat=True))
     routes = {}
     for resource in resources:
-        name = str(resource.spec.get("name") or resource.key).lower()
-        found = catalog.get(name)
+        found = machine(str(resource.spec.get("name") or resource.key))
         # Telemetry is read through a credential that opens the machine.
         opened_by = tuple(found.opened_by) if found else ()
         if opened_by or resource.key in controller_ids:

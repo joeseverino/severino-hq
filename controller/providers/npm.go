@@ -437,13 +437,13 @@ func (r *Registry) npmInventory(ctx context.Context) ([]runtime.NPMProxyHostReco
 	if err != nil {
 		return nil, err
 	}
-	certificates := map[int]*runtime.NPMCertificateSummary{}
+	certificates := map[int]*runtime.ProxyCertificate{}
 	for _, cert := range certs {
 		id, err := npmID(cert.Id, "certificate")
 		if err != nil {
 			return nil, err
 		}
-		certificates[id] = &runtime.NPMCertificateSummary{Name: cert.NiceName, Domains: cert.DomainNames, ExpiresOn: deref(cert.ExpiresOn), Provider: cert.Provider}
+		certificates[id] = &runtime.ProxyCertificate{Name: cert.NiceName, Domains: cert.DomainNames, ExpiresOn: deref(cert.ExpiresOn), Provider: cert.Provider}
 	}
 	found := []runtime.NPMProxyHostRecord{}
 	for _, host := range hosts {

@@ -19,14 +19,14 @@ lazy from mcp import Client
 lazy from mcp.shared.exceptions import MCPError
 
 from hq.config.networks import is_loopback
-from hq.platform.application.capabilities import adapter_refusal
 from hq.platform.application.lists import split_list
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import refusal_of, refuse
+from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal, cli_principal
 from hq.platform.core import strict_json
+from hq.platform.mcp import server
 from hq.platform.mcp.identity import set_principal
-from hq.platform.mcp.server import mcp, structured
 lazy from hq.platform.application import agent_admission, outbound_work
 lazy from hq.platform.application.security import MCP_INTERFACE, agent_grantable, agent_principal
 lazy from hq.platform.core import bindings
@@ -45,21 +45,21 @@ class Request(BaseModel):
     arguments: dict[str, Any] = {}
 
 
-def _request(text: str) -> tuple[Any, dict[str, Any]] | dict[str, Any]:
+def _request(text: str) -> tuple[Any, dict[str, Any]] | Refused:
     """The tool ``text`` names and its arguments, or the refusal a door gives."""
 
     # Parsed as every door parses a request: Pydantic's parser keeps a repeated field's last copy.
     try:
         sent = strict_json.loads(text)
     except ValueError:
-        return refuse(Code.INVALID_JSON, "The request is not valid JSON.")
+        return Refused("The request is not valid JSON.", code=Code.INVALID_JSON)
     try:
         request = Request.model_validate(sent)
     except ValidationError as exc:
-        return refusal_of(exc, name="The request").answer()
-    tool = mcp.tools.get(request.tool)
+        return refusal_of(exc, name="The request")
+    tool = server.mcp.tools.get(request.tool)
     if tool is None:
-        return refuse(Code.INVALID_INPUT, f"Unknown tool: {request.tool}")
+        return Refused(f"Unknown tool: {request.tool}", code=Code.INVALID_INPUT)
     return tool, request.arguments
 
 
@@ -68,16 +68,10 @@ def answered(text: str) -> Any:
     tool's result, or the refusal a door gives."""
 
     asked = _request(text)
-    if isinstance(asked, dict):
-        return asked
-    tool, arguments = asked
-    principal = cli_principal()
-    with set_principal(principal):
-        try:
-            result = async_to_sync(tool.call)(arguments)
-        except Exception as exc:  # noqa: BLE001 - a tool's failure is its answer, as at the doors
-            result = adapter_refusal(tool.name, exc, principal=principal)
-    return structured(result, tool)[0]
+    if isinstance(asked, Refused):
+        return asked.envelope()
+    with set_principal(cli_principal()):
+        return async_to_sync(server.answered)(*asked).structured_content
 
 
 def agent_door(client: str, grant: Iterable[str]) -> Principal:
@@ -111,12 +105,12 @@ def answered_as(text: str, principal: Principal) -> Any:
     through the MCP server's own tool call."""
 
     asked = _request(text)
-    if isinstance(asked, dict):
-        return asked
+    if isinstance(asked, Refused):
+        return asked.envelope()
     tool, arguments = asked
 
     async def call() -> Any:
-        async with Client(mcp.server) as client:
+        async with Client(server.mcp.server) as client:
             return await client.call_tool(tool.name, arguments)
 
     # Admitted and bound as the MCP door admits and binds a caller, outside the
@@ -132,7 +126,7 @@ def answered_as(text: str, principal: Principal) -> Any:
         try:
             result = async_to_sync(call)()
         except MCPError as exc:
-            return refuse(Code.INVALID_INPUT, str(exc))
+            return Refused(str(exc), code=Code.INVALID_INPUT).envelope()
     return result.structured_content
 
 
@@ -158,8 +152,8 @@ class Command(BaseCommand):
         else:
             principal = agent_door(options["agent"], options["grant"])
             answer = answered_as(sys.stdin.read(), principal)
-        if isinstance(answer, dict):
-            answer = outbound_work.waited(answer)
+        if isinstance(answer, dict) and isinstance(answer := outbound_work.waited(answer), Refused):
+            answer = answer.envelope()
         self.stdout.write(json.dumps(answer, separators=(",", ":")))
         if isinstance(answer, dict) and answer.get("ok") is False:
-            raise CommandError(refusal_of(answer).message)
+            raise CommandError(answer["error"]["message"])

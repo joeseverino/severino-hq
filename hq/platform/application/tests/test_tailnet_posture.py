@@ -1,7 +1,6 @@
 """How the tailnet policy is read: the names of the ports it opens, whom it admits, and what its page marks."""
 
 import json
-from types import SimpleNamespace
 from unittest import mock
 
 from django.test import TestCase
@@ -15,6 +14,7 @@ from hq.platform.core.testing import SignedInTestCase, connection
 
 from .. import tailnet
 from ..inventory_testing import store
+from ..machines import Machine
 from ..security import cli_principal
 from ..tailnet import policy as read_policy
 from ..tailnet_context import tailnet_context
@@ -108,7 +108,6 @@ class ReadPolicyTests(SignedInTestCase):
 
 class TrustedNetworksWidthTests(TestCase):
     def test_a_wide_trusted_range_is_excused_only_where_the_policy_admits_named_devices(self):
-        machine = SimpleNamespace(runs_hq=True, addresses=("100.64.0.5",))
         for reach, excused in (
             ({443: ("example-mac", "tag:admin"), 22: ("example-mac",)}, True),
             ({443: ("example-mac",), 8080: ("*",)}, False),
@@ -125,7 +124,6 @@ class TrustedNetworksWidthTests(TestCase):
             )
             with (
                 self.subTest(reach=reach),
-                mock.patch("hq.platform.application.machines.machine_catalog", return_value=(machine,)),
-                mock.patch.object(tailnet, "devices", return_value={"hq-box": device}),
+                mock.patch.object(tailnet, "own_machine", return_value=Machine("hq-box", presence=device)),
             ):
                 self.assertEqual(tailnet._policy_admits_only_named(), excused)

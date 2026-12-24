@@ -219,16 +219,15 @@ class PathTests(TestCase):
     def reading(self, **record):
         """What a container hop says of ``record``, a container its machine's sweep listed."""
 
-        from types import SimpleNamespace
-
         from hq.domains.control_plane.observations.portainer import ContainerRecord
 
         from ..containers.running import Running
+        from ..machines import Machine
         from ..paths import _container_reading
 
         listed = {"connection_ref": "portainer", "host": "example-host", "name": "app", "state": "running", **record}
         running = Running.of(ContainerRecord.model_validate(listed), timezone.now(), {})
-        machine = SimpleNamespace(name="example-host", aliases=(), declaration="", containers=[running])
+        machine = Machine("example-host", containers=(running,))
         with (
             mock.patch("hq.platform.application.machines.machine_catalog", return_value=(machine,)),
             projection_scope(),

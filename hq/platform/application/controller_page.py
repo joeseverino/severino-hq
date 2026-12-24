@@ -16,15 +16,16 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import InboundSource
 
+from .asks import Standing as Stands, read_standing
 from .cadence import WorkerStanding, controller_standing, every_sweep
 from .connections.credential_sight import NOT_CONNECTED, Standing
 from .freshness import freshness
 from .moments import Span
-from .read_requests import forced_reads
+from .read_requests import ForcedRead, forced_reads
 from .references import Kind
 from .sweep_verdict import sweep_due
 from .tone import Phrase, Tone
-from .work_runs import WorkRun, controllers_waiting, read_run
+from .work_runs import WorkRun, controllers_waiting
 lazy from . import inbound_findings
 lazy from .findings.derived import finding_key, raised_findings
 lazy from .findings.told import Told
@@ -51,8 +52,9 @@ class ControllerPage:
     # The oldest reading was last tried longer ago than its kind may age:
     # sweeps are not landing.
     overdue: bool
-    # The operations it has to take or is taking, then the reads asked of it.
+    # The operations it has to take or is taking, and the reads asked of it, each with how it stands.
     waiting: tuple[WorkRun, ...]
+    reads: tuple[tuple[ForcedRead, Stands], ...]
 
     @property
     def cadence(self) -> str:
@@ -91,7 +93,11 @@ def controller_page() -> ControllerPage:
         every=sum(every_sweep(row.sight.kind) for row in readings),
         oldest=oldest[0] if oldest else None,
         overdue=oldest is not None and freshness(oldest[0].sight.kind, oldest[1]).stale,
-        waiting=(*controllers_waiting(), *map(read_run, forced_reads())),
+        waiting=tuple(controllers_waiting()),
+        reads=tuple(
+            (read, read_standing(read.kinds or (), read.requested_at, connection_ref=read.connection_ref))
+            for read in forced_reads()
+        ),
     )
 
 

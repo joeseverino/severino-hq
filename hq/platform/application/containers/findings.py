@@ -49,7 +49,7 @@ lazy from ..app_update_flow import UPDATE as UPDATE_FLOW, moves_of
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
 lazy from ..instances import instances
 lazy from ..sequence_steps import UNLESS_STALLED
-lazy from ..topology_estate import machine_nodes
+lazy from ..topology_estate import machine_node
 lazy from ..upgrades import HIGH, Plan
 
 # The files a stack's override is read from, beside its compose file.
@@ -81,12 +81,11 @@ def _images(rule: str) -> Callable[[FindingEstate], tuple[Finding, ...]]:
 def _image_findings() -> tuple[tuple[str, Finding], ...]:
     """Each image's findings, each with the rule it is of, on the machine they run on."""
 
-    machine = machine_nodes()
     images: dict[tuple[str, str], list[Container]] = {}
     for item in containers():
-        if at := machine(item.machine.name):
+        if at := machine_node(item.machine.name):
             images.setdefault((at, item.standing.label), []).append(item)
-    moved = ((machine(items[0].machine.name), items) for items in _moved_together().values())
+    moved = ((machine_node(items[0].machine.name), items) for items in _moved_together().values())
     return (
         *(found for at, items in moved if at for found in _offered(items, at)),
         *(found for (at, _label), running in images.items() for found in _of(running, at)),

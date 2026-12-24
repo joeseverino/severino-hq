@@ -1,24 +1,21 @@
 """What the operator declared about each name.
 
-The claims each declaration makes, the names that are only aliases of another,
-and whether a provider fronts them. Read once per projection.
+``declared_names`` says what stands at a name: its origin, its aliases and the
+certificates that cover it. ``declarations`` adds the claim each declaration
+makes, with its health and what it offers. Each is read once per projection.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.names import LEADS_TO, names_a_host, normalized_hostname
-from hq.domains.control_plane.provider_spec import origin_is_authoritative
+from hq.domains.control_plane.names import LEADS_TO, certificate_covers, names_a_host, normalized_hostname
+from hq.domains.control_plane.provider_spec import ProviderSpec, origin_is_authoritative
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
 
 from .entity_links import EntityLink, entity_link, kind_label
-from .infrastructure import (
-    context_for_resolution,
-    enabled_resources,
-    resolved_spec,
-    resource_health,
-)
+from .infrastructure import enabled_resources, resolved_spec, resource_health
 from .projection import projected
 from .resource_context import HealthPart
 from .whereabouts import Origin
@@ -29,43 +26,14 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, slots=True)
-class ResourceFact:
-    """One fact about a resource: what HQ asked for, and what was found.
-
-    ``desired`` is blank where the operator authors nothing: a certificate's
-    expiry is discovered, never declared. ``observed`` is blank until a
-    controller has looked. They are carried together because the whole question
-    a service page answers is whether they agree.
-    """
-
-    label: str
-    desired: str = ""
-    observed: str = ""
-
-    @property
-    def drifted(self) -> bool:
-        return bool(self.desired and self.observed and self.desired != self.observed)
-
-    @property
-    def value(self) -> str:
-        """The one thing to show when there is only room for one.
-
-        What is true beats what was asked for. An operator reading a service
-        page wants the world, and falls back to the declaration only where the
-        world has not been looked at yet.
-        """
-
-        return self.observed or self.desired
-
-
-@dataclass(frozen=True, slots=True)
 class Claim:
     """One resource's participation in one service, already resolved."""
 
     resource_key: str
     kind: str
     health: HealthPart
-    readings: tuple[ResourceFact, ...] = ()
+    # The first line of its provider's readout: what was read, else what HQ asks.
+    reading: str = ""
     # Whether the provider answers for the name itself (its ``fronts``).
     fronted: bool = False
     # What tells this claim from another of its kind that would not replace it
@@ -98,136 +66,146 @@ class Claim:
             return replace(link, label=kind_label(self.kind))
         return link
 
-    @property
-    def drifted(self) -> bool:
-        return any(reading.drifted for reading in self.readings)
-
 
 # ----- Derivation ------------------------------------------------------------
 
 
-@dataclass
-class _Ledger:
-    """The per-name facts one pass over the enabled declarations collects."""
+class DeclaredNames(NamedTuple):
+    """What the enabled declarations say stands at each name."""
 
-    declared: dict[str, dict[str, list[Claim]]] = field(default_factory=dict)
-    covering: list[tuple[str, frozenset[str], Claim]] = field(default_factory=list)
-    # Origins in two ranks: a provider that also answers for a name states where
-    # the name points; one that only routes states where the request is served.
-    # Routed wins, resolved fills the gaps, whatever order the rows arrive in.
-    routed: dict[str, str] = field(default_factory=dict)
-    resolved: dict[str, str] = field(default_factory=dict)
-    # The certificate declarations each name's ingress serves it with.
-    served_with: dict[str, set[str]] = field(default_factory=dict)
-
-    def file(self, provider, claim: Claim, reading: tuple) -> None:
-        hostnames, origin, certificate = reading
-        if provider.covers:
-            self.covering.append((provider.facet, frozenset(hostnames), claim))
-            return
-        for hostname in hostnames:
-            self.declared.setdefault(hostname, {}).setdefault(provider.facet, []).append(claim)
-            if origin:
-                rank = self.routed if origin_is_authoritative(provider) else self.resolved
-                rank.setdefault(hostname, origin)
-            if certificate:
-                self.served_with.setdefault(hostname, set()).add(certificate)
-
-
-def _read_declaration(provider, spec) -> tuple | None:
-    """``(hostnames, origin, certificate)``, or None for an unreadable spec.
-
-    An unreadable spec is reported on its own resource's health and must not
-    take every other name on the board down with it.
-    """
-
-    def read(spec: dict[str, Any]) -> tuple:
-        # Filtered once here: whether a name can be answered at is a property
-        # of the name, not of the provider that published it.
-        hostnames = tuple(
-            name for name in (normalized_hostname(n) for n in provider.hostnames(spec)) if names_a_host(name)
-        )
-        origin = provider.origin(spec) if provider.origin else ""
-        certificate = provider.certificate(spec) if provider.certificate else ""
-        return hostnames, origin, certificate
-
-    return read_spec(provider.kind, spec, read)
-
-
-def _split_aliases(declared, origins, aliases) -> dict[str, list[tuple[str, Claim]]]:
-    """Move each alias's claims beside its target service.
-
-    An alias's record belongs to the alias, not to the name it points at, so it
-    is kept beside the service rather than merged into it or dropped.
-    """
-
-    alias_claims: dict[str, list[tuple[str, Claim]]] = {}
-    for alias, target in aliases.items():
-        for claims in declared.pop(alias, {}).values():
-            for claim in claims:
-                alias_claims.setdefault(target, []).append((alias, claim))
-        origins.pop(alias, None)
-    return alias_claims
-
-
-class Declarations(NamedTuple):
-    """Every enabled declaration, sorted by what it names and what it covers."""
-
-    declared: dict[str, dict[str, list[Claim]]]
-    covering: list[tuple[str, frozenset[str], Claim]]
+    # Each declaration with the names it answers for, or covers.
+    rows: tuple[tuple[ManagedResource, ProviderSpec, tuple[str, ...]], ...]
+    # Where each name is served. An alias has none: its target does.
     origins: dict[str, str]
     aliases: dict[str, str]
-    alias_claims: dict[str, list[tuple[str, Claim]]]
-    machines: Any
     # How a page says it knows: an origin an ingress declared forwards, an
     # origin a record implied simply answers.
     routed: frozenset[str]
-    served_with: dict[str, frozenset[str]]
+    # The certificate declarations each name's ingress serves it with.
+    served_with: dict[str, set[str]]
+
+    def origin(self, hostname: str) -> str:
+        """Where ``hostname`` is served, an alias where its target is."""
+
+        return self.origins.get(self.aliases.get(hostname, hostname), "")
+
+    def covering(self, hostname: str) -> tuple[str, ...]:
+        """The keys of the certificates that cover ``hostname``, wildcards included."""
+
+        return tuple(
+            resource.key
+            for resource, provider, names in self.rows
+            if provider.covers and certificate_covers(hostname, names)
+        )
+
+    def serving(self, hostname: str) -> tuple[str, ...]:
+        """Those it is served with. Where the ingress names the certificate it
+        serves, only that one applies: covering the name is not serving it."""
+
+        named = self.served_with.get(hostname)
+        return tuple(key for key in self.covering(hostname) if not named or key in named)
+
+
+@projected
+def declared_names() -> DeclaredNames:
+    """What every enabled declaration says of the names it carries."""
+
+    rows = []
+    # Origins in two ranks: a provider that also answers for a name states where
+    # the name points; one that only routes states where the request is served.
+    # Routed wins, resolved fills the gaps, whatever order the rows arrive in.
+    routed: dict[str, str] = {}
+    resolved: dict[str, str] = {}
+    served_with: dict[str, set[str]] = {}
+    for resource in enabled_resources():
+        provider = PROVIDERS.get(resource.kind)
+        if provider is None or not provider.facet or provider.hostnames is None:
+            continue
+        # An unreadable spec is reported on its own resource's health and must
+        # not take every other name down with it.
+        read = read_spec(resource.kind, resolved_spec(resource), partial(_read_declaration, provider))
+        if read is None:
+            continue
+        hostnames, origin, certificate = read
+        rows.append((resource, provider, hostnames))
+        rank = routed if origin_is_authoritative(provider) else resolved
+        for hostname in () if provider.covers else hostnames:
+            if origin:
+                rank.setdefault(hostname, origin)
+            if certificate:
+                served_with.setdefault(hostname, set()).add(certificate)
+    origins = {**resolved, **routed}
+    named = dict.fromkeys(name for _, provider, names in rows if not provider.covers for name in names)
+    aliases = _aliases(named, origins)
+    return DeclaredNames(
+        tuple(rows),
+        {name: origin for name, origin in origins.items() if name not in aliases},
+        aliases,
+        frozenset(routed),
+        served_with,
+    )
+
+
+def _read_declaration(provider: ProviderSpec, spec: dict[str, Any]) -> tuple[tuple[str, ...], str, str]:
+    """``(hostnames, origin, certificate)``."""
+
+    # Filtered once here: whether a name can be answered at is a property
+    # of the name, not of the provider that published it.
+    names = (normalized_hostname(name) for name in provider.hostnames(spec)) if provider.hostnames else ()
+    return (
+        tuple(name for name in names if names_a_host(name)),
+        provider.origin(spec) if provider.origin else "",
+        provider.certificate(spec) if provider.certificate else "",
+    )
+
+
+class Declarations(NamedTuple):
+    """The claim each enabled declaration makes, by the name it is about."""
+
+    declared: dict[str, dict[str, list[Claim]]]
+    # Each certificate's claim, by its key.
+    covering: dict[str, Claim]
+    # An alias's record belongs to the alias, not to the name it points at, so
+    # it is kept beside the service rather than merged into it or dropped.
+    alias_claims: dict[str, list[tuple[str, Claim]]]
 
 
 @projected
 def declarations() -> Declarations:
-    """Every enabled declaration, sorted into what it names and what it covers.
+    """The claims on every declared name.
 
     Shared by the catalog and by a name nobody has declared anything for yet,
     so a prospective service is assembled from the same reading of the world.
-    Read once per projection.
     """
 
-    machines, targets = context_for_resolution()
-    ledger = _Ledger()
-    resources = enabled_resources()
-    offered = _offered()
-    for resource in resources:
-        provider = PROVIDERS.get(resource.kind)
-        if provider is None or not provider.facet or provider.hostnames is None:
+    names = declared_names()
+    found = Declarations({}, {}, {})
+    for resource, provider, hostnames in names.rows:
+        claim = _claim(resource, provider)
+        if provider.covers:
+            found.covering[resource.key] = claim
             continue
-        reading = _read_declaration(provider, _resolved(resource, targets))
-        if reading is None:
-            continue
-        claim = Claim(
-            resource.key,
-            resource.kind,
-            resource_health(resource),
-            _readings(resource),
-            fronted=provider.in_front(resource.spec or {}),
-            slot=_slot(provider, resource),
-            offered=offered[resource.key],
-        )
-        ledger.file(provider, claim, reading)
+        for hostname in hostnames:
+            if target := names.aliases.get(hostname):
+                found.alias_claims.setdefault(target, []).append((hostname, claim))
+            else:
+                found.declared.setdefault(hostname, {}).setdefault(provider.facet, []).append(claim)
+    return found
 
-    origins = {**ledger.resolved, **ledger.routed}
-    aliases = _aliases(ledger.declared, origins)
-    alias_claims = _split_aliases(ledger.declared, origins, aliases)
-    return Declarations(
-        ledger.declared,
-        ledger.covering,
-        origins,
-        aliases,
-        alias_claims,
-        machines,
-        frozenset(ledger.routed),
-        {name: frozenset(keys) for name, keys in ledger.served_with.items()},
+
+def _claim(resource: ManagedResource, provider: ProviderSpec) -> Claim:
+    # Read from the authored spec rather than the resolved one: resolution is
+    # HQ's own work, which the operator never wrote.
+    readout = (row.observed or row.desired for row in readout_rows(resource))
+    return Claim(
+        resource.key,
+        resource.kind,
+        resource_health(resource),
+        next(filter(None, readout), ""),
+        fronted=provider.in_front(resource.spec or {}),
+        slot=(read_spec(resource.kind, resource.spec, provider.slot) or "") if provider.slot else "",
+        # A switched-off container is not among the enabled ones read together.
+        offered=_offered().get(resource.key) or offered_changes([resource])[resource.key],
     )
 
 
@@ -281,16 +259,7 @@ def runtime_claim(origin: Origin | None, containers: dict[tuple[str, str], Any])
     resource = containers.get((origin.host, origin.container))
     if resource is None:
         return None
-    provider = PROVIDERS[resource.kind]
-    return Claim(
-        resource.key,
-        resource.kind,
-        resource_health(resource),
-        _readings(resource),
-        fronted=provider.in_front(resource.spec or {}),
-        # A switched-off container is not among the enabled ones read together.
-        offered=_offered().get(resource.key) or offered_changes([resource])[resource.key],
-    )
+    return _claim(resource, PROVIDERS[resource.kind])
 
 
 @projected
@@ -298,30 +267,3 @@ def _offered() -> dict[str, Offered]:
     """What every enabled declaration offers, read once per projection."""
 
     return offered_changes(enabled_resources())
-
-
-def _slot(provider: Any, resource: ManagedResource) -> str:
-    if provider.slot is None:
-        return ""
-    return read_spec(resource.kind, resource.spec, provider.slot) or ""
-
-
-def _readings(resource: ManagedResource) -> tuple[ResourceFact, ...]:
-    """What this resource actually does, as its own provider describes it.
-
-    Read from the authored spec rather than the resolved one: these are shown
-    beside "what was found", and resolution is HQ's own work. Comparing a
-    resolved value against an observation would report drift between two things
-    the operator never wrote.
-    """
-
-    return tuple(
-        ResourceFact(label=row.label, desired=row.desired or "", observed=row.observed or "")
-        for row in readout_rows(resource)
-        if row.desired or row.observed
-    )
-
-
-# Shared with the domain view, so two projections of the same declaration
-# cannot disagree about which names a certificate covers.
-_resolved = resolved_spec

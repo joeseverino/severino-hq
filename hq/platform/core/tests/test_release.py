@@ -13,6 +13,7 @@ from django.db.migrations import Migration
 from django.test import TransactionTestCase
 
 from hq.platform.core.management.commands import release
+from hq.platform.core.testing import declare
 
 
 class ReleaseTests(TransactionTestCase):
@@ -92,12 +93,11 @@ class ReleaseReprojectionTests(TransactionTestCase):
     def test_a_release_that_migrates_the_index_leaves_its_rows_to_a_job(self):
         from hq.domains.jobs.models import Job
         from hq.domains.jobs.testing import held_jobs
-        from hq.domains.projects.models import Project
         from hq.platform.application import outbound_work
         from hq.platform.search_index.models import SearchDocument
 
-        project = Project.objects.create(name="Lighthouse")
-        row = SearchDocument.objects.filter(scope="projects", object_id=project.slug)
+        node = declare("lighthouse", "example.device", {"hostname": "alpha"})
+        row = SearchDocument.objects.filter(scope="infrastructure", object_id=node.key)
         call_command("migrate", "search_index", "0008", verbosity=0)
         row.update(body="harbor")
 
@@ -110,5 +110,14 @@ class ReleaseReprojectionTests(TransactionTestCase):
             outbound_work.start_due_at_start()
             jobs.run()
             outbound_work.start_due_at_start()
-        self.assertIn("Lighthouse", row.get().body + row.get().title)
+        self.assertIn("alpha", row.get().body)
         self.assertEqual(Job.objects.filter(kind="search.reproject").count(), 1)
+
+        # The release before, back for a while, drew its own copy of the log, which nothing keeps.
+        SearchDocument.objects.create(scope="audit", object_id="1", body="harbor")
+        with held_jobs() as jobs:
+            outbound_work.start_due_at_start()
+            jobs.run()
+            outbound_work.start_due_at_start()
+        self.assertFalse(SearchDocument.objects.filter(scope="audit").exists())
+        self.assertEqual(Job.objects.filter(kind="search.reproject").count(), 2)

@@ -186,12 +186,7 @@ class SettingTests(PolicyTestCase):
         AgentIdentity.objects.create(client_id="example-agent", granted=["read", "write_projects", "delete_projects"])
 
     def set(self, **overrides):
-        arguments = {
-            "subject": "example-agent",
-            "spec": spec("project.delete"),
-            "rule": Rule.APPROVE,
-            "user": self.user,
-        }
+        arguments = {"subject": "example-agent", "spec": spec("project.delete"), "rule": Rule.APPROVE}
         return set_rule(**{**arguments, **overrides})
 
     def test_a_change_is_audited_once_with_both_sides(self):

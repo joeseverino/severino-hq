@@ -15,7 +15,6 @@
         "issues": "write",
         "merge_queues": "read",
         "metadata": "read",
-        "packages": "read",
         "pull_requests": "write",
         "secret_scanning_alerts": "read",
         "security_events": "read",

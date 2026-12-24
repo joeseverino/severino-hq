@@ -62,6 +62,7 @@ from .asks import Asked, AskedAnswer, Standing, asked_read
 from .command_fields import AmongNow, Choices, Describe, Names
 from .contracts import Effect
 from .derivations import asked_ahead
+from .doors import hq_asks
 from .freshness import CONTROLLER, READ_AGAIN, Freshness, freshness
 from .integration_specs import CapabilitySpec, requested
 from .labels import say
@@ -778,12 +779,15 @@ def ask(
             transaction.on_commit(partial(outbound_work.start_reading, work), robust=True)
     if activity:
         note_activity()
+    latest, by_hq = {"requested_at": now, "traceparent": queued_in()}, hq_asks()
     for kind in kinds or (("",) if connection or every else ()):
         ReadRequest.objects.update_or_create(
             connection_ref=connection,
             kind=kind,
             subject=subject if kind else "",
-            defaults={"requested_at": now, "traceparent": queued_in()},
+            # Asked again by HQ, a person's or an agent's ask is still theirs.
+            defaults=latest if by_hq else {**latest, "by_hq": False},
+            create_defaults={**latest, "by_hq": by_hq},
         )
     rows_asked(kinds, now, connection=connection, every=every, subject=subject)
     if panels:

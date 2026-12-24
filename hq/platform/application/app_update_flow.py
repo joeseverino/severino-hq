@@ -43,8 +43,9 @@ from .card_items import Answer
 from .containers.running import Container, containers
 from .containers.state import ContainerState, HealthCheck
 from .facts import snapshots_of
+from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
-from .github_estate import NO_CAUSE, check_state, check_step, repositories
+from .github_estate import check_state, check_step, repository_for
 from .instance_rows import Carried, Move, Place, Said, Weighed, carried
 from .labels import capfirst, dotted, lower_first, say
 from .projection import projected
@@ -152,11 +153,14 @@ def _kept(state: UpdateState, title: str) -> Read | None:
 
 def _pull_request(state: UpdateState) -> Read:
     if (update := state.update) is not None:
-        return Read(Standing(DONE, update.label, word="Opened", url=update.url, ended=update.opened_at))
+        said = str(dotted(update.label, *update.checks_said.waits))
+        return Read(Standing(DONE, said, word="Opened", url=update.url, ended=update.opened_at))
     asked = _asked(state)
-    if (kept := _kept(state, PULL_REQUEST.title)) is not None:
+    if state.row is not None and (kept := _kept(state, PULL_REQUEST.title)) is not None:
         landed = asked.merge is None or not _ended_badly(asked)
-        return replace(kept, standing=replace(kept.standing, word="Merged")) if landed else kept
+        # Closed, it waits for nothing it did as it was approved.
+        label = "#" + carried(state.row).names["pull_request"].rpartition("#")[2]
+        return Read(replace(kept.standing, note=label, word="Merged" if landed else kept.standing.word), kept.parts)
     if asked.proposal is not None:
         return _proposed(state, asked.proposal, standing_of(asked.run(asked.proposal)))
     if state.kind == UpdateKind.MERGED:
@@ -170,7 +174,7 @@ def _proposed(state: UpdateState, proposal: OperationRequest, stands: Standing) 
 
     if stands.state != DONE:
         return Read(stands)
-    repository = repositories().get(state.managed.repository) if state.managed else None
+    repository = repository_for(state.managed.repository) if state.managed else None
     read_at = repository.observed_at if repository is not None else None
     if (ended := proposal.completed_at) and (read_at is None or read_at < ended):
         return Read(Standing(RUNNING, since=ended, word="Waiting on a reading", url=stands.url))
@@ -182,10 +186,9 @@ def _checks(state: UpdateState) -> Read:
         # HQ merges only a head whose checks passed.
         merged = Read(Standing(DONE, word=check_state("success")[0]))
         return _kept(state, CHECKS.title) or (merged if _asked(state).merge is not None else WAITING)
-    said = update.checks.state if update.checks else ""
-    word, at = check_state(said) if said else ("None reported", IDLE)
-    parts = tuple(map(check_step, update.check_runs))
-    if update.checks is not None and (checks := update.checks_said).why:
+    word, at = check_state(said) if (said := update.checks.state) else ("None reported", IDLE)
+    parts = tuple(map(check_step, update.checks.runs))
+    if (checks := update.checks_said).why:
         # A failure leads to the page that shows it, unless a part already
         # does: the failing check's run among them. A refusal HQ knows says
         # what is wrong in its words; any other names the failing checks
@@ -197,7 +200,7 @@ def _checks(state: UpdateState) -> Read:
         stated = Quoted(checks.why) if checks.why != NO_CAUSE else UNSTATED
         return Read(Standing(at, word=f"{word} at {failing}" if failing else word, url=url, stated=stated), parts)
     passed = f"{sum(part.done for part in parts)} of {len(parts)} passed" if parts else ""
-    ended = max((run.completed_at for run in update.check_runs if run.completed_at), default=None)
+    ended = max((run.completed_at for run in update.checks.runs if run.completed_at), default=None)
     return Read(Standing(at, note=passed, word=word, ended=ended), parts)
 
 
@@ -250,7 +253,7 @@ def _held(state: UpdateState) -> Read:
         return Read(Standing(IDLE, state.unoffered, word="Needs a playbook", url=playbooks), yours=True)
     if approval.login:
         return Read(Standing(FAILED, state.unoffered, word="Login refused"), yours=True)
-    checking = update is not None and (update.checks.state if update.checks else "") != "success"
+    checking = update is not None and update.checks.state != "success"
     word = "" if not approval.held or checking else approval.clears
     url = approval.run.url if approval.held and approval.run else ""
     return Read(Standing(IDLE, approval.said, word=word, url=url), yours=True)
@@ -305,7 +308,7 @@ def _stands_on(state: UpdateState) -> Iterator[Freshness]:
 
     for item in _scope(state).items:
         yield freshness(CONTAINER_KIND, item.running.observed_at)
-    repository = repositories().get(state.managed.repository) if state.managed else None
+    repository = repository_for(state.managed.repository) if state.managed else None
     if repository is not None and _asked(state).apply is None:
         yield repository.reading
 

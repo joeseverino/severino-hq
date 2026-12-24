@@ -24,7 +24,7 @@ runs:
         echo "mise=$mise" >> "$GITHUB_OUTPUT"
     # Only the named tools, each checked against the host's mise.lock as it is
     # downloaded: the host's other tools and its [env] are not this job's.
-    - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+    - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
       env:
         MISE_LOCKED_VERIFY_PROVENANCE: "1"
       with:

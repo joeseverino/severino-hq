@@ -77,7 +77,9 @@ def _after_migrate(sender, using, **kwargs):
     # this app's is the one that answers, so once per run. Every container
     # start migrates, which is also optimize's daily floor. Nothing here may
     # grow with a table's rows: migrate runs before HQ serves, so its cost is
-    # the release's, and work over rows is a job once HQ serves.
+    # the release's, and work over rows is a job once HQ serves. The one
+    # exception is a search index read from its table, built again only where
+    # it does not stand as declared (``search_index.in_place``).
     if sender.name == "hq.platform.core":
         after_migrate(using)
         optimize(using)

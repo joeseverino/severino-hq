@@ -29,15 +29,14 @@ from hq.platform.application.answer_fields import (
 from hq.platform.application.command_fields import Day, Describe, Names, NonEmpty
 from hq.platform.application.contracts import pascal
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.integration_specs import Refused, StoredRead
+from hq.platform.application.integration_specs import StoredRead
 from hq.platform.application.labels import plural
-from hq.platform.application.record_errors import InputError
+from hq.platform.application.record_errors import HostRefusal, InputError, Refused
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, RecordId
 from hq.platform.application.records.links import slugs
 from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind, Mention, Mentions
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import RefusalEnvelope
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import readable_records, reads_whole
 from hq.platform.application.ui import counted
@@ -427,7 +426,7 @@ class DocumentationSynced(DocumentationSync):
     message: CallMessage
 
 
-def sync_documentation(command: DocumentationSyncCommand) -> DocumentationSynced | RefusalEnvelope:
+def sync_documentation(command: DocumentationSyncCommand) -> DocumentationSynced:
     """Validate and atomically synchronize vault metadata into HQ."""
 
     manifest = command.manifest
@@ -438,7 +437,7 @@ def sync_documentation(command: DocumentationSyncCommand) -> DocumentationSynced
     problems = validate_manifest_data(manifest)
     if problems:
         said = f"{counted(len(problems), 'record')} refused. Nothing was synced."
-        return Refused(said, settles=False, details=problems, code=Code.INVALID_INPUT).answer()
+        raise HostRefusal(Refused(said, details=problems, code=Code.INVALID_INPUT))
     if command.prune_orphans and not command.confirm_prune:
         raise InputError("confirm_prune must be true when prune_orphans is true")
 

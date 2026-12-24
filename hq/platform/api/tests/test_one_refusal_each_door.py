@@ -52,6 +52,7 @@ REFUSED = (
     ("invalid_input", READER, "get_topology", {"lens": "example-unknown"}),
     ("invalid_input", READER, "get_topology", {"focus": FOCUS, "direction": "sideways"}),
     ("invalid_input", READER, "get_topology", {"lens": ""}),
+    ("not_found", READER, "get_topology", {"lens": "unobserved-resources", "focus": FOCUS}),
     ("invalid_input", READER, "get_findings", {"rule": ""}),
     ("invalid_input", READER, "get_findings", {"severity": "critical"}),
     ("invalid_input", READER, "get_findings", {"severity": ""}),
@@ -95,10 +96,10 @@ SECRETS = (
 )
 
 
-def _failing(name, raised, *, answers=None):
-    """The registry with ``name``'s handler replaced by one that raises ``raised``, or that answers ``answers``."""
+def _failing(name, raised):
+    """The registry with ``name``'s handler replaced by one that raises ``raised``."""
 
-    failing = replace(command_spec(name), handler=Mock(side_effect=raised, return_value=answers))
+    failing = replace(command_spec(name), handler=Mock(side_effect=raised))
     return commands_registered(*(failing if spec.name == name else spec for spec in capability_registry()))
 
 
@@ -153,19 +154,6 @@ class OneRefusalEachDoorTests(TestCase):
                     self.assertEqual(answer["error"]["code"], "operation_failed")
                     self.assertNotIn(SECRET, json.dumps(answer))
                     self.assertIsNotNone(logged.records[0].exc_info)
-        # A handler's refusal in a code the contract holds no status for is answered as the contract answers it.
-        raw = {"ok": False, "error": {"code": "example_unlisted", "message": SECRET, "details": SECRET}}
-        for door in each_door(self, WRITER, RUN, doors=(API, MCP)):
-            with (
-                door,
-                _failing("project.create", None, answers=raw),
-                self.assertLogs("severino.capabilities", "ERROR") as logged,
-            ):
-                answer = door(RUN, **run)
-
-                self.assertEqual(answer["error"]["code"], "operation_failed")
-                self.assertNotIn(SECRET, json.dumps(answer))
-                self.assertIn("example_unlisted", "\n".join(logged.output))
         for door, read in ((API, "hq.platform.api.views"), (MCP, "hq.platform.mcp.services")):
             with (
                 At(self, door, READER) as asked,

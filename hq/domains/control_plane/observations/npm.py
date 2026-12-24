@@ -12,7 +12,7 @@ from ..certificate_authorities import npm_issuer
 from ..names import normalized_hostname
 from ..permissions import NginxProxyManager
 from .cloudflare import redirect_target
-from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp
+from .contract import ObservationRecord, ObservationSpec, ProxyCertificate, ReadingPart, Stamp
 from .join_keys import Address, Hostname, Upstream
 
 PROVIDER = "npm"
@@ -120,15 +120,6 @@ class NPMAccessPolicy(ObservationRecord):
     implicit_deny: bool = False
 
 
-class NPMCertificateSummary(ObservationRecord):
-    """The certificate a proxy host serves its names with."""
-
-    name: str = ""
-    domains: tuple[str, ...] = ()
-    expires_on: Stamp = None
-    provider: str = ""
-
-
 class ProxyHostRecord(ObservationRecord):
     """One proxy host, by the names NPM gives its settings."""
 
@@ -152,7 +143,7 @@ class ProxyHostRecord(ObservationRecord):
     trust_forwarded_proto: bool = False
     enabled: bool = True
     # None where NPM lists none for the host, or refused the list.
-    certificate: NPMCertificateSummary | None = None
+    certificate: ProxyCertificate | None = None
     access_policy: NPMAccessPolicy | None = None
 
 
@@ -193,10 +184,7 @@ OBSERVATIONS = (
         PROVIDER,
         "NPM certificate",
         CertificateRecord,
-        requires=(
-            NginxProxyManager.CERTIFICATES_VIEW,
-            *(name for part in SERVING_PARTS for name in part.requires),
-        ),
+        requires=(NginxProxyManager.CERTIFICATES_VIEW,),
         parts=SERVING_PARTS,
         title=lambda record: record.name,
         relation="Served with certificate",
@@ -235,7 +223,7 @@ OBSERVATIONS = (
         PROVIDER,
         "NPM access list",
         AccessListRecord,
-        requires=(NginxProxyManager.ACCESS_LISTS_VIEW, *PROTECTED_HOSTS_PART.requires),
+        requires=(NginxProxyManager.ACCESS_LISTS_VIEW,),
         parts=(PROTECTED_HOSTS_PART,),
         title=lambda record: record.name,
         relation="Behind access list",

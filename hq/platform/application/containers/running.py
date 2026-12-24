@@ -54,7 +54,7 @@ lazy from ..attestations import github_source, module_repository
 lazy from ..entity_links import EntityLink, container_link, entity_link
 lazy from ..facts import records_of
 lazy from ..freshness import Freshness, freshness
-lazy from ..github_estate import build_of, repositories
+lazy from ..github_estate import repository_for
 lazy from ..infrastructure import enabled_resources
 lazy from ..inventory import record_token
 lazy from ..machines import Serving, machine as machine_named, served_by
@@ -249,10 +249,10 @@ class ImageStanding(ImageStandingWords):
             return VULNERABLE
         if self.aim is not None:
             return BEHIND
-        if self.built_here or (self.build is not None and self.build.get("signed")):
+        if self.built_here:
             return CURRENT
         if self.repository is not None:
-            return CURRENT if self.repository.deployed_cleanly else UNKNOWN
+            return CURRENT if self.repository.running else UNKNOWN
         if self.unread or not version(self.tag) or self.read_at is None:
             return UNKNOWN
         return CURRENT
@@ -552,8 +552,7 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
         unread=published.unread if published else "",
         read_at=published.read_at if published else None,
         upstream_read_at=upstream.read_at if upstream else None,
-        build=build_of(reference),
-        repository=repositories().get(image.github) if image.github else None,
+        repository=repository_for(image.github),
     )
 
 

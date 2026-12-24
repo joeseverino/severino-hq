@@ -32,7 +32,6 @@ from .labels import restates
 from .moments import Elapsed, Span
 from .projection import projected
 from .quoted import Quoted
-from .record_errors import Sentence, worded
 from .routes import reverse
 from .tone import Phrase, Tone, Toned
 from .ui import button_classes, ended
@@ -41,12 +40,13 @@ lazy from .cadence import every_sweep
 lazy from .facts import stored_snapshots
 lazy from .held_answer import request_url, stands
 lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
+lazy from .record_errors import Refused
 lazy from .refusal_codes import Code
-lazy from .refusal_status import refusal_of, refusal_response, refuse
+lazy from .refusal_status import refusal_response
 lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
-lazy from .web_writes import execute_posted, run_posted, scripted
-lazy from .work_runs import asked_operation
+lazy from .web_writes import run_posted, scripted
+lazy from .work_runs import Problem, asked_operation
 
 if TYPE_CHECKING:
     from .command_routes import Runs
@@ -111,8 +111,9 @@ class Standing:
     since: datetime | None = None
     # How far along, where the work knows.
     percent: int | None = None
-    # The state in words, where the work's own record has them, a ``Phrase``
-    # where they carry their own tone; else ``_state_said``.
+    # The state in words, where the work's own record has them: its declared
+    # state, which its pill draws (``mark``), or a ``Phrase`` where they carry
+    # their own tone; else ``_state_said``.
     word: str = ""
     # The work's own page, where it has one.
     url: str = ""
@@ -130,10 +131,7 @@ class Standing:
     def __post_init__(self) -> None:
         # Every caller says how its work stands through here, so a sentence
         # that only says the state's word again ("Waiting" and "Waiting…") is
-        # dropped once, for every control, and the word stands alone. A
-        # declared state is said in its label and its tone, never its value.
-        if isinstance(self.word, Toned):
-            object.__setattr__(self, "word", Phrase(self.word.label, self.word.tone))
+        # dropped once, for every control, and the word stands alone.
         if restates(self.note, self.label):
             object.__setattr__(self, "note", "")
 
@@ -143,6 +141,8 @@ class Standing:
 
     @property
     def label(self) -> str:
+        if isinstance(self.word, Toned):
+            return Phrase(self.word.label, self.word.tone)
         return self.word or _state_said(self.state)
 
     @property
@@ -159,12 +159,12 @@ class Standing:
 
     @property
     def mark(self) -> Toned | None:
-        """Where it stands as the declared state its pill draws: the one its
-        word names, else the job state that stands so; None while idle."""
+        """Where it stands as the declared state its pill draws: its word's
+        own, else the job state that stands so; None while idle."""
 
-        return next((each for each in (*ApprovalState, *JobState) if each.label == self.word), None) or next(
-            (each for each in JobState if each.stands == self.state and self.state != IDLE), None
-        )
+        if isinstance(self.word, Toned):
+            return self.word
+        return next((each for each in JobState if each.stands == self.state and self.state != IDLE), None)
 
     @property
     def seconds(self) -> int:
@@ -178,15 +178,18 @@ class Standing:
 
     @classmethod
     def of(cls, said: StandingAnswer) -> Standing:
-        """The standing a command answered with ``as_json``."""
+        """The standing ``as_json`` answered, its word the declared state it
+        says, in that state's words and tone, where it says one."""
 
+        words = said["label"], said["tone"]
+        declared = (each for each in (*ApprovalState, *JobState, *Problem) if (each.label, each.tone) == words)
         since = timezone.now() - timedelta(seconds=said["seconds"]) if said["seconds"] else None
         return cls(
             said["state"],
             said["note"],
             since=since,
             percent=said["percent"],
-            word=Phrase(said["label"], said["tone"]),
+            word=next(declared, Phrase(*words)),
             url=said["url"],
             stated=Quoted(said["stated"]),
         )
@@ -379,6 +382,14 @@ class Asked:
         standing = Standing.of(said["standing"]) if "standing" in said else Standing()
         return cls(standing, str(said.get("message", "")))
 
+    def said(self) -> tuple[Refused | None, str]:
+        """The refusal of work that failed as it was asked, and the sentence of any other."""
+
+        note = self.message or self.standing.note
+        if self.standing.state != FAILED:
+            return None, note
+        return Refused(self.standing.note or note, code=Code.WORK_FAILED), ""
+
     def answer(self) -> AskedAnswer:
         return {"ok": True, "standing": self.standing.as_json(), "message": self.message}
 
@@ -421,11 +432,6 @@ class AskMixin:
     def target(self) -> str | None:
         return None
 
-    def cannot(self) -> Sentence:
-        """Why the person cannot ask at all, before anything runs; "" when they can."""
-
-        return worded("")
-
     def answered(self, request: HttpRequest) -> HttpResponse:
         """What the page's script is answered with once the ask ran: the page
         it was pressed on, which draws the control from what is stored."""
@@ -437,29 +443,16 @@ class AskMixin:
         page again (``answered``), or a refusal's sentence. To a plain form
         post: back there, and the ask's sentence."""
 
-        if said := self.cannot():
-            if scripted(request):
-                return refusal_response(refuse(Code.FORBIDDEN, said))
-            messages.error(request, said)
-            return redirect(self.went_back(request))
         # A script's ask is answered with the control drawn again, so its
         # answer's sentence is said only to a plain post, and work that failed
         # as it was asked, which nothing stores, is said as a refusal.
-        call = (request, self.capability, self.payload())
+        ran = run_posted(request, self.capability, self.payload(), target=self.target())
+        refused, note = (ran, "") if isinstance(ran, Refused) else Asked.of(ran.answer).said()
         if scripted(request):
-            answer = run_posted(*call, target=self.target()).answer
-            if not answer.get("ok"):
-                return refusal_response(answer)
-            standing = Asked.of(answer).standing
-            if standing.state == FAILED:
-                return refusal_response(refuse(Code.WORK_FAILED, standing.note))
-            return self.answered(request)
-        result = execute_posted(*call, target=self.target())
-        asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).message))
-        failed = asked.standing.state == FAILED
-        if failed:
-            messages.error(request, asked.standing.note or asked.message)
-        elif not result.get("message") and (note := asked.message or asked.standing.note):
+            return self.answered(request) if refused is None else refusal_response(refused)
+        if refused is not None:
+            messages.error(request, refused.said)
+        elif note:
             messages.success(request, note)
         return redirect(self.went_back(request))
 

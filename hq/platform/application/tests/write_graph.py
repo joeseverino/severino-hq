@@ -17,7 +17,7 @@ CHOKEPOINTS = frozenset(
     {
         "hq.platform.application.web_writes.execute_posted",
         "hq.platform.application.web_writes.run_posted",
-        "hq.platform.application.capabilities.run_capability",
+        "hq.platform.application.capabilities.run_call",
     }
 )
 

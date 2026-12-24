@@ -10,7 +10,7 @@ it is what its reader finds in a record HQ already keeps. A domain declares
 its workflows as it declares its commands, through its integration's
 ``sequences``."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -25,7 +25,7 @@ from .asks import FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
 from .labels import dotted
-from .record_errors import PolicyError, worded
+from .record_errors import Refused
 from .sequence_steps import INSTANCE, OPEN, PERSON, Flow, Lines, Sequence, Step
 from .tone import Tone
 lazy from . import integration_specs
@@ -40,8 +40,8 @@ lazy from .instance_rows import open_row, open_rows
 lazy from .moments import Span, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
-lazy from .resource_operations import serialize_operation
 lazy from .routes import reverse
+lazy from .ui import ended
 lazy from .url_query import with_query
 lazy from .work_runs import standing
 
@@ -238,10 +238,6 @@ class Example:
             raise ValueError(f"An example stands at a step in one of {_OPEN}, or at none once all are done.")
 
 
-# What a press is refused with while the work its step asked is under way, which ends by itself.
-UNDER_WAY: Final = worded("The work this step asks is already under way. Ask again once it ends.")
-
-
 @dataclass(frozen=True, slots=True)
 class Filed:
     """What one subject is read from: its key, the open instance of that key,
@@ -288,6 +284,18 @@ def _unread(steps: tuple[Step, ...], stale: Iterable[datetime]) -> tuple[Step, .
         )
         for step in steps
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _Pressed[Subject]:
+    """The press of one subject: what its work is filed under, what the press
+    names, its way, and whether that waits on the press now (``_yours``)."""
+
+    key: str
+    subject: Subject
+    offer: Offer
+    way: Sequence
+    yours: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,16 +507,17 @@ class SequenceSpec[Subject]:
 
     def live(self, row: WorkflowInstance, reader: Principal | None = None) -> Sequence:
         """The way of the open instance ``row`` as ``reader`` may read it,
-        under the title it was opened with: said by its work alone, or by the
-        request it was opened for, once nothing HQ reads says it (its record
-        is gone), so its page always has one."""
+        named for what it does now, or by the finding it was started from:
+        said by its work alone, or by the request it was opened for, once
+        nothing HQ reads says it (its record is gone), so its page always has one."""
 
         subject = self.being(row, self._holds(reader).get(row.key))
         if subject is not None and (sequence := self.of(subject, row.key)).steps:
             return replace(sequence, about=row.title or sequence.about)
         work = (Step(each.title, standing(each), by=HOST) for each in reversed(row.runs))
         asked = (Step(self.steps[0].title, approval_of(held), held=str(held.pk)) for held in row.requests[:1])
-        return Sequence(row.name, row.title, tuple(work) or tuple(asked))
+        newest = next(iter((*row.runs, *row.requests)), "")
+        return Sequence(row.name, row.title or str(newest), tuple(work) or tuple(asked))
 
     def open(self) -> Mapping[str, WorkflowInstance]:
         """Each open instance of this workflow, by its key."""
@@ -529,20 +538,44 @@ class SequenceSpec[Subject]:
         if self.offering is not None:
             return self.offering(capability, reader, key)
         return {
-            self.instance(key, subject): (integration_specs.Offer(capability, press.target or key),)
-            for key, subject in self._named(key)
-            if (press := self.press(subject)) is not None and press.capability == capability
-            if self._yours(self.of(subject, key), capability)
-            if self.filed_as is None or self.filed_as(subject)
+            each.key: (each.offer,)
+            for each in self._pressed(capability, key=key)
+            if each.yours and (self.filed_as is None or self.filed_as(each.subject))
         }
 
-    def _named(self, instance: str) -> Iterable[tuple[str, Subject]]:
-        """Each subject by its key, or only the one whose work is filed under ``instance``."""
+    def refusing(self, capability: str, call: Named | None = None, key: str = "") -> tuple[str, Refused] | None:
+        """Why no instance offers a press of ``capability`` naming ``call``
+        (any, for None) now, or not the one ``key`` names, in the words of the
+        step that takes it, with the key of the instance that says so. None
+        where one offers it, or none is of a subject with that press."""
 
-        if not instance:
-            return self.now().items()
-        found = self.subject_of(instance)
-        return (found,) if found is not None else ()
+        pressed = tuple(self._pressed(capability, call, key))
+        if not pressed or any(each.yours for each in pressed):
+            return None
+        way = pressed[0].way
+        takes = {step.title for step in self.steps if step.takes == capability}
+        step = next((step for step in way.steps if step.title in takes), way.at)
+        if step is None:
+            return None
+        said = ended(dotted(step.said, step.standing.note))
+        return pressed[0].key, Refused(said, settles=way.under_way)
+
+    def _pressed(self, capability: str, call: Named | None = None, key: str = "") -> Iterator[_Pressed[Subject]]:
+        """Each subject whose press is of ``capability`` naming ``call`` (any,
+        for None), or only the one whose work is filed under ``key``: the one
+        reading of whose turn a press is."""
+
+        if self.press is _no_press:
+            return
+        every = filter(None, (self.subject_of(key),)) if key else self.now().items()
+        for each, subject in every:
+            press, filed = self.press(subject), self.instance(each, subject)
+            if press is None or press.capability != capability or key not in ("", filed):
+                continue
+            offer = integration_specs.Offer(capability, press.target or each)
+            if call is None or offer.takes(call):
+                way = self.of(subject, each)
+                yield _Pressed(filed, subject, offer, way, self._yours(way, capability))
 
     def _yours(self, sequence: Sequence, capability: str) -> bool:
         """Whether ``sequence`` waits on the person's press of ``capability``
@@ -553,29 +586,6 @@ class SequenceSpec[Subject]:
         step = sequence.yours
         declared = self._declared(step) if step is not None else None
         return declared is not None and declared.takes == capability
-
-    def refuse_under_way(self, capability: str, call: Named | None, instance: str = "") -> None:
-        """Refuse a press of ``capability`` naming ``call`` (any, for None)
-        on an instance, the one ``instance`` names where given, whose way the
-        work it asked moves now: answered with that work, which ends by
-        itself, never held for a person or filed where nothing waits on it."""
-
-        if self.press is _no_press:
-            # No subject of it has a press to refuse: its offers are its offering's.
-            return
-        for key, subject in self._named(instance):
-            press = self.press(subject)
-            if press is None or press.capability != capability:
-                continue
-            filed = self.instance(key, subject)
-            if instance not in ("", filed) or (
-                call is not None and not integration_specs.Offer(capability, press.target or key).takes(call)
-            ):
-                continue
-            row = open_row(self.name, filed) if instance else self.open().get(filed)
-            moving = next((work for work in row.runs if work.completed_at is None), None) if row else None
-            if moving is not None and not self._yours(self.of(subject, key), capability):
-                raise PolicyError(UNDER_WAY, details={"holding": serialize_operation(moving)})
 
     def press_url(self, key: str, capability: str, target: Named = "", **query: str | tuple[str, ...]) -> str:
         """The one link to the form of ``capability`` pressed for the instance

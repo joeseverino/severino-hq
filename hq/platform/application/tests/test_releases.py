@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from hq.domains.control_plane.bridge_actions import ACTIONS
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import (
     CONTROLLER_UNIT,
@@ -19,13 +20,14 @@ from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence, error_reads, release_snapshots, releases
 from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.release_measures import ANONYMOUS, SETTLE, UNIT_RUN, Testbed
 from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep_verdict import sweep_due
 from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
 from hq.platform.core.example_estate.docker import UP_FOR, recreated
-from hq.platform.core.example_estate.names import HQ_PULL_HEAD, digest, stamp
+from hq.platform.core.example_estate.names import CONTROLLER, HQ_PULL_HEAD, digest, stamp
 from hq.platform.core.example_estate.sweep import amend, store
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
 from hq.platform.core.models import ReleaseSnapshot
@@ -60,7 +62,10 @@ class ReleaseTests(TestCase):
         hq = internal_principal(doors.CONTROLLER)
         with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
             found = release_snapshots.settle()
-        return release_snapshots.loaded(found) if found is not None else None
+        return release_snapshots.every_reading()[found.commit] if found is not None else None
+
+    def measured_on(self, taken) -> set[Testbed]:
+        return {testbed for testbed, _measure, _subject in taken.totals}
 
     def up(self, started: datetime, read: datetime) -> None:
         """HQ's container, started at ``started``, as a sweep read it at ``read``."""
@@ -91,9 +96,9 @@ class ReleaseTests(TestCase):
         )
 
         # Its start is the running pass's, so no run time is kept of it.
-        runs = [each for each in self.settle().measurements if each.measure == UNIT_RUN.name]
+        runs = [subject for _testbed, measure, subject in self.settle().totals if measure == UNIT_RUN.name]
 
-        self.assertNotIn(CONTROLLER_UNIT, [each.subject for each in runs])
+        self.assertNotIn(CONTROLLER_UNIT, runs)
 
     def test_a_release_keeps_its_rehearsal_at_once_and_production_in_the_pass_due_as_its_container_settles(self):
         store(REHEARSAL_KIND, rehearsal())
@@ -101,7 +106,7 @@ class ReleaseTests(TestCase):
         self.up(started, timezone.now())
         # Everything a sweep reads was read just now, so no sweep is due.
         ProviderInventory.objects.update(read_at=timezone.now(), observed_at=timezone.now())
-        self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL,))
+        self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL})
         settles = started + SETTLE
         self.assertEqual(cadence.next_due(), settles)
         self.assertFalse(sweep_due()["due"])
@@ -119,7 +124,7 @@ class ReleaseTests(TestCase):
         with frozen(now):
             self.up(started, now)
             ProviderInventory.objects.filter(kind__in=read["kinds"]).update(read_at=now, observed_at=now)
-            self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL, Testbed.PRODUCTION))
+            self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL, Testbed.PRODUCTION})
             self.assertFalse(sweep_due()["due"])
 
     # The estate's release went live days ago: the sweep's clocks and the
@@ -157,7 +162,7 @@ class ReleaseTests(TestCase):
                 ReleaseSnapshot.objects.filter(commit=RUNNING).delete()
                 store(REHEARSAL_KIND, held, age=age)
                 taken = self.settle()
-                self.assertEqual(taken and list(taken.pages(Testbed.REHEARSAL)), pages)
+                self.assertEqual(taken and list(taken.pages), pages)
                 self.assertEqual(bool(taken and taken.pages_unread), pages == [])
 
     def test_a_release_its_event_alone_told_is_kept_once_a_read_holds_it(self):
@@ -185,12 +190,12 @@ class ReleaseTests(TestCase):
             repository="example/hq",
         )
 
-        self.assertEqual(self.settle().subject, rehearsals.RUNNING.subject)
+        self.assertIsNotNone(self.settle())
 
     def test_a_commit_deployed_again_keeps_the_rehearsal_of_the_image_it_runs(self):
         store(REHEARSAL_KIND, rehearsal())
         self.up(timezone.now() - timedelta(minutes=61), timezone.now())
-        self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL, Testbed.PRODUCTION))
+        self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL, Testbed.PRODUCTION})
 
         # The same commit composed again, rehearsed, and deployed in its place.
         again = digest("hq", "deployed again")
@@ -220,7 +225,29 @@ class ReleaseTests(TestCase):
         recreated("hq", f"ghcr.io/example/hq:2.4.0@{again}")
         self.up(timezone.now() - timedelta(minutes=65), timezone.now())
 
-        self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/commands/"])
+        self.assertEqual(list(self.settle().pages), ["/commands/"])
+
+    def test_a_release_githubs_page_no_longer_holds_says_what_it_said(self):
+        sweep = next(action for action in ACTIONS if action.name == READINGS_ACTION)
+        held = ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
+        page = next(each for each in held if each["repository"] == "example/hq")
+        newer, live = [each for each in page["deployments"] if each.get("ended_at")][:2]
+        now = timezone.now()
+        ended = {"created_at": stamp(timedelta(days=2)), "ended_at": stamp(timedelta(days=2))}
+        refused = {**live, **ended, "sha": "f" * 40, "state": "failure", "outcome": "refused"}
+
+        def said(*deployments):
+            """What HQ says of both once a sweep read ``deployments`` alone."""
+
+            records = [{**page, "deployments": deployments}, *(each for each in held if each is not page)]
+            with doors.controller("sweep"):
+                sweep.run({"controller-id": CONTROLLER}, {REPOSITORY_KIND: {"ok": True, "records": records}})
+            return [releases.get_release(each["sha"]) for each in (refused, live)], releases.delivery(now)
+
+        records, delivery = said(newer, refused, live)
+        self.assertEqual([each["outcome_said"] for each in records], ["Not deployed", "Replaced"])
+
+        self.assertEqual(said(newer), (records, delivery))
 
     def test_only_the_release_production_runs_says_it_is_live(self):
         said = {item["commit"]: item["outcome_said"] for item in releases.list_releases()["items"]}

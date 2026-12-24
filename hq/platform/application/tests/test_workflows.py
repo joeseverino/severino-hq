@@ -28,7 +28,7 @@ from django.db import transaction
 from django.db.models import F
 from django.test import TestCase, tag
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.database import read_version
@@ -44,18 +44,18 @@ from ..controller import ControllerReport, claim_next_operation, renew_operation
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
+from ..github_estate_testing import check_runs
 from ..held_answer import pending
-from ..instance_rows import close_ended, handed, rows as every_row, steps_said, under_way, way
+from ..instance_rows import asker, close_ended, handed, rows as every_row, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
 from ..resource_operations import follow, refusal
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
-from ..sequence_reads import get_sequence, list_sequences
+from ..sequence_reads import addressed, get_sequence, list_sequences
 from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
-from ..workflow_pages import instance_of
 from .procedures import (
     APP as ELSEWHERE,
     BACK,
@@ -84,9 +84,9 @@ WORKER = "worker-example"
 APPROVE = "app_update.approve"
 HEAD, MOVED, MERGED = "f" * 40, "e" * 40, "c" * 40
 CHECKS = {
-    "passing": {"state": "success", "total": 1, "failing": [], "running": 0},
-    "running": {"state": "pending", "total": 1, "failing": [], "running": 1},
-    "failing": {"state": "failure", "total": 1, "failing": ["scan"], "running": 0},
+    "passing": check_runs(scan="success"),
+    "running": check_runs(scan=""),
+    "failing": check_runs(scan="failure"),
 }
 # The heads of the playbooks' branch HQ reads, each changing the file the previewed playbook runs.
 HEADS = ("a" * 40, "b" * 40)
@@ -152,12 +152,10 @@ def _named(url: str) -> str:
 def _way(name: str, reader: Principal) -> Sequence | None:
     """The way of the instance ``name`` as ``reader`` may read it, or of its subject while no work is filed in it."""
 
-    workflow, _, key = name.partition(":")
-    spec, row = named_spec(workflow), instance_of(name)
-    if row is not None:
-        return way(spec, row, reader)
-    found = spec.subject_of(key, reader)
-    return spec.of(found[1], key) if found is not None else None
+    try:
+        return addressed(name, reader).way
+    except RecordNotFound:
+        return None
 
 
 def _altered(call):
@@ -180,6 +178,26 @@ OPENINGS = {
         ("person_presses_the_first",),
         ("controller_claims_the_merge",),
         ("controller_reports_the_merge", False),
+        ("time_passes", 16),
+    ),
+    "an agent's update whose merge was refused, pressed again by a person": (
+        ("github_reads_the_pull_request", "passing", HEAD),
+        ("agent_asks_to_approve", "agent", HEAD),
+        ("person_decides", _DECISIONS[0]),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", False),
+        ("person_presses_the_first", "app_update:"),
+    ),
+    # Its pull request is unread past its reading's age as the merge's controller goes quiet.
+    "a merge whose controller went quiet while HQ read nothing": (
+        ("github_reads_the_pull_request", "passing", HEAD),
+        ("agent_asks_to_approve", "agent", HEAD),
+        ("person_decides", _DECISIONS[0]),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", False),
+        ("person_presses_the_first", "app_update:"),
+        ("time_passes", 25 * 60),
+        ("controller_claims_the_merge",),
         ("time_passes", 16),
     ),
     "an agent's update approved, merged and applied": (
@@ -331,7 +349,7 @@ if HYPOTHESIS:
             from .test_app_updates import UPDATER, moved, pull
             from .test_github_estate import store as github
 
-            opened = pull(moves=[moved()]) | {"checks": CHECKS[checks], "head": head}
+            opened = pull(moves=[moved()]) | {"check_runs": CHECKS[checks], "head": head}
             github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened])
 
         @precondition(lambda self: self.merged)
@@ -406,7 +424,9 @@ if HYPOTHESIS:
                 if link.capability == decides
             ]
             if links:
-                self._post(links[0].url)
+                # A refusal's note is its asker's alone to read.
+                note = {"note": f"Not now ({self._key()})"} if decides == "approval.reject" else {}
+                self._post(links[0].url, **note)
 
         @precondition(lambda self: self._held())
         @rule()
@@ -465,12 +485,12 @@ if HYPOTHESIS:
             self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),)))
 
         @precondition(lambda self: self._held_runs())
-        @rule(ending=sampled_from(("succeeded", "otherwise", "task_failed")))
+        @rule(ending=sampled_from(("succeeded", "otherwise", "unstated", "task_failed")))
         def worker_reports_a_run(self, ending):
             """The worker's report of the run it holds, as its playbook states
             what it found: a check, the locks that hold off a restart (one
             blocking ``otherwise``), and the machine's start (long before
-            ``otherwise``); the apply, what it released."""
+            ``otherwise``); the apply, what it released; or nothing, ``unstated``."""
 
             run = self._held_runs()[0]
             if ending == "task_failed":
@@ -485,6 +505,8 @@ if HYPOTHESIS:
                 # What its play would change, or did: nothing ``otherwise``.
                 HOST_APPLY.id: {"stated": recap(int(not otherwise))},
             }.get(run.input["operation"], {})
+            if ending == "unstated":
+                stated = {}
             self._acting(lambda: run_ended(str(run.pk), WORKER, **stated))
 
         # What the machine says of its restart.
@@ -657,7 +679,8 @@ if HYPOTHESIS:
                         self._each_says_what_it_waits_on(listed, queue)
                     self.queues[reader.actor] = queue
                 self.listed = {each.row.pk for each in listed.values()}
-                self._holds_are_their_askers()
+                self._presses_wait_their_turn()
+                self._holds_are_their_askers(listed)
             self._runs_are_their_claimants()
             self.judged = self._stands()
 
@@ -677,20 +700,49 @@ if HYPOTHESIS:
                         run_ended(str(run.pk), worker)
                         raise AssertionError(f"{worker} reported a run it holds no lease on, {run.state}")
 
-        def _holds_are_their_askers(self) -> None:
-            """No workflow, by its list, its record or its row, tells an agent of a request another asked for."""
+        def _holds_are_their_askers(self, listed) -> None:
+            """No workflow, by its list, its record or its row, tells an agent
+            of a request another asked for, waiting or decided: neither its
+            note nor how it was decided, nor who asked one nobody approved.
+            Its own asker is told why it was refused."""
 
-            other, waits = self.test.other_agent, pending(principal=self.test.person, limit=None)
-            held = {str(each.pk) for each in waits if each.requested_actor != other.actor}
-            told = [readable_queue(other), list_sequences(principal=other)]
-            for name, key in ApprovalRequest.objects.filter(pk__in=held).values_list(
-                "instance__workflow", "instance__key"
-            ):
-                with suppress(RecordNotFound):
-                    told.append(get_sequence(f"{name}:{key}", principal=other))
-            said = json.dumps(told, default=str)
-            leaked = [pk for pk in held if pk in said]
-            assert not leaked, f"{other.actor} is told of requests {leaked}, which it did not ask for"
+            other = self.test.other_agent
+            queue = readable_queue(other)
+            told, hidden, own = [queue, list_sequences(principal=other)], set(), set()
+            for row in every_row().filter(approvals__isnull=False).distinct():
+                asked = [held for held in row.requests if held.requested_actor == other.actor]
+                own |= {held.decision_note for held in asked}
+                theirs = [held for held in row.requests if held not in asked]
+                # Once it has a run, a change's own workflow is every reader's, and is named by its request.
+                pages = {f"/approvals/{held.pk}" if row.runs else str(held.pk) for held in theirs}
+                hidden |= pages | {held.decision_note for held in theirs}
+                if not asked and not row.runs:
+                    hidden.add(str(row.pk))
+                # The steps that stand as a request does, which its reader alone is told.
+                whole = way(named_spec(row.workflow), row, self.test.person)
+                as_asked = {step.title for step in whole.steps if step.held in {str(held.pk) for held in theirs}}
+                for address in (str(row.pk), row.name):
+                    with suppress(RecordNotFound):
+                        told.append(read := get_sequence(address, principal=other))
+                        words = {step["standing"]["label"] for step in read["steps"] if step["title"] in as_asked}
+                        assert not words & set(ApprovalState.labels), f"{other.actor} is told {words}"
+                if row.ended_at and not row.runs and (held := row.requests[0]) in theirs:
+                    read = get_sequence(str(row.pk), principal=self.test.agent)
+                    assert any(held.decision_note in step["standing"]["note"] for step in read["steps"]), (
+                        f"{held.requested_actor} is not told why {held} was refused"
+                    )
+            said = json.dumps(told, default=str, ensure_ascii=False)
+            leaked = [each for each in hidden - own - {""} if each in said]
+            assert not leaked, f"{other.actor} is told {leaked} of requests it did not ask for"
+            for item in queue:
+                if (each := listed.get(item["instance"])) is None or not each.row.requests:
+                    continue
+                first = each.row.requests[-1]
+                assert (
+                    first.requested_actor == other.actor
+                    or first.state == ApprovalState.APPROVED
+                    or first.requested_actor not in item["asked_by"]
+                ), f"{other.actor} is told who asked {first}, which nobody approved"
 
         def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
             waits = pending(principal=self.test.person, limit=None)
@@ -762,6 +814,20 @@ if HYPOTHESIS:
                             f"{capability} on {named} is filed under {instance}, which offers no such press"
                         )
 
+        def _presses_wait_their_turn(self) -> None:
+            """A press a row once offered opens only while its instance waits on the person, whatever moved it since."""
+
+            for capability, url in self._stale():
+                spec = named_spec(_named(url).partition(":")[0])
+                if spec.offering is not None:
+                    # A finding or a machine offers its own.
+                    continue
+                sequence = _way(_named(url), self.test.person)
+                if sequence is None or sequence.yours is None:
+                    with suppress(HostRefusal):
+                        opened(_named(url), capability, self.test.person)
+                        raise AssertionError(f"{capability} opens on {_named(url)}, which waits on nobody")
+
         @staticmethod
         def _other_commands(reader: Principal, queue, name: str) -> set[str]:
             """The commands the rows offer that ``name`` does not."""
@@ -780,6 +846,12 @@ if HYPOTHESIS:
 
         def _each_says_what_it_waits_on(self, listed, queue) -> None:
             rows = {item["instance"]: item for item in queue if item["instance"]}
+            for name, item in rows.items():
+                # The page names who started it, whoever pressed since; a held request's own row, who asks that.
+                started = asker(listed[name].row, self.test.person) if name in listed and not item["held"] else ""
+                assert not (item["asked_by"] and started) or item["asked_by"] == started, (
+                    f"{name} was started by {started}, and its row names {item['asked_by']}"
+                )
             for name in listed.keys() | rows.keys():
                 sequence = listed[name].sequence if name in listed else _way(name, self.test.person)
                 if sequence is None or _ended(sequence):
@@ -927,11 +999,11 @@ if HYPOTHESIS:
             named = {"target": call.get("target"), "instance": call.get("instance")}
             return self._ask(capability, payload, replace(self.test.person, interface=API_INTERFACE), **named)
 
-        def _post(self, url: str):
+        def _post(self, url: str, **given: str):
             """``url`` pressed as the person's browser presses it: a control
             posts alone, and a form posts what it opens holding, confirmed."""
 
-            sent = {RETRY_KEY_FIELD: self._key(), "__confirm_effect": "on"}
+            sent = {RETRY_KEY_FIELD: self._key(), "__confirm_effect": "on", **given}
             if (name := _named(url)) and url.startswith("/commands/"):
                 capability = urlsplit(url).path.strip("/").split("/")[-1]
                 try:

@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from uuid import NAMESPACE_URL, uuid5, uuid7
+from uuid import NAMESPACE_URL, uuid5
 
 from django.apps import apps
 from django.conf import settings
@@ -33,8 +33,7 @@ lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
-lazy from hq.platform.core.example_estate import new_records, small
-lazy from hq.platform.core.middleware import request_operation
+lazy from hq.platform.core.example_estate import doors, new_records, small
 
 # The owner of the set whose extension demo is being written, set only while one is.
 _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)
@@ -523,7 +522,7 @@ def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
             "Only an extension's demo, while the showcase or standard set writes it, records events made by hand."
         )
     with (
-        request_operation(path, operation_id=uuid7().hex),
+        doors.request(path),
         stamped(lambda _record, _action, _object_type: {"user": owner, "created_at": at}),
     ):
         yield
@@ -663,6 +662,10 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(seeded_updates.updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
+    # HQ's preview of the newest head passed, what it stated left out of its report.
+    "head-untold": _on_estate(lambda owner: example_estate.automation.head_untold(web_principal(owner))),
+    # HQ's preview of the newest head ended, and the apply a person pressed from it runs.
+    "head-applying": _on_estate(lambda owner: example_estate.automation.head_applying(web_principal(owner))),
     # A head whose change to its playbook waits for a person, which HQ has not previewed.
     "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
     # A person's passed preview of a head whose change to its playbook was adopted since, and HQ's preview after it.

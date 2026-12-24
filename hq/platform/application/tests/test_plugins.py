@@ -422,10 +422,10 @@ class AttentionOrderTests(SimpleTestCase):
         return {"finding": finding, "source": source, "source_id": "example"}
 
     def test_within_one_urgency_what_hq_fixes_in_one_press_comes_first(self):
-        from ..integration_specs import Refused
+        from ..record_errors import Refused
 
         def refusal(_capability, target, _given):
-            return Refused("Not now.", settles=False) if target == "refused" else None
+            return Refused("Not now.") if target == "refused" else None
 
         fix = Press("infrastructure.resource.start", "runs")
         old = timezone.now() - timedelta(days=30)

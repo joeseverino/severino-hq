@@ -40,10 +40,11 @@ lazy from .integration_specs import TARGET, capability_fields, capability_schema
 lazy from .labels import capfirst, lower_first, one, say
 lazy from .moments import when
 lazy from .pages import PageAction
+lazy from .resource_operations import serialize_operation
 lazy from .resources import resource_registry
 lazy from .sensitivity import readable_records, reads_whole
 lazy from .tables import Cell
-lazy from .work_runs import operation_cancel, standing as run_standing
+lazy from .work_runs import cancel_action, standing as run_standing
 
 
 @dataclass(frozen=True, slots=True)
@@ -708,7 +709,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     by_person = state in (ApprovalState.APPROVED, ApprovalState.REJECTED)
     sentence = asked(held, principal, shown=shown, who=who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
-    cancel = operation_cancel(queued[0], principal) if queued is not None else None
+    cancel = cancel_action(serialize_operation(queued[0]), principal) if queued is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     decided_by = settler.get(str(held.pk), NOBODY) if by_person else NOBODY

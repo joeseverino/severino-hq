@@ -29,7 +29,7 @@ from .. import automation_adoption
 from ..automation_runs import READ_PROFILE, capability_name, queue_read, run_profile
 from ..automation_sources import HEAD
 from ..cadence import WORKER_WORK, note_automation
-from ..capabilities import run_capability
+from ..capabilities import enveloped, run_capability
 from ..controller import claim_next_operation, claimable
 from ..derivation_testing import frozen
 from ..restart_flow import RESTART
@@ -86,7 +86,7 @@ class RunTurnsTestCase(TestCase):
         payload = {"hosts": list(hosts), "parameters": {}}
         name, key = capability_name(playbook), f"example-{self.keys}"
         with mock.patch("hq.platform.application.capabilities.filed_for", return_value=flow):
-            answer = run_capability(name, payload, principal=principal or self.person, idempotency_key=key).answer
+            answer = enveloped(run_capability(name, payload, principal=principal or self.person, idempotency_key=key))
         self.assertTrue(answer["ok"], answer)
         return OperationRequest.objects.get(pk=answer["operation"]["id"])
 

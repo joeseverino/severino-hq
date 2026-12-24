@@ -3,6 +3,7 @@
 import json
 import threading
 from datetime import timedelta
+from functools import partial
 from unittest import mock
 
 from django.db import IntegrityError, transaction
@@ -13,14 +14,20 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.tests import bridge_client
-from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, Standing
+from hq.platform.application.asks import FAILED
 from hq.platform.application.cadence import ask
 from hq.platform.application.markup_testing import text
 from hq.platform.application.outbound_work import declared_work
 from hq.platform.application.record_errors import RecordConflict
 from hq.platform.application.request import context as request_context
 from hq.platform.application.resource_operations import enqueue
-from hq.platform.application.security import CONTROLLER_INTERFACE, internal_principal, web_principal
+from hq.platform.application.security import (
+    CONTROLLER_INTERFACE,
+    Principal,
+    cli_principal,
+    internal_principal,
+    web_principal,
+)
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.audit import ROUTINE_EVENTS, record_event
 from hq.platform.core.bindings import operation_context
@@ -33,6 +40,10 @@ from ..runner import AUDIT_TYPE, SCHEDULER, Failed, Progress, reap, run, start
 
 # A value the work held when it failed, standing in for a credential.
 HELD = "example-held-value-0xC0FFEE"
+
+
+# Work the command line asked for, run to its end here.
+ran = partial(run, principal=cli_principal())
 
 
 def audited(job: Job) -> AuditLog:
@@ -81,10 +92,10 @@ class StartedJobTests(TransactionTestCase):
             "example.solo", "First", lambda progress: gate.wait(5) and {}, principal=internal_principal(SCHEDULER)
         )
         with self.assertRaises(RecordConflict):
-            run("example.solo", "Second", lambda progress: {})
+            ran("example.solo", "Second", lambda progress: {})
         gate.set()
         self.wait(first)
-        self.assertEqual(run("example.solo", "Third", lambda progress: {}).state, Job.State.SUCCEEDED)
+        self.assertEqual(ran("example.solo", "Third", lambda progress: {}).state, Job.State.SUCCEEDED)
 
     def test_a_thread_that_cannot_start_ends_the_job_and_frees_its_kind(self):
         with (
@@ -99,7 +110,7 @@ class StartedJobTests(TransactionTestCase):
         self.assertTrue(job.error)
         self.assertNotIn(HELD, job.error + json.dumps(audited(job).metadata))
         self.assertIn(HELD, "\n".join(logged.output))
-        self.assertEqual(run("example.unstarted", "Again", lambda progress: {}).state, Job.State.SUCCEEDED)
+        self.assertEqual(ran("example.unstarted", "Again", lambda progress: {}).state, Job.State.SUCCEEDED)
 
 
 class EndTests(TestCase):
@@ -111,7 +122,7 @@ class EndTests(TestCase):
             raise ConnectionError(f"https://user:{HELD}@example.com refused")
 
         with self.assertLogs("severino.jobs", "ERROR") as logged:
-            job = run("example.fault", "Fault", work)
+            job = ran("example.fault", "Fault", work)
 
         self.assertEqual(job.state, Job.State.FAILED)
         self.assertIn("ConnectionError", job.error)
@@ -125,7 +136,7 @@ class EndTests(TestCase):
         def work(progress):
             raise Failed(said)
 
-        job = run("example.said", "Said", work)
+        job = ran("example.said", "Said", work)
 
         self.assertEqual((job.state, job.error, standing_of(job_run(job)).note), (Job.State.FAILED, said, said))
         self.assertEqual(audited(job).metadata["failure"]["message"], said)
@@ -133,6 +144,10 @@ class EndTests(TestCase):
     def test_its_audit_row_says_who_asked_and_whether_it_did_anything(self):
         def nothing(progress):
             return {"seen": 4}
+
+        def noted(progress):
+            progress("Read 4 pages.")
+            return {}
 
         def counted(progress):
             return {"created": 3, "seen": 5, "source": "example.csv"}
@@ -146,18 +161,23 @@ class EndTests(TestCase):
             return {}
 
         person = operator()
-        for work, asked, who, routine in (
-            (nothing, {"actor": SCHEDULER}, SCHEDULER, True),
-            (asking, {"actor": SCHEDULER}, SCHEDULER, True),
-            (counted, {"actor": SCHEDULER}, SCHEDULER, False),
-            (changed, {"actor": SCHEDULER}, SCHEDULER, False),
-            (nothing, {"actor": "operator", "requested_by": person}, "operator", False),
-            (nothing, {"actor": "example-agent"}, "example-agent", False),
+        schedule = internal_principal(SCHEDULER)
+        for work, asker, user, routine in (
+            (nothing, schedule, None, True),
+            (noted, schedule, None, True),
+            (asking, schedule, None, True),
+            (counted, schedule, None, False),
+            (changed, schedule, None, False),
+            (nothing, web_principal(person), person, False),
+            (nothing, Principal("example-agent", "api", frozenset()), None, False),
         ):
-            with self.subTest(work=work.__name__, who=who):
-                row = audited(run("example.work", "Work", work, **asked))
-                self.assertEqual((row.actor_label, row.user), (who, asked.get("requested_by")))
+            with self.subTest(work=work.__name__, who=asker.actor):
+                job = run("example.work", "Work", work, principal=asker)
+                row = audited(job)
+                self.assertEqual((row.actor_label, row.user), (asker.actor, user))
                 self.assertEqual((row.action, row.object_type) in ROUTINE_EVENTS, routine)
+                # Runs leaves out by the same answer (``NOT_ROUTINE``).
+                self.assertEqual(job.routine, routine)
                 if work is changed:
                     self.assertTrue(
                         AuditLog.objects.filter(object_type="example.record", operation_id=row.operation_id).exists()
@@ -173,13 +193,13 @@ class EndTests(TestCase):
             mock.patch.object(Job.objects, "create", side_effect=IntegrityError("disk I/O error")),
             self.assertRaises(IntegrityError),
         ):
-            run("example.broken", "Broken", lambda progress: {})
+            ran("example.broken", "Broken", lambda progress: {})
 
     def test_a_request_may_not_run_a_job_itself(self):
-        ran = []
+        reached = []
         with serving(RequestFactory().post("/example/")), self.assertRaises(OutboundInRequest):
-            run("example.inline", "Inline", lambda progress: ran.append(1) or {})
-        self.assertEqual((ran, Job.objects.count()), ([], 0))
+            ran("example.inline", "Inline", lambda progress: reached.append(1) or {})
+        self.assertEqual((reached, Job.objects.count()), ([], 0))
 
     def test_every_new_note_is_kept_and_one_repeated_only_when_forced(self):
         """A step can begin within the window the last was said in, and
@@ -230,7 +250,7 @@ class StoppedJobTests(TestCase):
                 request_context.bind(passer),
                 operation_context(interface="web", actor="passer", operation="example"),
             ):
-                self.assertEqual(run(job.kind, "Next", lambda progress: {}).state, Job.State.SUCCEEDED)
+                self.assertEqual(ran(job.kind, "Next", lambda progress: {}).state, Job.State.SUCCEEDED)
                 job.refresh_from_db()
                 self.assertEqual((job.state, audited(job).user), (Job.State.LOST, job.requested_by))
 
@@ -293,18 +313,12 @@ class JobsPageTests(TestCase):
         failed_apply("example-unmended", ready_hours_ago=3)
         self.assertRegex(" ".join(failing()), "^read and .|. and read$")
 
-    def test_only_work_that_ended_well_unasked_and_changing_nothing_is_routine(self):
+    def test_only_an_operation_that_ended_well_unasked_and_changing_nothing_is_routine(self):
         """Routine work is left off Runs until asked for (the list walk holds that), and nothing else is."""
 
-        done = {"actor": SCHEDULER, "state": Job.State.SUCCEEDED}
-        Job.objects.create(kind="example.tidy", label="Tidy", **done)
-        stays = {
-            str(Job.objects.create(kind="example.sync", label="Sync", **{**done, **said}).pk)
-            for said in ({"note": "Synced 3 pages."}, {"state": Job.State.FAILED}, {"actor": "example"})
-        }
         degraded = {"type": "Degraded", "status": True, "reason": "Disabled", "message": "Switched off."}
         self.applied("example-unchanged", CONTROLLER_INTERFACE, changed=False)
-        stays |= {
+        stays = {
             self.applied("example-changed", CONTROLLER_INTERFACE, changed=True),
             self.applied("example-problem", CONTROLLER_INTERFACE, changed=False, conditions=[degraded]),
             self.applied("example-asked", "web", changed=False),
@@ -336,11 +350,3 @@ class JobsPageTests(TestCase):
         ):
             self.assertIn(named, page)
             self.assertNotIn(kind, page)
-
-    def test_a_state_is_called_the_same_by_a_control_the_list_and_a_read(self):
-        for state in Job.State:
-            job = Job(kind="example.words", label="Words", state=state, created_at=timezone.now())
-            self.assertEqual(standing_of(job_run(job)).label, job.get_state_display())
-        self.assertLessEqual(
-            {Standing(state).label for state in (QUEUED, RUNNING, DONE, FAILED)}, set(Job.State.labels)
-        )

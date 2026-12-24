@@ -8,7 +8,7 @@ without the other, with an arrow saying it too. Each row is the link to the othe
 box), then each value the edge carries with its kind and the reading's age,
 or its detail. A row holds
 direction, label, url, other_link.label and kind_label, state, entities,
-detail, observed_age and observed_at, as TopologyView.node_items builds it.
+detail, observed_age and observed_at, as TopologyView.detail builds it.
 {% endcomment %}{% regroup relations by direction as relation_groups %}
 <div class="relation-list">
   {% for group in relation_groups %}

@@ -86,7 +86,7 @@ func (g *githubRepository) pullAlerts(ctx context.Context, pulls []runtime.GitHu
 		return nil
 	}
 	for i := range pulls {
-		if held, ok := g.alerted[pulls[i].Number]; ok && held.Head == pulls[i].Head && pulls[i].Checks != nil && pulls[i].Checks.Running == 0 {
+		if held, ok := g.alerted[pulls[i].Number]; ok && held.Head == pulls[i].Head && checksEnded(pulls[i].CheckRuns) {
 			if slices.EqualFunc(held.CheckRuns, pulls[i].CheckRuns, sameCheck) {
 				pulls[i].Alerts = map[string]map[string]int{string(runtime.PartCodeScanning): held.CodeScanning}
 				continue

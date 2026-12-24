@@ -1272,39 +1272,6 @@ func (e DeploymentStatusState) Valid() bool {
 	}
 }
 
-// Defines values for DiffEntryStatus.
-const (
-	Added     DiffEntryStatus = "added"
-	Changed   DiffEntryStatus = "changed"
-	Copied    DiffEntryStatus = "copied"
-	Modified  DiffEntryStatus = "modified"
-	Removed   DiffEntryStatus = "removed"
-	Renamed   DiffEntryStatus = "renamed"
-	Unchanged DiffEntryStatus = "unchanged"
-)
-
-// Valid indicates whether the value is a known member of the DiffEntryStatus enum.
-func (e DiffEntryStatus) Valid() bool {
-	switch e {
-	case Added:
-		return true
-	case Changed:
-		return true
-	case Copied:
-		return true
-	case Modified:
-		return true
-	case Removed:
-		return true
-	case Renamed:
-		return true
-	case Unchanged:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for EnvironmentApprovalsState.
 const (
 	EnvironmentApprovalsStateApproved EnvironmentApprovalsState = "approved"
@@ -2822,17 +2789,6 @@ type DeploymentStatus struct {
 // DeploymentStatusState The state of the status.
 type DeploymentStatusState string
 
-// DiffEntry Diff Entry
-type DiffEntry struct {
-	Additions int             `json:"additions"`
-	Deletions int             `json:"deletions"`
-	Filename  string          `json:"filename"`
-	Status    DiffEntryStatus `json:"status"`
-}
-
-// DiffEntryStatus defines model for DiffEntry.Status.
-type DiffEntryStatus string
-
 // EmptyObject An object without any properties.
 type EmptyObject = map[string]any
 
@@ -3142,11 +3098,7 @@ type PublicUser struct {
 
 // PullRequest Pull requests let you tell others about changes you've pushed to a repository on GitHub. Once a pull request is sent, interested parties can review the set of changes, discuss potential modifications, and even push follow-up commits if necessary.
 type PullRequest struct {
-	Base struct {
-		Ref string `json:"ref"`
-	} `json:"base"`
-	ChangedFiles int `json:"changed_files"`
-	Head         struct {
+	Head struct {
 		Sha string `json:"sha"`
 	} `json:"head"`
 	HTMLURL string `json:"html_url"`
@@ -3613,9 +3565,6 @@ type ActionsListArtifactsForRepoParams struct {
 type ActionsListWorkflowRunsForRepoParams struct {
 	// Branch Returns workflow runs associated with a branch. Use the name of the branch of the `push`.
 	Branch *string `form:"branch,omitempty" json:"branch,omitempty"`
-
-	// HeadSha Only returns workflow runs that are associated with the specified `head_sha`.
-	HeadSha *string `form:"head_sha,omitempty" json:"head_sha,omitempty"`
 
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
@@ -4167,12 +4116,6 @@ type PullsCreateJSONBody struct {
 
 	// Title The title of the new pull request. Required unless `issue` is specified.
 	Title string `json:"title,omitempty"`
-}
-
-// PullsListFilesParams defines parameters for PullsListFiles.
-type PullsListFilesParams struct {
-	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
-	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
 
 // PullsMergeJSONBody defines body for PullsMerge for application/json ContentType.
@@ -5033,12 +4976,6 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	PullsCreate(ctx context.Context, owner string, repo string, body PullsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PullsGet performs a GET /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsGet` operationId) request.
-	PullsGet(ctx context.Context, owner string, repo string, pullNumber string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// PullsListFiles performs a GET /repos/{owner}/{repo}/pulls/{pull_number}/files (the `PullsListFiles` operationId) request.
-	PullsListFiles(ctx context.Context, owner string, repo string, pullNumber string, params *PullsListFilesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// PullsMergeWithBody performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
 	// with any type of body and a specified content type.
 	PullsMergeWithBody(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -5848,32 +5785,6 @@ func (c *Client) PullsCreate(ctx context.Context, owner string, repo string, bod
 	return c.Client.Do(req)
 }
 
-// PullsGet performs a GET /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsGet` operationId) request.
-func (c *Client) PullsGet(ctx context.Context, owner string, repo string, pullNumber string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPullsGetRequest(c.Server, owner, repo, pullNumber)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// PullsListFiles performs a GET /repos/{owner}/{repo}/pulls/{pull_number}/files (the `PullsListFiles` operationId) request.
-func (c *Client) PullsListFiles(ctx context.Context, owner string, repo string, pullNumber string, params *PullsListFilesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPullsListFilesRequest(c.Server, owner, repo, pullNumber, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // PullsMergeWithBody performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) PullsMergeWithBody(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -6630,18 +6541,6 @@ func NewActionsListWorkflowRunsForRepoRequest(server string, owner string, repo 
 		if params.Branch != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "branch", *params.Branch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.HeadSha != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "head_sha", *params.HeadSha, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -9005,129 +8904,6 @@ func NewPullsCreateRequestWithBody(server string, owner string, repo string, con
 	return req, nil
 }
 
-// NewPullsGetRequest constructs an http.Request for the PullsGet method
-func NewPullsGetRequest(server string, owner string, repo string, pullNumber string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "pull_number", pullNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/pulls/" + pathParam2
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewPullsListFilesRequest constructs an http.Request for the PullsListFiles method
-func NewPullsListFilesRequest(server string, owner string, repo string, pullNumber string, params *PullsListFilesParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "pull_number", pullNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/pulls/" + pathParam2 + "/files"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.PerPage != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewPullsMergeRequest calls the generic PullsMerge builder with application/json body
 func NewPullsMergeRequest(server string, owner string, repo string, pullNumber string, body PullsMergeJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -9999,16 +9775,6 @@ type ClientWithResponsesInterface interface {
 	// PullsCreateWithResponse performs a POST /repos/{owner}/{repo}/pulls (the `PullsCreate` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	PullsCreateWithResponse(ctx context.Context, owner string, repo string, body PullsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsCreateReply, error)
-
-	// PullsGetWithResponse performs a GET /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsGet` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	PullsGetWithResponse(ctx context.Context, owner string, repo string, pullNumber string, reqEditors ...RequestEditorFn) (*PullsGetReply, error)
-
-	// PullsListFilesWithResponse performs a GET /repos/{owner}/{repo}/pulls/{pull_number}/files (the `PullsListFiles` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	PullsListFilesWithResponse(ctx context.Context, owner string, repo string, pullNumber string, params *PullsListFilesParams, reqEditors ...RequestEditorFn) (*PullsListFilesReply, error)
 
 	// PullsMergeWithBodyWithResponse performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
 	// with any type of body and a specified content type.
@@ -12232,88 +11998,6 @@ func (r PullsCreateReply) ContentType() string {
 	return ""
 }
 
-type PullsGetReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *PullRequest
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r PullsGetReply) GetJSON200() *PullRequest {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r PullsGetReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r PullsGetReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r PullsGetReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r PullsGetReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type PullsListFilesReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *[]DiffEntry
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r PullsListFilesReply) GetJSON200() *[]DiffEntry {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r PullsListFilesReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r PullsListFilesReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r PullsListFilesReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r PullsListFilesReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type PullsMergeReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13312,28 +12996,6 @@ func (c *ClientWithResponses) PullsCreateWithResponse(ctx context.Context, owner
 		return nil, err
 	}
 	return ParsePullsCreateReply(rsp)
-}
-
-// PullsGetWithResponse performs a GET /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsGet` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) PullsGetWithResponse(ctx context.Context, owner string, repo string, pullNumber string, reqEditors ...RequestEditorFn) (*PullsGetReply, error) {
-	rsp, err := c.PullsGet(ctx, owner, repo, pullNumber, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParsePullsGetReply(rsp)
-}
-
-// PullsListFilesWithResponse performs a GET /repos/{owner}/{repo}/pulls/{pull_number}/files (the `PullsListFiles` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) PullsListFilesWithResponse(ctx context.Context, owner string, repo string, pullNumber string, params *PullsListFilesParams, reqEditors ...RequestEditorFn) (*PullsListFilesReply, error) {
-	rsp, err := c.PullsListFiles(ctx, owner, repo, pullNumber, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParsePullsListFilesReply(rsp)
 }
 
 // PullsMergeWithBodyWithResponse performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
@@ -14791,58 +14453,6 @@ func ParsePullsCreateReply(rsp *http.Response) (*PullsCreateReply, error) {
 			return nil, err
 		}
 		response.JSON201 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParsePullsGetReply parses an HTTP response from a PullsGetWithResponse call
-func ParsePullsGetReply(rsp *http.Response) (*PullsGetReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &PullsGetReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest PullRequest
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParsePullsListFilesReply parses an HTTP response from a PullsListFilesWithResponse call
-func ParsePullsListFilesReply(rsp *http.Response) (*PullsListFilesReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &PullsListFilesReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest []DiffEntry
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
 
 	}
 

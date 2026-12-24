@@ -10,13 +10,14 @@ from datetime import timedelta
 from django.utils import timezone
 
 from hq.domains.assets.models import Asset
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND, WORKFLOW_RUN_KIND
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work
-from hq.platform.application.release_delivery import UNTRIED
+from hq.platform.application.github_estate_testing import check_runs
+from hq.platform.application.releases import UNTRIED
 from hq.platform.core.example_estate import automation, failures, records, work
-from hq.platform.core.example_estate.names import GITHUB_LOGIN, UPDATER, ZONE, hexed, iso
+from hq.platform.core.example_estate.names import GITHUB, GITHUB_LOGIN, UPDATER, ZONE, hexed, iso
 from hq.platform.core.example_estate.sweep import amend
 
 # The repository opted in to updates, and the one whose default branch fails.
@@ -50,8 +51,9 @@ UNFILED = (4, "APC <outlet>", "Replacement UPS battery", "hardware", "54.99", 80
 def planted(owner) -> None:
     """All of it, on the estate ``owner`` owns."""
 
-    amend(REPOSITORY_KIND, change=open_work(UPDATED), repository=f"example/{UPDATED}")
-    amend(REPOSITORY_KIND, change=failing(FAILING), repository=f"example/{FAILING}")
+    _holds(UPDATED, open_work(UPDATED))
+    _holds(FAILING, failing(FAILING))
+    amend(REPOSITORY_KIND, change=published, repository="example/dotfiles")
     _releases()
     automation.unsettled(owner)
     _jobs()
@@ -110,6 +112,35 @@ def _jobs() -> None:
         )
 
 
+def _holds(name: str, held: dict) -> None:
+    """The repository ``name`` holding ``held``, its pull requests and runs in the readings of their own."""
+
+    named = {"connection_ref": GITHUB, "repository": f"example/{name}"}
+    for part, kind in (("pull_requests", PULL_REQUEST_KIND), ("runs", WORKFLOW_RUN_KIND)):
+        if part in held:
+            amend(kind, *({**named, **each} for each in held.pop(part)), change=lambda _each: None, **named)
+    amend(REPOSITORY_KIND, change=held, **named)
+
+
+def published(record: dict) -> dict:
+    """``record`` as a public repository's, which GitHub gives more features
+    and the standard judges by more checks, each of them met."""
+
+    features = {
+        "dependabot_security_updates": "disabled",
+        "secret_scanning": "enabled",
+        "secret_scanning_push_protection": "enabled",
+        "secret_scanning_validity_checks": "enabled",
+    }
+    return {
+        **record,
+        "private": False,
+        "access": {**record["access"], "visibility": "public", "allowed_actions": "local_only", "security": features},
+        "rules": {"pull_request": True, "blocks_force_push": True, "blocks_deletion": True},
+        "alerts": {"dependabot": {}, "code_scanning": {}},
+    }
+
+
 def failing(name: str) -> dict:
     """What GitHub holds of ``name``: its default branch's checks failed, an
     alert a released version fixes, and a pull request's composition failed."""
@@ -144,13 +175,9 @@ def failing(name: str) -> dict:
         "error": "License denied",
         "log": ["example-lib 1.2.0: GPL-3.0"],
     }
-    failed["checks"] = {
-        "state": "failure",
-        "total": 5,
-        "failing": ["License", "Scan"],
-        "running": 0,
-        "failures": {"License": denied, "Scan": failure},
-    }
+    passed = dict.fromkeys(("Lint", "Test", "Build"), "success")
+    failed["check_runs"] = check_runs(**passed, License="failure", Scan="failure")
+    failed["failures"] = {"License": denied, "Scan": failure}
     # A critical alert a released version fixes, so the queue asks for
     # it, among alerts too slight for the queue.
     failed["alerts"] = {"dependabot": {"critical": 1}, "code_scanning": {"low": 2}}
@@ -215,8 +242,10 @@ def open_work(name):
                 "updated_at": iso(timedelta(days=1)),
                 "head": hexed("update", name, length=40),
                 "branch": "renovate/thumbnailer-3.x",
+                "base_branch": "main",
+                "mergeable_state": "dirty",
                 "labels": ["dependencies"],
-                "checks": {"state": "success", "total": 4, "failing": [], "running": 0, "names": ["lint", "test"]},
+                "check_runs": check_runs(lint="success", test="success"),
             },
             {
                 "number": 42,
@@ -230,19 +259,13 @@ def open_work(name):
                 "branch": "renovate/photo-uploader-2.x",
                 "labels": ["dependencies"],
                 # Its lock did not move with it, as the update run said.
-                "checks": {
-                    "state": "failure",
-                    "total": 4,
-                    "failing": ["test"],
-                    "running": 0,
-                    "names": ["lint", "test"],
-                    "failures": {
-                        "test": {
-                            "step": "Install tools",
-                            "error": "The process '/home/runner/.local/bin/mise' failed with exit code 1",
-                            "log": ["mise ERROR Failed to install photo-uploader@2.0.0: not in the lockfile"],
-                        }
-                    },
+                "check_runs": check_runs(lint="success", test="failure"),
+                "failures": {
+                    "test": {
+                        "step": "Install tools",
+                        "error": "The process '/home/runner/.local/bin/mise' failed with exit code 1",
+                        "log": ["mise ERROR Failed to install photo-uploader@2.0.0: not in the lockfile"],
+                    }
                 },
                 "artifact_problem": ["mise ERROR cannot lock photo-uploader: not configured in this project"],
             },
@@ -257,7 +280,7 @@ def open_work(name):
                 "head": hexed("draft", name, length=40),
                 "branch": "thumbnail-size",
                 "labels": [],
-                "checks": {"state": "pending", "total": 2, "failing": [], "running": 1, "names": ["lint", "test"]},
+                "check_runs": check_runs(lint="success", test=""),
             },
             {
                 "number": 44,
@@ -271,22 +294,40 @@ def open_work(name):
                 "branch": "resize-on-upload",
                 "labels": [],
                 "mergeable_state": "blocked",
-                "checks": {
-                    "state": "failure",
-                    "total": 2,
-                    "failing": ["test"],
-                    "running": 0,
-                    "names": ["lint", "test"],
-                    "failures": {
-                        "test": {
-                            "step": "Run tests",
-                            "error": "Process completed with exit code 1.",
-                            "log": ["FAILED tests/test_resize.py::test_keeps_aspect - assert 120 == 160"],
-                        }
-                    },
+                "check_runs": check_runs(lint="success", test="failure"),
+                "failures": {
+                    "test": {
+                        "step": "Run tests",
+                        "error": "Process completed with exit code 1.",
+                        "log": ["FAILED tests/test_resize.py::test_keeps_aspect - assert 120 == 160"],
+                    }
                 },
                 "alerts": {"code_scanning": {"high": 1}},
             },
+            # One for each other wait GitHub answers, a word HQ has none for among them.
+            *(
+                {
+                    "number": 45 + at,
+                    "title": f"Sort albums by {by}",
+                    "url": f"{url}/pull/{45 + at}",
+                    "author": GITHUB_LOGIN,
+                    "updated_at": iso(timedelta(days=at + 1)),
+                    "head": hexed("sort", name, by, length=40),
+                    "branch": f"sort-by-{by}",
+                    "base_branch": "main",
+                    "mergeable_state": merge,
+                    "review_state": review,
+                    "check_runs": check_runs(lint="success", test="success"),
+                }
+                for at, (by, merge, review) in enumerate(
+                    (
+                        ("date", "dirty", "review_required"),
+                        ("place", "blocked", "changes_requested"),
+                        ("size", "blocked", "approved"),
+                        ("name", "merge_queue_full", ""),
+                    )
+                )
+            ),
         ],
         # Each workflow's newest run: the default branch's build passing, a
         # release still going, and a nightly check that passed on an older commit.

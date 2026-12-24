@@ -17,6 +17,7 @@ from ..findings import steps as finding_steps
 from ..findings.told import FINDING, Told
 from ..json_schemas import Written
 from ..policy_links import PolicyName
+from ..reach import NETWORKS
 from ..tone import Tone
 from ..ui import ended
 from ..workflows import WrittenAction
@@ -24,7 +25,6 @@ from .catalog import AUTHORITY_LABELS, EVIDENCE_LABELS
 from .contracts import GRANT_MODELS, ConnectionFact, ConnectionLink
 from .credential_sight import SightState
 from .lifecycle import Lifecycle
-from .reach import NETWORK_LABELS
 
 
 class TallyPart(TypedDict):
@@ -249,7 +249,7 @@ class ReachMachinePart(TypedDict):
 
 class ReachPart(TypedDict):
     network: Annotated[
-        str | None, Describe(f"The network it is reached over: {listed(NETWORK_LABELS)}; null when not known.")
+        str | None, Describe(f"The network it is reached over: {listed(NETWORKS)}; null when not known.")
     ]
     label: Annotated[str | None, Describe("That network, in words; null when not known.")]
     summary: Annotated[str | None, Describe("How it is reached, in one line; null when not known.")]

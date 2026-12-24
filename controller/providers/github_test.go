@@ -113,7 +113,7 @@ func TestEveryGitHubReadIsUnderATokenForItAlone(t *testing.T) {
 			}
 			minted[ask.sent] = true
 		}
-		if !strings.Contains(ask.request, " api.github.com/") && !strings.Contains(ask.request, " ghcr.io/") && ask.credential != "" {
+		if !strings.Contains(ask.request, " api.github.com/") && ask.credential != "" {
 			t.Errorf("%s was sent a credential", ask.request)
 		}
 		if ask.holds == "" {
@@ -287,8 +287,8 @@ func TestFailingJobsReadOnlyTheLogsKept(t *testing.T) {
 			read++
 		}
 	}
-	if len(record.Checks.Failures) != githubFailuresKept || read != githubFailuresKept {
-		t.Errorf("kept %d, read %d", len(record.Checks.Failures), read)
+	if len(record.Failures) != githubFailuresKept || read != githubFailuresKept {
+		t.Errorf("kept %d, read %d", len(record.Failures), read)
 	}
 }
 
@@ -363,7 +363,7 @@ func TestAFailedJobsSealedLogsSayWhy(t *testing.T) {
 			app.GitHubApp.FailureLogIdentity = secret.New(controller.String())
 			e.held = supplied(app)
 			report := e.read(runtime.ResourceKindGitHubRepository)
-			failure := report.Records[0].(runtime.GitHubRepositoryRecord).Checks.Failures["Build HQ"]
+			failure := report.Records[0].(runtime.GitHubRepositoryRecord).Failures["Build HQ"]
 			if at := lacks("withheld", asJSON(test.want), asJSON(failure.Withheld)); at != "" {
 				t.Error(at)
 			}

@@ -790,6 +790,16 @@ PAGE_SECTIONS_STATES = {
             )
         },
     ),
+    # Headings a playbook or a person wrote: a role's task, twice, and figures, marks or another script alone.
+    "named": Example(
+        "{% page_sections sections %}",
+        lambda: {
+            "sections": tuple(
+                Section(heading, Readout("changed: [example-host-01]"), folded=True)
+                for heading in ("example_role : Copy", "example_role : Copy", "2024", "***", "Пример")
+            )
+        },
+    ),
     # Figures that lead on keep their heading; a line of counts and a run of charts name themselves.
     "charts": Example(
         "{% page_sections sections %}",

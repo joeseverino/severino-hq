@@ -16,7 +16,8 @@ from django.conf import settings
 
 from tools import task
 from tools.browser import probes
-from tools.look.asked import _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
+from tools.look import kept as kept_bases
+from tools.look.asked import _CLOCK, _FINDINGS, _SHOTS, KEEP_BASE, NOT_AT_BASE, _asked, this_run
 from tools.look.report import Found, Measured, read_looked
 from tools.task import PREFIX
 
@@ -139,6 +140,22 @@ def kept_own(
     return sorted(kept)
 
 
+def commit_asked(ref: str) -> str:
+    """The commit ``--base`` names, refused when it names none."""
+
+    try:
+        return task.commit_of(ref, Path(settings.BASE_DIR).resolve())
+    except task.RefError as error:
+        raise AssertionError(f"--base {ref}: {error}") from None
+
+
+def committed_at(commit: str) -> float:
+    """When ``commit`` was made: where both sides of a look against it start
+    their clock, so it draws the same moments in every look."""
+
+    return float(task.git("show", "-s", "--format=%ct", commit, root=Path(settings.BASE_DIR))[0])
+
+
 @contextmanager
 def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found, Measured, Found, list[str]]]]:
     """What this run finds, measures and hears go wrong, looked for at ``ref`` while
@@ -147,21 +164,29 @@ def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found
     draws with its own code. Its environment is this run's, but for a
     database of its own, this run's clock, and the CSS already read and the
     script's absolute path, since a relative path names this checkout, and
-    without ``--css``'s sheet. A ref that names no commit is refused; a base
-    whose look cannot run or does not finish is `BaseUnfit`, with why."""
+    without ``--css``'s sheet. With ``--keep-base`` a base kept there is read
+    instead, and one that is not is drawn into it. A base whose look cannot
+    run or does not finish is `BaseUnfit`, with why."""
 
     checkout = Path(settings.BASE_DIR).resolve()
-    try:
-        commit = task.commit_of(ref, checkout)
-    except task.RefError as error:
-        raise AssertionError(f"--base {ref}: {error}") from None
+    commit = commit_asked(ref)
     lens = [path.relative_to(checkout).as_posix() for path in LENS]
     present, deleted = task.changed_tests(commit, checkout, functools.partial(_in_lens, lens))
+    shots = this_run() / BASE_OUT
+    found = shots / kept_bases.FOUND
+    if keep := _asked().text(KEEP_BASE):
+        laid_over = {path: (checkout / path).read_bytes() for path in present} | dict.fromkeys(deleted)
+        shots.symlink_to(kept_bases.folder(checkout / keep, kept_bases.drawn_from(commit, laid_over, _asked())))
+    if found.is_file():
+        print(f"{ref}: read from the shots kept of it in {keep}", flush=True)
+        already: Future[tuple[Found, Measured, Found, list[str]]] = Future()
+        already.set_result((*read_looked(found), []))
+        yield already
+        return
     # Making the worktree, its lint tools and its run are the base's to fail.
     try:
         with task.worktree(commit, checkout, lint_tools=True) as tree:
             task.overlay(tree, present, deleted, checkout)
-            found = tree.parent / "found.json"
             # The kept test database is migrated for this checkout's code, so the base makes its own in its worktree.
             left = {f"{PREFIX}base", "VIRTUAL_ENV", "SEVERINO_TEST_DATABASE_PATH"}
             env = {name: value for name, value in os.environ.items() if name not in left}
@@ -172,7 +197,7 @@ def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found
                 f"{PREFIX}rule": rule,
                 # Drawn as its tree draws, so a sheet laid over this side reads as what it fixes and breaks.
                 f"{PREFIX}css": "",
-                PREFIX + _SHOTS: str(this_run() / BASE_OUT),
+                PREFIX + _SHOTS: str(shots),
                 # This run installed the engine both sides draw in.
                 "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1",
             }
@@ -210,7 +235,12 @@ def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found
                         print(f"{ref}: {line}", end="", flush=True)
                     if not found.is_file():
                         raise BaseUnfit(f"its look did not finish ({_why_it_ended(said)})")
-                    return *read_looked(found), kept
+                    looked = read_looked(found)
+                    # A page that stopped or threw may draw next time, so a base with one is drawn again.
+                    if keep and any(looked[-1].values()):
+                        print(f"{ref}: not kept in {keep}, as a page of it had an error", flush=True)
+                        found.unlink()
+                    return *looked, kept
 
                 try:
                     yield beside.submit(read)

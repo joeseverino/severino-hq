@@ -16,7 +16,6 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.jobs.models import Job, JobState
-from hq.domains.jobs.runner import SCHEDULER
 
 from .answer_fields import AsRead
 from .answers.managed import (
@@ -43,7 +42,6 @@ from .tone import Tone
 from .ui import ended
 from .work_runs import (
     NOT_ROUTINE,
-    READ,
     Source,
     WorkRun,
     asked_with,
@@ -103,8 +101,9 @@ class StatedPreview(TypedDict):
     lines: Annotated[list[str], Describe("What it wrote, whole, line by line, as Ansible printed it.")]
 
 
-class _Work(TypedDict):
-    """What a piece of work says of itself, a job or a run."""
+class WorkItem(TypedDict):
+    """One job or run as Runs lists it: what it is and how it stands, then
+    what it shows for itself."""
 
     url: Annotated[str, Describe("Its page in HQ, for any operation; empty for a job.")]
     resource: Annotated[str, Describe("The key of the record an operation acts on; empty for a job.")]
@@ -137,11 +136,6 @@ class _Work(TypedDict):
         Describe("Each reading its playbook stated, by machine then kind; empty when it stated none."),
     ]
     check: Annotated[bool, Describe("Whether it is a preview: its playbook run in Ansible's check mode.")]
-
-
-class _Evidence(TypedDict):
-    """What a run shows for itself past its row: the worker's lease while it holds it, and each task's outcome."""
-
     effect: Annotated[
         str, Describe("What its playbook changes, as its record pins it, which cancelling it takes the authority of.")
     ]
@@ -164,74 +158,12 @@ class _Evidence(TypedDict):
     ]
     affected: Annotated[list[ServedPart], Describe("Each name it found serving another certificate.")]
     matched: Annotated[int, Describe("How many hostnames it found serving the expected certificate.")]
-
-
-class WorkItem(_Work, _Evidence):
-    """One job or run as Runs lists it, its evidence beneath."""
-
     id: Annotated[str, Describe("Its id: a run's `operation.id`, or a job's.")]
     source: Annotated[Source, Describe("Whether it is one of HQ's own jobs or a run of automation.")]
     kind: Annotated[
         str, Describe("What the `kind` filter names it by: a job's kind, or the command a run was asked through.")
     ]
     playbook: Annotated[str, Describe("The id of the playbook a run runs; empty for a job or any other operation.")]
-
-
-def _work(run: WorkRun) -> _Work:
-    return {
-        "url": run.url,
-        "resource": run.record.identity if run.record is not None else "",
-        "title": run.title,
-        "state": run.state,
-        "state_label": str(run.word.label),
-        "tone": run.tone,
-        "headline": run.note,
-        "hosts": list(run.evidence.hosts),
-        "by": run.by.words,
-        "approved_by": run.by.approved_by,
-        "approval_url": run.by.approval_url,
-        "correlation": run.evidence.correlation,
-        "created_at": iso(run.created_at),
-        "started_at": iso(run.started),
-        "finished_at": iso(run.finished),
-        "duration_seconds": run.duration,
-        "stated": list(run.evidence.stated),
-        "check": run.preview,
-    }
-
-
-def _evidence(run: WorkRun) -> _Evidence:
-    evidence = run.evidence
-    return {
-        "effect": run.effect,
-        "attempts": evidence.attempts,
-        "profile": evidence.profile,
-        "worker": evidence.worker,
-        "lease_until": iso(evidence.lease_until),
-        # The fields a task's line on Runs draws, whatever else the report held.
-        "events": [
-            {
-                "host": event.get("host", ""),
-                "task": event.get("task", ""),
-                "outcome": event.get("outcome", ""),
-                "message": event.get("message", ""),
-                "data": event.get("data", ""),
-                "warnings": event.get("warnings", []),
-                "tone": event.get("tone", ""),
-            }
-            for event in evidence.events
-        ],
-        "expected": evidence.expected,
-        "affected": [
-            {
-                "consumer": str(item.get("consumer") or ""),
-                "domain": str(item.get("domain") or ""),
-                "fingerprint_sha256": str(item.get("fingerprint_sha256") or ""),
-            }
-            for item in evidence.affected
-        ],
-        "matched": evidence.matched,
-    }
 
 
 def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
@@ -281,11 +213,54 @@ class RunItem(OperationItem):
 def work_item(run: WorkRun) -> WorkItem:
     """A piece of work as every answer says it (``WorkItem``)."""
 
-    if run.source == READ:
-        raise ValueError("A read asked of the controller is no work the list holds.")
+    evidence = run.evidence
     return {
-        **_work(run),
-        **_evidence(run),
+        "url": run.url,
+        "resource": run.record.identity if run.record is not None else "",
+        "title": run.title,
+        "state": run.state,
+        "state_label": str(run.word.label),
+        "tone": run.tone,
+        "headline": run.note,
+        "hosts": list(evidence.hosts),
+        "by": run.by.words,
+        "approved_by": run.by.approved_by,
+        "approval_url": run.by.approval_url,
+        "correlation": evidence.correlation,
+        "created_at": iso(run.created_at),
+        "started_at": iso(run.started),
+        "finished_at": iso(run.finished),
+        "duration_seconds": run.duration,
+        "stated": list(evidence.stated),
+        "check": run.preview,
+        "effect": run.effect,
+        "attempts": evidence.attempts,
+        "profile": evidence.profile,
+        "worker": evidence.worker,
+        "lease_until": iso(evidence.lease_until),
+        # The fields a task's line on Runs draws, whatever else the report held.
+        "events": [
+            {
+                "host": event.get("host", ""),
+                "task": event.get("task", ""),
+                "outcome": event.get("outcome", ""),
+                "message": event.get("message", ""),
+                "data": event.get("data", ""),
+                "warnings": event.get("warnings", []),
+                "tone": event.get("tone", ""),
+            }
+            for event in evidence.events
+        ],
+        "expected": evidence.expected,
+        "affected": [
+            {
+                "consumer": str(item.get("consumer") or ""),
+                "domain": str(item.get("domain") or ""),
+                "fingerprint_sha256": str(item.get("fingerprint_sha256") or ""),
+            }
+            for item in evidence.affected
+        ],
+        "matched": evidence.matched,
         "id": run.id,
         "source": run.source,
         "kind": run.kind,
@@ -390,10 +365,9 @@ def _failed_first() -> tuple[str, ...]:
 
 
 def _routine() -> tuple[tuple[str, ...], tuple[()]]:
-    """A job HQ's schedule started that ended well and said nothing, and work
-    HQ asked for that ended well changing nothing, which the toggle brings back."""
+    """A job and an operation that were HQ's own upkeep, which the toggle brings back."""
 
-    job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, actor=SCHEDULER)
+    job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, routine=True)
     operation = _applied("example-unchanged", CONTROLLER_INTERFACE, [])
     OperationRequest.objects.filter(pk=operation.pk).update(
         state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now(), routine=True
@@ -448,9 +422,8 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListToggle(
                         "routine",
                         "Routine work",
-                        "True for HQ's own upkeep too: the jobs its schedule ran that ended well and said nothing, "
-                        "and the work it asked for itself that ended well and changed nothing; absent, they "
-                        "are left out.",
+                        "True for HQ's own upkeep too: the work it asked for itself that ended well and changed "
+                        "nothing; absent, it is left out.",
                         Q(),
                         _routine,
                         unasked=NOT_ROUTINE,

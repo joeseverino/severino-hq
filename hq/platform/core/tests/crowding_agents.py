@@ -115,8 +115,8 @@ def _blocked(owner) -> None:
             principal=web_principal(owner),
             target=RUNNER,
             idempotency_key="example-block",
-        ).answer
-    agents.expect(answer, answer["ok"], "done")
+        )
+    doors.done(answer)
     AgentIdentity.objects.filter(client_id=RUNNER).update(blocked_at=moment)
     with agents.on_day(moment):
         device = agents.decide_device(owner, READER, BLOCK_AGENT_DEVICE, "blocked")

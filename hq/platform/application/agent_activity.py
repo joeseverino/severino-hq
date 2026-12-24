@@ -18,18 +18,17 @@ from django.utils import timezone
 from hq.platform.application.role_choices import Role
 from hq.platform.core import source
 from hq.platform.core.audit import audited_labels
-from hq.platform.core.models import AgentDevice, AgentIdentity, AgentSignIn, AuditLog, LinkedAccount
+from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, LinkedAccount
 
 from . import agent_devices, agent_limits, denials, roles
 from .agent_access import (
-    DeclaredAPI,
     GrantStanding,
     agent_label,
     agent_name,
     client_names,
     client_page,
     client_read,
-    declared,
+    drawn_api,
     grant_standing,
     machine_clients,
     machine_grant,
@@ -279,21 +278,18 @@ def standings(viewer=None) -> list[AgentStanding]:
     waiting = machine_clients() - {identity.client_id for identity in seen if not identity.person_key}
     names = client_names()
     listed = sorted(
-        (*seen, *(AgentIdentity(client_id=client, signs_in=AgentSignIn.MACHINE) for client in waiting)),
+        (*seen, *(AgentIdentity(client_id=client) for client in waiting)),
         key=lambda identity: (agent_label(identity, names).casefold(), identity.client_id, identity.person_key),
     )
     clients = sorted({identity.client_id for identity in listed})
     activity = recent_activity(clients, entries=viewer is None or reads_page(web_principal(viewer), "core:audit_list"))
     devices = device_rows(seen, viewer)
-    # What HQ declares, read as ``grant_standing`` reads it, so a row's
-    # grant and what of it is in force are one reading.
-    api = DeclaredAPI(record.spec, record.status or {}) if (record := declared()) else DeclaredAPI()
     found = []
     for identity in listed:
         subject = subject_of(identity.client_id, identity.person_key)
         found.append(
             replace(
-                _standing(identity, activity.get(identity.client_id, Activity()), api),
+                _standing(identity, activity.get(identity.client_id, Activity())),
                 subject=subject,
                 name=agent_name(identity, names),
                 label=agent_label(identity, names),
@@ -343,7 +339,7 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
         person = record.person
         found.setdefault(record.identity_id, []).append(
             DeviceRow(
-                _record_standing(record),
+                agent_devices.recorded(record),
                 record.name or record.node_id,
                 record.first_seen,
                 record.last_seen,
@@ -362,15 +358,6 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
     for client, rows in _unplaced(sorted(first_row)).items():
         found.setdefault(first_row[client], []).extend(rows)
     return {key: tuple(rows) for key, rows in found.items()}
-
-
-def _record_standing(record: AgentDevice) -> DeviceStanding:
-    # As ``agent_devices.standing`` reads the same record for a call.
-    if record.blocked_at is not None:
-        return DeviceStanding.BLOCKED
-    if record.approved_at is None:
-        return DeviceStanding.AWAITING
-    return DeviceStanding.APPROVED
 
 
 def _device_activity(clients: list[str]) -> dict[tuple[str, str], Activity]:
@@ -437,10 +424,10 @@ def _counts(row: Mapping[str, int]) -> Activity:
     return Activity(changes=row["changes"], refused=row["refused"], limited=row["limited"])
 
 
-def _standing(identity: AgentIdentity, activity: Activity, api: DeclaredAPI) -> AgentStanding:
+def _standing(identity: AgentIdentity, activity: Activity) -> AgentStanding:
     # What its token carried, as far as HQ's declared grant lets it in: a
     # client HQ grants nothing holds nothing, whatever its last token said.
-    allowed = api.allowed(identity.client_id, identity.person_key)
+    allowed = drawn_api().allowed(identity.client_id, identity.person_key)
     granted = agent_grant(identity.granted if allowed is None else allowed.intersection(identity.granted))
     person = identity.person
     if person is None:

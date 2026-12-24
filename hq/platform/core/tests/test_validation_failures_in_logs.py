@@ -94,7 +94,9 @@ class ValidationFailureLogTests(SimpleTestCase):
     def test_a_failed_capability_logs_no_value_the_caller_sent(self):
         for case, exc in _failures().items():
             with self.subTest(case):
-                lines = self.lines("severino", lambda exc=exc: refusal_status._mapped(exc, "example.records.change"))
+                lines = self.lines(
+                    "severino", lambda exc=exc: refusal_status.refusal_of(exc, name="example.records.change")
+                )
 
                 self.assertFalse([line for line in lines if PLANTED in line], lines)
 

@@ -841,7 +841,6 @@ const (
 	PartFileSize          ReadingPartName = "file_size"
 	PartFiltering         ReadingPartName = "filtering"
 	PartHTTPS             ReadingPartName = "https"
-	PartImages            ReadingPartName = "images"
 	PartInvocations       ReadingPartName = "invocations"
 	PartJobLogs           ReadingPartName = "job_logs"
 	PartLeakedCredentials ReadingPartName = "leaked_credentials"
@@ -902,8 +901,6 @@ func (e ReadingPartName) Valid() bool {
 	case PartFiltering:
 		return true
 	case PartHTTPS:
-		return true
-	case PartImages:
 		return true
 	case PartInvocations:
 		return true
@@ -2368,12 +2365,12 @@ type CaddyRouteInFile struct {
 
 // CaddyRouteRecord One hostname an edge answers for.
 type CaddyRouteRecord struct {
-	Certificate       *LoadedCertificate `json:"certificate,omitempty"`
-	CertificateUnread string             `json:"certificate_unread"`
-	ConnectionRef     string             `json:"connection_ref"`
-	Domain            string             `json:"domain"`
-	ToRequestedHost   bool               `json:"to_requested_host"`
-	Upstream          string             `json:"upstream"`
+	Certificate       *ProxyCertificate `json:"certificate,omitempty"`
+	CertificateUnread string            `json:"certificate_unread"`
+	ConnectionRef     string            `json:"connection_ref"`
+	Domain            string            `json:"domain"`
+	ToRequestedHost   bool              `json:"to_requested_host"`
+	Upstream          string            `json:"upstream"`
 }
 
 // CaddyRouteSpec defines model for CaddyRouteSpec.
@@ -2450,16 +2447,6 @@ type CheckRun struct {
 	StartedAt   string `json:"started_at"`
 	Status      string `json:"status"`
 	URL         string `json:"url"`
-}
-
-// Checks A commit's checks, each standing as its last run did, and why each failing job of a workflow run failed, by the job's name.
-type Checks struct {
-	Failing  []string              `json:"failing"`
-	Failures map[string]JobFailure `json:"failures"`
-	Names    []string              `json:"names"`
-	Running  int                   `json:"running"`
-	State    string                `json:"state"`
-	Total    int                   `json:"total"`
 }
 
 // ClientAssertionSeconds How long a client assertion stands, from its iat to its exp.
@@ -3123,7 +3110,7 @@ type GitHubInstallationRecordSelection string
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string
 
-// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is each app whose directory it changes, in a repository opted in to updates, and None otherwise (“github_compose.go“).
+// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, none where “pull_states“ is refused, “failures“ why the failing ones failed, by name, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “alerts“ is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other, or where “pull_states“ is refused. “apps“ is each app whose directory it changes, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
 	Alerts          map[string]map[string]int `json:"alerts"`
 	Apps            *[]AppChange              `json:"apps,omitempty"`
@@ -3135,10 +3122,10 @@ type GitHubOpenPullRequestRecord struct {
 	Carried         bool                      `json:"carried"`
 	ChangedFiles    int                       `json:"changed_files"`
 	CheckRuns       []CheckRun                `json:"check_runs"`
-	Checks          *Checks                   `json:"checks,omitempty"`
 	ConnectionRef   string                    `json:"connection_ref"`
 	CreatedAt       string                    `json:"created_at"`
 	Draft           bool                      `json:"draft"`
+	Failures        map[string]JobFailure     `json:"failures"`
 	Files           *[]PullFile               `json:"files,omitempty"`
 	Head            string                    `json:"head"`
 	HeadRepository  string                    `json:"head_repository"`
@@ -3278,39 +3265,37 @@ type GitHubRepositoryHeld struct {
 
 // GitHubRepositoryRecord One github.repository record: GitHub repository.
 type GitHubRepositoryRecord struct {
-	Access          *RepositoryAccess         `json:"access,omitempty"`
-	Alerts          map[string]map[string]int `json:"alerts"`
-	Archived        bool                      `json:"archived"`
-	Artifacts       []RunArtifact             `json:"artifacts"`
-	Builds          []HostBuild               `json:"builds"`
-	CalledWorkflows *[]string                 `json:"called_workflows,omitempty"`
-	Carried         bool                      `json:"carried"`
-
-	// Checks A commit's checks, each standing as its last run did, and why each failing job of a workflow run failed, by the job's name.
-	Checks            Checks              `json:"checks"`
-	Compose           []string            `json:"compose"`
-	ComposeImages     []ComposeImage      `json:"compose_images"`
-	ConnectionRef     string              `json:"connection_ref"`
-	DefaultBranch     string              `json:"default_branch"`
-	DependabotAlerts  *[]DependabotAlert  `json:"dependabot_alerts,omitempty"`
-	Deployments       []Deployment        `json:"deployments"`
-	Environments      []DeployEnvironment `json:"environments"`
-	Fingerprint       string              `json:"fingerprint"`
-	Head              HeadCommit          `json:"head"`
-	Images            []PackagedImage     `json:"images"`
-	Pins              *[]WorkflowPin      `json:"pins,omitempty"`
-	Private           bool                `json:"private"`
-	PullRequestChecks []string            `json:"pull_request_checks"`
-	PushedAt          string              `json:"pushed_at"`
-	ReadAt            string              `json:"read_at"`
-	Release           *PublishedRelease   `json:"release,omitempty"`
-	Repository        string              `json:"repository"`
-	Rules             *BranchRules        `json:"rules,omitempty"`
-	Runners           []ActionsRunner     `json:"runners"`
-	Updater           string              `json:"updater"`
-	URL               string              `json:"url"`
-	Variables         *[]string           `json:"variables,omitempty"`
-	Waiting           []WaitingRun        `json:"waiting"`
+	Access            *RepositoryAccess         `json:"access,omitempty"`
+	Alerts            map[string]map[string]int `json:"alerts"`
+	Archived          bool                      `json:"archived"`
+	Artifacts         []RunArtifact             `json:"artifacts"`
+	Builds            []HostBuild               `json:"builds"`
+	CalledWorkflows   *[]string                 `json:"called_workflows,omitempty"`
+	Carried           bool                      `json:"carried"`
+	CheckRuns         []CheckRun                `json:"check_runs"`
+	Compose           []string                  `json:"compose"`
+	ComposeImages     []ComposeImage            `json:"compose_images"`
+	ConnectionRef     string                    `json:"connection_ref"`
+	DefaultBranch     string                    `json:"default_branch"`
+	DependabotAlerts  *[]DependabotAlert        `json:"dependabot_alerts,omitempty"`
+	Deployments       []Deployment              `json:"deployments"`
+	Environments      []DeployEnvironment       `json:"environments"`
+	Failures          map[string]JobFailure     `json:"failures"`
+	Fingerprint       string                    `json:"fingerprint"`
+	Head              HeadCommit                `json:"head"`
+	Pins              *[]WorkflowPin            `json:"pins,omitempty"`
+	Private           bool                      `json:"private"`
+	PullRequestChecks []string                  `json:"pull_request_checks"`
+	PushedAt          string                    `json:"pushed_at"`
+	ReadAt            string                    `json:"read_at"`
+	Release           *PublishedRelease         `json:"release,omitempty"`
+	Repository        string                    `json:"repository"`
+	Rules             *BranchRules              `json:"rules,omitempty"`
+	Runners           []ActionsRunner           `json:"runners"`
+	Updater           string                    `json:"updater"`
+	URL               string                    `json:"url"`
+	Variables         *[]string                 `json:"variables,omitempty"`
+	Waiting           []WaitingRun              `json:"waiting"`
 }
 
 // GitHubRunHeld One completed workflow run HQ holds the jobs of: while GitHub lists it completed and last changed at “updated_at“, its jobs and why each failing one failed are what they were, so a read reports it kept and HQ fills them in as it stores the reading.
@@ -3842,14 +3827,6 @@ type KindReport struct {
 // LeaseSeconds How long a claimed operation is leased, in seconds. The controller sends the default; HQ applies it when none is sent.
 type LeaseSeconds = int
 
-// LoadedCertificate A certificate the edge loads from a file: its public facts alone.
-type LoadedCertificate struct {
-	Domains   []string `json:"domains"`
-	ExpiresOn string   `json:"expires_on"`
-	Name      string   `json:"name"`
-	Provider  string   `json:"provider"`
-}
-
 // LockedAction An action the registry refuses, and the reason it gives.
 type LockedAction struct {
 	Action string `json:"action"`
@@ -3931,14 +3908,6 @@ type NPMCertificateRecord struct {
 	StreamPorts   []int    `json:"stream_ports"`
 }
 
-// NPMCertificateSummary The certificate a proxy host serves its names with.
-type NPMCertificateSummary struct {
-	Domains   []string `json:"domains"`
-	ExpiresOn string   `json:"expires_on"`
-	Name      string   `json:"name"`
-	Provider  string   `json:"provider"`
-}
-
 // NPMDeadHostRecord One npm.dead_host record: NPM dead host.
 type NPMDeadHostRecord struct {
 	Certificate   string   `json:"certificate"`
@@ -3957,25 +3926,25 @@ type NPMProxyHostDeleteStatus struct {
 
 // NPMProxyHostRecord One proxy host, by the names NPM gives its settings.
 type NPMProxyHostRecord struct {
-	AccessListID          int                    `json:"access_list_id"`
-	AccessPolicy          *NPMAccessPolicy       `json:"access_policy,omitempty"`
-	AdvancedConfig        string                 `json:"advanced_config"`
-	AllowWebsocketUpgrade bool                   `json:"allow_websocket_upgrade"`
-	BlockExploits         bool                   `json:"block_exploits"`
-	CachingEnabled        bool                   `json:"caching_enabled"`
-	Certificate           *NPMCertificateSummary `json:"certificate,omitempty"`
-	ClientMaxBodySize     *int                   `json:"client_max_body_size,omitempty"`
-	ConnectionRef         string                 `json:"connection_ref"`
-	DomainNames           []string               `json:"domain_names"`
-	Enabled               bool                   `json:"enabled"`
-	ForwardHost           string                 `json:"forward_host"`
-	ForwardPort           int                    `json:"forward_port"`
-	ForwardScheme         string                 `json:"forward_scheme"`
-	HstsEnabled           bool                   `json:"hsts_enabled"`
-	HstsSubdomains        bool                   `json:"hsts_subdomains"`
-	Http2Support          bool                   `json:"http2_support"`
-	SslForced             bool                   `json:"ssl_forced"`
-	TrustForwardedProto   bool                   `json:"trust_forwarded_proto"`
+	AccessListID          int               `json:"access_list_id"`
+	AccessPolicy          *NPMAccessPolicy  `json:"access_policy,omitempty"`
+	AdvancedConfig        string            `json:"advanced_config"`
+	AllowWebsocketUpgrade bool              `json:"allow_websocket_upgrade"`
+	BlockExploits         bool              `json:"block_exploits"`
+	CachingEnabled        bool              `json:"caching_enabled"`
+	Certificate           *ProxyCertificate `json:"certificate,omitempty"`
+	ClientMaxBodySize     *int              `json:"client_max_body_size,omitempty"`
+	ConnectionRef         string            `json:"connection_ref"`
+	DomainNames           []string          `json:"domain_names"`
+	Enabled               bool              `json:"enabled"`
+	ForwardHost           string            `json:"forward_host"`
+	ForwardPort           int               `json:"forward_port"`
+	ForwardScheme         string            `json:"forward_scheme"`
+	HstsEnabled           bool              `json:"hsts_enabled"`
+	HstsSubdomains        bool              `json:"hsts_subdomains"`
+	Http2Support          bool              `json:"http2_support"`
+	SslForced             bool              `json:"ssl_forced"`
+	TrustForwardedProto   bool              `json:"trust_forwarded_proto"`
 }
 
 // NPMProxyHostSpec defines model for NPMProxyHostSpec.
@@ -4085,13 +4054,6 @@ type Operation struct {
 	Action               string         `json:"action"`
 	ID                   string         `json:"id"`
 	AdditionalProperties map[string]any `json:"-"`
-}
-
-// PackagedImage A container image the running composition names, and the digests of it signed.
-type PackagedImage struct {
-	Name   string   `json:"name"`
-	Signed []string `json:"signed"`
-	Tags   int      `json:"tags"`
 }
 
 // PassDue Whether a controller pass is due, and why; the reason is empty when none is.
@@ -4630,6 +4592,14 @@ type Problem struct {
 	Type   string `json:"type,omitempty"`
 }
 
+// ProxyCertificate The certificate a proxy serves its names with: its public facts alone.
+type ProxyCertificate struct {
+	Domains   []string `json:"domains"`
+	ExpiresOn string   `json:"expires_on"`
+	Name      string   `json:"name"`
+	Provider  string   `json:"provider"`
+}
+
 // PublishedFact What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason “detail“ says.
 type PublishedFact struct {
 	Detail   string    `json:"detail,omitempty"`
@@ -4649,11 +4619,8 @@ type PublishedRelease struct {
 
 // PullFile One file a pull request changes.
 type PullFile struct {
-	Additions int    `json:"additions"`
-	App       string `json:"app"`
-	Deletions int    `json:"deletions"`
-	Path      string `json:"path"`
-	Status    string `json:"status"`
+	App  string `json:"app"`
+	Path string `json:"path"`
 }
 
 // QueryClientRecord defines model for QueryClientRecord.
@@ -4834,11 +4801,10 @@ type ResourceAction string
 // ResourceKind Every kind of resource or reading HQ's provider registry declares.
 type ResourceKind string
 
-// RunArtifact defines model for RunArtifact.
+// RunArtifact The last to lapse of the artifacts a repository's runs uploaded under one name.
 type RunArtifact struct {
 	ExpiresAt string `json:"expires_at"`
 	Name      string `json:"name"`
-	Sha       string `json:"sha"`
 }
 
 // RunEvent One task on one machine: started while it is under way, else how it ended.
@@ -5477,16 +5443,11 @@ type Waiting struct {
 
 // WaitingRun A run held for an operator's approval, and the environments it waits on.
 type WaitingRun struct {
-	Branch       string   `json:"branch"`
-	Conclusion   string   `json:"conclusion"`
 	CreatedAt    string   `json:"created_at"`
 	Environments []string `json:"environments"`
-	Event        string   `json:"event"`
 	ID           int      `json:"id"`
 	Name         string   `json:"name"`
 	Sha          string   `json:"sha"`
-	Status       string   `json:"status"`
-	UpdatedAt    string   `json:"updated_at"`
 	URL          string   `json:"url"`
 }
 

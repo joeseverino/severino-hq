@@ -16,7 +16,7 @@ from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.observations.github import CheckRun, Checks, PullRequestRecord
+from hq.domains.control_plane.observations.github_pulls import PullRequestRecord
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH
 
 from .asks import IDLE, Standing
@@ -26,11 +26,11 @@ from .containers.running import Container, ImageStanding, aim_of, published_dige
 from .containers.words import UPDATE_AVAILABLE, named
 from .display_words import Code
 from .entity_links import EntityLink
-from .github_estate import PullChecks, Repository, pull_check_runs, pull_checks, repositories
+from .github_estate import CommitChecks, PullChecks, Repository, pull_checks, repositories, repository_for
 from .images import ImageRef, later_in_line, version
 from .instance_rows import Move
-from .integration_specs import Refused
 from .projection import projected, projection_scope, read_once
+from .record_errors import Refused
 from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
@@ -114,9 +114,9 @@ class AppUpdate:
     # clear of; and what the new pins bring of their own. Worst first.
     fixes: tuple[Vulnerability, ...]
     brings: tuple[Vulnerability, ...]
-    checks: Checks | None
-    # What its update run said it could not update, while its checks fail.
-    artifact_problem: tuple[str, ...]
+    # Its head's checks, as read and as GitHub told HQ since.
+    checks: CommitChecks
+    checks_said: PullChecks
     # Whether its Compose files loaded at base and head with every image
     # resolved: otherwise its pins are read on GitHub alone.
     readable: bool
@@ -136,9 +136,6 @@ class AppUpdate:
     files: tuple[str, ...] | None
     # Whether HQ read every file GitHub says it changes.
     whole: bool
-    # Each check on its head as its last run stands, or as GitHub told HQ
-    # since (``github_estate.pull_check_runs``).
-    check_runs: tuple[CheckRun, ...] = ()
     opened_at: datetime | None = None
 
     @property
@@ -158,10 +155,6 @@ class AppUpdate:
         from files no scan reads."""
 
         return self.readable and bool(self.pins) and all(pin.scanned for pin in self.pins)
-
-    @property
-    def checks_said(self) -> PullChecks:
-        return pull_checks(self.checks, self.artifact_problem, self.check_runs, self.url)
 
     @property
     def publisher(self) -> str:
@@ -240,10 +233,7 @@ def app_updates() -> tuple[AppUpdate, ...]:
 
     running = running_containers()
     found = []
-    updating = {name: repository for name, repository in sorted(repositories().items()) if repository.update_pulls}
-    told = pull_check_runs(updating)
-    for name, repository in updating.items():
-        checks = told.get(name, {})
+    for _name, repository in sorted(repositories().items()):
         for pull in sorted(repository.update_pulls, key=lambda pull: -pull.number):
             for change in pull.apps or ():
                 app = str(change.get("app") or "")
@@ -256,7 +246,7 @@ def app_updates() -> tuple[AppUpdate, ...]:
                     if _app(path) == app
                 }
                 if not any(_based_off(repository, files, image) for image in change.get("images") or ()):
-                    found.append(_update(repository, pull, change, files, running, checks))
+                    found.append(_update(repository, pull, change, files, running))
     return tuple(found)
 
 
@@ -366,7 +356,6 @@ def _update(
     change: Mapping[str, Any],
     files: set[str],
     running: list[Container],
-    checks: Mapping[int, tuple[CheckRun, ...]],
 ) -> AppUpdate:
     pins = tuple(
         _pin(str(image.get("service") or ""), ImageRef.parse(str(image.get("before") or "")), after)
@@ -405,9 +394,8 @@ def _update(
         containers=moved,
         fixes=ranked(fixes.values()),
         brings=ranked(brings.values()),
-        checks=pull.checks,
-        artifact_problem=tuple(pull.artifact_problem),
-        check_runs=checks.get(pull.number, ()),
+        checks=CommitChecks.of(pull),
+        checks_said=pull_checks(pull),
         opened_at=pull.created_at,
         readable=bool(change.get("read")),
         renovates=bool(repository.updater)
@@ -650,7 +638,7 @@ def _walked(item: Container) -> Placed | None:
             return Placed(UpdateKind.UNMATCHED, newest, unmatched=unmatched)
         return Placed(UpdateKind.BY_HAND, newest)
     if behind(item):
-        return Placed(UpdateKind.MERGED, _pinned_at_head(item, repositories()[managed.repository]), managed=managed)
+        return Placed(UpdateKind.MERGED, _pinned_at_head(item, _holding(managed)), managed=managed)
     if (held := held_of(item)) is not None:
         branch, upgrade = held
         return Placed(UpdateKind.HELD, _offered(upgrade), managed=managed, branch=branch)
@@ -719,7 +707,8 @@ def move_of(item: Container | None, app: str, pin: str, commit: str, url: str = 
 def head_of(repository: str) -> str:
     """The commit at the head of ``repository``'s default branch, "" while none is read."""
 
-    return str((repositories()[repository].head or {}).get("sha") or "")
+    held = repository_for(repository)
+    return held.head.get("sha", "") if held is not None else ""
 
 
 def state_as(item: Container, stands: Placed) -> UpdateState:
@@ -743,7 +732,7 @@ def state_as(item: Container, stands: Placed) -> UpdateState:
             state,
             words=ended(f"{capfirst(deployed)} is ahead of production"),
             approval=Approval(
-                Refused(ended(f"Deploy {deployed} from {built.repository.name}"), settles=False),
+                Refused(ended(f"Deploy {deployed} from {built.repository.name}")),
                 clears="Deploy it through its release",
             ),
             step=deploy_from(built.repository.name),
@@ -753,7 +742,7 @@ def state_as(item: Container, stands: Placed) -> UpdateState:
         return replace(
             state,
             words=ended(f"HQ can't match it to the Compose files in {holder}"),
-            approval=Approval(Refused(why, settles=False), clears="Match its Compose files"),
+            approval=Approval(Refused(why), clears="Match its Compose files"),
         )
     if managed is None:
         return replace(state, words=BY_HAND, step=_planned(item, plan))
@@ -929,7 +918,7 @@ def behind(item: Container) -> bool:
 
     if (managed := managed_by(item)) is None:
         return False
-    repository = repositories()[managed.repository]
+    repository = _holding(managed)
     if _pinned_at_head(item, repository) is not None:
         return True
     build = _build(repository, managed.app)
@@ -939,6 +928,12 @@ def behind(item: Container) -> bool:
     return bool(applied) and applied not in (build.get("commits") or ())
 
 
+def _holding(managed: Managed) -> Repository:
+    held = repository_for(managed.repository)
+    assert held is not None  # noqa: S101 - named from the repositories read
+    return held
+
+
 def merged_as(item: Container) -> tuple[str, str]:
     """What its repository's default branch moves ``item`` to: the pin its
     head holds as written, "" where none does, and then the newest commit
@@ -946,7 +941,7 @@ def merged_as(item: Container) -> tuple[str, str]:
 
     if (managed := managed_by(item)) is None:
         return "", ""
-    repository = repositories()[managed.repository]
+    repository = _holding(managed)
     if (pinned := _pinned_at_head(item, repository)) is not None:
         return pinned.reference(), ""
     return "", str(((_build(repository, managed.app) or {}).get("commits") or [""])[-1])

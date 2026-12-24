@@ -47,7 +47,6 @@ lazy from .facts import last_held, snapshots_of
 lazy from .findings.derived import read_gate
 lazy from .playbook_reach import reachable
 lazy from .topology import derive_topology
-lazy from .topology_estate import machine_nodes
 lazy from .unit_flow import UNIT_WAY
 lazy from .work_runs import run_url, standing
 
@@ -177,12 +176,11 @@ def states() -> dict[str, RebootState]:
     """Each machine's restart state by its node. A controller can run on an
     edge of its own, so one machine can hold both readings: the newer says it."""
 
-    machine = machine_nodes()
     found: dict[str, RebootState] = {}
     for row in (RebootState, EdgeRebootState):
         for snapshot in snapshots_of(row.KIND):
             for item in row.rows(snapshot):
-                node = placed({}, machine, snapshot.controller_id, item.through).id
+                node = placed({}, snapshot.controller_id, item.through).id
                 if (held := found.get(node)) is None or item.read_at > held.read_at:
                     found[node] = item
     return found

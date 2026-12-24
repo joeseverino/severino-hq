@@ -8,8 +8,9 @@ from django.template.context_processors import csp
 from django.urls import resolve
 
 from hq.platform.application.pages import DENIED, MISSING, principal_opens
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import refusal_response, refuse
+from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.request.identity import signed_in
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
@@ -60,7 +61,7 @@ def csrf_failure(request, reason=""):
     which draws no page it is answered with, is told the page's words."""
 
     if scripted(request):
-        return refusal_response(refuse(Code.FORBIDDEN, STALE_FORM))
+        return refusal_response(Refused(STALE_FORM, code=Code.FORBIDDEN))
     return HttpResponseForbidden(loader.get_template("403.html").render({"stale": True}, request))
 
 
@@ -79,5 +80,5 @@ def _refused(request, code: Code, template: str, words: dict[str, str]) -> HttpR
     """A refusal page, or to a page's script, which draws no page it is answered with, the page's words."""
 
     if scripted(request):
-        return refusal_response(refuse(code, f"{words['title']}. {words['body']}"))
+        return refusal_response(Refused(f"{words['title']}. {words['body']}", code=code))
     return HttpResponse(loader.get_template(template).render(words, request), status=code.status)

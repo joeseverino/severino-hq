@@ -23,7 +23,7 @@ from .security import Capability, Principal
 lazy from . import held_answer
 lazy from .automation_sources import PLAYBOOKS
 lazy from .controller import release_lapsed
-lazy from .resource_operations import RunAsked, cancel_waiting, operation_asked, serialize_operation
+lazy from .resource_operations import RunAsked, end, operation_asked, serialize_operation
 lazy from .work_runs import CANCEL, cancel_authority
 
 
@@ -83,11 +83,14 @@ def cancel_run(_command: CancelRunCommand, *, principal: Principal, current: Ope
     """
 
     principal.require(*cancel_authority(current))
-    # A claim whose lease ran out is put back or ended first, by the rule a claim applies.
-    release_lapsed(timezone.now())
-    operation = OperationRequest.objects.select_for_update().select_related("resource").get(pk=current.pk)
+    operation = OperationRequest.objects.select_for_update().get(pk=current.pk)
     require(CANCELLABLE, operation)
-    cancel_waiting(operation, {OUTCOME: ended_as(Ending.CANCELLED)}, now=timezone.now())
+    # A claim whose lease ran out is put back or ended first, by the rule a
+    # claim applies, and one that ends so keeps that ending.
+    release_lapsed(timezone.now())
+    operation.refresh_from_db()
+    if operation.state in UNENDED:
+        end(operation, OperationRequest.State.CANCELLED, {OUTCOME: ended_as(Ending.CANCELLED)})
     return operation_asked(operation, queued=False)
 
 

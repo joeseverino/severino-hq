@@ -180,6 +180,7 @@ The renderer also refuses:
 |---|---|
 | A carriage return or a variable set twice, in the application environment | readers would disagree about the value |
 | A connections document larger than the controller reads | refused as content, so the last good one stays |
+| A line break in any field of a connection item but 1Password's own note | a setting is one line, and a note is no setting |
 | An SSH host or user that is not a plain name | |
 | An `env_prefix` in a namespace the controller's own settings use (`HQ`, `SEVERINO`, `DJANGO`, `PYTHON`, `OP`, `SSL`, `LC`) | |
 

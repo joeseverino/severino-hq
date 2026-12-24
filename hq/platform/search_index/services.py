@@ -1,19 +1,19 @@
-"""Maintain and reproject the relational search projection."""
+"""Maintain and reproject the rows drawn for search: those of each record
+whose words are Python's to say. Any other is searched where it lies (``in_place``)."""
 
 from collections.abc import Callable, Iterable
 from functools import partial
 from itertools import batched
 from typing import Any
 
+from django.db.models import QuerySet
+
 from hq.platform.application.resources import resource_search_definitions
-from hq.platform.application.search_contracts import SearchDefinition
+from hq.platform.application.search_contracts import COLUMNS, SearchDefinition
 from hq.platform.core.database import ROWS, delete_by_rows, serialized
 
 from .backends import search_backend
 from .models import SearchDocument
-
-# The columns a definition draws (``SearchDefinition.columns``).
-COLUMNS = ("title", "identifiers", "body")
 
 
 def index_instance(definition: SearchDefinition, instance) -> None:
@@ -54,6 +54,15 @@ def remove_instance(definition: SearchDefinition, instance) -> None:
     ).delete()
 
 
+def left() -> QuerySet[SearchDocument]:
+    """The drawn rows of a record not drawn for search: the copies of one now
+    searched in place, an older release's among them, and a gone extension's.
+    No signal keeps them, so a word taken out of the record stays in its copy."""
+
+    drawn = [each.scope for each in resource_search_definitions() if not each.in_place]
+    return SearchDocument.objects.exclude(scope__in=drawn)
+
+
 def reproject(progress: Callable[..., None] | None = None) -> dict[str, int]:
     """Draw every row again from its record, in batches, while search reads
     the rows as they stand; the records seen and the rows created, updated
@@ -64,10 +73,10 @@ def reproject(progress: Callable[..., None] | None = None) -> dict[str, int]:
     now, never a scope emptied for a rebuild. Each batch reads its records
     and writes their rows in one transaction, which runs again where another
     writer committed first (``serialized``), so a row is never drawn from a
-    record older than the one a save just indexed.
+    record older than the one a save just indexed. Rows no record here draws go (``left``).
     """
 
-    definitions = resource_search_definitions()
+    definitions = [each for each in resource_search_definitions() if not each.in_place]
     total = sum(definition.model._default_manager.count() for definition in definitions)
     counts = {"seen": 0, "created": 0, "updated": 0, "deleted": 0}
     with search_backend.scrubbed_after():
@@ -83,8 +92,7 @@ def reproject(progress: Callable[..., None] | None = None) -> dict[str, int]:
                 if progress is not None:
                     progress(percent=counts["seen"] * 100 // max(total, 1))
             counts["deleted"] += _remove_gone(definition, held)
-        retired = SearchDocument.objects.exclude(scope__in=[each.scope for each in definitions])
-        counts["deleted"] += delete_by_rows(retired).total()
+        counts["deleted"] += delete_by_rows(left()).total()
     return counts
 
 

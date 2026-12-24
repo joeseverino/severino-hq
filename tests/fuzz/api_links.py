@@ -8,12 +8,14 @@ below hold what a link promises.
 """
 
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import schemathesis
 from django.core.wsgi import get_wsgi_application
 from django.db import models
 from django.db.models.functions import Concat
+from django.utils import timezone
 from hypothesis import HealthCheck, settings
 from schemathesis.checks import CheckContext, not_a_server_error
 from schemathesis.config import SchemathesisConfig
@@ -28,7 +30,9 @@ from schemathesis.specs.openapi.checks import (
 )
 
 from hq.domains.projects.models import Project
+from hq.platform.api.tests.tokens import _token
 from hq.platform.application import host_sections
+from hq.platform.application.agent_access import machine_grantable
 from hq.platform.application.capabilities import capability_registry
 from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.domains import host_records
@@ -42,11 +46,14 @@ from hq.platform.application.projection import MAX_PAGE_SIZE
 from hq.platform.application.run_reads import RUNS
 from hq.platform.application.sequence_reads import SEQUENCES
 from hq.platform.core import seeds
+from hq.platform.core.example_estate import agents
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import thrown_away
 
-from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase, as_agent
+from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase
 
+# The agent that walks, as itself.
+AGENT = "example-links"
 # The record each host domain keeps: its writes stay in HQ's database, which a scenario's rollback undoes whole.
 LOCAL_RECORDS = frozenset(records.resource for records in host_records())
 # Their reads, the reads a held change and a playbook's run lead to, and the
@@ -190,8 +197,11 @@ class APILinkTests(InProcessAPITestCase):
 
     @classmethod
     def setUpTestData(cls):
-        with throwaway_media(), seeds.built("standard"):
-            pass
+        cls.writes = _writes()
+        needed = {str(scope) for scopes in cls.writes.values() for scope in scopes}
+        cls.scopes = sorted({"read", *(needed & machine_grantable())})
+        with throwaway_media(), seeds.built("standard") as owner:
+            agents.grant(owner, AGENT, {"machine": cls.scopes})
         # More than the largest page, so every limit a scenario draws leaves a page after the first.
         Project.objects.bulk_create(
             Project(name=f"Example {n:03d}", slug=f"example-{n:03d}") for n in range(MAX_PAGE_SIZE + 1)
@@ -202,75 +212,71 @@ class APILinkTests(InProcessAPITestCase):
             model.objects.update(**{name: Concat(name, models.Value(" <b> & `c`")) for name in named})
 
     def test_each_answer_leads_where_its_links_say(self):
-        writes = _writes()
-        scopes = sorted({"read", *(scope for needed in writes.values() for scope in needed)})
-        claims = {"sub": "client-example-links", "client_id": "example-links", "scope": " ".join(scopes)}
-        headers = {"Authorization": "Bearer example-links", **UNCOMPRESSED}
+        # One token for the whole walk, which may outlast the five minutes a token stands.
+        token = _token(AGENT, scope=" ".join(self.scopes), exp=timezone.now() + timedelta(hours=1))
+        headers = {"Authorization": f"Bearer {token}", **UNCOMPRESSED}
         answered = set()
-        with as_agent(claims):
-            schema = schemathesis.openapi.from_wsgi(
-                DOCUMENT, get_wsgi_application(), config=CONFIG, headers=headers, environ_overrides=LOOPBACK
-            ).include(
-                lambda ctx: (
-                    ctx.operation.definition.raw.get("x-hq-resource") in WALKED
-                    or ctx.operation.definition.raw.get("x-hq-capability") in writes
-                )
+        schema = schemathesis.openapi.from_wsgi(
+            DOCUMENT, get_wsgi_application(), config=CONFIG, headers=headers, environ_overrides=LOOPBACK
+        ).include(
+            lambda ctx: (
+                ctx.operation.definition.raw.get("x-hq-resource") in WALKED
+                or ctx.operation.definition.raw.get("x-hq-capability") in self.writes
             )
+        )
 
-            # Schemathesis hands a hook only what it generates, never a value a link set
-            # (``get_parameters_value`` in schemathesis/specs/openapi/_hypothesis.py).
-            # Named from its spec, which reading it loads: hooks.py's own import of the specs is lazy here.
-            schema.hooks.register_hook_with_name(_paging_only, map_query.__name__)
-            schema.hooks.register_hook_with_name(_of_no_workflow, map_body.__name__)
+        # Schemathesis hands a hook only what it generates, never a value a link set
+        # (``get_parameters_value`` in schemathesis/specs/openapi/_hypothesis.py).
+        # Named from its spec, which reading it loads: hooks.py's own import of the specs is lazy here.
+        schema.hooks.register_hook_with_name(_paging_only, map_query.__name__)
+        schema.hooks.register_hook_with_name(_of_no_workflow, map_body.__name__)
 
-            # Schemathesis 4.36.5 builds one rule per link and starts a scenario at a
-            # list or a write (specs/openapi/stateful/__init__.py, create_state_machine
-            # and is_likely_root_transition), calls setup and teardown once a scenario
-            # (generation/stateful/state_machine.py, APIStateMachine.setup), and sends
-            # a link's value or, now and then, a generated one in its place
-            # (specs/openapi/stateful/link_values.py, plan_link_values).
-            class Walk(schema.as_state_machine()):  # type: ignore[misc]  # a class Schemathesis builds
-                def setup(self) -> None:
-                    self.scenario = thrown_away()
-                    self.scenario.__enter__()
+        # Schemathesis 4.36.5 builds one rule per link and starts a scenario at a
+        # list or a write (specs/openapi/stateful/__init__.py, create_state_machine
+        # and is_likely_root_transition), calls setup and teardown once a scenario
+        # (generation/stateful/state_machine.py, APIStateMachine.setup), and sends
+        # a link's value or, now and then, a generated one in its place
+        # (specs/openapi/stateful/link_values.py, plan_link_values).
+        class Walk(schema.as_state_machine()):  # type: ignore[misc]  # a class Schemathesis builds
+            def setup(self) -> None:
+                self.scenario = thrown_away()
+                self.scenario.__enter__()
 
-                def teardown(self) -> None:
-                    self.scenario.__exit__(None, None, None)
+            def teardown(self) -> None:
+                self.scenario.__exit__(None, None, None)
 
-                def _repr_step(self, rule: Any, data: dict[str, Any], result: Any) -> str:
-                    # Hypothesis replays a failure last and says each step by the name its result was kept under
-                    # (hypothesis/stateful.py, _last_names). Schemathesis keeps no result that no link leads on
-                    # from (state_machine.py, _add_results_to_targets), so that step has no name, and the report
-                    # would end as FlakyStrategyDefinition in place of the failure. Schemathesis's own runner
-                    # words its steps itself for this too (engine/run/stateful/_executor.py, _repr_step).
-                    return f"state.{rule.function.__name__}()"
+            def _repr_step(self, rule: Any, data: dict[str, Any], result: Any) -> str:
+                # Hypothesis replays a failure last and says each step by the name its result was kept under
+                # (hypothesis/stateful.py, _last_names). Schemathesis keeps no result that no link leads on
+                # from (state_machine.py, _add_results_to_targets), so that step has no name, and the report
+                # would end as FlakyStrategyDefinition in place of the failure. Schemathesis's own runner
+                # words its steps itself for this too (engine/run/stateful/_executor.py, _repr_step).
+                return f"state.{rule.function.__name__}()"
 
-                def before_call(self, case: Any) -> None:
-                    # A new key for each change, as a client sends it: the walk keeps what each step wrote.
-                    if case.method.upper() == "POST":
-                        case.headers = {**(case.headers or {}), IDEMPOTENCY_HEADER: uuid.uuid4().hex}
+            def before_call(self, case: Any) -> None:
+                # A new key for each change, as a client sends it: the walk keeps what each step wrote.
+                if case.method.upper() == "POST":
+                    case.headers = {**(case.headers or {}), IDEMPOTENCY_HEADER: uuid.uuid4().hex}
 
-                def get_call_kwargs(self, case: Any) -> dict[str, Any]:
-                    return {"headers": headers, "environ_overrides": LOOPBACK}
+            def get_call_kwargs(self, case: Any) -> dict[str, Any]:
+                return {"headers": headers, "environ_overrides": LOOPBACK}
 
-                def validate_response(self, response: Any, case: Any, additional_checks=None, **kwargs: Any) -> None:
-                    case.validate_response(
-                        response, checks=CHECKS, transport_kwargs=kwargs or None, recorder=self.recorder
-                    )
-                    if response.status_code in (200, 202):
-                        answered.add(case.operation.definition.raw.get("x-hq-capability"))
+            def validate_response(self, response: Any, case: Any, additional_checks=None, **kwargs: Any) -> None:
+                case.validate_response(response, checks=CHECKS, transport_kwargs=kwargs or None, recorder=self.recorder)
+                if response.status_code in (200, 202):
+                    answered.add(case.operation.definition.raw.get("x-hq-capability"))
 
-            run_state_machine_as_test(
-                Walk,
-                settings=settings(
-                    max_examples=SCENARIOS,
-                    stateful_step_count=STEPS,
-                    derandomize=True,
-                    database=None,
-                    deadline=None,
-                    suppress_health_check=list(HealthCheck),
-                ),
-            )
+        run_state_machine_as_test(
+            Walk,
+            settings=settings(
+                max_examples=SCENARIOS,
+                stateful_step_count=STEPS,
+                derandomize=True,
+                database=None,
+                deadline=None,
+                suppress_health_check=list(HealthCheck),
+            ),
+        )
         # Each domain's save answered its record, and its delete a held request, which the checks held to the document.
         asked = {f"{records.noun}.{verb}" for records in host_records() for verb in ("update", "delete")}
         self.assertEqual(sorted(asked - answered), [])

@@ -250,7 +250,7 @@ jobs:
     # guide runs it: the runner's user, which owns the workspace, and the
     # host's IPC namespace, without which Chromium runs out of shared memory.
     container: &playwright
-      image: mcr.microsoft.com/playwright/python:v1.66.1-resolute@sha256:ac14e069cc879c3cbefb2036ca24d44168cb3b260f06e2c7bb3a3e7ddc32e36c
+      image: &playwright-image mcr.microsoft.com/playwright/python:v1.66.1-resolute@sha256:ac14e069cc879c3cbefb2036ca24d44168cb3b260f06e2c7bb3a3e7ddc32e36c
       options: --user 1001 --ipc=host
     strategy:
       fail-fast: false
@@ -313,12 +313,15 @@ jobs:
     if: ${{ !cancelled() && github.ref != 'refs/heads/main' && needs.legs.outputs.browser != 'false' }}
     continue-on-error: true
     runs-on: ubuntu-26.04
-    # Every entry and page is shot twice, here and at the base.
+    # Every entry and page is shot here, and at the base where main kept none.
     timeout-minutes: 40
     # The Browser job's image, as it runs it.
     container: *playwright
     permissions:
       contents: read
+    env:
+      # What draws both sides beside HQ's own code: the browser, its libraries and its fonts.
+      IMAGE: *playwright-image
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -329,6 +332,14 @@ jobs:
       - uses: ./.github/actions/toolchain
         with:
           npm: true
+      # The base as Browser base drew it on main. Only main's runs write what
+      # a pull request reads here: GitHub gives a pull request's run its own
+      # scope, which no other run restores, and this one may write none. A miss
+      # (main has not drawn it yet, or the base is another branch) draws it here.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: var/look-base
+          key: look-base-${{ env.IMAGE }}-${{ needs.legs.outputs.base }}
       - name: Browser changes
         env:
           GATE: browser:changes
@@ -357,6 +368,44 @@ jobs:
               printf '## Layout changes\n\nThe look compared nothing: its log in this job says why.\n'
             fi
           done >> "$GITHUB_STEP_SUMMARY"
+
+  # Each commit of main drawn once, as the base every pull request into it is
+  # held against (Browser changes). It is held against itself, so a shot its
+  # summary lists is one that draws two ways, and noise in every report until
+  # it holds still. Nothing waits for it, and its failure leaves the push passing.
+  browser-base:
+    name: Browser base
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    continue-on-error: true
+    # Above the run's read, so a push saves here.
+    cache-mode: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    container: *playwright
+    permissions:
+      contents: read
+    env:
+      IMAGE: *playwright-image
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+        with:
+          npm: true
+      - name: Browser changes
+        env:
+          GATE: browser:changes
+          CHECK_BASE: HEAD
+        run: mise run "$GATE"
+      # A key is written once, so only a whole base takes it (tools/look/kept.py, FOUND).
+      - if: hashFiles('var/look-base/*/found.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: var/look-base
+          key: look-base-${{ env.IMAGE }}-${{ github.sha }}
+      - name: Shots that draw two ways
+        run: cat var/look/*/changed/summary.md >> "$GITHUB_STEP_SUMMARY"
 
   # The catalog in macOS's own fonts, in WebKit, as Safari draws it: its
   # monospace face is wider than Linux's, so a part that fits in the Browser

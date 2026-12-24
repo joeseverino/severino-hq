@@ -15,6 +15,7 @@ from pydantic import create_model
 
 from hq.platform.api.tests.doors import Caller, at_the_door, posting, rpc
 from hq.platform.application import agent_limits
+from hq.platform.application.record_errors import HostRefusal
 from hq.platform.core.bindings import audit_operation
 from hq.platform.core.bound_operation import OPERATION
 
@@ -115,9 +116,10 @@ class OverlappingCallsTests(TransactionTestCase):
             return run()
 
         async def calls():
-            refused = await called(AGENT, slow)
+            with self.assertRaises(HostRefusal) as raised:
+                await called(AGENT, slow)
             with override_settings(SEVERINO_AGENT_CALL_TIMEOUT_SECONDS=PATIENCE):
-                return refused["error"]["code"], await called(OTHER, quick)
+                return raised.exception.refused.code, await called(OTHER, quick)
 
         with mock.patch.object(binding.logger, "warning", side_effect=lambda *_, **__: logged.set()) as warned:
             self.assertEqual(async_to_sync(calls)(), ("call_timed_out", OTHER.client))

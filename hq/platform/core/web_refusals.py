@@ -1,4 +1,4 @@
-"""A refused answer as a person reads it on a page; as the whole response it is
+"""A refusal as a person reads it on a page; as the whole response it is
 ``refusal_status.refusal_response``."""
 
 from typing import Any
@@ -8,34 +8,26 @@ from django.http import HttpRequest
 lazy from django.core.exceptions import ValidationError
 lazy from django.forms import BaseForm
 
-from hq.platform.application.refusal_status import Refusal, refusal_of
-lazy from hq.platform.application.input_errors import django_refusal
+from hq.platform.application.record_errors import Refused
+from hq.platform.application.refusal_status import refusal_of
 lazy from hq.platform.application.labels import capfirst
-lazy from hq.platform.application.refusal_codes import Code
-lazy from hq.platform.application.refusal_status import refuse
 lazy from hq.platform.application.ui import ended
 
 
-def refused(request: HttpRequest, answer: dict[str, Any], *, form: BaseForm | None = None) -> Refusal | None:
-    """The refusal ``answer`` carries, or None when it ran, said on the form drawn again
-    (each field's detail beside it, else the sentence above) or on the next page.
-    Its ``status`` is the one the view answers with."""
+def say_refused(request: HttpRequest, refused: Refused, *, form: BaseForm | None = None) -> None:
+    """Say ``refused`` on the form drawn again (each field's detail beside it,
+    else the sentence above) or on the next page."""
 
-    if answer.get("ok"):
-        return None
-    refusal = refusal_of(answer)
     if form is None:
-        messages.error(request, refusal.message)
-    elif not _placed(form, refusal.details):
-        form.add_error(None, refusal.message)
-    return refusal
+        messages.error(request, refused.said)
+    elif not _placed(form, refused.details):
+        form.add_error(None, refused.said)
 
 
-def form_refusal(name: str, form: BaseForm) -> dict[str, Any]:
+def form_refusal(name: str, form: BaseForm) -> Refused:
     """The refusal of a form for ``name`` that refused what was sent, as the command would answer it."""
 
-    asked = django_refusal(name, ValidationError(form.errors.as_data()))
-    return refuse(Code.INVALID_INPUT, asked.message, asked.details)
+    return refusal_of(ValidationError(form.errors.as_data()), name=name)
 
 
 def _placed(form: BaseForm, details: Any) -> bool:

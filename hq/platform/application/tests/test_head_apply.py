@@ -11,7 +11,7 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.platform.core import bindings
 from hq.platform.core.testing import run_ended
 
-from ..capabilities import run_capability
+from ..capabilities import enveloped, run_capability
 from ..controller import claim_next_operation
 from ..run_cancel import cancel_run
 from ..security import internal_principal, web_principal
@@ -79,7 +79,9 @@ class HeadApplyTests(TestCase):
         return WAY.of(way, key)
 
     def apply(self, preview, key="example-apply"):
-        return run_capability(APPLY, {"operation_id": str(preview.pk)}, principal=PERSON, idempotency_key=key).answer
+        return enveloped(
+            run_capability(APPLY, {"operation_id": str(preview.pk)}, principal=PERSON, idempotency_key=key)
+        )
 
     def test_a_new_head_is_previewed_once_and_waits_on_a_person_while_a_task_would_change(self):
         self.swept()
@@ -101,7 +103,7 @@ class HeadApplyTests(TestCase):
         self.swept()
         self.worked(stated=recap(1), success=False)
         asked = {"hosts": [APP], "parameters": {"revision": HEAD}, "check": True}
-        answer = run_capability(capability_name(PLAYBOOK), asked, principal=PERSON, idempotency_key="again").answer
+        answer = enveloped(run_capability(capability_name(PLAYBOOK), asked, principal=PERSON, idempotency_key="again"))
         self.assertTrue(answer["ok"], answer)
         again = self.worked(stated=recap(1))
 

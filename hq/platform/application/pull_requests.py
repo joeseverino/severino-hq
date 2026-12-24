@@ -9,7 +9,7 @@ of its checks is stored.
 
 from typing import Annotated, TypedDict
 
-from hq.domains.control_plane.observations.github import PullRequestRecord as Stored
+from hq.domains.control_plane.observations.github_pulls import PullRequestRecord as Stored
 
 from .answer_fields import PullDraft, PullTitle, PullUrl
 from .answers.page import ResourceCollection
@@ -19,7 +19,7 @@ from .projection import page_of, projection_scope
 from .record_errors import one_of
 from .records.saves import row
 from .security import Capability
-lazy from .github_estate import pull_checks_of, repositories
+lazy from .github_estate import pull_checks, repositories
 
 PULL_REQUESTS = "pull_requests"
 
@@ -63,6 +63,9 @@ class PullRequestRow(TypedDict):
     draft: PullDraft
     head: Annotated[str, Describe("The commit its checks ran on.")]
     branch: Annotated[str, Describe("Its head branch.")]
+    waits: Annotated[
+        list[str], Describe("What else GitHub says it waits for: `Behind main`, `Review required`; empty for nothing.")
+    ]
     checks: Annotated[str, Describe("How its head's checks stand, as every page says it: `Checks failed`.")]
     failing: Annotated[str, Describe("The failing checks by name, while they fail.")]
     why: Annotated[str, Describe("Why, in the failing tool's own words.")]
@@ -81,16 +84,23 @@ def _key(pull: Stored) -> str:
 
 
 def _row(pull: Stored) -> PullRequestRow:
-    checks = pull_checks_of(pull)
-    return row(pull, PullRequestRow, key=_key(pull), checks=checks.badge, failing=checks.failing, why=checks.why)
+    checks = pull_checks(pull)
+    return row(
+        pull,
+        PullRequestRow,
+        key=_key(pull),
+        waits=list(checks.waits),
+        checks=checks.badge,
+        failing=checks.failing,
+        why=checks.why,
+    )
 
 
 def _record(pull: Stored) -> PullRequestRecord:
-    failures = pull.checks.failures if pull.checks is not None else {}
     return {
         **_row(pull),
         "jobs": [row(run, JobRow) for run in pull.check_runs],
-        "failures": {name: row(failure, FailureRow) for name, failure in failures.items()},
+        "failures": {name: row(failure, FailureRow) for name, failure in pull.failures.items()},
     }
 
 

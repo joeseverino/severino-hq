@@ -38,9 +38,9 @@ from .moments import span
 from .quoted import Quoted
 from .tone import Tone
 from .ui import ended
-lazy from . import machines
 lazy from .arrivals import arrivals
 lazy from .facts import last_held, records_of, stored_snapshots
+lazy from .hq_self import own_machine
 lazy from .infrastructure import enabled_resources
 lazy from .locate import container_hosts
 lazy from .paths import reads_whole
@@ -563,11 +563,8 @@ def _policy_admits_only_named() -> bool:
     policy read), so an unknown never silences the finding.
     """
 
-    machine = next((item for item in machines.machine_catalog() if item.runs_hq), None)
-    if machine is None or not machine.addresses:
-        return False
-    addresses = set(machine.addresses)
-    device = next((item for item in devices().values() if addresses & set(item.addresses)), None)
+    machine = own_machine()
+    device = machine.presence if machine is not None else None
     if device is None or not device.reach:
         return False
     return not any(

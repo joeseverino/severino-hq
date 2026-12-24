@@ -13,10 +13,11 @@ from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Empty, Form, Section
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.tables import Cell
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.web_refusals import say_refused
 lazy from hq.platform.application import security
 lazy from hq.platform.application.capabilities import capability_words, command_spec
 lazy from hq.platform.application.command_forms import command_form_class
+lazy from hq.platform.application.record_errors import Refused
 
 
 class ToolsView(PageMixin, TemplateView):
@@ -51,9 +52,11 @@ class ToolsView(PageMixin, TemplateView):
         asks = Form(form, capability_words(name), method="get")
         if not form.is_valid():
             return Section(heading, asks)
-        read: Any = run_capability(name, {field: asked}, principal=principal).answer
-        if refused(self.request, read, form=form):
+        ran = run_capability(name, {field: asked}, principal=principal)
+        if isinstance(ran, Refused):
+            say_refused(self.request, ran, form=form)
             return Section(heading, asks)
+        read: Any = ran.answer
         if name == LOOK_UP_NAME:
             by = Cell(say(t"Answered by {Code(read['resolver'])}"), muted=True) if read["resolver"] else None
             return Section(heading, (asks, answers_table(read["answers"])), aside=by)

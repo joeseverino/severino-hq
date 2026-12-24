@@ -37,7 +37,7 @@ lazy from .containers.hardening import adopts
 lazy from .containers.running import containers
 lazy from .hq_self import own_container
 lazy from .inventory import record_token
-lazy from .topology_estate import machine_nodes
+lazy from .topology_estate import machine_node
 
 IMAGE_BEHIND = "image-behind"
 IMAGE_UNTAGGED = "image-untagged"
@@ -138,7 +138,6 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
     """
 
     nodes = {node.id: node for node in estate.nodes()}
-    machine = machine_nodes()
     found: list[Finding] = []
     seen: set[tuple[str, str, str]] = set()
     for item in unmanaged():
@@ -146,7 +145,7 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         name, host = str(item.spec.get("name", "")), str(item.spec.get("host", ""))
         # The sweep did not adopt it, so it has no node of its own; its machine stands for it.
-        if (node := nodes.get(machine(host))) is not None and (node.id, name, host) not in seen:
+        if (node := nodes.get(machine_node(host))) is not None and (node.id, name, host) not in seen:
             seen.add((node.id, name, host))
             found.append(
                 Finding(
@@ -176,14 +175,13 @@ def _environments(estate: FindingEstate) -> Iterator[tuple[Any, str, list[ImageR
     machine of the estate."""
 
     nodes = {node.id: node for node in estate.nodes()}
-    machine = machine_nodes()
     by_environment: dict[tuple[str, int | None], list[ImageRecord]] = {}
     for record in records_of(ImageRecord):
         if record.id:
             by_environment.setdefault((record.connection_ref, record.environment_id), []).append(record)
     for records in by_environment.values():
         first = records[0]
-        if (node := nodes.get(machine(first.host) or machine(first.host_address))) is not None:
+        if (node := nodes.get(machine_node(first.host) or machine_node(first.host_address))) is not None:
             yield node, str(first.host or node.label), records
 
 

@@ -226,7 +226,7 @@ EXAMPLES = (
                 ),
             ),
             # A record HQ does not manage is one its page cannot save.
-            records(SPF, dmarc("none"), raises=(on("example.com"),)),
+            records(SPF, dmarc("None"), raises=(on("example.com"),)),
         ),
         quiet=(records(SPF, dmarc("reject")),),
     ),

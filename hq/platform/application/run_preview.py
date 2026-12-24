@@ -68,6 +68,6 @@ class MachinePreview:
                 lines.append(line)
                 continue
             close()
-            name, lines = "Recap" if header["recap"] else header["name"] or header["kind"], []
+            name, lines = "Recap" if header["recap"] else header["name"].strip() or header["kind"], []
         close()
         return tuple(found)

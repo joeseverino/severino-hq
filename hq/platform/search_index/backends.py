@@ -1,54 +1,30 @@
-"""Swappable indexed-search backend used by the table query engine."""
+"""How HQ's search asks SQLite's full-text indexes: what matches, in what order, and the passage shown."""
 
 import shlex
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
-from typing import Any, Protocol, override
+from contextlib import contextmanager
 
 from django.db import connection
-from django.db.models import Func, IntegerField, QuerySet
-from django.db.models.expressions import Expression
+from django.db.models import CharField, F, Func, IntegerField, QuerySet
+from django.db.models.expressions import RawSQL
+from django.db.models.functions import Cast
+
+from hq.platform.application.search_contracts import SearchDefinition
+
+from .in_place import index_of
 
 SnippetParts = list[tuple[str, bool]]
-# The object ids each scope leaves out of a match, for a reader not told of every record.
+# The records each scope leaves out of a match, for a reader not told of every one.
 type Untold = Mapping[str, QuerySet]
 NONE_UNTOLD: Untold = frozendict()
-
-
-class SearchBackend(Protocol):
-    """Ranked hits from the index.
-
-    One order holds everywhere: best rank first, and hits of equal rank by
-    object id, compared as text. A hit's position in its scope is therefore
-    the same whether it is read for one scope, for several, or as a list's
-    relevance column.
-    """
-
-    def search_scopes(
-        self, *, scopes: Sequence[str], query: str, limit: int, untold: Untold = NONE_UNTOLD
-    ) -> dict[str, list[tuple[str, SnippetParts]]]:
-        """Return each scope's first ``limit`` hits as (object id, snippet parts).
-
-        Only the named scopes are read, without the object ids ``untold``
-        names in one. A scope with no hit has no key.
-        """
-
-    def position(self, *, scope: str, query: str, limit: int, identifier: Expression) -> Expression | None:
-        """Return an expression for a row's 1-based position among the hits.
-
-        ``identifier`` is the row's object id as text. The expression is NULL
-        for a row that is not among the first ``limit`` hits, so one
-        annotation both filters a queryset and orders it. None for an empty
-        query.
-        """
-
-    def scrubbed_after(self) -> AbstractContextManager[None]:
-        """Within the block, the words a change takes out of the index are
-        scrubbed once at its end rather than row by row, for work that
-        changes a large share of the rows."""
+# What a hit is known by: its record's own number where it is searched in
+# place, else the object id its drawn row is filed under.
+type Key = int | str
 
 
 def _fts_query(query: str) -> str:
+    # SQLite ends a text at a null byte, so one parts two words.
+    query = query.replace("\0", " ")
     try:
         terms = shlex.split(query)
     except ValueError:
@@ -57,43 +33,38 @@ def _fts_query(query: str) -> str:
     return " AND ".join(f'"{term}"*' for term in escaped)
 
 
-# The one statement that ranks. ``rank`` is FTS5's bm25 score, lower is
-# better; object id breaks a tie, so the order is total and does not depend on
-# how the index happens to store its rows. An FTS5 auxiliary function is only
-# valid in the query that reads the FTS table with MATCH, which is why the
-# rank is read here and a snippet is read by a second, plain reference.
-_RANKED_SQL = """
-    SELECT search.rowid AS id,
-           document.scope AS scope,
-           document.object_id AS object_id,
-           ROW_NUMBER() OVER (
-               PARTITION BY document.scope
-               ORDER BY search.rank, document.object_id
-           ) AS position
+# The full-text table of the rows drawn for search (``SearchDocument``).
+DRAWN = "search_index_fts"
+
+# One scope's hits, ranked. ``rank`` is FTS5's bm25 score, lower is better, and
+# of equals the newest leads, so the order is total. An FTS5 auxiliary function
+# is only valid in the query that reads its table with MATCH, which is why the
+# rank is read here and a snippet by a second, plain reference.
+_IN_PLACE_SQL = """
+    SELECT rowid AS id, rowid AS key, ROW_NUMBER() OVER (ORDER BY rank, rowid DESC) AS position
+    FROM {index}
+    WHERE {index} MATCH %s{untold}
+"""
+_DRAWN_SQL = """
+    SELECT search.rowid AS id, document.object_id AS key,
+           ROW_NUMBER() OVER (ORDER BY search.rank, search.rowid DESC) AS position
     FROM search_index_fts AS search
-    JOIN search_index_searchdocument AS document
-      ON document.id = search.rowid
-    WHERE search_index_fts MATCH %s AND document.scope IN ({scopes}){untold}
+    JOIN search_index_searchdocument AS document ON document.id = search.rowid
+    WHERE search_index_fts MATCH %s AND document.scope = %s{untold}
 """
 
 # A hit's passage, cut from its body (column 2, after its title and its
 # identifiers) whichever column the match landed in: with no match there, its
 # body's first words.
-SNIPPET = "snippet(search_index_fts, 2, char(2), char(3), ' … ', 16)"
-
+#
 # CROSS JOIN fixes the loop order: the match is walked once and each row is
 # probed against the few kept hits, rather than the match being reopened once
 # per kept hit.
 _SNIPPETS_SQL = """
-    SELECT ranked.scope,
-           ranked.object_id,
-           {snippet}
-    FROM search_index_fts
-    CROSS JOIN (
-        SELECT * FROM ({ranked}) WHERE position <= %s
-    ) AS ranked
-    WHERE search_index_fts MATCH %s AND ranked.id = search_index_fts.rowid
-    ORDER BY ranked.scope, ranked.position
+    SELECT %s, ranked.key, snippet({index}, 2, char(2), char(3), ' … ', 16), ranked.position
+    FROM {index}
+    CROSS JOIN (SELECT * FROM ({ranked}) WHERE position <= %s) AS ranked
+    WHERE {index} MATCH %s AND ranked.id = {index}.rowid
 """
 
 # A scalar subquery per row, over hits that are ranked once: MATERIALIZED
@@ -102,48 +73,45 @@ _POSITION_SQL = """(
     WITH ranked AS MATERIALIZED ({ranked})
     SELECT ranked.position
     FROM ranked
-    WHERE ranked.object_id = {identifier} AND ranked.position <= %s
+    WHERE ranked.key = {key} AND ranked.position <= %s
 )"""
 
 
-def _ranked_sql(scopes: Sequence[str], untold: str = "") -> str:
-    """The ranking statement for this many scopes; only placeholders vary."""
-    return _RANKED_SQL.format(scopes=", ".join(["%s"] * len(scopes)), untold=untold)
+def _key(definition: SearchDefinition) -> F | Cast:
+    """What the index knows a record by, as a query of its table reads it."""
+
+    return F("pk") if definition.in_place else Cast(F(definition.identifier_field), CharField())
 
 
-def _untold_sql(untold: Untold) -> tuple[str, list[object]]:
-    """The condition that leaves ``untold`` out before a hit is ranked or counted, and its parameters."""
+def _ranked(definition: SearchDefinition, expression: str, untold: QuerySet | None = None) -> tuple[str, str, list]:
+    """The full-text table ``definition``'s records are searched in, and the
+    statement that ranks its hits, with its parameters. ``untold`` is left out
+    before a hit is ranked or counted."""
 
-    said, params = "", []
-    for scope, ids in untold.items():
-        sql, held = ids.query.sql_with_params()
-        said += f" AND NOT (document.scope = %s AND document.object_id IN ({sql}))"
-        params += [scope, *held]
-    return said, params
+    without, held = "", ()
+    if untold is not None:
+        sql, held = untold.order_by().values_list(_key(definition)).query.sql_with_params()
+        without = f" AND {'rowid' if definition.in_place else 'document.object_id'} NOT IN ({sql})"
+    if definition.in_place:
+        index = index_of(definition)
+        return index, _IN_PLACE_SQL.format(index=index, untold=without), [expression, *held]
+    return DRAWN, _DRAWN_SQL.format(untold=without), [expression, definition.scope, *held]
 
 
 class IndexPosition(Func):
     """A row's position among the ranked hits of one scope, NULL when absent."""
 
-    def __init__(
-        self,
-        identifier: Expression,
-        *,
-        expression: str,
-        scope: str,
-        limit: int,
-    ) -> None:
-        super().__init__(identifier, output_field=IntegerField())
+    def __init__(self, definition: SearchDefinition, *, expression: str, limit: int) -> None:
+        super().__init__(_key(definition), output_field=IntegerField())
         self.expression = expression
-        self.scope = scope
+        self.definition = definition
         self.limit = limit
 
-    @override
     def as_sql(self, compiler, connection, function=None, template=None, arg_joiner=None, **extra_context):
         (source,) = self.get_source_expressions()
-        identifier, identifier_params = compiler.compile(source)
-        sql = _POSITION_SQL.format(ranked=_ranked_sql([self.scope]), identifier=identifier)
-        return sql, (self.expression, self.scope, *identifier_params, self.limit)
+        key, key_params = compiler.compile(source)
+        _index, ranked, params = _ranked(self.definition, self.expression)
+        return _POSITION_SQL.format(ranked=ranked, key=key), (*params, *key_params, self.limit)
 
 
 # snippet() marks matched tokens with control characters that cannot appear
@@ -169,57 +137,75 @@ def snippet_parts(raw: str) -> SnippetParts:
     return parts
 
 
-# The most index pages one step of a scrub merges: a step holds the write lock for tens of milliseconds.
-PAGES = 64
-
-
-def _set(command: str, rank: int) -> int:
-    """Give the index one of FTS5's commands; how many rows the connection changed doing it."""
+def _set(command: str, *rank: int) -> None:
+    """Give the drawn rows' index one of FTS5's commands."""
 
     with connection.cursor() as cursor:
-        before = connection.connection.total_changes
-        cursor.execute("INSERT INTO search_index_fts(search_index_fts, rank) VALUES (%s, %s)", [command, rank])
-        return connection.connection.total_changes - before
+        columns, values = ("search_index_fts, rank", "%s, %s") if rank else ("search_index_fts", "%s")
+        cursor.execute(f"INSERT INTO search_index_fts({columns}) VALUES ({values})", [command, *rank])  # noqa: S608 - FTS5's own columns
 
 
 class SQLiteFTS5Backend:
+    """Ranked hits from the index.
+
+    One order holds everywhere: best rank first, and of equals the newest. A
+    hit's position in its scope is therefore the same whether it is read for
+    one scope, for several, or as a list's relevance column.
+    """
+
     def search_scopes(
-        self, *, scopes: Sequence[str], query: str, limit: int, untold: Untold = NONE_UNTOLD
-    ) -> dict[str, list[tuple[str, SnippetParts]]]:
+        self, *, scopes: Sequence[SearchDefinition], query: str, limit: int, untold: Untold = NONE_UNTOLD
+    ) -> dict[str, list[tuple[Key, SnippetParts]]]:
+        """Each scope's first ``limit`` hits as (key, snippet parts), in one
+        statement. Only the named scopes are read, without the records
+        ``untold`` holds of one. A scope with no hit has no key."""
+
         expression = _fts_query(query)
         if not expression or not scopes:
             return {}
-        without, held = _untold_sql(untold)
-        sql = _SNIPPETS_SQL.format(snippet=SNIPPET, ranked=_ranked_sql(scopes, without))
-        params: list[Any] = [expression, *scopes, *held, limit, expression]
-        hits: dict[str, list[tuple[str, SnippetParts]]] = {}
+        parts, params = [], []
+        for definition in scopes:
+            index, ranked, asked = _ranked(definition, expression, untold.get(definition.scope))
+            parts.append(_SNIPPETS_SQL.format(index=index, ranked=ranked))
+            params += [definition.scope, *asked, limit, expression]
+        hits: dict[str, list[tuple[Key, SnippetParts]]] = {}
         with connection.cursor() as cursor:
-            cursor.execute(sql, params)
-            for scope, object_id, raw in cursor.fetchall():
-                hits.setdefault(scope, []).append((object_id, snippet_parts(raw)))
+            cursor.execute(" UNION ALL ".join(parts) + " ORDER BY 1, 4", params)
+            for scope, key, raw, _position in cursor.fetchall():
+                hits.setdefault(scope, []).append((key, snippet_parts(raw)))
         return hits
 
-    def position(self, *, scope: str, query: str, limit: int, identifier: Expression) -> Expression | None:
+    def matched(self, rows: QuerySet, definition: SearchDefinition, *, query: str, limit: int) -> QuerySet | None:
+        """Those of ``rows`` among the first ``limit`` hits, each with its
+        1-based position among them as ``_search_rank``; None for an empty query."""
+
         expression = _fts_query(query)
         if not expression:
             return None
-        return IndexPosition(identifier, expression=expression, scope=scope, limit=limit)
+        if definition.in_place:
+            # The match names the rows to read, so the table is never walked for them.
+            index = index_of(definition)
+            rows = rows.filter(pk__in=RawSQL(f"SELECT rowid FROM {index} WHERE {index} MATCH %s", [expression]))  # noqa: S608, S611 - a table HQ names
+        position = IndexPosition(definition, expression=expression, limit=limit)
+        return rows.annotate(_search_rank=position).filter(_search_rank__isnull=False)
 
     @contextmanager
     def scrubbed_after(self) -> Iterator[None]:
+        """Within the block, the words a change takes out of the drawn rows'
+        index are scrubbed once at its end rather than row by row, for work
+        that changes a large share of the rows."""
+
         # Every other write keeps secure-delete, which rewrites each index page
         # a replaced word is on: on a large index, nearly all of what a redraw
-        # costs. Off, the words are only marked, and merging the whole index
-        # drops them, a step at a time until one changes nothing
-        # (sqlite.org/fts5.html, the merge command).
+        # costs. Off, the words are only marked, and the index built again from
+        # the rows that stand holds none of them. Few records are drawn, so it
+        # is one short statement (sqlite.org/fts5.html, the rebuild command).
         _set("secure-delete", 0)
         try:
             yield
         finally:
             _set("secure-delete", 1)
-            pages = -PAGES
-            while _set("merge", pages) > 1:
-                pages = PAGES
+            _set("rebuild")
 
 
-search_backend: SearchBackend = SQLiteFTS5Backend()
+search_backend = SQLiteFTS5Backend()

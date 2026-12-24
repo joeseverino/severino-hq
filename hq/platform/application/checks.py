@@ -279,7 +279,8 @@ def asks(work: Callable[[Any], object]) -> Callable[[Any], Reading]:
         try:
             work(subject)
         except HostRefusal as refused:
-            return Reading.unmet(detail=refused.reason, details=refused.details, settles=refused.settles)
+            why = refused.refused
+            return Reading.unmet(detail=refused.reason, details=why.details, settles=why.settles)
         return Reading.met()
 
     return test

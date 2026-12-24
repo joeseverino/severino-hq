@@ -17,7 +17,7 @@ from hq.platform.core.digests import canonical
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
 
-    from .integration_specs import Refused
+    from .record_errors import Refused
 
 DECLARATIONS = "infrastructure"
 

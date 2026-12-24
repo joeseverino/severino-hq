@@ -11,8 +11,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
-from hq.domains.jobs.models import JobState
-from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING
+from hq.domains.jobs.models import LIVE, JobState
 from hq.platform.application.automation_adoption import catch_up, judged
 from hq.platform.application.automation_sources import SOURCE_KEY, entry_url
 from hq.platform.application.cadence import AUTOMATION_WORK
@@ -22,7 +21,7 @@ from hq.platform.application.resource_capabilities import Offered, resource_capa
 from hq.platform.application.role_choices import Role
 from hq.platform.application.roles import assign
 from hq.platform.application.run_evidence import STOPPED_REPORTING
-from hq.platform.application.work_runs import NOT_STARTED, run_rows, run_seen_state, standing_of
+from hq.platform.application.work_runs import run_rows, run_seen_state, standing_of
 from hq.platform.core import revisions, seeds
 from hq.platform.core.example_estate import automation
 from hq.platform.core.example_estate.testing import throwaway_media
@@ -177,15 +176,13 @@ class PlaybooksPageTests(TestCase):
         self.assertEqual({table: revisions.read().counts.get(table, 0) for table in tables}, before)
 
     def test_each_run_stands_in_the_state_jobs_shows_it_in(self):
-        expected = {JobState.QUEUED: QUEUED, JobState.RUNNING: RUNNING, JobState.SUCCEEDED: DONE}
         runs = list(OperationRequest.objects.select_related("resource").annotate(seen=run_seen_state(timezone.now())))
-        self.assertLessEqual({*expected, JobState.LOST}, {run.seen for run in runs})
+        self.assertLessEqual({*LIVE, JobState.SUCCEEDED, JobState.LOST}, {run.seen for run in runs})
         for run, row in zip(runs, run_rows(runs), strict=True):
             standing = standing_of(row)
             with self.subTest(run=str(run.pk), seen=run.seen):
-                waits = row.word == NOT_STARTED
-                self.assertEqual(standing.state, FAILED if waits else expected.get(JobState(run.seen), FAILED))
-                self.assertEqual(standing.label, NOT_STARTED if waits else JobState(run.seen).label)
+                seen = JobState(run.seen)
+                self.assertEqual((standing.state, standing.label), (seen.stands, seen.label))
                 if run.seen == JobState.LOST and run.state == OperationRequest.State.CLAIMED:
                     self.assertEqual(standing.note, STOPPED_REPORTING)
 

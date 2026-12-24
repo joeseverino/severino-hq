@@ -4,6 +4,7 @@ Every line is read from something that would change if the fact changed, so a
 check can say it is not met, where "secure" would stay with the gate off.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from ipaddress import ip_address
@@ -19,7 +20,7 @@ from ..display_words import Code
 from ..labels import Listed, capfirst, dotted, human_bytes
 from ..pieces import Partial
 from ..posture import TAILNET_TOOLS, asked
-from ..reach import network_of, on_link_networks
+from ..reach import NETWORKS, network_of, on_link_networks
 from ..routes import reverse
 from ..standards import CheckResult, Measurement
 from ..tables import Cell, Fact, Piece, Said, codes
@@ -28,12 +29,11 @@ from ..ui import counted
 from .channel import Channel, encryption, forwarding_of
 from .identity import Identity, identity_of
 from .standard import RequestFacts, ServingDeviceResolution, measure_request
-lazy from .. import machines
 lazy from ..entity_links import entity_link
 lazy from ..facts import Subject, readings
-lazy from ..hq_self import hq_machine, hq_service, own_addresses, served_at
-lazy from ..infrastructure import declared_machines
-lazy from ..locate import index_of
+lazy from ..hq_self import hq_machine, own_addresses, own_machine, served_at
+lazy from ..locate import machines_index
+lazy from ..machines import machine_index
 lazy from ..moments import Span, moment
 lazy from ..zones import public_answers_for
 
@@ -81,9 +81,9 @@ def _peering(presence) -> Peering | None:
     if where == "public" and any(ip_address(host) in net for net in on_link_networks()):
         where = "network"
     if where in {"network", "loopback"}:
-        return Peering("local", "Direct, on your network", address=host)
+        return Peering("local", f"Direct, on the {NETWORKS['network'].lower()}", address=host)
     if where == "public":
-        return Peering("internet", "Direct, over the internet", address=host)
+        return Peering("internet", f"Direct, over the {NETWORKS['public'].lower()}", address=host)
     # An endpoint in the tailnet's own range is a peer relay: another node
     # carries the link.
     return Peering("indirect", "Peer relay", address=host)
@@ -157,10 +157,6 @@ class Connection:
     @property
     def host(self) -> str:
         return self.facts.host
-
-    @property
-    def declared(self) -> tuple:
-        return self.facts.declared
 
     @property
     def failing(self) -> tuple[CheckResult, ...]:
@@ -449,15 +445,13 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
     device = tailnet.device_at(address, known)
     reported_address = forwarding.reported if untrusted_forwarding else ""
     reported_device = tailnet.device_at(reported_address, known)
-    declared = declared_machines()
-    own = hq_service(catalog=machines.machine_catalog())
     peer_device = reported_device if untrusted_forwarding else device
     name, _port = split_host_port(request.get_host())
     forwarder = tailnet.device_at(peer, known) if forwarding.forwarded else None
-    serving = _serving_device_resolution(known, declared, served_at(request), machine=own.machine if own else "")
+    serving = _serving_device_resolution(known, served_at(request))
     observer = tailnet.observer(known)
     on_page = (device, reported_device, forwarder, serving.device, observer)
-    names = {each.key: found for each in on_page if each and (found := _machine_at(each.addresses, declared))}
+    names = {each.key: found for each in on_page if each and (found := machine_at(each.addresses))}
     return RequestFacts(
         request=request,
         address=address,
@@ -482,7 +476,6 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
         observer=observer,
         presence=peer_device,
         lock=lock.stored() if device is not None and (lock := tailnet.policy().lock) else {},
-        declared=declared,
         names=names,
         edge=edge,
         firewall=firewall,
@@ -506,8 +499,8 @@ def connection(request, *, edge=None, firewall=None, principal=None) -> Connecti
 
     facts = request_facts(request, edge=edge, firewall=firewall, principal=principal)
     peer_device = facts.reported_device if facts.untrusted_forwarding else facts.device
-    machine_name = _machine_at(peer_device.addresses if peer_device else (), facts.declared)
-    forwarder_name = _machine_at((facts.peer,), facts.declared) if facts.forwarded else ""
+    machine_name = machine_at(peer_device.addresses if peer_device else ())
+    forwarder_name = machine_at((facts.peer,)) if facts.forwarded else ""
     serves = facts.serves
     return Connection(
         facts,
@@ -517,39 +510,33 @@ def connection(request, *, edge=None, firewall=None, principal=None) -> Connecti
         forwarder_name=forwarder_name,
         forwarder_url=_machine_url(forwarder_name),
         local_forwarder=facts.forwarded and network_of(facts.peer) == "loopback",
-        serves_url=_machine_url(_machine_at(serves.addresses if serves else (), facts.declared)),
+        serves_url=_machine_url(machine_at(serves.addresses if serves else ())),
     )
 
 
 def _serving_device_resolution(
-    known: dict[str, tailnet.Device],
-    declared: tuple[dict[str, object], ...],
-    served: tuple[str, ...] = (),
-    *,
-    machine: str = "",
+    known: dict[str, tailnet.Device], served: tuple[str, ...] = ()
 ) -> ServingDeviceResolution:
     """The tailnet node HQ is actually running on.
 
     The device the sweep marked ``self`` is the controller's host, which is HQ's
     host only when the two share a machine, so the node is found by address and
-    that flag is only the last resort. ``machine`` is the machine catalog's
-    answer for HQ, the one every page shows.
+    that flag is only the last resort.
     """
 
     # A device holding one of HQ's own addresses, else one holding an address
-    # of the machine ``hq_machine`` places HQ on, else of ``machine``.
+    # of the machine ``hq_machine`` places HQ on, else of the catalog's.
     for address in own_addresses(served):
         device = tailnet.device_at(address, known)
         if device is not None:
             return ServingDeviceResolution(device, verified=True, basis="found by an address on this machine")
-    index = index_of(declared=declared)
-    for placed, basis in (
-        (hq_machine(index, (), {}, served_at=served, devices=known.values()), "found by the machine HQ is recorded on"),
-        (machine, "found by the machine HQ's hostnames point to"),
+    placed = hq_machine(machines_index(), (), {}, served_at=served, devices=known.values())
+    for machine, basis in (
+        (machine_index().named(placed), "found by the machine HQ is recorded on"),
+        (own_machine(), "found by the machine HQ's hostnames point to"),
     ):
-        device = _device_on(placed, index, known)
-        if device is not None:
-            return ServingDeviceResolution(device, verified=True, basis=basis)
+        if machine is not None and machine.presence is not None:
+            return ServingDeviceResolution(machine.presence, verified=True, basis=basis)
     observer = tailnet.observer(known)
     return ServingDeviceResolution(
         observer,
@@ -558,37 +545,15 @@ def _serving_device_resolution(
     )
 
 
-def _device_on(machine: str, index, known: dict[str, tailnet.Device]) -> tailnet.Device | None:
-    """The tailnet device holding an address of ``machine``, or None."""
-
-    if not machine:
-        return None
-    return next(
-        (device for device in known.values() if any(index.at(address) == machine for address in device.addresses)),
-        None,
-    )
-
-
-def _machine_at(addresses, declared) -> str:
-    """The machine answering at any of these addresses: a declared one, else
-    one the catalog knows, so a caller on an undeclared machine (a laptop
-    running HQ) is named as the path's machine hop names it.
+def machine_at(addresses: Iterable[str]) -> str:
+    """The machine answering at any of these addresses, "" for none.
 
     By address, because the tailnet's name for a machine is rarely the one HQ
     uses (a laptop is whatever its owner typed into it years ago) and the
     address is the one thing every source of a machine agrees on.
     """
 
-    # The shared index over the declarations this page has already read costs
-    # no query, and matches an address recorded with a port to the same one
-    # recorded without.
-    index = index_of(declared=declared)
-    for address in addresses or ():
-        name = index.at(address)
-        if name:
-            return name
-    wanted = set(addresses or ())
-    return next((machine.name for machine in machines.machine_catalog() if wanted & set(machine.addresses)), "")
+    return next((found.name for address in addresses if (found := machine_index().at(address))), "")
 
 
 def _machine_url(name: str) -> str:

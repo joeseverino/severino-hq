@@ -1,23 +1,26 @@
-"""What HQ read of itself once a release of it went live, kept by the release's
-commit: the readings it is taken from are replaced on every read, and GitHub
-keeps the release itself (``releases``).
+"""What HQ keeps of a release, by its commit: each of its deployments once it
+ended, as the GitHub reading held it, and what HQ read of itself once it went
+live. The readings both are taken from are replaced on every read.
 
-Taken from readings HQ already holds, never from the host: the
-``host.rehearsal`` record of the image it runs, once that rehearsal ended,
-which the next deploy's rehearsal replaces, so it is kept at the release's
-end (``settles_at``); then,
-once the container has run ``SETTLE`` and its and the units' readings are newer
-than the release, its own container's ``portainer.runtime`` record, its
-machine's ``host.unit`` records and its own cgroup's memory peak.
+What HQ read of itself is taken from readings it already holds, never from the
+host: the ``host.rehearsal`` record of the image it runs, once that rehearsal
+ended, which the next deploy's rehearsal replaces, so it is kept at the
+release's end (``settles_at``); then, once the container has run ``SETTLE``
+and its and the units' readings are newer than the release, its own
+container's ``portainer.runtime`` record, its machine's ``host.unit`` records
+and its own cgroup's memory peak.
 """
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
-from pydantic import BaseModel, ConfigDict
+from django.db.models import QuerySet
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.observations.github import Deployment
 from hq.domains.control_plane.observations.host import (
@@ -31,14 +34,17 @@ from hq.domains.control_plane.observations.host import (
     HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
+from hq.platform.core.duties import earliest
 from hq.platform.core.models import ReleaseSnapshot
 
+from .derivations import derivation
 from .moments import moment
 from .page_measures import bytes_per_row, page_bytes, page_queries
 from .release_measures import (
     ANONYMOUS,
     CPU,
     FILE_CACHE,
+    JUDGED_ON,
     MEMORY,
     PAGE_HTML,
     PAGES,
@@ -56,12 +62,14 @@ from .release_measures import (
     Measure,
     Measurement,
     Testbed,
+    totals,
 )
 from .titled import Titled
 lazy from . import hq_self
 lazy from .facts import kept_by, stored_snapshot
 lazy from .findings.unit import UnitState
-lazy from .hq_context.release_part import release
+lazy from .github_estate import PRODUCTION
+lazy from .hq_context.release_part import release, repository
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.observations.portainer import RuntimeRecord
@@ -84,12 +92,9 @@ class KeptRelease(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    # When it went live, or a commit the Mac's report measured was made, and
-    # its subject, so a release past what GitHub's reading holds keeps its place.
+    # When the deployment it was read of went live, which tells a commit's
+    # newest deployment from the one before it (``_settling``).
     went_live_at: datetime | None = None
-    subject: str = ""
-    # False for a release the Mac's report measured that never went live.
-    deployed: bool = True
     # Every unit of HQ's that systemd held as failed once it went live.
     failed: tuple[str, ...] = ()
     extensions: tuple[ComposedExtension, ...] = ()
@@ -98,23 +103,10 @@ class KeptRelease(BaseModel):
     measurements: tuple[Measurement, ...] = ()
 
     @property
-    def testbeds(self) -> tuple[Testbed, ...]:
-        return tuple(dict.fromkeys(each.testbed for each in self.measurements))
-
-    @property
     def read_live(self) -> bool:
         """Whether production's own figures were kept, its failed units among them."""
 
-        return Testbed.PRODUCTION in self.testbeds
-
-    def pages(self, testbed: Testbed) -> dict[str, dict[str, float]]:
-        """Each page's figures on ``testbed``, by its path, then by measure."""
-
-        found: dict[str, dict[str, float]] = {}
-        for each in self.measurements:
-            if each.testbed == testbed and each.of.per_page and each.subject:
-                found.setdefault(each.subject, {})[each.measure] = each.value
-        return found
+        return any(each.testbed == Testbed.PRODUCTION for each in self.measurements)
 
 
 def loaded(snapshot: ReleaseSnapshot) -> KeptRelease:
@@ -123,13 +115,107 @@ def loaded(snapshot: ReleaseSnapshot) -> KeptRelease:
     return KeptRelease.model_validate(snapshot.readings)
 
 
-def keep(commit: str, taken: KeptRelease) -> ReleaseSnapshot:
-    """Store what HQ read of the release ``commit``. The caller binds who took it."""
+@dataclass(frozen=True, slots=True)
+class ReleaseReading:
+    """What a kept release is read for, in plain values, which a cache hands
+    back for a fraction of what loading its every figure costs."""
 
-    snapshot, _ = ReleaseSnapshot.objects.update_or_create(
-        commit=commit, defaults={"readings": taken.model_dump(mode="json", exclude_defaults=True)}
+    # Whether HQ's own rehearsal measured it, which it is judged on.
+    rehearsed: bool
+    read_live: bool
+    failed: tuple[str, ...]
+    # Each extension's id and version.
+    extensions: tuple[tuple[str, str], ...]
+    pages_unread: str
+    # Its figures whole (``release_measures.totals``).
+    totals: dict[tuple[Testbed, str, str], float]
+    # Each page's figures in its rehearsal, by its path, then by measure.
+    pages: dict[str, dict[str, float]]
+
+
+def _reading(kept: KeptRelease) -> ReleaseReading:
+    pages: dict[str, dict[str, float]] = {}
+    judged = [each for each in kept.measurements if each.testbed == JUDGED_ON]
+    for each in judged:
+        if each.of.per_page and each.subject:
+            pages.setdefault(each.subject, {})[each.measure] = each.value
+    return ReleaseReading(
+        rehearsed=bool(judged),
+        read_live=kept.read_live,
+        failed=kept.failed,
+        extensions=tuple((each.id, each.version) for each in kept.extensions),
+        pages_unread=kept.pages_unread,
+        totals=totals(kept.measurements),
+        pages=pages,
     )
+
+
+def readings_of(*commits: str) -> dict[str, ReleaseReading]:
+    """What HQ read of itself on each of ``commits`` it kept readings of."""
+
+    return _readings(ReleaseSnapshot.objects.filter(commit__in=commits))
+
+
+@derivation("releases.readings", reads=("core.ReleaseSnapshot",))
+def every_reading() -> dict[str, ReleaseReading]:
+    """What HQ read of itself on every release it kept readings of, by commit."""
+
+    return _readings(ReleaseSnapshot.objects.all())
+
+
+def _readings(rows: QuerySet[ReleaseSnapshot]) -> dict[str, ReleaseReading]:
+    return {row.commit: _reading(loaded(row)) for row in rows.exclude(readings={}).defer("deployments")}
+
+
+_DEPLOYMENTS = TypeAdapter(tuple[Deployment, ...])
+
+
+def deployments(snapshot: ReleaseSnapshot) -> tuple[Deployment, ...]:
+    """The ended deployments a stored snapshot keeps, newest first, through their declared shape."""
+
+    return _DEPLOYMENTS.validate_python(snapshot.deployments)
+
+
+def past(kept: Iterable[Deployment], read: Iterable[Deployment]) -> tuple[Deployment, ...]:
+    """Each of ``kept`` from before every one ``read``, newest first: what
+    GitHub's page, the newest deployments there are, no longer holds."""
+
+    oldest = earliest(*(item.created_at for item in read))
+    dated = [(at, item) for item in kept if (at := item.created_at) is not None and (oldest is None or at < oldest)]
+    return tuple(item for _, item in sorted(dated, key=itemgetter(0), reverse=True))
+
+
+def keep(commit: str, taken: KeptRelease | None = None, ended: Sequence[Deployment] = ()) -> ReleaseSnapshot:
+    """Store what HQ read of the release ``commit``, its ``ended``
+    deployments, or both, each leaving the other as it stands. The caller
+    binds who took it."""
+
+    given: dict[str, Any] = {}
+    if taken is not None:
+        given["readings"] = taken.model_dump(mode="json", exclude_defaults=True)
+    if ended:
+        given["deployments"] = [item.model_dump(mode="json", exclude_defaults=True) for item in ended]
+    snapshot, _ = ReleaseSnapshot.objects.update_or_create(commit=commit, defaults=given)
     return snapshot
+
+
+def _keep_ended() -> None:
+    """Keep each of production's deployments the GitHub reading holds as
+    ended, one that never went live included, beside those of its commit
+    from before it. The same reading kept again writes nothing."""
+
+    found = repository(hq_self.own_container())
+    ended: dict[str, list[Deployment]] = {}
+    # As read: what an event told since is laid over them until the next read says it whole.
+    for item in found.record.deployments if found is not None else ():
+        if item.environment == PRODUCTION and item.ended and item.created_at is not None:
+            ended.setdefault(item.sha, []).append(item)
+    held = ReleaseSnapshot.objects.in_bulk(ended)
+    for commit, read in ended.items():
+        kept = deployments(held[commit]) if commit in held else ()
+        now = (*read, *past(kept, read))
+        if now != kept:
+            keep(commit, ended=now)
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,8 +246,8 @@ def _settling() -> _Settling | None:
         return None
     commit = production.sha
     since = production.ended_at or production.created_at
-    # What a release keeps of its deploy (its subject) is the read's, which an
-    # event carries none of, and the event that ended it asked for that read.
+    # When it went live is the read's to say, which an event may put moments
+    # apart, and the event that ended it asked for that read.
     if not commit or since is None or production.told:
         return None
     snapshot = ReleaseSnapshot.objects.filter(commit=commit).first()
@@ -202,11 +288,13 @@ def settles_at() -> datetime | None:
 
 
 def settle() -> ReleaseSnapshot | None:
-    """Keep what HQ holds of production's newest release, live and run here:
+    """Keep each deployment that ended, before GitHub's page drops it, then
+    what HQ holds of production's newest release, live and run here:
     its rehearsal's figures once HQ holds its rehearsal's record, which the
     next deploy's rehearsal replaces, and production's beside them once its
     container has run ``SETTLE``; the snapshot kept, or None."""
 
+    _keep_ended()
     settling = _settling()
     if settling is None or settling.settled_at is None:
         return None
@@ -214,7 +302,7 @@ def settle() -> ReleaseSnapshot | None:
     if kept is None:
         if (rehearsal := _rehearsal(settling.deployment.image, settling.since)) is None:
             return None
-        kept = rehearsal.model_copy(update={"went_live_at": settling.since, "subject": settling.deployment.subject})
+        kept = rehearsal.model_copy(update={"went_live_at": settling.since})
     # Production's figures at one uptime, so two releases' compare like with like.
     if settling.fresh and settling.runtime and settling.read and settling.read >= settling.settled_at:
         states = [row for row in UnitState.rows(settling.units) if row.unit]

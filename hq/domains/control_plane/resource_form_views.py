@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import FormView, TemplateView
 
-from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE
+from hq.platform.application.adoption import ADOPT_SERVICE
 from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.certificates import UPLOAD
 from hq.platform.application.display_words import Code
@@ -169,8 +169,6 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def went_to(self, answer):
-        if not answer["ok"]:
-            return super().went_to(answer)
         saved = answer["resource"]["key"]
         # The declaration needs its material to work, so making one goes on
         # to the page that takes it.
@@ -375,7 +373,7 @@ class AdoptView(CommandPress):
     success_url_name = "control_plane:services"
 
     def went_to(self, answer):
-        return page_url(Kind.SERVICE, answer["hostname"]) if answer["ok"] else super().went_to(answer)
+        return page_url(Kind.SERVICE, answer["hostname"])
 
 
 class CertificateUploadView(PageMixin, CapabilityCommandMixin, FormView):
@@ -425,15 +423,3 @@ class CertificateUploadView(PageMixin, CapabilityCommandMixin, FormView):
                 tone="error",
             ),
         )
-
-
-class AdoptRecordView(CommandPress):
-    """Take on one record a sweep found, identified by what makes it that record.
-
-    Separate from adopting a service, which is a hostname, because some records
-    have none: a container answers wherever its ports are pointed. The spec is read
-    back out of the sweep, not posted, so the first reconciliation changes nothing.
-    """
-
-    submits = ADOPT
-    success_url_name = "control_plane:list"

@@ -193,7 +193,7 @@ func toRequestedHost(upstream string) bool {
 
 // caddyServed is every certificate this edge loads from a file, and why a
 // route none of them covers names no certificate.
-func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConfig) ([]runtime.LoadedCertificate, string) {
+func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConfig) ([]runtime.ProxyCertificate, string) {
 	loaded := map[string]bool{}
 	for _, file := range config.Apps.TLS.Certificates.LoadFiles {
 		loaded[file.Certificate] = true
@@ -217,8 +217,8 @@ func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConf
 
 // pemCertificates is every certificate in a PEM bundle, in the order given.
 // Only public facts are kept; any other block is skipped, never recorded.
-func pemCertificates(data []byte) ([]runtime.LoadedCertificate, error) {
-	found := []runtime.LoadedCertificate{}
+func pemCertificates(data []byte) ([]runtime.ProxyCertificate, error) {
+	found := []runtime.ProxyCertificate{}
 	for {
 		var block *pem.Block
 		block, data = pem.Decode(data)
@@ -236,7 +236,7 @@ func pemCertificates(data []byte) ([]runtime.LoadedCertificate, error) {
 	}
 }
 
-func caddyCertificateFacts(leaf *x509.Certificate) runtime.LoadedCertificate {
+func caddyCertificateFacts(leaf *x509.Certificate) runtime.ProxyCertificate {
 	domains := []string{}
 	for _, name := range leaf.DNSNames {
 		if name = hostname(name); name != "" && !slices.Contains(domains, name) {
@@ -247,15 +247,15 @@ func caddyCertificateFacts(leaf *x509.Certificate) runtime.LoadedCertificate {
 	if name == "" && len(domains) > 0 {
 		name = domains[0]
 	}
-	return runtime.LoadedCertificate{Name: name, Provider: issuerName(leaf), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}
+	return runtime.ProxyCertificate{Name: name, Provider: issuerName(leaf), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}
 }
 
 // coveringCertificate is the loaded certificate a name is served with: one
 // naming the host over one covering it by wildcard, then the one valid
 // longest, which is how Caddy chooses among the certificates it holds.
-func coveringCertificate(domain string, certificates []runtime.LoadedCertificate) *runtime.LoadedCertificate {
+func coveringCertificate(domain string, certificates []runtime.ProxyCertificate) *runtime.ProxyCertificate {
 	name := hostname(domain)
-	var best *runtime.LoadedCertificate
+	var best *runtime.ProxyCertificate
 	bestExact := false
 	for i := range certificates {
 		certificate := &certificates[i]

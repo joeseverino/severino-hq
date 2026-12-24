@@ -102,12 +102,16 @@ class MailSendersForm(MailPolicyForm):
             policy.lookups,
             SPF_LOOKUP_LIMIT,
         )
-        # Drawn as it is published, so the form never says what the record does not.
+        # Drawn as it is published, so the form never says what the record does
+        # not: one that redirects chooses nothing here, and a choice would void it.
         self.fields["default"].initial = policy.unlisted
+        self.fields["default"].required = not policy.redirect
+        self.modifiers = policy.modifiers
 
     def published(self) -> str:
         senders = parse_spf(" ".join([compose_spf(()), *self.cleaned_data["rule"]])).terms
-        return compose_spf((*senders, SpfTerm(self.cleaned_data["default"], "all", "")))
+        default = self.cleaned_data["default"]
+        return compose_spf((*senders, *([SpfTerm(f"{default}all")] if default else []), *self.modifiers))
 
 
 def _dmarc_field(tag: PolicyTag) -> forms.Field:
@@ -143,7 +147,7 @@ class MailFailuresForm(MailPolicyForm):
             self.fields[tag.id] = _dmarc_field(tag)
             # A tag the record leaves out is still in force at its default,
             # so the field holds that rather than nothing.
-            self.fields[tag.id].initial = tags.get(tag.id) or tag.default
+            self.fields[tag.id].initial = tag.read(tags) or tag.default
 
     def published(self) -> str:
         # Unknown tags survive: the record belongs to the operator, and an

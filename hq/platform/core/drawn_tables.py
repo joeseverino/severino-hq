@@ -13,7 +13,9 @@ from django.utils.text import get_text_list, slugify
 from hq.platform.application.column_kinds import column_kind
 from hq.platform.application.printable import format_html
 from hq.platform.application.table_layout import (
+    LONG,
     SAYS_NOTHING,
+    SHORT,
     CellFacts,
     Moved,
     RowFacts,
@@ -33,6 +35,7 @@ from hq.platform.core.drawn_values import (
     safe,
     value_html,
     values,
+    words_html,
 )
 from hq.platform.core.templatetags.list_tags import KINDS, LINE_LEAD
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, table_heading
@@ -53,6 +56,9 @@ _OFF_LINE = frozenset({"more", "narrow", "gist"})
 # The characters a join before a value adds to its line: a no-break space
 # and the dot, or a space.
 _JOINS = {"dots": 2, "spaced": 1}
+# Where a cell's words go in the line drawn once for every plain row of a shape: a
+# private character, which no engine or pattern reads as a word, a seam or code.
+_SLOT = "\ue000"
 
 
 @dataclass(slots=True)
@@ -99,6 +105,32 @@ class DrawnRow:
     # A row of a table with no headings that ends in no press, which may be one place to go.
     short: bool = False
     presses: SafeString = field(default_factory=SafeString)
+    # What it shares with the rows alike, a plain one's.
+    alike: Alike | None = None
+    # Its line whole, where it holds no tick-box, actions or open line.
+    drawn: SafeString | None = None
+
+
+@dataclass(slots=True)
+class Alike:
+    """What the plain rows of one shape share (``_shape``): their facts, laid
+    out once, and their line, drawn once with a slot for each cell's words."""
+
+    row: DrawnRow
+    # Each cell with words of its own, by its place, and whether they name the row.
+    slots: list[tuple[int, bool]]
+    pieces: list[str] = field(default_factory=list)
+    # Whether its line writes what each figure sorts by, ahead of its words.
+    sorts: bool = False
+
+    def filled(self, row: Row) -> SafeString:
+        said = []
+        for at, names in self.slots:
+            cell = row.cells[at]
+            if self.sorts and (sort := cell.sort_value):
+                said.append(escape(sort))
+            said.append(words_html(cell.text, names=names))
+        return safe(self.pieces[0], *(piece for pair in zip(said, self.pieces[1:], strict=True) for piece in pair))
 
 
 @dataclass(slots=True)
@@ -115,14 +147,27 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
 
     headings = _headings(table)
     width = len(headings)
-    groups = [
-        DrawnGroup(group, [_row(table, row, context, width) for row in group.rows], width) for group in table.bodies
-    ]
+    shapes: dict[tuple[Any, ...], Alike] = {}
+    # A column of tick-boxes or actions stands in every row, whatever it holds.
+    lone = not (table.selectable or table.has_actions)
+
+    def of(row: Row) -> DrawnRow:
+        if not (lone and row.plain):
+            return _row(table, row, context, width)
+        shape = tuple(map(_shape, row.cells))
+        if (alike := shapes.get(shape)) is None:
+            alike = shapes[shape] = _alike(_row(table, row, context, width))
+        else:
+            alike.row.facts.times += 1
+        return DrawnRow(row, alike.row.facts, alike=alike)
+
+    groups = [DrawnGroup(group, [of(row) for row in group.rows], width) for group in table.bodies]
     footer = _row(table, table.footer, context, width) if table.footer else None
     if footer:
         footer.facts.section = "tfoot"
     facts = [RowFacts("thead", cells=[facts for _, facts in headings])] if table.headed else []
-    facts += [row.facts for group in groups for row in group.rows]
+    facts += [row.facts for group in groups for row in group.rows if row.alike is None]
+    facts += [alike.row.facts for alike in shapes.values()]
     facts += [footer.facts] if footer else []
     sorts = table.headed and table.sorted_by is None and not table.keeps_order and not table.region["chart"]
     laid = lay_out(facts, sorts=sorts, unheaded=[facts.kind for _, facts in headings])
@@ -130,8 +175,14 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
     gutter = any("row-gutter" in facts.added for _, facts in headings)
     held = [row for group in table.bodies for row in group.rows] + ([table.footer] if table.footer else [])
     drawing = Drawing.of(context, (cell for row in held for cell in row.cells))
+    for alike in shapes.values():
+        _mark(alike.row, width, drawing, sorts=laid.sorts)
+        alike.pieces, alike.sorts = (alike.row.drawn or "").split(_SLOT), laid.sorts
     for group in groups:
         for row in group.rows:
+            if row.alike is not None:
+                row.drawn = row.alike.filled(row.row)
+                continue
             if row.row.across and gutter:
                 row.cells[0].facts.added.append("row-gutter")
             _mark(row, width, drawing, sorts=laid.sorts)
@@ -244,6 +295,26 @@ def _heading(sorting: dict[str, Any], column: dict[str, Any], facts: CellFacts, 
     said = {name: value for name, value in column.items() if name != "sorts"}
     drawn = table_heading(sorting, **{**said, "css": css}, local_sort=None if sorts else False)
     return {**drawn, "marks": mark_safe("".join(facts.marks))}  # noqa: S308 - the layout's own attributes
+
+
+def _shape(cell: Cell) -> tuple[Any, ...]:
+    """What the layout and the drawing read of a plain cell beside its words:
+    which it is, whether it says anything, and how long a line it is."""
+
+    length = _length(cell)
+    said = (length > SHORT) + (length > LONG) if length else cell.text
+    return cell.header, cell.name, cell.role, type(cell.text), said
+
+
+def _alike(row: DrawnRow) -> Alike:
+    """The first plain row of a shape, a slot in place of its words."""
+
+    slots = []
+    for at, cell in enumerate(row.cells):
+        if not cell.facts.says_nothing:
+            slots.append((at, cell.cell.name))
+            cell.cell = replace(cell.cell, text=_SLOT, sort=_SLOT if cell.cell.sort_value else "")
+    return Alike(row, slots)
 
 
 def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
@@ -396,6 +467,8 @@ def _mark(row: DrawnRow, width: int, drawing: Drawing, *, sorts: bool) -> None:
     if classes := [*(["tone-attention"] if row.row.attention else []), *row.facts.added]:
         attributes.insert(0, format_html(' class="{}"', " ".join(classes)))
     row.attributes = mark_safe("".join(attributes))  # noqa: S308 - each piece escaped above or the layout's own
+    if row.select is None and row.actions is None and not row.facts.detail:
+        row.drawn = safe("<tr", row.attributes, ">", *(cell.drawn for cell in row.cells), "</tr>")
     if row.facts.detail:
         row.detail, blocks, entries = row.facts.detail
         row.blocks = [block(moved.content.lines, None, drawing) for moved in blocks if isinstance(moved.content, Below)]

@@ -32,7 +32,7 @@
 # command to; nothing here needs a virtualenv made by hand. uv itself is one of
 # the tools below.
 
-min_version = "2026.12.15"
+min_version = "2026.12.16"
 
 [settings]
 # The runners, which build the images, the machines gates run on by hand, and
@@ -98,7 +98,7 @@ arbitre = "3.1.0"
 # The workflows' security audit (lint:workflows), offline.
 zizmor = "1.33.1"
 # The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:prose).
-vale = "3.32.0"
+vale = "3.33.1"
 # The spelling check, American English, in _typos.toml (lint:spelling).
 typos = "1.53.0"
 # Structural rules over the source, in tools/lint/ast-grep/ (lint:ast-grep).
@@ -132,7 +132,7 @@ cosign = { version = "3.1.7", lazy = true }
 # Known advisories in the npm tools' lock and the controller's modules, the
 # Go ones judged by whether the controller calls the vulnerable code
 # (lint:audit). Lazy, as age is.
-osv-scanner = { version = "2.8.0", lazy = true }
+osv-scanner = { version = "2.8.1", lazy = true }
 # Reads the names templates, strings and other languages' files hand to Python,
 # which vulture cannot see (audit:dead). Lazy, as age is.
 ripgrep = { version = "16.0.0", lazy = true }
@@ -183,7 +183,7 @@ linux-x64 = { asset_pattern = "codeql-bundle-linux64.tar.zst" }
 # against, so Renovate's move to a new release is proved before production
 # takes it. Lazy: only that walk runs it.
 [tools."github:pocket-id/pocket-id"]
-version = "3.3.0"
+version = "3.4.0"
 lazy = true
 lazy_bins = ["pocket-id"]
 

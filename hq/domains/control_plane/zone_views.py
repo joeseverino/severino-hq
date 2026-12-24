@@ -617,16 +617,3 @@ def _record_actions(record, here: str) -> tuple[PageAction, ...]:
     key = record["declaration"]
     offered = Offered(record["edits"], record["removes"])
     return tuple(filter(None, (offered.edit_in_row(key, here), offered.remove(key))))
-
-
-class ZoneAdoptView(CommandPress):
-    """Take on a domain and everything published in it, exactly as it is.
-
-    One action: declaring the domain is the decision. The records another
-    system owns are the exception, and HQ settles that itself: an ACME challenge is working material HQ makes and
-    clears up inside an issuance, not desired state, so it is never adopted
-    and never listed: see ``zones.EPHEMERAL_PREFIXES``.
-    """
-
-    submits = ADOPT_ZONE
-    success_url_name = "zones:detail"

@@ -3,7 +3,7 @@
 The readings are ``ImageFacts``, and ``ImageStandingWords`` says these in words.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -101,10 +101,8 @@ class ImageFacts:
     unread: str = ""
     read_at: datetime | None = None
     upstream_read_at: datetime | None = None
-    # HQ's own image: the repository, and whether this digest is signed.
-    build: Mapping[str, Any] | None = None
     # A repository HQ's GitHub App reads that builds this image: its own
-    # word on the last production deploy stands in for the registry's.
+    # word on the release production runs stands in for the registry's.
     repository: Any = None
     # Built on the machine that runs it, from Compose files a repository HQ
     # reads: no registry holds it, so none is asked, and its update is that

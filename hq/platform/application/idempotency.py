@@ -14,31 +14,24 @@ from hq.platform.core.digests import digest
 from hq.platform.core.models import IdempotencyRecord
 
 from .contracts import CURRENT_API_VERSION, IDEMPOTENCY_KEY_LENGTH, IDEMPOTENCY_KEY_PATTERN
+from .record_errors import HostRefusal, Refused
+from .refusal_codes import Code
 
 KEY = re.compile(IDEMPOTENCY_KEY_PATTERN)
 KEY_SHAPE = f"A retry key is 1-{IDEMPOTENCY_KEY_LENGTH} URL-safe characters."
 
 
-class _KeyProblem(ValueError):
-    """Carries a client-facing sentence rather than relying on ``str``."""
+def validate_key(given: object) -> str:
+    """``given`` as a retry key, refused where it is anything else.
 
-    def __init__(self, reason: str = "", *args: object) -> None:
-        super().__init__(reason, *args)
-        self.reason = reason
+    A key sent empty is a key of the wrong shape, as the API document declares
+    it, never a key left out: a door whose form posts the field empty leaves it
+    out itself (``web_writes._call_key``).
+    """
 
-
-class InvalidIdempotencyKey(_KeyProblem):
-    pass
-
-
-class IdempotencyConflict(_KeyProblem):
-    pass
-
-
-def validate_key(value: str) -> str:
-    if not KEY.fullmatch(value):
-        raise InvalidIdempotencyKey(KEY_SHAPE)
-    return value
+    if not isinstance(given, str) or not KEY.fullmatch(given):
+        raise HostRefusal(Refused(KEY_SHAPE, code=Code.INVALID_IDEMPOTENCY_KEY))
+    return given
 
 
 def request_fingerprint(name: str, envelope: dict[str, Any]) -> str:
@@ -70,13 +63,12 @@ def execute_once(
     actor: str,
     key: str,
     request_sha256: str,
-    operation: Callable[[], dict[str, Any]],
-) -> tuple[dict[str, Any], bool]:
+    operation: Callable[[], dict[str, Any] | Refused],
+) -> tuple[dict[str, Any], bool] | Refused:
     """``(answer, replayed)``: run once, or replay the committed answer for the same request.
 
-    Only an answer that ran (``ok``) is kept; one that did not (a refusal, a
-    call held for a person) keeps no key while what the operation wrote
-    commits, so the same key runs once the cause has gone.
+    An operation that answers its refusal (``approvals.Settled``) keeps no key
+    while what it wrote commits, so the same key runs once the cause has gone.
     """
 
     actor_sha256 = _actor_sha256(actor)
@@ -90,8 +82,8 @@ def execute_once(
         if (first := _first(held, request_sha256, now)) is not None:
             return first, True
         response = operation()
-        if not response.get("ok", False):
-            return response, False
+        if isinstance(response, Refused):
+            return response
         keep(actor=actor, key=key, request_sha256=request_sha256, response=response)
         return response, False
 
@@ -105,7 +97,7 @@ def keep(*, actor: str, key: str, request_sha256: str, response: dict[str, Any])
         actor_sha256=_actor_sha256(actor),
         key=key,
         defaults={
-            "actor": actor[:255],
+            "actor": actor,
             "request_sha256": request_sha256,
             "expires_at": now + timedelta(seconds=settings.SEVERINO_API_IDEMPOTENCY_TTL_SECONDS),
             "response": response,
@@ -120,5 +112,7 @@ def _first(held: Any, request_sha256: str, now: Any) -> dict[str, Any] | None:
     if record is None:
         return None
     if request_sha256 and record.request_sha256 != request_sha256:
-        raise IdempotencyConflict("This retry key was already used for a different request.")
+        raise HostRefusal(
+            Refused("This retry key was already used for a different request.", code=Code.IDEMPOTENCY_CONFLICT)
+        )
     return record.response

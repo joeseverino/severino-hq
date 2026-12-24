@@ -44,9 +44,7 @@ class RepositoryPart(TypedDict):
     default_branch: Annotated[str, Describe("The repository's default branch.")]
     head: Annotated[str, Describe("The commit the default branch is at; empty when not read.")]
     deployed: Annotated[str, Describe("The commit production runs; empty when unknown.")]
-    verified: Annotated[
-        bool, Describe("Whether its last deployment's image was verified as signed before it deployed.")
-    ]
+    verified: Annotated[bool, Describe("Whether the image production runs was verified as signed before it deployed.")]
     open_pull_requests: Annotated[list[PullRequestPart], Describe("Its open pull requests.")]
 
 

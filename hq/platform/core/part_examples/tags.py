@@ -33,12 +33,12 @@ lazy from hq.platform.application.connections.credential_mint import CredentialF
 lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
-lazy from hq.platform.application.integration_specs import Refused
 lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import UNREAD, ChangeRow, changed_words
 lazy from hq.platform.application.quoted import Found
+lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.short_lists import due, horizon, short_list
 lazy from hq.platform.application.standards import CheckResult
@@ -197,7 +197,7 @@ def _approval(
         # As an operator is offered it: both decisions while it waits.
         "offer": Offer(
             tuple(
-                _decision_link(held.id, each, Refused(refused, settles=False) if refused and each == APPROVE else None)
+                _decision_link(held.id, each, Refused(refused) if refused and each == APPROVE else None)
                 for each in DECISIONS
             ),
             "",

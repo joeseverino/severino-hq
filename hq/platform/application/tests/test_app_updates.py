@@ -3,6 +3,7 @@ from django.test import TestCase
 from hq.platform.application.inventory_testing import store
 
 from ..app_updates import app_updates
+from ..github_estate_testing import check_runs
 from .test_container_standard import runtime
 from .test_containers import HIGH, estate
 from .test_github_estate import store as github
@@ -24,7 +25,7 @@ def moved(before=RUNNING, after=PINNED, service="app"):
 def pull(number=7, app="app", moves=(), read=True):
     """Renovate's own pull request from the repository itself, changing ``app``'s Compose file alone."""
 
-    file = {"path": f"compose/{app}/compose.yaml", "status": "modified", "additions": 1, "deletions": 1, "app": app}
+    file = {"path": f"compose/{app}/compose.yaml", "app": app}
     return {
         "number": number,
         "title": f"Update ghcr.io/example/app Docker tag to v1.2.1 ({number})",
@@ -34,7 +35,7 @@ def pull(number=7, app="app", moves=(), read=True):
         "head_repository": "example/alpha",
         "branch": f"renovate/app-{number}",
         "base_branch": "main",
-        "checks": {"state": "success", "total": 1, "failing": [], "running": 0},
+        "check_runs": check_runs(scan="success"),
         "files": [file],
         "changed_files": 1,
         "apps": [{"app": app, "read": read, "images": list(moves)}],
@@ -117,8 +118,8 @@ class AppUpdateTests(TestCase):
 
         stated = f"{PINNED} adds fixable HIGH or CRITICAL findings its old pin lacked: CVE-2026-0001 in libexample"
         failure = {"step": "Scan", "annotations": [{"level": "failure", "message": stated}]}
-        checks = {"state": "failure", "total": 1, "failing": ["Gates"], "running": 0, "failures": {"Gates": failure}}
-        arranged(pull(moves=[moved()]) | {"checks": checks})
+        failed = {"check_runs": check_runs(Gates="failure"), "failures": {"Gates": failure}}
+        arranged(pull(moves=[moved()]) | failed)
 
         state = update_state(self.update().containers[0])
         checked = next(step for step in state.flow.steps if step.title == "Checks")

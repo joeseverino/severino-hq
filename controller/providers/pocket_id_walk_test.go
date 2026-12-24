@@ -251,8 +251,8 @@ func TestPocketIDWalk(t *testing.T) {
 	client := runtime.NewHTTPClient(nil)
 	r := New(runtime.Environment{ACMEDir: t.TempDir(), ClientKey: "tpm:" + controllerSocket}, supplied(), client, nil)
 	grants := map[string]any{
-		walkAgent:  map[string]any{"delegated": true, "machine": []any{"view_infrastructure"}},
-		walkPublic: map[string]any{"delegated": true, "machine": []any{"view_infrastructure"}},
+		walkAgent:  map[string]any{"delegated": true, "machine": []any{"read"}},
+		walkPublic: map[string]any{"delegated": true, "machine": []any{"read"}},
 		walkPhone:  map[string]any{"delegated": true},
 	}
 	signing := hq(t, issuer, "from hq.domains.control_plane.provider_adapters.pocket_id import SIGNING; print(SIGNING)")
@@ -260,8 +260,8 @@ func TestPocketIDWalk(t *testing.T) {
 		"manager": pocketIDManager, "origin": walkOrigin, "issuer": issuer, "resource": resource, "name": "Severino HQ",
 		"device": map[string]any{"name": "Own device", "description": "Marks a client as a person's own device"},
 		"permissions": map[string]any{
-			"view_infrastructure": map[string]any{"name": "View infrastructure", "description": "List hosts"},
-			"run_operation":       map[string]any{"name": "Run operation", "description": "Run an operation"},
+			"read":                  map[string]any{"name": "Read", "description": "Read records"},
+			"manage_infrastructure": map[string]any{"name": "Manage infrastructure", "description": "Change what HQ manages"},
 		},
 		"grants": grants,
 		// What Pocket ID signs the API's access tokens with, as HQ declares it.
@@ -339,7 +339,7 @@ func TestPocketIDWalk(t *testing.T) {
 			holds[agent.Client] = agent.Holds
 		}
 	}
-	if len(holds) != 2 || len(holds[walkWaiting]) != 0 || !slices.Equal(holds[walkAgent], []string{"view_infrastructure"}) {
+	if len(holds) != 2 || len(holds[walkWaiting]) != 0 || !slices.Equal(holds[walkAgent], []string{"read"}) {
 		t.Errorf("the agents that sign in as themselves read %v", holds)
 	}
 	if status.Names[walkWaiting] != "Named "+walkWaiting || status.Names[walkSignIn] != "Severino HQ" {
@@ -367,14 +367,14 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	slices.Sort(keysHeld)
 	slices.Sort(documents)
-	if !slices.Equal(keysHeld, []string{"own_device", "run_operation", "view_infrastructure"}) {
+	if !slices.Equal(keysHeld, []string{"manage_infrastructure", "own_device", "read"}) {
 		t.Errorf("Pocket ID holds permissions %v", keysHeld)
 	}
-	if api["allowCimdClients"] != true || !slices.Equal(documents, []string{"run_operation", "view_infrastructure"}) {
+	if api["allowCimdClients"] != true || !slices.Equal(documents, []string{"manage_infrastructure", "read"}) {
 		t.Errorf("metadata documents admitted %v at %v", api["allowCimdClients"], documents)
 	}
-	everyone := []string{"run_operation", "view_infrastructure"}
-	if delegated, machine := admin.grantOn(apiID, walkAgent, keyOf); !slices.Equal(delegated, everyone) || !slices.Equal(machine, []string{"view_infrastructure"}) {
+	everyone := []string{"manage_infrastructure", "read"}
+	if delegated, machine := admin.grantOn(apiID, walkAgent, keyOf); !slices.Equal(delegated, everyone) || !slices.Equal(machine, []string{"read"}) {
 		t.Errorf("the agent holds %v for people, %v As itself", delegated, machine)
 	}
 	if delegated, machine := admin.grantOn(apiID, walkPublic, keyOf); !slices.Equal(delegated, everyone) || len(machine) != 0 {
@@ -388,7 +388,7 @@ func TestPocketIDWalk(t *testing.T) {
 
 	// An administrator gives the phone its standing, which HQ never takes.
 	admin.do("PUT", "/api/admin/apis/"+apiID+"/clients/"+walkPhone, map[string]any{
-		"userDelegatedAccess": true, "userDelegatedPermissionIds": []any{idOf["own_device"], idOf["run_operation"], idOf["view_infrastructure"]},
+		"userDelegatedAccess": true, "userDelegatedPermissionIds": []any{idOf["own_device"], idOf["manage_infrastructure"], idOf["read"]},
 	}, http.StatusOK)
 	held := Object{
 		"key_id": status.KeyID, "registered": true, "granted": []any{walkAgent, walkPhone, walkPublic},
@@ -415,7 +415,7 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	answer, err := client.Request(ctx, issuer+"/api/oidc/token", "POST", nil, url.Values{
 		"grant_type": {"client_credentials"}, "client_assertion_type": {pocketIDAssertionType}, "client_assertion": {assertion},
-		"resource": {resource}, "scope": {"view_infrastructure"},
+		"resource": {resource}, "scope": {"read"},
 	})
 	if err != nil {
 		t.Fatalf("the agent's token: %v", err)
@@ -441,12 +441,16 @@ func TestPocketIDWalk(t *testing.T) {
 			jwk, _ = json.Marshal(each)
 		}
 	}
+	declared, _ := json.Marshal(spec)
 	reported, _ := json.Marshal(status)
-	aud := hq(t, issuer, checkAudience, "WALK_TOKEN="+token.AccessToken, "WALK_JWK="+string(jwk), "WALK_STATUS="+string(reported))
-	step(t, started, "the agent's %s token, checked by HQ's tokens.decode against SEVERINO_API_RESOURCE by the algorithm the apply reported: %s", kid.Alg, aud)
+	named := hq(t, issuer, admitted, "WALK_TOKEN="+token.AccessToken, "WALK_JWK="+string(jwk), "WALK_SPEC="+string(declared), "WALK_STATUS="+string(reported))
+	if want := walkAgent + " read"; named != want {
+		t.Errorf("HQ reads the agent's token as %q, want %q", named, want)
+	}
+	step(t, started, "the agent's %s token, verified as HQ's door does by what HQ declares and the apply reported: %s", kid.Alg, named)
 
 	changed := maps.Clone(spec)
-	changed["grants"] = map[string]any{walkAgent: map[string]any{"machine": []any{"run_operation"}}, walkPublic: grants[walkPublic]}
+	changed["grants"] = map[string]any{walkAgent: map[string]any{"machine": []any{"manage_infrastructure"}}, walkPublic: grants[walkPublic]}
 	if _, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", changed, held); err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +471,7 @@ func TestPocketIDWalk(t *testing.T) {
 
 	unknown := maps.Clone(changed)
 	unknown["grants"] = maps.Clone(changed["grants"].(map[string]any))
-	unknown["grants"].(map[string]any)["example-unknown"] = map[string]any{"delegated": true, "machine": []any{"run_operation"}}
+	unknown["grants"].(map[string]any)["example-unknown"] = map[string]any{"delegated": true, "machine": []any{"manage_infrastructure"}}
 	gone, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", unknown, held)
 	if err != nil {
 		t.Fatalf("a grant to a client Pocket ID does not have: %v", err)
@@ -521,19 +525,27 @@ func TestPocketIDWalk(t *testing.T) {
 	step(t, started, "HQ's sign-in and its session's renewal (HQOIDCAuthenticationBackend.get_token): %s", out)
 }
 
-const checkAudience = `
+// admitted reads HQ's API record and the token as agent_admission.admit does, from
+// the one table that reading takes, made in this run's empty database.
+const admitted = `
 import json, os
 import jwt
-from django.conf import settings
+from django.db import connection
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD
 from hq.platform.application import tokens
-from hq.platform.application.agent_access import DeclaredAPI
-token = os.environ["WALK_TOKEN"]
-claims = tokens.decode(
-    token, jwt.PyJWK(json.loads(os.environ["WALK_JWK"])),
-    algorithms=DeclaredAPI(status=json.loads(os.environ["WALK_STATUS"])).signed_with(tokens._issued(token)),
-    audience=settings.SEVERINO_API_RESOURCE, types=tokens.ACCESS_TOKEN_TYPES,
-)
-print("aud", claims["aud"])
+from hq.platform.application.agent_access import declared_api
+from hq.platform.application.security import API_INTERFACE
+with connection.schema_editor() as editor:
+    editor.create_model(ManagedResource)
+ManagedResource.objects.bulk_create([ManagedResource(
+    key=API_RECORD, kind=API_KIND, spec=json.loads(os.environ["WALK_SPEC"]), status=json.loads(os.environ["WALK_STATUS"]),
+)])
+key = jwt.PyJWK(json.loads(os.environ["WALK_JWK"]))
+tokens.KEYS.held = {key.key_id: key}
+api = declared_api()
+principal = api.held(tokens.verified_principal(os.environ["WALK_TOKEN"], api.signed_with, API_INTERFACE))
+print(principal.actor, *sorted(principal.capabilities))
 `
 
 const signInExchange = `

@@ -52,9 +52,7 @@ output-options:
     - issues/list-for-repo
     - issues/update
     - pulls/create
-    - pulls/get
     - pulls/list
-    - pulls/list-files
     - pulls/merge
     - rate-limit/get
     - repos/check-vulnerability-alerts

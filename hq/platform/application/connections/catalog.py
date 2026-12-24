@@ -38,6 +38,7 @@ from .contracts import (
     ConnectionSpec,
 )
 from .lifecycle import WORKING, Lifecycle, connection_standings, connection_use, probed, standing
+from .rows import connection_rows
 lazy from ..capabilities import command_spec
 lazy from ..entity_links import entity_link
 lazy from ..routes import reverse
@@ -410,9 +411,15 @@ def connection_added(*, principal: Principal) -> bool:
     """Whether ``principal`` may see a connection someone added. Families are
     asked in the Connections page's order, the controller's first, and the
     first holding one answers, so a later family's provider runs only while
-    every earlier one holds none."""
+    every earlier one holds none. The controller's holds one for each row a
+    controller reported, so its rows answer, and none of what its page says
+    of each is worked out here."""
 
-    return any(_connection_instances(spec) for spec in _permitted(principal) if spec.secret_store.strip())
+    return any(
+        connection_rows() if spec.name == CONTROLLER_CONNECTIONS else _connection_instances(spec)
+        for spec in _permitted(principal)
+        if spec.secret_store.strip()
+    )
 
 
 def connection_total(*, principal: Principal) -> ConnectionTotal:

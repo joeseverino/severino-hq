@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -34,7 +35,6 @@ var githubRead = githubapi.AppPermissions{
 	VulnerabilityAlerts:  githubapi.AppPermissionsVulnerabilityAlertsRead,
 	SecretScanningAlerts: githubapi.AppPermissionsSecretScanningAlertsRead,
 	Administration:       githubapi.AppPermissionsAdministrationRead,
-	Packages:             githubapi.AppPermissionsPackagesRead,
 	ActionsVariables:     githubapi.AppPermissionsActionsVariablesRead,
 }
 
@@ -56,15 +56,10 @@ const (
 	githubStatusesPage    = 10
 	githubReleasesKept    = 10
 	githubListPage        = 100
-	githubArtifactsKept   = 20
-	githubTagsPage        = 1000
 )
 
-var (
-	// The conclusions that fail a check, as HQ declares them.
-	githubFailed  = nameSet(api.MustWords("GitHubFailingConclusion", "enum"))
-	githubRunning = map[string]bool{"queued": true, "in_progress": true, "requested": true, "pending": true, "waiting": true}
-)
+// githubFailed is the conclusions that fail a check, as HQ declares them.
+var githubFailed = nameSet(api.MustWords("GitHubFailingConclusion", "enum"))
 
 // githubRunBranchesKept is the most branches besides the default one whose
 // runs a repository's read keeps: the ones run most lately, each a check-runs
@@ -79,7 +74,8 @@ func isUpdateBranch(branch string) bool {
 	})
 }
 
-// githubPullFilesPage is the one page of files an update's read keeps.
+// githubPullFilesPage is the one page of files an update's read keeps: one
+// that changes more is a person's to review, since HQ read only some.
 const githubPullFilesPage = 100
 
 // githubPass is one read of every repository the installations cover, and
@@ -469,7 +465,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 		return record, runs, pulls, err
 	}
 	aside := githubAsideSuites(slices.Concat(page.WorkflowRuns, read))
-	if record.Checks, err = g.branchChecks(ctx, commit.Sha, onBranch, aside); err != nil {
+	if record.CheckRuns, record.Failures, err = g.headChecks(ctx, commit.Sha, onBranch, aside); err != nil {
 		return record, runs, pulls, err
 	}
 	if runs, err = g.workflowRuns(ctx, branch, onBranch, page.WorkflowRuns, workflows.Workflows); err != nil {
@@ -501,11 +497,11 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	if err := g.pullAlerts(ctx, pulls, record.Alerts); err != nil {
 		return record, runs, pulls, err
 	}
-	artifacts, err := json200(g.api.ActionsListArtifactsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListArtifactsForRepoParams{PerPage: new(githubRunsPage)}))
+	artifacts, err := json200(g.api.ActionsListArtifactsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListArtifactsForRepoParams{PerPage: new(githubListPage)}))
 	if err != nil {
 		return record, runs, pulls, err
 	}
-	record.Artifacts = liveArtifacts(artifacts.Artifacts)
+	record.Artifacts = lastArtifacts(artifacts.Artifacts)
 	if rules, ok := part(ctx, g, runtime.PartBranchRules, func() (runtime.BranchRules, error) {
 		found, err := json200(g.api.ReposGetBranchRulesWithResponse(ctx, g.owner, g.repo, branch))
 		if err != nil {
@@ -531,9 +527,6 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	})
 	if record.Runners == nil {
 		record.Runners = []runtime.ActionsRunner{}
-	}
-	if record.Images, err = g.images(ctx); err != nil {
-		return record, runs, pulls, err
 	}
 	if access, ok := part(ctx, g, runtime.PartAccess, func() (runtime.RepositoryAccess, error) { return g.access(ctx, repo, reply.Body) }); ok {
 		record.Access = &access
@@ -702,24 +695,23 @@ func (g *githubRepository) waiting(ctx context.Context, runs []githubapi.Workflo
 			}
 		}
 		found = append(found, runtime.WaitingRun{
-			ID: run.ID, Name: run.Name, Status: run.Status, Conclusion: run.Conclusion, Event: run.Event, Branch: run.HeadBranch,
-			Sha: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt, Environments: sortedKeys(environments),
+			ID: run.ID, Name: run.Name, Sha: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, Environments: sortedKeys(environments),
 		})
 	}
 	return found, nil
 }
 
-// liveArtifacts is the artifacts that have not expired, soonest to expire first.
-func liveArtifacts(artifacts []githubapi.Artifact) []runtime.RunArtifact {
-	live := []runtime.RunArtifact{}
-	for _, artifact := range artifacts {
-		if !artifact.Expired && artifact.ExpiresAt != "" {
-			live = append(live, runtime.RunArtifact{Name: artifact.Name, ExpiresAt: artifact.ExpiresAt, Sha: artifact.WorkflowRun.HeadSha})
+// lastArtifacts is the last to expire of the artifacts that have not, under
+// each name, soonest first: every run uploads its own, and a name lapses with
+// the last of them.
+func lastArtifacts(artifacts []githubapi.Artifact) []runtime.RunArtifact {
+	last := map[string]runtime.RunArtifact{}
+	for _, each := range artifacts {
+		if !each.Expired && each.ExpiresAt > last[each.Name].ExpiresAt {
+			last[each.Name] = runtime.RunArtifact{Name: each.Name, ExpiresAt: each.ExpiresAt}
 		}
 	}
-	slices.SortStableFunc(live, func(a, b runtime.RunArtifact) int { return cmp.Compare(a.ExpiresAt, b.ExpiresAt) })
-	if len(live) > githubArtifactsKept {
-		live = live[:githubArtifactsKept]
-	}
-	return live
+	return slices.SortedFunc(maps.Values(last), func(a, b runtime.RunArtifact) int {
+		return cmp.Or(cmp.Compare(a.ExpiresAt, b.ExpiresAt), cmp.Compare(a.Name, b.Name))
+	})
 }

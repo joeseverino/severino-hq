@@ -5,6 +5,7 @@ row (``arranged``) follow from what it holds, so a page says neither."""
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import date
+from hashlib import blake2s
 from itertools import groupby
 from statistics import median
 from typing import TYPE_CHECKING, Any, Literal, TypeIs
@@ -298,6 +299,16 @@ def _held(body: Body | tuple[Body, ...]) -> tuple[Body, ...]:
     return (body,) if not isinstance(body, tuple) or _are_facts(body) else body
 
 
+def _derived_id(heading: str) -> str:
+    """The id a section takes from its heading, whatever was typed or read into
+    it: its words from their first letter ("1Password"), as ``PAGE_SECTION_ID``
+    takes them, or a digest of it where none is in Latin letters. Headings
+    alike on one page are numbered as they are drawn (``unique_id``)."""
+
+    said = slugify(heading.replace("_", "-")).lstrip("-0123456789")
+    return said or f"section-{blake2s(heading.encode(), digest_size=6).hexdigest()}"
+
+
 @dataclass(frozen=True, slots=True)
 class Section:
     """One part of a page: its heading, and its body or several, one under
@@ -353,8 +364,7 @@ class Section:
         named = (replace(b, label=self.heading) if isinstance(b, DataTable) and not b.label else b for b in held)
         told = self.more is None or told_now(self.more.href)
         object.__setattr__(self, "bodies", tuple(body for body in named if told and _says(body)))
-        # An id opens on a letter, where a heading may open on a figure ("1Password").
-        object.__setattr__(self, "id", self.id or slugify(self.heading).lstrip("-0123456789"))
+        object.__setattr__(self, "id", self.id or _derived_id(self.heading))
         if not PAGE_SECTION_ID.fullmatch(self.id):
             raise ValueError(f"{self.id!r} is no id of a page's section.")
 

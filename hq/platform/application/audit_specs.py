@@ -1,14 +1,16 @@
 """The audit log, as a searchable resource read a page at a time."""
 
+from collections.abc import Mapping
 from typing import Annotated, Any, TypedDict, override
 
-from django.db.models import Case, CharField, F, Q, QuerySet, TextField, Value, When
-from django.db.models.functions import Cast
+from django.db.models import Case, CharField, F, Func, Q, QuerySet, TextField, Value, When
+from django.db.models.expressions import Expression
+from django.db.models.functions import Cast, Coalesce, Concat, NullIf, Replace
 from pydantic import Field
 
-from hq.platform.core.models import AuditLog
+from hq.platform.core.models import AuditLog, object_type_label
 lazy from hq.domains.docs_index.models import DocumentationRecord
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, derived_fields, private_fields
 lazy from hq.platform.core.audit_words import called, message_of, titled, who, withheld
 
 from . import history
@@ -17,12 +19,13 @@ from .answers.page import ResourceCollection
 from .command_fields import RequiredText
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListSpan, ListToggle, ResourceSpec
+from .payload_words import path_words
 from .projection import answered, guarded, iso, page_of
 from .record_errors import RecordNotFound
 from .records.fields import RecordId
 from .resources import BoundedQuery
 from .routes import reverse
-from .search_contracts import SearchDefinition, search_lines
+from .search_contracts import SearchDefinition, lines, said
 from .security import Capability, Principal
 from .sensitivity import reads_whole, safe_records
 from .ui import ended
@@ -209,13 +212,69 @@ def _routine() -> tuple[tuple[int], tuple[()]]:
     return _recorded(object_type, action)
 
 
+# A row's changes as JSON holds them, each mark and what a sentence has in its place.
+_MARKS = (
+    ('"],"', "; "),
+    ('","', " to "),
+    *((mark, "") for mark in '{}[]"'),
+    ("_", " "),
+    (":", ": "),
+    (",", ", "),
+    ("\\u2022", "\u2022"),
+)
+
+
+def _changed() -> Expression:
+    """What a row that stored no message changed, HQ's own fields left out
+    (``audit.derived_fields``), as "state: queued to claimed"."""
+
+    changes = Func(F("metadata"), Value("$.changes"), function="json_extract", output_field=CharField())
+    own = {label: sorted(derived_fields(label)) for label in sorted(set(audited_labels().values()))}
+    words: Expression = Case(
+        *(
+            When(
+                object_type=label,
+                then=Func(changes, *(Value(f"$.{name}") for name in names), function="json_remove"),
+            )
+            for label, names in own.items()
+            if names
+        ),
+        default=changes,
+        output_field=CharField(),
+    )
+    # A result's snippet is cut from these words, so JSON's own marks go.
+    for mark, instead in _MARKS:
+        words = Replace(words, Value(mark), Value(instead))
+    return words
+
+
+def _tells_a_private_field(label: str) -> Q:
+    """The rows about a ``label`` whose stored message lists a private field
+    HQ itself fills (a balance a bank reports, a name copied beside its
+    reference), as an older one does: no reader is told it (``message_of``)."""
+
+    told = Q(pk__in=())
+    for name in sorted(derived_fields(label) & private_fields(label)):
+        told |= Q(message__contains=f"{path_words((name,))}: ")
+    return Q(object_type=label) & told
+
+
 class AuditSearch(SearchDefinition):
     """The log found by its rows' words as every reader says them, and never
     by words its reader is not told."""
 
     @override
-    def body(self, instance: Any) -> str:
-        return "\n".join(search_lines(message_of(instance)))
+    def words(self) -> Mapping[str, Expression]:
+        action = said("action", {value: str(label) for value, label in AuditLog.Action.choices})
+        kinds = sorted(set(audited_labels().values()))
+        kind = said("object_type", {each: label for each in kinds if (label := object_type_label(each)) != each})
+        relisted = [_tells_a_private_field(each) for each in kinds if derived_fields(each) & private_fields(each)]
+        message = Case(*(When(each, then=_changed()) for each in (Q(message=""), *relisted)), default=said("message"))
+        return {
+            "title": Concat(action, Value(" "), Coalesce(NullIf(said("object_repr"), Value("")), kind)),
+            "identifiers": lines(action, *map(said, ("object_type", "object_id", "operation_id"))),
+            "body": lines(message),
+        }
 
     @override
     def title(self, instance: Any) -> str:
@@ -280,8 +339,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             search=AuditSearch.of(
                 AuditLog,
                 "pk",
-                ("message",),
-                identifiers=("action", "object_type", "object_id", "operation_id"),
+                (),
                 badge_field="type_label",
                 timestamp_field="created_at",
             ),

@@ -249,10 +249,8 @@ def on_link_networks(source: Path = IF_INET6) -> tuple[IPv6Network, ...]:
         fields = line.split()
         if len(fields) != 6 or fields[3] != "00" or fields[5].startswith(_NOT_ON_LINK):
             continue
-        hexed = fields[0]
-        address = ":".join(hexed[index : index + 4] for index in range(0, 32, 4))
         try:
-            found.add(IPv6Network(f"{address}/{int(fields[2], 16)}", strict=False))
+            found.add(IPv6Network((int(fields[0], 16), int(fields[2], 16)), strict=False))
         except ValueError:  # noqa: S112 - a kernel line that is no prefix attaches no network
             continue
     return tuple(sorted(found))

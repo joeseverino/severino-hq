@@ -273,7 +273,6 @@ def checks_running() -> None:
 
     queued = {**check_run("scan", "", timedelta(minutes=2)), "status": "queued", "started_at": None}
     running = {
-        "checks": {"state": "pending", "total": 2, "failing": [], "running": 1, "names": ["validate", "scan"]},
         "check_runs": [check_run("validate", "success", timedelta(minutes=3), seconds=58), queued],
     }
     update = app_update(APPS)
@@ -304,20 +303,13 @@ def checks_failed(*, refused: bool = False) -> None:
     stated = f"{image} adds fixable HIGH or CRITICAL findings its old pin lacked: CVE-2026-0001 in libexample"
     annotations = [{"level": "failure", "message": stated}] if refused else []
     failed = {
-        "checks": {
-            "state": "failure",
-            "total": 2,
-            "failing": ["scan"],
-            "running": 0,
-            "names": ["validate", "scan"],
-            "failures": {
-                "scan": {
-                    "step": "Scan",
-                    "error": "Process completed with exit code 1.",
-                    "log": [],
-                    "annotations": annotations,
-                }
-            },
+        "failures": {
+            "scan": {
+                "step": "Scan",
+                "error": "Process completed with exit code 1.",
+                "log": [],
+                "annotations": annotations,
+            }
         },
         "check_runs": [
             check_run("validate", "success", timedelta(hours=1), seconds=58),

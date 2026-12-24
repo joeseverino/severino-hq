@@ -323,6 +323,9 @@ class ReadRequest(TimestampedModel):
     # What of the kind is to be read, as the provider names it; blank is all of it.
     subject = models.CharField(max_length=255, blank=True)
     requested_at = models.DateTimeField(default=timezone.now)
+    # HQ asked it of itself and nobody has since: work the audit log keeps no
+    # row of, from the asking to its answer.
+    by_hq = models.BooleanField("asked by HQ", default=False, db_default=False, editable=False)
     # The chain of its latest ask, which the sweep that answers it continues
     # (``sweep.record_sweep``).
     traceparent = queued_chain()
@@ -753,8 +756,7 @@ class OperationHost(models.Model):
 
 
 class Retold(Kind):
-    """An instance's title, which was said of its subject as it was opened,
-    said again from the held call or the finding it was opened for."""
+    """An instance's title, said again from the held call or the finding it was opened for."""
 
     @override
     def stand_in(self, record: Any, real: Any, key: str) -> Any:
@@ -771,9 +773,9 @@ class WorkflowInstance(models.Model):
     """One time through a workflow, opened as the first work is filed in it
     and ended once its own steps end (``instance_rows``, its one writer).
 
-    While it is open its steps are read live from the records that hold
-    them, and nothing about them is stored; as it ends they are kept as they
-    were last said, so its page reads the same for good. A matter that comes
+    While it is open its name and its steps are read live from the records
+    that hold them, and nothing about them is stored; as it ends they are kept
+    as they were last said, so its page reads the same for good. A matter that comes
     back once it ended is another instance under the same key.
     """
 
@@ -781,6 +783,8 @@ class WorkflowInstance(models.Model):
     # The workflow by its name, and what it is of there (an update's pull request, a finding's key).
     workflow = models.CharField(max_length=64)
     key = models.CharField(max_length=253)
+    # The finding it was started from, as it was said then, and what it was last called
+    # once it ended; "" while its way alone names it (``SequenceSpec.live``).
     title = private(models.TextField(blank=True), Retold("retold"))
     # The person or agent who first asked in it, by name; "" while only HQ has.
     asked_by = models.CharField(max_length=200, blank=True)
@@ -1004,6 +1008,7 @@ class CapabilityRule(models.Model):
     subject = models.CharField(max_length=255)
     capability = models.CharField(max_length=64)
     rule = models.CharField(max_length=16, choices=Rule.choices)
+    # Read by nothing: both go in the release after this one.
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

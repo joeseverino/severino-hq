@@ -45,6 +45,8 @@ class Testbed(StrEnum):
         return TESTBEDS[self]
 
 
+# The testbed two releases must share to be judged: HQ's own rehearsal of each.
+JUDGED_ON = Testbed.REHEARSAL
 TESTBEDS = {
     Testbed.REHEARSAL: "Rehearsal on production's copy",
     Testbed.PRODUCTION: "Production once it went live",

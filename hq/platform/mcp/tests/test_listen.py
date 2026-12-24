@@ -23,12 +23,11 @@ from hq.platform.api.tests.doors import AGENT_ADDRESS, MCP_HOST, Caller, at_the_
 from hq.platform.api.tests.tokens import ISSUER, _token
 from hq.platform.application import agent_limits, agent_registry, linked_accounts, roles
 from hq.platform.application.agent_access import AGENTS_PAUSED
+from hq.platform.application.agent_admission import admit
 from hq.platform.application.role_choices import Role
 from hq.platform.core import ahead
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.testing import GROUPS_GIVE_ROLES, operator, resolving
-
-from ..security import token_expiry
 
 PAUSED = "hq.platform.application.agent_access.paused_interfaces"
 AGENT = Caller("example-agent", "read")
@@ -337,7 +336,7 @@ class ListenStreamTests(TransactionTestCase):
             reply, refused = _run(steps)
 
         self.assertEqual(refused["error"]["data"]["code"], AGENTS_PAUSED.code)
-        self.assertEqual(refused["error"]["message"], AGENTS_PAUSED.reason)
+        self.assertEqual(refused["error"]["message"], AGENTS_PAUSED.said)
         self.assertFalse(reply.headers.get(b"content-type", b"").startswith(b"text/event-stream"), "no stream opened")
 
     @override_settings(SEVERINO_API_LEEWAY_SECONDS=0)
@@ -355,7 +354,8 @@ class ListenStreamTests(TransactionTestCase):
         self.assertEqual(closing["result"]["_meta"][SUBSCRIPTION_ID], 3)
         # As long as the admission would take the token, its clock skew included.
         with override_settings(SEVERINO_API_LEEWAY_SECONDS=30):
-            self.assertEqual(token_expiry(_token(exp=2_000_000_000)), 2_000_000_030)
+            admitted = admit(_token(exp=2_000_000_000, scope="read"), interface="mcp", source="")
+            self.assertEqual(admitted.admitted_until, 2_000_000_030)
 
     def test_an_open_stream_holds_no_thread(self):
         pool = _Pool()

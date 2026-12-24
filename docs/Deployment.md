@@ -101,7 +101,11 @@ wrote is lost with it. A rollback by hand, to a release that already stood,
 keeps the schema the newer release left: nothing unapplies a migration. So a
 migration is one the release before it can run on (add a table, or a column
 that is nullable or has a `db_default`, and remove one only in a later release),
-or that rollback starts from a backup ([Backup](Backup.md)).
+or that rollback starts from a backup ([Backup](Backup.md)). A release that
+draws its own copy of what a newer one searches in place (the audit log,
+events) finds almost nothing of them after such a rollback, since the newer one
+removed the copies, until `manage.py rebuild_search_index` has run on it. The
+way forward again removes that copy by itself.
 `tools/pipeline/host-boot-drill.sh` switches to a release of each kind that
 cannot serve and proves the previous one serves again.
 
@@ -753,15 +757,15 @@ production's state is unknown.
 ### After a release
 
 HQ keeps each release itself. `/hq/releases/` opens with DORA's delivery
-measures over the last thirty days (`release_delivery`), derived on read from
+measures over the last thirty days (`releases.delivery`), derived on read from
 production's deployments: the releases that went live, the change fail rate
 (the share of approved deploys whose check failed) and the median time from a
 failed deploy to the next clean one. Change lead time waits on a commit time
 in the deployment's payload. A strip of charts per testbed follows, then each
 release by its commit's subject, with what moved since the release production
 ran before it (pages heavier or lighter in its rehearsal, units failing or
-recovered, server errors while it was live), or that it redeployed or retried
-a commit, and how its deploy ended: Live for the one production runs,
+recovered, server errors while it was live), and whether it redeployed or
+retried a commit, and how its deploy ended: Live for the one production runs,
 Replaced once a later deploy settled production.
 
 A release's page opens with how it ended, when it deployed and what moved
@@ -779,15 +783,22 @@ verdict line in the Deploy job's log says whether each check passed.
 
 #### What a release keeps
 
-A snapshot is a header (when its release went live, its commit's subject, its
-failed units, the extensions composed, why no page was read) and a flat list
-of measurements, each `{measure, subject, value, unit, testbed}`, the shape
-continuous-benchmarking stores keep (Bencher's, github-action-benchmark's), so
-the history outlives the releases GitHub's reading holds. Every measure is
-declared once in `release_measures.MEASURES`, named as OpenTelemetry's
-semantic conventions name it where they have one (`container.memory.usage`)
-and under `hq.` where they do not, with its unit in UCUM. A testbed is where a
-figure was taken, and two testbeds never meet on one axis or in one verdict:
+Each of its deployments that ended, as GitHub's reading last held it: its
+outcome, Deploy run, approver, image and pull request, one that never went
+live included. The sweep that reads GitHub keeps it, and writes only what
+changed, so a release's page and the delivery measures say the same once
+GitHub's reading no longer holds the deployment.
+
+Beside them, a snapshot of what HQ read of itself: a header (when its release
+went live, its failed units, the extensions composed,
+why no page was read) and a flat list of measurements, each `{measure,
+subject, value, unit, testbed}`, the shape continuous-benchmarking stores keep
+(Bencher's, github-action-benchmark's), so the history outlives the releases
+GitHub's reading holds. Every measure is declared once in
+`release_measures.MEASURES`, named as OpenTelemetry's semantic conventions
+name it where they have one (`container.memory.usage`) and under `hq.` where
+they do not, with its unit in UCUM. A testbed is where a figure was taken, and
+two testbeds never meet on one axis or in one verdict:
 
 | Testbed | Its measures, read from |
 | --- | --- |
@@ -991,7 +1002,9 @@ exactly Tailscale's two ranges, `100.64.0.0/10` then `fd7a:115c:a1e0::/48`
 `deny all` itself. HQ declares only the list's id on the proxy host
 (`access_list_id`). It reads the list's rules and judges them against those two
 ranges whatever `SEVERINO_TRUSTED_NETWORKS` holds, so a list that allows
-anything more reads as "Other sources allowed". The checklist is in
+anything more reads as "Other sources allowed", one that takes a password as
+"Password accepted", and one that passes the request's authorization on as
+"Authorization passed on". The checklist is in
 [Security](Security.md#production-checklist).
 
 ## Remote targets

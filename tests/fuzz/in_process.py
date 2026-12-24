@@ -5,13 +5,13 @@ loads the document itself, and this one, which it imports, never names it.
 """
 
 import sys
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
 
 from django.core import signals
 from django.db import close_old_connections
 from django.test import TestCase, override_settings
+
+from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving
 
 DOCUMENT = "/api/v2/openapi.json"
 # Bodies are read as the document describes them. This in-process client does
@@ -23,11 +23,16 @@ LOOPBACK = {"REMOTE_ADDR": "127.0.0.1"}
 @override_settings(
     ALLOWED_HOSTS=["localhost", "testserver"],
     SECURE_SSL_REDIRECT=False,
-    OIDC_ISSUER="https://sso.example.com",
-    SEVERINO_API_RESOURCE="https://hq.example.com/api",
+    OIDC_ISSUER=ISSUER,
+    OIDC_RP_SIGN_ALGO="RS256",
+    SEVERINO_API_RESOURCE=RESOURCE,
 )
 class InProcessAPITestCase(TestCase):
-    """A test that calls the API in process, where nothing reaches the network."""
+    """A test that calls the API in process, where nothing reaches the network.
+
+    Its agent holds a token the identity provider signed and a grant pressed on
+    the estate, so each call passes the door a deployment's does.
+    """
 
     def setUp(self):
         # Any unexpected outbound connection fails rather than reaching a provider.
@@ -37,6 +42,9 @@ class InProcessAPITestCase(TestCase):
         self.enterContext(
             patch("hq.platform.application.hq_self.host_addresses", return_value=frozenset({"192.0.2.1"}))
         )
+        self.enterContext(_serving())
+        # A generated press may pause every agent.
+        self.enterContext(patch("hq.platform.application.agent_access.paused_interfaces", return_value=frozenset()))
         # Schemathesis asks for Flask on every call (transport/wsgi.py, _capture_server_exception), and Python
         # searches the whole path each time for a module it does not have. None answers that it is not there.
         # Set alone: `patch.dict` would also forget every module a test is the first to import, which the next
@@ -48,12 +56,3 @@ class InProcessAPITestCase(TestCase):
         for signal in (signals.request_started, signals.request_finished):
             signal.disconnect(close_old_connections)
             self.addCleanup(signal.connect, close_old_connections)
-
-
-@contextmanager
-def as_agent(claims: dict[str, str]) -> Iterator[None]:
-    """Every call made inside is an agent's whose token verifies to ``claims``, with agents unpaused."""
-    with ExitStack() as stack:
-        stack.enter_context(patch("hq.platform.application.agent_admission.verify", return_value=claims))
-        stack.enter_context(patch("hq.platform.application.agent_access.paused_interfaces", return_value=frozenset()))
-        yield

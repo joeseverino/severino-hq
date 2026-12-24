@@ -7,23 +7,15 @@ a name no credential can prove. Kept out of ``control_plane.providers``, which
 declares what it would do with each fact; this is the half that queries.
 """
 
-from functools import partial
-from typing import Any
-
-from hq.domains.control_plane.names import certificate_covers, normalized_hostname
-from hq.domains.control_plane.provider_spec import NameContext, ProviderSpec
-from hq.domains.control_plane.providers import PROVIDERS, read_spec
+from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.provider_spec import NameContext
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.network import join_endpoint, split_endpoint
-lazy from hq.domains.control_plane.models import ManagedResource
 
-from .infrastructure import (
-    declared_machines,
-    delivery_targets,
-    enabled_resources,
-    resolved_spec,
-)
+from .infrastructure import declared_machines, enabled_resources
 from .locate import index_of
 from .projection import projected, projection_scope, read_once
+from .service_declarations import declared_names
 lazy from .connections.lifecycle import WORKING, connection_standing
 lazy from .connections.rows import connection_rows
 
@@ -46,13 +38,14 @@ def name_context(hostname: str) -> NameContext:
     # its own, so even a single ask resolves each resource once.
     with projection_scope():
         zones, swept = _reported_zones()
+        names = declared_names()
         return NameContext(
             hostname=hostname,
             public_zones=zones,
             swept=swept,
-            origin=(origin := _origin_for(hostname)),
+            origin=(origin := names.origin(hostname)),
             origin_address=_reachable(origin),
-            certificates=_covering(hostname),
+            certificates=tuple(sorted(names.covering(hostname))),
         )
 
 
@@ -88,68 +81,11 @@ def _reported_zones() -> tuple[tuple[str, ...], bool]:
     # would refuse to publish in a domain it owns because it could not ask.
     reported = [
         connection
-        for connection in _connection_rows()
+        for connection in connection_rows()
         if connection.provider in public and connection_standing(connection) in WORKING
     ]
     zones = {normalized_hostname(zone) for connection in reported for zone in connection.reaches if zone}
     return tuple(sorted(zones)), bool(reported)
-
-
-@projected
-def _enabled_resolved() -> tuple[tuple[ManagedResource, ProviderSpec, dict[str, Any] | Exception], ...]:
-    """Every enabled resource with a provider, its spec resolved once.
-
-    `(resource, provider, spec)`, where spec is the exception resolving raised
-    when it did, so a reader raises it only for a row it reads. Resolution
-    falls back to the authored spec on what a provider hook raises, so what
-    arrives here is HQ's own failure.
-    """
-
-    targets = delivery_targets()
-    rows = []
-    spec: dict[str, Any] | Exception
-    for resource in enabled_resources():
-        provider = PROVIDERS.get(resource.kind)
-        if provider is None or provider.hostnames is None:
-            continue
-        if provider.origin is None and not provider.covers:
-            continue
-        try:
-            spec = resolved_spec(resource, targets)
-        except Exception as exc:  # noqa: BLE001 - re-raised or skipped by the reader
-            spec = exc
-        rows.append((resource, provider, spec))
-    return tuple(rows)
-
-
-def _names(provider, spec) -> frozenset[str]:
-    return frozenset(provider.hostnames(spec))
-
-
-def _normalized_names(provider, spec) -> set[str]:
-    return {normalized_hostname(name) for name in provider.hostnames(spec)}
-
-
-def _origin_for(hostname: str) -> str:
-    """Where this name is already served, as ``host:port``.
-
-    Read through the providers' own ``origin`` hooks rather than by reaching
-    into any spec, so a provider that starts answering the question joins this
-    by declaring it: the same way it joins the service view.
-    """
-
-    for resource, provider, spec in _enabled_resolved():
-        if provider.origin is None:
-            continue
-        if isinstance(spec, Exception):
-            raise spec
-        names = read_spec(resource.kind, spec, partial(_normalized_names, provider))
-        if names is None or hostname not in names:
-            continue
-        origin = read_spec(resource.kind, spec, provider.origin)
-        if origin:
-            return origin
-    return ""
 
 
 def _reachable(origin: str) -> str:
@@ -172,28 +108,3 @@ def _reachable(origin: str) -> str:
     index = read_once("naming.declared_index", lambda: index_of(declared=declared_machines()))
     address = index.address_for(host)
     return join_endpoint(address, port) if address else origin
-
-
-def _covering(hostname: str) -> tuple[str, ...]:
-    """Certificates that already answer for this name, wildcards included.
-
-    Matched by the same rule the service page uses, so a proxy is offered the
-    certificate the page says covers it and the two cannot disagree.
-    """
-
-    found = []
-    for resource, provider, spec in _enabled_resolved():
-        if not provider.covers:
-            continue
-        if isinstance(spec, Exception):
-            raise spec
-        # Resolved, not authored, so this reads the same names the service page
-        # does: one rule for what a certificate covers, not two.
-        names = read_spec(resource.kind, spec, partial(_names, provider))
-        if names is not None and certificate_covers(hostname, names):
-            found.append(resource.key)
-    return tuple(sorted(found))
-
-
-def _connection_rows() -> tuple:
-    return connection_rows()

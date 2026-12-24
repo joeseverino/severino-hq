@@ -1,14 +1,12 @@
 """Findings about a connection's credential: what it lacks, what it holds
 that HQ does not use, and when it lapses.
 
-Read off the facts ``topology`` puts on each connection node from
-``credential_mint.credential_fixes``. Each carries the one approved fix: an
-operator command that adds what the credential lacks to it, or mints a
+Read off ``credential_mint.credential_fixes``. Each carries the one approved
+fix: an operator command that adds what the credential lacks to it, or mints a
 replacement, on the operator's machine. HQ offers it and never runs it.
 """
 
 from typing import TYPE_CHECKING, Any
-lazy from urllib.parse import urlsplit
 
 from django.utils.text import get_text_list
 
@@ -18,99 +16,48 @@ from hq.domains.control_plane.provider_adapters.contracts import (
     REFUSALS,
 )
 from hq.platform.application.routes import reverse
-lazy from hq.domains.control_plane.provider_spec import expiry_phrase
+from hq.platform.core.network import host_of
 
 from ..answer_clock import reached
 from ..findings.model import Finding, FindingEstate, FindingRule, Level, fact_values, opens
 from ..findings.steps import ByHand, Do, Outside, Yours
-from ..moments import moment, when_day
 from ..tone import Tone
 from ..ui import counted, ended
 from ..web_addresses import web_url
 from ..workflow_contracts import ActionLink
 from .lifecycle import UNREPORTED_FACT
-lazy from ..moments import expiry_words
+lazy from ..moments import expiry_words, when_day
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyRecord
 from ..labels import say
-lazy from .credential_mint import address_fields, operator_steps
+lazy from .credential_mint import CredentialFix, address_fields, credential_fixes
 
 # Fact keys a connection node carries; ``topology`` writes them.
 FAILURE = "connection-failure"
 # When its controller's report came with no connections at all.
 UNREPORTED = UNREPORTED_FACT
 ENDPOINT = "connection-endpoint"
-MISSING = "credential-missing"
-# A write it is granted that nothing HQ does uses.
-SURPLUS = "credential-surplus"
-UNSEEN = "credential-unseen"
-EXPIRES = "credential-expires"
-MINT = "credential-mint"
-MINT_NOTE = "credential-mint-note"
-# Each step taken before the mint command, its label then its sentence, in order.
-MINT_BEFORE_LABEL = "credential-mint-before-label"
-MINT_BEFORE = "credential-mint-before"
-# The command that adds what it is missing to the credential it has.
-ADDS = "credential-adds"
-BY_HAND = "credential-by-hand"
-# Each page its step by hand is taken on, its words then its address, in order.
-GRANT_PAGE = "credential-grant-page"
-GRANT_URL = "credential-grant-url"
 
 
-def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
-    """The facts one ``CredentialFix`` puts on its connection node."""
+def fix_of(node: Any) -> CredentialFix | None:
+    """The fix a connection node's credential needs, or None."""
 
-    if fix is None or not fix.needed:
-        return ()
-    found = [(MISSING, name) for name in fix.missing]
-    found += [(SURPLUS, name) for name in fix.surplus]
-    found += [(UNSEEN, label) for label in fix.unseen]
-    if fix.expiring:
-        found.append((EXPIRES, fix.expires_at.isoformat()))
-    found += [fact for label, text in fix.before for fact in ((MINT_BEFORE_LABEL, label), (MINT_BEFORE, text))]
-    if fix.command:
-        found.append((MINT, fix.command))
-    if fix.adds:
-        found.append((ADDS, fix.adds))
-    found += [(MINT_NOTE, gap) for gap in fix.gaps]
-    if fix.by_hand:
-        found.append((BY_HAND, fix.by_hand))
-    found += [fact for label, url in fix.pages for fact in ((GRANT_PAGE, label), (GRANT_URL, url))]
-    return tuple(found)
-
-
-def grant_pages(node: Any) -> tuple[ActionLink, ...]:
-    """The provider's pages a connection node's credential is granted on."""
-
-    return tuple(
-        opens(label, url)
-        for label, url in zip(fact_values(node, GRANT_PAGE), fact_values(node, GRANT_URL), strict=True)
-        if web_url(url)
-    )
-
-
-def _granted_on(_finding: Finding, node: TopologyRecord | None) -> ActionLink:
-    """Where a connection's missing permission is granted: its provider's
-    first page for it, else the connections page, whose step names it."""
-
-    pages = grant_pages(node) if node is not None else ()
-    return pages[0] if pages else opens("Open connections", node.url if node else reverse("control_plane:connections"))
+    fix = credential_fixes().get(node.connection_ref) if node.kind == "connection" else None
+    return fix if fix and fix.needed else None
 
 
 def mint_steps(node: Any) -> tuple[ByHand | Do, ...]:
-    """The mint step a connection node's facts describe, for a finding."""
+    """The steps that put a connection node's credential right."""
 
-    return operator_steps(
-        next(iter(fact_values(node, MINT)), ""),
-        fact_values(node, MINT_NOTE),
-        next(iter(fact_values(node, BY_HAND)), ""),
-        fact_values(node, MISSING),
-        next(iter(fact_values(node, ADDS)), ""),
-        fact_values(node, SURPLUS),
-        tuple(zip(fact_values(node, MINT_BEFORE_LABEL), fact_values(node, MINT_BEFORE), strict=True)),
-    )
+    return fix.steps if (fix := fix_of(node)) else ()
+
+
+def _granted_on(finding: Finding, node: TopologyRecord | None) -> ActionLink:
+    """Where a connection's missing permission is granted: its provider's
+    first page for it, else the connections page, whose step names it."""
+
+    return finding.primary or opens("Open connections", node.url if node else reverse("control_plane:connections"))
 
 
 # Why a connection's probe failed, as a finding's evidence says it.
@@ -136,7 +83,7 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
     if failure == ADDRESS_FAILURE:
         return (
             Do(
-                f"Point the connection at {_service(node)}'s own API address",
+                f"Point the connection at {service_of(node)}'s own API address",
                 notes=(
                     *((f"{endpoint} is not the API.",) if endpoint else ()),
                     ended(f"Set the address in the connection's 1Password item, {address_fields()}"),
@@ -145,7 +92,7 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
             ),
         )
     if failure == NETWORK_FAILURE:
-        where = _host(endpoint) or "the machine it points at"
+        where = host_of(endpoint) or "the machine it points at"
         return (Do(f"Check that {where} is up and the controller can reach it", label="Check service"),)
     if failure in REFUSALS:
         return mint_steps(node) or (
@@ -154,17 +101,10 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
     return ()
 
 
-def _service(node: Any) -> str:
+def service_of(node: Any) -> str:
     """What a connection talks to, by the name its owner knows it by."""
 
     return node.subtitle or "the service"
-
-
-def _host(endpoint: str) -> str:
-    text = str(endpoint or "").strip()
-    if "://" in text:
-        return urlsplit(text).hostname or ""
-    return text.rsplit(":", 1)[0] if text.count(":") == 1 else text
 
 
 # The finding a credential short of a permission, or holding a write HQ
@@ -178,11 +118,12 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
 
     found = []
     for node in estate.nodes():
-        missing, surplus = fact_values(node, MISSING), fact_values(node, SURPLUS)
-        if node.kind != "connection" or not (missing or surplus):
+        fix = fix_of(node)
+        if fix is None or not (fix.missing or fix.surplus):
             continue
-        unseen = fact_values(node, UNSEEN)
+        missing, surplus = fix.missing, fix.surplus
         unused = ended(f"Unused: {get_text_list(list(surplus), 'and')}") if surplus else ""
+        pages = tuple(opens(label, url) for label, url in fix.pages if web_url(url))
         found.append(
             Finding(
                 subject=node.id,
@@ -192,11 +133,12 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
                 gist=ended(f"Missing {get_text_list(list(missing), 'and')}") if missing else unused,
                 evidence=(
                     *(("Missing", name) for name in missing),
-                    *(("Cannot read", label) for label in unseen),
+                    *(("Cannot read", label) for label in fix.unseen),
                     *(("Not used", name) for name in surplus),
                 ),
-                steps=mint_steps(node),
-                offers=grant_pages(node)[1:],
+                steps=fix.steps,
+                primary=next(iter(pages), None),
+                offers=pages[1:],
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -211,11 +153,8 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
 
     found = []
     for node in estate.nodes():
-        if node.kind != "connection":
-            continue
-        stamp = next(iter(fact_values(node, EXPIRES)), "")
-        when = moment(stamp)
-        if when is None:
+        fix = fix_of(node)
+        if fix is None or not fix.expiring or (when := fix.expires_at) is None:
             continue
         expired = reached(when)
         found.append(
@@ -224,8 +163,8 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=say(t"Its token {expiry_words(when)}"),
                 crossed=_EXPIRED if expired else _EXPIRES_SOON,
                 gist=ended(f"{'Expired' if expired else 'Expires'} {when_day(when)}"),
-                evidence=(("Expiry", expiry_phrase(stamp)),),
-                steps=mint_steps(node),
+                evidence=(("Expiry", fix.expiry),),
+                steps=fix.steps,
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -240,6 +179,7 @@ RULES: tuple[FindingRule, ...] = (
         MISSING_PERMISSIONS_TITLE,
         (Level(Tone.ATTENTION, "a token lacks a permission HQ uses, or holds a write it does not"),),
         missing_permissions,
+        gathered=True,
         remedy=Outside(
             Do(
                 "Grant the missing permissions, or take back what HQ does not use, by the step on the connection's page.",
@@ -254,6 +194,7 @@ RULES: tuple[FindingRule, ...] = (
         "Token expiring",
         (_EXPIRES_SOON, _EXPIRED),
         expiring,
+        gathered=True,
         remedy=Yours(Do("Make a new token from the connection's page.", label="Make token"), _CANNOT_ISSUE),
     ),
 )

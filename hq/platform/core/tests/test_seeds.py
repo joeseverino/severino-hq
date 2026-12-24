@@ -12,6 +12,7 @@ from unittest import mock
 
 from django.apps import apps
 from django.conf import settings
+from django.db import connection
 from django.db.models import UUIDField
 from django.test import Client, SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
@@ -38,9 +39,10 @@ from hq.platform.application.record_ways import way_here
 from hq.platform.application.resources import list_resource
 from hq.platform.application.restart_flow import RESTART
 from hq.platform.application.security import WEB_INTERFACE, web_principal
-from hq.platform.application.sequence_reads import get_sequence
+from hq.platform.application.sequence_reads import addressed, get_sequence
 from hq.platform.application.sequences import SequenceSpec, declared
 from hq.platform.application.tests.finding_offers import every_door_offers_one_answer
+from hq.platform.application.workflow_pages import workflow_page
 from hq.platform.core import seeded_updates, seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
@@ -51,6 +53,9 @@ from hq.platform.core.stored_json import refusals
 from hq.platform.core.testing import person, thrown_away
 from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser import estate_pages
+from hq.platform.search_index.backends import DRAWN
+from hq.platform.search_index.in_place import index_of
+from hq.platform.search_index.registry import by_scope
 
 # The sets only tests build are registered as their modules load, which a lazy
 # import would leave to whichever test read one first.
@@ -116,6 +121,10 @@ class BuiltTests(TestCase):
         def holds(seed, owner):
             with self.subTest(seed=seed):
                 self.assertEqual([str(refused) for refused in refusals()], [])
+                # However the set stored its records, search stands for exactly what they say (FTS5's own check, sqlite.org/fts5.html).
+                with connection.cursor() as cursor:
+                    for index in (DRAWN, *(index_of(each) for each in by_scope().values() if each.in_place)):
+                        cursor.execute(f"INSERT INTO {index}({index}, rank) VALUES ('integrity-check', 1)")
             pages = {}
             with projection_scope():
                 waiting = pending(principal=web_principal(owner), limit=None)
@@ -157,6 +166,14 @@ class BuiltTests(TestCase):
                     # Its instance has one row on Needs you, in the group its step puts it in,
                     # leading, while HQ moves it, to its one page, which says it the same once it ended.
                     read = get_sequence(instance, principal=reader)
+                    # The record's own key names what the instance its work is filed under does.
+                    named = get_sequence(f"{spec.name}:{example.key}", principal=reader) if subject else read
+                    self.assertEqual(named, read, f"{name}: {example.key} beside {instance}")
+                    if subject:
+                        found = addressed(f"{spec.name}:{example.key}", reader)
+                        self.assertEqual(found.row, addressed(instance, reader).row, name)
+                        drawn = workflow_page(f"{spec.name}:{example.key}", read["url"], user=owner)
+                        self.assertEqual(drawn, workflow_page(instance, read["url"], user=owner), name)
                     rows = [item for item in queue if item["instance"] == instance]
                     self.assertEqual(
                         [doing(item) for item in rows],

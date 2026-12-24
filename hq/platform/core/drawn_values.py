@@ -103,7 +103,9 @@ class Drawing:
 
 
 def safe(*drawn: str) -> SafeString:
-    return mark_safe("".join(drawn))  # noqa: S308 - each piece escaped by what drew it, the rest literal markup
+    """Pieces as one: each escaped by what drew it, the rest literal markup."""
+
+    return SafeString("".join(drawn))
 
 
 def joined(
@@ -274,6 +276,12 @@ def in_code(value: Cell) -> bool:
     return value.readout and reads_as_code(value.text if isinstance(value.text, str) else str(value.text))
 
 
+def words_html(text: str | Absent, *, names: bool) -> SafeString:
+    """Words as a cell says them, with a place to break in ones that name a thing."""
+
+    return name_html(text) if names or reads_as_code(str(text)) else printed(text)
+
+
 def _text(value: Cell) -> SafeString:
     if value.quoted:
         said = code_spans(value.quoted)
@@ -281,9 +289,8 @@ def _text(value: Cell) -> SafeString:
         # The words a box of their own, the one the row's line cuts (cuts.css).
         said = format_html('<code><span class="status-words">{}</span></code>', name_html(value.text))
     else:
-        names = value.url or value.name or reads_as_code(str(value.text))
-        said = name_html(value.text) if names else printed(value.text)
-    return safe(said, printed(value.after))
+        said = words_html(value.text, names=bool(value.url or value.name))
+    return safe(said, printed(value.after)) if value.after else said
 
 
 def fitted(value: Cell, cell: DrawnCell | None, drawing: Drawing) -> list[SafeString]:

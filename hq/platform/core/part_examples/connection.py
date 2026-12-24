@@ -139,7 +139,7 @@ CONNECTION_PEERING_STATES = {
                 for label, peering in (
                     ("Connection", Peering("internet", "Direct, over the internet", address="203.0.113.7")),
                     ("Relayed", Peering("relay", "Relayed via DERP example-region")),
-                    ("Local", Peering("local", "Direct, on your network", address="192.0.2.30")),
+                    ("Local", Peering("local", "Direct, on the home network", address="192.0.2.30")),
                 )
             )
         },

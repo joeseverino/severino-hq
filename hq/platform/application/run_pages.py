@@ -13,7 +13,7 @@ from .command_routes import command_url
 from .doors import NOBODY
 from .entity_links import EntityLink, entity_link
 from .history import ENTRIES, asked_by, chain_url, chains_made
-from .instance_rows import may_read
+from .instance_rows import way
 from .labels import Listed
 from .linked import Linked
 from .moments import moment
@@ -24,12 +24,14 @@ from .playbook_about import reading_words
 from .quoted import Quoted
 from .references import Kind
 from .routes import reverse
+from .run_evidence import RunEvidence
 from .run_preview import MachinePreview, Part
 from .run_reads import evidence_of
 from .security import web_principal
 from .sequences import named
 from .tables import Cell, Fact, Piece
 from .work_runs import worked_for
+lazy from .instances import workflow_of
 
 
 def run_sections(
@@ -97,14 +99,14 @@ def _part(part: Part) -> Body:
 
 def workflow_for(work: OperationRequest | ApprovalRequest, *, user: Any) -> EntityLink | None:
     """The workflow ``work`` is a step of, as ``user`` may read it, linked to
-    its page (``SequenceSpec.url``), whether or not it ended: what its own
+    its page (``instances.workflow_of``), whether or not it ended: what its own
     page's trail leads back to."""
 
     row = work.instance
     spec = named(row.workflow) if row is not None else None
-    if row is None or spec is None or not may_read(row, web_principal(user)):
-        return None
-    return EntityLink(row.title, spec.url(row))
+    found = way(spec, row, web_principal(user)) if spec is not None and row is not None else None
+    link = workflow_of(work)
+    return EntityLink(found.about, link.url) if found is not None and link is not None else None
 
 
 def _declared_reading(record: Mapping[str, Any]) -> Fact:
@@ -120,9 +122,8 @@ def _declared_reading(record: Mapping[str, Any]) -> Fact:
     return Fact("Reading", "; ".join(map(reading_words, missing)), unstated)
 
 
-def pieces(evidence: Any) -> tuple[Piece, ...]:
-    """What a piece of work shows for itself, piece by piece, from its
-    ``RunEvidence`` or its record (``run_reads.RunRecord``), which names each alike."""
+def pieces(evidence: RunEvidence | None) -> tuple[Piece, ...]:
+    """What a piece of work shows for itself, piece by piece."""
 
     if not evidence:
         return ()

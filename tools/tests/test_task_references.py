@@ -85,13 +85,14 @@ NOT_TASK_JOBS = {"proven", "legs", "caches", "compose", "ready", "release"}
 # A second job of a task: a pull request's image, verified from the registry
 # beside its composition, main's build that writes the layer cache, main's
 # seed of the upgrade drill's database for each image, the browser legs on
-# macOS, the report of what a pull request draws differently and the verdict
-# over every browser leg's findings.
+# macOS, the report of what a pull request draws differently, main's drawing of
+# the base it compares with and the verdict over every browser leg's findings.
 SECOND_JOBS = {
     "build-verify": "build",
     "build-cache": "build",
     "upgrade-estate": "build",
     "browser-macos": "browser",
+    "browser-base": "browser",
     "browser-changes": "browser",
     "browser-verdict": "browser",
 }

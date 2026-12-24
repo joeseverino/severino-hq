@@ -16,6 +16,7 @@ from hq.platform.application.capabilities import (
     describe_capabilities,
 )
 from hq.platform.application.describe import Describe
+from hq.platform.application.integration_specs import IDEMPOTENCY_FIELD, IDEMPOTENCY_FIELD_SCHEMA
 from hq.platform.application.json_schemas import merged_definitions
 from hq.platform.application.security import Principal
 
@@ -54,13 +55,18 @@ CapabilityDetail.__doc__ = "The capabilities a name or a resource narrows to, in
 
 
 def shared_definitions(entries: list[CapabilityDescription]) -> tuple[list[CapabilityDescription], dict[str, Any]]:
-    """``entries`` with each ``input_schema``'s ``$defs`` moved to one map, and that map."""
+    """``entries`` with each ``input_schema``'s ``$defs`` moved to one map, and that map.
+
+    A change's schema gains the retry key MCP takes in the payload, a tool call having no header.
+    """
 
     definitions: dict[str, Any] = {}
     moved: list[CapabilityDescription] = []
     for entry in entries:
         schema = dict(entry["input_schema"])
         merged_definitions(definitions, schema.pop("$defs", {}))
+        if entry["effect"].changes:
+            schema["properties"] = {**schema.get("properties", {}), IDEMPOTENCY_FIELD: dict(IDEMPOTENCY_FIELD_SCHEMA)}
         moved.append({**entry, "input_schema": schema})
     return moved, definitions
 

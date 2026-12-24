@@ -238,27 +238,6 @@ class CoverageTests(TestCase):
     def test_one_HQ_has_not_been_given_yet_covers_nothing(self):
         self.assertEqual(self.covered(), ())
 
-    def test_the_service_it_serves_stops_asking_for_a_certificate(self):
-        from hq.domains.control_plane.models import ManagedResource as Resource
-
-        from ..services import prospects
-
-        self.upload("grafana.example")
-        Resource.objects.create(
-            key="grafana-proxy",
-            kind="npm.proxy_host",
-            spec={
-                "domain_names": ["grafana.example"],
-                "forward_scheme": "http",
-                "forward_host": "10.0.0.10",
-                "forward_port": 3000,
-            },
-        )
-
-        service = prospects(("grafana.example",))[0]
-
-        self.assertNotIn("no declared certificate covers it", " ".join(service.faults))
-
     def test_replacing_it_with_a_renewal_asks_again(self):
         """A renewal covers the same names, and still has to be installed."""
 

@@ -17,12 +17,12 @@ from django.test import TestCase
 from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, CapabilityRule
 from hq.platform.core.testing import operator, thrown_away
 
-from .approvals import APPROVE, offers
-from .capabilities import capability_registry, execute_capability, refusal
+from .approvals import APPROVE, is_held, offers
+from .capabilities import Ran, capability_registry, enveloped, refusal, run_capability
 from .held_answer import stands
 from .integration_specs import CapabilitySpec
+from .record_errors import Refused
 from .refusal_codes import Code
-from .refusal_status import refusal_of
 from .security import Principal, agent_subject, mcp_principal, web_principal
 
 # The break of an empty change: the record already says what the call would.
@@ -107,9 +107,9 @@ def _walked(case: TestCase, example: CommandExample) -> None:
         _, decider = _people(example)
         target, key = example.kept(), str(uuid4())
         ran = _asked(example, decider, target, key)
-        case.assertTrue(ran["ok"], ran)
+        case.assertIsInstance(ran, Ran, ran)
         # It ran, so what it needs may no longer hold: its answer is the first one.
-        case.assertEqual(_asked(example, decider, target, key), ran)
+        case.assertEqual(enveloped(_asked(example, decider, target, key)), enveloped(ran))
     for check, broke in example.breaks.items():
         with case.subTest(example.command, broken=check), thrown_away():
             _refused_at_each_door(case, example, check, broke)
@@ -148,12 +148,12 @@ def _refused_at_each_door(case: TestCase, example: CommandExample, check: str, b
             else:
                 # What broke ended the workflow it asked in, so nobody decides it.
                 case.assertEqual(offered, {}, "a request nothing waits on is offered")
-                case.assertFalse(_approve(held, decider)["ok"])
+                case.assertIsInstance(_approve(held, decider), Refused)
             held.refresh_from_db()
             case.assertEqual(held.state, ApprovalRequest.State.PENDING)
 
         nobody = Principal("example-nobody", "web", frozenset())
-        case.assertEqual(refusal_of(_asked(example, nobody, target)).code, Code.FORBIDDEN)
+        _why(case, _asked(example, nobody, target), Code.FORBIDDEN)
 
 
 def _people(example: CommandExample) -> tuple[Principal | None, Principal]:
@@ -169,37 +169,36 @@ def _people(example: CommandExample) -> tuple[Principal | None, Principal]:
     return asker, web_principal(operator())
 
 
-def _asked(example: CommandExample, principal: Principal, target: Named, key: str = "") -> dict[str, Any]:
+def _asked(example: CommandExample, principal: Principal, target: Named, key: str = "") -> Ran | Refused:
     fields, named = (target, None) if isinstance(target, Mapping) else ({}, target)
-    return execute_capability(
+    return run_capability(
         example.command,
-        {**example.payload, **fields, "idempotency_key": key or str(uuid4())},
+        {**example.payload, **fields},
         principal=principal,
         target=None if named == "" else named,
+        idempotency_key=key or str(uuid4()),
     )
 
 
 def _held(case: TestCase, example: CommandExample, asker: Principal, target: Named) -> ApprovalRequest:
     answer = _asked(example, asker, target)
-    case.assertEqual(answer.get("status"), "awaiting_approval", answer)
+    case.assertTrue(isinstance(answer, Ran) and is_held(answer.answer), answer)
     return ApprovalRequest.objects.get(capability=example.command)
 
 
-def _approve(held: ApprovalRequest, decider: Principal) -> dict[str, Any]:
-    return execute_capability(
-        APPROVE, {"approval_id": str(held.pk), "idempotency_key": str(uuid4())}, principal=decider
-    )
+def _approve(held: ApprovalRequest, decider: Principal) -> Ran | Refused:
+    return run_capability(APPROVE, {"approval_id": str(held.pk)}, principal=decider, idempotency_key=str(uuid4()))
 
 
 def _approved(case: TestCase, held: ApprovalRequest, decider: Principal) -> None:
     answer = _approve(held, decider)
-    case.assertTrue(answer["ok"], answer)
+    case.assertIsInstance(answer, Ran, answer)
     held.refresh_from_db()
     case.assertEqual(held.state, ApprovalRequest.State.APPROVED, held.decision_note)
 
 
-def _why(case: TestCase, answer: dict[str, Any], code: Code) -> str:
-    case.assertFalse(answer["ok"], answer)
-    refused = refusal_of(answer)
-    case.assertEqual(refused.code, code, answer)
-    return refused.message
+def _why(case: TestCase, answer: Ran | Refused, code: Code) -> str:
+    if not isinstance(answer, Refused):
+        raise case.failureException(f"nothing refused it: {answer}")
+    case.assertEqual(answer.code, code, answer)
+    return answer.said

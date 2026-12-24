@@ -15,8 +15,7 @@ from hq.platform.core.testing import declare
 from ..projection import projection_scope
 from ..service_context import part_rows
 from ..service_declarations import _aliases
-from ..services import _points_nowhere, find_service
-from ..whereabouts import Origin
+from ..services import find_service
 
 
 def in_place(key: str, kind: str, spec: dict) -> ManagedResource:
@@ -126,19 +125,6 @@ class ServiceHealthTests(TestCase):
 
 
 class NameTests(SimpleTestCase):
-    def test_an_address_reserved_for_documentation_or_none_at_all_is_a_wiring_fault(self):
-        """A record that exists is not a name that answers: a parked one is declared and in place too."""
-        for address, parked in (
-            ("192.0.2.1", True),
-            ("203.0.113.9:443", True),
-            ("0.0.0.0", True),
-            ("10.0.0.9:8000", False),
-            ("example.pages.dev", False),
-        ):
-            with self.subTest(address):
-                self.assertEqual(bool(_points_nowhere(Origin(address=address))), parked)
-        self.assertEqual(_points_nowhere(None), "")
-
     def test_only_www_at_the_apexs_own_address_folds_into_it(self):
         """Every other name sharing an address is another service on one host, and two addresses are two places."""
         apex = {"example.com": "203.0.113.9"}

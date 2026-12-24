@@ -12,7 +12,8 @@ from django.db import transaction
 
 from hq.platform.application.projection import shared_until_written
 from hq.platform.core.digests import digest
-lazy from hq.platform.application.infrastructure import _NamesByConnection, delivery_targets
+lazy from hq.platform.application.infrastructure import delivery_targets
+lazy from hq.platform.application.locate import names_at
 
 from .models import ManagedResource
 from .provider_spec import ProviderResolutionContext
@@ -35,7 +36,7 @@ def _fingerprint(record: ManagedResource) -> str:
             context=ProviderResolutionContext(
                 delivery_targets=delivery_targets() if PROVIDERS[record.kind].resolver else (),
                 resource_key=record.key,
-                names_at=_NamesByConnection(),
+                names_at=names_at,
             ),
         )
     except KeyError, TypeError, ValueError:

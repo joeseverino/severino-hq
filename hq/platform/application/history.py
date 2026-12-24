@@ -66,6 +66,8 @@ lazy from .work_runs import run_url
 
 # How far either side of a moment counts as near it.
 NEAR = timedelta(hours=6)
+# The most moments one read answers.
+MOMENTS = 200
 # The actions a person or HQ took that change something. Views, sign-ins and
 # routine connection probes are left out of "near": a drift explained by a
 # page view is noise.
@@ -122,9 +124,9 @@ EXTERNAL = frozenset(TOLD_BY)
 def read_request_type() -> str:
     """What the log calls an ask for a fresh reading.
 
-    HQ records one each time a page asks the controller to read, and removes
-    it when the reading arrives. Neither is a change to anything he runs, so
-    the log leaves them out until asked.
+    A person's or an agent's is recorded as it is asked and as it is
+    answered. Neither is a change to anything HQ manages, so the log leaves
+    them out until asked. What HQ asks of itself leaves no row.
     """
 
     return audited_labels()[ReadRequest]
@@ -531,18 +533,18 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
     return Row((title, when, *((person,) if who else ()), outcome, said), key=key, folds=folds, folded=under)
 
 
-def moments(*, since: datetime, until: datetime | None = None, limit: int = 200) -> tuple[Moment, ...]:
+def moments(*, since: datetime, until: datetime | None = None) -> tuple[Moment, ...]:
     """Every change dated between ``since`` and ``until``, newest first."""
 
     until = until or timezone.now()
     found = [*_recorded(since, until), *external(EXTERNAL, since=since, until=until)]
-    return tuple(sorted(found, key=lambda item: item.at, reverse=True)[:limit])
+    return tuple(sorted(found, key=lambda item: item.at, reverse=True)[:MOMENTS])
 
 
-def near(at: datetime, *, window: timedelta = NEAR, limit: int = 5) -> tuple[Moment, ...]:
+def near(at: datetime, *, limit: int = 5) -> tuple[Moment, ...]:
     """What happened close to ``at``, closest first."""
 
-    around = moments(since=at - window, until=at + window)
+    around = moments(since=at - NEAR, until=at + NEAR)
     return tuple(sorted(around, key=lambda item: abs(item.at - at))[:limit])
 
 
@@ -805,17 +807,10 @@ def routine() -> Q:
     return kinds & Q(user__isnull=True)
 
 
-def recent(
-    *, limit: int, reads: bool = False, quiet: bool = False, of: QuerySet[AuditLog] | None = None
-) -> list[HistoryLine]:
-    """The newest ``limit`` events of ``of`` (the whole log by default), read
-    requests and routine work left out unless asked for."""
+def recent(of: QuerySet[AuditLog], *, limit: int) -> list[HistoryLine]:
+    """The newest ``limit`` events of ``of``, read requests and routine work left out."""
 
-    rows = (AuditLog.objects.all() if of is None else of).select_related("user")
-    if not reads:
-        rows = rows.exclude(read_requests())
-    if not quiet:
-        rows = rows.exclude(routine())
+    rows = of.select_related("user").exclude(read_requests()).exclude(routine())
     page = list(heads(rows).order_by("-created_at", "-pk")[:limit])
     return entries(page, within=rows)
 

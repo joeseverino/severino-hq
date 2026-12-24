@@ -14,7 +14,6 @@ DASHBOARD = "Dashboard"
 
 
 class ControlPlaneConfig(AppConfig):
-    default_auto_field = "django.db.models.BigAutoField"
     name = "hq.domains.control_plane"
     label = "control_plane"
     verbose_name = "Infrastructure Control Plane"
@@ -25,7 +24,7 @@ class ControlPlaneConfig(AppConfig):
             AUDIT_LABEL as APPROVAL_AUDIT_LABEL,
             audit_subject as approval_subject,
         )
-        from hq.platform.application.doors import is_hq
+        from hq.platform.application.doors import hq_asks, is_hq
         from hq.platform.application.entity_links import record_name
         from hq.platform.application.reading_due import TOLD
         from hq.platform.application.references import Kind, Reference
@@ -64,7 +63,7 @@ class ControlPlaneConfig(AppConfig):
         register_audit(
             OperationRequest,
             OPERATION_AUDIT_TYPE,
-            # A worker taking it up: how it ended has a row of its own (``controller._end``).
+            # A worker taking it up: how it ended has a row of its own (``resource_operations.end``).
             observation=("state", "claimed_by", "claimed_at"),
             own=lambda operation: (
                 operation.approval_id is None and is_hq(operation.requested_actor, operation.requested_interface)
@@ -80,11 +79,23 @@ class ControlPlaneConfig(AppConfig):
             APPROVAL_AUDIT_LABEL,
             subject=approval_subject,
         )
-        # Who asked for a connection to be read now, and when.
-        register_audit(ReadRequest, READ_REQUEST, connection=lambda request: request.connection_ref)
+        # Who asked for a connection to be read now, and when. What HQ asks of
+        # itself is no event: what an event made due it says itself, and what
+        # a reading found changed is a row of its own.
+        register_audit(
+            ReadRequest,
+            READ_REQUEST,
+            connection=lambda request: request.connection_ref,
+            unrecorded=lambda request: request.by_hq,
+        )
         # Who asked for a dashboard panel to be read now, filed with the other
         # asks for a reading, so the log's one toggle shows or hides them all.
-        register_audit(DashboardRefreshRequest, READ_REQUEST, observation=("completed_at",))
+        register_audit(
+            DashboardRefreshRequest,
+            READ_REQUEST,
+            observation=("completed_at",),
+            unrecorded=lambda _request: hq_asks(),
+        )
         # What the dashboard shows, and on which machines, under one label.
         register_audit(DashboardConfiguration, DASHBOARD)
         register_audit(

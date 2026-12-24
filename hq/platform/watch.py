@@ -45,7 +45,7 @@ from mcp.client.auth import OAuthClientProvider, TokenStorage
 from mcp.client.streamable_http import streamable_http_client
 from mcp.client.subscriptions import SubscriptionLost
 from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
-from mcp.shared.exceptions import MCPError
+from mcp.shared.exceptions import ConnectionClosedError, MCPError
 from mcp.shared.subscriptions import ResourceUpdated
 from mcp.shared.uri_template import UriTemplate
 from pydantic import AnyUrl
@@ -163,8 +163,9 @@ async def _read(client: Client, uri: str) -> Any:
     return json.loads(text) if text else None
 
 
-async def watch(hq: str, client_id: str, uri: str, *, directory: Path) -> None:
-    """Print a line each time ``uri`` changes, for as long as it runs."""
+async def watch(hq: str, client_id: str, uri: str, *, directory: Path) -> int:
+    """Print a line each time ``uri`` changes, while HQ is away too, until HQ
+    refuses it: then the exit status, its reason said."""
 
     endpoint = f"{hq.rstrip('/')}/api/mcp/"
     auth = OAuthClientProvider(
@@ -174,23 +175,31 @@ async def watch(hq: str, client_id: str, uri: str, *, directory: Path) -> None:
         redirect_handler=_signed_in,
         callback_handler=_redirected,
     )
-    # A listen stream is quiet between changes, so reading it waits without end.
+    # A listen stream is quiet between changes, so reading it waits without end,
+    # and one HQ is not there to answer fails alone, leaving the client to listen again.
     async with (
         httpx2.AsyncClient(auth=auth, timeout=httpx2.Timeout(30.0, read=None)) as http,
-        Client(streamable_http_client(endpoint, http_client=http), mode=PROTOCOL) as client,
+        Client(
+            streamable_http_client(endpoint, http_client=http, keep_open_on_network_error=True), mode=PROTOCOL
+        ) as client,
     ):
-        last = await _read(client, uri)
-        print(f"Watching {uri}.", file=sys.stderr)
-        while True:
-            try:
-                async with client.listen(resource_subscriptions=[uri]) as stream:
-                    # A change stored before the stream opened is read once it has.
-                    last = await _told(client, uri, last)
-                    async for event in stream:
-                        if isinstance(event, ResourceUpdated) and event.uri == uri:
-                            last = await _told(client, uri, last)
-            except SubscriptionLost:
-                await asyncio.sleep(AGAIN)
+        try:
+            last = await _read(client, uri)
+            print(f"Watching {uri}.", file=sys.stderr)
+            while True:
+                try:
+                    async with client.listen(resource_subscriptions=[uri]) as stream:
+                        # A change stored before the stream opened is read once it has.
+                        last = await _told(client, uri, last)
+                        async for event in stream:
+                            if isinstance(event, ResourceUpdated) and event.uri == uri:
+                                last = await _told(client, uri, last)
+                except SubscriptionLost, ConnectionClosedError:
+                    await asyncio.sleep(AGAIN)
+        # Caught inside the client, whose exit wraps what crosses it in an exception group.
+        except MCPError as refused:
+            print(f"The watch ended: {refused}", file=sys.stderr)
+            return 1
 
 
 async def _told(client: Client, uri: str, last: Any) -> Any:
@@ -211,13 +220,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "hq-watch"
     try:
-        asyncio.run(watch(hq, client_id, address(asked.resource, asked.identifier), directory=state))
-    except MCPError as refused:
-        print(f"HQ refused the watch: {refused}", file=sys.stderr)
-        return 1
+        return asyncio.run(watch(hq, client_id, address(asked.resource, asked.identifier), directory=state))
     except KeyboardInterrupt:
         return 130
-    return 0
 
 
 if __name__ == "__main__":

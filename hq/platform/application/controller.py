@@ -8,7 +8,7 @@ from typing import Annotated, Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, QuerySet, Value, When
+from django.db.models import Case, Exists, F, OuterRef, Q, QuerySet, Value, When
 from django.utils import timezone
 from pydantic import MISSING, ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -31,8 +31,6 @@ from hq.domains.control_plane.providers import (
 )
 from hq.platform.application.json_schemas import POINTER, Int64
 from hq.platform.core.attribution import own_operation
-from hq.platform.core.audit import Outcome, work_ended
-from hq.platform.core.facets import Failure
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
@@ -42,8 +40,7 @@ from . import agent_access
 from .adoption import manages_through, observes_only
 from .automation_catalog import SourceCatalog
 from .conditions import DRIFTED, PROBLEMS, Condition, holding, stamped
-from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
-from .instance_rows import close_ended
+from .infrastructure import controller_contract, resolved_spec, serialize_resource
 from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
@@ -51,15 +48,16 @@ from .resource_operations import (
     FOLLOWED,
     RELEASED,
     REPLACES,
-    WHILE_OFF,
     Prepared,
     answering,
     asked_fields,
+    call_off,
+    end,
     enqueue,
     follow,
     requeue,
-    ring_next_run,
     serialize_operation,
+    switched_off,
 )
 from .run_outcome import (
     LEFT_OUT,
@@ -81,14 +79,13 @@ lazy from .cadence import WORKER_WORK, ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .certificates import certificate_expires, served
 lazy from .dependency_updates import plan as dependency_updates
-lazy from .doors import is_hq
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .inbound_events import told_since
 lazy from .moments import today
-lazy from .run_evidence import RUN_EVENTS, RunEvent, run_said
+lazy from .run_evidence import RUN_EVENTS, RunEvent
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
 
 
@@ -153,69 +150,44 @@ def _confirm_delivery_targets(resource: ManagedResource) -> None:
     )
 
 
-def _stopped(operation: OperationRequest, result: dict[str, Any], at: datetime | None = None) -> None:
-    """End a run whose lease lapsed, ``at`` the moment it did, or whose worker
-    stopped before it reported, as one whose outcome is unknown, whatever the
-    worker said."""
+def _stopped(operation: OperationRequest, result: dict[str, Any]) -> None:
+    """End a run whose lease lapsed, or whose worker stopped before it
+    reported, as one whose outcome is unknown, whatever the worker said."""
 
-    _end(operation, OperationRequest.State.CANCELLED, {**result, OUTCOME: ended_as(Ending.UNKNOWN)}, at)
+    end(operation, OperationRequest.State.CANCELLED, {**result, OUTCOME: ended_as(Ending.UNKNOWN)})
 
 
 def _repeats(run: OperationRequest) -> bool:
     return run.resource is not None and run.resource.spec.get("retry") == "safe"
 
 
-def put_back(run: OperationRequest) -> bool:
-    """Whether ``run`` waits its turn again once its lease ran out: its
-    manifest calls it safe to repeat, and its playbook is on."""
-
-    return _repeats(run) and run.resource is not None and run.resource.enabled
-
-
-def _fail_lapsed_runs(now) -> None:
-    """End each lapsed run its manifest does not call safe to repeat (``_repeats``).
-
-    A run may have changed machines before its worker stopped, so running it
-    again could act twice. It ends cancelled, saved under its own id so each
-    ending is an audited row. Its playbook's page says what its retry
-    (``AdoptedProcedure.retry``) lets it do next (``RETRY_WORDS``).
-    """
-
-    lapsed = (
-        OperationRequest.objects.select_for_update()
-        .select_related("resource")
-        .filter(OPERATION_LAPSE.q(now), action=OperationRequest.Action.RUN)
-    )
-    for operation in lapsed:
-        if _repeats(operation):
-            # Put back or called off by the caller, either of which leaves a run for the worker to take.
-            ask(doorbell="automation")
-            continue
-        with own_operation(operation):
-            _stopped(operation, {}, operation.lease_expires_at)
-
-
 def release_lapsed(now) -> None:
-    """Put back the work whose lease ran out, or end it if its record is off.
+    """Put back the work whose lease ran out, or end it.
 
     Asked before every claim, so work nobody is doing never holds a playbook or
-    a machine. Claimed work for a switched-off record ends cancelled rather
-    than queueing again, and a run is never put back blindly
-    (``_fail_lapsed_runs``).
+    a machine. A run its manifest does not call safe to repeat (``_repeats``)
+    may have changed machines before its worker stopped, so running it again
+    could act twice: it ends as one whose outcome is unknown, and its
+    playbook's page says what its retry (``AdoptedProcedure.retry``) lets it do
+    next (``RETRY_WORDS``). Work for a switched-off record is called off. Each
+    ending is saved under its own id.
     """
 
-    _fail_lapsed_runs(now)
-
-    called_off = Q(resource__in=ManagedResource.objects.filter(enabled=False).values("pk")) & ~Q(action__in=WHILE_OFF)
-    OperationRequest.objects.filter(OPERATION_LAPSE.q(now)).update(
-        state=Case(
-            When(called_off, then=Value(OperationRequest.State.CANCELLED)),
-            default=Value(OperationRequest.State.QUEUED),
-        ),
-        completed_at=Case(When(called_off, then=F("lease_expires_at")), default=None),
-        result=Case(When(called_off, then=Value(CALLED_OFF, output_field=JSONField())), default=F("result")),
-        **RELEASED,
-    )
+    waits: list[Any] = []
+    lapsed = OperationRequest.objects.select_for_update().select_related("resource").filter(OPERATION_LAPSE.q(now))
+    for operation in lapsed:
+        run = operation.action == OperationRequest.Action.RUN
+        with own_operation(operation):
+            if run and not _repeats(operation):
+                _stopped(operation, {})
+            elif switched_off(operation):
+                call_off(operation)
+            else:
+                waits.append(operation.pk)
+                if run:
+                    ask(doorbell="automation")
+    if waits:
+        OperationRequest.objects.filter(pk__in=waits).update(state=OperationRequest.State.QUEUED, **RELEASED)
 
 
 def _performs(capabilities: tuple[tuple[str, str], ...]) -> Q:
@@ -381,15 +353,22 @@ def _automatic_due(resources: QuerySet[ManagedResource], now: datetime) -> list[
     return due
 
 
+def _answered(resources: QuerySet[ManagedResource]) -> list[tuple[Scheduled, OperationRequest | None]]:
+    """The automatic work due on ``resources`` now, each with the operation
+    that already answers it (``resource_operations.answering``), None for none."""
+
+    due = _automatic_due(resources, timezone.now())
+    answered = answering((resource, action, key) for resource, action, _reason, key in due)
+    return [(each, answered.get(each[3])) for each in due]
+
+
 def schedules() -> list[Scheduled]:
     """What the controller's schedule would queue now: its automatic work
-    that no operation already answers (``resource_operations.answering``).
+    that no operation already answers.
     A pass is due for it (``cadence.pass_due``) exactly when the schedule
     would queue it, so work held or ended at its key rings nothing."""
 
-    due = _automatic_due(ManagedResource.objects.all(), timezone.now())
-    answered = answering((resource, action, key) for resource, action, _reason, key in due)
-    return [each for each in due if each[3] not in answered]
+    return [each for each, work in _answered(ManagedResource.objects.all()) if work is None]
 
 
 def doing_itself(resources: QuerySet[ManagedResource]) -> frozenset[str]:
@@ -397,13 +376,7 @@ def doing_itself(resources: QuerySet[ManagedResource]) -> frozenset[str]:
     queued or under way: what HQ is still doing about them itself, which a
     finding leaves to it until that work has ended."""
 
-    due = _automatic_due(resources, timezone.now())
-    answered = answering((resource, action, key) for resource, action, _reason, key in due)
-    return frozenset(
-        resource.key
-        for resource, _action, _reason, key in due
-        if (work := answered.get(key)) is None or not work.completed_at
-    )
+    return frozenset(each[0].key for each, work in _answered(resources) if work is None or not work.completed_at)
 
 
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
@@ -597,13 +570,13 @@ def _next_resolvable(operations):
     for operation in operations:
         if standing := run_overtaken(operation) or over_live(operation):
             with own_operation(operation):
-                _end(operation, OperationRequest.State.FAILED, _unstarted(operation, standing, DRIFTED))
+                end(operation, OperationRequest.State.FAILED, _unstarted(operation, standing, DRIFTED))
             continue
         try:
             return operation, controller_contract(operation.resource)
         except (KeyError, TypeError, ValueError) as exc:
             with own_operation(operation):
-                _end(operation, OperationRequest.State.FAILED, _unstarted(operation, str(exc), "Unresolvable"))
+                end(operation, OperationRequest.State.FAILED, _unstarted(operation, str(exc), "Unresolvable"))
     return None, {}
 
 
@@ -767,45 +740,7 @@ def report_operation(
 
 
 def _finish(operation: OperationRequest, report: ControllerReport, result: dict[str, Any]) -> None:
-    _end(operation, OperationRequest.State.SUCCEEDED if report.success else OperationRequest.State.FAILED, result)
-
-
-def _end(operation: OperationRequest, state: str, result: dict[str, Any], at: datetime | None = None) -> None:
-    """End ``operation`` in ``state``, now or ``at`` the moment it stopped, said by its one ending row (``work_ended``)
-    under the binding in force, so its record is written past its audit signal,
-    then followed by what its workflow queues after it (``follow``)."""
-
-    now = timezone.now()
-    ended = at or now
-    ok = state == OperationRequest.State.SUCCEEDED
-    routine = (
-        ok
-        and is_hq(operation.requested_actor, operation.requested_interface)
-        and result.get("changed") is False
-        and not holding(result.get("conditions"), *PROBLEMS)
-    )
-    fields = {
-        "state": state,
-        "result": result,
-        "routine": routine,
-        "completed_at": ended,
-        "lease_expires_at": None,
-        "claim_attempt": "",
-    }
-    OperationRequest.objects.filter(pk=operation.pk).update(**fields, updated_at=now)
-    for name, value in {**fields, "updated_at": now}.items():
-        setattr(operation, name, value)
-    # What a run did, else what the controller said, else the state it ended in.
-    outcome = result.get(OUTCOME)
-    said = run_said(result) if outcome else str(result.get("message") or "")
-    message = said or operation.get_state_display()
-    failure = Failure(message=message[:400], kind=str((outcome or {}).get("ending") or result.get("reason") or state))
-    seconds = (ended - operation.claimed_at).total_seconds() if operation.claimed_at else 0
-    facets = () if ok else (failure,)
-    work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
-    follow(operation)
-    close_ended(operation)
-    ring_next_run(operation)
+    end(operation, OperationRequest.State.SUCCEEDED if report.success else OperationRequest.State.FAILED, result)
 
 
 def _settle_run(operation: OperationRequest, report: ControllerReport, outcome: RunOutcome) -> dict[str, Any]:
@@ -831,11 +766,11 @@ def _settle_run(operation: OperationRequest, report: ControllerReport, outcome: 
         for host, text in report.preview.items():
             OperationHost.objects.filter(operation=operation, host=host).update(preview=struck(text)[0])
     ending = outcome["ending"]
-    # Ended as a run whose lease lapsed is (``_fail_lapsed_runs``).
+    # Ended as a run whose lease lapsed is (``release_lapsed``).
     if ending == Ending.UNKNOWN:
         _stopped(operation, result)
     elif ending == Ending.CANCELLED:
-        _end(operation, OperationRequest.State.CANCELLED, result)
+        end(operation, OperationRequest.State.CANCELLED, result)
     else:
         _finish(operation, report, result)
     return {"ok": True, "operation": serialize_operation(operation)}

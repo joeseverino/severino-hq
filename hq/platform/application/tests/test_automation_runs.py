@@ -24,7 +24,7 @@ from hq.platform.core.models import AgentIdentity, UpstreamReading
 from hq.platform.core.testing import AGENT, operator
 
 from .. import readings
-from ..capabilities import command_spec, run_capability
+from ..capabilities import command_spec, enveloped, run_capability
 from ..capability_policy import Rule, matrix, set_rule
 from ..controller import claim_next_operation
 from ..inbound_events import channel
@@ -46,7 +46,7 @@ class RunTestCase(TestCase):
         self.supply = Supply(self, manifest())
 
     def ask(self, payload, *, principal=OPERATOR, key="example-run-1", name=RESTART_RUN):
-        return run_capability(name, payload, principal=principal, idempotency_key=key).answer
+        return enveloped(run_capability(name, payload, principal=principal, idempotency_key=key))
 
     def refused(self, payload, code, **asked):
         answer = self.ask(payload, **asked)
@@ -131,7 +131,6 @@ class AgentAskedRunTests(RunTestCase):
         )
 
     def test_no_agent_rule_can_allow_a_change(self):
-        user = operator(username="example-operator")
         _columns, groups = matrix()
         offered = {
             row.name: {value for cell in row.cells for value, _ in cell.options}
@@ -143,7 +142,7 @@ class AgentAskedRunTests(RunTestCase):
             with self.subTest(name):
                 self.assertNotIn(Rule.ALLOW, offered[name])
                 with self.assertRaises(ValueError):
-                    set_rule(subject=AGENT.actor, spec=command_spec(name), rule=Rule.ALLOW, user=user)
+                    set_rule(subject=AGENT.actor, spec=command_spec(name), rule=Rule.ALLOW)
                 # A rule stored past that refusal still lifts nothing.
                 CapabilityRule.objects.create(subject=AGENT.actor, capability=name, rule=Rule.ALLOW)
 

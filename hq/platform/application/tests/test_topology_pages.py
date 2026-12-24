@@ -42,18 +42,14 @@ class TopologyPageTests(TestCase):
 
     def body(self, node_id):
         with host_only():
-            return self.client.get(reverse("control_plane:topology_node"), {"node": node_id})
+            return self.client.get(reverse("control_plane:topology_node", args=[node_id]))
 
     def test_a_node_states_each_edge_from_where_it_stands(self):
         """Which end depends on which is the half of an edge a neighbor list throws away."""
 
-        response = self.page(lens="everything")
-
         ability_id = "ability:infrastructure.controllers:adguard.rewrite"
         relations = {
-            item["node"].id: item["relations"]
-            for group in response.context["topology_groups"]
-            for item in group["items"]
+            node: self.body(node).context["item"]["relations"] for node in ("resource:internal-name", ability_id)
         }
         self.assertEqual(
             [(row["direction"], row["other"].id) for row in relations["resource:internal-name"]],

@@ -21,9 +21,8 @@ from .describe import Describe
 from .held_answer import HELD, HeldRequest
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
 from .projection import page_of
-from .record_errors import RecordNotFound
+from .record_errors import RecordNotFound, Refused
 from .refusal_codes import Code
-from .refusal_status import refusal_of, refuse
 from .resource_operations import serialize_operation
 from .resources import EmptyQuery
 from .security import Capability, Principal
@@ -76,7 +75,7 @@ class HoldStanding:
     sentence saying so, and the work its approved call queued, if any, as
     every list of work says it."""
 
-    answer: dict[str, Any] | None
+    answer: dict[str, Any] | Refused | None
     said: str
     run: WorkRun | None = None
 
@@ -88,15 +87,16 @@ def standing(held: ApprovalRequest) -> HoldStanding:
     review_url = approvals.serialize_approval(held)["review_url"]
     if settled is None:
         return HoldStanding(None, ended(f"It waits for approval in HQ, at {review_url}"))
-    if held.state != ApprovalRequest.State.APPROVED:
-        return HoldStanding(settled, refusal_of(settled).message)
+    if isinstance(settled, Refused):
+        return HoldStanding(settled, settled.said)
     operation = held.queued
     if operation is None:
         return HoldStanding(settled, "It was approved in HQ, and it is done.")
     (run,) = run_rows((operation,))
     answered = ran(settled, operation, run, failed=_APPLY_FAILED)
     if answered is None:
-        return HoldStanding(None, f"It was approved in HQ, at {review_url}, and HQ is applying it now.", run)
+        stands = f"and its work has not ended. {standing_of(run).said}"
+        return HoldStanding(None, ended(f"It was approved in HQ, at {review_url}, {stands}"), run)
     if standing_of(run).state == DONE:
         return HoldStanding(answered, "It was approved in HQ, and it is applied.", run)
     return HoldStanding(answered, "It was approved in HQ, but applying it failed.", run)
@@ -105,7 +105,9 @@ def standing(held: ApprovalRequest) -> HoldStanding:
 _APPLY_FAILED = "This change was approved in HQ, but applying it failed. `details` holds the operation."
 
 
-def ran(answer: Mapping[str, Any], operation: OperationRequest, run: WorkRun, *, failed: str) -> dict[str, Any] | None:
+def ran(
+    answer: Mapping[str, Any], operation: OperationRequest, run: WorkRun, *, failed: str
+) -> dict[str, Any] | Refused | None:
     """What a call that queued ``operation``, standing as ``run``, answers
     once that has ended: its own answer carrying the operation as it ended,
     where it names it by its id, or else a refusal coded ``operation_failed``
@@ -122,7 +124,7 @@ def ran(answer: Mapping[str, Any], operation: OperationRequest, run: WorkRun, *,
     }
     if standing.state == DONE:
         return answered
-    return refuse(Code.OPERATION_FAILED, failed, answered)
+    return Refused(failed, code=Code.OPERATION_FAILED, details=answered)
 
 
 def _item(held: ApprovalRequest, principal: Principal, who: Attribution | None = None) -> HeldRequestItem:
@@ -150,7 +152,7 @@ def get_held(approval_id: str, *, principal: Principal) -> HeldRequestRecord:
         "said": now.said,
         "done": now.answer is not None,
         "operation": now.run.id if now.run is not None else "",
-        "answer": now.answer or {},
+        "answer": now.answer.envelope() if isinstance(now.answer, Refused) else now.answer or {},
         "instance": filed_in(held),
     }
 
@@ -182,7 +184,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.REMOTE_WRITE,
             Capability.DECIDE_APPROVALS,
             approvals.ApproveCommand,
-            approvals.answered(approvals.approve),
+            approvals.approve,
             addressed=approvals.HELD_REQUEST,
             needs=approvals.APPROVABLE,
             approves=True,
@@ -201,7 +203,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.REMOTE_WRITE,
             Capability.DECIDE_APPROVALS,
             approvals.RejectCommand,
-            approvals.answered(approvals.reject),
+            approvals.reject,
             addressed=approvals.HELD_REQUEST,
             needs=approvals.DECIDABLE,
             execution_notes=("Record the refusal, who made it and the note, and apply nothing.",),
@@ -217,7 +219,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.REMOTE_WRITE,
             Capability.READ,
             approvals.WithdrawCommand,
-            approvals.answered(approvals.withdraw),
+            approvals.withdraw,
             addressed=approvals.OWN_REQUEST,
             needs=approvals.DECIDABLE,
             execution_notes=(

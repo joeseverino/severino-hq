@@ -1460,7 +1460,7 @@ each task's outcome, each under its label. Runs draws it in a
 run's row, and a section's rows draw it through its `Row(evidence=)`, so a machine's page and
 a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts
 (`run_pages.pieces`). A section shows it only to a reader who may open Runs
-(`service_context.recent_work`). A section's rows end with what may be done to each record
+(`service_context.change_table` and the lists beside it). A section's rows end with what may be done to each record
 through `Row(actions=)`, drawn as a row's actions as Runs draws a run's Cancel
 button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
 for them.

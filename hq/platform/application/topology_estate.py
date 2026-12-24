@@ -26,10 +26,9 @@ from .connections.lifecycle import UNREPORTED_NODE, Lifecycle
 from .entity_links import entity_link
 from .facts import Joined, Subject, readings, snapshots_of
 from .inventory import record_identity
-from .locate import Machines, index_of
-from .machines import connections_inside, machine_catalog, served_by
+from .machines import connections_inside, machine_catalog, machine_index, served_by
 from .paths import path_to
-from .projection import iso, projected
+from .projection import iso
 from .references import Kind
 from .tone import Tone
 from .topology_model import (
@@ -53,7 +52,6 @@ lazy from .hq_self import hq_service
 lazy from .machines import declares_host
 lazy from .service_facets import zone_holding
 lazy from .service_list import listed_services
-lazy from .tailnet import devices
 lazy from .zones import zone_reads
 
 # Derived node kinds that only stand for a machine something mentioned: a
@@ -63,46 +61,16 @@ _FOLDS_INTO_MACHINE = {"controller": "Runs the controller", "target": RELATIONS[
 _JOINS_WHEN_KEPT = {"controller": "runs_on", "target": "stands_for", "resource": "stands_for"}
 
 
-@dataclass(frozen=True, slots=True)
-class MachineNodes:
-    """The machine node each name, address or tailnet device's key stands for, from the machine catalog."""
+def machine_node(value: Any) -> str:
+    """The node of the machine a name, an address or a tailnet device's key stands for, or ""."""
 
-    ids: dict[str, str]
-    index: Machines
-
-    def __call__(self, value: Any) -> str:
-        """The machine node a name or address stands for, or ""."""
-
-        text = str(value or "").strip()
-        if not text:
-            return ""
-        return self.ids.get(text) or self.ids.get(self.index.resolve(text), "")
-
-    def at(self, address: Any) -> str:
-        """The machine node answering at ``address``, or ""."""
-
-        return self.ids.get(self.index.at(address), "")
-
-
-@projected
-def machine_nodes() -> MachineNodes:
-    """How the topology places what names a machine, read once per projection,
-    so a finding gathered beside it places its subject the same way."""
-
-    catalog = machine_catalog()
-    ids: dict[str, str] = {}
-    for machine in catalog:
-        for name in (machine.name, *machine.aliases):
-            ids.setdefault(name, Kind.MACHINE.of(machine.name))
-    # A tailnet device by its key, through the label its machine answers to.
-    ids.update({key: ids.get(device.label, "") for key, device in devices().items()})
-    return MachineNodes(ids, index_of(declared=[{"name": item.name, "addresses": item.addresses} for item in catalog]))
+    found = machine_index().of(value)
+    return Kind.MACHINE.of(found.name) if found else ""
 
 
 @dataclass
 class _Estate:
     subjects: dict[str, Subject]
-    machine: MachineNodes
     # When a reading or an inventory record describing each node was taken.
     seen: dict[str, list[str]] = field(default_factory=dict)
 
@@ -184,7 +152,7 @@ def _machines(nodes, edges) -> _Estate:
                 relation = edge_between(connection_id, node_id, "reaches")
                 edges[relation.id] = relation
         subjects[node_id] = machine.subject
-    estate = _Estate(subjects=subjects, machine=machine_nodes())
+    estate = _Estate(subjects=subjects)
     # Its device reading, its telemetry and its containers.
     for machine in catalog:
         estate.saw(
@@ -222,7 +190,7 @@ _SERVICE_SUBTITLES = {"observed": "Service not in HQ"}
 
 
 def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
-    own = hq_service(catalog=machine_catalog())
+    own = hq_service()
     for service in listed_services():
         node_id = Kind.SERVICE.of(service.hostname)
         nodes[node_id] = TopologyNode(
@@ -256,7 +224,7 @@ def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
             if Kind.RESOURCE.of(claim.resource_key) in nodes:
                 relation = edge_between(node_id, Kind.RESOURCE.of(claim.resource_key), "served_through")
                 edges[relation.id] = relation
-        machine = estate.machine(service.answers.machine)
+        machine = machine_node(service.answers.machine)
         if machine:
             relation = edge_between(node_id, machine, "runs_on")
             edges[relation.id] = relation
@@ -295,7 +263,7 @@ def _certificates(nodes, estate: _Estate, resources) -> None:
 
     for resource in resources:
         node_id, record = Kind.CERTIFICATE.of(resource.key), nodes.get(Kind.RESOURCE.of(resource.key))
-        if record is not None and stood_for(resource, estate.machine) == node_id:
+        if record is not None and stood_for(resource) == node_id:
             nodes[node_id] = replace(
                 record, id=node_id, kind="certificate", kind_key="certificate", facts=(), actions=()
             )
@@ -330,7 +298,7 @@ def _fold(nodes, edges, estate: _Estate, resources) -> None:
     named = _named_estate_nodes(nodes, estate) | {
         Kind.RESOURCE.of(each.key): into
         for each in resources
-        if Kind.RESOURCE.of(each.key) in nodes and (into := stood_for(each, estate.machine)) in nodes
+        if Kind.RESOURCE.of(each.key) in nodes and (into := stood_for(each)) in nodes
     }
     folded: dict[str, str] = {}
     for node_id, into in named.items():
@@ -384,7 +352,7 @@ def _carried(actions, held) -> tuple:
     )
 
 
-def stood_for(resource: Any, machine: MachineNodes) -> str:
+def stood_for(resource: Any) -> str:
     """The node of the real thing ``resource`` is a record of
     (``ProviderSpec.stands_for``), or "" for a record that is a thing of its own."""
 
@@ -395,7 +363,7 @@ def stood_for(resource: Any, machine: MachineNodes) -> str:
     if not name:
         return ""
     if kind == "machine":
-        return machine(name)
+        return machine_node(name)
     return Kind.ZONE.of(normalized_hostname(name)) if kind == "zone" else Kind.CERTIFICATE.of(name)
 
 
@@ -406,7 +374,7 @@ def _named_estate_nodes(nodes, estate: _Estate) -> dict[str, str]:
     for node_id, node in nodes.items():
         if node.kind not in _FOLDS_INTO_MACHINE:
             continue
-        machine = estate.machine(node.label)
+        machine = machine_node(node.label)
         if machine:
             named[node_id] = machine
             continue
@@ -439,7 +407,7 @@ def _container_subjects(nodes, resources, estate: _Estate) -> None:
         if resource.kind != CONTAINER_KIND or node_id not in nodes:
             continue
         spec = resource.spec or {}
-        host = estate.machine(spec.get("host"))
+        host = machine_node(spec.get("host"))
         names = {spec.get("host"), nodes[host].label if host in nodes else ""}
         estate.subjects[node_id] = Subject.of(
             containers=(container_key(name, spec.get("name")) for name in names if name)
@@ -451,7 +419,7 @@ def _runs_edges(nodes, edges, resources, estate: _Estate) -> None:
         resource_id = Kind.RESOURCE.of(resource.key)
         if resource_id not in nodes or not declares_host(resource.kind):
             continue
-        host = estate.machine((resource.spec or {}).get("host"))
+        host = machine_node((resource.spec or {}).get("host"))
         if host:
             relation = edge_between(host, resource_id, "runs")
             edges[relation.id] = relation
@@ -568,7 +536,6 @@ def _derived_from_readings(nodes, estate: _Estate) -> None:
 
     reading_facts.add_readers(
         nodes,
-        estate.machine,
         (
             render_status_findings.Rendering,
             unit_findings.UnitState,
@@ -578,19 +545,19 @@ def _derived_from_readings(nodes, estate: _Estate) -> None:
             health_findings.HostHealth,
         ),
     )
-    tailnet_device_findings.add(nodes, estate.machine)
-    certificate_expiry.held(nodes, estate.machine)
+    tailnet_device_findings.add(nodes)
+    certificate_expiry.held(nodes)
 
 
 def readers_of(
-    nodes: dict[str, TopologyNode], machine: Callable[[Any], str]
+    nodes: dict[str, TopologyNode],
 ) -> tuple[Callable[[Joined], tuple[str, ...]], Callable[[Any, Any], tuple[str, ...]]]:
     """Who took a reading, and whom a provider's record was read through,
     among ``nodes``, making sure a node stands for each."""
 
     by_ref, by_provider = _reader_index(nodes)
     return (
-        lambda joined: _readers(joined, by_ref, by_provider, nodes, machine),
+        lambda joined: _readers(joined, by_ref, by_provider, nodes),
         lambda provider, record: _holding(provider, record, by_ref, by_provider, nodes),
     )
 
@@ -610,7 +577,7 @@ def _reading_edges(nodes, edges, estate: _Estate) -> None:
             # A lookup that was refused found nothing to relate.
             if joined.unread and not joined.title:
                 continue
-            for source in _readers(joined, by_ref, by_provider, nodes, estate.machine):
+            for source in _readers(joined, by_ref, by_provider, nodes):
                 grouped.setdefault((source, node_id, joined.kind), []).append(joined)
     for (source, target, kind), items in grouped.items():
         moments = [item.observed_at for item in items if item.observed_at]
@@ -654,7 +621,7 @@ def _named(joined: Joined, about: str) -> str:
     return f"{name}: {title}" if name and title else ""
 
 
-def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any], str]) -> tuple[str, ...]:
+def _readers(joined: Joined, by_ref, by_provider, nodes) -> tuple[str, ...]:
     """The nodes that took this reading, from the most specific source the record names."""
 
     provider = joined.spec.provider or ""
@@ -674,9 +641,9 @@ def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any]
     if joined.spec.read_by == "run":
         # A run reads a machine through the worker's own login to it, drawn as
         # the SSH connections that are that machine; none stands for it else.
-        about = {machine(name) for name in joined.on.machines} - {""}
+        about = {machine_node(name) for name in joined.on.machines} - {""}
         return tuple(
-            node_id for node_id in by_provider.get("ssh", ()) if machine(nodes[node_id].connection_ref) in about
+            node_id for node_id in by_provider.get("ssh", ()) if machine_node(nodes[node_id].connection_ref) in about
         )
     if joined.connection_ref and joined.connection_ref in by_ref:
         return tuple(by_ref[joined.connection_ref])
@@ -688,7 +655,7 @@ def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any]
         return tuple(found)
     if not joined.connection_ref and joined.controller_id:
         controller = derived_id(Kind.CONTROLLER, joined.controller_id)
-        own = controller if controller in nodes else machine(joined.controller_id)
+        own = controller if controller in nodes else machine_node(joined.controller_id)
         if own:
             return (own,)
     return _unreported(nodes, by_ref, joined.connection_ref or provider, provider)

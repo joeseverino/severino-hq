@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any, Final
 lazy from django.conf import settings
 
 from hq.domains.control_plane.observations import stored_record
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND, DeployKey, RepositoryAccess, RepositoryRecord
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND, RepositoryRecord
+from hq.domains.control_plane.observations.github_access import FEATURES, DeployKey, RepositoryAccess
 from hq_bridge.secret_words import NAMED
 
 from .answer_clock import reached
@@ -24,8 +25,9 @@ from .checks import Check as _Check, Examples, Reading
 from .findings.steps import Do
 from .github_estate import Repository, repositories
 from .github_public import RepositoryKey, repository_key
-from .labels import prose
+from .labels import Listed, prose
 from .moments import Span
+from .quoted import Quoted
 from .record_errors import Sentence
 from .standards import Measurement, measure
 from .ui import ended
@@ -138,6 +140,24 @@ def _rule(name: str) -> Callable[[Repository], Reading]:
         )
 
     return test
+
+
+# The features the standard judges, a public repository's.
+_SCANNING, _PUSH_PROTECTION = _JUDGED = ("secret_scanning", "secret_scanning_push_protection")
+
+
+def features_of(repo: Repository, access: RepositoryAccess) -> tuple[tuple[str, Listed[Quoted]], ...]:
+    """The security features no check judges by how each stands, none where
+    the repository's plan offers none: one GitHub answers no status of is not available."""
+
+    if access.security is None:
+        return ()
+    stands: dict[str, list[Quoted]] = {"enabled": [], "disabled": [], "": []}
+    for name, label in FEATURES.items():
+        if name not in _JUDGED or repo.private:
+            stands[getattr(access.security, name) or ""].append(Quoted(label))
+    named = zip(("On", "Off", "Not available"), stands.values(), strict=True)
+    return tuple((how, Listed(*names, join="dots")) for how, names in named if names)
 
 
 def _security(name: str) -> Callable[[Repository], Reading]:
@@ -281,7 +301,7 @@ STANDARD: tuple[_Check, ...] = (
         "secret-scanning",
         "Leaked credentials are scanned for",
         PUBLIC,
-        _security("secret_scanning"),
+        _security(_SCANNING),
         "A credential committed to a public repository is found by others first.",
         Do("Turn on secret scanning.", label="Turn on secret scanning"),
         unmet="Leaked credentials are not scanned for",
@@ -291,7 +311,7 @@ STANDARD: tuple[_Check, ...] = (
         "push-protection",
         "Credentials are stopped before they are pushed",
         PUBLIC,
-        _security("secret_scanning_push_protection"),
+        _security(_PUSH_PROTECTION),
         "Scanning finds a leak after it is public; push protection stops it.",
         Do("Turn on push protection.", label="Turn on push protection"),
         unmet="Credentials are not stopped before they are pushed",
@@ -498,8 +518,6 @@ COMMANDS: dict[str, Callable[[Repository], Runs]] = {
     "code-scanning": _set("-f state=configured", method="PATCH", path="/code-scanning/default-setup"),
     "actions-pinned": _pinning,
 }
-# Why HQ offers no command for a check it cannot safely derive one for.
-REASONS: dict[str, str] = {}
 # Said beside a pinning plan for a repository whose workflows were not read.
 PINS_UNREAD = (
     "HQ has not read its workflows, so it cannot list the uses: lines to pin. "
@@ -565,8 +583,7 @@ def posture_of(repo: Repository) -> Measurement | None:
 
 
 def _offered(repo: Repository, check: _Check) -> bool:
-    derive = COMMANDS.get(check.id)
-    return bool(derive and derive(repo)) or bool(REASONS.get(check.id) or left_out(check, [repo]))
+    return bool(COMMANDS[check.id](repo) or left_out(check, [repo]))
 
 
 # A kept public repository: only its owner, one read-only key, a read-only

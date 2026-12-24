@@ -3,33 +3,38 @@
 A certificate a proxy serves counts too, since it may be read nowhere else.
 """
 
-from collections.abc import Callable, Hashable, Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.certificate_authorities import UPLOADED
-from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
+from hq.domains.control_plane.provider_adapters.contracts import ServedCertificate
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from .entity_links import node_link
 from .expiry import days_until
-from .facts import readings, snapshots_of
+from .facts import Joined, readings, stored_snapshots
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import Do, Runs, Yours
 from .labels import capfirst, lower_first, prose
-from .moments import expiry_words
+from .moments import expiry_words, moment
 from .projection import projected
 from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
 from .ui import ended
 lazy from .infrastructure import enabled_resources
-lazy from .topology_estate import machine_nodes, readers_of
+lazy from .topology_estate import readers_of
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 # A provider that renews on its own does so with thirty days left; a
 # certificate still inside three weeks of expiry missed that renewal.
@@ -51,13 +56,13 @@ class HeldCertificate:
     issuer: str = ""
 
 
-def held(nodes: dict[str, TopologyNode], machine: Callable[[Any], str]) -> tuple[tuple[str, HeldCertificate], ...]:
+def held(nodes: dict[str, TopologyNode]) -> tuple[tuple[str, HeldCertificate], ...]:
     """Each certificate that states an expiry, by the node that holds it: each
     a reading lists, then each a proxy serves with that its connection did not
     already list. Placing one makes sure its reader's node stands in ``nodes``.
     """
 
-    readers, holders = readers_of(nodes, machine)
+    readers, holders = readers_of(nodes)
     found: list[tuple[str, HeldCertificate]] = []
     seen: set[tuple[str, str, datetime]] = set()
     for certificate, node_ids in (*_read(readers), *_served(holders)):
@@ -85,23 +90,49 @@ def _read(readers) -> Found:
             yield certificate, tuple(readers(joined))
 
 
+class ProxyServed(NamedTuple):
+    """The certificate one proxy's record says it serves its names with."""
+
+    snapshot: ProviderInventory
+    record: ObservationRecord
+    certificate: ServedCertificate
+
+
+@projected
+def served_by_proxies() -> dict[str, list[ProxyServed]]:
+    """By name, what each proxy that routes it serves it with, a failed read's
+    last held records included.
+
+    HQ never holds an internally signed certificate, whose CA is air-gapped,
+    so for one of those this is all HQ knows of it.
+    """
+
+    found: dict[str, list[ProxyServed]] = {}
+    for kind, provider in PROVIDERS.items():
+        if (reads := provider.served_certificate) is None:
+            continue
+        for snapshot in stored_snapshots().get(kind, ()):
+            for record in snapshot.loaded:
+                if (served := reads(record)) is not None:
+                    for name in served.hostnames:
+                        found.setdefault(normalized_hostname(name), []).append(ProxyServed(snapshot, record, served))
+    return found
+
+
 def _served(holders) -> Found:
     """Each certificate a proxy serves with, every name it serves with it, and
     the nodes the proxy was read through. HQ neither issued nor manages one
     loaded from a file on the proxy's host, so no other reading lists it."""
 
-    found: dict[tuple[str, str, str, datetime], tuple[set[str], tuple[str, str, datetime], str]] = {}
-    for kind, provider in PROVIDERS.items():
-        if provider.served_certificate is None:
-            continue
-        for record in (item for row in snapshots_of(kind) if row.reachable for item in row.loaded):
-            served = provider.served_certificate(record)
-            if served is None or served.unread or served.expires_on is None:
+    found: dict[tuple[str, tuple[str, str, datetime]], tuple[set[str], str]] = {}
+    for name, proxies in served_by_proxies().items():
+        for snapshot, record, served in proxies:
+            if not (snapshot.connected and snapshot.reachable) or served.unread or served.expires_on is None:
                 continue
-            for node_id in holders(provider, record):
-                key = (kind, served.name, served.expires_on)
-                found.setdefault((node_id, *key), (set(), key, served.issuer))[0].update(served.hostnames)
-    for (node_id, *_), (names, key, issuer) in found.items():
+            for node_id in holders(PROVIDERS[snapshot.kind], record):
+                key = (snapshot.kind, served.name, served.expires_on)
+                found.setdefault((node_id, key), (set(), served.issuer))[0].add(name)
+    for (node_id, key), (names, issuer) in found.items():
         yield HeldCertificate(*key, tuple(sorted(names)), issuer), (node_id,)
 
 
@@ -110,7 +141,7 @@ def _held_on(estate: FindingEstate) -> Iterator[tuple[TopologyNode, HeldCertific
 
     nodes = {node.id: node for node in estate.nodes()}
     by_node: dict[str, list[HeldCertificate]] = {}
-    for node_id, certificate in held(dict(nodes), machine_nodes()):
+    for node_id, certificate in held(dict(nodes)):
         by_node.setdefault(node_id, []).append(certificate)
     for node_id, node in nodes.items():
         for certificate in by_node.get(node_id, ()):
@@ -131,6 +162,14 @@ def serving[T](found: Iterable[tuple[Hashable, datetime, T]]) -> list[T]:
         if name not in latest or expires > latest[name][0]:
             latest[name] = (expires, item)
     return [item for _expires, item in latest.values()]
+
+
+def serving_of(found: Sequence[Joined]) -> Joined:
+    """Of the certificate readings ``found`` for one name, the one that serves
+    it; the first where none says when it expires."""
+
+    dated = [("", when, joined) for joined in found if (when := moment(joined.expires))]
+    return serving(dated)[0] if dated else found[0]
 
 
 def expiring(estate: FindingEstate) -> tuple[Finding, ...]:

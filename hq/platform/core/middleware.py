@@ -84,6 +84,16 @@ def _timing(found: tuple[str, str, float | None]) -> str:
     return f'{kind};desc="{name}"' + ("" if milliseconds is None else f";dur={round(milliseconds, 2)}")
 
 
+def _derived(found: list[tuple[str, str, float | None]]) -> dict[str, list[str]]:
+    """What a request derived (``ran``), ``awaited`` and was served while
+    ``refreshing``: each kind's derivations by name, never what one was asked or answered."""
+
+    named: dict[str, dict[str, None]] = {}
+    for kind, name, _milliseconds in found:
+        named.setdefault(kind, {})[name] = None
+    return {kind: list(names) for kind, names in named.items()}
+
+
 def request_operation(path: str, *, operation_id: str) -> AbstractContextManager[None]:
     """A request for ``path`` as one operation: through the machine API or the
     web, named by the route it resolves to, under ``operation_id``, by whoever
@@ -143,7 +153,7 @@ class RequestContextMiddleware:
             # available to anything that manages to run in the page.
             response.setdefault(
                 "Permissions-Policy",
-                "geolocation=(), microphone=(), camera=(), usb=(), payment=(), interest-cohort=()",
+                "geolocation=(), microphone=(), camera=(), usb=(), payment=()",
             )
             # Nothing here is meant to be read by another origin. Django's
             # default opener policy already isolates the browsing context;
@@ -177,6 +187,7 @@ class RequestContextMiddleware:
                         "path": request.path,
                         "status": response.status_code,
                         "duration_ms": duration_ms,
+                        **(_derived(derived) if slow else {}),
                     },
                 )
             return response
@@ -210,7 +221,7 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
         refusal = page_refusal(request.user, view_func, view_kwargs)
         if refusal is not None:
             # Django's own 403 page, which names no capability and shows nothing of the page's.
-            raise PermissionDenied(refusal.message)
+            raise PermissionDenied(refusal.said)
         return None
 
 

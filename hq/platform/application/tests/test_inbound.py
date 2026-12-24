@@ -196,7 +196,7 @@ class ApplyEventsTests(TestCase):
 
         from ..asks import DONE, QUEUED
         from ..inbound_flow import LANDED, Arrived
-        from ..inbound_reads import item_of
+        from ..inbound_reads import events, item_of
 
         api = declare("pocket-id-api", "pocket_id.api", last_observed_at=timezone.now() - timedelta(minutes=5))
         with held_jobs():
@@ -210,10 +210,7 @@ class ApplyEventsTests(TestCase):
             }]})  # fmt: skip
 
         def landed() -> dict[str, str]:
-            return {
-                event.provider: LANDED.of(Arrived.of(item_of(event))).standing.state
-                for event in InboundEvent.objects.all()
-            }
+            return {event.provider: LANDED.of(Arrived.of(item_of(event))).standing.state for event in events()}
 
         self.assertEqual(landed(), {"pocket_id": QUEUED, "host": QUEUED})
 
@@ -221,6 +218,37 @@ class ApplyEventsTests(TestCase):
         ManagedResource.objects.filter(pk=api.pk).update(last_observed_at=read)
         Job.objects.filter(kind="sign_in.read").update(state=JobState.SUCCEEDED, finished_at=read)
         self.assertEqual(landed(), {"pocket_id": DONE, "host": DONE})
+
+    def test_hqs_own_ask_leaves_no_audit_row_and_a_persons_keeps_each_of_its_own(self):
+        """A person who asks for what an event already made due is answered for
+        it by the controller, on the record, and what HQ asked itself is not."""
+
+        from hq.platform.core.bindings import audit_operation
+        from hq.platform.core.models import AuditLog
+        from hq.platform.core.testing import operator
+
+        from .. import cadence, read_requests
+        from ..report_testing import doors
+        from ..resources import list_resource
+        from ..security import cli_principal, web_principal
+
+        self.apply(worker(PUSH))
+        theirs, *others = asked()
+        self.assertTrue(others)
+        rows = AuditLog.objects.filter(object_type="Read request")
+        self.assertEqual(rows.count(), 0)
+        # The event's way opens no log that holds nothing of it.
+        (event,) = list_resource("inbound_events", {}, principal=cli_principal())["items"]
+        self.assertEqual((event["audit"], bool(event["reads"])), ("", True))
+
+        with audit_operation(operation="example.read", principal=web_principal(operator())):
+            cadence.ask(reads=(theirs,), subject=ReadRequest.objects.get(kind=theirs).subject)
+        ReadRequest.objects.update(requested_at=timezone.now() - 2 * read_requests.read_request_lifetime())
+        with doors.controller("inventory"):
+            self.assertEqual(read_requests.settle_read_requests(), 1 + len(others))
+
+        self.assertEqual(sorted(rows.values_list("action", flat=True)), ["deleted", "updated"])
+        self.assertIn(theirs, rows.get(action="deleted").message)
 
     def test_a_replayed_delivery_asks_nothing(self):
 

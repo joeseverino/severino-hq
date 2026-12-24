@@ -14,6 +14,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.core.testing import declare
 
+from ..derivation_testing import uncached
 from ..inventory_testing import store
 from ..request.channel import forwarding_of
 from ..request.connection import connection
@@ -115,11 +116,10 @@ class ServingDeviceTests(TestCase):
 
     def resolution(self, own, served=()):
         from .. import tailnet
-        from ..infrastructure import declared_machines
         from ..request.connection import _serving_device_resolution
 
-        with mock.patch("hq.platform.application.hq_self.host_addresses", return_value=frozenset(own)):
-            return _serving_device_resolution(tailnet.devices(), declared_machines(), tuple(served))
+        with uncached(), mock.patch("hq.platform.application.hq_self.host_addresses", return_value=frozenset(own)):
+            return _serving_device_resolution(tailnet.devices(), tuple(served))
 
     def test_locating_hq_never_puts_dns_in_the_request_path(self):
         from ..hq_self import host_addresses

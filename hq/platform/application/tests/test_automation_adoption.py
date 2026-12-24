@@ -22,7 +22,7 @@ from hq.platform.core.models import AuditLog
 
 from ..automation_adoption import REJECT, refusals
 from ..automation_sources import queue_scan
-from ..capabilities import capability_spec, run_capability
+from ..capabilities import capability_spec, enveloped, run_capability
 from ..machines import Machine
 from ..security import Capability, Principal, internal_principal, mcp_principal
 from .consent import decided
@@ -119,9 +119,9 @@ class AdoptionTestCase(ScanTestCase):
     ) -> dict[str, Any]:
         named = {"playbook": playbook} if playbook else {}
         with self.captureOnCommitCallbacks(execute=True):
-            return run_capability(
-                ADOPT, {"proposal": proposal, **named}, principal=principal, idempotency_key=key
-            ).answer
+            return enveloped(
+                run_capability(ADOPT, {"proposal": proposal, **named}, principal=principal, idempotency_key=key)
+            )
 
     def adopted(self) -> list[str]:
         from hq.domains.control_plane.playbook_models import AdoptedCatalog
@@ -232,7 +232,7 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
 
     def reject(self, proposal: int, playbook: str, key: str = "example-reject") -> dict[str, Any]:
         payload = {"proposal": proposal, "playbook": playbook}
-        return run_capability(REJECT, payload, principal=OPERATOR, idempotency_key=key).answer
+        return enveloped(run_capability(REJECT, payload, principal=OPERATOR, idempotency_key=key))
 
     def pinned(self) -> dict[str, Any]:
         from ..automation_adoption import operation_registry
@@ -249,12 +249,14 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
 
         machines = patch("hq.platform.application.playbook_reach.machine_catalog", return_value=(Machine(APP),))
         with machines:
-            answer = run_capability(
-                f"automation.example.{playbook}.run",
-                {"hosts": [APP], "parameters": {}},
-                principal=OPERATOR,
-                idempotency_key=f"example-run-{playbook}",
-            ).answer
+            answer = enveloped(
+                run_capability(
+                    f"automation.example.{playbook}.run",
+                    {"hosts": [APP], "parameters": {}},
+                    principal=OPERATOR,
+                    idempotency_key=f"example-run-{playbook}",
+                )
+            )
         self.assertTrue(answer.get("queued"), answer)
         return OperationRequest.objects.get(pk=answer["operation"]["id"]).input["revision"]
 
@@ -387,12 +389,14 @@ class StaleRunTests(AdoptionTestCase):
         self.adopt(self.proposed(catalog(wipe)))
         machines = patch("hq.platform.application.playbook_reach.machine_catalog", return_value=(Machine(APP),))
         with machines:
-            answer = run_capability(
-                "automation.example.wipe.run",
-                {"hosts": [APP], "parameters": {}},
-                principal=mcp_principal(),
-                idempotency_key="example-wipe",
-            ).answer
+            answer = enveloped(
+                run_capability(
+                    "automation.example.wipe.run",
+                    {"hosts": [APP], "parameters": {}},
+                    principal=mcp_principal(),
+                    idempotency_key="example-wipe",
+                )
+            )
             self.assertEqual(answer.get("status"), "awaiting_approval", answer)
             held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
             self.assertEqual(ends(held), "")

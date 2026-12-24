@@ -1883,7 +1883,7 @@
           "certificate": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/LoadedCertificate"
+                "$ref": "#/components/schemas/ProxyCertificate"
               },
               {
                 "type": "null"
@@ -2129,54 +2129,6 @@
           "started_at",
           "completed_at",
           "url"
-        ]
-      },
-      "Checks": {
-        "description": "A commit's checks, each standing as its last run did, and why each failing job of a workflow run failed, by the job's name.",
-        "properties": {
-          "state": {
-            "default": "",
-            "type": "string"
-          },
-          "total": {
-            "default": 0,
-            "type": "integer"
-          },
-          "failing": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "running": {
-            "default": 0,
-            "type": "integer"
-          },
-          "names": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "failures": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JobFailure"
-            },
-            "default": {},
-            "maxProperties": 4,
-            "type": "object"
-          }
-        },
-        "type": "object",
-        "required": [
-          "state",
-          "total",
-          "failing",
-          "running",
-          "names",
-          "failures"
         ]
       },
       "ClientAssertionSeconds": {
@@ -4702,7 +4654,7 @@
         ]
       },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is each app whose directory it changes, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, none where ``pull_states`` is refused, ``failures`` why the failing ones failed, by name, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``alerts`` is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other, or where ``pull_states`` is refused. ``apps`` is each app whose directory it changes, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -4786,17 +4738,13 @@
             },
             "type": "array"
           },
-          "checks": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Checks"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JobFailure"
+            },
+            "default": {},
+            "maxProperties": 4,
+            "type": "object"
           },
           "alerts": {
             "additionalProperties": {
@@ -4873,6 +4821,7 @@
           "mergeable_state",
           "review_state",
           "check_runs",
+          "failures",
           "alerts",
           "changed_files",
           "artifact_problem",
@@ -5363,16 +5312,20 @@
             "$ref": "#/components/schemas/HeadCommit",
             "default": {}
           },
-          "checks": {
-            "$ref": "#/components/schemas/Checks",
-            "default": {
-              "state": "",
-              "total": 0,
-              "failing": [],
-              "running": 0,
-              "names": [],
-              "failures": {}
-            }
+          "check_runs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CheckRun"
+            },
+            "type": "array"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JobFailure"
+            },
+            "default": {},
+            "maxProperties": 4,
+            "type": "object"
           },
           "pull_request_checks": {
             "default": [],
@@ -5466,13 +5419,6 @@
             "default": [],
             "items": {
               "$ref": "#/components/schemas/ActionsRunner"
-            },
-            "type": "array"
-          },
-          "images": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PackagedImage"
             },
             "type": "array"
           },
@@ -5572,7 +5518,8 @@
           "default_branch",
           "pushed_at",
           "head",
-          "checks",
+          "check_runs",
+          "failures",
           "pull_request_checks",
           "waiting",
           "deployments",
@@ -5580,7 +5527,6 @@
           "artifacts",
           "environments",
           "runners",
-          "images",
           "compose",
           "updater",
           "compose_images",
@@ -7177,40 +7123,6 @@
         "minimum": 30,
         "type": "integer"
       },
-      "LoadedCertificate": {
-        "description": "A certificate the edge loads from a file: its public facts alone.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "provider": {
-            "default": "",
-            "type": "string"
-          },
-          "expires_on": {
-            "default": "",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "provider",
-          "expires_on",
-          "domains"
-        ]
-      },
       "LockedAction": {
         "additionalProperties": false,
         "description": "An action the registry refuses, and the reason it gives.",
@@ -7492,40 +7404,6 @@
         "type": "object",
         "description": "One npm.certificate record: NPM certificate."
       },
-      "NPMCertificateSummary": {
-        "description": "The certificate a proxy host serves its names with.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "expires_on": {
-            "default": "",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "provider": {
-            "default": "",
-            "type": "string"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "domains",
-          "expires_on",
-          "provider"
-        ]
-      },
       "NPMDeadHostRecord": {
         "properties": {
           "connection_ref": {
@@ -7663,7 +7541,7 @@
           "certificate": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/NPMCertificateSummary"
+                "$ref": "#/components/schemas/ProxyCertificate"
               },
               {
                 "type": "null"
@@ -8036,30 +7914,6 @@
           "action"
         ],
         "type": "object"
-      },
-      "PackagedImage": {
-        "additionalProperties": false,
-        "description": "A container image the running composition names, and the digests of it signed.",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "tags": {
-            "type": "integer"
-          },
-          "signed": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "tags",
-          "signed"
-        ]
       },
       "PassDue": {
         "additionalProperties": false,
@@ -9980,6 +9834,40 @@
         ],
         "type": "object"
       },
+      "ProxyCertificate": {
+        "description": "The certificate a proxy serves its names with: its public facts alone.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "provider": {
+            "default": "",
+            "type": "string"
+          },
+          "expires_on": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "provider",
+          "expires_on",
+          "domains"
+        ]
+      },
       "PublishedFact": {
         "additionalProperties": false,
         "description": "What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason ``detail`` says.",
@@ -10051,18 +9939,6 @@
             "default": "",
             "type": "string"
           },
-          "status": {
-            "default": "",
-            "type": "string"
-          },
-          "additions": {
-            "default": 0,
-            "type": "integer"
-          },
-          "deletions": {
-            "default": 0,
-            "type": "integer"
-          },
           "app": {
             "default": "",
             "type": "string"
@@ -10071,9 +9947,6 @@
         "type": "object",
         "required": [
           "path",
-          "status",
-          "additions",
-          "deletions",
           "app"
         ]
       },
@@ -10172,7 +10045,6 @@
           "file_size",
           "filtering",
           "https",
-          "images",
           "invocations",
           "job_logs",
           "leaked_credentials",
@@ -10213,7 +10085,6 @@
           "PartFileSize",
           "PartFiltering",
           "PartHTTPS",
-          "PartImages",
           "PartInvocations",
           "PartJobLogs",
           "PartLeakedCredentials",
@@ -10869,22 +10740,19 @@
       },
       "RunArtifact": {
         "additionalProperties": false,
+        "description": "The last to lapse of the artifacts a repository's runs uploaded under one name.",
         "properties": {
           "name": {
             "type": "string"
           },
           "expires_at": {
             "type": "string"
-          },
-          "sha": {
-            "type": "string"
           }
         },
         "type": "object",
         "required": [
           "name",
-          "expires_at",
-          "sha"
+          "expires_at"
         ]
       },
       "RunEvent": {
@@ -13456,18 +13324,6 @@
           "name": {
             "type": "string"
           },
-          "status": {
-            "type": "string"
-          },
-          "conclusion": {
-            "type": "string"
-          },
-          "event": {
-            "type": "string"
-          },
-          "branch": {
-            "type": "string"
-          },
           "sha": {
             "type": "string"
           },
@@ -13475,9 +13331,6 @@
             "type": "string"
           },
           "created_at": {
-            "type": "string"
-          },
-          "updated_at": {
             "type": "string"
           },
           "environments": {
@@ -13491,14 +13344,9 @@
         "required": [
           "id",
           "name",
-          "status",
-          "conclusion",
-          "event",
-          "branch",
           "sha",
           "url",
           "created_at",
-          "updated_at",
           "environments"
         ]
       },

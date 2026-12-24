@@ -397,10 +397,7 @@ OBSERVATIONS = (
         "tailscale",
         "Tailnet settings",
         TailnetSettingsRecord,
-        requires=(
-            Tailscale.FEATURE_SETTINGS_READ,
-            *(name for part in SETTING_PARTS.values() for name in part.requires),
-        ),
+        requires=(Tailscale.FEATURE_SETTINGS_READ,),
         parts=tuple(SETTING_PARTS.values()),
         title=lambda _record: "Tailnet settings",
         relation="Tailnet settings",

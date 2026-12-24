@@ -10,13 +10,16 @@ from django.db import OperationalError, connection, transaction
 from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 
+from hq.domains.projects.models import Project
 from hq.platform.application import http_read, problems, sweep
+from hq.platform.application.records.timeline import record_timeline, row_timeline
 from hq.platform.application.tests.network import Response, answering
 from hq.platform.core import bindings, database, outbound
-from hq.platform.core.audit import record_event
+from hq.platform.core.audit import last_activity, record_event
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound_allowed import allowed
 from hq.platform.core.sqlite import write_queue
+from hq.platform.core.testing import declare
 
 
 def optimizations(queries) -> list[str]:
@@ -28,6 +31,27 @@ class OptimizeTests(TestCase):
         with patch.object(connection, "vendor", "postgresql"), CaptureQueriesContext(connection) as queries:
             database.optimize()
         self.assertEqual(optimizations(queries), [])
+
+
+class NamedRowTests(TestCase):
+    def test_a_read_of_what_a_row_names_takes_the_index_that_holds_only_such_rows(self):
+        """SQLite takes one only for a query that leaves the blanks out as the
+        index does, and reads the whole log for any other."""
+
+        project, node = Project.objects.create(name="Example"), declare("example-node", "example.device")
+        for name, rows, index in (
+            ("a declaration's story", record_timeline(node.key), "audit_named_subject"),
+            ("a record's story", row_timeline(project), "audit_named_subject"),
+            ("a connection's last act", None, "audit_named_connection"),
+        ):
+            with self.subTest(name), CaptureQueriesContext(connection) as queries:
+                list(rows) if rows is not None else last_activity(["example-dns"])
+                read = queries[-1]["sql"]
+            with self.subTest(name), connection.cursor() as cursor:
+                cursor.execute(f"EXPLAIN QUERY PLAN {read}")
+                plan = " ".join(row[3] for row in cursor.fetchall())
+                self.assertIn(index, plan)
+                self.assertNotIn("SCAN core_auditlog", plan)
 
 
 class RowLockTests(TestCase):

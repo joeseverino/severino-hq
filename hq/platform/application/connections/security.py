@@ -30,14 +30,15 @@ from ..findings.steps import Do
 from ..freshness import OUT_OF_DATE, never_read
 from ..labels import say
 from ..posture import SCOPE, Inputs
-from ..reach import TAILNET
+from ..reach import admitted_network
 from ..standards import Measurement, measure
 from ..tone import Tally
 from ..ui import counted, ended
 from .lifecycle import Lifecycle
 lazy from .. import tailnet
-lazy from ..facts import loaded, stored_snapshots
+lazy from ..facts import loaded, stored_snapshot
 lazy from ..moments import when
+lazy from ..paths import routing
 lazy from .catalog import ConnectionAbilityState, ConnectionView, connection_authority
 lazy from .contracts import ConnectionAbility, ConnectionInstance
 
@@ -47,62 +48,45 @@ if TYPE_CHECKING:
 # ----- The readings ------------------------------------------------------------------
 
 
-def _tailnet_only(policy: IngressPolicy) -> bool:
-    if policy.rules is None:
-        return False
-    tailnet_allows = tuple(("allow", str(network)) for network in TAILNET)
-    deny_all = policy.rules == (*tailnet_allows, ("deny", "all")) or (
-        policy.rules == tailnet_allows and policy.implicit_deny
-    )
-    return deny_all and not policy.satisfy_any and not policy.passes_auth and policy.authorizations == 0
-
-
 def ingress_kinds() -> dict[str, Callable[[Any], IngressPolicy]]:
     """How each kind whose observed records carry an ingress policy reads it."""
 
     return {kind: spec.ingress_policy for kind, spec in PROVIDERS.items() if spec.ingress_policy is not None}
 
 
-def _edge_reading(hostname: str, snapshots: Mapping[str, Any]) -> Reading:
-    """The first ingress policy any proxy reports for ``hostname``, judged."""
+def _edge_reading(hostname: str) -> Reading:
+    """The access list a proxy reports for ``hostname``, judged."""
 
-    host = normalized_hostname(split_host_port(hostname)[0])
-    for kind, read in ingress_kinds().items():
-        snapshot = snapshots.get(kind)
-        if snapshot is None or not host:
-            continue
-        policy = next(
-            (found for found in (read(item) for item in snapshot.loaded) if host in found.hostnames),
-            None,
-        )
-        if policy is not None:
-            return _judged(policy, reachable=snapshot.reachable, proxy=operator_label(kind))
-    return Reading.unavailable(
-        note=NotRead(get_text_list([operator_label(kind) for kind in ingress_kinds()], "or")).words
-    )
+    kinds = ingress_kinds()
+    for row in routing(normalized_hostname(split_host_port(hostname)[0]), "proxy"):
+        if row.kind in kinds and row.record is not None:
+            return _judged(kinds[row.kind](row.record), operator_label(row.kind))
+    return Reading.unavailable(note=NotRead(get_text_list([operator_label(kind) for kind in kinds], "or")).words)
 
 
-def _judged(policy: IngressPolicy, *, reachable: bool, proxy: str) -> Reading:
-    if not reachable:
-        return Reading.unavailable(
-            OUT_OF_DATE,
-            detail=f"{proxy} is not answering, so this is from the last time HQ read it.",
-        )
+def _judged(policy: IngressPolicy, proxy: str) -> Reading:
     if not policy.restricted:
         return Reading.unmet("No access list", note=f"{proxy} has no access list on this name.")
     if policy.rules is None:
         return Reading.unavailable(
             "Rules not read yet", detail=f"{proxy} has an access list on this name, and HQ has not read its rules."
         )
-    if not _tailnet_only(policy):
+    if policy.authorizations != 0:
+        return Reading.unmet("Password accepted", note=f"The {proxy} access list on this name takes a password.")
+    if admitted_network(policy) != "tailnet":
         return Reading.unmet(
             "Other sources allowed",
             note=f"The {proxy} access list on this name allows more than the two tailnet address ranges.",
         )
+    if policy.passes_auth:
+        return Reading.unmet(
+            "Authorization passed on",
+            note=f"The {proxy} access list on this name passes each request's authorization on to the service.",
+        )
     implicit = policy.implicit_deny and not any(directive == "deny" for directive, _address in policy.rules)
     return Reading.met(
         dotted("Tailnet ranges", f"{'implicit ' if implicit else ''}deny all"),
-        detail=f"{proxy} allows tailnet IPv4 and IPv6 addresses for this name and refuses every other source.",
+        detail=f"{proxy} allows only tailnet addresses for this name and refuses every other source.",
     )
 
 
@@ -170,9 +154,7 @@ def _firewall_reading(snapshot: ProviderInventory | None) -> Reading:
 def estate_readings(hostname: str) -> tuple[Reading, Reading]:
     """The proxy's and the host firewall's readings for ``hostname``, from the one read of every reading."""
 
-    stored = stored_snapshots()
-    snapshots = {kind: stored[kind][0] for kind in (*ingress_kinds(), FIREWALL_KIND) if stored.get(kind)}
-    return _edge_reading(hostname, snapshots), _firewall_reading(snapshots.get(FIREWALL_KIND))
+    return _edge_reading(hostname), _firewall_reading(stored_snapshot(FIREWALL_KIND))
 
 
 # ----- The connections standard ------------------------------------------------------

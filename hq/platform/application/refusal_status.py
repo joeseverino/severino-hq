@@ -6,9 +6,8 @@ place an authorization refusal is audited.
 """
 
 import logging
-from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Annotated, Any, NotRequired, TypedDict, TypeIs
+from dataclasses import replace
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import HttpResponse
@@ -18,15 +17,13 @@ from hq.platform.core.errors import UpstreamUnavailable
 
 from .answer_fields import Outcome, Pinned
 from .input_errors import django_refusal, pydantic_refusal
-from .projection import QueryRefusal
-from .record_errors import HostRefusal
+from .record_errors import HostRefusal, Refused
 from .refusal_codes import Code, Door
 from .security import AuthorizationError, InsufficientScope, Principal
 lazy from .approvals import RefusedHold
 lazy from .denials import record_denial
 lazy from .integration_specs import CapabilitySpec
 lazy from .refusal_pointers import RefusalPointers
-lazy from .resources import InvalidResourceInput, ResourceError
 lazy from .routes import reverse
 lazy from .site import site_url
 
@@ -138,56 +135,6 @@ class RefusalEnvelope(TypedDict):
     error: Annotated[ErrorDetail, Field(description="Why HQ refused, and what gets past it.")]
 
 
-@dataclass(frozen=True, slots=True)
-class Refusal:
-    """One refusal, as every adapter answers it: HQ's code and words, and what goes with them."""
-
-    code: Code
-    message: str
-    details: RefusalDetails | None = None
-    # Seconds until asking again can succeed, for a refusal that says "later".
-    retry_after: int | None = None
-
-    def __post_init__(self) -> None:
-        # The API document declares the wait only where a code says "later".
-        if not self.code.waits:
-            object.__setattr__(self, "retry_after", None)
-
-    @property
-    def status(self) -> int:
-        return self.code.status
-
-    @property
-    def scope(self) -> str:
-        """The permission an ``insufficient_scope`` refusal names, which a door's challenge repeats; "" for any other."""
-
-        if self.code != Code.INSUFFICIENT_SCOPE or not isinstance(self.details, Mapping):
-            return ""
-        return str(self.details.get("scope", ""))
-
-    def answer(self) -> dict[str, Any]:
-        """The ``{"ok": false}`` envelope every adapter carries."""
-
-        error: dict[str, Any] = {"code": self.code, "message": self.message}
-        if self.details is not None:
-            error["details"] = self.details
-        if self.retry_after is not None:
-            error["retry_after"] = self.retry_after
-        return {"ok": False, "error": error}
-
-
-def refuse(code: Code, message: str, details: RefusalDetails | None = None) -> dict[str, Any]:
-    """A refusal's envelope, built where the refusal is decided."""
-
-    return Refusal(code, message, details).answer()
-
-
-def refused(answer: Mapping[str, object]) -> TypeIs[RefusalEnvelope]:
-    """Whether a capability's answer is its refusal, so the rest of it reads as the success it is."""
-
-    return answer.get("ok") is False
-
-
 def next_call(tool: str, **arguments: Any) -> NextCall:
     """The call that gets past a refusal, as a refusal's ``details.next`` carries it:
     an MCP tool and its arguments, which the machine API serves as the route of that name."""
@@ -195,47 +142,30 @@ def next_call(tool: str, **arguments: Any) -> NextCall:
     return {"tool": tool, "arguments": arguments}
 
 
-def refusal_of(outcome: dict[str, Any] | Exception, *, name: str = "", principal: Principal | None = None) -> Refusal:
-    """The refusal ``outcome`` stands for: a ``{"ok": false}`` answer, or an exception raised running ``name``.
+def refusal_of(raised: Exception, *, name: str = "", principal: Principal | None = None) -> Refused:
+    """The refusal ``raised`` running ``name`` stands for.
 
     Given the ``principal`` it refused, an authorization refusal or a held call
     that could not wait is recorded once, here. ``Principal.require`` records
     nothing, since ``permits`` asks it to decide what to draw.
     """
 
-    if isinstance(outcome, dict):
-        error = outcome.get("error") or {}
-        code = error.get("code", Code.OPERATION_FAILED)
-        if (declared := next((each for each in Code if each == code), None)) is not None:
-            return Refusal(
-                declared,
-                error.get("message", f"{name or 'This request'} could not be executed."),
-                error.get("details"),
-                error.get("retry_after"),
-            )
-        # A plugin's handler answers its code as text. One the table does not
-        # hold is a defect in that plugin, and a client can key on no code it
-        # was never told of, so it is answered as the failure it is. The code
-        # stays in the log.
-        logger.error("Refusal code %s has no status.", _loggable(code), extra={"event": "refusal.unlisted"})
-        return Refusal(Code.OPERATION_FAILED, "This request could not be executed.")
-    refusal = _mapped(outcome, name)
-    if principal is not None and isinstance(outcome, (AuthorizationError, RefusedHold)):
+    refused = _mapped(raised, name)
+    if principal is not None and isinstance(raised, (AuthorizationError, RefusedHold)):
         record_denial(
             interface=principal.interface,
             actor=principal.actor,
             capability=name,
-            reason=refusal.code,
+            reason=refused.code,
             device=principal.device,
         )
-    return refusal
+    return refused
 
 
-def refusal_response(answer: dict[str, Any]) -> HttpResponse:
-    """A refused answer as the whole response, for a post no page is drawn for: its sentence, at its status."""
+def refusal_response(refused: Refused) -> HttpResponse:
+    """A refusal as the whole response, for a post no page is drawn for: its sentence, at its status."""
 
-    refusal = refusal_of(answer)
-    return HttpResponse(refusal.message, status=refusal.status, content_type="text/plain; charset=utf-8")
+    return HttpResponse(refused.said, status=refused.status, content_type="text/plain; charset=utf-8")
 
 
 def wants_scope(scope: str) -> RefusalPointers:
@@ -245,31 +175,20 @@ def wants_scope(scope: str) -> RefusalPointers:
     return {"scope": scope, "grant_url": site_url(f"{reverse('agent_policy')}#agents")}
 
 
-def _mapped(exc: Exception, name: str) -> Refusal:
+def _mapped(exc: Exception, name: str) -> Refused:
     if isinstance(exc, PydanticValidationError):
-        refused = pydantic_refusal(name, exc.errors())
-        return Refusal(Code.INVALID_INPUT, refused.message, refused.details)
+        found = pydantic_refusal(name, exc.errors())
+        return Refused(found.message, code=Code.INVALID_INPUT, details=found.details)
     if isinstance(exc, DjangoValidationError):
-        refused = django_refusal(name, exc)
+        found = django_refusal(name, exc)
         # Only fields naming records that are not there: the call names a missing record.
-        codes = [code for named in refused.details.values() for code in named]
+        codes = [code for named in found.details.values() for code in named]
         missing = bool(codes) and all(code == Code.NOT_FOUND for code in codes)
-        return Refusal(Code.NOT_FOUND if missing else Code.INVALID_INPUT, refused.message, refused.details)
-    if isinstance(exc, InvalidResourceInput):
-        # The pydantic error list describing the request sent, beside what the kind takes.
-        return Refusal(Code.INVALID_INPUT, exc.reason, exc.details)
-    if isinstance(exc, HostRefusal):
-        # Host-written text naming no request value (record_errors.py), and
-        # what gets past it.
-        return Refusal(exc.code, exc.reason, exc.details)
+        return Refused(found.message, code=Code.NOT_FOUND if missing else Code.INVALID_INPUT, details=found.details)
     if isinstance(exc, InsufficientScope):
-        return Refusal(exc.code, exc.reason, wants_scope(exc.scope))
-    if isinstance(exc, AuthorizationError):
-        # What tells a caller what it has to change.
-        return Refusal(exc.code, exc.reason)
-    if isinstance(exc, (QueryRefusal, ResourceError)):
-        # A narrowing or a resource HQ cannot read, said in HQ's own sentence.
-        return Refusal(Code.INVALID_INPUT, exc.reason)
+        return replace(exc.refused, details=wants_scope(exc.scope))
+    if isinstance(exc, HostRefusal):
+        return exc.refused
     subject = name or "This request"
     if isinstance(exc, UpstreamUnavailable):
         # Every reader of a service outside HQ raises this for one that did
@@ -280,7 +199,9 @@ def _mapped(exc: Exception, name: str) -> Refusal:
             _loggable(exc),
             extra={"event": "capability.upstream_unavailable"},
         )
-        return Refusal(Code.UPSTREAM_UNAVAILABLE, f"{subject} could not reach a service outside HQ. Try again later.")
+        return Refused(
+            f"{subject} could not reach a service outside HQ. Try again later.", code=Code.UPSTREAM_UNAVAILABLE
+        )
     # Neither handler nor dependency exception text crosses an adapter. It can
     # contain argument names, provider responses, paths, or values from the
     # request, so it stays in the log. The name is registry-owned and safe.
@@ -289,7 +210,7 @@ def _mapped(exc: Exception, name: str) -> Refusal:
         logger.warning(
             "%s was rejected: %s", _loggable(subject), _loggable(exc), extra={"event": "capability.rejected"}
         )
-        return Refusal(Code.REJECTED, f"{subject} could not be executed.")
+        return Refused(f"{subject} could not be executed.", code=Code.REJECTED)
     logger.error(
         "%s could not be executed: %s",
         _loggable(subject),
@@ -297,4 +218,4 @@ def _mapped(exc: Exception, name: str) -> Refusal:
         exc_info=exc,
         extra={"event": "capability.failed"},
     )
-    return Refusal(Code.OPERATION_FAILED, f"{subject} could not be executed.")
+    return Refused(f"{subject} could not be executed.", code=Code.OPERATION_FAILED)

@@ -11,7 +11,7 @@ from hq.domains.control_plane.provider_adapters import pocket_id
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, DEVICE_SCOPE, PocketIDAPISpec
 from hq.platform.application import agent_access, agent_registry
 from hq.platform.application.agent_access import REMOVE_AGENT
-from hq.platform.application.capabilities import run_capability
+from hq.platform.application.capabilities import enveloped, run_capability
 from hq.platform.application.command_forms import CONFIRMATION
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.linked_accounts import sign_in_subject
@@ -88,11 +88,13 @@ class SpecTests(SimpleTestCase):
         self.assertEqual(rest, f"and {len(titles) - len(shown)} more")
 
 
+@SITE
 class AdvertisedTests(TestCase):
     def test_only_the_scopes_pocket_id_accepted_are_advertised(self):
         self.assertEqual(set(token_scopes()), agent_grantable())
 
-        declare(API_RECORD, API_KIND, status={"accepted": ["read", DEVICE_SCOPE]})
+        signed = {"signing": "", "signed_before": "", "signing_since": ""}
+        declare(API_RECORD, API_KIND, {"issuer": ISSUER}, status={**signed, "accepted": ["read", DEVICE_SCOPE]})
 
         self.assertEqual(token_scopes(), ["read"])
 
@@ -156,6 +158,17 @@ class GrantPageTests(TestCase):
                 self.client.post(command_url(REMOVE_AGENT), form_keyed({"__target": subject, CONFIRMATION: "on"}))
                 self.assertEqual(self.grants(), left)
 
+    def test_removing_an_agent_with_no_grant_declares_nothing(self):
+        subject = self.refused()
+        record = agent_access.declared()
+        # A declaration the next sweep would write anew.
+        ManagedResource.objects.filter(pk=record.pk).update(spec={**record.spec, "permissions": {}})
+
+        self.client.post(command_url(REMOVE_AGENT), form_keyed({"__target": subject, CONFIRMATION: "on"}))
+
+        self.assertFalse(agent_registry.identity_of(subject).exists())
+        self.assertEqual(agent_access.declared().generation, record.generation)
+
     def test_hqs_api_is_written_only_from_its_catalog_and_the_grants(self):
         record = agent_access.declared()
         moved = {**record.spec, "issuer": "https://elsewhere.example.com"}
@@ -164,7 +177,9 @@ class GrantPageTests(TestCase):
             (UPDATE, {"spec": moved}, API_RECORD),
         ):
             with self.subTest(name):
-                answer = run_capability(name, payload, principal=OPERATOR, target=target, idempotency_key=name).answer
+                answer = enveloped(
+                    run_capability(name, payload, principal=OPERATOR, target=target, idempotency_key=name)
+                )
                 self.assertFalse(answer["ok"], answer)
         self.assertEqual(list(ManagedResource.objects.filter(kind=API_KIND)), [record])
         self.assertEqual(agent_access.declared().spec, record.spec)

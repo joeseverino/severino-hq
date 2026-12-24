@@ -11,6 +11,7 @@ from .... import inbound_testing
 from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
 from ....findings.steps import Do
+from ....github_estate_testing import check_runs
 from ....machines import Machine
 from ....tone import Tone
 from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
@@ -339,8 +340,8 @@ def failing(*runs: dict, **failure) -> dict:
     and its check runs ``runs``."""
 
     failures = {"Gates": {"step": "Validate", **failure}} if failure else {}
-    checks = {"state": "failure", "total": 1, "failing": ["Gates"], "running": 0, "failures": failures}
-    return {**pull(moves=[moved()]), "checks": checks, "check_runs": list(runs)}
+    checks = list(runs) or check_runs(Gates="failure")
+    return {**pull(moves=[moved()]), "failures": failures, "check_runs": checks}
 
 
 def unpassed(*evidence: tuple[str, str]) -> Raised:

@@ -7,7 +7,9 @@ choice does all derive from it. Nothing here talks to DNS: publishing a policy
 is the DNS record's own use case, which knows how to reconcile a change.
 """
 
+import re
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,7 +34,9 @@ SPF_VERSION = "spf1"
 # costs a DNS lookup, and a policy needing more than ten is not evaluated,
 # receivers return permerror and the protection silently stops applying.
 SPF_LOOKUP_LIMIT = 10
-SPF_LOOKUP_MECHANISMS = ("include", "a", "mx", "ptr", "exists", "redirect")
+SPF_LOOKUP_MECHANISMS = ("include", "a", "mx", "ptr", "exists")
+# A term's qualifier, its name and, for a modifier, its "=" (RFC 7208 §4.6.1).
+_SPF_TERM = re.compile(r"([+\-~?]?)([^:/=]*)(=?)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,15 +46,20 @@ class Choice:
     value: str
     label: str
     consequence: str
+    # What a published record that makes it does: as a sentence, as the answer
+    # to its section's question and as what follows "DMARC".
+    sentence: str = ""
+    answer: str = ""
+    does: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class PolicyTag:
     """One field of a policy record.
 
-    ``sentence`` renders this tag's contribution to the plain-English summary,
-    so the summary and the record are two projections of one value rather than
-    two descriptions maintained apart.
+    ``sentence``, or the choice made, renders this tag's contribution to the
+    plain-English summary, so the summary and the record are two projections of
+    one value rather than two descriptions maintained apart.
     """
 
     id: str
@@ -62,26 +71,21 @@ class PolicyTag:
     required: bool = False
     sentence: Any = None
 
-    def describe(self, value: str) -> str:
-        if not value or self.sentence is None:
-            return ""
-        return self.sentence(value)
+    def read(self, tags: Mapping[str, str]) -> str:
+        """Its value as a receiver takes it: a choice counts in any case (RFC 7489 §6.4)."""
 
+        value = tags.get(self.id, "")
+        return value.lower() if self.choices else value
 
-def _policy_sentence(value: str) -> str:
-    return {
-        "none": "Mail that fails checks is delivered anyway, and only reported.",
-        "quarantine": "Mail that fails checks is sent to spam.",
-        "reject": "Mail that fails checks is rejected outright.",
-    }.get(value, "")
+    def chosen(self, tags: Mapping[str, str]) -> Choice | None:
+        """The choice the record makes, None for none HQ knows."""
 
+        return next((choice for choice in self.choices if choice.value == self.read(tags)), None)
 
-def _subdomain_sentence(value: str) -> str:
-    return {
-        "none": "Subdomains are exempt: forged mail from them is delivered.",
-        "quarantine": "Subdomains send failing mail to spam.",
-        "reject": "Subdomains reject failing mail too.",
-    }.get(value, "")
+    def describe(self, tags: Mapping[str, str]) -> str:
+        if self.choices:
+            return choice.sentence if (choice := self.chosen(tags)) else ""
+        return self.sentence(value) if (value := self.read(tags)) else ""
 
 
 def _reports_sentence(value: str) -> str:
@@ -112,19 +116,27 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
                 "none",
                 "Deliver it anyway",
                 "Nothing is blocked. Use this while you read the reports and find out who legitimately sends as you.",
+                "Mail that fails checks is delivered anyway, and only reported.",
+                "Delivered anyway",
+                "is monitoring only",
             ),
             Choice(
                 "quarantine",
                 "Send it to spam",
                 "Forged mail goes to junk. A real sender you forgot to list goes to junk too.",
+                "Mail that fails checks is sent to spam.",
+                "Sent to spam",
+                "quarantines forgeries",
             ),
             Choice(
                 "reject",
                 "Reject it outright",
                 "Forged mail is refused. A real sender you forgot to list is refused too.",
+                "Mail that fails checks is rejected outright.",
+                "Rejected",
+                "rejects forgeries",
             ),
         ),
-        sentence=_policy_sentence,
     ),
     PolicyTag(
         id="sp",
@@ -133,11 +145,25 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
         default="",
         choices=(
             Choice("", "Same as above", "Subdomains inherit the domain's policy."),
-            Choice("none", "Deliver it anyway", "Subdomains are left unprotected."),
-            Choice("quarantine", "Send it to spam", "Subdomains filter failing mail."),
-            Choice("reject", "Reject it outright", "Subdomains refuse failing mail."),
+            Choice(
+                "none",
+                "Deliver it anyway",
+                "Subdomains are left unprotected.",
+                "Subdomains are exempt: forged mail from them is delivered.",
+            ),
+            Choice(
+                "quarantine",
+                "Send it to spam",
+                "Subdomains filter failing mail.",
+                "Subdomains send failing mail to spam.",
+            ),
+            Choice(
+                "reject",
+                "Reject it outright",
+                "Subdomains refuse failing mail.",
+                "Subdomains reject failing mail too.",
+            ),
         ),
-        sentence=_subdomain_sentence,
     ),
     PolicyTag(
         id="rua",
@@ -220,7 +246,7 @@ def describe_dmarc(value: str) -> tuple[str, ...]:
         return ()
     said = []
     for tag in DMARC_TAGS:
-        sentence = tag.describe(tags.get(tag.id, ""))
+        sentence = tag.describe(tags)
         if sentence:
             said.append(sentence)
     if "sp" not in tags and tags.get("p"):
@@ -232,20 +258,27 @@ def describe_dmarc(value: str) -> tuple[str, ...]:
 
 @dataclass(frozen=True, slots=True)
 class SpfTerm:
-    qualifier: str
-    mechanism: str
-    argument: str
+    """One term of an SPF record, held as the record writes it."""
+
+    rule: str
+
+    def _part(self, group: int) -> str:
+        found = _SPF_TERM.match(self.rule)
+        return found[group].lower() if found else ""
 
     @property
-    def costs_lookup(self) -> bool:
-        return self.mechanism in SPF_LOOKUP_MECHANISMS
+    def qualifier(self) -> str:
+        return self._part(1) or "+"
 
     @property
-    def rule(self) -> str:
-        """The term as an SPF record writes it."""
+    def mechanism(self) -> str:
+        return self._part(2)
 
-        prefix = "" if self.qualifier == "+" else self.qualifier
-        return f"{prefix}{self.mechanism}" + (f":{self.argument}" if self.argument else "")
+    @property
+    def modifier(self) -> bool:
+        """Whether it says how the record is read (``redirect=``, ``exp=``) rather than who may send."""
+
+        return bool(self._part(3))
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,11 +290,29 @@ class SpfPolicy:
     def senders(self) -> tuple[SpfTerm, ...]:
         """The rules that name who may send; ``all`` is what happens to everyone else."""
 
-        return tuple(term for term in self.terms if term.mechanism != "all")
+        return tuple(term for term in self.terms if term.mechanism != "all" and not term.modifier)
+
+    @property
+    def modifiers(self) -> tuple[SpfTerm, ...]:
+        return tuple(term for term in self.terms if term.modifier)
+
+    @property
+    def _all(self) -> str:
+        """The qualifier of its last ``all`` term; "" for none."""
+
+        return next((term.qualifier for term in reversed(self.terms) if term.mechanism == "all"), "")
+
+    @property
+    def redirect(self) -> str:
+        """The domain whose SPF record decides a sender this one does not
+        list; "" for none, or where an ``all`` term voids it (RFC 7208 §6.1)."""
+
+        found = next((term for term in self.modifiers if term.mechanism == "redirect"), None)
+        return found.rule.partition("=")[2] if found and not self._all else ""
 
     @property
     def lookups(self) -> int:
-        return sum(1 for term in self.terms if term.costs_lookup)
+        return sum(term.mechanism in SPF_LOOKUP_MECHANISMS for term in self.senders) + bool(self.redirect)
 
     @property
     def over_limit(self) -> bool:
@@ -276,13 +327,14 @@ class SpfPolicy:
     @property
     def unlisted(self) -> str:
         """The qualifier that decides a sender it does not list, as published:
-        its last ``all`` term's; neutral for a record with none, which is
-        what a receiver concludes when nothing matches (RFC 7208, 4.7); a pass
-        for no record, which stops nobody."""
+        its last ``all`` term's; "" where another domain's record decides;
+        neutral for a record with neither, which is what a receiver concludes
+        when nothing matches (RFC 7208, 4.7); a pass for no record, which stops
+        nobody."""
 
         if not self.valid:
             return "+"
-        return next((term.qualifier for term in reversed(self.terms) if term.mechanism == "all"), "?")
+        return self._all or ("" if self.redirect else "?")
 
     @property
     def default_result(self) -> str:
@@ -290,14 +342,15 @@ class SpfPolicy:
         of every sender when it lists none."""
 
         who = "Mail from a sender not listed" if self.senders else "Mail from any sender"
-        for term in reversed(self.terms):
-            if term.mechanism == "all":
-                return {
-                    "-": f"{who} is rejected.",
-                    "~": f"{who} is marked as a soft failure.",
-                    "?": f"{who} is treated as neutral, so forgeries get through.",
-                    "+": f"{who} passes, so forgeries get through.",
-                }.get(term.qualifier, "")
+        if self._all:
+            return {
+                "-": f"{who} is rejected.",
+                "~": f"{who} is marked as a soft failure.",
+                "?": f"{who} is treated as neutral, so forgeries get through.",
+                "+": f"{who} passes, so forgeries get through.",
+            }[self._all]
+        if self.redirect:
+            return ended(f"{who} is judged by the SPF record of {self.redirect}")
         return "The record ends without an all term, so it says nothing about a sender it does not list."
 
 
@@ -306,13 +359,7 @@ def parse_spf(value: str) -> SpfPolicy:
     words = text.split()
     if not words or words[0].lower() != f"v={SPF_VERSION}":
         return SpfPolicy(valid=False)
-    terms = []
-    for word in words[1:]:
-        qualifier = word[0] if word[:1] in "+-~?" else "+"
-        body = word[1:] if word[:1] in "+-~?" else word
-        mechanism, _, argument = body.partition(":")
-        terms.append(SpfTerm(qualifier, mechanism.lower(), argument))
-    return SpfPolicy(terms=tuple(terms))
+    return SpfPolicy(terms=tuple(map(SpfTerm, words[1:])))
 
 
 def compose_spf(terms: tuple[SpfTerm, ...]) -> str:
@@ -370,6 +417,8 @@ class MailOverview:
     spf_record: Any = None
     dmarc_record: Any = None
     dmarc_tags: dict[str, str] = field(default_factory=dict)
+    # What it asks of mail that fails the checks; None where it says nothing HQ knows.
+    dmarc_policy: Choice | None = None
     # The published SPF policy, as parsed; None for none.
     spf: SpfPolicy | None = None
     # The domain's page, where a record no section here edits is added.
@@ -487,7 +536,9 @@ def is_null_mx(mx: tuple[Any, ...]) -> bool:
 
 
 def _senders(spf: SpfPolicy) -> str:
-    return counted(len(spf.senders), "rule") if spf.senders else "Nobody"
+    if spf.senders:
+        return counted(len(spf.senders), "rule")
+    return f"Set by {spf.redirect}" if spf.redirect else "Nobody"
 
 
 def _receiving(mx: tuple[Any, ...]) -> MailSection:
@@ -557,7 +608,7 @@ def mail_overview(zone) -> MailOverview:
     spf = parse_spf(spf_record.content) if spf_record else None
     dmarc_value = dmarc_record.content if dmarc_record else ""
     dmarc_tags = parse_dmarc(dmarc_value) if dmarc_record else {}
-    policy = dmarc_tags.get("p", "")
+    policy = DMARC_BY_ID["p"].chosen(dmarc_tags)
     signers, signing = _signing(own.dkim)
 
     sections = (
@@ -595,11 +646,7 @@ def mail_overview(zone) -> MailOverview:
             id="enforcing",
             label="Enforcing",
             question="What happens to mail that fails these checks?",
-            answer={
-                "reject": "Rejected",
-                "quarantine": "Sent to spam",
-                "none": "Delivered anyway",
-            }.get(policy, "Nothing"),
+            answer=policy.answer if policy else "Nothing",
             detail=(
                 prose(*describe_dmarc(dmarc_value))
                 if dmarc_record
@@ -618,6 +665,7 @@ def mail_overview(zone) -> MailOverview:
         spf_record=spf_record,
         dmarc_record=dmarc_record,
         dmarc_tags=dmarc_tags,
+        dmarc_policy=policy,
         spf=spf,
         zone_url=entity_link("zone", zone.zone).url,
         names=names,

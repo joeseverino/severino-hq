@@ -1,25 +1,25 @@
-"""HQ's releases: production's deployments as GitHub keeps them, each with
-what HQ read of itself once it went live (``release_snapshots``), read as the
-``releases`` resource and drawn on its pages under ``/hq/``.
-
-Nothing about a release is copied into HQ but that snapshot: its commit, when,
-how it ended and who approved it are the GitHub reading's, so they are never
-older than the last read. A release older than any that reading holds is
-known by its snapshot alone, which keeps when it went live and its subject.
+"""HQ's releases: production's deployments as the GitHub reading holds them,
+then each older one as HQ kept it when it ended, with what HQ read of itself
+once it went live (``release_snapshots``), read as the ``releases`` resource
+and drawn on its pages under ``/hq/``; and DORA's delivery measures of them
+(dora.dev/guides/dora-metrics), derived on read: how often a release went
+live, the share of deploys whose change failed, and how long production took
+to recover from one. Change lead time needs each commit's time, which no
+deployment carries yet.
 """
 
 from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import cached_property
+from statistics import median
 from typing import Annotated, Any, TypedDict
 
 from hq.domains.control_plane.observations.github import Deployment, WorkflowRunRecord
-from hq.platform.core.duties import earliest
 from hq.platform.core.models import ReleaseSnapshot, ServerError
 
-from . import deploy_outcomes, release_pages, release_timeline
+from . import deploy_outcomes, release_timeline, release_verdicts
 from .answer_fields import DateTime, PageUrl, PullTitle, PullUrl
 from .answers.page import ResourceCollection
 from .describe import Describe, listed
@@ -28,9 +28,8 @@ from .labels import short_commit
 from .moments import moment
 from .projection import iso, page_of, projected
 from .record_errors import RecordNotFound
-from .records.saves import row
-from .release_measures import MEASURES, Testbed, totals
-from .release_snapshots import KeptRelease, loaded
+from .release_measures import MEASURES, Testbed
+from .release_snapshots import ReleaseReading, deployments, every_reading, past, readings_of
 from .release_verdicts import Verdict, VerdictRecord, verdict
 from .resources import EmptyQuery
 from .routes import reverse
@@ -135,7 +134,7 @@ class ReleaseRecord(ReleaseItem):
     failed: Annotated[list[str], Describe("Every unit of HQ's that systemd held as failed once it went live.")]
     extensions: Annotated[list[ExtensionRecord], Describe("Each extension its image composed.")]
     pages: Annotated[
-        list[release_pages.PageRecord], Describe("Each page its rehearsal drew, by path; empty where none was kept.")
+        list[release_verdicts.PageRecord], Describe("Each page its rehearsal drew, by path; empty where none was kept.")
     ]
     pages_unread: Annotated[
         str, Describe("Why no page of its rehearsal was kept; empty where pages were, or nothing was kept.")
@@ -205,59 +204,24 @@ def _deployed(deployment: Deployment) -> release_timeline.Deployed:
     return deploy_outcomes.deployed(deployment, deployment.ended_at or deployment.created_at)
 
 
-def held() -> Timeline:
-    """Production's deployments, as the GitHub reading last held them."""
-
-    found = repository(hq_self.own_container())
-    return Timeline(tuple(found.releases), web_url(found.url), found.reviewed) if found is not None else Timeline()
-
-
 @projected
 def timeline() -> Timeline:
     """Production's deployments, as the GitHub reading last held them, then
-    each release older than those that HQ kept a snapshot of."""
+    each older one HQ kept."""
 
-    line = held()
-    return Timeline(line.deployments + _kept_before(line.deployments), line.source, line.reviewed)
-
-
-def _kept_before(held: tuple[Deployment, ...]) -> tuple[Deployment, ...]:
-    """Each release kept before the oldest ``held``, as a deployment its
-    snapshot says: when it went live, its subject, and whether it was deployed."""
-
-    commits = {_sha(item) for item in held}
-    oldest = earliest(*(_deployed(item).at for item in held))
-    kept = ReleaseSnapshot.objects.values_list(
-        "commit", "readings__went_live_at", "readings__subject", "readings__deployed"
-    )
-    found = sorted(
-        (
-            (went, commit, subject, deployed)
-            for commit, at, subject, deployed in kept
-            if commit not in commits and (went := moment(at)) is not None and (oldest is None or went < oldest)
-        ),
-        key=lambda each: each[0],
-        reverse=True,
-    )
-    return tuple(
-        Deployment(
-            sha=commit,
-            subject=subject or "",
-            state="inactive",
-            outcome="not-deployed" if deployed is False else "live",
-            created_at=went,
-            ended_at=went,
-        )
-        for went, commit, subject, deployed in found
-    )
+    found = repository(hq_self.own_container())
+    held = tuple(found.releases) if found is not None else ()
+    kept = [item for row in ReleaseSnapshot.objects.defer("readings") for item in deployments(row)]
+    line = (*held, *past(kept, held))
+    return Timeline(line, web_url(found.url), found.reviewed) if found is not None else Timeline(line)
 
 
 def live() -> Deployment | None:
     """The release production runs: the newest of its deployments that went
     live, None before one has or while a deploy since left it unknown."""
 
-    found = repository(hq_self.own_container())
-    return found.running if found is not None else None
+    line = timeline()
+    return line.of(release_timeline.running(line.line))
 
 
 def live_run() -> WorkflowRunRecord | None:
@@ -313,31 +277,32 @@ def _item(line: Timeline, deployment: Deployment, found: Verdict, kept: Collecti
     }
 
 
-def _snapshots(commits: Collection[str]) -> dict[str, KeptRelease]:
-    return {snapshot.commit: loaded(snapshot) for snapshot in ReleaseSnapshot.objects.filter(commit__in=commits)}
+def _errors(line: Timeline, asked: Collection[Deployment]) -> Counter[datetime | None]:
+    """How many requests HQ failed while each of ``asked`` was live, by when it went live."""
 
-
-def _errors(line: Timeline) -> Counter[str]:
-    """How many requests HQ failed while each release was live, by its commit."""
-
-    starts = [began for item in line.deployments if (window := line.window(item)) is not None for began in window[:1]]
-    if not starts:
+    windows = [window for each in asked if (window := line.window(each)) is not None]
+    if not windows:
         return Counter()
-    occurred = ServerError.objects.filter(occurred_at__gt=min(starts)).values_list("occurred_at", flat=True)
-    return Counter(_sha(line.live_at(at)) for at in occurred)
+    failed = ServerError.objects.filter(occurred_at__gt=min(began for began, _until in windows))
+    ends = [until for _began, until in windows if until is not None]
+    if len(ends) == len(windows):
+        failed = failed.filter(occurred_at__lte=max(ends))
+    occurred = failed.order_by().values_list("occurred_at", flat=True)
+    return Counter(found.at for at in occurred if (found := release_timeline.live_at(line.line, at)) is not None)
 
 
 def _verdict(
-    line: Timeline, deployment: Deployment, snapshots: Mapping[str, KeptRelease], errors: Counter[str]
+    line: Timeline, deployment: Deployment, readings: Mapping[str, ReleaseReading], errors: Counter[datetime | None]
 ) -> Verdict:
     before = _sha(line.before(deployment))
     commit = _sha(deployment)
+    began, _until = line.window(deployment) or (None, None)
     return verdict(
         deploy_outcomes.went_live(deployment),
-        snapshots.get(commit),
+        readings.get(commit),
         before,
-        snapshots.get(before),
-        server_errors=errors.get(commit, 0),
+        readings.get(before),
+        server_errors=errors[began],
         redeploy=commit if line.redeploys(deployment) else "",
     )
 
@@ -346,59 +311,87 @@ def list_releases() -> ResourceCollection:
     """HQ's releases, newest first."""
 
     line = timeline()
-    snapshots = _snapshots([_sha(item) for item in line.deployments])
-    errors = _errors(line)
-    return page_of(
-        [
-            _item(line, deployment, _verdict(line, deployment, snapshots, errors), snapshots)
-            for deployment in line.deployments
-        ]
-    )
+    readings = every_reading()
+
+    def items(drawn: list[Deployment]) -> list[ReleaseItem]:
+        errors = _errors(line, drawn)
+        return [_item(line, each, _verdict(line, each, readings, errors), readings) for each in drawn]
+
+    return page_of(line.deployments, together=items)
 
 
 def history() -> list[HistoryRecord]:
     """Each release production ran whose readings HQ kept, newest first."""
 
     line = timeline()
-    return _history(line, _snapshots([_sha(item) for item in line.deployments]))
-
-
-def _history(line: Timeline, snapshots: Mapping[str, KeptRelease]) -> list[HistoryRecord]:
+    readings = every_reading()
     # A commit deployed again is one release: its newest deployment.
     newest: list[HistoryRecord] = [
-        {**link(item), "went_live_at": iso(_deployed(item).at) or "", "measurements": _whole(snapshots[sha])}
+        {**link(item), "went_live_at": iso(_deployed(item).at) or "", "measurements": _whole(readings[sha])}
         for sha, item in {_sha(item): item for item in reversed(line.deployments)}.items()
-        if deploy_outcomes.went_live(item) and sha in snapshots
+        if deploy_outcomes.went_live(item) and sha in readings
     ]
     return newest[::-1]
+
+
+@dataclass(frozen=True, slots=True)
+class Judged:
+    """One release beside the one production ran before it."""
+
+    item: ReleaseItem
+    verdict: Verdict
+    before: Deployment | None
+    taken: ReleaseReading | None
+    earlier: ReleaseReading | None
+
+    @property
+    def pages(self) -> list[release_verdicts.PageRecord]:
+        return release_verdicts.rows(self.verdict, self.taken, self.earlier)
+
+
+@projected
+def judged(commit: str) -> Judged:
+    """One release by its commit, or the prefix of one, judged on what HQ kept
+    of it and of the one before, and on the requests it failed: no other
+    release's readings are read."""
+
+    line = timeline()
+    deployment = line.find(commit)
+    if deployment is None:
+        raise RecordNotFound("No release of HQ is that commit.")
+    before = line.before(deployment)
+    readings = readings_of(_sha(deployment), _sha(before))
+    found = _verdict(line, deployment, readings, _errors(line, [deployment]))
+    return Judged(
+        _item(line, deployment, found, readings),
+        found,
+        before,
+        readings.get(_sha(deployment)),
+        readings.get(_sha(before)),
+    )
 
 
 def get_release(commit: str) -> ReleaseRecord:
     """One release by its commit, or the prefix of one, beside the release
     production ran before it, and the history of every release HQ read."""
 
-    line = timeline()
-    deployment = line.find(commit)
-    if deployment is None:
-        raise RecordNotFound("No release of HQ GitHub keeps is that commit.")
-    snapshots = _snapshots([_sha(item) for item in line.deployments])
-    found = _item(line, deployment, _verdict(line, deployment, snapshots, _errors(line)), snapshots)
-    taken = snapshots.get(found["commit"])
-    before = line.before(deployment)
-    earlier = snapshots.get(_sha(before))
+    found = judged(commit)
+    taken = found.taken
     return {
-        **found,
-        "figures": _figures(taken, earlier),
+        **found.item,
+        "figures": _figures(taken, found.earlier),
         "failed": list(taken.failed) if taken is not None else [],
-        "extensions": [row(each, ExtensionRecord) for each in taken.extensions] if taken is not None else [],
-        "pages": release_pages.rows(taken, earlier),
+        "extensions": [{"id": each, "version": version} for each, version in taken.extensions]
+        if taken is not None
+        else [],
+        "pages": found.pages,
         "pages_unread": taken.pages_unread if taken is not None else "",
-        "previous": link(before) if before is not None else None,
-        "history": _history(line, snapshots),
+        "previous": link(found.before) if found.before is not None else None,
+        "history": history(),
     }
 
 
-def _whole(taken: KeptRelease) -> list[MeasurementRecord]:
+def _whole(taken: ReleaseReading) -> list[MeasurementRecord]:
     """A release's figures whole, every page summed, as measurements."""
 
     return [
@@ -409,16 +402,16 @@ def _whole(taken: KeptRelease) -> list[MeasurementRecord]:
             "unit": MEASURES[measure].unit,
             "testbed": str(testbed),
         }
-        for (testbed, measure, subject), value in totals(taken.measurements).items()
+        for (testbed, measure, subject), value in taken.totals.items()
     ]
 
 
-def _figures(taken: KeptRelease | None, before: KeptRelease | None) -> list[FigureRecord]:
+def _figures(taken: ReleaseReading | None, before: ReleaseReading | None) -> list[FigureRecord]:
     """Each figure of ``taken`` whole, beside ``before``'s taken alike."""
 
     if taken is None:
         return []
-    earlier = totals(before.measurements) if before is not None else {}
+    earlier = before.totals if before is not None else {}
     return [
         {**figure, "previous": earlier.get((Testbed(figure["testbed"]), figure["measure"], figure["subject"]))}
         for figure in _whole(taken)
@@ -434,6 +427,72 @@ def errors_while_live(release: Mapping[str, Any]) -> Any:
         return ServerError.objects.none()
     found = ServerError.objects.filter(occurred_at__gt=began)
     return found.filter(occurred_at__lte=until) if until is not None else found
+
+
+# The span each measure is counted over, ending now.
+WINDOW = timedelta(days=30)
+# A deploy no reviewer approved never tried its change.
+UNTRIED = "not-approved"
+
+
+@dataclass(frozen=True, slots=True)
+class Delivery:
+    """The deploys that ended within ``WINDOW``: how many went live, how many
+    tried a change and how many of those failed, and how long each failure
+    took to recover from."""
+
+    live: int
+    tried: int
+    failed: int
+    recoveries: tuple[timedelta, ...]
+
+    @property
+    def fail_percent(self) -> float | None:
+        return self.failed / self.tried * 100 if self.tried else None
+
+    @property
+    def recovery_seconds(self) -> float | None:
+        """The median time from a failed deploy to the next clean one."""
+
+        return median(each.total_seconds() for each in self.recoveries) if self.recoveries else None
+
+
+def _clean(deployment: Deployment) -> bool:
+    return (
+        deploy_outcomes.outcome(deployment) is not None
+        and deploy_outcomes.went_live(deployment)
+        and not deployment.check_failed
+    )
+
+
+def delivery(now: datetime) -> Delivery:
+    """HQ's delivery over the ``WINDOW`` before ``now``."""
+
+    ended = sorted(
+        (
+            (at, deployment)
+            for deployment in timeline().deployments
+            if (at := deployment.ended_at) is not None and at > now - WINDOW
+        ),
+        key=lambda pair: pair[0],
+    )
+    tried = [
+        (at, deployment)
+        for at, deployment in ended
+        if deploy_outcomes.outcome(deployment) is not None and deployment.outcome != UNTRIED
+    ]
+    failed = [(at, deployment) for at, deployment in tried if deployment.check_failed]
+    recoveries = tuple(
+        next(later - at for later, deployment in tried if later > at and _clean(deployment))
+        for at, _ in failed
+        if any(later > at and _clean(deployment) for later, deployment in tried)
+    )
+    return Delivery(
+        live=sum(deploy_outcomes.went_live(deployment) for _, deployment in ended),
+        tried=len(tried),
+        failed=len(failed),
+        recoveries=recoveries,
+    )
 
 
 def resources() -> tuple[ResourceSpec, ...]:

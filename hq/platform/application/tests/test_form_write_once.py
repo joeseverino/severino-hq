@@ -1,6 +1,6 @@
 """A record's form writes through its capability, once per drawing of the form.
 
-Each form mixin in ``writes`` keeps five promises, held here once over a site
+Each form mixin in ``writes``, and each command's own page, keeps five promises, held here once over a site
 of every mixin: the same post again acts once and is answered as the first
 was, the same key on another request is refused and the form drawn again with
 a fresh key, a refused write leaves its key free, a person without the grant
@@ -18,6 +18,7 @@ from django import forms
 from django.contrib.messages import get_messages
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.db.models import Model
 from django.http import HttpResponse
@@ -37,7 +38,11 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
 
 from ..capabilities import Ran, command_spec
+from ..command_forms import CONFIRMATION
+from ..command_routes import command_url
 from ..plugin_testing import form_keyed
+from ..record_errors import RecordConflict, Refused
+from ..refusal_codes import Code
 from ..security import OPERATOR_CAPABILITIES, Principal
 from ..web_writes import RETRY_KEY_FIELD, run_posted
 from .writers import drawn_key
@@ -53,7 +58,6 @@ EXPENSE = {
     "total_cost": "1.00",
     "business_use_percentage": "100",
 }
-REFUSED = {"ok": False, "error": {"code": "conflict", "message": "Refused by the capability."}}
 
 
 def _entry(**fields: Any) -> Entry:
@@ -78,7 +82,9 @@ def refused_once():
 
     def refusing(*args, **kwargs):
         calls.append(1)
-        return REFUSED if len(calls) == 1 else real(*args, **kwargs)
+        if len(calls) == 1:
+            raise RecordConflict("Refused by the capability.")
+        return real(*args, **kwargs)
 
     return mock.patch.object(capabilities, "_run", refusing)
 
@@ -200,8 +206,28 @@ def command(view: type | None = None) -> Site:
     return _site("expense.create", Expense, at, data, {"item": "Charger"}, listed)
 
 
-# A site of every form mixin: CapabilityFormMixin, CapabilityDeleteMixin,
-# RecordFormMixin, RecordDeleteMixin and CapabilityCommandMixin.
+def _command_page(name: str, data: dict[str, Any], other: dict[str, Any]) -> Site:
+    """The command ``name``'s own page, opened from the list its change goes back to."""
+
+    listed = reverse("expenses:list")
+    data = {**data, "next": listed}
+    return _site(name, Expense, command_url(name), data, other, listed, form=("data-command-form", ""))
+
+
+def command_page_update() -> Site:
+    kept = _expense()
+    return _command_page("expense.update", {"__target": kept.pk, "item": "Charger"}, {"item": "Adapter"})
+
+
+def command_page_delete() -> Site:
+    """A record's delete, whose resend names one its page no longer offers."""
+
+    kept, other = ({"__target": pk, "confirm": pk} for pk in (_expense(item=item).pk for item in ("Kept", "Other")))
+    return _command_page("expense.delete", {**kept, CONFIRMATION: "on"}, other)
+
+
+# A site of every form mixin (CapabilityFormMixin, CapabilityDeleteMixin,
+# RecordFormMixin, RecordDeleteMixin and CapabilityCommandMixin) and of a command's own page.
 SITES: tuple[Callable[[], Site], ...] = (
     entry_create,
     entry_edit,
@@ -211,6 +237,8 @@ SITES: tuple[Callable[[], Site], ...] = (
     project_create,
     expense_delete,
     command,
+    command_page_update,
+    command_page_delete,
 )
 
 
@@ -362,16 +390,18 @@ class FormWriteTests(SignedIn):
 
     def test_a_refusal_naming_a_field_lands_beside_it(self):
         posted = form_keyed(EXPENSE)
-        beside = {
-            "ok": False,
-            "error": {"code": "invalid_input", "message": "Refused.", "details": [{"loc": ["vendor"], "msg": "No."}]},
-        }
+        beside = Refused("Refused.", code=Code.INVALID_INPUT, details=[{"loc": ["vendor"], "msg": "No."}])
 
-        with mock.patch.object(writes, "run_posted", return_value=Ran(beside)):
+        with mock.patch.object(writes, "run_posted", return_value=beside):
             refused = self.client.post(reverse("expenses:create"), posted)
 
         self.assertEqual(refused.context["form"].errors["vendor"], ["No."])
         self.assertFalse(refused.context["form"].non_field_errors())
+
+    def test_a_press_that_names_no_command_or_no_page_fails_as_its_route_is_made(self):
+        for named in ({"submits": "expense.create"}, {"success_url_name": "expenses:list"}):
+            with self.subTest(named), self.assertRaises(ImproperlyConfigured):
+                writes.CommandPress.as_view(**named)
 
     def test_the_record_a_command_runs_on_is_sent_as_its_target(self):
         class OnOne(_command_view()):

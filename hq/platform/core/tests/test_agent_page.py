@@ -59,9 +59,7 @@ class AgentPageTests(TestCase):
         only the rules drawn, and a rule not posted is left as it holds."""
 
         AgentIdentity.objects.create(client_id=AGENT, granted=["read", "write_projects", "delete_projects"])
-        CapabilityRule.objects.create(
-            subject=AGENT, capability="project.delete", rule=Rule.DENY, changed_by=self.person
-        )
+        CapabilityRule.objects.create(subject=AGENT, capability="project.delete", rule=Rule.DENY)
         before = set(CapabilityRule.objects.values_list("subject", "capability", "rule"))
 
         # What the form posts as drawn: each field's value, a select's the option it opens on.
@@ -243,4 +241,4 @@ class AgentDeviceTests(TestCase):
         refused = agent_access.refusal(agent)
 
         self.assertEqual(refused.code, "device_awaiting_approval")
-        self.assertIn(f"{reverse('agent_policy')}#device-{device.pk}", refused.reason)
+        self.assertIn(f"{reverse('agent_policy')}#device-{device.pk}", refused.said)

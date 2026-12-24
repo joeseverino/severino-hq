@@ -8,6 +8,7 @@ from hq.domains.control_plane.provider_adapters.github import COMPOSE_WORKFLOW, 
 from hq.platform.core.testing import declare
 
 from ...deploy_outcomes import DEPLOYING, declared, standings
+from ...github_estate_testing import check_runs
 from ...tone import Tone
 from . import Example, Examples, Raised, Says, ago
 
@@ -72,13 +73,13 @@ def rehearsed(result: str, *, failing: bool = False, outcome: str = "") -> Examp
         deploy |= {"outcome": outcome, "state": declared()[outcome]["state"]}
     record = {
         "connection_ref": "github",
-        "repository": "example/host",
+        "repository": "Example/Host",
         "head": {"sha": "c" * 40},
         "deployments": [deploy],
     }
     if failing:
         record["default_branch"] = "main"
-        record["checks"] = {"state": "failure", "total": 1, "failing": ["Deploy"]}
+        record["check_runs"] = check_runs(Deploy="failure")
     checks = [{"name": "migrate", "outcome": "failed,4", "held": False}] if result == "fail" else []
     rehearsal = {"revision": "c" * 40, "image": image, "result": result, "checks": checks}
     return Example(
@@ -120,7 +121,7 @@ EXAMPLES = (
             # Its run failing main is what follows from it, said beneath it.
             raising(
                 rehearsed("fail", failing=True),
-                replace(deploy("Rehearsal failed", severity=Tone.SERIOUS), beneath=("host: Failing on main",)),
+                replace(deploy("Rehearsal failed", severity=Tone.SERIOUS), beneath=("Host: Failing on main",)),
             ),
             # A deploy that ended without going live is its step failing, said once.
             raising(rehearsed("pass", outcome="not-deployed"), deploy("Deploy failed", severity=Tone.SERIOUS)),

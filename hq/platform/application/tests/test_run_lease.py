@@ -19,19 +19,20 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import AGENT, declare, managing_everything
 
 from ..automation_logins import ask_logins
-from ..capabilities import execute_capability
+from ..capabilities import execute_capability, run_capability
 from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, enqueue, request_lifecycle, request_removal
 from ..run_outcome import Ending, ended_as
 from ..run_reads import get_run
 from ..security import cli_principal, internal_principal
-from ..work_runs import recent_runs, run_of
+from ..work_runs import CANCEL, recent_runs, run_of
 from .consent import consented
 from .inventory_records import A_REWRITE, a_sweep
 from .procedures import APP, DB, EDGE, RESTART_KEY, Supply, approved_run, manifest, run_payload
 
 WORKER = "example-worker"
+PERSON = cli_principal()
 KEYS = count()
 RUNS = (("automation.operation", "run"),)
 PAUSED = "hq.platform.application.agent_access.paused_interfaces"
@@ -218,6 +219,16 @@ class EndedRunTests(LeasedRunTestCase):
                     self.assertEqual(ended.message, "Stopped reporting")
                 transaction.set_rollback(True)
 
+    def test_cancelling_a_run_its_lapse_ended_answers_that_ending_and_keeps_it(self):
+        self.claim()
+        self.lapse()
+
+        answer = run_capability(CANCEL, {"operation_id": self.operation_id}, principal=PERSON).answer
+
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["operation"]["state_label"], "Stopped early")
+        self.assertEqual(self.operation().result["outcome"]["ending"], "unknown")
+
     def test_a_worker_s_unknown_end_reads_as_a_lapse_and_a_run_called_off_as_cancelled(self):
         for ending, word in (("unknown", "Stopped early"), ("cancelled", "Cancelled")):
             with self.subTest(ending), transaction.atomic():
@@ -310,20 +321,34 @@ class SwitchedOffTests(TestCase):
         )
         operation.refresh_from_db()
 
-    def test_a_spent_allowance_cannot_put_back_work_switched_off_during_its_claim(self):
-        operation = self.resource.operations.get(action="reconcile")
-        claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),), attempt="first")
-        self.switch_off()
-        self.rate_limited(operation)
-        self.assertEqual(operation.state, OperationRequest.State.CANCELLED)
-        self.assertEqual(operation.result["reason"], "SwitchedOff")
-        self.assertIsNotNone(operation.completed_at)
-        self.assertIsNone(operation.lease_expires_at)
-        self.assertFalse(operation.claim_attempt)
-        self.assertFalse(operation.claimed_by)
-        self.assertIsNone(operation.claimed_at)
+    def lapsed(self, operation):
+        OperationRequest.objects.filter(pk=operation.pk).update(lease_expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertIsNone(claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),))["operation"])
+        operation.refresh_from_db()
 
-        # A removal is still allowed, including a retry under the same limit.
+    def test_work_switched_off_during_its_claim_is_cancelled_however_its_worker_lets_it_go(self):
+        for let_go in (self.lapsed, self.rate_limited):
+            with self.subTest(let_go.__name__), transaction.atomic():
+                operation = self.resource.operations.get(action="reconcile")
+                claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),), attempt="first")
+                self.switch_off()
+                before = AuditLog.objects.latest("pk").pk
+                let_go(operation)
+                self.assertEqual(operation.state, OperationRequest.State.CANCELLED)
+                self.assertEqual(operation.result["reason"], "SwitchedOff")
+                self.assertIsNotNone(operation.completed_at)
+                self.assertIsNone(operation.lease_expires_at)
+                self.assertFalse(operation.claim_attempt)
+                self.assertFalse(operation.claimed_by)
+                self.assertIsNone(operation.claimed_at)
+                (ended,) = AuditLog.objects.filter(pk__gt=before, object_id=str(operation.pk))
+                self.assertEqual(ended.action, AuditLog.Action.DONE)
+                self.assertTrue(ended.message.startswith("Cancelled"), ended.message)
+                self.assertIsNotNone(operation.instance.ended_at)
+                transaction.set_rollback(True)
+
+    def test_a_spent_allowance_puts_back_a_removal_of_a_record_switched_off(self):
+        self.switch_off()
         request_removal(OperationCommand(), consented=consented(cli_principal()), current=self.resource)
         removal = self.resource.operations.get(action="delete")
         claim_next_operation(WORKER, capabilities=((self.REWRITE, "delete"),), attempt="second")

@@ -65,6 +65,14 @@ class RuleTests(TestCase):
         with self.assertRaisesRegex(ValueError, "says what it requires"):
             Rule(condition=models.Q(interval__gte=1), name="example_rule")
 
+    def test_a_rule_that_compares_with_a_column_inside_a_list_is_refused(self):
+        for condition in (
+            models.Q(ends_on__in=[models.F("starts_on")]),
+            ~models.Q(models.Q(ends_on__range=(DAY, models.F("starts_on")))),
+        ):
+            with self.subTest(condition), self.assertRaisesRegex(TypeError, "holds plain values"):
+                Rule(condition=condition, name="example_rule", violation_error_message="Example.")
+
     def test_a_choice_rule_is_made_of_the_declared_values(self):
         rule = one_of("state", Job.State, "example_states")
 

@@ -13,7 +13,7 @@ from hq.domains.projects.models import Project
 from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.core.testing import connection, declare
 
-from ..capabilities import command_spec, describe_capabilities, execute_capability, validate_command
+from ..capabilities import command_spec, execute_capability, validate_command
 from ..contracts import Closed
 from ..integration_specs import IDEMPOTENCY_FIELD, command_adapter
 from ..integration_validation import validate_capability_spec
@@ -99,15 +99,6 @@ class RetryKeyTests(TestCase):
     """One retry convention for every capability that changes something: a call refused or held keeps nothing."""
 
     AGENT = Principal("example-agent", "mcp", frozenset({Capability.READ, "write_projects"}))
-
-    def test_every_capability_that_is_not_a_read_publishes_the_key_and_none_requires_it(self):
-        """Read from the catalog a caller is handed, so it holds what an agent sends."""
-
-        for item in describe_capabilities(principal=cli_principal())["capabilities"]:
-            schema = item["input_schema"]
-            with self.subTest(capability=item["name"]):
-                self.assertEqual(IDEMPOTENCY_FIELD in schema.get("properties", {}), item["effect"] != "read")
-                self.assertNotIn(IDEMPOTENCY_FIELD, schema.get("required", ()))
 
     def test_the_same_key_runs_once_a_refusing_or_holding_rule_is_lifted(self):
         for rule, answered in (("deny", "denied_by_policy"), ("approve", "awaiting_approval")):

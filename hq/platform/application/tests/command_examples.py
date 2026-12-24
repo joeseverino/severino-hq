@@ -47,6 +47,7 @@ from ..automation_sources import propose
 from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
 from ..command_testing import ALREADY, MISSING, Broke, CommandExample
+from ..github_estate_testing import check_runs
 from ..infrastructure import AUTHORED_KINDS, DECLARABLE
 from ..inventory_testing import store
 from ..report_testing import certificate_served
@@ -453,8 +454,7 @@ def runs_as_root(user: str = "") -> dict[str, Any]:
     return {"address": f"{UPDATED}:app", "check": "not-root"}
 
 
-OUTSIDE = {"path": ".github/workflows/ci.yml", "status": "modified", "additions": 1, "deletions": 1, "app": ""}
-CHECKS_FAILED = {"state": "failure", "total": 1, "failing": ["test"], "running": 0}
+OUTSIDE = {"path": ".github/workflows/ci.yml", "app": ""}
 
 
 EXAMPLES = (
@@ -648,7 +648,7 @@ EXAMPLES = (
         payload={"head_sha": HEAD},
         breaks={
             MISSING: arranged,
-            "checks failed": lambda: update_open(checks=CHECKS_FAILED),
+            "checks failed": lambda: update_open(check_runs=check_runs(test="failure")),
             "another login's": lambda: update_open(author="example-writer"),
             "from a fork": lambda: update_open(head_repository="example-fork/alpha"),
             "onto another branch": lambda: update_open(base_branch="release"),

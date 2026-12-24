@@ -7,9 +7,10 @@ name a project publishes at, a document describes, an audit entry changed:
 every side already carries it, and storing the tie again would make two answers.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
+from itertools import compress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
@@ -28,7 +29,7 @@ from .moments import Span, when
 from .page_body import History, Section, listed
 from .published_sites import projects_by_hostname
 from .quoted import Quoted
-from .tables import Cell, Fact, Row
+from .tables import Cell, DataTable, Fact, Field, Row
 from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from . import history, machines, worker_sections
@@ -45,9 +46,10 @@ lazy from .path_dependencies import consequence_of
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
+lazy from .run_reads import work_item
 lazy from .security import Principal
 lazy from .service_facets import CERTIFICATE_FACET
-lazy from .work_runs import WorkRun, listed_with_actions, worked_for
+lazy from .work_runs import WorkRun, cancel_action, worked_for
 
 if TYPE_CHECKING:
     from django.db.models import Model, QuerySet
@@ -99,7 +101,7 @@ def recent_changes(
     reader = page_reader()
     if reader is None or not reads_every_hold(reader):
         of = of.exclude(object_type=audited_labels()[ApprovalRequest])
-    lines = history.recent(limit=limit, of=of)
+    lines = history.recent(of, limit=limit)
     if not lines:
         return None
     return Section(label, History(tuple(lines), hide_who=hide_who))
@@ -123,46 +125,93 @@ def recent_work(
 
     if principal is None or not reads_page(principal, "jobs:list"):
         return None
-    runs = listed_with_actions(runs, principal)
     if not runs:
         return None
-    columns = (
-        ("Playbook", "State", "Started", "Duration", "Result", "By")
-        if by_machine
-        else ("Started", "Machines", "State", "Duration", "Result", "By")
-    )
-    rows = (
-        Row(
-            _run_record(run, by_machine=by_machine),
-            actions=run.actions,
-            # The page or the Machines column names each run's machines.
-            evidence=replace(run.evidence, machines_said=True) or None,
-            # What keeps it open as it is drawn again.
-            id=f"run-{run.id}",
-        )
-        for run in runs
-    )
+    # The page or the Machines column names each run's machines.
+    said = [replace(run, evidence=replace(run.evidence, machines_said=True)) for run in runs]
+    leads = ("Playbook",) if by_machine else ("Asked", "Machines")
     return Section(
         "Recent runs",
-        listed(columns, rows),
+        _work_table(leads, _run_lead if by_machine else _playbook_lead, said, principal=principal),
         id=RUNS_SECTION,
         more=Linked("All runs", more_url) if more_url else None,
         follows=_following(runs),
     )
 
 
-def operation_history(runs: Sequence[WorkRun]) -> Section | None:
-    """The operations that changed a record, newest first, each in the row a
-    machine's page draws its runs in, its evidence beneath, linked to its own; None when none did."""
+def operation_history(runs: Sequence[WorkRun], *, principal: Principal) -> Section | None:
+    """The operations that changed a record, newest first; None when none did."""
 
     if not runs:
         return None
-    rows = (
-        Row((Cell(run.title, run.url), *_run_cells(run)), evidence=run.evidence or None, id=f"run-{run.id}")
-        for run in runs
+    return Section("History", _work_table(("Action",), _run_lead, runs, principal=principal), follows=_following(runs))
+
+
+def change_table(runs: Iterable[WorkRun], *beside: tuple[_Cells, _Cells], principal: Principal) -> DataTable:
+    """Changes to several records, each led by its record, then the work
+    ``beside`` them that is no run, each its lead and its ``work_cells``."""
+
+    leads = (Field("Record", kind="identifier"), "Change")
+    return _work_table(leads, _change_lead, runs, *beside, principal=principal, result_in_state=True)
+
+
+type _Cells = tuple[Cell, ...]
+# What a row of work says after what leads it, in the order of ``work_cells``.
+_WORK_COLUMNS = (
+    Field("State"),
+    Field("Result", drop=2),
+    Field("Duration", drop=3),
+    Field("By", drop=1),
+    Field("Asked", drop=4),
+)
+
+
+def work_cells(state: Cell, note: str, asked: datetime, duration: str = "", by: str = "") -> _Cells:
+    """What a piece of work says under ``_WORK_COLUMNS``: how it stands, how
+    it ended, how long it took, who asked, and when it was asked."""
+
+    return (state, Cell(note), Cell(duration), Cell(by), Cell(when(asked), muted=True))
+
+
+def _work_table(
+    leads: Sequence[str | Field],
+    lead: Callable[[WorkRun], _Cells],
+    runs: Iterable[WorkRun],
+    *beside: tuple[_Cells, _Cells],
+    principal: Principal,
+    result_in_state: bool = False,
+) -> DataTable:
+    """Every list of work but Runs' own: each run's ``lead`` under ``leads``,
+    then what every run says, less what leads it. It ends with its Cancel
+    where ``principal`` may cancel it, its evidence beneath where they may
+    open Runs. ``result_in_state`` says how each ended beside its state, kept
+    at every width, for a list of many records' changes; a list of one
+    thing's runs lets it leave a narrow box."""
+
+    said = [column.label not in leads and not (result_in_state and column.label == "State") for column in _WORK_COLUMNS]
+    evident = reads_page(principal, "jobs:list")
+
+    def cells(led: _Cells, says: _Cells) -> _Cells:
+        state, note, *rest = says
+        if result_in_state:
+            note = replace(state, parts=Listed(None if note.says_nothing else note, join="spaced"))
+        return (*led, *compress((state, note, *rest), said))
+
+    def row(run: WorkRun) -> Row:
+        says = work_cells(Cell.state(run.word), run.note, run.created_at, worked_for(run.duration), run.by.words)
+        return Row(
+            cells(lead(run), says),
+            actions=tuple(filter(None, (cancel_action(work_item(run), principal),))),
+            evidence=(run.evidence or None) if evident else None,
+            # What keeps it open as it is drawn again.
+            id=f"run-{run.id}",
+        )
+
+    columns = (
+        replace(column, drop=0, css="key-col") if result_in_state and column.label == "Result" else column
+        for column in compress(_WORK_COLUMNS, said)
     )
-    table = listed(("Action", "State", "Started", "Duration", "Result", "By"), rows)
-    return Section("History", table, follows=_following(runs))
+    return listed((*leads, *columns), (*map(row, runs), *(Row(cells(*each)) for each in beside)))
 
 
 def _following(runs: Sequence[WorkRun]) -> str:
@@ -171,30 +220,25 @@ def _following(runs: Sequence[WorkRun]) -> str:
     return "run" if any(run.live for run in runs) else ""
 
 
-def _run_cells(run: WorkRun) -> tuple[Cell, ...]:
-    """What a run's row says after what it was: its state, when it was asked,
-    how long it took, how it ended, and who asked."""
+def _run_lead(run: WorkRun) -> tuple[Cell, ...]:
+    """What the run was, linked to its own page."""
 
-    return (
-        Cell.state(run.word),
-        Cell(when(run.created_at), muted=True),
-        Cell(worked_for(run.duration)),
-        Cell(run.note),
-        Cell(run.by.words),
-    )
+    return (Cell(run.title, run.url),)
 
 
-def _run_record(run: WorkRun, *, by_machine: bool) -> tuple[Cell, ...]:
-    """One run's row, led by its link to its own page: by the playbook on a
-    machine's page, else by when it was asked."""
+def _playbook_lead(run: WorkRun) -> tuple[Cell, ...]:
+    """When it was asked, linked to its own page, and its machines: its
+    playbook is the page's, so a preview is said beside."""
 
-    if by_machine:
-        return (Cell(run.title, run.url), *_run_cells(run))
-    state, _asked, *rest = _run_cells(run)
-    # Its playbook is the page's, so a preview is said beside when it was asked.
     previewed = Cell(str(PREVIEW.title)) if run.preview else None
-    asked = Cell(when(run.created_at), run.url, parts=Listed(previewed))
-    return (asked, machines_cell(run.evidence.hosts), state, *rest)
+    return (Cell(when(run.created_at), run.url, parts=Listed(previewed)), machines_cell(run.evidence.hosts))
+
+
+def _change_lead(run: WorkRun) -> tuple[Cell, ...]:
+    """The record it was of and the change. A record a change ended (a pull
+    request its merge closed) is gone, the change kept."""
+
+    return (Cell.of(run.record) if run.record else Cell("Record ended", muted=True), *_run_lead(run))
 
 
 def _traffic(service) -> Fact | None:

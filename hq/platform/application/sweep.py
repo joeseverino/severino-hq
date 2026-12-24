@@ -112,8 +112,9 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     # And the containers the sweep no longer lists at all, which were deleted.
     retired = serialized(partial(retire_departed, payload))
     serialized(settle_read_requests)
-    # What HQ reads of itself, kept onto the release production just went
-    # live with, once the readings are newer than it.
+    # Each release's deployment once it ended, and what HQ reads of itself,
+    # kept onto the release production just went live with, once the readings
+    # are newer than it.
     if {REPOSITORY_KIND, UNIT_KIND, RUNTIME_KIND} & payload.keys():
         with bindings.audit_operation(operation=release_snapshots.TAKE, principal=principal):
             serialized(release_snapshots.settle)

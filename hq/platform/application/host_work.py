@@ -30,7 +30,7 @@ lazy from hq.platform.core.audit import prune_routine, record_operation
 lazy from hq.platform.core.database import optimize
 lazy from hq.platform.core.models import AuditLog
 lazy from hq.platform.search_index.models import SearchDocument
-lazy from hq.platform.search_index.services import reproject
+lazy from hq.platform.search_index.services import left, reproject
 
 from .labels import lower_first
 from .moments import Span
@@ -127,8 +127,11 @@ def _reproject_due() -> bool:
     """A migration of the search index changes what its rows hold, and drawing
     them again grows with every record HQ holds, so no boot waits on it: it is
     due from when the latest one was applied until a reprojection asked for
-    after it succeeds."""
+    after it succeeds, and while a row stands that nothing keeps (``left``),
+    as an older release leaves on the way back to this one."""
 
+    if left().exists():
+        return True
     applied = MigrationRecorder.Migration.objects.filter(app=SearchDocument._meta.app_label).aggregate(
         latest=Max("applied")
     )["latest"]

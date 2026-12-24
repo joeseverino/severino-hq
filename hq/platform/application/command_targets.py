@@ -14,7 +14,7 @@ from .command_fields import among, named_records, referred
 from .contracts import route_url
 from .entity_links import kind_label, named_record
 from .field_masks import WHOLE_RECORD
-from .integration_specs import ON_ITS_PAGE, ResourceSpec
+from .integration_specs import ON_ITS_PAGE, STALE_WRITE_KEYWORD, ResourceSpec
 from .integrations import held_graph
 from .json_schemas import fields
 from .labels import any_of, one
@@ -254,5 +254,5 @@ def capability_target_initial(spec: CapabilitySpec, target: str, *, principal: P
     initial = {field: source[field] for field in spec.target_initial_fields if field in source}
     updated_at = source.get("updated_at")
     if isinstance(updated_at, str):
-        initial["__expected_updated_at"] = updated_at
+        initial[STALE_WRITE_KEYWORD] = updated_at
     return initial

@@ -215,8 +215,8 @@ def _part_name(part: Any) -> Cell:
 
     hop = part.hop
     if hop is None:
-        readings = tuple(Cell(reading.value, muted=True) for reading in part.claim.readings[:1])
-        return replace(Cell.of(part.claim.within_service), lines=readings)
+        reading = part.claim.reading
+        return replace(Cell.of(part.claim.within_service), lines=(Cell(reading, muted=True),) if reading else ())
     named = bool(hop.link and hop.link.url) or bool(hop.name)
     if hop.link and hop.link.url:
         value = Cell.of(hop.link)
@@ -245,20 +245,9 @@ def _part_name(part: Any) -> Cell:
 
 
 def _part_states(part: Any) -> list[Cell]:
-    """Its health, each reading changed outside HQ, and its certificate where unhealthy."""
+    """Its health, and its certificate's where unhealthy."""
 
     found = [Cell.toned(*part.health)] if part.health else []
-    claim = part.claim
-    if claim is not None and claim.drifted:
-        found += [
-            Cell.toned(
-                "Changed outside HQ",
-                "serious",
-                tip=f"{reading.label}: HQ expects {reading.desired}, live is {reading.value}",
-            )
-            for reading in claim.readings
-            if reading.drifted
-        ]
     certificate = part.certificate_claim
     if certificate is not None and certificate.health["state"] != "healthy":
         found.append(
@@ -367,7 +356,7 @@ def _found_running(facet: ServiceFacet, running: Running) -> Fact:
 
 
 def _reading_line(line: ReadingLine, *, named: bool = True) -> Said:
-    """What a reading says of a part: who issued it, else each record of it, and its earliest expiry."""
+    """What a reading says of a part: who issued it, else each record of it, and when the one that serves runs out."""
 
     said = line.detail if line.issued else Listed(*line.entities)
     return Listed(

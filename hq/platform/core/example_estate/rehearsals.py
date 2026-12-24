@@ -13,6 +13,7 @@ from typing import get_args
 
 from django.utils import timezone
 
+from hq.domains.control_plane.observations.github import Deployment
 from hq.domains.control_plane.observations.host import (
     REHEARSAL_FAILED,
     REHEARSAL_KIND,
@@ -253,9 +254,10 @@ def held(release: Release) -> dict[str, int]:
     }
 
 
-def reported(at: int) -> tuple[str, KeptRelease]:
+def reported(at: int) -> tuple[str, KeptRelease, tuple[Deployment, ...]]:
     """The ``at``th of ``MEASURED_ON_THE_MAC`` by its commit, as the Mac's report
-    of it keeps it: each a few queries more than the release before it, on
+    of it keeps it, and its deployment, of which HQ kept no more than when it
+    went live: each a few queries more than the release before it, on
     its showcase seed, one page more from the second, and production as the
     Mac read it."""
 
@@ -272,14 +274,24 @@ def reported(at: int) -> tuple[str, KeptRelease]:
         (production, PEAK, "", round(164.6 * 1_048_576)),
         (production, CPU, "", round(15.7 / (8.1 * 60), 4)),
     )
-    return mac_sha(release), KeptRelease(
-        went_live_at=timezone.now() - ended(release),
-        subject=release.subject,
+    sha, live = mac_sha(release), timezone.now() - ended(release)
+    kept = KeptRelease(
+        went_live_at=live,
         measurements=tuple(
             Measurement(measure=measure.name, subject=subject, value=value, testbed=testbed)
             for testbed, measure, subject, value in figures
         ),
     )
+    deployment = Deployment(
+        environment="production",
+        sha=sha,
+        subject=release.subject,
+        state="inactive",
+        outcome=release.outcome,
+        created_at=live,
+        ended_at=live,
+    )
+    return sha, kept, (deployment,)
 
 
 def kept_at(commit: str) -> datetime:

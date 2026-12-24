@@ -12,13 +12,12 @@ from dataclasses import KW_ONLY, dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack, overload, override
 from urllib.parse import urlsplit
-from weakref import WeakKeyDictionary
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse
-from django.urls import Resolver404, URLResolver, get_resolver, get_urlconf, resolve
+from django.urls import URLResolver, get_resolver, get_urlconf
 from django.utils.functional import Promise
 from django.views.generic.base import ContextMixin
 lazy from django.views import View
@@ -36,10 +35,11 @@ lazy from .contracts import Effect
 lazy from .domains import domain_navigation
 lazy from .page_reads import page_here, remedy
 lazy from .plugins import NavigationItem
-lazy from .refusal_status import Refusal, refusal_of
+lazy from .record_errors import Refused
+lazy from .refusal_status import refusal_of
 lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
-lazy from .routes import routed
+lazy from .routes import routed, routed_to
 lazy from .security import (
     INTERNAL_INTERFACE,
     WEB_INTERFACE,
@@ -751,7 +751,7 @@ def reads_page(principal: Principal, route: str) -> bool:
     )
 
 
-def page_refusal(user: User, view: Callable[..., Any], named: Mapping[str, Any] = frozendict()) -> Refusal | None:
+def page_refusal(user: User, view: Callable[..., Any], named: Mapping[str, Any] = frozendict()) -> Refused | None:
     """Why the signed-in ``user`` may not open the page ``view`` draws, recorded, or None when they may.
 
     Asked before the view runs, so a refused page has read nothing.
@@ -761,7 +761,7 @@ def page_refusal(user: User, view: Callable[..., Any], named: Mapping[str, Any] 
     if principal_opens(principal, view, named):
         return None
     capability = next(each for each in page_capabilities(view, named) if not principal.permits(each))
-    refused = AuthorizationError(f"{principal.actor!r} holds no {capability!r}, which this page reads under.")
+    refused = AuthorizationError.naming(f"{principal.actor!r} holds no {capability!r}, which this page reads under.")
     return refusal_of(refused, name=command_named(view, named) or capability, principal=principal)
 
 
@@ -798,12 +798,9 @@ class Offering:
         return opens
 
     def _answers(self, path: str) -> bool:
-        try:
-            found = resolve(path)
-        except Resolver404:
-            # Where HQ routes nothing, a link is not HQ's to withhold.
-            return True
-        return self.opens(found.func, found.kwargs)
+        found = routed_to(path)
+        # Where HQ routes nothing, a link is not HQ's to withhold.
+        return found is None or self.opens(found.view, found.named)
 
     def tells(self, url: str | Promise) -> bool:
         """Whether they may be told of what the page at ``url`` reads: the page
@@ -886,16 +883,15 @@ def page_reader() -> Principal | None:
     return offering_for(request).reader if request is not None else replace(cli_principal(), interface=WEB_INTERFACE)
 
 
-# One Offering for each request, so its reader's principal is built once for
-# the nav, the head and every remedy the page draws, however many links each asks of.
-_OFFERINGS: WeakKeyDictionary[HttpRequest, Offering] = WeakKeyDictionary()
-
-
 def offering_for(request: HttpRequest) -> Offering:
-    """The links HQ offers the person ``request`` is for, built again if a sign-in changed who that is."""
+    """The links HQ offers the person ``request`` is for, built again if a sign-in changed who that is.
+
+    Kept on the request, so its reader's principal is built once for the nav, the head and every remedy the page
+    draws, and goes with it: the person holds the request that names them, so a table beside it would hold both.
+    """
 
     user = signed_in(request)
-    kept = _OFFERINGS.get(request)
+    kept: Offering | None = request.__dict__.get("_offering")
     if kept is None or kept.user is not user:
-        kept = _OFFERINGS[request] = Offering(user)
+        kept = request.__dict__["_offering"] = Offering(user)
     return kept

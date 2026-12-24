@@ -10,30 +10,16 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
 from . import agent_access, agent_devices, agent_limits
-from .agent_access import AgentRefusal
-from .agent_limits import Limited, StreamSlot
+from .agent_limits import StreamSlot
 from .agent_registry import observe, observe_ungranted
 from .denials import record_denial, record_limited, settle
 from .projection import shared_until_written
+from .record_errors import Refused
 from .refusal_codes import Code
+from .refusal_status import wants_scope
 from .security import AuthorizationError, Capability, Principal, agent_subject
-from .tokens import KEYS, TokenError, Ungranted, token_principal, verify
-
-
-@dataclass(frozen=True, slots=True)
-class Unadmitted:
-    """A bearer no principal came of: ``verified`` when the token itself was
-    good but grants nothing HQ can use, which is a 403 rather than a 401."""
-
-    code: Code
-    reason: str
-    verified: bool
-
-    @property
-    def scope(self) -> str:
-        """The permission a verified token's 403 names: the least that gets in."""
-
-        return Capability.READ.value if self.verified else ""
+from .tokens import KEYS, TokenError, Ungranted, verified_principal
+from .ui import ended
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,18 +29,22 @@ class Stopped:
     tailnet could place it."""
 
     principal: Principal
-    refusal: Limited | AgentRefusal
+    refusal: Refused
+    # What the thing that refused said, which its audit row keeps as well.
+    detail: str = ""
 
 
-MISSING = Unadmitted(TokenError.code, "An access token is required.", verified=False)
+MISSING = Refused("An access token is required.", code=TokenError.code)
 
-# The refusal an MCP request carries from its door to each tool call in it.
-_carried: ContextVar[Limited | AgentRefusal | None] = ContextVar("hq_agent_stopped", default=None)
+# What an MCP request carries from its door to each tool call in it.
+_carried: ContextVar[Stopped | None] = ContextVar("hq_agent_stopped", default=None)
 
 
 @shared_until_written()
-def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | Unadmitted:
-    """The principal ``bearer`` names on ``interface``, or why there is none.
+def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | Refused:
+    """The principal ``bearer`` names on ``interface``, or why there is none: a
+    good token that grants nothing HQ can use is refused naming the least
+    ``scope`` that gets in, a 403 rather than a 401.
 
     A refused token is recorded against ``source``. An admitted one spends its
     rate before any write, so a flood costs no write past its refusal. A call
@@ -70,20 +60,25 @@ def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | 
             api = agent_access.declared_api()
             if (switched := api.switched) is not None:
                 KEYS.read_since(switched)
-            principal = api.held(token_principal(verify(bearer, api.signed_with), interface))
+            principal = api.held(verified_principal(bearer, api.signed_with, interface))
         except TokenError as exc:
-            unadmitted = Unadmitted(exc.code, exc.reason, verified=False)
+            unadmitted = exc.refused
         except Ungranted as exc:
             # Verified, so it is its agent's refusal, recorded as theirs.
             observe_ungranted(exc.principal, source=source)
-            return Unadmitted(Code.INSUFFICIENT_SCOPE, exc.reason, verified=True)
+            return _granting_nothing(exc)
         except AuthorizationError as exc:
-            # RFC 6750's word for a good token that grants too little, on both doors.
-            unadmitted = Unadmitted(Code.INSUFFICIENT_SCOPE, exc.reason, verified=True)
+            unadmitted = _granting_nothing(exc)
         else:
             return admitted(principal, source=source)
     record_denial(interface=interface, reason=unadmitted.code, source=source, authenticated=False)
     return unadmitted
+
+
+def _granting_nothing(refusal: AuthorizationError) -> Refused:
+    """``refusal`` of a good token in RFC 6750's word for one that grants too little, on both doors."""
+
+    return Refused(refusal.reason, code=Code.INSUFFICIENT_SCOPE, details=wants_scope(Capability.READ))
 
 
 def admitted(principal: Principal, *, source: str) -> Principal | Stopped:
@@ -103,7 +98,8 @@ def admitted(principal: Principal, *, source: str) -> Principal | Stopped:
     principal = replace(principal, device=placed.node_id)
     observe(principal, placed.device)
     if placed.refused is not None:
-        return Stopped(principal, agent_access.unplaced(placed.refused, placed.detail))
+        detail = ended(f"tailscaled said: {placed.detail}") if placed.detail else ""
+        return Stopped(principal, agent_access.unplaced(placed.refused, detail), detail)
     return principal
 
 
@@ -114,11 +110,11 @@ def carrying(admitted: Principal | Stopped) -> Iterator[Principal]:
     if not isinstance(admitted, Stopped):
         yield admitted
         return
-    with _carried.set(admitted.refusal):
+    with _carried.set(admitted):
         yield admitted.principal
 
 
-def refused(caller: Principal | Stopped, *, source: str = "") -> AgentRefusal | Limited | None:
+def refused(caller: Principal | Stopped, *, source: str = "") -> Refused | None:
     """The refusal that applies to ``caller`` now, recorded by its name; None lets it act.
 
     Asked only after authentication, so only a valid caller learns of it. What
@@ -128,31 +124,32 @@ def refused(caller: Principal | Stopped, *, source: str = "") -> AgentRefusal | 
     all HQ knows of where it was.
     """
 
+    stopped = caller if isinstance(caller, Stopped) else _carried.get()
     principal = caller.principal if isinstance(caller, Stopped) else caller
-    stopped = caller.refusal if isinstance(caller, Stopped) else _carried.get()
-    if isinstance(stopped, Limited):
-        _count(principal, stopped, source)
-        return stopped
-    applies = stopped or agent_access.refusal(principal)
-    if applies is not None:
+    applies = stopped.refusal if stopped is not None else agent_access.refusal(principal)
+    if applies is None:
+        return None
+    if applies.code.waits:
+        _count(principal, applies, source)
+    else:
         record_denial(
             interface=principal.interface,
             reason=applies.code,
             actor=principal.actor,
             source=source,
-            detail=applies.detail,
+            detail=stopped.detail if stopped is not None else "",
             device=principal.device,
         )
     return applies
 
 
 @contextlib.contextmanager
-def at_once(principal: Principal, *, source: str = "") -> Iterator[Limited | None]:
+def at_once(principal: Principal, *, source: str = "") -> Iterator[Refused | None]:
     """One of ``principal``'s calls at once, held for the block; the block is given the
     refusal instead when the agent, or every agent together, has all of them in flight."""
 
     held = agent_limits.limits().occupy(agent_subject(principal))
-    if isinstance(held, Limited):
+    if isinstance(held, Refused):
         _count(principal, held, source)
         yield held
         return
@@ -160,18 +157,18 @@ def at_once(principal: Principal, *, source: str = "") -> Iterator[Limited | Non
         yield None
 
 
-def stream_opened(principal: Principal, *, source: str = "", watching: tuple[str, ...] = ()) -> StreamSlot | Limited:
+def stream_opened(principal: Principal, *, source: str = "", watching: tuple[str, ...] = ()) -> StreamSlot | Refused:
     """One of ``principal``'s listen streams, watching the resources
     ``watching`` names, held until the slot is given back, or the refusal,
     recorded, when the agent has all of them open."""
 
     held = agent_limits.limits().listen(agent_subject(principal), watching)
-    if isinstance(held, Limited):
+    if isinstance(held, Refused):
         _count(principal, held, source)
     return held
 
 
-def spend(principal: Principal, *, source: str = "") -> Limited | None:
+def spend(principal: Principal, *, source: str = "") -> Refused | None:
     """One of ``principal``'s calls spent on work HQ does for it outside a
     request (a watched resource read again), or the refusal, counted as a
     call's is, when it is past its rate."""
@@ -182,7 +179,7 @@ def spend(principal: Principal, *, source: str = "") -> Limited | None:
     return limited
 
 
-def _count(principal: Principal, limited: Limited, source: str) -> None:
+def _count(principal: Principal, limited: Refused, source: str) -> None:
     """``limited`` counted against ``principal``, as the Agents page reads its refusals for asking too much."""
 
     record_limited(

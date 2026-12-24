@@ -101,6 +101,9 @@ class Job(models.Model):
     request = models.JSONField(default=dict, blank=True)
     result = models.JSONField(default=dict, blank=True)
     error = models.TextField(blank=True)
+    # HQ's own upkeep: its schedule asked, and it ended well changing nothing,
+    # as the runner judged from what the work wrote. Runs leaves it out until asked.
+    routine = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)

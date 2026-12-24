@@ -15,7 +15,6 @@ from typing import Any, Final
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, Q
 from django.utils import timezone
-lazy from django.contrib.auth.base_user import AbstractBaseUser
 
 from hq.platform.application.labels import capfirst
 from hq.platform.application.moments import Span
@@ -104,7 +103,7 @@ class Failed(RuntimeError):
     """
 
 
-def _record(kind, label, *, actor, requested_by, request) -> Job:
+def _record(kind, label, *, principal, request) -> Job:
     # A job of this kind whose process stopped would hold the one live slot.
     reap(kind)
     try:
@@ -112,8 +111,8 @@ def _record(kind, label, *, actor, requested_by, request) -> Job:
             return Job.objects.create(
                 kind=kind,
                 label=label,
-                actor=actor,
-                requested_by=requested_by,
+                actor=principal.actor,
+                requested_by=person_of(principal),
                 request=request or {},
                 state=Job.State.QUEUED,
             )
@@ -139,7 +138,7 @@ def start(
     `work` is called with a `Progress`; whatever it returns is stored as the
     job's result.
     """
-    job = _record(kind, label, actor=principal.actor, requested_by=person_of(principal), request=request)
+    job = _record(kind, label, principal=principal, request=request)
     # Once the row is committed: a thread has a connection of its own, which
     # cannot see a job an enclosing transaction has not committed yet.
     _after_commit(lambda: _launch(job, work))
@@ -180,11 +179,10 @@ def run(
     label: str,
     work: Callable[[Progress], dict[str, Any]],
     *,
-    actor: str = "",
-    requested_by: AbstractBaseUser | None = None,
+    principal: Principal,
     request: dict | None = None,
 ) -> Job:
-    """Record the job and run it to its end on the calling thread.
+    """Record ``principal``'s job and run it to its end on the calling thread.
 
     For a process with nobody waiting on it and nothing to outlive: a command
     a timer runs exits when it returns, which would end a job's thread with
@@ -196,7 +194,7 @@ def run(
         raise OutboundInRequest(
             f"{serving} tried to run the {kind} job itself. A request starts a job and answers at once."
         )
-    job = _record(kind, label, actor=actor, requested_by=requested_by, request=request)
+    job = _record(kind, label, principal=principal, request=request)
     _work(job.pk, work)
     job.refresh_from_db()
     return job
@@ -235,19 +233,21 @@ def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
             # the same here as it does for an infrastructure reconcile.
             counts = _counts(result)
             changed = _changed(counts, written)
+            routine = not changed and _routine(job)
             # The rest of the result is recorded beside the counts, which say their own numbers.
             counted = counts[0].as_metadata() if counts else {}
             ended = _end(
                 job,
                 "finished" if changed else "finished with nothing to change",
                 ended,
-                routine=not changed and _routine(job),
+                routine=routine,
                 facets=tuple(counts),
                 detail={key: value for key, value in result.items() if key not in counted},
             )
             Job.objects.filter(pk=job_id).update(
                 state=Job.State.SUCCEEDED,
                 result=result,
+                routine=routine,
                 percent=100,
                 finished_at=ended,
                 heartbeat_at=ended,

@@ -11,7 +11,7 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 
 from .integration_specs import ResourceSpec
-from .record_errors import HostRefusal, RecordNotFound, Sentence, worded
+from .record_errors import InputError, RecordNotFound, worded
 from .refusal_codes import Code
 from .refusal_status import next_call
 
@@ -21,27 +21,15 @@ INFRASTRUCTURE = "infrastructure"
 READINGS = "readings"
 
 
-class ResourceError(ValueError):
-    """Base for resource failures: ``reason`` is HQ's own text.
-
-    Adapters answer a caller with ``reason``, never ``str(exc)``: a relayed
-    handler message can name internals the caller has no business seeing.
-    """
-
-    reason: str
-
-    def __init__(self, reason: Sentence = worded(""), *args: object) -> None:
-        super().__init__(reason, *args)
-        self.reason = reason
+class ResourceError(InputError):
+    """A resource that cannot be read as it was asked for."""
 
 
-class UnknownResource(HostRefusal, ResourceError):
-    reason: Sentence
+class UnknownResource(ResourceError):
     code = Code.UNKNOWN_RESOURCE
 
 
-class UnsupportedResourceOperation(HostRefusal, ResourceError):
-    reason: Sentence
+class UnsupportedResourceOperation(ResourceError):
     code = Code.UNSUPPORTED_OPERATION
 
 
@@ -79,13 +67,12 @@ def missed(refusal: RecordNotFound, spec: ResourceSpec, identifier: object, held
     """``refusal`` with what finds the record, and the read of each of ``held``,
     the identifiers the caller's listing holds, nearest ``identifier``."""
 
-    details = found_by(spec)
+    details, reason = found_by(spec), refusal.reason
     values = {str(value): value for value in held}
     if nearest := closest(str(identifier), values):
         details["closest"] = [next_call("get_resource", name=spec.name, identifier=values[value]) for value in nearest]
-        refusal.reason = worded(refusal.reason + NEAREST_RECORDS)
-    refusal.details = details
-    return refusal
+        reason = worded(reason + NEAREST_RECORDS)
+    return RecordNotFound(reason, details=details)
 
 
 def served(spec: ResourceSpec) -> dict[str, Any]:

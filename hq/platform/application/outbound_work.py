@@ -36,9 +36,8 @@ from .freshness import READ_AGAIN
 from .integration_specs import CapabilitySpec, declared, requested
 from .process_caches import kept
 from .projection import projected
-from .record_errors import RecordConflict
+from .record_errors import RecordConflict, Refused
 from .refusal_codes import Code
-from .refusal_status import refuse
 from .security import Principal, internal_principal
 from .ui import ended
 lazy from .domains import host_specs
@@ -308,13 +307,7 @@ def request_work(work: OutboundWork, _command: Any, *, principal: Principal, cur
     """
 
     try:
-        job = start(
-            work.name,
-            work.label,
-            _job_work(work, current, principal),
-            principal=principal,
-            request={SUBJECT_FIELD: current},
-        )
+        job = _job(start, work, current, principal)
     except RecordConflict:
         live = live_job(work.name)
         if live is not None and live.request.get(SUBJECT_FIELD, "") == current:
@@ -324,7 +317,7 @@ def request_work(work: OutboundWork, _command: Any, *, principal: Principal, cur
     return {**_job_asked(job, requested(work.words, current)), "started": True, "job": str(job.pk)}
 
 
-def waited(answer: dict[str, Any]) -> dict[str, Any]:
+def waited(answer: dict[str, Any]) -> dict[str, Any] | Refused:
     """``answer`` once the work it started has ended, saying how: what a shell
     prints, since no thread outlives it. Waited for after the call, whose
     transaction holds the write lock and whose time is bounded."""
@@ -335,7 +328,7 @@ def waited(answer: dict[str, Any]) -> dict[str, Any]:
         return answer
     standing = standing_of(job_run(job))
     if standing.state == FAILED:
-        return refuse(Code.WORK_FAILED, standing.note or ended(standing.label))
+        return Refused(standing.note or ended(standing.label), code=Code.WORK_FAILED)
     return {**answer, **_job_asked(job, standing.note), "result": job.result}
 
 
@@ -350,23 +343,20 @@ def run_now(name: str, subject: str = "", *, principal: Principal) -> Job:
     if work.offered:
         principal.require(work.required_capability)
     require(work.needs, subject or None)
-    return run(
-        work.name,
-        work.label,
-        _job_work(work, subject, principal),
-        actor=principal.actor,
-        request={SUBJECT_FIELD: subject},
-    )
+    return _job(run, work, subject, principal)
 
 
-def _job_work(work: OutboundWork, subject: str, principal: Principal) -> Callable[[Progress], dict[str, Any]]:
+def _job(begin: Callable[..., Job], work: OutboundWork, subject: str, principal: Principal) -> Job:
+    """``principal``'s job of ``work`` about ``subject``: on a thread of its own
+    where ``begin`` is the runner's ``start``, to its end here where it is ``run``."""
+
     given = {"subject": subject, "principal": principal}
     takes = declared(work.run, RUN_KEYWORDS)
 
     def job_work(progress: Progress) -> dict[str, Any]:
         return work.run(progress, **{keyword: given[keyword] for keyword in takes}) or {}
 
-    return job_work
+    return begin(work.name, work.label, job_work, principal=principal, request={SUBJECT_FIELD: subject})
 
 
 def _named(name: str) -> OutboundWork:
@@ -431,13 +421,7 @@ def _start(work: OutboundWork) -> bool:
     if broken(work.needs, None) is not None:
         return False
     try:
-        start(
-            work.name,
-            work.label,
-            _job_work(work, "", principal),
-            principal=principal,
-            request={SUBJECT_FIELD: ""},
-        )
+        _job(start, work, "", principal)
     except RecordConflict:
         return False
     return True

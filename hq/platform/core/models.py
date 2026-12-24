@@ -4,6 +4,7 @@ import contextlib
 import functools
 import itertools
 import re
+from collections.abc import Iterable
 from typing import Any, override
 
 from django.conf import settings
@@ -65,6 +66,15 @@ def free_slug(rows: models.Manager[Any], column: str, text: str, fallback: str) 
     if base not in taken:
         return base
     return next(slug for n in itertools.count(2) if (slug := f"{base}-{n}") not in taken)
+
+
+def named_in(column: str, values: Iterable[str]) -> models.Q:
+    """The audit rows whose ``column`` is one of ``values``. Few rows name a
+    record, a device or a connection, and each one's index holds those alone
+    (``AuditLog.Meta``), which SQLite takes only for a query that leaves the
+    blanks out in the index's own words."""
+
+    return models.Q(**{f"{column}__in": list(values)}) & ~models.Q(**{column: ""})
 
 
 class AuditLog(models.Model):
@@ -171,15 +181,17 @@ class AuditLog(models.Model):
         # Ascending: SQLite scans an index either way and keeps the rowid as
         # its last key, so read backwards it is a list's newest first with its
         # id tie-break (sqlite.org/queryplanner.html#_sorting_by_index).
+        # One of a column most rows leave blank holds the rest (``named_in``).
         indexes = [
             models.Index(fields=("created_at",)),
             models.Index(fields=("object_type", "object_id")),
             models.Index(fields=("action",)),
-            models.Index(fields=("connection", "created_at")),
+            models.Index(
+                fields=("connection", "created_at"), name="audit_named_connection", condition=~models.Q(connection="")
+            ),
             models.Index(fields=("actor", "created_at")),
-            models.Index(fields=("device", "created_at")),
-            models.Index(fields=("subject", "created_at")),
-            models.Index(fields=("cause",)),
+            models.Index(fields=("device", "created_at"), name="audit_named_device", condition=~models.Q(device="")),
+            models.Index(fields=("subject", "created_at"), name="audit_named_subject", condition=~models.Q(subject="")),
             models.Index(fields=("trace", "created_at")),
         ]
 
@@ -247,6 +259,7 @@ class AgentAccess(models.Model):
     """The operator's switch pausing every agent. One row at pk=1; no row means not paused."""
 
     paused = models.BooleanField(default=False)
+    # Read by nothing: both go in the release after this one.
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -290,7 +303,7 @@ class AgentIdentity(models.Model):
     granted = models.JSONField(default=list)
     first_seen = models.DateTimeField(default=timezone.now, editable=False)
     last_seen = models.DateTimeField(default=timezone.now)
-    # How its latest token was signed in; blank for one not seen since HQ asked.
+    # Read by nothing: it goes, with its rule and ``AgentSignIn``, in the release after this one.
     signs_in = models.CharField(max_length=16, choices=AgentSignIn.choices, blank=True, default="")
     # A person's stop on this one client, asked on its every call
     # (``agent_access.refusal``): blocked while ``blocked_at`` is set.
@@ -526,6 +539,9 @@ class IdempotencyRecord(models.Model):
     """
 
     actor = models.CharField(max_length=255)
+    # The hash of ``actor``, which answers a key kept while ``actor`` was cut
+    # to its first 255 characters. It goes in the release after this one, its
+    # rule moving to ``actor``.
     actor_sha256 = models.CharField(max_length=64)
     key = models.CharField(max_length=128)
     request_sha256 = models.CharField(max_length=64)
@@ -656,6 +672,7 @@ class Appearance(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="appearance")
     theme = models.CharField(max_length=8, choices=Theme.choices, default=Theme.SYSTEM)
+    # Read by nothing: it goes in the release after this one.
     changed_at = models.DateTimeField(default=timezone.now)
 
     @override
@@ -687,13 +704,17 @@ class Avatar(models.Model):
 
 
 class ReleaseSnapshot(models.Model):
-    """What HQ read of itself once a release of it went live, kept by the
-    release's commit: the readings it was taken from are replaced on every
-    read (``hq.platform.application.release_snapshots``)."""
+    """What HQ kept of a release of it, by the release's commit: each of its
+    ended deployments, and what HQ read of itself once it went live. What
+    both were taken from is replaced on every read
+    (``hq.platform.application.release_snapshots``)."""
 
     commit = models.CharField(max_length=40, primary_key=True)
     taken_at = models.DateTimeField(default=timezone.now)
     readings = StoredJSONField(default=dict, load="hq.platform.application.release_snapshots.loaded")
+    deployments = StoredJSONField(
+        default=list, blank=True, load="hq.platform.application.release_snapshots.deployments"
+    )
 
     class Meta:
         ordering = ("-taken_at",)

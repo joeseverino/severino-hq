@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,77 +53,58 @@ func githubAsideSuites(runs []githubapi.WorkflowRun) map[int]bool {
 	return suites
 }
 
-// branchChecks is the default branch's checks: its head commit's, and the
-// failing jobs of each workflow whose newest run on the branch, at an older
-// commit, failed. A workflow that runs on a schedule, by hand or for some
-// paths fails the branch until a run of it passes, whatever lands after it;
-// the count and the running are the head commit's.
-func (g *githubRepository) branchChecks(ctx context.Context, head string, newest []githubapi.WorkflowRun, aside map[int]bool) (runtime.Checks, error) {
+// headChecks is every check on the default branch's head commit, and why each
+// failing one failed. A job of a workflow whose newest run was at an older
+// commit fails the branch too: that run's own record says it (workflowRuns).
+func (g *githubRepository) headChecks(ctx context.Context, head string, newest []githubapi.WorkflowRun, aside map[int]bool) ([]runtime.CheckRun, map[string]runtime.JobFailure, error) {
 	runs, err := g.checkRuns(ctx, head)
 	if err != nil {
-		return summarizeChecks(nil, aside), err
+		return nil, nil, err
 	}
-	checks := summarizeChecks(runs, aside)
 	// A check run in a workflow run's suite is that run's job, by the same id.
 	workflows := map[int]bool{}
 	for _, run := range newest {
 		workflows[run.CheckSuiteID] = run.CheckSuiteID != 0
 	}
-	failing, failures := map[string]bool{}, map[string]runtime.JobFailure{}
-	said := func(runs []githubapi.CheckRun) ([]string, error) {
-		jobs := []string{}
-		for _, run := range latestChecks(runs, aside) {
-			if githubFailed[string(run.Conclusion)] {
-				jobs = append(jobs, run.Name)
-			}
-		}
-		return jobs, g.failures(ctx, runs, aside, workflows, failures)
-	}
-	jobs, err := said(runs)
-	if err != nil {
-		return checks, err
-	}
-	for _, name := range jobs {
-		failing[name] = true
-	}
-	for _, run := range newest {
-		if run.HeadSha == head || !githubFailed[run.Conclusion] {
-			continue
-		}
-		jobs := []string{}
-		if run.CheckSuiteID != 0 {
-			found, err := g.suiteChecks(ctx, run.CheckSuiteID)
-			if err != nil {
-				return checks, err
-			}
-			if jobs, err = said(found); err != nil {
-				return checks, err
-			}
-		}
-		if len(jobs) == 0 {
-			jobs = []string{run.Name}
-		}
-		for _, name := range jobs {
-			failing[name] = true
+	latest := latestChecks(runs, aside)
+	failures := map[string]runtime.JobFailure{}
+	err = g.failures(ctx, latest, workflows, failures)
+	return checksSaid(latest), stated(failures), err
+}
+
+// checksSaid is each check run as HQ is told of it.
+func checksSaid(runs []githubapi.CheckRun) []runtime.CheckRun {
+	return mapped(runs, func(run githubapi.CheckRun) runtime.CheckRun {
+		return runtime.CheckRun{Name: run.Name, Status: string(run.Status), Conclusion: string(run.Conclusion)}
+	})
+}
+
+// checksFailing is the failing checks among checks by name.
+func checksFailing(checks []runtime.CheckRun) []string {
+	failing := map[string]bool{}
+	for _, check := range checks {
+		if githubFailed[check.Conclusion] {
+			failing[check.Name] = true
 		}
 	}
-	if len(failing) > 0 {
-		checks.State, checks.Failing = "failure", sortedKeys(failing)
-	}
-	checks.Failures = stated(failures)
-	return checks, nil
+	return sortedKeys(failing)
+}
+
+// checksEnded is whether any check is said and every one has ended.
+func checksEnded(checks []runtime.CheckRun) bool {
+	return len(checks) > 0 && !slices.ContainsFunc(checks, func(check runtime.CheckRun) bool { return check.Status != "completed" })
 }
 
 // githubFailuresKept is the most failing jobs a commit's checks say why of,
 // which is the most job logs read for them.
-var githubFailuresKept = api.MustLimit("Checks", "properties", "failures", "maxProperties")
+var githubFailuresKept = api.MustLimit("GitHubRepositoryRecord", "properties", "failures", "maxProperties")
 
 // failures adds why each failing check of runs failed, by its name, until
 // githubFailuresKept are read: each check run in one of the workflows' suites
 // is that run's job, whose log says, read while the round has not spent
 // githubWaitsPast; any other says in its own output.
-func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckRun, aside, workflows map[int]bool, found map[string]runtime.JobFailure) error {
-	for _, run := range latestChecks(runs, aside) {
+func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckRun, workflows map[int]bool, found map[string]runtime.JobFailure) error {
+	for _, run := range runs {
 		_, read := found[run.Name]
 		if len(found) >= githubFailuresKept || read || !githubFailed[string(run.Conclusion)] {
 			continue
@@ -175,14 +157,6 @@ func stated(failures map[string]runtime.JobFailure) map[string]runtime.JobFailur
 	return failures
 }
 
-// checks is a commit's check runs, each standing as its last run did: a rerun
-// that passed is what the commit's state is. A check in a suite aside holds
-// is GitHub's own, and left out.
-func (g *githubRepository) checks(ctx context.Context, sha string, aside map[int]bool) (runtime.Checks, error) {
-	runs, err := g.checkRuns(ctx, sha)
-	return summarizeChecks(runs, aside), err
-}
-
 // checkRuns is every check run on a commit, none for no commit, read once
 // in a repository's read.
 func (g *githubRepository) checkRuns(ctx context.Context, sha string) ([]githubapi.CheckRun, error) {
@@ -216,9 +190,8 @@ func (g *githubRepository) suiteChecks(ctx context.Context, suite int) ([]github
 // runs of its suite, from its commit's where those were read, else from the
 // suite's own.
 func (g *githubRepository) jobsOf(ctx context.Context, run githubapi.WorkflowRun) ([]runtime.CheckRun, map[string]runtime.JobFailure, error) {
-	jobs := []runtime.CheckRun{}
 	if run.CheckSuiteID == 0 {
-		return jobs, nil, nil
+		return []runtime.CheckRun{}, nil, nil
 	}
 	checks, read := g.checksAt[run.HeadSha]
 	if !read {
@@ -227,18 +200,12 @@ func (g *githubRepository) jobsOf(ctx context.Context, run githubapi.WorkflowRun
 			return nil, nil, err
 		}
 	}
-	own := []githubapi.CheckRun{}
-	for _, check := range latestChecks(checks, nil) {
-		if check.CheckSuite.ID == run.CheckSuiteID {
-			own = append(own, check)
-			jobs = append(jobs, runtime.CheckRun{Name: check.Name, Status: string(check.Status), Conclusion: string(check.Conclusion)})
-		}
-	}
+	own := slices.DeleteFunc(latestChecks(checks, nil), func(check githubapi.CheckRun) bool { return check.CheckSuite.ID != run.CheckSuiteID })
 	failures := map[string]runtime.JobFailure{}
-	if err := g.failures(ctx, own, nil, map[int]bool{run.CheckSuiteID: true}, failures); err != nil {
+	if err := g.failures(ctx, own, map[int]bool{run.CheckSuiteID: true}, failures); err != nil {
 		return nil, nil, err
 	}
-	return jobs, stated(failures), nil
+	return checksSaid(own), stated(failures), nil
 }
 
 // latestChecks is the last run of each check by name, in the order each name
@@ -265,75 +232,30 @@ func latestChecks(runs []githubapi.CheckRun, aside map[int]bool) []githubapi.Che
 	return found
 }
 
-func summarizeChecks(runs []githubapi.CheckRun, aside map[int]bool) runtime.Checks {
-	latest := latestChecks(runs, aside)
-	failing, names := map[string]bool{}, map[string]bool{}
-	running := 0
-	for _, run := range latest {
-		name := run.Name
-		if githubFailed[string(run.Conclusion)] {
-			failing[name] = true
-		}
-		if githubRunning[string(run.Status)] {
-			running++
-		}
-		if name != "" {
-			names[name] = true
-		}
-	}
-	state := ""
-	switch {
-	case len(failing) > 0:
-		state = "failure"
-	case running > 0:
-		state = "pending"
-	case len(latest) > 0:
-		state = "success"
-	}
-	return runtime.Checks{State: state, Total: len(latest), Failing: sortedKeys(failing), Running: running, Names: sortedKeys(names)}
-}
-
-// pullChecks reads, for an update's open pull request, the files it changes,
-// what its updater's run could not update while its checks fail, and the
-// images it moves where compose holds the repository's Compose files; it
-// answers the check names the newest pull request runs: what a pull request
+// pullChecks reads, for an update's open pull request, what its updater's run
+// could not update while its checks fail, and the images its files move where
+// compose holds the repository's Compose files; it answers the check names the newest pull request runs: what a pull request
 // is checked by, for the rules to require.
 func (g *githubRepository) pullChecks(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord, compose []string) ([]string, error) {
 	for i := range pulls {
 		if pulls[i].Head == "" || !isUpdateBranch(pulls[i].Branch) {
 			continue
 		}
-		if pulls[i].Checks != nil && pulls[i].Checks.State == "failure" {
+		if len(checksFailing(pulls[i].CheckRuns)) > 0 {
 			var err error
 			if pulls[i].ArtifactProblem, err = g.artifactProblem(ctx, pulls[i]); err != nil {
 				return nil, err
 			}
 		}
-		files, err := json200(g.api.PullsListFilesWithResponse(ctx, g.owner, g.repo, strconv.Itoa(pulls[i].Number), &githubapi.PullsListFilesParams{PerPage: new(githubPullFilesPage)}))
-		if err != nil {
-			return nil, err
-		}
-		pulls[i].Files = new(pullFiles(files))
-		whole, err := json200(g.api.PullsGetWithResponse(ctx, g.owner, g.repo, strconv.Itoa(pulls[i].Number)))
-		if err != nil {
-			return nil, err
-		}
-		pulls[i].ChangedFiles = whole.ChangedFiles
-		if compose != nil {
+		if compose != nil && pulls[i].Files != nil {
 			pulls[i].Apps = new(g.appChanges(ctx, pulls[i], compose))
 		}
 	}
-	if len(pulls) == 0 || pulls[0].Checks == nil {
-		return []string{}, nil
+	names := map[string]bool{}
+	for _, pull := range pulls[:min(1, len(pulls))] {
+		for _, check := range pull.CheckRuns {
+			names[check.Name] = true
+		}
 	}
-	return pulls[0].Checks.Names, nil
-}
-
-func pullFiles(entries []githubapi.DiffEntry) []runtime.PullFile {
-	found := []runtime.PullFile{}
-	for _, entry := range entries {
-		app, _ := appDirectory(entry.Filename)
-		found = append(found, runtime.PullFile{Path: entry.Filename, Status: string(entry.Status), Additions: entry.Additions, Deletions: entry.Deletions, App: app})
-	}
-	return found
+	return sortedKeys(names), nil
 }

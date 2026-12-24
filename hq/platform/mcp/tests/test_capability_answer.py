@@ -11,7 +11,9 @@ from pydantic import ValidationError
 
 from hq.platform.api.tests.doors import Caller, at_the_door, each_door
 from hq.platform.application import capabilities
-from hq.platform.application.capabilities import InvalidCapabilityQuery, describe_capabilities
+from hq.platform.application.capabilities import describe_capabilities
+from hq.platform.application.integration_specs import IDEMPOTENCY_FIELD, IDEMPOTENCY_FIELD_SCHEMA
+from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.resources import describe_resources
 from hq.platform.application.security import Principal, operator_capabilities
 from hq.platform.core.testing import MCP_READER
@@ -95,8 +97,8 @@ class CapabilityAnswerTests(TestCase):
         acting = {entry["name"] for entry in self.whole if entry["resource"] == "infrastructure"}
         self.assertEqual(names(resource="infrastructure"), acting)
         for refused, arguments in (
-            (InvalidCapabilityQuery, {"name": "Infrastructure!"}),
-            (InvalidCapabilityQuery, {"resource": "example.nothing"}),
+            (HostRefusal, {"name": "Infrastructure!"}),
+            (HostRefusal, {"resource": "example.nothing"}),
             (ValidationError, {"name": 5}),
         ):
             with self.subTest(arguments=arguments), self.assertRaises(refused):
@@ -104,6 +106,12 @@ class CapabilityAnswerTests(TestCase):
 
     def test_every_narrowed_schema_reads_as_its_whole_one_with_each_definition_held_once(self):
         whole = {entry["name"]: entry["input_schema"] for entry in self.whole}
+        for entry in self.whole:
+            # A change is told of the retry key it takes in its payload, and a read of none.
+            if entry["effect"].changes:
+                schema = whole[entry["name"]]
+                keyed = {**schema.get("properties", {}), IDEMPOTENCY_FIELD: IDEMPOTENCY_FIELD_SCHEMA}
+                whole[entry["name"]] = {**schema, "properties": keyed}
         for segment in sorted({name.split(".")[0] for name in whole}):
             answer = self._answered(name=segment)
             definitions = answer.get("$defs", {})

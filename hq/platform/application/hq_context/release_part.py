@@ -54,12 +54,10 @@ class Release:
 
     @property
     def verification(self) -> Phrase:
-        """What production's deploy found of its image's signature, in the words its
-        container says it (``Repository.verification_said``)."""
+        """What the deploy of the release production runs found of its image's
+        signature, in the words its container says it (``Repository.verification_said``)."""
 
-        if self.repository is None or not self.repository.production:
-            return Phrase("No deploy recorded")
-        return self.repository.verification_said or Phrase("No verification recorded")
+        return (self.repository and self.repository.verification_said) or Phrase("No verification recorded")
 
     @property
     def head(self) -> str:
@@ -229,7 +227,7 @@ class RunningRelease(TypedDict):
     revision: Annotated[str, Describe("The commit it is released as, in full; empty for a build that names none.")]
     source: Annotated[str, Describe("The address of the repository it is built from; empty when not known.")]
     verification: Annotated[
-        str, Describe("Whether production's last deploy found its image's signature good, in a few words.")
+        str, Describe("What the deploy of the release production runs found of its image's signature, in a few words.")
     ]
     behind: Annotated[
         bool | None,

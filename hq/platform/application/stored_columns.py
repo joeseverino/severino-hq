@@ -34,9 +34,7 @@ from django.core.validators import (
     RegexValidator,
     URLValidator,
 )
-from django.db.models import CharField, DecimalField, F, FloatField, IntegerField, JSONField, Q, TextField
-from django.db.models.constants import LOOKUP_SEP
-from django.db.models.expressions import BaseExpression
+from django.db.models import CharField, DecimalField, FloatField, IntegerField, JSONField, TextField
 from pydantic import Field, GetCoreSchemaHandler, GetJsonSchemaHandler, TypeAdapter
 from pydantic_core import CoreSchema
 
@@ -161,30 +159,9 @@ def row_rules(command_type: type) -> tuple[tuple[str, Between], ...]:
         return ()
     said: dict[str, list[str]] = {}
     for rule in model._meta.constraints:
-        if isinstance(rule, Rule) and rule.field and _columns(rule.condition) - {rule.field}:
+        if isinstance(rule, Rule) and rule.field and rule.condition.referenced_base_fields - {rule.field}:
             said.setdefault(rule.field, []).append(str(rule.violation_error_message))
     return tuple((item.name, Between(tuple(said[item.name]))) for item in fields(command_type) if item.name in said)
-
-
-def _columns(node: Any) -> set[str]:
-    """The columns a rule's condition names, in its lookups and its expressions."""
-
-    if isinstance(node, Q):
-        # A child is a (lookup, value) pair, whose value may itself be a
-        # tuple (an ``__in`` lookup's), or a Q or expression of its own.
-        return set().union(
-            *(
-                {child[0].split(LOOKUP_SEP)[0]} | _columns(child[1]) if isinstance(child, tuple) else _columns(child)
-                for child in node.children
-            )
-        )
-    if isinstance(node, tuple | list):
-        return set().union(*map(_columns, node))
-    if isinstance(node, F):
-        return {node.name.split(LOOKUP_SEP)[0]}  # type: ignore[attr-defined]  # django-stubs leaves out F.name
-    if isinstance(node, BaseExpression):
-        return set().union(*map(_columns, node.get_source_expressions()))
-    return set()
 
 
 def stored_rules(command_type: type) -> tuple[tuple[str, Any], ...]:

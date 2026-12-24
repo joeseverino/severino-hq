@@ -444,7 +444,7 @@ OBSERVATIONS = (
         "cloudflare_api",
         "Worker",
         WorkerRecord,
-        requires=(Cloudflare.WORKERS_SCRIPTS_READ, Cloudflare.ACCOUNT_ANALYTICS_READ),
+        requires=(Cloudflare.WORKERS_SCRIPTS_READ,),
         parts=(
             ReadingPart("invocations", "Worker invocations", (Cloudflare.ACCOUNT_ANALYTICS_READ,)),
             # The Analytics Engine SQL API takes the same permission
@@ -501,7 +501,7 @@ OBSERVATIONS = (
         "cloudflare_api",
         "Access service token",
         AccessServiceTokenRecord,
-        requires=(Cloudflare.ACCESS_SERVICE_TOKENS_READ, Cloudflare.ACCESS_APPS_AND_POLICIES_READ),
+        requires=(Cloudflare.ACCESS_SERVICE_TOKENS_READ,),
         parts=(ReadingPart("apps", "Applications admitting it", (Cloudflare.ACCESS_APPS_AND_POLICIES_READ,)),),
         title=lambda record: record.name,
         relation="Let in by service token",
@@ -545,11 +545,7 @@ OBSERVATIONS = (
         "cloudflare_api",
         "Redirect",
         RedirectRecord,
-        requires=(
-            Cloudflare.ZONE_READ,
-            Cloudflare.SINGLE_REDIRECT_READ,
-            Cloudflare.PAGE_RULES_READ,
-        ),
+        requires=(Cloudflare.ZONE_READ,),
         parts=(
             ReadingPart("rules", "Redirect rules", (Cloudflare.SINGLE_REDIRECT_READ,)),
             ReadingPart("page_rules", "Page rules", (Cloudflare.PAGE_RULES_READ,)),

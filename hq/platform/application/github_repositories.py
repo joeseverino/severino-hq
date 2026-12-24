@@ -28,15 +28,13 @@ from hq.domains.control_plane.observations.github import (
     CODE_SCANNING_ALERT_EVENT,
     FULL_READ_EVERY,
     PROVIDER,
-    CheckRun,
     ComposeImage,
     HostBuild,
-    JobFailure,
-    PullRequestRecord,
     ReleasePull,
     RepositoryRecord,
     WorkflowRunRecord,
 )
+from hq.domains.control_plane.observations.github_pulls import CheckRun, JobFailure, PullRequestRecord
 from hq.platform.application.json_schemas import MESSAGE
 
 lazy from .facts import last_held
@@ -164,9 +162,9 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
                 "fingerprint": record.fingerprint,
                 "due": due(name, record.read_at, now),
                 "failures": _failures(
-                    record.checks.failures,
+                    record.failures,
                     *(run.failures for run in runs.get(name, [])),
-                    *(pull.checks.failures for pull in open_pulls if pull.checks),
+                    *(pull.failures for pull in open_pulls),
                 ),
                 "pulls": [
                     {

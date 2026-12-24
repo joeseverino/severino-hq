@@ -42,7 +42,7 @@ from . import database, speculation, tracing
 from .attribution import OperationContext, bound
 from .audit_words import REDACTED, changes_said, who
 from .facets import Facet, Timing, as_metadata as facet_metadata
-from .models import AuditLog, object_type_label
+from .models import AuditLog, named_in, object_type_label
 from .sqlite.base import Stale
 
 if TYPE_CHECKING:
@@ -387,6 +387,7 @@ def register_audit(
     subject: Callable[[Any], Reference] | None = None,
     named: Callable[[Any], str] | None = None,
     own: Callable[[Any], bool] | None = None,
+    unrecorded: Callable[[Any], bool] | None = None,
     required: bool = False,
 ) -> None:
     """Register a model so create/update/delete events land in the audit log.
@@ -398,7 +399,9 @@ def register_audit(
     a row is about (the instance itself where its model declares
     ``referable``), `named` what a person calls an instance whose own name is
     a key they do not know it by, `own` whether HQ made an instance of its own
-    accord, which is no event: what came of it is. `required` fails the save
+    accord, which is no event: what came of it is. `unrecorded` whether
+    nothing done to an instance is an event, its change and its end included.
+    `required` fails the save
     with its row, for a change that must not commit unrecorded.
     """
 
@@ -432,7 +435,8 @@ def register_audit(
 
     @receiver(post_save, sender=model, weak=False, dispatch_uid=AUDIT_DISPATCH_UID)
     def _on_save(instance, created, **kwargs):
-        if created and own is not None and own(instance):
+        mine = own if created else None
+        if any(asked is not None and asked(instance) for asked in (mine, unrecorded)):
             instance._audit_snapshot = _capture(instance, names)
             return
         changes = {}
@@ -477,6 +481,8 @@ def register_audit(
     def _on_delete(instance, **kwargs):
         # What going away meant, when the one removing it knows: a read request
         # answered, a declaration forgotten. "Deleted" otherwise.
+        if unrecorded is not None and unrecorded(instance):
+            return
         _record(
             AuditLog.Action.DELETED,
             type_label,
@@ -856,7 +862,12 @@ def last_activity(connections: Iterable[str]) -> dict[str, AuditLog]:
     refs = {ref for ref in connections if ref}
     if not refs:
         return {}
-    latest = AuditLog.objects.filter(connection__in=refs).values("connection").annotate(last=Max("pk")).values("last")
+    latest = (
+        AuditLog.objects.filter(named_in("connection", refs))
+        .values("connection")
+        .annotate(last=Max("pk"))
+        .values("last")
+    )
     return {
         event.connection: event
         for event in AuditLog.objects.filter(pk__in=latest).only(

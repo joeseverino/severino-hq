@@ -141,7 +141,7 @@ class TopologyWindowTests(TestCase):
         (node,) = [node for node in derive_topology(principal=web_principal(user)).nodes if node.pageviews]
 
         with mock.patch("hq.domains.control_plane.topology_views.HOST_TRAFFIC_DAYS", 30):
-            body = self.client.get(reverse("control_plane:topology_node"), {"node": node.id})
+            body = self.client.get(reverse("control_plane:topology_node", args=[node.id]))
 
         self.assertIn("in the last 30 days", text(body))
 

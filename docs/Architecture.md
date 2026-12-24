@@ -398,7 +398,9 @@ Six rules keep a page from waiting on a writer:
 A running HQ reports the same per request. Every response carries
 `Server-Timing: app;dur=<ms>`, and the access log line (`severino.request`,
 `duration_ms`) is written from the same measurement. A request at or over
-`SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning.
+`SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning, which
+names the derivations it `ran`, `awaited` from another thread and was served
+while `refreshing`, as its `Server-Timing` does.
 
 `hq/platform/core/tests/test_page_budgets.py` pins what each page's whole
 response costs against the same seed, at two sizes where a per-row read would
@@ -811,43 +813,63 @@ group beside the registry scopes. Email and message text are searched on the
 contacts page.
 
 Ranking is stated once, in the backend: FTS5's `rank` (bm25, lower is better),
-then object id compared as text, numbered per scope with `ROW_NUMBER()`. Equal
-ranks order by object id as text (`10` before `9`), one rule for every scope.
+then the newest first, numbered per scope with `ROW_NUMBER()`.
 
-`global_search` asks it about every permitted scope in one query and keeps each
-scope's first hits. It reads their `snippet()` from a second reference to the
-FTS table, because an FTS5 auxiliary function is only valid in the query that
-reads the table with `MATCH`. A scope with no hit costs no record fetch.
+`global_search` asks it about every permitted scope in one statement and keeps
+each scope's first hits. It reads their `snippet()` from a second reference to
+the FTS table, because an FTS5 auxiliary function is only valid in the query
+that reads the table with `MATCH`. A scope with no hit costs no record fetch.
 
 A searched list annotates each row with its position among the hits
 (`_search_rank`, NULL for a non-hit). It does so through a subquery whose
-ranking is materialized once, so the statement has three parameters whether
-three rows match or five thousand.
+ranking is materialized once, so the statement has the same few parameters
+whether three rows match or five thousand.
 
-Without the FTS table there is no rank. The ORM fallback matches by substring,
-and a list falls back to primary-key order.
-
-`search_index.SearchDocument` is a derived projection. On SQLite an FTS5
-external-content table indexes it with Unicode tokenization and 2-, 3- and
-4-character prefix indexes. A row holds a record's title, its identifiers
+**What the index reads.** Three columns: a record's title, its identifiers
 (`SearchDefinition.identifiers`: a slug, a path, an account's digits) and its
-words (`SearchDefinition.fields`) as three columns. A query matches any of
-them, and a hit's snippet is cut from its words alone, so an identifier is
-found and never shown as the passage that matched. A migration of
-`search_index` leaves every row to be drawn again from its record, since a
-migration's own models know only the schema of their moment. That work grows
-with every record HQ holds, so no boot waits on it: once HQ serves, the host's
-own `search.reproject` job draws the rows in batches, each in a transaction of
-its own, as Discourse rebakes its posts, while search answers from the rows as
-they stand (`search_index.services.reproject`). It is due from the latest
-`search_index` migration's apply until a reprojection asked for after it
-succeeds (`OutboundWork.due_at_start`). The index scrubs a word a change takes
-out as the row is written (FTS5's `secure-delete`), which on a large index is
-nearly all a redraw costs, so a redraw scrubs once at its end, in short steps
-(`SearchBackend.scrubbed_after`). Triggers keep the FTS structure atomic with
-projection writes, and domain-model signals keep the projection atomic with the
-record, so a rollback removes all three changes. The backend is replaceable
-without changing table views, query parameters, CLI output or models.
+words (`SearchDefinition.fields`). A query matches any of them, and a hit's
+snippet is cut from its words alone, so an identifier is found and never shown
+as the passage that matched.
+
+A record named by its own text columns, in a table SQLite numbers itself, is
+searched **in place** (`search_index.in_place`): the index holds no copy of its
+text. `SearchDefinition.words` says each column as SQL reads it from the row,
+and works that out from the declaration, so a new log is searched in place
+unless its author writes words of their own in Python. A log whose words are
+worked out from its columns (the audit log's, an event's) says them there. HQ
+makes of it a view, an FTS5 table that reads the view (external content), and
+triggers on the table that file each row as it is written. A row is therefore
+found whatever stored it, `bulk_create` and SQL by hand included, and it and
+its words commit or roll back together. A row an audit guard refuses to change
+stays filed as it was, since the refusal takes the whole statement back.
+
+These are made after each migrate, as the audit log's guard is. Each is
+compared with what the database holds, and one that does not stand exactly as
+declared is built again from its table in the same transaction: on a database
+restored from before it, after an older release's, after a migration that made
+its table anew, and when its declared words change. It reads the whole table,
+so a declaration that changes the log's words costs that start a few seconds.
+A schema change that takes something of a table away drops the views of that
+table and their triggers first, since SQLite refuses to rename a table while a view names one that is
+gone (`sqlite.base.DatabaseSchemaEditor`).
+
+Any other record's words are Python's (a declaration's spec, a name through a
+relation): `search_index.SearchDocument` holds a row **drawn** of each, kept by
+the model's signals, which `bulk_create` does not send. A migration of
+`search_index` leaves every drawn row to be drawn again from its record, since
+a migration's own models know only the schema of their moment. No boot waits on
+it: once HQ serves, the host's own `search.reproject` job draws the rows in
+batches, each in a transaction of its own, as Discourse rebakes its posts, while
+search answers from the rows as they stand (`search_index.services.reproject`).
+It removes the rows of a record no longer drawn the same way. It is due from the
+latest `search_index` migration's apply until a reprojection asked for after it
+succeeds, and at any start that finds a row no signal keeps, such as an older
+release's copy of the audit log (`OutboundWork.due_at_start`).
+
+Every index scrubs a word a change takes out as the row is written (FTS5's
+`secure-delete`). On a large index that is nearly all a redraw costs, so a
+redraw builds the index of the drawn rows again at its end
+(`SQLiteFTS5Backend.scrubbed_after`).
 
 ```bash
 printf '%s' '{"tool":"list_resource","arguments":{"name":"projects","filters":{"query":"certificate automation"}}}' | mise run manage --scratch -- hq_call
@@ -1068,11 +1090,14 @@ management commands are break-glass recovery, not a second transport.
 1. Define the typed command and result in `hq/platform/application/`; a plain
    record domain declares `records` instead ([New Domain](New-Domain.md)).
 2. Implement validation, authorization, locking, persistence and audit there.
-   It refuses with a host refusal from `record_errors.py` (`not_found`,
-   `conflict`, `precondition`, `invalid_material`, `invalid_input`). Every
-   adapter answers with its reason as it stands: a `Sentence`, which mypy
-   holds to words HQ wrote (`tools/lint/mypy_sentence.py`), never a request's
-   or a dependency's text. Any other exception's text stays inside HQ.
+   It refuses by raising a host refusal from `record_errors.py` (`not_found`,
+   `conflict`, `precondition`, `invalid_material`, `invalid_input`), which
+   carries the one typed value of a refusal, `Refused`: its code, its words,
+   what gets past it and how long to wait. The runner answers that value, and
+   each door turns it into its own answer once. The words are a `Sentence`,
+   which mypy holds to what HQ wrote (`tools/lint/mypy_sentence.py`), never a
+   request's or a dependency's text. Any other exception's text stays inside
+   HQ.
 3. Register it. The web form, API, MCP and CLI derive from the registry; add an
    adapter only where one needs translating.
 4. Prove rollback and the relevant idempotency, permission and conflict cases.
@@ -1381,7 +1406,10 @@ writes nothing to its playbook's record: a `status` is refused, and it
 carries no tasks, which its renewals already said. Each changed or failed
 task is an audit row under the run's own id that leads back to the ask, and
 the run's end is one DONE or FAILED row (`audit.work_ended`), as a job's is,
-never a change to its record's state.
+never a change to its record's state. Every operation ends through
+`resource_operations.end`, which writes that row, closes its workflow and rings
+the next run. A cancelled one is DONE and says "Cancelled", and why where HQ
+called it off, whoever cancelled it and whether or not it had started.
 
 A run ends when its playbook does, as an AWX job does. A playbook that
 starts a long unit waits for it (`systemctl start --wait`), under its
@@ -1849,7 +1877,8 @@ so it applies nothing. Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_sources.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
 after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
-stands at Approve while that preview's `host.recap` says a task would change
+stands at Approve while that preview's `host.recap` says a task would change,
+or tells nothing of a machine the preview ran on (`host_recap.would_change`),
 and it is still a preview of the playbook as adopted now
 (`automation_verdict.outdated`), and raises a finding until the apply queued
 once for that preview runs. A preview of a playbook adopted anew since offers
@@ -1888,11 +1917,12 @@ A workflow HQ declares (`sequences.SequenceSpec`) has instances, each named
 `<workflow>:<key>`: an update by its identity, a certificate by its record, a
 finding a run is pressed from by the finding's key. Each time through one is a
 `WorkflowInstance` row, opened as the first work is asked in it
-(`instance_rows.opened`), which says what it is titled, who asked, what it
-changes and what it acts on for good. One instance of a workflow and key is
-open at a time. While it is open its steps are read live; it ends when its own
-steps do, where the fact that ends it arrives (`instance_rows.close_ended`),
-and keeps them as they were last said. Its page is at its id, so the address
+(`instance_rows.opened`), which says the finding it was started from, who
+asked, what it changes and what it acts on for good. One instance of a workflow
+and key is open at a time. While it is open its name, unless a finding gave it
+one, and its steps are read live, so it is never called by a step it has left
+(`SequenceSpec.live`); it ends when its own steps do, where the fact that ends
+it arrives (`instance_rows.close_ended`), and keeps both as they were last said. Its page is at its id, so the address
 an approval opened is the whole workflow's for good. A record that is its own
 instance (a unit, a certificate, a deploy) has its record's page.
 
@@ -2030,7 +2060,8 @@ controller takes, is cancelled through `automation.run.cancel`, by its
 for, from its row on Runs, its own page or its approval's card, and an
 agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
-worker, and to its lease. A
+worker, and to its lease: cancelling one whose lease ran out answers it as that
+ended it, or cancels it where it was put back to wait. A
 held run is measured against the playbook as adopted, its parameters as
 validated and its hosts as they resolve then (`CapabilitySpec.change`). So a
 new revision, a parameter that validates to another value, or a host that now
@@ -2135,7 +2166,7 @@ the merge.
 
 What follows a step is declared on the step, by the action of its work
 (`StepSpec.then`), and `follow` asks it as a worker claims that work and again
-once it ends, however it ended (`_end`). What the work hands on is held by its
+once it ends, however it ended (`resource_operations.end`). What the work hands on is held by its
 instance, by that work's id (`Flow.hands`, `instance_rows.handed`), so a later
 press changes nothing an earlier one fixed. A merge GitHub refused is asked again by the next approval at the
 same head, and the controller reads the pull request and refuses a merge into
@@ -2354,8 +2385,8 @@ seen, and never as the controller. One never seen, or not seen within two of its
 while it holds no run's lease, is absent (`cadence.automation_standing`).
 While the read profile's is absent no scan is asked for; while any profile's
 is, each run of that profile is refused with the reason, one already waiting
-reads "Not started", and the finding `automation-worker-absent` says how to
-set it up, once for the read profile's, whose absence is every other's. The
+reads "Not started" and waits until the worker returns, and the finding
+`automation-worker-absent` says how to set it up, once for the read profile's, whose absence is every other's. The
 Playbooks page and the HQ page's Jobs section show each profile's worker,
 whether it reports, its last claim and the machines its logins reach
 (`automation_workers.profile_workers`).

@@ -35,16 +35,12 @@ from .ui import counted, ended
 lazy from .capabilities import Consented
 lazy from .infrastructure import ManagedResourceCommand, managed, save_managed_resource, suggest_key
 lazy from .resource_operations import request_removal
-lazy from .zone_insights import SSL_MODES, stronger_postures, tls_mode, zone_postures
+lazy from .zone_insights import SSL_MODES, stronger_postures, tls_mode, tls_version, zone_postures
 lazy from .zones import find_zone
 
 RAISE_TLS = "infrastructure.zone.tls.update"
 CLEAR_CHALLENGES = "infrastructure.zone.challenges.delete"
 STRICT_TAKES_DOWN = "Strict encryption takes any site on {zone} down whose origin lacks a valid certificate."
-
-
-def _version(found: dict) -> tuple[int, ...]:
-    return tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
 
 
 def _raised(zone: ManagedResource) -> Change:
@@ -60,7 +56,7 @@ def _raised(zone: ManagedResource) -> Change:
     _rank, _best, target = max(stronger, key=lambda each: each[0])
     mine = postures[name]
     mode = max(tls_mode(mine), tls_mode(target), key=SSL_MODES.index)
-    minimum = max(mine, target, key=_version).get("min_tls_version")
+    minimum = max(mine, target, key=tls_version).get("min_tls_version")
     if not minimum:
         raise PolicyError("HQ has not read the minimum TLS version of either domain.")
     holds = {"zone": name, "ssl": tls_mode(mine), "min_tls_version": mine.get("min_tls_version", "")}

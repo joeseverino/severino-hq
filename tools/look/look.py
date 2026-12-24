@@ -38,9 +38,11 @@ from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
 from tools.browser.gate import ACTION_WITHIN, MACHINE, BrowserGate, findings_in
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.policy import LIFTED
+from tools.browser.probes.settle import FINISH_TRANSITIONS
 from tools.browser.shots import add_css
 from tools.browser.stress import stress_pages
 from tools.browser.survey import example_page, examples, survey_checks
+from tools.browser.widths import viewport
 from tools.demo_pages import LANDED
 from tools.gate.verdict import DETAIL, RERUN
 from tools.look import changed
@@ -67,6 +69,8 @@ from tools.look.base import (
     DRAWN_ONLY_HERE,
     BaseUnfit,
     _its_own,
+    commit_asked,
+    committed_at,
     drawn_at_base,
     look_at,
 )
@@ -216,7 +220,12 @@ class Look(States):
     @classmethod
     @override
     def setUpClass(cls):
-        cls.clock_at = float(_asked().text(_CLOCK) or round(time.time()))
+        ref = _asked().text("base")
+        try:
+            began = committed_at(commit_asked(ref)) if ref else round(time.time())
+        except AssertionError as refused:
+            cls.refuse(str(refused))
+        cls.clock_at = float(_asked().text(_CLOCK) or began)
         # Django's clock starts where the browser's is held, so a base and
         # this run draw the same moments.
         clock_from(datetime.fromtimestamp(cls.clock_at, UTC))
@@ -240,7 +249,7 @@ class Look(States):
             asked.probe_source,
             asked.probe_arg,
         )
-        if ref := _asked().text("base"):
+        if ref:
             try:
                 cls.base_look = cls.enterClassContext(look_at(ref, cls.rule_asked(), cls.clock_at))
             except AssertionError as refused:
@@ -426,15 +435,18 @@ class Look(States):
 
     @override
     def open(self, name, width):
+        # Its gate loads a page without script once, at the narrowest width it
+        # judges, and resizes it for the rest (``across``), so a look does too.
+        first = width if self.runs_script else min(width, *self.judged_as(name).widths)
         self.on_demo = is_demo(name)
         if is_estate(name) or self.on_demo:
-            self.visit(self.addresses[name], width)
+            self.visit(self.addresses[name], first)
         elif is_post(name):
             self.sending = posted(name)
-            self.visit(self.addresses[name], width)
+            self.visit(self.addresses[name], first)
         else:
             self.on_estate = False
-            super().open(name, width)
+            super().open(name, first)
             if example := self.examples.get(name):
                 self.set_up_example(example)
         # The viewer mounts on its root wherever a page carries one: the
@@ -446,6 +458,9 @@ class Look(States):
         if self.sheet:
             add_css(self.page, self.sheet)
             self.settle()
+        if first != width:
+            self.page.set_viewport_size(viewport(width))
+            self.page.evaluate(FINISH_TRANSITIONS)
 
     @override
     def premise_on(self, path):

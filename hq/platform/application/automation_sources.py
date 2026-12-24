@@ -33,13 +33,13 @@ lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KI
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
 
-from .asks import DONE, IDLE, Standing
+from .asks import DONE, IDLE, RUNNING, Standing
 from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
 from .findings.steps import Do, Yours
-from .host_recap import RECAP, RECAP_KIND
-from .labels import dotted, short_commit
+from .host_recap import Changes, InSync, NotTold, would_change
+from .labels import short_commit
 from .linked import Linked
 from .page_body import Notice
 from .projection import projected, read_once
@@ -61,6 +61,7 @@ lazy from .automation_runs import (
     queue_own,
     reads,
     resource_key,
+    run_title,
 )
 lazy from .automation_verdict import OUTDATED, outdated
 lazy from .automation_workers import machines_cell
@@ -586,28 +587,14 @@ class HeadWay:
         preview = self.asked[0]
         return preview is not None and outdated(preview.input or {})
 
-    @property
-    def passed(self) -> bool:
-        preview = self.stands[0]
-        return preview is not None and preview.state == DONE and not self.outdated
-
     @cached_property
-    def changes(self) -> str:
-        """What its passed preview says would change on each machine, "" where nothing would."""
+    def told(self) -> InSync | Changes | NotTold | None:
+        """What its preview says would change, None until one of its playbook as adopted now passed."""
 
-        preview = self.asked[0]
-        if preview is None:
-            return ""
-        return str(
-            dotted(
-                *(
-                    RECAP_KIND.says(record).clause
-                    for each in stated(preview.result or {})
-                    if each["kind"] == RECAP
-                    for record in each["records"]
-                )
-            )
-        )
+        preview, standing = self.asked[0], self.stands[0]
+        if preview is None or standing is None or standing.state != DONE or self.outdated:
+            return None
+        return would_change((preview.input or {}).get("hosts") or (), stated(preview.result or {}))
 
 
 def _preview(way: HeadWay) -> Read | None:
@@ -619,23 +606,27 @@ def _preview(way: HeadWay) -> Read | None:
     if way.outdated:
         return Read(Standing(IDLE, OUTDATED, url=run_url(str(preview.pk))))
     standing = way.stands[0] or Standing(IDLE)
-    if not way.passed:
-        return Read(standing)
-    return Read(replace(standing, note=way.changes, word="Passed" if way.changes else "In sync"))
+    match way.told:
+        case None:
+            return Read(standing)
+        case InSync():
+            return Read(replace(standing, note="", word="In sync"))
+        case Changes(said) | NotTold(said):
+            return Read(replace(standing, note=said, word="Passed"))
 
 
 def _approve(way: HeadWay) -> Read | None:
     if not way.head:
         return None
     preview, apply = way.asked
-    if preview is None or not way.passed:
+    if preview is None or way.told is None:
         return Read(Standing(IDLE))
-    if not way.changes:
+    if isinstance(way.told, InSync):
         return Read(Standing(DONE, word="Nothing to approve", ended=preview.completed_at))
     if apply is not None:
         return Read(Standing(DONE, word="Approved", ended=apply.created_at))
-    # Its preview's page shows what would change, beside the press that applies it.
-    return Read(Standing(IDLE, way.changes, url=run_url(str(preview.pk))), yours=True)
+    # Its preview's page shows what would change, or all it left, beside the press that applies it.
+    return Read(Standing(IDLE, way.told.said, url=run_url(str(preview.pk))), yours=True)
 
 
 def _apply(way: HeadWay) -> Read | None:
@@ -644,9 +635,19 @@ def _apply(way: HeadWay) -> Read | None:
     apply = way.stands[1]
     if apply is not None:
         return Read(apply)
-    if way.stands[0] is None or not way.passed or way.changes:
+    if way.stands[0] is None or not isinstance(way.told, InSync):
         return Read(Standing(IDLE))
     return Read(Standing(DONE, word="Nothing to apply", ended=way.stands[0].ended))
+
+
+def _about(way: HeadWay) -> str:
+    """Its playbook's run as it stands now: a preview until that passed with
+    something to apply, or not telling, then the run that applies it, asked
+    for or yet to be."""
+
+    applies = way.asked[1] is not None or isinstance(way.told, Changes | NotTold)
+    operation = str((way.record.spec or {}).get("operation", ""))
+    return run_title(operation, automation_adoption.playbook_titles(), check=bool(way.head) and not applies)
 
 
 def _at(key: str, revision: str) -> str:
@@ -779,7 +780,7 @@ APPLY = StepSpec("Apply", _apply, HOST, asked=PERSON)
 HEAD = SequenceSpec(
     "head_apply",
     (PREVIEW, APPROVE, APPLY),
-    about=lambda way: "Apply the new head",
+    about=_about,
     record=OPERATION_KIND,
     subject=lambda filed: HeadWay(filed.record),
     # Its preview and its apply each ran at the head they name.
@@ -796,6 +797,10 @@ HEAD = SequenceSpec(
         "adopted": Example(
             "head-previewed-then-adopted", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
         ),
+        # HQ's preview passed and what it stated never reached HQ, so what would change is not known: yours to decide.
+        "untold": Example("head-untold", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
+        # HQ's preview passed with changes and ended, and the apply a person asked for from it runs.
+        "applying": Example("head-applying", "automation-homelab-host_apply", APPLY, RUNNING, row="waiting"),
     },
 )
 RULES = HEAD.rules()

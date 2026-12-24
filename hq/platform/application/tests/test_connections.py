@@ -29,7 +29,7 @@ from ..cadence import ControllerSweepCommand, request_controller_sweep
 from ..connections.catalog import connection_catalog
 from ..connections.context import connections_context
 from ..connections.lifecycle import Lifecycle
-from ..connections.reachable import connection_readings, connections_for, reachable_through
+from ..connections.reachable import connections_for, reachable_through
 from ..derivation_testing import frozen
 from ..naming import name_context
 from ..outward_links import link_choices, outward_links
@@ -309,6 +309,13 @@ class SeedTests(TestCase):
         # An address, since Nginx has never heard of the machine's name.
         self.assertEqual((proxy["forward_host"], proxy["forward_port"]), ("10.0.0.9", 8099))
         self.assertNotIn("forward_host", seeded("npm.proxy_host", "nowhere.invalid"))
+        # Where the proxy forwards, though the record that names the proxy came first.
+        record = {"zone": "example.com", "record_type": "A", "content": "192.0.2.10", "ttl": 1}
+        declare("a-record", "cloudflare.dns_record", {**record, "name": "probe.example.com"})
+        upstream = {"forward_scheme": "http", "forward_host": "192.0.2.20", "forward_port": 8080}
+        declare("b-proxy", "npm.proxy_host", {**upstream, "domain_names": ["Probe.example.com"]})
+        proxy = seeded("npm.proxy_host", "probe.example.com")
+        self.assertEqual((proxy.get("forward_host"), proxy.get("forward_port")), ("192.0.2.20", 8080))
         # The zone the credential holds, never a guess at the last two labels.
         self.assertEqual(seeded("cloudflare.dns_record", "probe.dev.example.com")["zone"], "dev.example.com")
 
@@ -335,15 +342,16 @@ class StepFailureRecordingTests(TestCase):
         failed = {"subject": "a-portainer", "step": "SSH routes for a-portainer", "reason": "exit 126"}
         for case, steps, failing in (
             ("another connection's", {**failed, "subject": "not-a-connection"}, ()),
-            ("its own", failed, (("SSH routes for a-portainer", "exit 126"),)),
+            ("its own", failed, ("SSH routes for a-portainer (exit 126)",)),
             # A pass that finished everything clears the last one.
             ("none", None, ()),
         ):
             with self.subTest(case):
                 bridged("steps", [steps] if steps else [], controller_id="a-host")
-                (reading,) = connection_readings()
+                found = connection_catalog(principal=cli_principal())[0].connections[0]
                 # The probe still says the credential works: the two disagree.
-                self.assertEqual((reading.failing_steps, reading.reachable), (failing, True))
+                said = tuple(fact.value for fact in found.instance.facts if fact.label == "Could not finish")
+                self.assertEqual((said, found.instance.status), (failing, "good"))
 
 
 class DependsOnceTests(TestCase):

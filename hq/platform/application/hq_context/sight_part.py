@@ -9,7 +9,6 @@ from hq.platform.application.labels import Listed
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import Read, provider_reads
-lazy from hq.domains.jobs.models import JobState
 
 from ..absence import NotRead
 from ..card_items import Answer
@@ -40,6 +39,7 @@ lazy from ..page_reads import here
 lazy from ..pages import PageAction
 lazy from ..playbook_reach import reachable
 lazy from ..routes import reverse
+lazy from ..work_runs import ENDED_BADLY
 
 # The group of readings no connection holds a credential for.
 KEYLESS = "Needs no connection"
@@ -240,8 +240,8 @@ def _untaken_kind(kind: str) -> Untaken | None:
     if not found:
         return None
     job = last_job(READS)
-    failed = job if job is not None and job.state == JobState.FAILED else None
-    error, tried = (failed.error, failed.finished_at) if failed else ("", None)
+    failed = job if job is not None and job.seen_state in ENDED_BADLY else None
+    error, tried = (failed.seen_error, failed.finished_at or failed.heartbeat_at) if failed else ("", None)
     return Untaken(error, tried, capability_name(found[0].id), reachable(found[0]))
 
 

@@ -79,7 +79,7 @@ class Some:
             replace(principal, capabilities=principal.capabilities | principal.grantable, grantable=frozenset())
         ):
             return
-        raise AuthorizationError(f"{principal.interface} principal {principal.actor!r} {self.lacks}.")
+        raise AuthorizationError.naming(f"{principal.interface} principal {principal.actor!r} {self.lacks}.")
 
     @property
     def scopes(self) -> tuple[str, ...]:

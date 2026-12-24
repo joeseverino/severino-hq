@@ -52,7 +52,7 @@ def _repository(repo: Any) -> RepositoryPart | None:
         "default_branch": repo.default_branch,
         "head": head.get("sha", ""),
         "deployed": repo.deployed_sha,
-        "verified": bool(repo.production_verified),
+        "verified": bool(repo.verification_said),
         "open_pull_requests": [
             {
                 "number": pull.number,

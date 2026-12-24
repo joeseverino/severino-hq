@@ -158,6 +158,12 @@ def standing(principal: Principal) -> DeviceStanding:
             "Agent devices unreadable; refusing %s.", principal.actor, extra={"event": "agents.device.unreadable"}
         )
         return DeviceStanding.BLOCKED
+    return recorded(row)
+
+
+def recorded(row: AgentDevice | None) -> DeviceStanding:
+    """Where a device stands by its record, for a call and its row on the Agents page alike; none yet awaits approval."""
+
     if row is not None and row.blocked_at is not None:
         return DeviceStanding.BLOCKED
     if row is None or row.approved_at is None:
@@ -255,6 +261,30 @@ class AgentDeviceBlocked(TypedDict):
 DEVICE = Target(noun="agent's device", find=stored(AgentDevice))
 
 
+def stamp(row: AgentIdentity | AgentDevice, act: Literal["approved", "blocked"], user, *, on: bool, said: str) -> None:
+    """Set whether ``row``, held for this write, is ``act``: when and by whom,
+    or neither. Set, not toggled, so a row already so is left as it is."""
+
+    at, by = f"{act}_at", f"{act}_by"
+    if (getattr(row, at) is not None) == on:
+        return
+    setattr(row, at, timezone.now() if on else None)
+    setattr(row, by, user if on else None)
+    say_on_save(row, f"{said} {row}")
+    row.save(update_fields=[at, by])
+
+
+def set_blocked[Row: (AgentIdentity, AgentDevice)](current: Row, *, on: bool, principal: Principal) -> Row:
+    """Block an agent or one device of it, or let it back in: the row as it
+    stands after. Set, not toggled. People only."""
+
+    user = person(principal)
+    row = held(current)
+    stamp(row, "blocked", user, on=on, said="Blocked" if on else "Allowed")
+    return row
+
+
+@transaction.atomic
 def set_device_approved(
     command: AgentDeviceApprovalCommand, *, principal: Principal, current: AgentDevice
 ) -> AgentDeviceApproved:
@@ -266,38 +296,22 @@ def set_device_approved(
     """
 
     user = person(principal)
-    approving = command.approved
-    with transaction.atomic():
-        row = held(current)
-        if row.person_id is not None and row.person_id != user.pk:
-            raise AuthorizationError(
-                "This agent acts for another account, so only that account can approve its devices."
-            )
-        if (row.approved_at is not None) == approving:
-            return {"ok": True, "device": str(row.pk), "approved": approving}
-        row.approved_at = timezone.now() if approving else None
-        row.approved_by = user if approving else None
-        say_on_save(row, f"{'Approved' if approving else 'Withdrew approval of'} {row}")
-        row.save(update_fields=["approved_at", "approved_by"])
-    return {"ok": True, "device": str(row.pk), "approved": approving}
+    row = held(current)
+    if row.person_id is not None and row.person_id != user.pk:
+        raise AuthorizationError("This agent acts for another account, so only that account can approve its devices.")
+    on = command.approved
+    stamp(row, "approved", user, on=on, said="Approved" if on else "Withdrew approval of")
+    return {"ok": True, "device": str(row.pk), "approved": on}
 
 
+@transaction.atomic
 def set_device_blocked(
     command: AgentDeviceBlockCommand, *, principal: Principal, current: AgentDevice
 ) -> AgentDeviceBlocked:
-    """Block an agent's device, or let it back in. Set, not toggled. People only."""
+    """Block an agent's device, or let it back in (``set_blocked``)."""
 
-    user = person(principal)
-    blocking = command.blocked
-    with transaction.atomic():
-        row = held(current)
-        if (row.blocked_at is not None) == blocking:
-            return {"ok": True, "device": str(row.pk), "blocked": blocking}
-        row.blocked_at = timezone.now() if blocking else None
-        row.blocked_by = user if blocking else None
-        say_on_save(row, f"{'Blocked' if blocking else 'Allowed'} {row}")
-        row.save(update_fields=["blocked_at", "blocked_by"])
-    return {"ok": True, "device": str(row.pk), "blocked": blocking}
+    row = set_blocked(current, on=command.blocked, principal=principal)
+    return {"ok": True, "device": str(row.pk), "blocked": command.blocked}
 
 
 def awaiting(principal: Principal) -> QuerySet[AgentDevice]:

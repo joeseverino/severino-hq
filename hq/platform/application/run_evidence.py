@@ -252,7 +252,7 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
         case Ending.TIMED_OUT:
             said = "Ran past its timeout"
         case Ending.CANCELLED:
-            # Why HQ called it off, where it did (``infrastructure.CALLED_OFF``).
+            # Why HQ called it off, where it did (``resource_operations.CALLED_OFF``).
             tallied = evidence.tallied
             said = str(dotted(found["message"], f"Cancelled after {tallied}" if tallied else ""))
         case Ending.PAUSED:

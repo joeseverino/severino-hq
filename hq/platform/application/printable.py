@@ -10,6 +10,7 @@ answered in each setting is ``refused``'s.
 import re
 from collections.abc import Iterable, Mapping
 from enum import Enum
+from html import escape
 from numbers import Number
 from pathlib import PurePath
 from typing import Any
@@ -68,6 +69,9 @@ def admitted(value: Any, where: str = "A template") -> Any:
 def printed(value: Any) -> SafeString:
     """``value`` as a page prints it: admitted, then escaped unless it is markup."""
 
+    # Nearly every value is text, which Django's escape would first look over for a lazy one.
+    if isinstance(value, str) and not hasattr(value, "__html__"):
+        return SafeString(escape(value))
     return conditional_escape(admitted(value))
 
 

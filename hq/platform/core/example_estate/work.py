@@ -13,7 +13,6 @@ from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
-    IMAGES,
     INSTALLATION_KIND,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
@@ -52,6 +51,7 @@ from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
+from hq.platform.application.github_estate_testing import check_runs
 from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.host_work import declare_readings, read_here
 from hq.platform.application.labels import short_commit
@@ -72,7 +72,6 @@ from .names import (
     CONTAINERS,
     GITHUB,
     GITHUB_LOGIN,
-    HQ_DIGEST,
     MACHINE,
     NEWER,
     OPENED,
@@ -210,6 +209,8 @@ def repositories():
         "collaborators": [{"login": "example", "role": "admin"}],
         "token": "read",
         "token_approves_reviews": False,
+        "visibility": "private",
+        "allowed_actions": "all",
         "pinning_required": True,
         "vulnerability_alerts": True,
         "security": None,
@@ -225,7 +226,7 @@ def repositories():
             "default_branch": "main",
             "pushed_at": iso(timedelta(days=REPOSITORIES.index(name) + 1)),
             "head": {"sha": head},
-            "checks": {"state": "success", "total": 4, "failing": [], "running": 0},
+            "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="success"),
             "alerts": {"dependabot": {}},
             "private": True,
             # Each repository's deploy key last used when its machine last pulled it.
@@ -250,7 +251,6 @@ def repositories():
             record["environments"] = [
                 {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": "protected"}
             ]
-            record["images"] = [{"name": "example/hq", "signed": [HQ_DIGEST.removeprefix("sha256:")]}]
             # Its default branch's rules, with checks its pull requests run
             # that they do not require, and the runner its deploys run on.
             required = ["lint", "test (3.13)", "test (3.14)"]
@@ -295,6 +295,14 @@ def repositories():
             ]
         if name == UPDATED:
             record.update(everyday(name))
+            # Its plan offers these features and no other.
+            record["access"]["allowed_actions"] = "selected"
+            record["access"]["security"] = {
+                "dependabot_security_updates": "enabled",
+                "secret_scanning": "enabled",
+                "secret_scanning_push_protection": "enabled",
+                "secret_scanning_validity_checks": "disabled",
+            }
         if name == APPS:
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_built()]
@@ -550,20 +558,11 @@ def app_update(name, app=UPDATED_APP, number=58, newer=OPENED):
         "base_branch": "main",
         "head_repository": f"example/{name}",
         "labels": ["dependencies"],
-        "checks": {"state": "success", "total": 2, "failing": [], "running": 0, "names": ["validate", "scan"]},
         "check_runs": [
             check_run("validate", "success", timedelta(hours=4), seconds=58),
             check_run("scan", "success", timedelta(hours=4), seconds=131),
         ],
-        "files": [
-            {
-                "path": f"compose/{app}/compose.yaml",
-                "status": "modified",
-                "additions": 1,
-                "deletions": 1,
-                "app": app,
-            }
-        ],
+        "files": [{"path": f"compose/{app}/compose.yaml", "app": app}],
         "changed_files": 1,
         "apps": [
             {
@@ -631,7 +630,7 @@ def _ran(declared, ago):
             declared.name,
             declared.label,
             lambda _progress: {},
-            actor=runner.SCHEDULER,
+            principal=internal_principal(runner.SCHEDULER),
             request={outbound_work.SUBJECT_FIELD: ""},
         )
     took = timedelta(seconds=2) + share(timedelta(seconds=40), declared.name, ago)
@@ -717,12 +716,12 @@ def releases() -> None:
                 raise RuntimeError("The release production runs kept no snapshot from the estate's readings.")
         for at, release in enumerate(rehearsals.RELEASES[1:], 1):
             if release.went_live and not release.again:
-                release_snapshots.keep(release.sha, _readings(release, at))
+                release_snapshots.keep(release.sha, release_readings(release, at))
         for at in range(len(rehearsals.MEASURED_ON_THE_MAC)):
             release_snapshots.keep(*rehearsals.reported(at))
 
 
-def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
+def release_readings(release: rehearsals.Release, at: int) -> KeptRelease:
     """What ``release``'s rehearsal measured, and what HQ read of itself once
     its container had run ``SETTLE``, where it ran that long."""
 
@@ -738,7 +737,6 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
     )
     return KeptRelease(
         went_live_at=timezone.now() - rehearsals.ended(release),
-        subject=release.subject,
         failed=release.failed,
         measurements=(
             *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
@@ -750,9 +748,7 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
 def hq_as_run() -> None:
     """HQ as production runs it: on the host's network, its image private as a
     composition carrying private packages is (its registry refuses an
-    anonymous read and the GitHub App's token alike, so no signature on it is
-    read, and its repository's images part is refused as the controller
-    reports that limit)."""
+    anonymous read)."""
 
     image = image_ref(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
@@ -761,17 +757,6 @@ def hq_as_run() -> None:
         change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]},
         image=image.name,
     )
-    amend(REPOSITORY_KIND, change={"images": []}, repository="example/hq")
-    private = refused_part(
-        IMAGES.name,
-        refusal=UNOFFERED,
-        reason="GitHub's registry takes no app token for a private image",
-        scope=f"example/hq:{image.repository}",
-        connection_ref=GITHUB,
-    )
-    row = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
-    row.refused_parts = clean_refused_parts(REPOSITORY_KIND, [*row.refused_parts, private])
-    row.save(update_fields=["refused_parts"])
     amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
     amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 
@@ -1034,13 +1019,8 @@ def _composed(record, state: str) -> dict:
         ],
     }
     return {
-        "checks": {
-            "state": "failure",
-            "total": 4,
-            "failing": ["Compose"],
-            "running": 0,
-            "failures": {"Compose": failure},
-        }
+        "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="failure"),
+        "failures": {"Compose": failure},
     }
 
 
@@ -1106,10 +1086,10 @@ def source_update() -> dict:
     checks passing: it changes the app's sources and pins no image. Returns it."""
 
     update = app_update(APPS, BUILT, 61, {BUILT: ""})
-    module = {"status": "modified", "additions": 1, "deletions": 1, "app": BUILT}
-    files = [{**module, "path": f"compose/{BUILT}/src/{name}"} for name in ("go.mod", "go.sum")]
+    files = [{"app": BUILT, "path": f"compose/{BUILT}/src/{name}"} for name in ("go.mod", "go.sum")]
     update |= {
         "title": "Update module example.com/imaging to v1.4.2",
+        "mergeable_state": "behind",
         "files": files,
         "changed_files": len(files),
         "apps": [{"app": BUILT, "read": True, "images": []}],

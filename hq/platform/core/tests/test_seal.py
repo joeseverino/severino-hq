@@ -37,7 +37,7 @@ def public_bytes(seed: bytes) -> bytes:
 
 def ciphertext(sealed: str) -> bytes:
     body = sealed.split(".", 2)[2]
-    return base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+    return base64.urlsafe_b64decode(body)
 
 
 def a_public_key() -> str:

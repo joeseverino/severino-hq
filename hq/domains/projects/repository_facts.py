@@ -15,6 +15,7 @@ from hq.platform.application.standards import Measurement
 from hq.platform.application.tables import Cell, Fact, Said, labeled
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted
+from hq.platform.application.web_addresses import web_url
 lazy from hq.platform.application.dependency_updates import Run, Updater
 lazy from hq.platform.application.entity_links import entity_link
 
@@ -31,21 +32,21 @@ def _names(names: Any) -> Listed[Any]:
 def standing_facts(repo: Repository) -> tuple[Fact, ...]:
     """What is at the head, whether it passes, what production runs, and what is open on it."""
 
-    head, checks, production = repo.head, repo.checks, repo.production
+    head, checks, production, live = repo.head, repo.checks, repo.production, repo.running
     if checks.failing:
         on_it: Said = _names(checks.failing)
-    elif checks.total:
+    elif checks.runs:
         running = f"{checks.running} still running" if checks.running else ""
-        on_it = dotted(f"{checks.total} on this commit", running)
+        on_it = dotted(f"{len(checks.runs)} on this commit", running)
     else:
         on_it = "No checks on this commit."
     runs = (
         dotted(
-            Commit(production.sha),
-            production.created_at,
+            Commit(live.sha),
+            live.created_at,
             f"{repo.default_branch} has newer commits" if repo.undeployed else "",
         )
-        if production
+        if live
         else None
     )
     return (
@@ -109,6 +110,19 @@ def updates_fact(
     )
 
 
+def _released(repo: Repository) -> Fact | None:
+    """Its latest release on GitHub, None where it has none."""
+
+    if not (release := repo.release):
+        return None
+    return Fact(
+        "Latest release",
+        Quoted(release.get("tag", "")),
+        moment(release.get("published_at")),
+        url=web_url(release.get("url")),
+    )
+
+
 def _changes(repo: Repository) -> Fact | None:
     """What the default branch asks of a change to it."""
 
@@ -153,6 +167,7 @@ def _held(repo: Repository, posture: Measurement | None) -> Iterator[Fact | None
             f"{'Private' if repo.private else 'Public'} repo rules",
             url="" if shortfalls else address,
         )
+    yield _released(repo)
     yield _changes(repo)
     if repo.production_environment:
         yield _deploy_rules(repo.production_environment)
@@ -166,6 +181,6 @@ def _held(repo: Repository, posture: Measurement | None) -> Iterator[Fact | None
 
 
 def rule_facts(repo: Repository, posture: Measurement | None) -> tuple[Fact, ...]:
-    """How the repository is set up: its settings, what a change and a deploy need, and its runners."""
+    """How the repository is set up and what it last released: its settings, what a change and a deploy need, and its runners."""
 
     return tuple(fact for fact in _held(repo, posture) if fact is not None)

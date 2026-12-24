@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.consoles import cloudflare_zone
-from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.routes import reverse
 
@@ -25,14 +24,13 @@ from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, Level, opens
 from .steps import Do, Fix, Outside, Runs, Yours
-lazy from ..freshness import never_read
-lazy from ..infrastructure import enabled_resources
-lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
-lazy from ..zones import RECORD_KIND, ZONE_KIND, zone_catalog
+lazy from ..zone_insights import caa_issuers, covering, stronger_postures, tls_named, zone_postures
+lazy from ..zones import RECORD_KIND, find_zone, zone_catalog
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyRecord
     from ..workflow_contracts import ActionLink
+    from ..zones import Zone
 
 ACME_LEFT_OVER = "acme-challenge-left-over"
 CAA_REFUSES_RENEWAL = "caa-refuses-renewal"
@@ -81,15 +79,15 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-def _permitting(zone: str) -> Fix | Do:
+def _permitting(zone: Zone) -> Fix | Do:
     """The CAA record that lets HQ renew in ``zone``: its form filled, for its
     operator to save, on a domain HQ manages; else the record to add by hand."""
 
     value = f'0 issue "{MANAGED_ISSUER}"'
-    if _declaration(zone):
-        filled = {"kind": RECORD_KIND, "zone": zone, "name": zone, "record_type": "CAA", "content": value}
+    if zone.managed:
+        filled = {"kind": RECORD_KIND, "zone": zone.zone, "name": zone.zone, "record_type": "CAA", "content": value}
         return Press(CREATE_CAPABILITY, given=filled, intent="Add CAA record")
-    return Do(ended(f"Add this CAA record to {zone}"), value=value, label="Add CAA record")
+    return Do(ended(f"Add this CAA record to {zone.zone}"), value=value, label="Add CAA record")
 
 
 def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -104,7 +102,7 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for zone in _zones(estate):
         permitted = caa_issuers(zone)
-        renewed = [resource for resource, _names in covering(zone) if resource.kind == CERTIFICATE_KIND]
+        renewed = [resource for resource in covering(zone) if resource.kind == CERTIFICATE_KIND]
         if not renewed or not permitted or MANAGED_ISSUER in permitted:
             continue
         certificate = entity_link("resource", renewed[0].key)
@@ -117,23 +115,18 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("Permits", ", ".join(sorted(permitted))),
                     *(("Renewed by HQ", entity_link("resource", resource.key)) for resource in renewed),
                 ),
-                steps=(_permitting(zone.zone),),
+                steps=(_permitting(zone),),
                 primary=opens("Open certificate", certificate.url),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-def _posture_words(found: dict) -> tuple[str, str]:
+def _said(found: dict) -> str:
     """A posture's mode and minimum version, as Cloudflare's settings name them."""
 
-    mode = TLS_MODES.get(str(found.get("ssl", "")).lower(), ("", ""))[0]
-    return mode, str(found.get("min_tls_version", "") or "").strip()
-
-
-def _said(found: dict) -> str:
-    mode, minimum = _posture_words(found)
-    return f"{mode}, TLS {minimum}" if minimum else mode
+    minimum = found.get("min_tls_version")
+    return f"{tls_named(found)}, TLS {minimum}" if minimum else tls_named(found)
 
 
 def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -156,9 +149,9 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 subject=Kind.ZONE.of(name),
                 claim=f"Accepts weaker TLS than {best}",
-                gist=ended(f"{_said(mine)} here; {best} has {_said(target)}") if _said(mine) else "",
+                gist=ended(f"{_said(mine)} here; {best} has {_said(target)}"),
                 evidence=(
-                    ("Posture", _said(mine) or never_read(ZONE_KIND).words),
+                    ("Posture", _said(mine)),
                     *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),
                 ),
             )
@@ -206,14 +199,14 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for zone in _zones(estate):
         mail = mail_overview(zone)
-        if mail.dmarc_tags.get("p") != "none":
+        if (policy := mail.dmarc_policy) is None or policy.value != "none":
             continue
         # The mail page writes the record itself, and only one HQ manages.
         managed = mail.dmarc_record.resource_key if mail.dmarc_record else ""
         found.append(
             Finding(
                 subject=Kind.ZONE.of(zone.zone),
-                evidence=(("Policy", "Deliver it anyway"),),
+                evidence=(("Policy", policy.label),),
                 steps=(
                     Press(
                         UPDATE_CAPABILITY,
@@ -250,21 +243,8 @@ def _tls_settings(finding: Finding, node: TopologyRecord | None) -> ActionLink:
 def _declared_zone(finding: Finding, node: TopologyRecord | None) -> str:
     """The domain's declaration, which HQ's fixes to it change; "" while undeclared."""
 
-    return _declaration(_zone_named(finding, node))
-
-
-def _declaration(zone: str) -> str:
-    """The key ``zone`` is declared under, or ""."""
-
-    name = normalized_hostname(zone)
-    return next(
-        (
-            resource.key
-            for resource in enabled_resources()
-            if resource.kind == ZONE_KIND and normalized_hostname(resource.spec.get("zone")) == name
-        ),
-        "",
-    )
+    zone = find_zone(_zone_named(finding, node))
+    return zone.resource_key if zone is not None else ""
 
 
 # The rules this module raises, beside the detectors that decide them.

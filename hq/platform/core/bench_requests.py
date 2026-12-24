@@ -90,6 +90,7 @@ SAMPLES: dict[str, Callable[[Seeded], dict[str, Any]]] = {
     "zones:detail": lambda _s: {"zone": ZONES[0]},
     "zones:mail": lambda _s: {"zone": ZONES[0]},
     "control_plane:machine": lambda _s: {"name": "lab-1"},
+    "control_plane:topology_node": lambda _s: {"node": "machine:lab-1"},
     "control_plane:service": lambda s: {"hostname": s.resource.spec["domain_names"][0]},
     "control_plane:detail": lambda s: {"key": s.resource.key},
     "control_plane:edit": lambda s: {"key": s.resource.key},
@@ -108,7 +109,6 @@ VARIANTS: dict[str, tuple[str, ...]] = {
     "assets:list": ("q=asset", "sort=item_name"),
     "core:audit_list": ("q=expense", "page=50"),
     "control_plane:list": ("q=app1",),
-    "control_plane:topology_node": ("id=machine:lab-1",),
     "jobs:list": ("q=example", "state=failed", "host=lab-1", "sort=-created_at", "page=3"),
 }
 
