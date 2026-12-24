@@ -9,12 +9,13 @@
 # A boot starts HQ before its environment is rendered: the unit must wait,
 # start nothing, and leave the file's path alone, then come up healthy once
 # the file is there. The setup started HQ already, so this boot is a reboot. A
-# crash must bring it back. A restart must refuse no request. A release that migrates and cannot serve must
-# fail its start, and the previous release must come back on the schema it
-# knows, as a deploy's rollback brings it back. The unit runs as the
-# playbook installed it, with the drop-ins every HQ service shares, so the
-# drill proves HQ serves inside its sandbox and comes back however often it
-# is started. A controller pass must read the host's units inside its own.
+# crash must bring it back. A restart must refuse no request, and a reload must
+# hand HQ to another container. A release that only adds to the schema must
+# take over with no request refused, or leave the one before serving, and one
+# that changes it and cannot serve must be undone, schema and all. The unit
+# runs as the playbook installed it, with the drop-ins every HQ service shares,
+# so the drill proves HQ serves inside its sandbox and comes back however often
+# it is started. A controller pass must read the host's units inside its own.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -58,9 +59,9 @@ asks() {
   going=$(mktemp)
   served=$(mktemp)
   while [ -e "$going" ]; do
-    if curl --fail --silent --show-error --max-time 120 --output /dev/null \
-      http://127.0.0.1:8000/health/ready/ 2>>"$misses"; then
-      echo answered >>"$served"
+    if took=$(curl --fail --silent --show-error --max-time 120 --output /dev/null \
+      --write-out '%{time_total}' http://127.0.0.1:8000/health/ready/ 2>>"$misses"); then
+      echo "$took" >>"$served"
     fi
     sleep 0.2
   done &
@@ -77,7 +78,7 @@ answered() {
     cat "$misses"
     fail "$1: a request was refused or failed."
   fi
-  echo "$1: each of $(wc -l <"$served") requests was answered."
+  echo "$1: each of $(wc -l <"$served") requests was answered, the slowest in $(sort -n "$served" | tail -n 1)s."
 }
 
 render() { sudo sh "$root/deploy/ansible/molecule/shared/render"; }
@@ -147,50 +148,81 @@ answered "Reload"
 [ "$(sudo docker ps --all --quiet --filter 'name=^/?severino-hq(-next|-retiring)?$' | wc -l)" = 1 ] \
   || fail "Reload: more than HQ's one container is left."
 
-# A release that changes the schema, then cannot serve: its boot keeps the
-# database before migrating, and a rollback puts that back (as hq-host's
-# restoreSchema does) so the previous release runs on the schema it knows.
-data=$(sudo docker volume inspect --format '{{.Mountpoint}}' severino-hq_severino_data)
-migrated() { [ "$(query "SELECT count(*) FROM sqlite_master WHERE name = 'drill_schema_change'")" = 1 ]; }
-applied() { query "SELECT count(*) FROM django_migrations"; }
-context=$(mktemp -d)
-latest=$(sudo docker run --rm --entrypoint sh "$pinned" -c 'ls hq/platform/core/migrations | grep -E "^[0-9]{4}_.*\.py$" | sort | tail -n 1')
-cat >"$context/9999_drill_schema_change.py" <<EOF
-from django.db import migrations
+# Releases of the drill's, each the running one with one more migration and the
+# runner this host's tree pins. Each is switched to by the code a deploy runs,
+# its rollback included (hq-host replace), told what a rehearsal would say.
+# drilled NAME OPERATION [LINE]: the digest of a release whose migration
+# OPERATION makes the table core_NAME, with one more LINE of its Dockerfile.
+drilled() {
+  local context latest
+  context=$(mktemp -d)
+  latest=$(sudo docker run --rm --entrypoint sh "$pinned" -c 'ls hq/platform/core/migrations | grep -E "^[0-9]{4}_.*\.py$" | sort | tail -n 1')
+  cat >"$context/9999_$1.py" <<EOF
+from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
     dependencies = [("core", "${latest%.py}")]
-    operations = [migrations.RunSQL("CREATE TABLE drill_schema_change (id integer)")]
+    operations = [$2]
 EOF
-cat >"$context/Dockerfile" <<EOF
+  cp /usr/local/lib/severino-hq/deploy/automation/image "$context/runner"
+  cat >"$context/Dockerfile" <<EOF
 FROM $pinned
-COPY 9999_drill_schema_change.py hq/platform/core/migrations/
-HEALTHCHECK --interval=2s --timeout=2s --retries=1 CMD ["false"]
+COPY 9999_$1.py hq/platform/core/migrations/
+COPY runner deploy/automation/image
+${3:-}
 EOF
-sudo docker build --quiet --tag severino-hq:migrating "$context" >/dev/null
-rm -rf "$context"
-migrating=$(local_registry_pin severino-hq:migrating severino-hq:migrating)
-sudo systemctl stop severino-hq-web.service
+  sudo docker build --quiet --tag "severino-hq:$1" "$context" >/dev/null
+  rm -rf "$context"
+  local_registry_pin "severino-hq:$1" "severino-hq:$1"
+}
+adds() { echo "migrations.CreateModel(\"$1\", [(\"id\", models.BigAutoField(primary_key=True))])"; }
+broken='HEALTHCHECK --interval=2s --timeout=2s --retries=1 CMD ["false"]'
+
+host=/usr/local/lib/severino-hq/deploy/bin/hq-host
+migrated() { [ "$(query "SELECT count(*) FROM sqlite_master WHERE name = 'core_$1'")" = 1 ]; }
+applied() { query "SELECT count(*) FROM django_migrations"; }
+runs() { [ "$(sudo docker inspect --format '{{.Config.Image}}' severino-hq)" = "$1" ] && [ "$(cat /var/lib/severino-hq/release)" = "$1" ]; }
+# said ANSWER: a release phase since $since judged its migrations so.
+said() { grep -q "^overlap=$1" <<<"$(sudo journalctl --no-pager --output cat --unit severino-hq-web.service --since "$since")"; }
+
+# A release that only adds to the schema and cannot serve: the web before it
+# serves throughout, and after.
+image=$(drilled refused "$(adds refused)" "$broken")
+since=$(date '+%Y-%m-%d %H:%M:%S')
+supervised=$(supervisor)
+asks
+if sudo "$host" replace --overlap yes "$image"; then
+  fail "Refused release: a release that cannot serve was kept."
+fi
+answered "Refused release"
+migrated refused || fail "Refused release: it did not migrate, so the drill proves nothing."
+said yes || fail "Refused release: its release phase does not say it may overlap."
+runs "$pinned" || fail "Refused release: the previous release does not serve."
+[ "$(supervisor)" = "$supervised" ] || fail "Refused release: HQ was restarted."
+
+# One that only adds and serves is handed HQ, and the next starts from it.
+image=$(drilled handed "$(adds handed)")
+asks
+sudo "$host" replace --overlap yes "$image" || fail "Handover: the release was not kept."
+answered "Handover"
+runs "$image" || fail "Handover: the release does not serve."
+migrated handed || fail "Handover: the release did not migrate, so the drill proves nothing."
+[ "$(supervisor)" = "$supervised" ] || fail "Handover: HQ was restarted."
+pinned=$image
+
+# One that rewrites data and cannot serve: HQ stops first, what is asked
+# meanwhile waits, and the release before comes back on the schema it knows.
+image=$(drilled undone 'migrations.RunSQL("CREATE TABLE core_undone (id integer)")' "$broken")
 before=$(applied)
-# As Release does: a copy an earlier boot kept (the first boot kept the empty
-# database) is not this release's, and restoring it would restore nothing.
-sudo rm -f "$data/severino.sqlite3.before-migrate"
-printf '%s\n' "$migrating" | sudo tee /var/lib/severino-hq/release >/dev/null
-if sudo systemctl restart severino-hq-web.service; then
-  fail "Schema rollback: a release that cannot serve started."
+since=$(date '+%Y-%m-%d %H:%M:%S')
+asks
+if sudo "$host" replace --overlap no:data-rewritten "$image"; then
+  fail "Schema rollback: a release that cannot serve was kept."
 fi
-sudo systemctl stop severino-hq-web.service
-sudo test -f "$data/severino.sqlite3.before-migrate" \
-  || fail "Schema rollback: the release migrated without keeping the database first."
-migrated || fail "Schema rollback: the release did not migrate, so the drill proves nothing."
-sudo mv "$data/severino.sqlite3.before-migrate" "$data/severino.sqlite3"
-sudo rm -f "$data/severino.sqlite3-wal" "$data/severino.sqlite3-shm"
-if migrated || [ "$(applied)" != "$before" ]; then
-  fail "Schema rollback: the database kept before migrating is not the one the release found."
+answered "Schema rollback"
+said no:data-rewritten || fail "Schema rollback: it did not migrate, or does not say it may not overlap."
+runs "$pinned" || fail "Schema rollback: the previous release does not serve."
+if migrated undone || [ "$(applied)" != "$before" ]; then
+  fail "Schema rollback: the database is not the one the release found."
 fi
-printf '%s\n' "$pinned" | sudo tee /var/lib/severino-hq/release >/dev/null
-sudo systemctl restart severino-hq-web.service || fail "Schema rollback: the previous release did not come back."
-curl --fail --silent --max-time 5 http://127.0.0.1:8000/health/ready/ >/dev/null \
-  || fail "Schema rollback: the unit is active but HQ does not answer."
-echo "Schema rollback: a release that migrated and could not serve was undone, schema and all."

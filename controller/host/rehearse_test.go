@@ -172,7 +172,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		{name: "no room for the copy", noRoom: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newRelease(t)
+			r := newRelease(t, false)
 			f := r.f
 			database := filepath.Join(f.data(), Database)
 			f.imageRunsFromTheTree(t)

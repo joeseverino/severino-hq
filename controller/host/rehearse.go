@@ -145,22 +145,23 @@ func (v verdict) result() runtime.HostRehearsalRecordResult {
 }
 
 // rehearse refuses image, whose tree is staged at tree, unless it passes its
-// rehearsal.
-func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
+// rehearsal, and is what that said of image running beside the live web
+// (overlap).
+func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, error) {
 	mountpoint, err := d.dataDir(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// The copy, and room for its migrations to rewrite it, above the floor
 	// the deploy keeps.
 	size := fileSize(filepath.Join(mountpoint, Database)) + fileSize(filepath.Join(mountpoint, Database+"-wal"))
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
-		return fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
+		return "", fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
 			(d.FreeBytes+2*size)>>20, free>>20)
 	}
 	log, err := d.privateLog("rehearsal")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer log.Discard()
 	fmt.Fprintln(d.Out, "Rehearsing the release on a copy of production's data.")
@@ -179,9 +180,9 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
 	}
 	if r.record.Result != runtime.Pass {
 		fmt.Fprintln(d.Out, "The rehearsal failed; inspect the private host log. Nothing live was held, synced or restarted.")
-		return fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
+		return "", fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
 	}
-	return nil
+	return r.overlap, nil
 }
 
 // RehearseUnits is what a release does on the host of the release before
@@ -216,6 +217,9 @@ type rehearsing struct {
 	// unset is each variable the release requires that the live application
 	// environment does not set.
 	unset []string
+	// overlap is what the release phase said of the live web serving through
+	// its migrations.
+	overlap string
 	// record is what it keeps for the controller to read.
 	record runtime.HostRehearsalRecord
 }
@@ -249,7 +253,8 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	state, took := releasePhase(ctx, r.docker, r.web(), r.Rehearsal.Migrate, r.Rehearsal.Poll, io.MultiWriter(r.log, &phase))
 	outcome := state + "," + strconv.Itoa(int(took.Round(time.Second).Seconds()))
 	if state == "ok" {
-		outcome += ",overlap=" + overlap(phase.String())
+		r.overlap = overlap(phase.String())
+		outcome += ",overlap=" + r.overlap
 	}
 	if !said.says(runtime.Migrate, outcome, state == "ok") {
 		return said
@@ -489,7 +494,8 @@ func (r *rehearsing) warmed(ctx context.Context) {
 	r.record.MemoryAnon, r.record.MemoryFile = measured(memory["anon"]), measured(memory["file"])
 }
 
-// visited follows the web container's log until its first visits end.
+// visited follows the web container's log until its first visits end, and
+// keeps the line that says how long they took.
 func (r *rehearsing) visited(ctx context.Context) bool {
 	ctx, stop := context.WithTimeout(ctx, rehearsalPagesBound)
 	defer stop()
@@ -497,14 +503,15 @@ func (r *rehearsing) visited(ctx context.Context) bool {
 	log, out := io.Pipe()
 	command.Stdout, command.Stderr = out, out
 	go func() { out.CloseWithError(command.Run()) }()
-	ended := false
+	ended, said := false, ""
 	for lines := bufio.NewScanner(log); !ended && lines.Scan(); {
-		ended = strings.Contains(lines.Text(), rehearsalVisited)
+		said = lines.Text()
+		ended = strings.Contains(said, rehearsalVisited)
 	}
 	stop()
 	// What it still writes is left unread until it has ended.
 	_, _ = io.Copy(io.Discard, log)
-	fmt.Fprintf(r.log, "$ docker logs --follow %s\nfirst visits ended: %t\n", rehearsalName, ended)
+	fmt.Fprintf(r.log, "$ docker logs --follow %s\nfirst visits ended: %t\n%s\n", rehearsalName, ended, said)
 	return ended
 }
 

@@ -88,6 +88,11 @@ var commands = []command{
 		defer os.RemoveAll(values[0])
 		return c.ended(deployer(c.stdout).Release(ctx, values[1]))
 	}},
+	// The boot drill's, which runs a release's switch and its rollback on
+	// images nothing signed.
+	{usage.Form{Words: "replace --overlap ANSWER IMAGE", Does: "release's second half: switch HQ to IMAGE, a digest this host holds, verified by nothing here, install it, or roll back; ANSWER is what its rehearsal said of the overlap"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Replace(ctx, values[1], values[0]))
+	}},
 	{usage.Form{Words: "install", Does: "set the host up for the release in the root-owned tree"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(deployer(c.stdout).Install(ctx))
 	}},
@@ -526,7 +531,7 @@ func deployer(stdout io.Writer) *host.Deployer {
 			SecretDir: hostcore.SecretDir, ACME: host.ACMEDir,
 			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,
 		},
-		Lock: host.DeployLock, WebLock: host.WebLock,
+		Lock: host.DeployLock, WebLock: host.WebLock, Asks: host.WebAsksDir,
 	}
 }
 

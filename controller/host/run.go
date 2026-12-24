@@ -156,7 +156,7 @@ func (r *WebRunner) first(ctx context.Context) (*serving, error) {
 		}
 		return nil, errors.Join(err, r.stop(started))
 	}
-	if err := r.Asks.open(); err != nil {
+	if err := r.Asks.take(); err != nil {
 		r.Log.Error("HQ can hand over to no other web until it restarts.", slog.String("event", "host.web.asks"), slog.String("error", err.Error()))
 	}
 	if err := r.Notify("READY=1\nSTATUS=HQ is healthy."); err != nil {

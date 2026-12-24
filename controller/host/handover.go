@@ -64,9 +64,12 @@ func (a Asks) supervisor() string { return filepath.Join(string(a), "supervisor"
 func (a Asks) asked() string      { return filepath.Join(string(a), "asked") }
 func (a Asks) answered() string   { return filepath.Join(string(a), "answered") }
 
-// open says this process takes asks. A supervisor that says nothing is never
+// open is whether a supervisor takes asks.
+func (a Asks) open() bool { return fileSize(a.supervisor()) > 0 }
+
+// take says this process takes asks. A supervisor that says nothing is never
 // signaled, one of an earlier release among them.
-func (a Asks) open() error {
+func (a Asks) take() error {
 	return atomicfile.WriteFile(a.supervisor(), []byte(strconv.Itoa(os.Getpid())), 0o600)
 }
 

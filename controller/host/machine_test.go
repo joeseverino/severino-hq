@@ -286,6 +286,13 @@ func (f *fakeHost) systemctl(c hosttest.Call, unit string) error {
 		f.start(unit)
 	case "start":
 		f.start(unit)
+	case "reload":
+		// Its supervisor's own rule (WebRunner.next).
+		release := strings.TrimSpace(text(f.machine.ReleasePath()))
+		if release != f.running && strings.TrimSpace(text(filepath.Join(f.machine.State, filepath.Base(OverlapFile)))) != release {
+			return c.Fails("no deploy found that they may overlap")
+		}
+		f.running = release
 	}
 	return nil
 }

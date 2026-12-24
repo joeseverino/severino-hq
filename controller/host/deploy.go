@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,6 +88,9 @@ type Deployer struct {
 	// deploy's end so the unit socket starts nothing the hold stopped, and
 	// WebLock (WebLock on a host) while the database is put back.
 	Lock, WebLock string
+	// Asks is where the web's supervisor takes a handover (WebAsksDir on a
+	// host).
+	Asks Asks
 }
 
 // What a deploy runs beside the live app, it runs at the lowest CPU weight
@@ -197,18 +201,17 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 // the accounts and directories the release's units name (preinstall) and
 // rehearses the release on a copy of production's data (Rehearsal), then
 // replaces the root-owned tree with the image's and installs the image's web
-// unit before restarting HQ, so HQ comes up as the new release defines it;
+// unit before HQ serves it, so HQ comes up as the new release defines it;
 // once HQ is healthy it installs the rest. If any of it fails, the previous
-// image, tree and units are put back, HQ restarted on them and the host set
+// image, tree and units are put back, HQ serves them again and the host is set
 // up as the previous release sets it up.
-func (d *Deployer) Release(ctx context.Context, image string) (err error) {
-	image, err = d.Source.Deployable(image)
+func (d *Deployer) Release(ctx context.Context, image string) error {
+	image, err := d.Source.Deployable(image)
 	if err != nil {
 		return err
 	}
-	previous, err := os.ReadFile(d.ReleasePath())
-	if err != nil {
-		return fmt.Errorf("no release is recorded to roll back to: %w", err)
+	if _, err := d.recorded(); err != nil {
+		return err
 	}
 	// Before anything live is held: a release refused here leaves production
 	// running as it was, with only what preinstall adds beside it. The
@@ -230,7 +233,50 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 	if err := d.preinstall(ctx, tree); err != nil {
 		return err
 	}
-	if err := d.rehearse(ctx, image, tree); err != nil {
+	overlap, err := d.rehearse(ctx, image, tree)
+	if err != nil {
+		return err
+	}
+	if err := d.replace(ctx, image, runner, overlap); err != nil {
+		return err
+	}
+	return d.verifyRelease(ctx)
+}
+
+// recorded is the image the host's release records.
+func (d *Deployer) recorded() (string, error) {
+	image, err := os.ReadFile(d.ReleasePath())
+	if err != nil {
+		return "", fmt.Errorf("no release is recorded to roll back to: %w", err)
+	}
+	return strings.TrimSpace(string(image)), nil
+}
+
+// Replace is a release from its hold on, of an image this host holds, with
+// the runner the image's tree pins: what a rehearsal said of its overlap is
+// taken as given, and nothing is verified or rehearsed.
+func (d *Deployer) Replace(ctx context.Context, image, overlap string) error {
+	image, err := Pinned(image)
+	if err != nil {
+		return err
+	}
+	pin, err := d.fileOf(ctx, image, "/app/"+AutomationImage)
+	if err != nil {
+		return err
+	}
+	runner, err := Pinned(strings.TrimSpace(string(pin)))
+	if err != nil {
+		return err
+	}
+	return d.replace(ctx, image, runner, overlap)
+}
+
+// replace puts the release image is in the place of the one recorded, or
+// leaves that one: overlap is what the rehearsal said of the two running at
+// once ("yes", or why not).
+func (d *Deployer) replace(ctx context.Context, image, runner, overlap string) (err error) {
+	previous, err := d.recorded()
+	if err != nil {
 		return err
 	}
 	held, release, err := d.hold(ctx)
@@ -240,15 +286,15 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 	}
 	// Deferred first, so it is released after a rollback restarts what was held.
 	defer release()
-	kept, err := d.keep(ctx, strings.TrimSpace(string(previous)))
+	kept, err := d.keep(ctx, previous)
 	if err != nil {
 		d.restart(held)
 		return err
 	}
 	defer os.RemoveAll(kept.tree)
-	stands := false
+	kept.overlaps = overlap == "yes"
 	defer func() {
-		if err == nil || stands {
+		if err == nil {
 			return
 		}
 		// A rollback that fails leaves neither release known to be running.
@@ -268,17 +314,32 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 	if err := d.Record(image); err != nil {
 		return err
 	}
-	// The restart below is when HQ reads the public sealing key, so a host
-	// that has none yet gets it now rather than at the next start.
+	// HQ reads the public sealing key as it starts, so a host that has none
+	// yet gets it now rather than at the next start.
 	if err := d.prepareSeal(); err != nil {
 		return err
 	}
-	// The stop first, then the new image's release phase migrates in a
-	// container of its own, then its web starts (WebRunner.Run): returns once
-	// HQ answers its health check on the new image, or fails, a migration that
-	// failed or ran out of time among the ways.
-	// systemd holds HQ's port meanwhile, so a request that comes waits.
-	if err := d.restartWeb(ctx, kept.units); err != nil {
+	// Where the two may run at once, the new image's release phase migrates and
+	// its web starts while the one before serves (WebRunner.handOver). Where
+	// they may not, that one stops first, and systemd holds HQ's port
+	// meanwhile, so a request that comes waits. Either returns once HQ answers
+	// its health check on the new image, or fails, a migration that failed or
+	// ran out of time among the ways.
+	why := ""
+	switch {
+	case !kept.overlaps:
+		why = "the two may not run on one schema (" + overlap + ")"
+	case !d.handsOver(kept.units):
+		why = "its unit, or the program that runs it, is not this release's"
+	}
+	if kept.overlaps = why == ""; kept.overlaps {
+		fmt.Fprintln(d.Out, "HQ is handed over to the new image while the previous one serves.")
+		err = d.handOver(ctx, image)
+	} else {
+		fmt.Fprintln(d.Out, "HQ restarts on the new image: "+why+".")
+		err = d.restartWeb(ctx, kept.units)
+	}
+	if err != nil {
 		_ = d.private(context.WithoutCancel(ctx), "Application failure diagnostics", "application-failure",
 			"journalctl", "--unit", hostcore.WebUnit, "--lines", "80", "--no-pager")
 		return fmt.Errorf("the new image did not become healthy: %w", err)
@@ -294,8 +355,7 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 		fmt.Fprintf(d.Out, "The database kept before migrating is still in %s: %v\n", kept.data, err)
 	}
 	fmt.Fprintf(d.Out, "Deployed %s.\n", image)
-	stands = true
-	return d.verifyRelease(ctx)
+	return nil
 }
 
 // prune frees the disk a pull needs: it removes every image no container
@@ -392,6 +452,9 @@ func (d *Deployer) verifyRelease(ctx context.Context) error {
 type undo struct {
 	image, tree, data string
 	units             unitFiles
+	// overlaps is that the failed release kept no database, since both may run
+	// on the one it leaves.
+	overlaps bool
 }
 
 // keep records the host as it is, image the release its web runs. The
@@ -420,10 +483,12 @@ func (d *Deployer) keep(ctx context.Context, image string) (*undo, error) {
 	return &undo{image: image, tree: tree, data: data, units: units}, nil
 }
 
-// rollBack puts the host back as kept recorded it, restarts HQ on it, then
+// rollBack puts the host back as kept recorded it, has HQ serve it, then
 // sets the host up as the kept release does: the failed release's setup may
 // have stopped and disabled units the kept one ships, and HQ's restart stops
-// each unit PartOf it, which nothing else starts again.
+// each unit PartOf it, which nothing else starts again. Where both releases
+// may run at once, the kept one takes over from whichever serves, and under
+// its own supervisor; HQ is restarted where that fails too.
 func (d *Deployer) rollBack(kept *undo, held []string) error {
 	ctx := context.Background()
 	fmt.Fprintf(d.Out, "Restoring %s.\n", kept.image)
@@ -443,7 +508,7 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	// not running on a schema it cannot read.
 	if err := d.restoreSchema(ctx, kept.data); err != nil {
 		errs = append(errs, err)
-	} else {
+	} else if !kept.overlaps || !d.handsOver(failed) || d.handOver(ctx, kept.image) != nil {
 		errs = append(errs, d.restartWeb(ctx, failed))
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -460,6 +525,55 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 		return fmt.Errorf("HQ runs the previous release, and its setup failed: %w", err)
 	}
 	return nil
+}
+
+// handsOver is whether a reload hands HQ over: its supervisor takes asks,
+// which one of an earlier release does not, and nothing systemd started it
+// under has changed from what it was among before, which only a restart
+// brings a unit onto.
+func (d *Deployer) handsOver(before unitFiles) bool {
+	installed, err := d.installedUnits()
+	if err != nil || !d.Asks.open() {
+		return false
+	}
+	startedUnder := func(units unitFiles) string {
+		var under strings.Builder
+		for _, name := range append([]string{WebSocketUnit, hostcore.WebUnit}, dropInsOf(hostcore.WebUnit, slices.Collect(maps.Keys(units)))...) {
+			fmt.Fprintf(&under, "%s\x00%s\x00", name, units[name])
+		}
+		return under.String()
+	}
+	return startedUnder(before) == startedUnder(installed)
+}
+
+// handOver has HQ serve image, which is recorded, in the place of the web that
+// serves, which goes on until then, and stays where image cannot serve. A
+// restart would take each unit PartOf HQ with it, and these run the release's
+// programs too.
+func (d *Deployer) handOver(ctx context.Context, image string) error {
+	overlaps := filepath.Join(d.State, filepath.Base(OverlapFile))
+	if err := atomicfile.WriteFile(overlaps, []byte(image+"\n"), 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(overlaps)
+	if err := d.run(ctx, "systemctl", "reload", hostcore.WebUnit); err != nil {
+		return err
+	}
+	installed, err := Shipped(d.Systemd)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, unit := range installed {
+		if strings.Contains(unit, "/") {
+			continue
+		}
+		settings, err := unitSettings(d.Systemd, unit, installed)
+		if errs = append(errs, err); err == nil && ends(settings, "[Unit]", "PartOf") == hostcore.WebUnit {
+			errs = append(errs, d.run(ctx, "systemctl", "try-restart", unit))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // restartWeb restarts HQ, which returns once it serves, or fails. Its port's
