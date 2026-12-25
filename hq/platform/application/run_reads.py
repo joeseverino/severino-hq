@@ -66,6 +66,10 @@ class RunTask(TypedDict):
     """One task's outcome on one machine, as the worker reported it."""
 
     host: Annotated[str, Describe("The machine the task ran on, as the playbook's inventory names it.")]
+    ran_for: Annotated[
+        str,
+        Describe("The machine the task ran for, where it was delegated to `host`; empty for one that ran on its own."),
+    ]
     task: Annotated[str, Describe("The task, by its name in the playbook.")]
     outcome: Annotated[
         str, Describe(ended(f"How it ended, or `{TaskOutcome.STARTED}` while it is under way: {listed(TaskOutcome)}"))
@@ -196,7 +200,10 @@ class OperationItem(WorkItem):
     condition: Annotated[ConditionPart | None, Describe("The first condition its run reported holding; null for none.")]
     result: Annotated[
         dict[str, Any],
-        Describe("What its worker reported of its run, leaving out a certificate's file; empty until then."),
+        Describe(
+            "What its worker reported of its run beside its `events` and `stated`, leaving out a certificate's file; "
+            "empty until then."
+        ),
     ]
 
 
@@ -242,6 +249,7 @@ def work_item(run: WorkRun) -> WorkItem:
         "events": [
             {
                 "host": event.get("host", ""),
+                "ran_for": event.get("ran_for", ""),
                 "task": event.get("task", ""),
                 "outcome": event.get("outcome", ""),
                 "message": event.get("message", ""),

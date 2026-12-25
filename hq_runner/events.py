@@ -105,6 +105,7 @@ class Event:
             "message": self.message,
             "warnings": list(self.warnings),
             "data": self.data,
+            **({"ran_for": self.play_host} if self.play_host else {}),
         }
 
 

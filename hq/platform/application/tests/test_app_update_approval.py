@@ -56,17 +56,20 @@ def applies(hosts=(APP,), **fields):
 
 def receipt(revision=MERGED, *, last=MERGED, ok=True, unit="success", apps=()):
     """What the applier states of the machine's last pull beside ``revision``,
-    and each app it released when that pull was of it."""
+    with the apps the machine releases, and each app it released when that pull was of it."""
 
-    readings = {"apps.receipt": [{"revision": revision, "last_attempt": last, "ok": ok, "unit_result": unit}]}
+    pull = {"revision": revision, "last_attempt": last, "ok": ok, "unit_result": unit}
+    readings = {"apps.receipt": [{**pull, "releases": sorted({each["project"] for each in apps})} if apps else pull]}
     return {"readings": {APP: {**readings, **({"apps.pull": list(apps)} if apps else {})}}}
 
 
-def last_pull(machine, *names):
-    """``machine``'s last pull, which released each app of ``names`` at ``APPLIED``."""
+def last_pull(*names):
+    """The machine's last pull, which released each app of ``names`` at ``APPLIED``."""
+
+    from ..automation_runs import resource_key
 
     OperationRequest.objects.create(
-        resource=machine,
+        resource=ManagedResource.objects.get(key=resource_key(APPLY)),
         action=OperationRequest.Action.RUN,
         state=OperationRequest.State.SUCCEEDED,
         completed_at=timezone.now(),
@@ -240,8 +243,8 @@ class ApproveUpdateTests(TestCase):
         from ..approval_review import change_said, preview
         from ..attention import INFRASTRUCTURE, raised
 
-        # Two apps run beside the update's own, and the machine's last pull named web, never kuma.
-        machine = declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
+        # Two apps run beside the update's own, and the machine states it releases web, never kuma.
+        declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
         spec = {"host": APP, "name": "web", "connection_ref": "example-portainer", "serves_ports": [8080]}
         declare("example-box-web", "portainer.container", spec)
         spec = {"domain_names": ["web.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.5"}
@@ -249,7 +252,7 @@ class ApproveUpdateTests(TestCase):
         names = ("app", "web", "kuma")
         files = [{"host": APP, "name": name, "config_files": [f"/srv/apps/{name}/compose.yaml"]} for name in names]
         store("portainer.compose_project", *files)
-        last_pull(machine, *names[:2])
+        last_pull(*names[:2])
 
         def on_main(*landed, pulls=(), since=APPLIED, **pins):
             shas = [*(f"{index:040x}" for index, _app in enumerate(landed)), MERGED, since]
@@ -535,9 +538,7 @@ class ApproveUpdateTests(TestCase):
                 transaction.set_rollback(True)
 
     def test_a_commit_that_lands_before_the_merge_is_never_applied_on_its_approval(self):
-        from hq.platform.core.testing import declare
-
-        last_pull(declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]}), "app")
+        last_pull("app")
         named, late, opened = "1" * 40, "2" * 40, {"pull_requests": [pull(moves=[moved()])]}
         for onto, applied in ((named, True), (late, False), ("", False)):
             with self.subTest(onto=onto), transaction.atomic():
@@ -653,7 +654,8 @@ class ApproveUpdateTests(TestCase):
                 self.merged()
                 app = {"project": "app", "result": result, "changed": True}
                 events = () if success else stopped("Require the pull released every app", STOPPED)
-                stated = receipt(ok=result == "ok", unit=unit, apps=[app])
+                # An app is released once every service of it is.
+                stated = receipt(ok=result == "ok", unit=unit, apps=[{**app, "service": "web", "result": "ok"}, app])
                 self.worked(success=success, events=events, stated=stated)
 
                 standing = self.standing()

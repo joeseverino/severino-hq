@@ -87,9 +87,6 @@ HISTORY: tuple[tuple[Callable[[], QuerySet], Callable[[Any, str], dict[str, Any]
     ),
 )
 
-# ``app_update_approval._pulls`` reads what every run stated, the one statement here that still grows.
-STILL_GROWS = 'JSON_TYPE("control_plane_operationrequest"."result", %s) IS NOT NULL'
-
 
 class _Numbered(RuntimeError):
     """A check's error whose words differ each time it is raised, as one naming an id or a time does."""
@@ -258,7 +255,7 @@ class DerivedOnceTests(TestCase):
                 (name, sql): taken - before[name][sql]
                 for name, read in reads.items()
                 for sql, taken in steps_by(read).items()
-                if taken - before[name][sql] > HISTORY_ROWS and STILL_GROWS not in sql
+                if taken - before[name][sql] > HISTORY_ROWS
             }
         self.assertEqual(grown, {})
 

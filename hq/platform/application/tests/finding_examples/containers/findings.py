@@ -120,8 +120,10 @@ def applied_on(*hosts: str) -> ExitStack:
     ``hosts``, among the machines HQ knows."""
 
     stack = ExitStack()
+    applier = applies(hosts=hosts)
+    stack.enter_context(mock.patch("hq.platform.application.app_update_approval.applier", return_value=applier))
     stack.enter_context(
-        mock.patch("hq.platform.application.app_update_approval.applier", return_value=applies(hosts=hosts))
+        mock.patch("hq.platform.application.app_update_approval.operation_registry", return_value={applier.id: applier})
     )
     machines = (Machine(BOX), Machine(EDGE))
     stack.enter_context(mock.patch("hq.platform.application.playbook_reach.machine_catalog", return_value=machines))
@@ -147,7 +149,7 @@ def update(
     publisher attached to each digest in ``digests``, the ``branches`` its
     last dependency run reported, and a run of that playbook waiting
     (``waiting_run``) where ``queued`` says whose, None for none, the
-    apps its last pull on example-box named, where ``pulled`` names any,
+    apps example-box states it releases, where ``pulled`` names any,
     each event, what it is about and what it says ``told`` since the read,
     and the playbook worker that applies it gone ``silent`` an hour ago."""
 
@@ -181,6 +183,7 @@ def held_branch(image: str, tag: str = "v1.2.1", digest: str = TARGET) -> dict:
     return {"repository": "example/alpha", "branch": f"renovate/app-{tag}", "result": "pending", "upgrades": [upgrade]}
 
 
+CONFLICTS = "It conflicts with its base branch, so GitHub would refuse the merge."
 # What holds it back where the playbook that applies it does not release it on its machine.
 NOT_RELEASED = "The playbook that applies it does not release it on the machine it runs on."
 
@@ -240,25 +243,26 @@ def worker_silent(applied: ExitStack) -> ExitStack:
 
 
 def pulled_on_box(*apps: str) -> None:
-    """The applier's last pull on example-box, which refused its revision for
-    each of ``apps``, the apps it releases there."""
+    """The applier's last pull on example-box, which states it releases
+    ``apps`` there and left each as it ran."""
 
     from hq.domains.control_plane.models import OperationRequest
     from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
     from ....automation_runs import resource_key
 
-    refused = [{"project": app, "result": "refused", "changed": False, "health": "refused"} for app in apps]
+    kept = [{"project": app, "result": "ok", "changed": False, "health": "healthy"} for app in apps]
+    receipt = {"revision": "d" * 40, "last_attempt": "d" * 40, "ok": True, "releases": list(apps)}
     OperationRequest.objects.create(
         resource=declare(resource_key(APPLIER), OPERATION_KIND),
         action=OperationRequest.Action.RUN,
-        state=OperationRequest.State.FAILED,
+        state=OperationRequest.State.SUCCEEDED,
         completed_at=timezone.now(),
         requested_actor=PERSON.actor,
         requested_interface=PERSON.interface,
-        idempotency_key="example-refused-pull",
+        idempotency_key="example-last-pull",
         input={"operation": APPLIER, "hosts": [BOX], "parameters": {"revision": "d" * 40}},
-        result={"stated": {"readings": {BOX: {"apps.pull": refused}}}},
+        result={"stated": {"readings": {BOX: {"apps.pull": kept, "apps.receipt": [receipt]}}}},
     )
 
 
@@ -434,13 +438,36 @@ STATES = (
         ),
     ),
     update(failing(), raises=(unpassed(),)),
+    # GitHub would refuse its merge: it conflicts with its base, a rule blocks it, or it is a draft.
+    # One merely behind its base, or whose optional checks fail, GitHub merges.
+    *(
+        update(pull(moves=[moved()]) | stands, raises=(held_by(why),))
+        for stands, why in (
+            ({"mergeable_state": "dirty"}, CONFLICTS),
+            # GitHub runs no check of one it cannot merge.
+            ({"mergeable_state": "dirty", "check_runs": []}, CONFLICTS),
+            ({"mergeable_state": "blocked"}, "A rule of its repository blocks its merge on GitHub."),
+            (
+                {"mergeable_state": "blocked", "review_state": "review_required"},
+                "GitHub merges it only with an approving review.",
+            ),
+            ({"mergeable_state": "blocked", "draft": True}, "It is a draft, which GitHub does not merge."),
+        )
+    ),
+    *(
+        update(
+            pull(moves=[moved()]) | {"mergeable_state": state},
+            raises=(Raised(APP, gist="v1.2.0 to v1.2.1", presses=(APPROVE,)),),
+        )
+        for state in ("behind", "unstable", "has_hooks", "unknown")
+    ),
     update(
         pull(moves=[moved()]),
         on=(EDGE,),
         raises=(held_by("The playbook that applies it does not run on every machine the app runs on."),),
     ),
-    # Its machine's last pull named the apps the playbook releases there, and not this one,
-    # which another playbook releases: neither its approval nor its apply is offered.
+    # Its machine states the apps the playbook releases there, and not this one, which
+    # another playbook releases: neither its approval nor its apply is offered.
     update(pull(moves=[moved()]), pulled=("kuma",), raises=(held_by(NOT_RELEASED),)),
     update(
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],

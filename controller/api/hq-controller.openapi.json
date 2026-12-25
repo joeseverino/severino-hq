@@ -10792,6 +10792,11 @@
             "maxLength": 253,
             "type": "string"
           },
+          "ran_for": {
+            "description": "The machine the task ran for, where it was delegated to host; left out of any other, and of one under way, which Ansible starts under the machine it runs for.",
+            "maxLength": 253,
+            "type": "string"
+          },
           "task": {
             "maxLength": 200,
             "type": "string"

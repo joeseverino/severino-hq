@@ -49,7 +49,7 @@ from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..github_estate_testing import check_runs
 from ..held_answer import pending
-from ..instance_rows import asker, close_ended, handed, rows as every_row, steps_said, under_way, way
+from ..instance_rows import asker, close_ended, handed, newest, rows as every_row, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
@@ -797,9 +797,13 @@ if HYPOTHESIS:
                 # The steps that stand as a request does, which its reader alone is told.
                 whole = way(named_spec(row.workflow), row, self.test.person)
                 as_asked = {step.title for step in whole.steps if step.held in {str(held.pk) for held in theirs}}
+                # Its name reads its newest time through, whose steps are another's once it has gone through again.
+                again = newest(row.workflow, row.key) != row
                 for address in (str(row.pk), row.name):
                     with suppress(RecordNotFound):
                         told.append(read := get_sequence(address, principal=other))
+                        if again and address == row.name:
+                            continue
                         words = {step["standing"]["label"] for step in read["steps"] if step["title"] in as_asked}
                         assert not words & set(ApprovalState.labels), f"{other.actor} is told {words}"
                 if row.ended_at and not row.runs and (held := row.requests[0]) in theirs:

@@ -2178,7 +2178,8 @@ that head and queues its merge as the person
 (`resource_operations.request_step`), handing on the apply: the playbook on each
 machine the update's containers run on (`applied_on`, which approval and apply
 both read, since the playbook releases every app of the machine it runs on and
-refuses a commit that moves an app the machine does not run). The pull
+answers ok, with nothing changed, for a commit that moves only another
+machine's). The pull
 request's diff and its checks are the review; nothing runs on a host before
 the merge.
 
@@ -2253,8 +2254,8 @@ vets that target, and a change of its tags asks the managing repository's run
 not the file the container runs from says so, and a container no repository
 holds keeps the upgrade plan's steps by hand. While something holds the press
 back, the card draws it unusable with that reason and the finding names the
-reason as its one step: a machine the playbook does not run on, or whose last
-pull named the apps it releases there and not this one (another playbook
+reason as its one step: a machine the playbook does not run on, or that
+states the apps it releases and not this one (another playbook
 releases it), is refused by Approve and Apply at their own boundary
 (`applied_on`), which their presses ask before they are drawn
 (their `change`). The update's way from
@@ -2285,13 +2286,17 @@ apply names each app its machine did not release, in the tone the `apps.pull`
 reading declares for that app's result. The applier states two readings of
 each machine, each record read through its model (`AppRelease`,
 `PullReceipt`): `apps.receipt`, the machine's last pull beside the revision
-asked (`{revision, last_attempt, ok}`, a preview's too, and `unit_result`,
-how the pull's unit ended in systemd's word, where it says), and `apps.pull`, what
+asked (`{revision, last_attempt, ok}`, a preview's too, `unit_result`,
+how the pull's unit ended in systemd's word, where it says, and `releases`,
+the apps the machine releases: without it HQ does not know them, and holds
+nothing back for it), and `apps.pull`, what
 each app runs once that pull is of the revision asked (`{project, result,
 health, changed}`). An apply stands applied, and its machine's GitHub
 deployment a success, only where that machine's receipt is `ok` and its unit did
 not fail: one that failed after every app released says both, and each app stays
-released. A preview says the last pull as attempted, never as applied. An
+released. A pull that released this update's apps and failed for one beside them
+fails its run and the machine's deployment, and leaves this update applied
+(`app_releases.released_beside`). A preview says the last pull as attempted, never as applied. An
 app released with `changed` false reads as unchanged.
 
 Before it is pressed, Approve says what applying it interrupts while its
@@ -2313,7 +2318,7 @@ after it was asked stales it.
 A commit that edits an app without moving its pin is applied the same way, so
 each of those requests, and a run of the playbook asked for by itself, is also
 bound to every commit the release applies (`app_releases.carried_by`): for each
-app the machine's last pull names, those that changed its directory since the
+app the machine states it releases, those that changed its directory since the
 revision that machine last released it at, by the parents in the default
 branch's `history`, the newest `HISTORY_KEPT` commits HQ reads with the Compose
 part. The card links each by its subject. The hardening Fix's approval is bound to them
@@ -2333,8 +2338,8 @@ what it is built from is Approve, and what it brings is never called clean,
 since no scan reads a build's inputs. Once merged, it is Apply while its
 directory was changed by a commit of the record's `history` since the revision its
 machine last released it at (`app_releases.commits_since`). That revision is
-the `revision` of the newest run that succeeded on the machine whose
-`apps.pull` reading has a record of the app with `result` "ok"
+the `revision` of the newest run on the machine, however it ended, whose
+`apps.pull` reading has every service of the app with `result` "ok"
 (`app_update_approval.applied_at`).
 
 Its security properties:
@@ -2635,7 +2640,7 @@ strike secrets, the worker as it reports and HQ as it settles; a secret
 Ansible prints is already hidden by `no_log`. The `runs` read carries each reading as stated; the run's page says
 each record in the words its kind declares, a swept reading's
 `ObservationSpec` (`title`, `describe`) or a playbook's own `StatedKind`
-(the applier's `apps.pull` and `apps.receipt`, `app_update_approval.PULLED_KIND`
+(the applier's `apps.pull` and `apps.receipt`, `app_releases.PULLED_KIND`
 and `RECEIPT_KIND`, and Ansible's recap of each host, `host_recap.RECAP_KIND`),
 names and counts a kind HQ declares nothing of (`run_evidence.wording`), and, as every
 operation's page does, ends with what the worker answered, whole, folded under Raw data. A

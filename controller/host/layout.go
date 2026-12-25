@@ -241,11 +241,17 @@ const (
 	AutomationImage = "deploy/automation/image"
 	// RenovateImage is Renovate's, pinned in the tree the same way.
 	RenovateImage = "deploy/renovate/image"
-	// AutomationBound is the longest the worker runs before it is removed:
-	// the longest run a procedure may ask for (an hour), its checkout and its
-	// report, with room for one queued behind it. The unit's start
-	// timeout outlasts it (tested).
-	AutomationBound = 90 * time.Minute
+	// LongestRun is the longest run a playbook's declaration may ask for: HQ's
+	// LONGEST_TIMEOUT_SECONDS (tested).
+	LongestRun = time.Hour
+	// automationWork is room for what the worker does around one run, its
+	// checkout and its report.
+	automationWork = 10 * time.Minute
+	// AutomationBound is the longest the worker runs before it is removed. It
+	// works every queued run in turn, so it covers one of the longest behind
+	// another as long: an update's apply and the host's after it. The unit's
+	// start timeout outlasts it (tested).
+	AutomationBound = 2 * (LongestRun + automationWork)
 )
 
 // IdentityLock is the renderer's lock on the connections document and the

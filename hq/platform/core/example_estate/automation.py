@@ -439,6 +439,7 @@ def _apply(hosts: tuple[str, ...]) -> dict[str, Any]:
         recovery=["Run it again; each app converges to its pins."],
         fixes=["container-image-update"],
         readings=["apps.pull", "apps.receipt"],
+        delegates_to=[] if EDGE in hosts else [EDGE],
         title="Apply the apps' pins",
         verification=["Each app runs the image its Compose file pins."],
         words="Apply the apps at one commit",
@@ -524,20 +525,15 @@ def _applying(person: Principal, host: str) -> None:
 
 def released_elsewhere(person: Principal, app: str) -> None:
     """The applier's last pull on the server, asked by ``person`` an hour
-    ago, which refused a commit moving only ``app``: another playbook
-    releases it there, so the pull names every app but it."""
+    ago, of a commit moving only ``app``: another playbook releases it
+    there, so the pull left every app it states as it ran."""
 
-    why = f"compose/{app} changed, which {MACHINE} does not release"
-    refused = Ended(
-        Ending.TASK_FAILED,
-        events=(("Fetch the commit", "ok", ""), ("Stop before anything is released", "failed", why)),
-        readings={
-            "apps.pull": [
-                {**release, "result": "refused", "changed": False, "health": f"refused: {why}"}
-                for release in RELEASES
-                if release["project"] != app
-            ]
-        },
+    revision = hexed("apps", app, length=40)
+    others = [{**release, "changed": False} for release in RELEASES if release["project"] != app]
+    unmoved = Ended(
+        Ending.SUCCEEDED,
+        events=(("Fetch the commit", "ok", ""), ("Keep each app that runs as the commit says", "ok", "")),
+        readings={"apps.pull": others, "apps.receipt": [_receipt(revision, others)]},
     )
     _freed(MACHINE)
     with numbered(_ELSEWHERE):
@@ -546,9 +542,9 @@ def released_elsewhere(person: Principal, app: str) -> None:
             MACHINE,
             person,
             timedelta(hours=1),
-            _reported(refused),
+            _reported(unmoved),
             approver=person,
-            parameters={"revision": hexed("apps", app, length=40)},
+            parameters={"revision": revision},
         )
 
 
@@ -989,6 +985,8 @@ class Ended:
     ending: Ending
     message: str = ""
     events: Events = ()
+    # The machine each task that was delegated acted on, by the task.
+    delegated: Mapping[str, str] = frozendict()
     # The readings its playbook stated on its machine, by kind (``RunStated``).
     readings: dict[str, list[dict[str, Any]]] | None = None
     # What its playbook wrote of what it changes on its machine (``RunPreview``).
@@ -997,18 +995,21 @@ class Ended:
     left_out: str = ""
 
 
-def _events(host: str, events: Events) -> list[RunEvent]:
-    return [
-        RunEvent(
-            host=host,
+def _events(host: str, events: Events, delegated: Mapping[str, str] = frozendict()) -> list[RunEvent]:
+    found = []
+    for task, outcome, said, *warned in events:
+        event = RunEvent(
+            host=delegated.get(task, host),
             task=task,
             outcome=TaskOutcome(outcome),
             message=said,
             warnings=[line for lines in warned for line in lines],
             data="",
         )
-        for task, outcome, said, *warned in events
-    ]
+        if task in delegated:
+            event["ran_for"] = host
+        found.append(event)
+    return found
 
 
 # How the server's past runs ended, as their worker reported it: a playbook
@@ -1118,6 +1119,22 @@ RELEASES = [
         ),
     )
 ]
+
+
+def _receipt(revision: str, pulled: Iterable[dict[str, Any]], *, unit: str = "success") -> dict[str, Any]:
+    """The machine's pull of ``revision``, its unit ended as ``unit``, as the
+    applier states it of what it ``pulled``: every app the machine releases."""
+
+    pulled = tuple(pulled)
+    return {
+        "revision": revision,
+        "last_attempt": revision,
+        "ok": all(each["result"] == "ok" for each in pulled),
+        "unit_result": unit,
+        "releases": sorted({each["project"] for each in pulled}),
+    }
+
+
 APPLIED = Ended(
     Ending.SUCCEEDED,
     events=(
@@ -1128,7 +1145,7 @@ APPLIED = Ended(
     ),
     readings={
         "apps.pull": RELEASES,
-        "apps.receipt": [{"revision": APPLY_REVISION, "last_attempt": APPLY_REVISION, "ok": True}],
+        "apps.receipt": [_receipt(APPLY_REVISION, RELEASES)],
     },
 )
 UPGRADED = Ended(
@@ -1404,19 +1421,36 @@ def started(run: OperationRequest, events: Events) -> None:
     run.refresh_from_db()
 
 
-def released(app: str, revision: str, image: str = "", *, unit: str = "success") -> Ended:
+# The task that pulls, delegated to the machine that plays the server's pull.
+PULL_TASK = "Start the pull unit and wait for it to end"
+
+
+def released(app: str, revision: str, image: str = "", *, unit: str = "success", failed: str = "") -> Ended:
     """The applier's pull of ``revision`` that released ``app`` alone, on
     ``image`` where a registry publishes it, each other app left as it ran,
-    its unit ended as ``unit``."""
+    its unit ended as ``unit``; one whose app ``failed`` did not start failed
+    for that app, and its run with it."""
 
-    moved = {"changed": True, **({"image": image} if image else {})}
+    moved: dict[str, Any] = {"changed": True, **({"image": image} if image else {})}
+    fell: dict[str, Any] = {
+        "result": "failed",
+        "health": "failed: exited with code 1",
+        "image": "",
+        "running_digest": "",
+    }
+    pulled = [
+        {**each, "changed": False, **{app: moved, failed: fell}.get(str(each["project"]), {})} for each in RELEASES
+    ]
+    unproven = (("Require the pull to have proven every app", "failed", f"{failed}: exited with code 1"),)
     return Ended(
-        Ending.SUCCEEDED,
-        events=(("Fetch the commit", "ok", ""), (f"Release {app}", "changed", "Released.")),
-        readings={
-            "apps.pull": [{**each, **(moved if each["project"] == app else {"changed": False})} for each in RELEASES],
-            "apps.receipt": [{"revision": revision, "last_attempt": revision, "ok": True, "unit_result": unit}],
-        },
+        Ending.TASK_FAILED if failed else Ending.SUCCEEDED,
+        events=(
+            (PULL_TASK, "changed", ""),
+            (f"Release {app}", "changed", "Released."),
+            *(unproven if failed else ()),
+        ),
+        delegated={PULL_TASK: EDGE},
+        readings={"apps.pull": pulled, "apps.receipt": [_receipt(revision, pulled, unit=unit)]},
     )
 
 
@@ -1507,7 +1541,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
         _claimed(run)
         host = run.input["hosts"][0]
         with doors.controller("renew"):
-            renew_operation(str(run.pk), controller_id=WORKER, events=_events(host, ended.events))
+            renew_operation(str(run.pk), controller_id=WORKER, events=_events(host, ended.events, ended.delegated))
         failed = next((task for task, outcome, *_ in ended.events if outcome == "failed"), "")
         report = ControllerReport(
             success=ended.ending == Ending.SUCCEEDED,

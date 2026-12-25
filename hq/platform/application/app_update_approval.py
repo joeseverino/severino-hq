@@ -9,9 +9,10 @@ binds them and what each may do: docs/Architecture.md, "Approving an app update"
 """
 
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
+from itertools import count
 from typing import Annotated, Any, Final
 
 from django.db import transaction
@@ -31,7 +32,7 @@ lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.attribution import own_operation
 
-from .app_releases import APPLIES, CARRIED, RELEASED, UNDOES, UNKNOWN
+from .app_releases import APPLIES, CARRIED, UNDOES, UNKNOWN
 from .command_fields import Describe
 from .command_target import Addressed
 from .contracts import Effect
@@ -48,13 +49,19 @@ from .resource_operations import (
     queue_carried,
     request_step,
 )
-from .run_readings import Stated, StatedKind
 from .security import Capability
-from .tone import Tone
 from .ui import counted, ended
 lazy from . import app_update_deployments as deployments, cadence
-lazy from .absence import NoneHeld, Unreadable
-lazy from .app_releases import PULLED, RECEIPT, AppRelease, PullReceipt, Pulls, carried_by, commit_lines, read_as
+lazy from .app_releases import (
+    PULLED,
+    RECEIPT,
+    Pulls,
+    carried_by,
+    commit_lines,
+    pulls_applied,
+    receipt_in,
+    released_apps,
+)
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import (
     Approval,
@@ -67,6 +74,7 @@ lazy from .app_updates import (
     merged_as,
     merged_of,
     of_pull,
+    running_containers,
     update_state,
 )
 lazy from .approval_review import ChangePreview, asked_with
@@ -77,6 +85,7 @@ lazy from .automation_runs import (
     may_run,
     queue_follow_up,
     queue_run,
+    resource_key,
 )
 lazy from .automation_verdict import CHANGED, outdated, runnable
 lazy from .capabilities import Consented, consent
@@ -89,13 +98,12 @@ lazy from .github_estate import repositories, repository_for
 lazy from .images import ImageRef
 lazy from .infrastructure import save_carried, save_managed_resource
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
-lazy from .labels import capfirst, dotted, lower_first, short_commit
+lazy from .labels import dotted, lower_first, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
 lazy from .quoted import Quoted
 lazy from .run_evidence import stated
-lazy from .run_reads import StatedReading
 lazy from .security import held_now
 lazy from .sequence_steps import Flow
 lazy from .tables import Fact
@@ -214,7 +222,7 @@ def also_released(items: tuple[Container, ...]) -> tuple[Container, ...]:
 
     managed = managed_by(items[0]) if items else None
     releases = {
-        host: _pulls().apps.get(host, ()) for item in items for host in [normalized_hostname(item.machine.name)]
+        host: pulls().releases.get(host, ()) for item in items for host in [normalized_hostname(item.machine.name)]
     }
     return tuple(
         item
@@ -239,7 +247,7 @@ def releases_of(items: tuple[Container, ...]) -> dict[str, str]:
 def carries(hosts: Iterable[str], revision: str) -> dict[str, dict[str, Any]]:
     """The commits a release at ``revision`` applies on ``hosts``, as they stand now (``carried_by``)."""
 
-    return carried_by(hosts, revision, repositories().values(), _pulls(), HISTORY_KEPT)
+    return carried_by(hosts, revision, repositories().values(), pulls(), HISTORY_KEPT)
 
 
 def carried_said(carried: Mapping[str, Mapping[str, Any]]) -> tuple[tuple[str, Answer], ...]:
@@ -575,18 +583,18 @@ def _moved(updates: tuple[AppUpdate, ...]) -> tuple[Container, ...]:
 
 def applied_on(manifest: AdoptedProcedure, items: tuple[Container, ...]) -> tuple[str, ...]:
     """The machines an update of ``items`` applies on: each one they run on,
-    refused where the playbook may not run, or where its last pull there
-    named the apps it releases and this is none of them. The playbook
-    releases every app of the machine it runs on and refuses a commit that
-    moves only apps the machine does not release, so it never runs anywhere
-    else."""
+    refused where the playbook may not run, or where the machine states the
+    apps it releases and this is none of them. The playbook releases every
+    app of the machine it runs on and, for a commit that moves only another
+    machine's, answers ok with each left as it ran, so a run anywhere else
+    would apply nothing and say it did."""
 
     hosts = tuple(sorted({normalized_hostname(item.machine.name) for item in items}))
     if not hosts:
         raise PolicyError("HQ reads no container of the app, so it has no machine to apply it on.")
     if not all(manifest.admits(MACHINE_KIND, host) for host in hosts):
         raise PolicyError("The playbook that applies it does not run on every machine the app runs on.")
-    releases = _pulls().apps
+    releases = pulls().releases
     for item in items:
         host, managed = normalized_hostname(item.machine.name), managed_by(item)
         if managed is not None and managed.app not in releases.get(host, (managed.app,)):
@@ -783,11 +791,26 @@ def _unreviewed(update: AppUpdate) -> Sentence:
     return worded("")
 
 
+# Why an approval waits where GitHub would refuse its merge, and what clears it.
+_UNMERGEABLE: Mapping[str, tuple[Refused, str]] = {
+    "conflicts": (
+        Refused("It conflicts with its base branch, so GitHub would refuse the merge."),
+        "Resolve its conflict",
+    ),
+    "draft": (Refused("It is a draft, which GitHub does not merge."), "Mark it ready for review"),
+    "review": (Refused("GitHub merges it only with an approving review."), "Review it on GitHub"),
+    "blocked": (Refused("A rule of its repository blocks its merge on GitHub."), "Clear the rule on GitHub"),
+}
+
+
 def _unapprovable(update: AppUpdate) -> Approval | None:
     """What holds approving ``update`` back as it stands, None where nothing does."""
 
     if said := _unreviewed(update):
         return Approval(Refused(said), clears="Review it on GitHub")
+    if update.unmergeable:
+        refused, clears = _UNMERGEABLE[update.unmergeable]
+        return Approval(refused, clears=clears, run=opens("Open pull request", update.url))
     if (checks := update.checks.state) == "pending":
         running = Refused("Its checks are running. Approve it once they pass.", settles=True)
         return Approval(running, clears="Wait for its checks")
@@ -815,119 +838,68 @@ REFUSED = {
 }
 
 
-# How the applier's result for an app is said: the words before the app and
-# after it, and the tone a record of it is said in; one that released an app
-# it did not change is said as left alone. Beside its app's name, the words
-# close up without it.
-_RESULTS = {
-    RELEASED: ("Released", "", Tone.GOOD),
-    "refused": ("Refused", "; its trial failed, so it runs as before", Tone.ATTENTION),
-    "rolled_back": ("Rolled back", "", Tone.ATTENTION),
-    "failed": ("Failed to release", "", Tone.SERIOUS),
-}
-_UNCHANGED = ("Left", " as it was", Tone.NEUTRAL)
-
-
-def _pulled(record: Mapping[str, Any]) -> Stated:
-    """What the applier did with one service: the app, and its service where
-    that has a name of its own; what it did, the release it runs and the
-    health it found; and the same as one clause of the run's result,
-    "Released example-app 1.2, healthy"."""
-
-    project, service = str(record.get("project") or ""), str(record.get("service") or "")
-    title = str(dotted(project, service)) if service not in ("", project) else project
-    release = read_as(AppRelease, record)
-    if release is None:
-        unreadable = Unreadable("not an app release").words
-        return Stated(title, unreadable, Tone.NEUTRAL, unreadable)
-    unchanged = release.result == RELEASED and not release.changed
-    before, after, tone = (
-        _UNCHANGED if unchanged else _RESULTS.get(release.result, (f"{capfirst(release.result)}:", "", Tone.NEUTRAL))
-    )
-    image = ImageRef.parse(release.image)
-    version = image.said if image else ""
-    app = " ".join(filter(None, (release.project, service if service != release.project else "", version)))
-    clause = f"{before} {app}{after}" if app else f"{before}{after}"
-    return Stated(
-        title,
-        str(dotted(f"{before}{after}", version, release.health)),
-        tone,
-        f"{clause}, {release.health}" if release.health else clause,
-    )
-
-
-PULLED_KIND = StatedKind("App releases", _pulled)
-
-
-def _receipt(record: Mapping[str, Any]) -> Stated:
-    """The machine's last pull as it stands beside the revision asked: only
-    one of that revision that released every app applied it. One that
-    applied is said by what it released; its revision is the run's detail."""
-
-    title = short_commit(record.get("revision"))
-    receipt = read_as(PullReceipt, record)
-    if receipt is None:
-        said, tone = Unreadable("not a pull receipt").words, Tone.NEUTRAL
-    elif receipt.applied:
-        return Stated(title, "Applied", Tone.GOOD, "")
-    elif receipt.ok:
-        said, tone = f"Apps released, unit failed: {receipt.unit_result}", Tone.SERIOUS
-    elif receipt.last_attempt == receipt.revision:
-        said, tone = "Not every app released", Tone.SERIOUS
-    else:
-        # The pull diffs from the revision its last attempt proved, so with none it releases every app.
-        said = (
-            f"Last attempted {short_commit(receipt.last_attempt)}"
-            if receipt.last_attempt
-            else str(dotted(NoneHeld("pulls").words, "Releases every app"))
-        )
-        tone = Tone.NEUTRAL
-    return Stated(title, said, tone, said)
-
-
-RECEIPT_KIND = StatedKind("Pull", _receipt)
-
-
-def pulls_applied(readings: Iterable[StatedReading]) -> frozenset[str]:
-    """The machines whose pull a run's readings say applied the revision it asked."""
-
-    receipts = [
-        (each["host"], read_as(PullReceipt, record))
-        for each in readings
-        if each["kind"] == RECEIPT
-        for record in each["records"]
-    ]
-    return frozenset(host for host, receipt in receipts if receipt is not None and receipt.applied)
-
-
-def applied_at(machine: str, app: str) -> str:
-    """The revision ``machine`` last released ``app`` at: that of the newest
-    run there whose ``apps.pull`` reading has the app released, however the
-    run ended, or "" where none has."""
-
-    released = _pulls().released
-    return released.get((normalized_hostname(machine), app), "")
+# How many runs are read at a time: a machine's newest pull names every app
+# it releases, so the first few answer for each app but one that keeps failing.
+_READ: Final = 10
 
 
 @projected
-def _pulls() -> Pulls:
-    """Read once, since a page asks it of every app it draws."""
+def pulls() -> Pulls:
+    """What the runs of the playbooks that apply or read an app update last
+    stated of each machine's pulls, newest first, no further back than answers
+    for each app a container is of and each its machine releases."""
 
-    runs = OperationRequest.objects.filter(
-        action=OperationRequest.Action.RUN, result__stated__has_key="readings"
-    ).order_by("-created_at")
+    keys = [
+        resource_key(manifest.id)
+        for manifest in operation_registry().values()
+        if REVISION in manifest.input_type.model_fields and UPDATE in (*manifest.fixes, *manifest.investigates)
+    ]
+    unanswered = {
+        (normalized_hostname(item.machine.name), managed.app)
+        for item in running_containers()
+        if keys and (managed := managed_by(item)) is not None
+    }
     released: dict[tuple[str, str], str] = {}
-    apps: dict[str, frozenset[str]] = {}
-    for run in runs.only("input", "result").iterator():
-        revision = str(((run.input or {}).get("parameters") or {}).get(REVISION) or "")
-        for host, readings in (run.result["stated"]["readings"] or {}).items():
-            pulled = [release for each in (readings or {}).get(PULLED) or () if (release := read_as(AppRelease, each))]
-            if pulled:
-                apps.setdefault(host, frozenset(release.project for release in pulled))
-            for release in pulled:
-                if release.result == RELEASED:
-                    released.setdefault((host, release.project), revision)
-    return Pulls(released, apps)
+    releases: dict[str, frozenset[str] | None] = {}
+    for revision, readings in _stated(keys) if unanswered else ():
+        for host, kinds in readings.items():
+            if host not in releases and (receipt := receipt_in(kinds.get(RECEIPT) or ())) is not None:
+                releases[host] = receipt.releases
+                if receipt.releases is not None:
+                    unanswered = {each for each in unanswered if each[0] != host}
+                    unanswered |= {(host, app) for app in receipt.releases} - released.keys()
+            for app, done in released_apps(kinds.get(PULLED) or ()).items():
+                if done:
+                    released.setdefault((host, app), revision)
+                    unanswered.discard((host, app))
+        if not unanswered:
+            break
+    return Pulls(released, {host: apps for host, apps in releases.items() if apps is not None})
+
+
+def _stated(keys: list[str]) -> Iterator[tuple[str, Mapping[str, Mapping[str, Any]]]]:
+    """The revision and the readings of each run of the playbooks ``keys``
+    that stated some, newest first."""
+
+    runs = (
+        OperationRequest.objects.filter(
+            action=OperationRequest.Action.RUN, resource__key__in=keys, result__stated__has_key="readings"
+        )
+        .order_by("-created_at", "-id")
+        .values_list(f"input__parameters__{REVISION}", "result__stated__readings")
+    )
+    for start in count(step=_READ):
+        page = list(runs[start : start + _READ])
+        yield from ((str(revision or ""), readings or {}) for revision, readings in page)
+        if len(page) < _READ:
+            return
+
+
+def applied_at(machine: str, app: str) -> str:
+    """The revision ``machine`` last released ``app`` at, however the run that
+    did ended, or "" where none has."""
+
+    return pulls().released.get((normalized_hostname(machine), app), "")
 
 
 def approval_of(update: AppUpdate) -> Approval:

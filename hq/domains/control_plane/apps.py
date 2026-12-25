@@ -159,11 +159,11 @@ def _swept_kinds() -> Mapping[str, ObservationSpec]:
 def _stated_kinds() -> dict[str, StatedKind]:
     """The readings only a playbook states, by kind."""
 
-    from hq.platform.application import app_releases, app_update_approval, host_recap
+    from hq.platform.application import app_releases, host_recap
 
     return {
-        app_releases.PULLED: app_update_approval.PULLED_KIND,
-        app_releases.RECEIPT: app_update_approval.RECEIPT_KIND,
+        app_releases.PULLED: app_releases.PULLED_KIND,
+        app_releases.RECEIPT: app_releases.RECEIPT_KIND,
         host_recap.RECAP: host_recap.RECAP_KIND,
     }
 

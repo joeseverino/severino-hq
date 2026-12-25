@@ -81,12 +81,11 @@ class ToldRepositoryTests(TestCase):
     """What an event tells moves the estate's answers where one draws it, and nothing where none does."""
 
     def _read(self, owner) -> dict[str, object]:
-        found = {}
-        # Each answer a page is drawn from; what keys the findings is read by them.
-        for name in SAMPLES.keys() - {"estate.repositories_judged"}:
-            with projection_scope():
-                found[name] = SAMPLES[name](SimpleNamespace(user=owner))
-        return found
+        # Each answer a page is drawn from; what keys the findings is read by them. In one scope, as a page
+        # reads them, so what several are made from is derived once.
+        asked = SimpleNamespace(user=owner)
+        with projection_scope():
+            return {name: SAMPLES[name](asked) for name in SAMPLES.keys() - {"estate.repositories_judged"}}
 
     def test_each_answer_says_what_github_told_and_what_nothing_draws_derives_none_again(self):
         forget()

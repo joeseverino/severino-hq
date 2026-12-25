@@ -1874,6 +1874,7 @@
               "operations.lease_until",
               "operations.events",
               "operations.events.host",
+              "operations.events.ran_for",
               "operations.events.task",
               "operations.events.outcome",
               "operations.events.message",
@@ -2781,6 +2782,7 @@
               "lease_until",
               "events",
               "events.host",
+              "events.ran_for",
               "events.task",
               "events.outcome",
               "events.message",
@@ -3528,6 +3530,7 @@
               "lease_until",
               "events",
               "events.host",
+              "events.ran_for",
               "events.task",
               "events.outcome",
               "events.message",
@@ -24685,7 +24688,7 @@
             "$ref": "#/components/schemas/WorkItem/properties/resource"
           },
           "result": {
-            "description": "What its worker reported of its run, leaving out a certificate's file; empty until then.",
+            "description": "What its worker reported of its run beside its `events` and `stated`, leaving out a certificate's file; empty until then.",
             "type": "object"
           },
           "source": {
@@ -32776,6 +32779,10 @@
             "description": "How it ended, or `started` while it is under way: `started`, `ok`, `changed`, `skipped`, `failed`, `unreachable` or `refused`.",
             "type": "string"
           },
+          "ran_for": {
+            "description": "The machine the task ran for, where it was delegated to `host`; empty for one that ran on its own.",
+            "type": "string"
+          },
           "task": {
             "description": "The task, by its name in the playbook.",
             "type": "string"
@@ -32794,6 +32801,7 @@
         },
         "required": [
           "host",
+          "ran_for",
           "task",
           "outcome",
           "message",
@@ -32818,6 +32826,9 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/RunTask/properties/outcome"
+          },
+          "ran_for": {
+            "$ref": "#/components/schemas/RunTask/properties/ran_for"
           },
           "task": {
             "$ref": "#/components/schemas/RunTask/properties/task"

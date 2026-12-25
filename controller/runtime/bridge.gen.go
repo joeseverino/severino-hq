@@ -4825,7 +4825,10 @@ type RunEvent struct {
 
 	// Outcome How the task ended on its machine, or started while it is under way: refused where the machine answered and refused the login's key, unreachable where it could not be reached at all.
 	Outcome RunEventOutcome `json:"outcome"`
-	Task    string          `json:"task"`
+
+	// RanFor The machine the task ran for, where it was delegated to host; left out of any other, and of one under way, which Ansible starts under the machine it runs for.
+	RanFor string `json:"ran_for,omitempty"`
+	Task   string `json:"task"`
 
 	// Warnings Each warning Ansible gave of the task, each in one line; empty when it gave none.
 	Warnings []string `json:"warnings"`

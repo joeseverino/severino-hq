@@ -283,6 +283,9 @@ class EndingTests(PassTestCase):
                     self.assertEqual((task or said["task"], said["host"]), (said["task"], host))
                 self.assertEqual(held[-1]["outcome"] if held else None, last)
                 self.assertNotIn("started", [each["outcome"] for each in held])
+                # A delegated task's names the machine it ran for beside the one it acted on.
+                ran_for = [each["ran_for"] for each in held if "ran_for" in each]
+                self.assertEqual(ran_for, [fakes.APP] if events == [delegated] else [])
 
     def test_a_run_ansible_stopped_says_its_error_and_where_in_the_project(self):
         elsewhere = copy.deepcopy(fakes.STOPPED["missing_collection"])

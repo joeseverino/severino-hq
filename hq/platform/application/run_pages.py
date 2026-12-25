@@ -30,7 +30,7 @@ from .run_reads import evidence_of
 from .security import web_principal
 from .sequences import named
 from .tables import Cell, Fact, Piece
-from .work_runs import worked_for
+from .work_runs import shown_result, worked_for
 lazy from .instances import workflow_of
 
 
@@ -44,7 +44,7 @@ def run_sections(
 
     capability = record["kind"]
     who = asked_by(OperationRequest, (work,)).get(str(work.pk), NOBODY)
-    evidence, result = evidence_of(record), record["result"]
+    evidence, result = evidence_of(record), shown_result(work.result or {})
     steps = chains_made(work) if offered(user, reverse("core:audit_list")) else ()
     asked = (
         Fact("Workflow", workflow),
