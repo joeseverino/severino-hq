@@ -259,7 +259,7 @@ def _pending(operation: OperationRequest) -> dict[str, Any]:
     return pending
 
 
-def _automatic_reconcile(resource: ManagedResource, rechecks: Mapping[tuple[str, str], Row]) -> tuple[bool, str, str]:
+def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple[bool, str, str]:
     if (held := served(resource)) and held.not_after and certificate_expires(resource) is None:
         return True, "Automatic: the certificate's expiry could not be read.", "invalid-expiry"
     if resource.applied is Applied.BEHIND:
@@ -291,7 +291,7 @@ def _automatic_action(
     resource: ManagedResource,
     action: str,
     now,
-    rechecks: Mapping[tuple[str, str], Row],
+    rechecks: Rechecks,
 ) -> tuple[bool, str, str]:
     """Evaluate one declared automatic action without executing it."""
 
@@ -346,6 +346,9 @@ def _repairs(controller_id: str) -> list[str]:
 # One record's automatic work: the record, its action, why, and the key it is queued once for.
 type Scheduled = tuple[ManagedResource, str, str, str]
 
+# The row of each record due to be read again, by its kind and key.
+type Rechecks = Mapping[tuple[str, str], Row]
+
 
 def _acted_on(resources: QuerySet[ManagedResource]) -> list[ManagedResource]:
     """Those of ``resources`` the controller acts on of its own accord: enabled, and HQ's to change."""
@@ -354,9 +357,16 @@ def _acted_on(resources: QuerySet[ManagedResource]) -> list[ManagedResource]:
     return [each for each in resources.filter(enabled=True) if not observes_only(each.kind, each.spec, manages)]
 
 
-def _automatic_due(resources: QuerySet[ManagedResource], now: datetime) -> list[Scheduled]:
-    """What the controller asks for of its own accord on ``resources`` now:
-    each record's first due automatic action, a renewal before a reconcile."""
+def _rechecks(now: datetime) -> Rechecks:
+    """The records only a reconcile reads that are due to be read again ``now``."""
+
+    return {(row.kind, row.subject): row for row in reading_due.due(Reach(frozenset(rechecked())), now)}
+
+
+def _automatic_due(resources: QuerySet[ManagedResource], now: datetime, rechecks: Rechecks) -> list[Scheduled]:
+    """What the controller asks for of its own accord on ``resources`` now,
+    ``rechecks`` among it: each record's first due automatic action, a renewal
+    before a reconcile."""
 
     by_kind: dict[str, list[str]] = {}
     for kind, action in enabled_controller_actions(automatic_only=True):
@@ -364,7 +374,6 @@ def _automatic_due(resources: QuerySet[ManagedResource], now: datetime) -> list[
     for actions in by_kind.values():
         actions.sort(key=lambda action: action != OperationRequest.Action.RENEW)
     due: list[Scheduled] = []
-    rechecks = {(row.kind, row.subject): row for row in reading_due.due(Reach(frozenset(rechecked())), now)}
     for resource in _acted_on(resources.filter(kind__in=by_kind)):
         for action in by_kind[resource.kind]:
             asked, reason, identity = _automatic_action(resource, action, now, rechecks)
@@ -388,11 +397,13 @@ def _sync_rechecks() -> None:
                 reading_due.settle(reading_due.of(kind, (key,)), at, at + every)
 
 
-def _answered(resources: QuerySet[ManagedResource]) -> list[tuple[Scheduled, OperationRequest | None]]:
+def _answered(
+    resources: QuerySet[ManagedResource], now: datetime, rechecks: Rechecks
+) -> list[tuple[Scheduled, OperationRequest | None]]:
     """The automatic work due on ``resources`` now, each with the operation
     that already answers it (``resource_operations.answering``), None for none."""
 
-    due = _automatic_due(resources, timezone.now())
+    due = _automatic_due(resources, now, rechecks)
     answered = answering((resource, action, key) for resource, action, _reason, key in due)
     return [(each, answered.get(each[3])) for each in due]
 
@@ -403,15 +414,19 @@ def schedules() -> list[Scheduled]:
     A pass is due for it (``cadence.pass_due``) exactly when the schedule
     would queue it, so work held or ended at its key rings nothing."""
 
-    return [each for each, work in _answered(ManagedResource.objects.all()) if work is None]
+    now = timezone.now()
+    return [each for each, work in _answered(ManagedResource.objects.all(), now, _rechecks(now)) if work is None]
 
 
 def doing_itself(resources: QuerySet[ManagedResource]) -> frozenset[str]:
     """The keys of ``resources`` whose automatic work is due on the schedule,
     queued or under way: what HQ is still doing about them itself, which a
-    finding leaves to it until that work has ended."""
+    finding leaves to it until that work has ended. A look on the clock at
+    what stands as declared does nothing about it, so none is counted, and a
+    finding never rests on the rows each pass moves."""
 
-    return frozenset(each[0].key for each, work in _answered(resources) if work is None or not work.completed_at)
+    due = _answered(resources, timezone.now(), {})
+    return frozenset(each[0].key for each, work in due if work is None or not work.completed_at)
 
 
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
@@ -420,7 +435,9 @@ def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     now = timezone.now()
     with transaction.atomic():
         _sync_rechecks()
-        for resource, action, reason, key in _automatic_due(ManagedResource.objects.select_for_update(), now):
+        for resource, action, reason, key in _automatic_due(
+            ManagedResource.objects.select_for_update(), now, _rechecks(now)
+        ):
             operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=key)
             if created:
                 scheduled.append(str(operation.id))

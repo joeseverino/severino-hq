@@ -2,11 +2,11 @@
 it (``derivations.derivation``)."""
 
 import inspect
-from annotationlib import Format
 from collections.abc import Callable
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
+from types import CodeType
 from typing import Any
 
 # What a compared answer may hold: values whose ``repr`` is the same in every
@@ -27,9 +27,10 @@ def comparable(value: Any) -> bool:
 def asked_bare(function: Callable[..., Any]) -> bool:
     """Whether ``function`` answers with no arguments, as a key asks it."""
 
-    try:
-        # Its annotations as written: evaluated, one would load what it names.
-        inspect.signature(function, annotation_format=Format.STRING).bind()
-    except TypeError:
-        return False
-    return True
+    # Read from its code: a signature reads its annotations too, which loads
+    # what they name, or the module that spells them.
+    asked = inspect.unwrap(function)
+    code: CodeType = asked.__code__
+    return code.co_argcount <= len(asked.__defaults__ or ()) and code.co_kwonlyargcount <= len(
+        asked.__kwdefaults__ or ()
+    )

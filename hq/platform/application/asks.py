@@ -38,7 +38,7 @@ lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
 lazy from .cadence import controller_standing, every_sweep
 lazy from .facts import kinds_tried, stored_snapshots
 lazy from .held_answer import request_url, stands
-lazy from .read_requests import ASKED_OF, forced_kinds, read_request_lifetime, waits
+lazy from .read_requests import ASKED_OF, read_request_lifetime, waits
 lazy from .record_errors import Refused
 lazy from .refusal_codes import Code
 lazy from .refusal_status import refusal_response
@@ -477,26 +477,23 @@ def read_now_standing(url: str) -> Standing:
     kinds = cast(list[str], payload.get("kinds", []))
     whole = ("",) if payload.get("every_connection") else refs
     named = {(ASKED_OF, ref) for ref in whole} | {(kind, "") for kind in kinds}
+    # Its row stands until each read it asked for has ended (``reading_due``), so one that stands is not in yet.
     asked = max((row.asked_at for row in owed() if row.asked_at and (row.kind, row.subject) in named), default=None)
-    if asked is None:
-        return Standing()
-    forced = (*kinds, *(kind for ref in refs for kind in forced_kinds(ref, "") or ()))
-    ref = refs[0] if len(refs) == 1 and not kinds else ""
-    return _drawn(read_standing(dict.fromkeys(forced), asked, connection_ref=ref))
+    return _unanswered(asked) if asked is not None else Standing()
 
 
-def _drawn(standing: Standing) -> Standing:
-    """A read's standing as its control draws it: idle once it ended well,
-    the page showing what it stored."""
-
-    return standing if standing.live or standing.state == FAILED else Standing()
-
-
-def _untried(asked: datetime) -> Standing:
+def _unanswered(asked: datetime) -> Standing:
     """How a read asked for at ``asked``, and not yet answered, stands: under
     way once the controller has arrived since, waiting while one is due, and
-    failed when none is arriving to take it."""
+    failed when none is arriving to take it or none answered in time."""
 
+    if timezone.now() - asked > read_request_lifetime():
+        return Standing(
+            FAILED,
+            f"The controller did not answer within {Span(read_request_lifetime())}.",
+            since=asked,
+            url=reverse(CONTROLLER_PAGE),
+        )
     controller = controller_standing()
     until = asked + read_request_lifetime()
     if controller.seen_at is not None and controller.seen_at > asked:
@@ -516,14 +513,7 @@ def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str 
     # No kinds named is every kind a sweep reads.
     wanted = tuple(sorted(set(kinds))) or None
     if waits(wanted or (), asked, connection_ref):
-        if timezone.now() - asked > read_request_lifetime():
-            return Standing(
-                FAILED,
-                f"The controller did not answer within {Span(read_request_lifetime())}.",
-                since=asked,
-                url=reverse(CONTROLLER_PAGE),
-            )
-        return _untried(asked)
+        return _unanswered(asked)
     snapshots = [
         snapshot
         for kind, rows in stored_snapshots().items()
