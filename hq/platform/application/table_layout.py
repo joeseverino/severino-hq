@@ -399,7 +399,7 @@ def _detail(row: RowFacts, width: int, levels: dict[int, int]) -> tuple[bool, bo
                 )
             held = True
         always = always or bool(moved) or shown
-        opens = opens or shown or at in levels or "narrow-more" in cell.holds
+        opens = opens or shown or bool(moved) or at in levels or "narrow-more" in cell.holds
     if always:
         row.marks.append(" data-below")
     if blocks or entries:

@@ -170,7 +170,7 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     asked = lines is not None and (state.flow.at_work or lines.failed)
     # The row holds the press, so it says what else that press releases too, which opening a pull request does not.
     releases = state.offered is not None and state.offered.capability != OPENS_PULL
-    also = beside_said(releasing(tuple(running))) if releases else ""
+    also = beside_said(tuple(running), releasing(tuple(running))) if releases else ""
     said = (
         prose(_way_said(state), ended(capfirst(also)))
         if asked and state.working is None

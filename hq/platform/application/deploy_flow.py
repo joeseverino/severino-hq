@@ -15,6 +15,8 @@ from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
+from django.utils import timezone
+
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, Deployment
 from hq.domains.control_plane.observations.host import (
@@ -30,17 +32,20 @@ from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
 from .deploy_outcomes import NOT_APPROVED, REVIEWED
-from .findings.steps import Yours
+from .findings.steps import Do, Yours
 from .freshness import record_age
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repository_for
-from .labels import say, short_commit
+from .github_public import repository_key
+from .labels import lower_first, prose, say, short_commit
 from .moments import Span, moment
-from .sequence_steps import UNLESS_STALLED, Step
+from .rehearsal_words import CHECKS, REFUSAL, found
+from .sequence_steps import OPEN, UNLESS_STALLED, Step
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
-from .ui import counted
+from .ui import counted, ended
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
 lazy from .paths import reads_whole
+lazy from .read_requests import waits
 
 if TYPE_CHECKING:
     from .workflow_contracts import ActionLink
@@ -229,6 +234,13 @@ def _signature(deploy: Deploy) -> Read | None:
     return Read(Standing(DONE, word="Verified") if verified else Standing(FAILED, word="Refused"))
 
 
+def _failed_check(rehearsal: HostRehearsalRecord) -> str:
+    """The first check that failed ``rehearsal`` and what it found; "" where its record names none."""
+
+    failed = next((each for each in rehearsal.checks if not each.held), None)
+    return f"{CHECKS[failed.name].title}: {lower_first(found(failed.outcome))}" if failed else ""
+
+
 def _rehearse(deploy: Deploy) -> Read | None:
     """The rehearsal of the release: the half before anyone is asked, then the
     approved deploy's own. A failure of the first refuses nothing, so it is the
@@ -244,17 +256,17 @@ def _rehearse(deploy: Deploy) -> Read | None:
         # asked for holds nothing back, and a deploy that ended without one never rehearsed.
         return None if release.awaiting or release.ended or not reads_whole((REHEARSAL_KIND,)) else WAITING
     parts = tuple(
-        Step(each.name, Standing(DONE if each.held else FAILED, word=each.outcome), by=HOST)
+        Step(CHECKS[each.name].title, Standing(DONE if each.held else FAILED, word=found(each.outcome)), by=HOST)
         for each in rehearsal.checks
     )
     result = rehearsal.result
     if result == REHEARSAL_RUNNING:
         return Read(Standing(RUNNING, since=release.began or release.created_at), parts)
     if result == REHEARSAL_FAILED:
-        refused = next((part.title for part in parts if part.standing.state == FAILED), "")
+        refused = _failed_check(rehearsal)
         if not rehearsal.whole:
-            return Read(Standing(DONE, f"{refused} failed"), parts)
-        return Read(Standing(FAILED, refused, word="Failed"), parts)
+            return Read(Standing(DONE, refused), parts)
+        return Read(Standing(FAILED, refused, word="Failed", url=release.url), parts)
     return Read(Standing(DONE, word="Passed"), parts)
 
 
@@ -297,6 +309,19 @@ def _carrying(deploy: Deploy) -> tuple[str, str]:
     return "", str((deploy.held or {}).get("sha") or "")
 
 
+def _mends(step: Step) -> Yours:
+    """What a person does about a deploy that failed or stalled at ``step``."""
+
+    if step.title == REHEARSAL.title and step.standing.word == "Failed":
+        return Yours(
+            Do("Fix the change that failed the check, then merge it.", label=OPEN),
+            "The deploy refused the release and left production as it was.",
+        )
+    return Yours(
+        Do("Open it, read where it stopped, then fix that.", label=OPEN), "HQ starts no deploy again by itself."
+    )
+
+
 ON_ITS_WAY = Finds(
     "deploy-running",
     "Deploys on their way",
@@ -304,6 +329,7 @@ ON_ITS_WAY = Finds(
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",
     failed=f"a run failed or took longer than {Span(STALLED_AFTER)}",
+    mends=_mends,
     notice=_carried,
 )
 
@@ -350,6 +376,19 @@ DEPLOYS = SequenceSpec(
 RULES = DEPLOYS.rules()
 
 
+def refusal_expected(run: Mapping[str, Any]) -> str:
+    """What approving ``run`` comes to where the release it holds failed its
+    rehearsal, and at which check; "" where it passed or HQ holds no record of it."""
+
+    for deploy in DEPLOYS.now().values():
+        release, rehearsal = deploy.release, deploy.rehearsal
+        if release is None or rehearsal is None or (deploy.held or {}).get("id") != run.get("id"):
+            continue
+        if release.sha == run.get("sha") and rehearsal.result == REHEARSAL_FAILED:
+            return prose("Its rehearsal failed.", ended(_failed_check(rehearsal)), REFUSAL)
+    return ""
+
+
 def failed_on(estate: FindingEstate, head: str, runs: tuple[str, ...]) -> tuple[str, ...]:
     """The finding of each deploy that failed and is what fails a
     repository's ``head``, by its key: every run failing there (``runs``) is
@@ -376,6 +415,20 @@ def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows HQ's infrastructure declares."""
 
     return (DEPLOYS,)
+
+
+def deploys_from(repository: str, *, under_way: bool = False) -> bool:
+    """Whether HQ is deployed from ``repository``; with ``under_way``, only
+    while an extension's pinned commit is not live yet, or a read that may
+    find one is owed."""
+
+    key = repository_key(repository)
+    found = [
+        Deploy(record, None)
+        for record in ManagedResource.objects.filter(kind=KIND)
+        if repository_key(str((record.spec or {}).get("repository", ""))) == key
+    ]
+    return any(not under_way or deploy.behind or waits((KIND,), timezone.now()) for deploy in found)
 
 
 def deploy_from(repository: str) -> ActionLink | None:

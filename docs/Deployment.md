@@ -165,7 +165,7 @@ GitHub's own records say it:
 
 - **Ready** on a pull request is the one check the `main` ruleset requires,
   expected from GitHub Actions. It fails when a job it needs did not pass, and
-  its summary lists each job's result.
+  its summary names each job that did not.
 - A **deployment** to the `production` environment, on the commit Deploy was
   handed: *queued* while it waits for approval, *in progress* once approved,
   then its outcome ([Deployment outcomes](#deployment-outcomes)). GitHub shows
@@ -195,9 +195,17 @@ the run shows the deploy step began:
 | *inactive* or *failure* | the step never began: not approved, superseded, or cancelled while it waited | the previous image |
 | *error*, interrupted | the step began, then a person or the job's timeout cancelled it, or its runner was lost; or the record was not read | unknown until `hq-host verify` reads the host |
 
-A live release's run summary links the changes since the release production
-ran before (`python3 -m tools.pipeline.production previous COMMIT`). It gives the `cosign verify` command
-for the image it deployed.
+The run's page says what a person needs before approving, in this order: what
+the release changes in what production runs, by the pull requests it brings or
+takes back, with the comparison; whether it passed its rehearsal, with each
+failed check; and whether HQ keeps serving while it switches, by what the
+migration said on the copy (a changed web unit restarts it all the same, as
+step 8 of [A deploy](#a-deploy) says). The rest is folded. Resolve and Verdict
+write it (`tools/pipeline/production.py`), and each check's words are the ones
+HQ's Rehearsal step shows (`hq/platform/application/rehearsal_words.py`).
+
+Once a release is live the page also gives the `cosign verify` command for the
+image it deployed.
 
 Resolve records the deployment itself: the environment's job sets
 `deployment: false`, since the deployment GitHub would record names the
@@ -794,7 +802,7 @@ directory.
   container has no network and a read-only root. All run as HQ's account with
   no capability but the one that gives that account the new volume.
 - **Its output:** standard output is the verdict line, then the checks that
-  failed, for a run's summary to show as it stands. Progress and a refusal
+  failed, which the Deploy run's page words. Progress and a refusal
   before the rehearsal go to standard error. It exits 0 for a pass, and
   otherwise as [`deploy/outcomes.json`](../deploy/outcomes.json) says of a
   refused signature or a release not deployed.
@@ -863,12 +871,12 @@ two testbeds never meet on one axis or in one verdict:
 | `production` | its container's memory and CPU since it started, from the runtime reading; the CPU of each background pass and how many ran in the last hour, as HQ counted them (`passes`); its peak, from HQ's own cgroup's `memory.peak`; each timed unit's last run, from the `host.unit` reading; for a release before HQ measured its own that went live, what the Mac's report read of production |
 | `mac-showcase` | the Mac's report of a release before HQ measured its own, on the showcase seed |
 
-A release's snapshot is taken by the first sweep after its container has run
-an hour (`release_measures.SETTLE`): a peak and CPU since start grow with
-uptime, so every release's production figures are taken at the same one.
-Until then its page says when they are read. A release's rehearsal is that of
-the image production runs, once it ended, so a commit deployed again keeps
-its newest deployment's.
+A release's rehearsal is that of the image production runs, kept by the first
+sweep that holds its ended record, whether or not HQ's container can be read,
+so a commit deployed again keeps its newest deployment's. Its production
+figures are taken by the first sweep after its container has run an hour
+(`release_measures.SETTLE`): a peak and CPU since start grow with uptime, so
+every release's are taken at the same one.
 
 The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
 the daemon runs each container in its own cgroup namespace

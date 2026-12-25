@@ -8,8 +8,9 @@ from django.http import QueryDict
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ReadRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
 from hq.platform.core.testing import connection, declare
 
 from .. import visit_refresh
@@ -43,10 +44,6 @@ def store(kind: str, *, age: timedelta = timedelta(0), attempted: timedelta | No
     )
 
 
-def asked() -> set[str]:
-    return set(ReadRequest.objects.values_list("kind", flat=True))
-
-
 def page(*kinds: str):
     """One page, ``example``, assembled from ``kinds``."""
 
@@ -65,6 +62,7 @@ class VisitRefreshTests(TestCase):
     def setUp(self):
         # A controller that arrived a moment ago.
         controller_arrived()
+        nothing_asked()
 
     def ask(self, name: str = "known"):
         return request_visit_refresh(VisitRefreshCommand("example", name))
@@ -78,7 +76,7 @@ class VisitRefreshTests(TestCase):
 
             controller_never_arrived()
             self.assertEqual(self.ask(), NOTHING_ASKED)
-        self.assertEqual(asked(), set())
+        self.assertEqual(set(asked_kinds()), set())
 
     def test_a_waiting_read_says_what_waits_and_says_so_when_no_controller_will_take_it(self):
         store(FAST, age=OLD)
@@ -121,7 +119,7 @@ class ReadNowTests(TestCase):
 
         connection("tailscale", "example-tailnet")
         result = self.read_now(connection_refs=["example-tailnet"], every_connection=True)
-        self.assertEqual((result["error"]["code"], asked()), ("invalid_input", set()))
+        self.assertEqual((result["error"]["code"], set(asked_kinds())), ("invalid_input", set()))
 
     def test_a_read_nobody_answers_by_the_end_of_its_wait_stands_failed_with_where_to_look(self):
         connection("tailscale", "example-tailnet")
@@ -131,6 +129,6 @@ class ReadNowTests(TestCase):
         waiting = read_now_standing(url)
         self.assertTrue(waiting.live and waiting.until)
 
-        ReadRequest.objects.update(requested_at=timezone.now() - read_request_lifetime() - timedelta(minutes=1))
-        ended = read_now_standing(url)
+        with frozen(timezone.now() + read_request_lifetime() + timedelta(minutes=1)):
+            ended = read_now_standing(url)
         self.assertEqual((ended.state, bool(ended.url)), ("failed", True))

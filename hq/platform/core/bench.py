@@ -50,12 +50,12 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.core.example_estate import automation, doors, rehearsals
-from hq.platform.core.example_estate.names import UPDATER
+from hq.platform.core.example_estate.names import UPDATER, hexed
 from hq.platform.core.models import AuditLog, ServerError
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.jobs.runner import SCHEDULER
-lazy from hq.platform.application import history, release_snapshots
+lazy from hq.platform.application import release_snapshots
 lazy from hq.platform.application.approvals import REQUEST
 lazy from hq.platform.application.facts import every_snapshot
 lazy from hq.platform.application.instance_rows import close_ended
@@ -63,7 +63,7 @@ lazy from hq.platform.application.instances import file_in
 lazy from hq.platform.application.inventory import READING_AUDIT_TYPE
 lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.core.attribution import own_operation
-lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE
+lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, READ_REQUEST_AUDIT_TYPE
 lazy from hq.platform.core.database import optimize
 lazy from hq.platform.core.example_estate.work import release_readings
 
@@ -613,6 +613,28 @@ def _hosts(scale: float) -> list[ManagedResource]:
     return resources
 
 
+def _playbooks_read() -> dict[str, Any]:
+    """The playbooks' repository, its waiting commit further past the adopted
+    one than a playbook's row names commits, so each row links the scan's entry."""
+
+    commits = (
+        automation.WIDENED_REVISION,
+        *(hexed("playbooks", at, length=40) for at in range(4)),
+        automation.REVISION,
+    )
+    return {
+        "connection_ref": "example-github",
+        "repository": automation.SOURCE_REPOSITORY,
+        "url": f"https://github.com/{automation.SOURCE_REPOSITORY}",
+        "default_branch": "main",
+        "head": {"sha": commits[0]},
+        "history": [
+            {"sha": sha, "subject": f"Change a playbook (#{at})", "parents": list(commits[at + 1 : at + 2])}
+            for at, sha in enumerate(commits)
+        ],
+    }
+
+
 def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedResource]:
     """Every declaration but the runs' own, ``hosts`` among them, in the
     model's order."""
@@ -778,7 +800,8 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
                 "history": [{"sha": f"{each['ports'][0]:040x}", "apps": [each["name"]]} for each in apps],
             }
             for repository, apps in repositories
-        ],
+        ]
+        + [_playbooks_read()],
     )
     _store(
         "github.open_pull_request",
@@ -992,7 +1015,7 @@ def _busy_log(user, cycles: int) -> None:
 
     now, rows, ids = timezone.now(), [], iter(range(10**9))
     step = timedelta(days=365) / cycles
-    reading, read_request = READING_AUDIT_TYPE, history.read_request_type()
+    reading, read_request = READING_AUDIT_TYPE, READ_REQUEST_AUDIT_TYPE
 
     def row(at, action, object_type, operation, trace, *, cause="", actor="controller", by=None, **metadata):
         rows.append(

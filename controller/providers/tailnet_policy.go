@@ -422,7 +422,11 @@ func (r *Registry) portsWorthAsking(ctx context.Context) []int {
 			seen[target.Port] = true
 		}
 	}
-	if containers, err := r.portainerContainerRecords(ctx); err == nil {
+	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderPortainer) {
+		containers, err := r.containersThrough(ctx, ref)
+		if err != nil {
+			continue
+		}
 		for _, container := range containers {
 			for _, port := range container.Ports {
 				if port > 0 && port < 65536 {

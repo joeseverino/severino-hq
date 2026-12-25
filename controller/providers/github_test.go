@@ -375,11 +375,11 @@ func TestAFailedJobsSealedLogsSayWhy(t *testing.T) {
 	}
 }
 
-// A profile is read when HQ says it is due, and only of a login. With no App
+// A profile is read only of a login. With no App
 // connected it is read with no credential, within the hour GitHub gives an
 // address: a read that hour cannot cover keeps the last, and says until when.
-func TestAProfileIsReadWhenDueWithinItsAllowance(t *testing.T) {
-	due := runtime.GitHubProfilePlan{Accounts: []string{"example"}, Due: true}
+func TestAProfileIsReadWithinItsAllowance(t *testing.T) {
+	named := runtime.GitHubProfilePlan{Accounts: []string{"example"}}
 	const anonymous = `{"resources":{"core":{"limit":60,"remaining":60,"reset":1900003600}}}`
 	low := strings.Replace(anonymous, `"remaining":60`, `"remaining":`+strconv.Itoa(githubProfileCost()-1), 1)
 	for name, test := range map[string]struct {
@@ -391,13 +391,12 @@ func TestAProfileIsReadWhenDueWithinItsAllowance(t *testing.T) {
 		why   string
 		fails bool
 	}{
-		"under the App":                 {plan: due, app: true, asks: githubProfileCost() + 4, read: true},
-		"with no App":                   {plan: due, hour: anonymous, asks: githubProfileCost(), read: true},
-		"not due":                       {plan: runtime.GitHubProfilePlan{Accounts: []string{"example"}}},
-		"no account":                    {plan: runtime.GitHubProfilePlan{Due: true}},
-		"over the address's allowance":  {plan: due, hour: low, asks: 1, why: "until 18:46 UTC"},
-		"over the App's":                {plan: due, app: true, hour: low, asks: 5, why: "GitHub allows the app"},
-		"a name that is not of a login": {plan: runtime.GitHubProfilePlan{Accounts: []string{"not a login"}, Due: true}, hour: anonymous, asks: 1, fails: true},
+		"under the App":                 {plan: named, app: true, asks: githubProfileCost() + 4, read: true},
+		"with no App":                   {plan: named, hour: anonymous, asks: githubProfileCost(), read: true},
+		"no account":                    {},
+		"over the address's allowance":  {plan: named, hour: low, asks: 1, why: "until 18:46 UTC"},
+		"over the App's":                {plan: named, app: true, hour: low, asks: 5, why: "GitHub allows the app"},
+		"a name that is not of a login": {plan: runtime.GitHubProfilePlan{Accounts: []string{"not a login"}}, hour: anonymous, asks: 1, fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEstate(t)

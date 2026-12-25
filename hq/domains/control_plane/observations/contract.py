@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Literal, Self, get_args, override
+from typing import Annotated, Any, ClassVar, Literal, Self, get_args, override
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer, ValidationError, WithJsonSchema
 
@@ -50,6 +50,10 @@ class ObservationRecord(BaseModel):
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
+    # The member naming which part of its connection it was read of, where a
+    # controller reads and refuses each alone: a machine, a zone, a Worker.
+    WITHIN: ClassVar[str] = "host"
+
     @classmethod
     @override
     def __pydantic_on_complete__(cls) -> None:
@@ -68,6 +72,12 @@ class ObservationRecord(BaseModel):
         return str(getattr(self, "connection_ref", "") or "")
 
     @property
+    def part(self) -> str:
+        """The part of its connection it is in (``WITHIN``); blank for none."""
+
+        return str(getattr(self, self.WITHIN, "") or "")
+
+    @property
     def in_account(self) -> str:
         """The provider account it is in, for a provider that keeps its records by account."""
 
@@ -75,9 +85,11 @@ class ObservationRecord(BaseModel):
 
     @property
     def read(self) -> datetime | None:
-        """When it was read, for a record carried across sweeps."""
+        """When it was read, for a record that says so itself. An instant a
+        host wrote of its own (``UnitInstant``) is text, and no read of HQ's."""
 
-        return getattr(self, "read_at", None)
+        at = getattr(self, "read_at", None)
+        return at if isinstance(at, datetime) else None
 
     def stored(self) -> dict[str, Any]:
         """The record as its column holds it."""

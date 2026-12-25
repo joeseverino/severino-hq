@@ -10,8 +10,9 @@ from django.test import TestCase
 from django.utils import timezone
 from pydantic import MISSING
 
-from hq.domains.control_plane.models import OperationRequest, ReadRequest
+from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.inventory_testing import nothing_asked, rows_swept
 from hq.platform.core.models import UpstreamReading
 from hq.platform.core.testing import AGENT, declare
 from hq.platform.mcp.tasks import state as task_state
@@ -245,7 +246,8 @@ class ControllerWaitingTests(TestCase):
             completed_at=timezone.now(),
         )
         store("adguard.rewrite", {"domain": "a.example.com", "answer": "192.0.2.10"})
-        ReadRequest.objects.create(kind="adguard.rewrite")
+        nothing_asked()
+        cadence.ask(reads=("adguard.rewrite",))
 
         page = controller_page()
 
@@ -266,6 +268,7 @@ class PressStandingTests(TestCase):
         resource = declare(key, kind, spec)
         # A controller reports to this HQ, so a reading asked for is coming.
         cadence.note_controller()
+        nothing_asked()
 
         def standing():
             link = offer(Press("infrastructure.resource.start", key, name="start"), cli_principal())
@@ -291,7 +294,10 @@ class PressStandingTests(TestCase):
                     completed_at=now,
                     result={"message": said},
                 )
+                # As its report asks.
+                cadence.ask(reads=(kind,))
                 self.assertEqual(standing(), (stands[0], said, stands[1]))
 
+        rows_swept()
         store(kind)
         self.assertEqual(standing(), ("idle", "", False))

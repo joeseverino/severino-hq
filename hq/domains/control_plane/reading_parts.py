@@ -125,6 +125,9 @@ class StoredPart(TypedDict):
     scope: str
     connection_ref: str
     address: NotRequired[str]
+    # When what HQ still holds of it was read, for one refused whole
+    # (``ProviderInventory.read_of``).
+    read_at: NotRequired[str]
 
 
 STORED = TypeAdapter(list[StoredPart])
@@ -155,15 +158,15 @@ def clean_refused_parts(kind: str, reported: Iterable[Mapping[str, Any]] | None)
     return found
 
 
-def refused_connections(stored: Iterable[StoredPart]) -> frozenset[str]:
-    """Each connection the whole kind was refused to, while another answered:
-    what HQ last read through it still stands."""
+def refused_connections(stored: Iterable[StoredPart]) -> dict[str, StoredPart]:
+    """Each connection the whole kind was refused to, with its refusal: what
+    HQ last read through it still stands, and the failure is no other's."""
 
-    return frozenset(
-        part["connection_ref"]
+    return {
+        part["connection_ref"]: part
         for part in stored
         if part["part"] == WHOLE and not part["scope"] and part["connection_ref"]
-    )
+    }
 
 
 def _address(value: Any) -> str:

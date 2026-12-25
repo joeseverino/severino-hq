@@ -112,6 +112,15 @@ SECTION_STATES = {
         "{% endsection %}",
         {"readings": ("An example reading.", "Another example reading.", "A third example reading.")},
     ),
+    # Headings wider than a phone: one with words beside it, one with a line under it, and one among a section's own.
+    "fold-long": Example(
+        '{% section "example_role : Install the files each example machine keeps its example settings in" fold=True %}'
+        "<p>An example change.</p>{% aside %}<span>Example source</span>{% endsection %}"
+        '{% section "Every example setting an example playbook reads or writes on an example machine" fold=True'
+        ' lede="An example lede of a folded section." %}<p>An example setting.</p>{% endsection %}'
+        '{% section "Example changes" %}{% section "example_role : Install the files each example machine keeps" fold=True'
+        " %}<p>An example change.</p>{% aside %}<span>Example source</span>{% endsection %}{% endsection %}"
+    ),
     "fold-open": Example(
         '{% section "Example names" fold=True open=True %}{% data_table names %}{% endsection %}',
         lambda: {"names": table("Example names", ("Name",), ("example.com",))},

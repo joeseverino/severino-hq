@@ -45,6 +45,7 @@ from hq.platform.application import (
     public_registry,
     reading_due,
     release_snapshots,
+    sweep_verdict,
     unit_timers,
 )
 from hq.platform.application.adoption import adopt_discovered
@@ -233,8 +234,8 @@ def repositories():
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",
-            # Read before what its events have told since (``events.github_told``).
-            "read_at": iso(timedelta(minutes=8)),
+            # One is read before what its events have told since (``events.github_told``).
+            "read_at": iso(timedelta(minutes=8 if name == "homelab" else 1)),
             "url": f"https://github.com/example/{name}",
             "default_branch": "main",
             "pushed_at": iso(timedelta(days=REPOSITORIES.index(name) + 1)),
@@ -581,10 +582,11 @@ def app_update(name, app=UPDATED_APP, number=58, newer=OPENED):
     }
 
 
-def update_opened() -> None:
-    """Renovate's update of ``UPDATED_APP`` open in the apps repository, its checks passing."""
+def update_opened(name: str = APPS) -> None:
+    """Renovate's update of ``UPDATED_APP`` open in the repository ``name``, which holds the apps, its checks passing."""
 
-    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}"} | app_update(APPS))
+    amend(REPOSITORY_KIND, change={"updater": UPDATER}, repository=f"example/{name}")
+    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{name}"} | app_update(name))
 
 
 def check_run(name, conclusion, age, *, seconds=0):
@@ -616,10 +618,16 @@ def _next_in(name: str, every: timedelta) -> timedelta:
 
 
 def looked_up():
-    """What the last registry refresh read, each due again when the next is."""
+    """What the last sweep and the last registry refresh read, each due again when the next is."""
 
     public_registry.list_subjects()
     declare_readings()
+    swept = dict(ProviderInventory.objects.values_list("kind", "records"))
+    now = timezone.now()
+    sweep_verdict.settle_steps(now, (*sweep_verdict.SweepStep,))
+    sweep_verdict.rows_reported(
+        {kind: {"ok": True, "records": swept.get(kind, [])} for kind in sweep_verdict.clocks()}, now
+    )
     for kind, every in read_here().items():
         taken = reading_due.take(
             kind, every, 1000, timezone.now() - timedelta(days=1) + _next_in(kind, timedelta(days=1))

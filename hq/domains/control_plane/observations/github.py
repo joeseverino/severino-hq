@@ -697,6 +697,27 @@ def with_others_spent(last: Iterable[Mapping[str, Any]], records: list[dict[str,
     return records
 
 
+def with_standing_runs(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The runs reported, which are only what is news, and each run HQ held
+    that is still a repository's latest or its latest that ended ``ok``."""
+
+    named: set[tuple[str, bool]] = set()
+
+    def stands(run: Mapping[str, Any]) -> bool:
+        ways = (False, True) if run.get("outcome") == "ok" else (False,)
+        said = {(str(name).lower(), ended) for name in run.get("repositories", ()) for ended in ways}
+        new = not said <= named
+        named.update(said)
+        return new
+
+    def started(run: Mapping[str, Any]) -> float:
+        at = moment(run.get("started_at"))
+        return at.timestamp() if at is not None else 0.0
+
+    # Newest first, a report's own ahead of one HQ held as started with it.
+    return [dict(run) for run in sorted((*records, *last), key=started, reverse=True) if stands(run)]
+
+
 def _run_said(record: WorkflowRunRecord) -> str:
     """A run's conclusion once it has one, else its status, in its word."""
 
@@ -804,6 +825,7 @@ OBSERVATIONS = (
         relation="Dependency updates of",
         at=lambda record: record.finished_at or record.started_at,
         every=_DEPENDENCY_RUN_EVERY,
+        from_last=with_standing_runs,
     ),
     ObservationSpec(
         ALLOWANCE_KIND,

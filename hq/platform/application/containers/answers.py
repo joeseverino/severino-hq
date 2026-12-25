@@ -2,8 +2,8 @@
 
 from typing import Annotated, Any, TypedDict
 
-from ..answer_fields import AsRead, PageUrl, PullDraft, PullTitle, PullUrl, RepositoryPage
-from ..answers.parts import ComposeProject, MeasurementPart
+from ..answer_fields import AsRead, ObservedAt, PageUrl, PullDraft, PullTitle, PullUrl, RepositoryPage
+from ..answers.parts import ComposeProject, ContainerStateWord, ContainerStatusLine, MeasurementPart
 from ..describe import Describe, listed
 from ..json_schemas import Written
 from ..ui import ended
@@ -20,8 +20,9 @@ class ContainerRow(TypedDict):
     name: Annotated[str, Describe("The container's name.")]
     compose_project: ComposeProject
     url: Annotated[str, Describe("Its page in HQ: its record's when HQ watches it, else its machine's.")]
-    state: Annotated[str, Describe("Docker's state for it, such as `running` or `exited`.")]
-    status: Annotated[str, Describe("Docker's status line for it, such as `Up 12 days (healthy)`.")]
+    state: ContainerStateWord
+    status: ContainerStatusLine
+    observed_at: ObservedAt | None
     serves: Annotated[list[str], Describe("The hostnames it serves.")]
 
 

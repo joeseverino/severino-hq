@@ -10,7 +10,7 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
-from hq.platform.application.inventory_testing import store
+from hq.platform.application.inventory_testing import nothing_asked, store
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.resource_operations import OperationCommand, request_lifecycle
 from hq.platform.application.security import cli_principal
@@ -45,6 +45,7 @@ class QueueTests(TestCase):
         self.resource.observed_generation = self.resource.generation - behind
         self.resource.last_observed_at = read_at or now
         self.resource.save()
+        nothing_asked()
 
     def test_the_controller_queues_what_is_due_as_itself(self):
         due = timezone.now() - timedelta(hours=13)

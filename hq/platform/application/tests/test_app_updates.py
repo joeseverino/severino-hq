@@ -46,8 +46,9 @@ def checked(digest, findings=()):
     return {"digest": f"ghcr.io/example/app@{digest}", "checked": 1, "findings": list(findings), "read_at": "x"}
 
 
-def arranged(*pulls, scanned=(TARGET,), target_findings=(), advisories=(HIGH,)):
-    """A container of example-box's app, its image's reading, and the open ``pulls``."""
+def arranged(*pulls, scanned=(TARGET,), target_findings=(), advisories=(HIGH,), history=()):
+    """A container of example-box's app, its image's reading, the open
+    ``pulls`` and its repository's ``history``."""
 
     estate(advisories=list(advisories))
     published()
@@ -60,7 +61,7 @@ def arranged(*pulls, scanned=(TARGET,), target_findings=(), advisories=(HIGH,)):
         "registry.vulnerabilities",
         *[checked("sha256:aaa"), *(checked(digest, target_findings) for digest in scanned)],
     )
-    github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=list(pulls))
+    github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=list(pulls), history=list(history))
 
 
 class AppUpdateTests(TestCase):

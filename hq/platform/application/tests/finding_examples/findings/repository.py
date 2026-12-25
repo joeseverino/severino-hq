@@ -11,6 +11,7 @@ from ....github_estate_testing import check_runs
 from ....github_posture import EXAMPLES as POSTURE
 from ....tone import Tone
 from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, stored
+from ..deploy_flow import rehearsed
 
 KIND = "github.repository"
 RUN_KIND = "github.workflow_run"
@@ -37,6 +38,15 @@ RUN = "https://github.com/example/alpha/actions/runs/9"
 
 def waiting(since: Ago) -> list[dict]:
     return [{"id": 9, "name": "Compose", "environments": ["production"], "created_at": since, "url": RUN}]
+
+
+def rehearsal_failed(raises: Raised) -> Example:
+    """A release held for its reviewer whose rehearsal, before anyone was asked, failed."""
+
+    held = rehearsed("fail", standing=deploy_outcomes.AWAITING)
+    (record,) = held.readings[KIND]
+    runs = [{**waiting(ago(minutes=6))[0], "sha": record["head"]["sha"]}]
+    return replace(held, readings={**held.readings, KIND: ({**record, "waiting": runs},)}, raises=(raises,))
 
 
 def told_since_read(example: Example, *events: tuple[str, str, dict[str, Any]]) -> Example:
@@ -238,6 +248,13 @@ EXAMPLES = (
                 waiting=waiting(ago(minutes=5)),
                 deployments=[{"environment": "staging", "state": "success", "url": RUN}],
                 raises=(WAITS,),
+            ),
+            rehearsal_failed(
+                Raised(
+                    "Host: Deploy to production needs your approval",
+                    gist="Commit ccccccc of Host. Its rehearsal failed. Database migration: failed after 4 seconds."
+                    " Expect it to be refused and production left as it is: the deploy rehearses it again first.",
+                )
             ),
         ),
         # Approved: the event that says its deploy began clears it before the next read.

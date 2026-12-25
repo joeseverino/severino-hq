@@ -2,8 +2,9 @@
 that needs acting on. A container's standing and its status are said by one
 function each, so no table can say them its own way."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
 from django.utils.text import get_text_list, slugify
@@ -11,9 +12,12 @@ from django.utils.text import get_text_list, slugify
 from hq.platform.application.app_updates import update_said, update_state
 from hq.platform.application.containers.facts import IMAGE
 from hq.platform.application.containers.running import VULNERABLE
+from hq.platform.application.containers.state import ContainerState
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import declared_link, entity_link
-from hq.platform.application.labels import Listed, capfirst
+from hq.platform.application.entity_links import EntityLink, declared_link, entity_link
+from hq.platform.application.facts import stored_snapshot
+from hq.platform.application.freshness import freshness
+from hq.platform.application.labels import Listed, capfirst, say
 from hq.platform.application.moments import when_day
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Row, quiet
 from hq.platform.application.tone import Severity, Tone
@@ -21,6 +25,7 @@ from hq.platform.application.ui import counted, ended, measured
 from hq.platform.application.web_addresses import web_url
 
 from .cells import change
+from .observations.portainer import CONTAINER_KIND
 
 # The urgent findings an image's open line names; its page lists them all.
 _URGENT_SHOWN = 3
@@ -60,13 +65,41 @@ def _later(state: Any) -> tuple[Cell, ...]:
 
 def status_cell(container: Any, up: str) -> Cell:
     """Its state where it is not running, then how long it has been up and its
-    health check."""
+    health check. One not read now adds the state it was last read in where it
+    was not running: when that was is its list's to say, once (``last_reads``)."""
 
+    if container.was is not None:
+        was: ContainerState = container.was.state
+        known = not was.running and was is not ContainerState.UNKNOWN
+        return replace(
+            Cell.state(container.state), lines=(Cell(say(t"{was} when last read"), muted=True),) if known else ()
+        )
     check = container.check
     up = up or container.status
     checked = Listed(Cell(str(check), muted=True, title=capfirst(check.said)) if check else None, join="spaced")
     said = Cell(up, after="," if check else "", parts=checked)
     return replace(Cell.state(container.state), lines=(said,)) if not container.state.running else said
+
+
+def last_reads(found: Iterable[Any]) -> tuple[tuple[EntityLink, Cell], ...]:
+    """Each connection some of ``found`` are known through only as last read,
+    with that reading's age, so a list says it once and not on every row."""
+
+    read: dict[str, datetime | None] = {}
+    for each in found:
+        if each.was is not None:
+            read.setdefault(each.connection_ref, each.observed_at)
+    snapshot = stored_snapshot(CONTAINER_KIND)
+    return tuple(
+        (
+            entity_link("connection", ref),
+            Cell.reading(
+                reading=freshness(CONTAINER_KIND, at),
+                tried=None if snapshot is None or snapshot.answered(ref) else snapshot.read_at,
+            ),
+        )
+        for ref, at in sorted(read.items())
+    )
 
 
 MACHINE_COLUMNS = (

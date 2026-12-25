@@ -51,7 +51,7 @@ lazy from hq.domains.control_plane.observations.portainer import (
 
 from . import reading_due
 from .facts import Subject, kept_by, readings, records_of, stored_snapshot
-from .freshness import RETRY_AFTER, cadence
+from .freshness import cadence
 from .lookup import allocation_of, entity_name
 from .moments import moment
 from .projection import shared_until_written
@@ -523,7 +523,7 @@ def _refresh(kind: str, began: datetime, *, force: bool) -> bool:
         if store:
             record_inventory({kind: report})
         reading_due.stored(taken, answered - for_good, for_good)
-        reading_due.failed(taken, again, RETRY_AFTER)
+        reading_due.refused(taken, again)
     return store
 
 

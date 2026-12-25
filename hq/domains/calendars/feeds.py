@@ -41,7 +41,6 @@ from hq.platform.application.checks import Need
 from hq.platform.application.command_fields import Describe, RequiredText
 from hq.platform.application.command_target import Target, stored
 from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delete_record
-from hq.platform.application.derivations import reached
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.projection import projected
 from hq.platform.application.record_errors import worded
@@ -55,8 +54,7 @@ from hq.platform.core.audit import say_on_save
 from hq.platform.core.models import free_slug
 lazy from hq.platform.application.cadence import ask
 lazy from hq.platform.application.facts import loaded, stored_snapshot
-lazy from hq.platform.application.freshness import RETRY_AFTER, freshness
-lazy from hq.platform.application.read_requests import asked_at
+lazy from hq.platform.application.freshness import freshness
 
 ADD = "calendar.subscription.create"
 RENAME = "calendar.subscription.update"
@@ -186,27 +184,14 @@ def subscriptions() -> tuple[ManagedResource, ...]:
 
 
 def plan() -> CalendarFeedsPlan:
-    """Each subscription with its sealed address, and whether the feeds are due.
-
-    Due when somebody asked, when a subscription is newer than the last read,
-    or when the reading is older than its clock allows and the last attempt
-    is a retry window old. Otherwise the controller carries the kind.
-    """
+    """Each subscription with its sealed address."""
 
     feeds: list[CalendarFeed] = []
-    newest: datetime | None = None
     for resource in subscriptions():
         sealed = sealed_slots(resource.key).get(ADDRESS_SLOT)
         if sealed:
             feeds.append({"key": resource.key, "address": sealed})
-            newest = max(newest or resource.created_at, resource.created_at)
-    if not feeds:
-        return {"feeds": [], "due": False}
-    snapshot = stored_snapshot(FEED_KIND)
-    if snapshot is None or asked_at(FEED_KIND) is not None or (newest and newest > snapshot.read_at):
-        return {"feeds": feeds, "due": True}
-    behind = freshness(FEED_KIND, snapshot.observed_at).due
-    return {"feeds": feeds, "due": behind and reached(snapshot.read_at + RETRY_AFTER)}
+    return {"feeds": feeds}
 
 
 # ----- Storing what was read --------------------------------------------------

@@ -191,11 +191,17 @@ def _health(upgrades: int, since: str | None) -> dict:
     return {"machine": "example-host", "security_upgrades": upgrades, "read_at": since, "security_since": since}
 
 
+def _ran(day: int, outcome: str) -> dict:
+    """An update run of example/app started on ``day`` that ended as ``outcome``."""
+
+    return {"repositories": ["example/app"], "outcome": outcome, "started_at": f"2026-10-0{day}T12:00:00+00:00"}
+
+
 class FromLastTests(SimpleTestCase):
     """A reading HQ derives from the one it last stored, never from what a controller sends."""
 
     def test_every_reading_derived_from_the_last_is_shown_at_work(self):
-        from hq.domains.control_plane.observations.github import carry_held, with_others_spent
+        from hq.domains.control_plane.observations.github import carry_held, with_others_spent, with_standing_runs
         from hq.domains.control_plane.observations.host import security_waiting_since
         from hq.domains.control_plane.observations.portainer import with_cpu_share
 
@@ -230,6 +236,10 @@ class FromLastTests(SimpleTestCase):
                 ([held], {"repository": "example/app", "carried": True}, held),
                 ([held], {"repository": "example/other", "carried": True}, None),
                 ([held], {"repository": "example/app", "number": 2}, {"number": 2}),
+            ),
+            with_standing_runs: (
+                ([_ran(1, "ok")], _ran(2, "ok"), {"started_at": _ran(2, "ok")["started_at"]}),
+                ([_ran(1, "handed_off")], _ran(1, "failed"), {"outcome": "failed"}),
             ),
             security_waiting_since: (
                 # Dated from the first reading of a run that each stated some, and undated once none wait.

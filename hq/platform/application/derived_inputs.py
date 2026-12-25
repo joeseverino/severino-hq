@@ -21,7 +21,7 @@ lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIN
 from .derivations import derivation
 from .projection import iso
 from .readings import HEARD, Heard, judged
-lazy from . import agent_access, first_seen, github_estate, github_findings
+lazy from . import agent_access, first_seen, github_estate, github_findings, reading_due
 lazy from .answer_clock import reached
 lazy from .cadence import recently_used, silent_after
 lazy from .dependency_updates import updated_by
@@ -29,7 +29,7 @@ lazy from .domains import composition
 lazy from .github_estate import Repository
 lazy from .held_answer import is_no_credential
 lazy from .hq_self import listens_at
-lazy from .read_requests import forced_reads
+lazy from .reading_due import Row
 lazy from .run_evidence import doing
 lazy from .security import CLI_ACTOR, CLI_INTERFACE, Principal, agent_subject
 lazy from .topology_facts import drifts
@@ -215,21 +215,19 @@ def blocked() -> Blocked:
     return agent_access.blocks()
 
 
-_ASKED_READS = (
-    "control_plane.ReadRequest",
-    "control_plane.ProviderConnection",
-    "control_plane.ManagedResource",
-    "control_plane.ProviderInventory",
-    "core.UpstreamReading",
-)
+@derivation("estate.reads_owed", reads=("control_plane.ReadingDue",), compared=True)
+def owed() -> tuple[Row, ...]:
+    """Every row a read somebody asked for by now is owed of, the oldest ask first."""
+
+    return tuple(row for row in reading_due.asked() if row.asked_at and reached(row.asked_at))
 
 
-@derivation("estate.runs_asked", reads=_ASKED_READS, compared=True)
+@derivation("estate.runs_asked", reads=(owed,), compared=True)
 def runs_asked() -> tuple[tuple[str, datetime], ...]:
     """What each pending ask of the dependency update run names, oldest
     first, with when it was asked (``dependency_updates.asked_at``)."""
 
-    return tuple((read.subject, read.requested_at) for read in forced_reads() if read.kind == DEPENDENCY_RUN_KIND)
+    return tuple((row.subject, row.asked_at) for row in owed() if row.kind == DEPENDENCY_RUN_KIND and row.asked_at)
 
 
 @derivation("estate.first_seen", reads=("core.UpstreamReading",), compared=True)
@@ -361,7 +359,7 @@ def _reads() -> dict[str, tuple[str, ...]]:
     return {
         "estate": _labels(ESTATE_READS),
         "queue": _labels(READER_QUEUE_READS),
-        "dashboard": (*_labels(DASHBOARD_READS), "control_plane.DashboardRefreshRequest"),
+        "dashboard": _labels(DASHBOARD_READS),
         "run": (
             "jobs.Job",
             "control_plane.OperationRequest",

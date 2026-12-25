@@ -15,12 +15,12 @@ from django.utils import timezone
 from hq.domains.control_plane.models import (
     DashboardConfiguration,
     DashboardMachine,
-    DashboardRefreshRequest,
     ManagedResource,
     ProviderConnection,
 )
-from hq.domains.control_plane.observations.glance import MACHINE_KIND
-from hq.platform.application.inventory_testing import store
+from hq.domains.control_plane.observations.glance import MACHINE_KIND, PANEL_KINDS, WEATHER_KIND
+from hq.platform.application import reading_due
+from hq.platform.application.inventory_testing import asked_kinds, store
 from hq.platform.application.markup_testing import select, text, with_class
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.writers import keyed
@@ -85,10 +85,16 @@ class GlanceCase(TestCase):
     def panel(self, name="") -> dict:
         return next(panel for panel in dashboard_panels() if panel["id"] == (name or self.panel_id))
 
-    def ask(self, panel_id="", **fields):
-        return DashboardRefreshRequest.objects.update_or_create(
-            panel_id=panel_id or self.panel_id, defaults={"completed_at": None, **fields}
-        )[0]
+    def reading(self, name="") -> tuple[str, str]:
+        return (WEATHER_KIND, POINT) if name else (MACHINE_KIND, "app-server")
+
+    def ask(self, name="", at=None):
+        reading_due.ask_once(*self.reading(name), at or timezone.now())
+
+    def asked_at(self, name=""):
+        """When the reading was last asked for, None once it is answered."""
+
+        return reading_due.held(PANEL_KINDS)[self.reading(name)].asked_at
 
 
 class PanelTests(GlanceCase):
@@ -235,7 +241,7 @@ class ReportedTests(GlanceCase):
         self.assertEqual(self.machine.status, {"kept": True})
         self.assertLessEqual(reported_machine("app-server", host=HOST).items(), kept_machine("app-server").items())
         self.assertFalse(AuditLog.objects.filter(object_id=self.machine.pk, action=AuditLog.Action.UPDATED).exists())
-        self.assertIsNotNone(DashboardRefreshRequest.objects.get().completed_at)
+        self.assertIsNone(self.asked_at())
 
     def test_a_failed_refresh_keeps_the_last_good_reading_and_its_time_until_the_next_good_one(self):
         failed = reported_weather(POINT, refresh_failed="network")
@@ -261,23 +267,23 @@ class ReportedTests(GlanceCase):
                 self.report_machine(as_of=as_of)
 
         self.assertFalse(ManagedResource.objects.filter(key="not-declared").exists())
-        self.assertIsNone(DashboardRefreshRequest.objects.get().completed_at)
+        self.assertIsNotNone(self.asked_at())
 
     def test_a_request_made_while_a_reading_was_under_way_waits_for_the_next(self):
         now = timezone.now()
         # The controller took its plan a minute ago, and the panel was asked
         # for again while it read.
-        self.ask(requested_at=now - timedelta(seconds=30))
+        self.ask(at=now - timedelta(seconds=30))
 
         self.report_machine(as_of=(now - timedelta(minutes=1)).isoformat())
 
         # The reading is kept, but it began before the second request.
         self.assertIsNotNone(kept_machine("app-server"))
-        self.assertIsNone(DashboardRefreshRequest.objects.get().completed_at)
+        self.assertIsNotNone(self.asked_at())
 
         self.report_machine(as_of=dashboard_refresh_plan("app-server")["as_of"])
 
-        self.assertIsNotNone(DashboardRefreshRequest.objects.get().completed_at)
+        self.assertIsNone(self.asked_at())
 
 
 class DueReadingTests(GlanceCase):
@@ -290,7 +296,10 @@ class DueReadingTests(GlanceCase):
         self.kept(ago=timedelta(hours=1))
 
     def kept(self, ago=timedelta(0)):
-        keep_machine(reported_machine("app-server", host=HOST), at=timezone.now() - ago)
+        read = timezone.now() - ago
+        keep_machine(reported_machine("app-server", host=HOST), at=read)
+        reading_due.ask_once(MACHINE_KIND, "app-server", read)
+        reading_due.settle(reading_due.of(MACHINE_KIND, ("app-server",)), read, read + cadence(MACHINE_KIND).every)
 
     def opened(self):
         """The strip as the post a due reading makes leaves it."""
@@ -298,7 +307,7 @@ class DueReadingTests(GlanceCase):
         return self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
     def asked(self) -> list[str]:
-        return list(DashboardRefreshRequest.objects.values_list("panel_id", flat=True))
+        return asked_kinds()
 
     def test_a_get_on_a_due_glance_requests_nothing(self):
         with mock.patch("hq.platform.application.cadence._ring") as doorbell:
@@ -316,7 +325,7 @@ class DueReadingTests(GlanceCase):
             # One rung on the controller's doorbell during a sweep waits for
             # that sweep to end; the glance's starts a pass of its own.
             self.assertIn("glance-doorbell", rung())
-        self.assertEqual(self.asked(), [self.panel_id])
+        self.assertEqual(self.asked(), [MACHINE_KIND])
         # Nobody pressed for it: the panel keeps the reading it has without
         # saying a refresh is under way.
         (part,) = select(response, "data-fragment-part", self.panel_id)
@@ -327,12 +336,12 @@ class DueReadingTests(GlanceCase):
         for waited, unanswered in ((within / 2, False), (within, True)):
             with self.subTest(waited=waited):
                 asked = timezone.now() - waited
-                self.ask(requested_at=asked)
+                self.ask(at=asked)
                 self.assertEqual(self.panel()["outdated"], unanswered)
 
                 self.opened()
 
-                self.assertEqual(DashboardRefreshRequest.objects.get().requested_at > asked, unanswered)
+                self.assertEqual(self.asked_at() > asked, unanswered)
 
     def test_a_current_reading_is_not_asked_for_and_a_weather_never_read_is(self):
         self.kept()
@@ -341,4 +350,4 @@ class DueReadingTests(GlanceCase):
 
         DashboardConfiguration.objects.update(weather_point=POINT)
         self.opened()
-        self.assertEqual(self.asked(), ["weather"])
+        self.assertEqual(self.asked(), [WEATHER_KIND])

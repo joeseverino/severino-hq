@@ -3,7 +3,7 @@ pages open on HQ told once they are, the controller rung when a pass is due,
 and scheduled work started as it comes due.
 
 An answer stops standing when a table it reads is written or its moment comes,
-and with a controller reporting every few minutes the next request would pay to
+and with a controller reporting on every event the next request would pay to
 derive it again. So one thread asks again once the write commits
 (docs/Architecture.md, Asked again when the change lands). A request that
 comes meanwhile is served the answer this thread refreshes, unless the change

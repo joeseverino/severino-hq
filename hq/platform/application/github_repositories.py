@@ -2,9 +2,9 @@
 
 The controller asks GitHub once a sweep whether each covered repository
 changed (``controller/providers/github_probe.go``), and reads in full only one
-whose answer moved from the fingerprint HQ holds, or whose full read HQ's clock
-or an alert's event makes due. HQ owns that state: the fingerprint rides in each record, and the
-clock is ``observations.github.FULL_READ_EVERY``. A repository read in full
+whose answer moved from the fingerprint HQ holds, or whose full read is due or
+asked for. HQ owns that state: the fingerprint rides in each record, and when
+each is due in its row (``reading_due``). A repository read in full
 spends only on what moved since: the plan sends each failure HQ holds by its
 job's id, and each open pull request's head, checks and code scanning counts,
 but for one a code scanning alert's event told of since, which a read takes
@@ -16,18 +16,15 @@ pull request by its commit and log, and the Compose layout by the head commit
 it was read at.
 """
 
-import hashlib
 import re
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any, TypedDict
-
-from django.utils import timezone
 
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING_ALERT_EVENT,
-    FULL_READ_EVERY,
     PROVIDER,
+    REPOSITORY_KIND,
     ComposeImage,
     MainCommit,
     ReleasePull,
@@ -37,31 +34,14 @@ from hq.domains.control_plane.observations.github import (
 from hq.domains.control_plane.observations.github_pulls import CheckRun, JobFailure, PullRequestRecord
 from hq.platform.application.json_schemas import MESSAGE
 
+lazy from . import reading_due
 lazy from .facts import last_held
 lazy from .inbound_events import told_of
 lazy from .projection import iso
+lazy from .sweep_verdict import reach
 
 # The refs GitHub analyzes a pull request on.
 _PULL_REF = re.compile(r"refs/pull/(\d+)/(?:merge|head)")
-
-
-def _phase(repository: str, period: int) -> int:
-    """Where in each clock period, in seconds, a repository falls due: the
-    same every sweep, so the covered repositories come due across different
-    sweeps rather than all in one."""
-
-    return int.from_bytes(hashlib.sha256(repository.encode()).digest()[:8]) % period
-
-
-def due(repository: str, read_at: datetime | None, now: datetime, every: timedelta = FULL_READ_EVERY) -> bool:
-    """Whether a repository read in full at ``read_at`` is due again: once its
-    own point in the clock period has passed since then, or never read."""
-
-    if read_at is None:
-        return True
-    period = int(every.total_seconds())
-    phase = _phase(repository, period)
-    return (int(now.timestamp()) - phase) // period != (int(read_at.timestamp()) - phase) // period
 
 
 def _records[R: (RepositoryRecord, WorkflowRunRecord, PullRequestRecord)](shape: type[R]) -> dict[str, list[R]]:
@@ -135,7 +115,7 @@ def _apps(record: RepositoryRecord) -> dict[str, Any] | None:
     }
 
 
-def plan(now: datetime | None = None) -> dict[str, Any]:
+def plan() -> dict[str, Any]:
     """Each repository HQ holds a record of, with its fingerprint, whether
     its full read is due, each failure it holds by its job's id, and each open
     pull request whose code scanning was read, with the head and checks that
@@ -147,7 +127,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     repository in full.
     """
 
-    now = now or timezone.now()
+    due = reading_due.clocked(reach(), REPOSITORY_KIND)
     runs, pulls = _records(WorkflowRunRecord), _records(PullRequestRecord)
     # One App connection reads each repository, so one record holds it.
     repositories = {name: records[0] for name, records in _records(RepositoryRecord).items() if name}
@@ -160,7 +140,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
             {
                 "repository": name,
                 "fingerprint": record.fingerprint,
-                "due": due(name, record.read_at, now),
+                "due": name in due,
                 "failures": _failures(
                     record.failures,
                     *(run.failures for run in runs.get(name, [])),
@@ -179,7 +159,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
                 "runs": _runs(runs.get(name, [])),
                 "releases": _releases(record),
                 "apps": _apps(record),
-                "read_at": record.read_at or datetime.min.replace(tzinfo=now.tzinfo),
+                "read_at": record.read_at or datetime.min.replace(tzinfo=UTC),
             }
         )
     held.sort(key=lambda entry: entry.pop("read_at"))

@@ -53,8 +53,8 @@ lazy from .asks import APPLIES_SHORTLY
 lazy from .cadence import ask, swept
 lazy from .capabilities import Consent, Consented, consent
 lazy from .entity_links import record_name
-lazy from .facts import kinds_read
-lazy from .freshness import OUT_OF_DATE, behind, cadence, never_read, record_age
+lazy from .facts import read_now, read_through
+lazy from .freshness import NOT_READ, OUT_OF_DATE, behind, cadence, last_read, never_read, record_age
 lazy from .instances import record_way
 lazy from .inventory import observe_last_read
 lazy from .locate import names_at
@@ -297,6 +297,8 @@ class ResourceState(Toned):
     OFF = "off", Tone.NEUTRAL
     # A sweep read the others of its kind since it last found this one.
     UNSEEN = "unseen", Tone.NEUTRAL
+    # Its connection has not answered since it was last found.
+    UNREAD = "unread", Tone.NEUTRAL
     # Found as declared, on a reading older than its kind's cadence allows.
     STALE = "stale", Tone.ATTENTION
     PENDING = "pending", Tone.ATTENTION
@@ -322,7 +324,7 @@ class RecordState(Toned):
     STALE = ResourceState.STALE
     WORKING = "working", Tone.GOOD
     RECORDED = "recorded", Tone.NEUTRAL
-    UNREAD = "unread", Tone.NEUTRAL
+    UNREAD = ResourceState.UNREAD
 
 
 # What a drifted resource reads as. The finding that offers the two ways out
@@ -358,8 +360,10 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     if resource.applied is Applied.BEHIND:
         return _health(ResourceState.PENDING, "Change waiting to apply")
     read_at = resource.last_observed_at
-    if behind(read_at, kinds_read().get(resource.kind)):
+    if behind(read_at, read_through(resource.kind, resource.connection_ref)):
         return _health(ResourceState.UNSEEN, "Not found lately", message="The others of its type have been read since.")
+    if read_at is not None and not read_now(resource.kind, resource.connection_ref):
+        return _health(ResourceState.UNREAD, NOT_READ, message=ended(last_read(read_at)))
     if (ready := active.get(READY)) is not None:
         if read_at is None or record_age(resource).stale:
             said = f"HQ reads it every {Span(cadence(resource.kind).every)}."

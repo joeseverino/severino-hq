@@ -83,9 +83,6 @@ class CalendarFeed(TypedDict):
 
 @MESSAGE
 class CalendarFeedsPlan(TypedDict):
-    """The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own,
-    which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.
-    """
+    """The calendars the controller reads."""
 
     feeds: list[CalendarFeed]
-    due: bool

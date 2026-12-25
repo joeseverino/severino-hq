@@ -20,7 +20,7 @@ senders' routes, by the ``SENDERS`` each is given.
 
 import hashlib
 import json
-from dataclasses import asdict, fields, is_dataclass
+from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -110,10 +110,25 @@ SETTINGS = {
     },
 }
 
-# What the Worker never reads: HQ's readings for each event, which of them
-# the events keep current, what the provider's app must hold, and how a
-# subject and each event are worded. Of each fact it reads the pointers alone.
-OFF_ROUTE = {"events", "complete", "requires", "facts", "worded", "named"}
+# What the Worker reads of a declaration beside its events' names and each
+# fact's pointers, by its field. The rest is HQ's own and never leaves it; one
+# the Worker reads and this leaves out fails its type check (lint:worker).
+ROUTE = (
+    "path",
+    "sender",
+    "logout_path",
+    "scheme",
+    "batch_pointer",
+    "delivery_header",
+    "delivery_pointer",
+    "event_header",
+    "event_pointer",
+    "unnamed_event",
+    "action_pointer",
+    "subject_pointer",
+    "secret_binding",
+    "max_body_bytes",
+)
 
 
 def _plain(value: object) -> object:
@@ -128,7 +143,7 @@ def routes() -> list[dict[str, object]]:
     return [
         {
             "provider": provider,
-            **{field.name: _plain(getattr(spec, field.name)) for field in fields(spec) if field.name not in OFF_ROUTE},
+            **{name: _plain(getattr(spec, name)) for name in ROUTE},
             "events": list(spec.events),
             "facts": {
                 event: {

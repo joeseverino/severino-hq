@@ -24,7 +24,6 @@ from django.test import TransactionTestCase
 from hq.domains.control_plane.bridge_application import application
 from hq.domains.control_plane.models import (
     DashboardMachine,
-    DashboardRefreshRequest,
     ManagedResource,
     OperationRequest,
 )
@@ -32,6 +31,7 @@ from hq.platform.application import cadence
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
+from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
 from hq.platform.application.resource_operations import OperationCommand, request_lifecycle
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
@@ -139,7 +139,7 @@ class ConcurrentCallTests(LiveBridge):
         self.assertTrue(all(answer["ok"] for _, answer in answers))
         status, due = self.call("/sweep-due?controller-id=controller-0")
         self.assertEqual(status, 200)
-        self.assertIn("age_seconds", due)
+        self.assertTrue(due["ok"])
 
 
 def can_run_a_pass() -> bool:
@@ -196,6 +196,7 @@ class ControllerPassTests(LiveBridge):
         self.assertFalse(cadence.controller_standing().known)
 
         self.bridge.calls.clear()
+        nothing_asked()
         code, lines = self.run_pass("--apply")
         self.assertEqual((code, lines[-1]["mode"], lines[-1]["ok"]), (0, "apply", True), lines)
         calls = self.bridge.calls
@@ -229,8 +230,7 @@ class ControllerPassTests(LiveBridge):
 
             self.assertEqual(code, 0, lines)
             self.assertIsNone(sweep.poll(), "the sweep ended before the glance pass ran")
-            request = DashboardRefreshRequest.objects.get(panel_id=f"machine-{machine.pk}")
-            self.assertIsNotNone(request.completed_at)
+            self.assertNotIn("machine.telemetry", asked_kinds())
         finally:
             self.bridge.released.set()
             out, _ = sweep.communicate(timeout=120)

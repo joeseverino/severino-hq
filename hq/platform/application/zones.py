@@ -383,14 +383,15 @@ def zone_catalog(pinned: frozenset[str] = frozenset()) -> tuple[Zone, ...]:
     for name in zone_names():
         owner = declared.get(name)
         adoptable = None if owner else zone_items.get(name)
+        through = seen[name].connection_ref if name in seen else ""
         zones.append(
             Zone(
                 zone=name,
                 resource_key=owner.key if owner else "",
                 # The connection whose read listed it, the one that serves it.
-                connection_ref=seen[name].connection_ref if name in seen else "",
+                connection_ref=through,
                 records=tuple(sorted(by_zone.get(name, []), key=_sort_key)),
-                observed_at=record_snapshot.observed_at if record_snapshot else None,
+                observed_at=record_snapshot.read_through(through) if record_snapshot else None,
                 reachable=record_snapshot.reachable if record_snapshot else True,
                 adopt_token=adoptable.token if adoptable and not adoptable.observed_only else "",
                 pinned=name in pinned,
@@ -475,7 +476,7 @@ def _swept_zones(names: set[str]) -> dict[str, list[Any]]:
             names.update(found)
             if snapshot.reachable:
                 for name in found:
-                    read.setdefault(name, []).append(snapshot.observed_at)
+                    read.setdefault(name, []).append(snapshot.read_of(record))
     return read
 
 

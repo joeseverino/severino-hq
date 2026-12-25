@@ -401,7 +401,7 @@ func runtimeDir() string {
 func machine(stdout io.Writer) *host.Machine {
 	return &host.Machine{
 		Lib:        host.Lib,
-		Systemd:    "/etc/systemd/system",
+		Systemd:    host.SystemdDir,
 		Tmpfiles:   "/etc/tmpfiles.d",
 		LogDir:     "/var/log/severino-hq",
 		State:      host.StateDir,

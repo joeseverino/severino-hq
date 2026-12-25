@@ -2048,21 +2048,17 @@
       },
       "CalendarFeedsPlan": {
         "additionalProperties": false,
-        "description": "The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.",
+        "description": "The calendars the controller reads.",
         "properties": {
           "feeds": {
             "items": {
               "$ref": "#/components/schemas/CalendarFeed"
             },
             "type": "array"
-          },
-          "due": {
-            "type": "boolean"
           }
         },
         "required": [
-          "feeds",
-          "due"
+          "feeds"
         ],
         "type": "object"
       },
@@ -3871,7 +3867,7 @@
       },
       "DependencyUpdatesPlan": {
         "additionalProperties": false,
-        "description": "Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.",
+        "description": "Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the repository run longest ago is due again or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.",
         "properties": {
           "owners": {
             "items": {
@@ -4638,7 +4634,7 @@
         ]
       },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, none where ``pull_states`` is refused, ``failures`` why the failing ones failed, by name, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``alerts`` is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other, or where ``pull_states`` is refused. ``apps`` is each app whose directory it changes, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, none where ``pull_states`` is refused, ``failures`` why the failing ones failed, by name, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``alerts`` is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other, or where ``pull_states`` is refused. ``apps`` is each app whose directory it changes, in a repository opted in to updates, and None otherwise (``github_compose.go``): none for one whose every file the default branch already holds as it leaves it.",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -4815,7 +4811,7 @@
       },
       "GitHubProfilePlan": {
         "additionalProperties": false,
-        "description": "Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.",
+        "description": "Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.",
         "properties": {
           "accounts": {
             "description": "GitHub logins.",
@@ -4824,14 +4820,10 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "due": {
-            "type": "boolean"
           }
         },
         "required": [
-          "accounts",
-          "due"
+          "accounts"
         ],
         "type": "object"
       },
@@ -6539,7 +6531,7 @@
       },
       "HostUnitRecord": {
         "additionalProperties": false,
-        "description": "One systemd unit on the controller's machine, as `systemctl show` states it: the host.unit reading's record. The launcher asks systemd for exactly these properties of the units the repository ships and of each other service systemd has restarted, and the controller reports no other. Each string is a unit name, one of systemd's state words, an instant in UTC, the unit file's own title for a person to read, or what HQ's own program said of a shipped unit as it failed; none is a command line or an environment, and only that last may name a path.",
+        "description": "One systemd unit on the controller's machine, as `systemctl show` states it: the host.unit reading's record. The launcher asks systemd for exactly these properties of the units the repository ships and of each other service systemd has restarted, and the controller reports no other. Each string is a unit name, one of systemd's state words, an instant in UTC, the unit file's own title for a person to read, or what the program of a unit HQ ships or the operator wrote said of it; none is a command line or an environment, and only that last may name a path.",
         "properties": {
           "unit": {
             "description": "Id: the unit's name.",
@@ -6661,7 +6653,7 @@
           },
           "status": {
             "default": "",
-            "description": "StatusText: what a unit the repository ships last told systemd of itself, such as why its run failed. systemd keeps it until the unit next starts.",
+            "description": "StatusText: what a unit the repository ships, or one the machine's operator wrote, last told systemd of itself, such as why its run failed. Left out for any other. systemd keeps it until the unit next starts.",
             "maxLength": 400,
             "pattern": "^(?:|[ -<>-~]+)$",
             "type": "string"
@@ -11668,12 +11660,8 @@
         "additionalProperties": false,
         "description": "What a pass reads of the kinds.",
         "properties": {
-          "every_kind": {
-            "description": "The pass reads every kind it has a reader for; when false, it reads kinds.",
-            "type": "boolean"
-          },
           "kinds": {
-            "description": "The kinds a pass that does not read every kind reads, and none beside them.",
+            "description": "The kinds the pass reads, and none beside them.",
             "items": {
               "$ref": "#/components/schemas/ResourceKind"
             },
@@ -11687,12 +11675,11 @@
               },
               "type": "array"
             },
-            "description": "Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a repository; a kind not named is read in full.",
+            "description": "What of a kind was asked for by itself, as its provider names it, such as a repository: read whether or not it moved.",
             "type": "object"
           }
         },
         "required": [
-          "every_kind",
           "kinds",
           "subjects"
         ],
@@ -11716,9 +11703,6 @@
           "ok": {
             "type": "boolean"
           },
-          "interval_seconds": {
-            "type": "integer"
-          },
           "carry": {
             "items": {
               "type": "string"
@@ -11740,15 +11724,10 @@
           },
           "reason": {
             "type": "string"
-          },
-          "age_seconds": {
-            "description": "Absent before anything has been swept.",
-            "type": "integer"
           }
         },
         "required": [
           "ok",
-          "interval_seconds",
           "carry",
           "read",
           "steps",

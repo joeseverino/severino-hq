@@ -760,12 +760,10 @@ SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS = env_bool("SEVERINO_INFRASTRUCTURE_EN
 # says it is, and HQ says so less often when nobody is looking. See
 # `application/cadence.py`.
 
-# How stale the estate may look while somebody is using HQ. This is the number
-# that decides whether the board is worth trusting at a glance.
-#
-# Longer than a sweep takes, or the controller never rests: one sweep is due
-# again before the last has finished, and every run is a sweep.
-SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS = 300
+# How often everything is read again while somebody uses HQ. An event reads
+# what it changed and an opened page what it shows, so this is how late a
+# change made elsewhere that no event tells may show on a list.
+SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS = 60 * 60
 # And while nobody is. Every sweep costs a call to each provider, and nothing
 # reads the answer until somebody opens a page.
 SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS = 12 * 60 * 60

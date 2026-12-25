@@ -48,7 +48,7 @@ def _made_due(item: dict[str, Any]) -> Cell:
         if said.state == DONE
         else Cell.toned(said.label, said.tone, url=said.url)
     )
-    return replace(first, parts=Listed(*rest, mark))
+    return replace(first, role="prose", parts=Listed(*rest, mark))
 
 
 def _outcome(item: dict[str, Any]) -> Cell:

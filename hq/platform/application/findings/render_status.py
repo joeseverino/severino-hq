@@ -95,7 +95,7 @@ class Rendering(ReadingRow):
 
     @classmethod
     def record(cls, record: HostRenderStatusRecord, snapshot: Any) -> Rendering:
-        return rendering(record, snapshot.observed_at)
+        return rendering(record, snapshot.read_of(record))
 
     @property
     def name(self) -> str:

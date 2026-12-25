@@ -7,6 +7,7 @@ once per request.
 
 from collections.abc import Sequence
 from contextlib import suppress
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from django.db import models
@@ -14,6 +15,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 from pydantic import ValidationError
 
+from hq.platform.application.moments import moment
 from hq.platform.core.stored_json import StoredJSONField
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters.contracts import REFUSALS
@@ -69,7 +71,7 @@ class ProviderInventory(TimestampedModel):
     observed_at = models.DateTimeField(null=True, blank=True)
     # When its provider was last asked, answered or not, never later than
     # the read itself, so nothing asked after a read takes it for an answer
-    # (``application.read_requests.ReadMoments``). ``observed_at`` is this
+    # (``application.read_requests``). ``observed_at`` is this
     # moment of the last read that answered.
     read_at = models.DateTimeField(default=timezone.now)
     controller_id = models.CharField("controller ID", max_length=160, blank=True)
@@ -101,6 +103,35 @@ class ProviderInventory(TimestampedModel):
         out and ``reading_parts.refused_parts`` names."""
 
         return self._admitted[1]
+
+    @cached_property
+    def _held_since(self) -> dict[tuple[str, str], datetime]:
+        return {
+            (part["connection_ref"], part["scope"]): at
+            for part in self.refused_parts
+            if (at := moment(part.get("read_at"))) is not None
+        }
+
+    def read_of(self, record: ObservationRecord) -> datetime | None:
+        """When ``record`` was read, the moment every reader of one states.
+        ``observed_at`` is the kind's, which a refusal of the record's own
+        connection, or of its part of it, moves on without it."""
+
+        return record.read or self.read_through(record.through, record.part)
+
+    def answered(self, connection_ref: str, within: str = "") -> bool:
+        """Whether the last try answered for a connection, or one part of it.
+        What is held of one it did not answer for is as of ``read_through``,
+        and says nothing of now."""
+
+        held = self._held_since
+        return self.reachable and not {(connection_ref, within.lower()), (connection_ref, "")} & held.keys()
+
+    def read_through(self, connection_ref: str, within: str = "") -> datetime | None:
+        """When what is held of a connection, or of one part of it, was read."""
+
+        held = self._held_since
+        return held.get((connection_ref, within.lower())) or held.get((connection_ref, "")) or self.observed_at
 
     class Meta:
         ordering = ("kind",)

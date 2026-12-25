@@ -90,6 +90,7 @@
 .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)) > * { border-bottom: 0; }
 /* A heading row that opens a group of rows (a tbody per group), so grouped rows share one set of column widths. */
 .data-table .row-group > th { background: var(--surface-2); color: var(--ink-2); font-size: var(--text-xs); font-weight: 650; text-align: left; }
+.data-table .row-group .muted { font-weight: 500; }
 /* A row or group a reader should weigh first (a row's `data-attention`, row_group attention=) is washed in the caution tone, and a group's words beside its name, which say why, are its ink. */
 .data-table tr[data-attention] > * { background: var(--tone-wash); }
 .data-table .row-group[data-attention] .count { color: var(--tone-mark); }
@@ -125,8 +126,9 @@
 /* One whose rows never open keeps no gutter for a toggle: its words start and end where its frame's do. */
 .data-table:not(:has(> thead), [data-rows-can-open], [data-controls-per-row]) { --row-gutter: var(--section-side, var(--space-9)); }
 .data-table:not(:has(> thead), [data-rows-can-open], [data-controls-per-row]) > tbody > tr > :last-child { padding-inline-end: var(--row-gutter); }
-/* A row there that holds nothing else to press is one place to go (`data-whole`, drawn_tables): its name's link is stretched over it, so the row is one target and its markup stays a link around a name. */
+/* A row there that holds nothing else to press is one place to go (`data-whole`, drawn_tables): its name's link is stretched over it, so the row is one target and its markup stays a link around a name. One that holds its toggle alone opens from anywhere on it (tables.js). */
 .data-table > tbody > tr[data-whole] { position: relative; }
+.data-table > tbody > tr[data-whole]:has(> * > .row-expand) { cursor: pointer; }
 .data-table > tbody > tr[data-whole] :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { content: ""; position: absolute; inset: 0; }
 /* Each row of a short list (`short_lists.short_list`) lays out its own line: its name takes the room its end leaves, and an end that leaves it too little drops beneath it, so one long end squeezes no other row's name. The row keeps the gutter a last cell keeps elsewhere, so one with nothing to press ends where the others do. */
 .data-table[data-records] > tbody > tr { display: flex; flex-wrap: wrap; justify-content: flex-end; padding-inline-end: var(--row-gutter); }
@@ -456,6 +458,11 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- an open row's entries are flex and grid items, which a value with no word in it would hold wider than the row */
 .data-table > tbody > tr.row-detail { display: none; overflow-wrap: anywhere; }
 .data-table > tbody > tr.is-expanded + tr.row-detail { display: grid; }
+/* With no script nothing answers a toggle, so every open line stands open. */
+@media (scripting: none) {
+  .data-table > tbody > tr.row-detail { display: grid; }
+  .data-table .row-expand { visibility: hidden; }
+}
 @container style(--holds: none) { .data-table .row-detail > td { display: none; } }
 /* It starts where its row's words do, past the tick-boxes' column and the toggle, so nothing it holds sits left of them. As every span does, it asks its columns for no width past its own pad, which the cells it spans already hold, so opening a row moves no column. */
 .data-table .row-detail > td { --cell: open; padding-block: 0 var(--row-pad); padding-inline-start: calc(var(--row-lead) + var(--row-gutter)); }

@@ -519,6 +519,9 @@ def _reads_across(body: Body) -> bool:
             if body.long:
                 return True
             rows = [row for group in body.bodies for row in group.rows]
+            # Text a row opens to (a diff) reads across, as it does under a heading.
+            if any(block.readout for row in rows for cell in row.cells for block in cell.below):
+                return True
             # A horizon sets its days side by side.
             if "horizon" in body.data and len(rows) >= ROW_COLUMNS:
                 return True

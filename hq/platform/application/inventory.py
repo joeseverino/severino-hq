@@ -9,7 +9,7 @@ second copy of AdGuard.
 
 import hashlib
 import json
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -33,11 +33,17 @@ from hq.domains.control_plane.providers import (
     registry_label,
     reported_asks,
 )
-from hq.domains.control_plane.reading_parts import WHOLE, StoredPart, clean_refused_parts, refused_parts
+from hq.domains.control_plane.reading_parts import (
+    WHOLE,
+    StoredPart,
+    clean_refused_parts,
+    refused_connections,
+    refused_parts,
+)
 from hq.platform.core.attribution import continuing
 from hq.platform.core.audit import record_event, say_on_delete
 from hq.platform.core.digests import canonical
-from hq.platform.core.models import AuditLog, UpstreamReading
+from hq.platform.core.models import AuditLog
 
 from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
 from .labels import prose
@@ -68,22 +74,15 @@ def record_token(kind: str, identity: tuple[str, ...]) -> str:
     return hashlib.sha256("\x1f".join((kind, *identity)).encode()).hexdigest()[:16]
 
 
-def begin_pass(controller_id: str, began: datetime, *, whole: list[str]) -> None:
+def begin_pass(controller_id: str, began: datetime) -> None:
     """Note that ``controller_id``'s pass ``began`` then, as it asks which
-    readings are due, and the kinds on a clock of their own it was told to
-    read in full: everything it reports before its next pass begins was read
-    no earlier."""
+    readings are due: everything it reports before its next pass begins was
+    read no earlier."""
 
-    readings.record(_BEGUN + controller_id, {"whole": whole}, observed_at=began)
+    readings.record(_BEGUN + controller_id, {}, observed_at=began)
 
 
 _BEGUN = "controller-pass."
-
-
-def pass_began(controller_id: str) -> UpstreamReading | None:
-    """When ``controller_id``'s pass began and what it noted then (``begin_pass``)."""
-
-    return readings.stored(_BEGUN + controller_id)
 
 
 def read_at(controller_id: str) -> datetime:
@@ -91,7 +90,7 @@ def read_at(controller_id: str) -> datetime:
     its pass began, on HQ's clock, so no controller's clock is trusted. A report
     with no pass begun is read now."""
 
-    began = pass_began(controller_id)
+    began = readings.stored(_BEGUN + controller_id)
     return began.observed_at if began is not None else timezone.now()
 
 
@@ -150,11 +149,13 @@ def _record_carried(kind: str, report: dict[str, Any], controller_id: str, obser
 
     Nothing was asked of the provider, so what HQ holds is untouched. A refusal
     reported with it (the provider's allowance is spent) is an attempt, and is
-    stored as one beside the records it could not replace.
+    stored as one beside the records it could not replace and the parts
+    refused as they were read.
     """
 
     parts = clean_refused_parts(kind, report.get("refused_parts"))
     if parts:
+        parts = _with_standing(ProviderInventory.objects.filter(kind=kind).first(), parts, _held_with)
         ProviderInventory.objects.filter(kind=kind).update(
             refused_parts=parts, controller_id=controller_id, read_at=observed_at, updated_at=timezone.now()
         )
@@ -236,11 +237,17 @@ def _record_report(
     error = report.get("error", "")
     if refused and not error:
         error = f"{counted(refused, 'record')} did not match the {kind} schema."
-    # A refused read refuses every part; only a read that answered has some.
-    parts = clean_refused_parts(kind, report.get("refused_parts")) if reached else []
+    last = ProviderInventory.objects.filter(kind=kind).first()
     if reached:
-        parts += _parts_carried(kind, records)
-        records = _from_last(kind, records) + _held_over(kind, parts)
+        parts = clean_refused_parts(kind, report.get("refused_parts"))
+        parts = _with_standing(last, parts, _carried_with(records, refused_connections(parts)))
+        records = _with_held(last, record, _from_last(kind, last, records), parts)
+    else:
+        # A refused read refuses every part, and leaves those of what it could
+        # not replace, beside the connections it says refused it.
+        named = [*refused_connections(clean_refused_parts(kind, report.get("refused_parts"))).values()]
+        _with_held(last, record, [], named)
+        parts = _with_standing(last, named, _held_with)
     state = {
         "reachable": reached,
         "connected": not report.get("unconnected", False),
@@ -252,7 +259,7 @@ def _record_report(
         "read_at": observed_at,
     }
     seen = {"records": records, "observed_at": observed_at}
-    before = _last_records(kind) if reached else None
+    before = last.records if reached and last is not None else None
     row, _ = ProviderInventory.objects.update_or_create(
         kind=kind,
         # An unreachable provider leaves the last sweep's records and the
@@ -270,52 +277,73 @@ def _record_report(
     return row
 
 
-def _from_last(kind: str, records: list[Any]) -> list[Any]:
+def _from_last(kind: str, last: ProviderInventory | None, records: list[Any]) -> list[Any]:
     """The records with what their reading takes from the last stored ones
-    (``ObservationSpec.from_last``); other kinds pay no query for it."""
+    (``ObservationSpec.from_last``)."""
 
     observation = OBSERVATIONS.get(kind)
     if observation is None or observation.from_last is None:
         return records
-    return observation.from_last(_stored_records(kind) or (), records)
+    before: list[Any] = last.records if last is not None else []
+    return observation.from_last(before, records)
 
 
-def _held_over(kind: str, parts: list[StoredPart]) -> list[Any]:
-    """The last records of each connection, or machine of one, refused while
-    another answered: what it holds is unread, never gone."""
+def _with_held(
+    last: ProviderInventory | None, shape: type[ObservationRecord], records: list[Any], parts: list[StoredPart]
+) -> list[Any]:
+    """``records``, with the last ones of each connection, or part of one
+    (``ObservationRecord.WITHIN``), refused while another answered, in place of
+    any read of it before it failed: what it holds is unread, never gone. Its
+    refused part takes the moment those were read, the first of several refusals'."""
 
-    refused = {(part["connection_ref"], part["scope"]) for part in parts if part["part"] == WHOLE}
+    refused = {(part["connection_ref"], part["scope"]): part for part in parts if part["part"] == WHOLE}
+    if last is None or not refused:
+        return records
 
-    def held(record: Mapping[str, Any]) -> bool:
+    def place(record: Mapping[str, Any]) -> tuple[Any, str] | None:
         ref = record.get("connection_ref")
-        return (ref, "") in refused or (ref, str(record.get("host") or "").lower()) in refused
+        within = str(record.get(shape.WITHIN) or "").lower()
+        return next((at for at in ((ref, ""), (ref, within)) if at in refused), None)
 
-    return [record for record in _stored_records(kind) or () if held(record)] if refused else []
+    before: list[Any] = last.records
+    held = [record for record in before if place(record)]
+    stand = {at for record in held if (at := place(record))}
+    for at in stand:
+        if read := last.read_through(*at):
+            refused[at]["read_at"] = read.isoformat()
+    return [record for record in records if place(record) not in stand] + held
 
 
-def _parts_carried(kind: str, records: list[Any]) -> list[StoredPart]:
-    """The refused parts of each repository carried this pass: nothing asked
-    for them again, so they stand as its record does."""
+def _with_standing(
+    last: ProviderInventory | None, parts: list[StoredPart], stands: Callable[[StoredPart], bool]
+) -> list[StoredPart]:
+    """The parts a report refused, then each stored one that ``stands`` and it
+    did not refuse again, so a part is held once however often it is refused."""
+
+    def of(part: StoredPart) -> tuple[str, str, str]:
+        return part["part"], part["connection_ref"], part["scope"]
+
+    said = {of(part) for part in parts}
+    return parts + [part for part in (last.refused_parts if last else ()) if stands(part) and of(part) not in said]
+
+
+def _held_with(part: StoredPart) -> bool:
+    """Whether a refused part says something of records that stand unread."""
+
+    return part["part"] != WHOLE or "read_at" in part
+
+
+def _carried_with(records: list[Any], refused: Mapping[str, StoredPart]) -> Callable[[StoredPart], bool]:
+    """Whether a refused part says something of a record this pass carries:
+    one of a repository nothing asked for again, or the moment records held
+    through a refusal were read, once their whole connection is refused."""
 
     carried = {str(record["repository"]).lower() for record in records if record.get("carried") is True}
-    held = (
-        ProviderInventory.objects.filter(kind=kind).values_list("refused_parts", flat=True).first() if carried else ()
+    return lambda part: (
+        part["connection_ref"] in refused
+        if "read_at" in part
+        else part["part"] != WHOLE and part["scope"].partition("#")[0] in carried
     )
-    return [part for part in held or () if part["part"] != WHOLE and part["scope"].partition("#")[0] in carried]
-
-
-def _stored_records(kind: str) -> list[Any] | None:
-    return ProviderInventory.objects.filter(kind=kind).values_list("records", flat=True).first()
-
-
-def _last_records(kind: str) -> list[Any] | None:
-    """The last records of a kind whose changes are worth a moment on the
-    history (see ``_record_change``); other kinds pay no query for it."""
-
-    provider = PROVIDERS.get(kind)
-    if provider is None or not provider.sweeps:
-        return None
-    return _stored_records(kind)
 
 
 READING_AUDIT_TYPE = "Reading"
@@ -367,7 +395,7 @@ def _summary(row: ProviderInventory) -> dict[str, Any]:
         "state": found.state,
         "label": found.label,
         "records": len(row.records or ()) if row.connected and row.reachable else None,
-        "refused_parts": [refused.phrase for refused in refused_parts(row)],
+        "refused_parts": [refused.phrase for refused in refused_parts(row)] if row.reachable else [],
     }
 
 
@@ -585,8 +613,8 @@ def _last_read(kind: str) -> Iterator[tuple[datetime, ObservationRecord]]:
     """Each record of ``kind`` its last read answered with, and when that was."""
 
     for snapshot in snapshots_of(kind):
-        if snapshot.reachable and (read := snapshot.observed_at) is not None:
-            yield from ((read, record) for record in snapshot.loaded)
+        if snapshot.reachable:
+            yield from ((read, record) for record in snapshot.loaded if (read := snapshot.read_of(record)))
 
 
 def live_spec(kind: str, spec: dict[str, Any]) -> dict[str, Any] | None:

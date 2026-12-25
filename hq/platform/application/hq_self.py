@@ -262,6 +262,15 @@ def own_container() -> Any | None:
     return built[0] if len(built) == 1 else None
 
 
+def runs_in(container: Any) -> bool:
+    """Whether ``container`` as read is the one this process started in: False
+    of the one it replaced, which a reading older than this process still
+    holds. True where either's ID is not known."""
+
+    here, read = request_path.own_container_id(), container.running.id
+    return not (here and read) or read[:12] == here[:12]
+
+
 def _matchable(text: str) -> bool:
     """Whether an address can name a machine: an address, neither loopback nor link-local."""
 

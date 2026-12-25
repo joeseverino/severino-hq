@@ -8,12 +8,13 @@ from django.urls import NoReverseMatch, resolve, reverse
 from django.utils import timezone
 
 from hq.domains.content.models import ContentItem
-from hq.domains.control_plane.models import DashboardMachine, DashboardRefreshRequest
+from hq.domains.control_plane.models import DashboardMachine
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.domains import domain_navigation, page_name
+from hq.platform.application.inventory_testing import asked_kinds
 from hq.platform.application.markup_testing import followed, hrefs, select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.context_processors import nav
@@ -72,9 +73,7 @@ class DashboardWorkflowTests(SignedInTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("dashboard", followed(response))
-        self.assertEqual(
-            list(DashboardRefreshRequest.objects.values_list("panel_id", flat=True)), [f"machine-{machine.pk}"]
-        )
+        self.assertEqual(asked_kinds(), ["machine.telemetry"])
         self.assertEqual(ring.call_args_list.count(call("glance")), 1)
         # Filed as a read request that calls the panel by its head's name.
         (row,) = AuditLog.objects.filter(object_type="Read request")

@@ -247,9 +247,9 @@ phone's, the head is laid out as Primer's PageHeader lays out a narrow one: the 
 row's start, a control in the aside (a button, a form's, an ask, a calendar's arrows) at that row's
 end, and the aside's words after the controls, on that row while they fit there and otherwise on
 the next from its start, filling it; words with no control are one box, from the row's start when
-they take a row of their own. A fold's head is the same head. The aside draws its words in the
-count's quiet voice,
-a link in it set at the size of its link to the rest, so a page writes the words alone. What draws its own edges, cells or fill fills the frame
+they take a row of their own. A fold's head is the same head, its mark in
+a column of its own beside the heading's first line, so no heading is too wide to share the line
+with it. The aside draws its words in the count's quiet voice, a link in it set at the size of its link to the rest, so a page writes the words alone. What draws its own edges, cells or fill fills the frame
 with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
 table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
 their own padding. Prose, facts and the empty line sit in the frame's padding. With no body it
@@ -958,10 +958,13 @@ the name keeps its column's whole line.
 Rows that belong to sections share one table as a `tbody` per group, headed by
 its `Group`'s label and count, which spans every column the headings declare. They are never
 two tables kept aligned by hand. A table's only group is headed only where its heading says more
-than its rows (`Group.says_more`): uncounted, or with a link, a weight or a fold.
+than its rows (`Group.says_more`): uncounted, or with a link, a weight, a fold or
+what its rows share. What holds for its rows alike (the machines each step of a run changed) is
+said once beside its name (`shares=`), never on each row.
 
 Rows that belong under one row name it (`data-folded`) and show while it is open
-(`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show.
+(`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show,
+and so does each row's open line.
 A group folded away is `Group(folds=<id>)`, its rows naming that id.
 
 #### partials/_row_select.html

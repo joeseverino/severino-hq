@@ -207,13 +207,16 @@ const (
 	// SealPublicKey is the public half the web seals with, root's, so the
 	// account the web and the controller share cannot replace it.
 	SealPublicKey = StateDir + "/seal/public.key"
+	// SystemdDir is where systemd reads the units the machine's administrator
+	// creates (systemd.unit(5)), HQ's installed ones among them.
+	SystemdDir = "/etc/systemd/system"
 	// TailscaledEnabledUnit is the link systemctl enable keeps for tailscaled:
 	// the durable sign that this host has a tailnet, there while the daemon
 	// restarts and after a reboot.
-	TailscaledEnabledUnit = "/etc/systemd/system/multi-user.target.wants/tailscaled.service"
+	TailscaledEnabledUnit = SystemdDir + "/multi-user.target.wants/tailscaled.service"
 	// NftablesEnabledUnit is the same link for the unit that loads the host's
 	// firewall.
-	NftablesEnabledUnit = "/etc/systemd/system/sysinit.target.wants/nftables.service"
+	NftablesEnabledUnit = SystemdDir + "/sysinit.target.wants/nftables.service"
 
 	// RenovateSpool is root's directory on /run's tmpfs that a valid
 	// dependency handoff waits in, and each run stages its environment files

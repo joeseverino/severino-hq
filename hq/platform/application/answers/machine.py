@@ -6,7 +6,7 @@ from ..answer_fields import DateTime, ObservedAt, PageUrl
 from ..describe import Describe, listed
 from ..tone import Tone
 from ..ui import ended
-from .parts import ComposeProject
+from .parts import ComposeProject, ContainerStateWord, ContainerStatusLine
 
 
 class RolePart(TypedDict):
@@ -22,7 +22,7 @@ class MachineRow(TypedDict):
         str,
         Describe(
             "Whether it can be reached now, such as `online`, `away` for a personal device that is off, "
-            "`offline` or `not monitored`."
+            "`offline`, `not monitored`, or `not read` while the tailnet that knows it does not answer."
         ),
     ]
     tone: Annotated[
@@ -53,8 +53,8 @@ class MachineContainerPart(TypedDict):
     name: Annotated[str, Describe("The container's name, as Docker reports it.")]
     stack: ComposeProject
     image: Annotated[str, Describe("The image reference it runs.")]
-    state: Annotated[str, Describe("Docker's state for the container, such as `running`.")]
-    status: Annotated[str, Describe("Docker's status line for the container.")]
+    state: ContainerStateWord
+    status: ContainerStatusLine
     published: Annotated[str, Describe("The ports it publishes, as Docker lists them; empty for none.")]
     watcher: Annotated[str, Describe("The key of HQ's record that watches it; empty for none.")]
     observed_at: ObservedAt | None
@@ -103,7 +103,10 @@ class OpeningPart(TypedDict):
 
 
 class PresencePart(TypedDict):
-    online: Annotated[bool, Describe("Whether the tailnet says it is online now.")]
+    online: Annotated[
+        bool | None,
+        Describe("Whether the tailnet says it is online now; null when it has not answered since `observed_at`."),
+    ]
     last_seen: Annotated[str | None, Describe("When the tailnet last saw it, as reported; null when not said.")]
     node_id: Annotated[
         str, Describe("Tailscale's id for its device, or the device's name where the tailnet reading has no id.")
@@ -195,7 +198,10 @@ class MachineRecord(MachineRow):
     troubled: Annotated[dict[str, str], Describe("Each of `reached_by` that is not working, to its state.")]
     resources: Annotated[list[str], Describe("The keys of HQ's records on the machine.")]
     containers: Annotated[list[MachineContainerPart], Describe("The containers last read on it.")]
-    running: Annotated[int, Describe("How many of `containers` are running.")]
+    running: Annotated[
+        int | None, Describe("How many of `containers` are running, of those read; null when none of them was.")
+    ]
+    not_read: Annotated[int, Describe("How many of `containers` are known only as last read, so not whether they run.")]
     load: Annotated[LoadPart | None, Describe("Its last reading of load; null when nothing reads it.")]
     presence: Annotated[
         PresencePart | None, Describe("What the tailnet reports of it; null when the tailnet does not know it.")

@@ -532,7 +532,5 @@ a:not(.btn) > .icon:first-child { vertical-align: -0.15em; }
 .data-table :is(td, th) .stack-list:last-child > li:last-child { margin-block-end: 0; }
 /* A block moved to the open line whole (`row-below`) keeps the rhythm its parts are drawn at elsewhere: an item holding something to press is a target tall. */
 .data-table .row-below .stack-list > li:has(a[href], [tabindex]) { line-height: var(--target-min); }
-/* A raw answer kept for the open row scrolls inside it rather than lengthening it. */
-.row-below > pre { max-block-size: 18rem; }
 
 }

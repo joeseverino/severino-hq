@@ -33,9 +33,8 @@ from hq.domains.control_plane.models import (
     ApprovalRequest,
     ManagedResource,
     OperationRequest,
-    ReadRequest,
 )
-from hq.platform.application import capabilities, instances, sequences
+from hq.platform.application import capabilities, instances, reading_due, sequences
 from hq.platform.application.automation_adoption import operation_registry
 from hq.platform.application.automation_runs import capability_name
 from hq.platform.application.command_forms import CONFIRMATION
@@ -378,7 +377,7 @@ class _Rows:
     operations: frozenset[Any]
     pending: int
     generations: dict[str, int]
-    reads: frozenset[tuple[Any, Any]]
+    reads: frozenset[tuple[Any, ...]]
 
 
 def _held() -> _Rows:
@@ -393,7 +392,7 @@ def _held() -> _Rows:
             for key, kind, generation in ManagedResource.objects.values_list("key", "kind", "generation")
             if kind_converges(kind)
         },
-        frozenset(ReadRequest.objects.values_list("pk", "requested_at")),
+        frozenset((row.kind, row.subject, row.asked_at) for row in reading_due.asked()),
     )
 
 

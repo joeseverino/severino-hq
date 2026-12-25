@@ -16,21 +16,22 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.db import connection
-from django.db.models import BooleanField, Case, DateTimeField, Exists, ExpressionWrapper, F, Min, Q, Value, When
-from django.dispatch import Signal
+from django.db.models import Case, DateTimeField, Exists, F, Min, Q, Value, When
 from django.utils import timezone
 
 from hq.domains.control_plane.reading_due import ReadingDue
+
+from .answer_clock import reached
 
 # How long a take holds a row. A read that ends says when the next is; one that
 # died says nothing, and its row comes due again once this has passed.
 LEASE = timedelta(minutes=5)
 
-# Sent as a pass is considered and as one begins, before its rows are taken:
-# what was ``asked``, the ``verdict`` and, for a pass that begins, its
-# ``controller_id``. The rows are held against it from above all that decides it,
-# and sent robustly, so a failure there is logged and changes no answer.
-TOLD = Signal()
+# A read that failed is tried again by its clock no sooner than the first of
+# these, and by its clock or an event no later than the second: GitHub's
+# allowance is by the hour, so an hour lets a read it refused succeed.
+RETRY_SOONEST = timedelta(minutes=5)
+RETRY_LATEST = timedelta(hours=1)
 
 # The row of a kind itself: when the subjects it has are next listed.
 _LIST = ""
@@ -58,6 +59,33 @@ class Taken:
 
 
 @dataclass(frozen=True, slots=True)
+class Row:
+    """One row as it stands."""
+
+    kind: str
+    subject: str
+    tried_at: datetime | None
+    asked_at: datetime | None
+    # The creation context of its latest ask, which its answer continues.
+    traceparent: str
+    due_at: datetime | None
+    # Whether a person waits on that ask.
+    awaited: bool
+
+    def owes(self, since: datetime) -> bool:
+        """Whether a read of it asked for at ``since`` is still to come or under way."""
+
+        return self.tried_at is None or self.tried_at < since or bool(self.asked_at and self.asked_at <= self.tried_at)
+
+    def waits(self) -> bool:
+        """Whether a pass has its ask to answer: an event's of what keeps failing is none before its next try."""
+
+        if self.tried_at is None or (self.asked_at and self.tried_at >= self.asked_at):
+            return True
+        return self.due_at is not None and reached(self.due_at)
+
+
+@dataclass(frozen=True, slots=True)
 class Reach:
     """The kinds one pass reads, and whose second moment counts now."""
 
@@ -82,9 +110,14 @@ class Reach:
         that joins, with one of the joining kinds that its interval made due. A
         read somebody asked for, or one tried again, brings none with it."""
 
-        waited = Q(tried_at=None) | Q(due_at__gte=F("tried_at") + self.slack)
-        clocked = ReadingDue.objects.filter(own(self.joining) & self._by(now) & waited, asked_at=None)
+        clocked = ReadingDue.objects.filter(own(self.joining) & self._by(now), asked_at=None, failing_since=None)
         return self._by(now) | own(self.joining) & self._by(now + self.slack) & Q(Exists(clocked))
+
+    def clocked(self, now: datetime) -> Q:
+        """Each row due ``now`` by its interval, whether or not it was asked for besides."""
+
+        first = Q(asked_at=None) | Q(due_at__lt=F("asked_at")) | self._counted & Q(soon_at__lte=now)
+        return self._by(now) & first
 
     def next(self) -> datetime | None:
         """When the first of its rows is next due, in the past while one is owed."""
@@ -117,11 +150,13 @@ def declare(kinds: Mapping[str, Clock], subjects: Mapping[str, Clock] | None = N
     """The rows as this release declares its kinds, each read on its clock and
     each subject on its kind's, or the one ``subjects`` gives it: one for each
     kind, none for a kind it no longer reads, and none due later than its
-    interval from now, which a release may have shortened."""
+    interval from now, which a release may have shortened. A kind only
+    ``subjects`` names has no row of its own, since nothing lists what it has."""
 
     now = timezone.now()
-    ReadingDue.objects.exclude(kind__in=kinds).delete()
-    for rows, clocks in ((Q(subject=_LIST), kinds), (~Q(subject=_LIST), {**kinds, **(subjects or {})})):
+    all_of = {**kinds, **(subjects or {})}
+    ReadingDue.objects.exclude(kind__in=all_of).delete()
+    for rows, clocks in ((Q(subject=_LIST), kinds), (~Q(subject=_LIST), all_of)):
         for clock in set(clocks.values()):
             each = ReadingDue.objects.filter(rows, kind__in=[kind for kind, on in clocks.items() if on == clock])
             each.filter(due_at__gt=now + clock.every).update(due_at=now + clock.every)
@@ -130,15 +165,16 @@ def declare(kinds: Mapping[str, Clock], subjects: Mapping[str, Clock] | None = N
     _add(kinds, (_LIST,))
 
 
-def sync(kind: str, subjects: Iterable[str]) -> None:
+def sync(kind: str, subjects: Iterable[str]) -> set[str]:
     """The rows of ``kind`` as ``subjects`` lists them: one that is new is due
-    at once, and one that left goes."""
+    at once, and one that left goes. The new ones."""
 
     rows = ReadingDue.objects.filter(kind=kind).exclude(subject=_LIST)
     held, listed = set(rows.values_list("subject", flat=True)), set(subjects)
     if gone := held - listed:
         rows.filter(subject__in=gone).delete()
     _add((kind,), listed - held)
+    return listed - held
 
 
 def _add(kinds: Iterable[str], subjects: Iterable[str]) -> None:
@@ -168,14 +204,14 @@ def take(kind: str, every: timedelta, limit: int, began: datetime) -> Taken:
     return Taken(kind, every, began, tuple(sorted(taken - {_LIST})), _LIST in taken)
 
 
-def take_pass(reach: Reach, began: datetime) -> frozenset[tuple[str, str]]:
-    """Take what of ``reach`` is due for the pass that ``began`` then: each
-    row's kind and subject. One statement, so no two passes take the same row."""
+def take_pass(reach: Reach, began: datetime) -> tuple[Row, ...]:
+    """Take what of ``reach`` is due for the pass that ``began`` then. One
+    statement, so no two passes take the same row."""
 
     taken = ReadingDue.objects.filter(reach.due(began))
     if not taken.update(tried_at=began, due_at=began + LEASE, soon_at=began + LEASE):
-        return frozenset()
-    return frozenset(ReadingDue.objects.filter(tried_at=began).values_list("kind", "subject"))
+        return ()
+    return _rows(taken_by(began))
 
 
 def stored(taken: Taken, subjects: Iterable[str], for_good: Iterable[str] = ()) -> None:
@@ -188,34 +224,51 @@ def stored(taken: Taken, subjects: Iterable[str], for_good: Iterable[str] = ()) 
     settle(of(taken.kind, for_good) & mine, taken.at, None)
 
 
-def failed(taken: Taken, refused: Mapping[str, datetime | None], retry: timedelta) -> None:
-    """Each of ``refused`` could not be read: it is due after ``retry``, or at
-    the moment its service named where that is later, and no later than its
-    kind's interval."""
+def refused(taken: Taken, named: Mapping[str, datetime | None]) -> None:
+    """Each of ``named`` could not be read (``failed``), with the moment its service named, if any."""
 
-    now = timezone.now()
-    for subject, named in refused.items():
-        due_at, _ = again(now, Clock(taken.every), retry, named)
-        settle(of(taken.kind, (subject,)) & taken_by(taken.at), taken.at, due_at)
+    for at in set(named.values()):
+        rows = of(taken.kind, (subject for subject, each in named.items() if each == at)) & taken_by(taken.at)
+        failed(rows, taken.at, Clock(taken.every), at)
 
 
-def again(
-    now: datetime, clock: Clock, retry: timedelta, named: datetime | None = None
-) -> tuple[datetime, datetime | None]:
-    """When a row whose read failed is next due, by each of its moments: after
-    ``retry`` or its own interval where that is shorter, or at the moment its
-    service ``named`` where that is later, and no later than ``clock`` reads
-    it at all."""
+def _again(tried_at: datetime, since: datetime, soonest: timedelta = timedelta(0)) -> datetime:
+    """When what has failed ``since`` then, last ``tried_at``, is worth
+    another try: once it has waited as long as it had been failing. Each wait
+    is as long as all before it, so they double with nothing to count."""
 
-    def moment(every: timedelta) -> datetime:
-        soonest = now + min(retry, every)
-        return min(max(soonest, named or soonest), now + clock.every)
+    return tried_at + max(min(tried_at - since, RETRY_LATEST), soonest)
 
-    return moment(clock.every), None if clock.soon is None else moment(clock.soon)
+
+def failed(
+    rows: Q, began: datetime, clock: Clock, named: datetime | None = None, soonest: timedelta = RETRY_SOONEST
+) -> None:
+    """The read of ``rows`` that ``began`` then failed. Each is due once it
+    has waited (``_again``), ``soonest`` at least, or at the moment its service
+    ``named`` where that is later, and no later than its interval. One a
+    person asked for since stays due as they asked, and an event's waits on."""
+
+    ends: dict[tuple[datetime, datetime, datetime | None], list[int]] = {}
+    mine = ReadingDue.objects.filter(rows, Q(tried_at=None) | Q(tried_at__lte=began))
+    for pk, first, asked_at, due_at in mine.values_list("pk", "failing_since", "asked_at", "due_at"):
+        since = first or began
+        again = _again(began, since, soonest)
+        again = min(max(again, named or again), began + clock.every)
+        if asked_at is None or asked_at <= began:
+            asked_at = None
+        elif due_at is None or due_at <= asked_at:
+            again = asked_at
+        else:
+            again = min(again, max(asked_at, _again(began, since)))
+        ends.setdefault((since, again, asked_at), []).append(pk)
+    for (since, again, asked_at), pks in ends.items():
+        ReadingDue.objects.filter(pk__in=pks).update(
+            tried_at=began, failing_since=since, due_at=again, soon_at=again if clock.soon else None, asked_at=asked_at
+        )
 
 
 def settle(rows: Q, began: datetime, due_at: datetime | None, soon_at: datetime | None = None) -> None:
-    """End the read of ``rows`` that ``began`` then. One asked for since stays
+    """The read of ``rows`` that ``began`` then ended well. One asked for since stays
     due as the ask left it, and one a later read has taken is that read's."""
 
     since = When(asked_at__gt=began, then=F("asked_at"))
@@ -224,7 +277,11 @@ def settle(rows: Q, began: datetime, due_at: datetime | None, soon_at: datetime 
         return Case(since, default=Value(at, DateTimeField()))
 
     ReadingDue.objects.filter(rows, Q(tried_at=None) | Q(tried_at__lte=began)).update(
-        tried_at=began, due_at=unless_asked(due_at), soon_at=unless_asked(soon_at), asked_at=unless_asked(None)
+        tried_at=began,
+        failing_since=None,
+        due_at=unless_asked(due_at),
+        soon_at=unless_asked(soon_at),
+        asked_at=unless_asked(None),
     )
 
 
@@ -238,32 +295,73 @@ def leave(rows: Q, began: datetime) -> None:
     )
 
 
-def ask(kind: str, subjects: Iterable[str], at: datetime) -> int:
+def give_back(rows: Q, began: datetime) -> None:
+    """The pass that ``began`` then took ``rows`` and has their read wait:
+    each is due once its lease ends, its ask as it stood."""
+
+    ReadingDue.objects.filter(rows & taken_by(began)).update(tried_at=None)
+
+
+def ask(kind: str, subjects: Iterable[str], at: datetime, chain: str = "", *, told: bool = False) -> int:
     """Have each of ``subjects`` read by a run that begins at ``at`` or later; how many it has."""
 
-    return ask_rows(of(kind, subjects), at)
+    return ask_rows(of(kind, subjects), at, chain, told=told)
 
 
-def ask_rows(rows: Q, at: datetime) -> int:
-    """Have each of ``rows`` read by a run that begins at ``at`` or later; how many there are."""
+def ask_rows(rows: Q, at: datetime, chain: str = "", *, awaited: bool = False, told: bool = False) -> int:
+    """Have each of ``rows`` read by a run that begins at ``at`` or later, which
+    continues the ``chain`` it was asked in; how many there are. An event that
+    ``told`` of a change says nothing of whether what fails answers again, so
+    one that has failed waits first (``_again``)."""
 
-    return ReadingDue.objects.filter(rows).update(
-        asked_at=at, due_at=Case(When(due_at__lt=at, then=F("due_at")), default=Value(at))
+    waits: dict[datetime, list[int]] = {}
+    if told:
+        failing = ReadingDue.objects.filter(rows, failing_since__isnull=False, tried_at__isnull=False)
+        for pk, tried_at, since in failing.values_list("pk", "tried_at", "failing_since"):
+            if tried_at and since and (due_at := _again(tried_at, since)) > at:
+                waits.setdefault(due_at, []).append(pk)
+    asks = [(Q(pk__in=pks), due_at) for due_at, pks in waits.items()]
+    if waits:
+        rows &= ~Q(pk__in=[pk for pks in waits.values() for pk in pks])
+    return sum(
+        ReadingDue.objects.filter(each).update(
+            asked_at=at,
+            due_at=Case(When(due_at__lt=due_at, then=F("due_at")), default=Value(due_at)),
+            traceparent=chain,
+            awaited=awaited,
+        )
+        for each, due_at in ((rows, at), *asks)
     )
 
 
-def ask_once(kind: str, subject: str, at: datetime) -> None:
-    """Have ``subject`` of ``kind`` read once, by a run that begins at ``at``
-    or later: its row is the ask, which goes once it is answered (``answered``)."""
+def owe(rows: Q, at: datetime) -> None:
+    """Have each of ``rows`` read by a run that begins at ``at``, which may be
+    to come, or later, once: one read since, or asked for since, is left as it is."""
+
+    unread = Q(tried_at=None) | Q(tried_at__lt=at)
+    ask_rows(rows & unread & (Q(asked_at=None) | Q(asked_at__lt=at)), at)
+
+
+def ask_once(kind: str, subject: str, at: datetime, chain: str = "", *, awaited: bool = False) -> None:
+    """Have ``subject`` of ``kind``, which nothing lists, read by a run that
+    begins at ``at`` or later: its row is made by the ask, and goes with it
+    where nothing but an ask has it read (``answered``)."""
 
     _add((kind,), (subject,))
-    ask(kind, (subject,), at)
+    ask_rows(of(kind, (subject,)), at, chain, awaited=awaited)
 
 
 def answered(kind: str, at: datetime) -> None:
-    """A read of ``kind`` made ``at`` answered every ask of one subject of it made before."""
+    """A read of ``kind`` made ``at`` answered every ask of one subject of it made before that no pass gave back."""
 
-    ReadingDue.objects.filter(~Q(subject=_LIST), kind=kind, asked_at__lt=at).delete()
+    ReadingDue.objects.filter(~Q(subject=_LIST), kind=kind, asked_at__lt=at, tried_at__isnull=False).delete()
+
+
+def forget(rows: Q | None = None) -> None:
+    """Drop each of ``rows`` somebody asked for, or every one, unanswered. A
+    kind's own comes back, due, as HQ starts (``declare``)."""
+
+    ReadingDue.objects.filter(rows or Q(), asked_at__isnull=False).delete()
 
 
 def next_due(kinds: Iterable[str]) -> datetime | None:
@@ -272,24 +370,43 @@ def next_due(kinds: Iterable[str]) -> datetime | None:
     return Reach(frozenset(kinds)).next()
 
 
-@dataclass(frozen=True, slots=True)
-class Row:
-    """One row as it stands, and whether a pass that begins now takes it."""
+def _rows(rows: Q) -> tuple[Row, ...]:
+    """``rows`` as they stand, the oldest ask first."""
 
-    kind: str
-    subject: str
-    due_at: datetime | None
-    soon_at: datetime | None
-    tried_at: datetime | None
-    asked_at: datetime | None
-    due: bool
-
-
-def standing(reach: Reach, now: datetime) -> tuple[Row, ...]:
-    """Every row of ``reach`` as it stands ``now``."""
-
-    rows = ReadingDue.objects.filter(kind__in=reach.kinds).annotate(
-        due=ExpressionWrapper(reach.due(now), output_field=BooleanField())
+    found = ReadingDue.objects.filter(rows).order_by("asked_at", "kind", "subject")
+    return tuple(
+        Row(*row)
+        for row in found.values_list("kind", "subject", "tried_at", "asked_at", "traceparent", "due_at", "awaited")
     )
-    moments = ("due_at", "soon_at", "tried_at", "asked_at")
-    return tuple(Row(*row) for row in rows.values_list("kind", "subject", *moments, "due"))
+
+
+def due(reach: Reach, now: datetime) -> tuple[Row, ...]:
+    """What a pass that begins ``now`` would take."""
+
+    return _rows(reach.due(now))
+
+
+def held(kinds: Iterable[str]) -> dict[tuple[str, str], Row]:
+    """The row of each subject of ``kinds``, by its kind and name."""
+
+    return {(row.kind, row.subject): row for row in _rows(Q(kind__in=tuple(kinds)))}
+
+
+def asked() -> tuple[Row, ...]:
+    """Every row a read is owed of because somebody asked, some for a moment to come."""
+
+    return _rows(Q(asked_at__isnull=False))
+
+
+def clocked(reach: Reach, kind: str) -> frozenset[str]:
+    """The subjects of ``kind`` due now by their interval, "" for the kind itself."""
+
+    rows = ReadingDue.objects.filter(reach.clocked(timezone.now()), kind=kind)
+    return frozenset(rows.values_list("subject", flat=True))
+
+
+def ended(kinds: Iterable[str]) -> dict[str, datetime]:
+    """When the last read of each of ``kinds`` began, of those nobody waits for a read of."""
+
+    rows = ReadingDue.objects.filter(own(kinds), asked_at=None).values_list("kind", "tried_at")
+    return {kind: tried_at for kind, tried_at in rows if tried_at is not None}

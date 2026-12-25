@@ -46,9 +46,7 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         found = addressed(address, principal)
         spec, row, sequence, item = found.spec, found.row, found.way, found.item
         subject = found.subject[1] if found.subject is not None else None
-        # Read as it stands now while it can still be pressed, never as it stood when work was last filed.
-        held = spec.carries(subject) if spec.carries and subject is not None else None
-        held = held or (carried(row) if row is not None else Carried())
+        held = spec.carried_now(subject) or (carried(row) if row is not None else Carried())
         listed = decision(item) if item is not None else None
         asks = ApprovalState.PENDING if item is not None and doing(item) == Doing.APPROVE else None
         done = JobState.SUCCEEDED if sequence.steps else None

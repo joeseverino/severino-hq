@@ -1,218 +1,139 @@
 {
   "nothing swept yet": {
     "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
+    "due": true,
+    "reason": "58 reads are due.",
+    "read": {
+      "kinds": [
+        "adguard.client",
+        "adguard.dns",
+        "adguard.query_summary",
+        "adguard.rewrite",
+        "caddy.route",
+        "calendar.feed",
+        "cloudflare.access_app",
+        "cloudflare.access_service_token",
+        "cloudflare.alert",
+        "cloudflare.api_token",
+        "cloudflare.contact_submission",
+        "cloudflare.d1_database",
+        "cloudflare.dns_record",
+        "cloudflare.edge_certificate",
+        "cloudflare.redirect",
+        "cloudflare.tunnel",
+        "cloudflare.worker",
+        "cloudflare.zone",
+        "github.allowance",
+        "github.delivery",
+        "github.dependency_run",
+        "github.installation",
+        "github.open_pull_request",
+        "github.profile",
+        "github.repository",
+        "github.webhook",
+        "github.workflow_run",
+        "host.edge_reboot",
+        "host.filesystem",
+        "host.firewall",
+        "host.perimeter",
+        "host.reboot",
+        "host.rehearsal",
+        "host.render_status",
+        "host.tailnet_lock",
+        "host.unit",
+        "npm.access_list",
+        "npm.certificate",
+        "npm.dead_host",
+        "npm.proxy_host",
+        "npm.redirect",
+        "npm.stream",
+        "portainer.compose_project",
+        "portainer.container",
+        "portainer.environment",
+        "portainer.image",
+        "portainer.network",
+        "portainer.runtime",
+        "portainer.volume",
+        "r2.backup",
+        "tailscale.device",
+        "tailscale.dns",
+        "tailscale.oauth_client",
+        "tailscale.policy",
+        "tailscale.settings",
+        "tailscale.user"
+      ],
+      "subjects": {}
+    },
     "steps": [
       "connections",
       "analytics"
     ],
-    "read": {
-      "every_kind": true,
-      "kinds": [],
-      "subjects": {}
-    },
-    "due": true,
-    "reason": "Not read yet\u00a0\u00b7 read by the controller every hour."
-  },
-  "due on the sweep's clock": {
-    "ok": true,
-    "interval_seconds": 3600,
     "carry": [
+      "example-down",
       "example-up"
-    ],
-    "steps": [
-      "connections",
-      "analytics"
-    ],
-    "read": {
-      "every_kind": true,
-      "kinds": [],
-      "subjects": {}
-    },
-    "due": true,
-    "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
-    "age_seconds": 7200
+    ]
   },
   "not due": {
     "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
-    "steps": [
-      "connections",
-      "analytics"
-    ],
+    "due": false,
+    "reason": "Nothing is due.",
     "read": {
-      "every_kind": true,
       "kinds": [],
       "subjects": {}
     },
-    "due": false,
-    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due.",
-    "age_seconds": 0
-  },
-  "a kind never read": {
-    "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
     "steps": [],
-    "read": {
-      "every_kind": false,
-      "kinds": [
-        "npm.proxy_host"
-      ],
-      "subjects": {}
-    },
-    "due": true,
-    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: due. 1 kind has never been read.",
-    "age_seconds": 0
+    "carry": []
   },
   "one kind due alone": {
     "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
-    "steps": [
-      "connections",
-      "analytics"
-    ],
+    "due": true,
+    "reason": "1 read is due.",
     "read": {
-      "every_kind": false,
       "kinds": [
         "adguard.rewrite"
       ],
       "subjects": {}
     },
-    "due": true,
-    "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
-    "age_seconds": 3600
-  },
-  "a kind nearly due joins the whole sweep": {
-    "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
-    "steps": [
-      "connections",
-      "analytics"
-    ],
-    "read": {
-      "every_kind": true,
-      "kinds": [],
-      "subjects": {}
-    },
-    "due": true,
-    "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
-    "age_seconds": 3600
-  },
-  "the analytics step due alone": {
-    "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
-    "steps": [
-      "analytics"
-    ],
-    "read": {
-      "every_kind": false,
-      "kinds": [],
-      "subjects": {}
-    },
-    "due": true,
-    "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
-    "age_seconds": 3600
-  },
-  "a kind events keep current": {
-    "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
-    "steps": [
-      "connections",
-      "analytics"
-    ],
-    "read": {
-      "every_kind": true,
-      "kinds": [],
-      "subjects": {
-        "github.repository": []
-      }
-    },
-    "due": true,
-    "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
-    "age_seconds": 7200
+    "steps": [],
+    "carry": []
   },
   "asked for a kind": {
     "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-down",
-      "example-up"
-    ],
-    "steps": [],
+    "due": true,
+    "reason": "A refresh was asked for adguard.rewrite.",
     "read": {
-      "every_kind": false,
       "kinds": [
         "adguard.rewrite"
       ],
       "subjects": {}
     },
-    "due": true,
-    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for adguard.rewrite.",
-    "age_seconds": 0
+    "steps": [],
+    "carry": []
   },
   "asked for one repository": {
     "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-down",
-      "example-up"
-    ],
-    "steps": [],
+    "due": true,
+    "reason": "A refresh was asked for github.repository example/app.",
     "read": {
-      "every_kind": false,
       "kinds": [
         "github.open_pull_request",
         "github.repository",
         "github.workflow_run"
       ],
       "subjects": {
-        "github.open_pull_request": [
-          "example/app"
-        ],
         "github.repository": [
-          "example/app"
-        ],
-        "github.workflow_run": [
           "example/app"
         ]
       }
     },
-    "due": true,
-    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for github.repository example/app.",
-    "age_seconds": 0
+    "steps": [],
+    "carry": []
   },
   "asked for a connection": {
     "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
-    "steps": [
-      "connections"
-    ],
+    "due": true,
+    "reason": "A refresh was asked for example-down.",
     "read": {
-      "every_kind": false,
       "kinds": [
         "caddy.route",
         "host.edge_reboot",
@@ -220,89 +141,99 @@
       ],
       "subjects": {}
     },
-    "due": true,
-    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for example-down.",
-    "age_seconds": 0
+    "steps": [
+      "connections"
+    ],
+    "carry": [
+      "example-up"
+    ]
   },
-  "asked for everything": {
+  "one kind due brings each nearly due, beside a repository asked for": {
     "ok": true,
-    "interval_seconds": 3600,
+    "due": true,
+    "reason": "55 reads are due. A refresh was asked for github.repository example/app.",
+    "read": {
+      "kinds": [
+        "adguard.client",
+        "adguard.dns",
+        "adguard.query_summary",
+        "adguard.rewrite",
+        "caddy.route",
+        "cloudflare.access_app",
+        "cloudflare.access_service_token",
+        "cloudflare.alert",
+        "cloudflare.api_token",
+        "cloudflare.contact_submission",
+        "cloudflare.d1_database",
+        "cloudflare.dns_record",
+        "cloudflare.edge_certificate",
+        "cloudflare.redirect",
+        "cloudflare.tunnel",
+        "cloudflare.worker",
+        "cloudflare.zone",
+        "github.allowance",
+        "github.delivery",
+        "github.installation",
+        "github.open_pull_request",
+        "github.repository",
+        "github.webhook",
+        "github.workflow_run",
+        "host.edge_reboot",
+        "host.filesystem",
+        "host.firewall",
+        "host.perimeter",
+        "host.reboot",
+        "host.rehearsal",
+        "host.render_status",
+        "host.tailnet_lock",
+        "host.unit",
+        "npm.access_list",
+        "npm.certificate",
+        "npm.dead_host",
+        "npm.proxy_host",
+        "npm.redirect",
+        "npm.stream",
+        "portainer.compose_project",
+        "portainer.container",
+        "portainer.environment",
+        "portainer.image",
+        "portainer.network",
+        "portainer.runtime",
+        "portainer.volume",
+        "r2.backup",
+        "tailscale.device",
+        "tailscale.dns",
+        "tailscale.oauth_client",
+        "tailscale.policy",
+        "tailscale.settings",
+        "tailscale.user"
+      ],
+      "subjects": {
+        "github.repository": [
+          "example/app"
+        ]
+      }
+    },
+    "steps": [
+      "connections",
+      "analytics"
+    ],
     "carry": [
       "example-down",
       "example-up"
-    ],
-    "steps": [
-      "connections",
-      "analytics"
-    ],
-    "read": {
-      "every_kind": true,
-      "kinds": [],
-      "subjects": {}
-    },
-    "due": true,
-    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for every connection.",
-    "age_seconds": 0
-  },
-  "asked for one repository of a sweep due on its clock": {
-    "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
-    "steps": [
-      "connections",
-      "analytics"
-    ],
-    "read": {
-      "every_kind": true,
-      "kinds": [],
-      "subjects": {}
-    },
-    "due": true,
-    "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
-    "age_seconds": 7200
-  },
-  "asked for one repository of a kind due alone": {
-    "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-up"
-    ],
-    "steps": [
-      "connections",
-      "analytics"
-    ],
-    "read": {
-      "every_kind": false,
-      "kinds": [
-        "github.open_pull_request",
-        "github.repository",
-        "github.workflow_run"
-      ],
-      "subjects": {}
-    },
-    "due": true,
-    "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
-    "age_seconds": 3600
+    ]
   },
   "the release's run ended since the events Worker was read": {
     "ok": true,
-    "interval_seconds": 3600,
-    "carry": [
-      "example-down",
-      "example-up"
-    ],
-    "steps": [],
+    "due": true,
+    "reason": "A refresh was asked for cloudflare.worker.",
     "read": {
-      "every_kind": false,
       "kinds": [
         "cloudflare.worker"
       ],
       "subjects": {}
     },
-    "due": true,
-    "reason": "The oldest reading is 5\u00a0minutes old and everything is read every 1\u00a0hour: not due. A refresh was asked for cloudflare.worker.",
-    "age_seconds": 300
+    "steps": [],
+    "carry": []
   }
 }

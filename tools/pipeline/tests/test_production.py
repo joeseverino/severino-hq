@@ -1,6 +1,7 @@
 """The release production ran before a release, and what it runs now, from GitHub's deployments."""
 
 import json
+from unittest import mock
 
 from django.test import SimpleTestCase, tag
 
@@ -63,3 +64,57 @@ class ReleasesTests(SimpleTestCase):
             newer = deployment(NEWER, (outcome["state"].upper(), outcome["description"]), *BEGUN)
             with self.subTest(outcome=name):
                 self.assertEqual(said(NEWER, [newer, *DEPLOYMENTS]), (RELEASE, *runs[outcome["production"]]))
+
+    def changes(self, commit, *, brings=(), removes=(), deployments=DEPLOYMENTS):
+        """What deploying ``commit`` says it changes, against the comparisons GitHub answers with."""
+
+        def commit_of(number, subject):
+            return {"sha": f"{number:040}", "commit": {"message": subject}}
+
+        def compared(path):
+            subjects = brings if path.endswith(commit) else removes
+            found = [commit_of(number, subject) for number, subject in enumerate(subjects, 1)]
+            base = commit_of(0, "Show <b>each</b> thing @once (#7)")
+            return {"base_commit": base, "commits": found, "total_commits": len(found)}
+
+        with mock.patch.object(production, "_gh", side_effect=compared):
+            return production.changes(production.timeline(deployments), commit, "https://github.example.com/o/r")
+
+    def test_a_deploy_says_whether_it_brings_puts_back_or_repeats_a_release(self):
+        """Its title is anyone's to write and the page is public, so it is shown and never read as Markdown."""
+
+        title = r"[Show \<b\>each\<\/b\> thing \@once \(\#7\)](https://github.example.com/o/r/pull/7)"
+        # Resolve has recorded the deploy's own deployment by then.
+        asked = [deployment(OLDER, *BEGUN[1:]), *DEPLOYMENTS]
+        brings = self.changes(NEWER, brings=["Draw it"])
+        back = self.changes(OLDER, removes=["Draw it"], deployments=asked)
+        for said, opens, holds in (
+            (brings, f"### Deploys {title}", "It also brings:"),
+            (back, f"### Puts back {title}", "It takes out of production:"),
+            (self.changes(RELEASE), f"### Deploys {title} again", "Production already runs this commit."),
+            (self.changes(NEWER, deployments=[]), f"### Deploys {title}", "No release was live before it."),
+        ):
+            with self.subTest(holds):
+                self.assertEqual(said[0], opens)
+                self.assertIn(holds, said)
+
+
+class RehearsedTests(SimpleTestCase):
+    """What the page says a rehearsal found, from the lines the host's hq-host prints."""
+
+    def said(self, checks, result="pass", failed=""):
+        line = f"Rehearsal: result={result} {checks}" if checks else ""
+        return "\n".join(production.rehearsed(line, failed, "https://example.com/guide"))
+
+    def test_a_pass_says_whether_hq_keeps_serving(self):
+        for overlap, says in (("yes", "keeps serving"), ("no:data-rewritten", "7 seconds in"), ("unread", "may pause")):
+            with self.subTest(overlap):
+                self.assertIn(says, self.said(f"migrate=ok,7,overlap={overlap}").partition("<details>")[0])
+
+    def test_a_check_that_failed_is_never_folded_away(self):
+        """The host prints the lines with the release before, which may name no failed check, or one unknown here."""
+
+        named = self.said("env=ok later=3-refused", "fail", "Failed: later=3-refused. Nothing live was held.")
+        self.assertIn("later: 3 refused", named.partition("<details>")[0])
+        self.assertIn("<details open>", self.said("migrate=failed,4", "fail"))
+        self.assertIn("Not rehearsed", self.said(""))

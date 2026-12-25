@@ -251,7 +251,7 @@ class _Settling:
     read: datetime | None
     # Whether the container's and the units' readings are newer than the release.
     fresh: bool
-    # When HQ's container has run ``SETTLE``; None where it does not run the release.
+    # When HQ's container has run ``SETTLE``; None while it is not read, or does not run the release.
     settled_at: datetime | None
 
 
@@ -277,7 +277,7 @@ def _settling() -> _Settling | None:
         return None
     units = stored_snapshot(UNIT_KIND)
     runtime = container.runtime if container is not None else None
-    started, read = (runtime.started_at, runtime.usage_read_at) if runtime else (None, None)
+    read = runtime.usage_read_at if runtime else None
     read_after = (read, units.observed_at if units is not None else None)
     return _Settling(
         running=running,
@@ -288,7 +288,7 @@ def _settling() -> _Settling | None:
         units=units,
         read=read,
         fresh=all(at is not None and at > since for at in read_after),
-        settled_at=started + SETTLE if started is not None and running.runs_deployed else None,
+        settled_at=running.started + SETTLE if running.started is not None and running.runs_deployed else None,
     )
 
 
@@ -296,7 +296,7 @@ def settles_at() -> datetime | None:
     """When a pass reads ``READS`` for production's newest live release with
     no production figures kept: its end, for its rehearsal's record and the
     container read that names its image, then once its container has run
-    ``SETTLE``; None while none waits."""
+    ``SETTLE``; None while none waits, or its container is not read."""
 
     settling = _settling()
     if settling is None:
@@ -308,22 +308,23 @@ def settle() -> ReleaseSnapshot | None:
     """Keep each deployment that ended, before GitHub's page drops it, then
     what HQ holds of production's newest release, live and run here:
     its rehearsal's figures once HQ holds its rehearsal's record, which the
-    host holds until another release runs, and production's beside them once its
-    container has run ``SETTLE``; the snapshot kept, or None."""
+    host holds until another release runs, whatever else can be read, and
+    production's beside them once its container has run ``SETTLE``; the
+    snapshot kept, or None."""
 
     _keep_ended()
     settling = _settling()
-    if settling is None or settling.settled_at is None:
+    if settling is None or not settling.running.runs_deployed:
         return None
-    kept = settling.kept
+    kept, settled_at = settling.kept, settling.settled_at
     if kept is None:
         if (rehearsal := _rehearsal(settling.deployment.image, settling.since)) is None:
             return None
         kept = rehearsal.model_copy(update={"went_live_at": settling.since})
     # Production's figures at one uptime, so two releases' compare like with like.
-    if settling.fresh and settling.runtime and settling.read and settling.read >= settling.settled_at:
+    if settling.fresh and settling.runtime and settling.read and settled_at and settling.read >= settled_at:
         states = [row for row in UnitState.rows(settling.units) if row.unit]
-        up = settling.read - settling.settled_at + SETTLE
+        up = settling.read - settled_at + SETTLE
         failed = tuple(sorted(str(state.unit) for state in states if state.failed and not state.foreign))
         measurements = (*kept.measurements, *_production(settling.runtime, up, states))
         kept = kept.model_copy(update={"failed": failed, "measurements": measurements})

@@ -1,6 +1,7 @@
 """Lease and report protocol for the privileged homelab controller."""
 
 import hashlib
+from collections.abc import Mapping
 from dataclasses import field
 from datetime import datetime, timedelta
 from functools import partial
@@ -80,7 +81,7 @@ from .run_outcome import (
     hold_stated,
 )
 from .ui import counted
-lazy from . import host_sections
+lazy from . import host_sections, reading_due
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import preview_heads, propose
@@ -90,14 +91,14 @@ lazy from .certificate_renewal import Certificate
 lazy from .certificates import certificate_expires, served
 lazy from .dependency_updates import plan as dependency_updates
 lazy from .findings.derived import auto_remediable
-lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
-lazy from .inbound_events import told_since
 lazy from .moments import today
+lazy from .reading_due import Clock, Reach, Row
 lazy from .resource_operations import RoutesInput
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
+lazy from .sweep_verdict import rechecked
 
 
 @pydantic_dataclass(frozen=True, slots=True, config=ConfigDict(extra="forbid", use_attribute_docstrings=True))
@@ -258,7 +259,7 @@ def _pending(operation: OperationRequest) -> dict[str, Any]:
     return pending
 
 
-def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
+def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple[bool, str, str]:
     if (held := served(resource)) and held.not_after and certificate_expires(resource) is None:
         return True, "Automatic: the certificate's expiry could not be read.", "invalid-expiry"
     if resource.applied is Applied.BEHIND:
@@ -270,16 +271,12 @@ def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
         said = "|".join(str(item.get("message", "")) for item in problems)
         digest = hashlib.sha256(said.encode()).hexdigest()[:16]
         return True, "Automatic: it was changed outside HQ.", f"drift-{digest}"
-    # No sweep reads it, so the reconcile is what reads it again, once per
-    # reading, and the next day again if that one failed: on its schedule, and
-    # once an event asks, since no sweep answers that ask.
-    provider = PROVIDERS.get(resource.kind)
-    if provider is not None and provider.rechecked_every:
-        read_at = resource.last_observed_at
-        if freshness(resource.kind, read_at).due:
-            return True, "Automatic: HQ checks it again on its schedule.", f"recheck-{iso(read_at)}"
-        if read_at is not None and told_since(resource.kind, read_at):
-            return True, "Automatic: an event said it changed.", f"recheck-{iso(read_at)}"
+    # No sweep reads it, so the reconcile is what reads it again, once for each time it was last read.
+    if (row := rechecks.get((resource.kind, resource.key))) is not None:
+        why = (
+            "Automatic: an event said it changed." if row.asked_at else "Automatic: HQ checks it again on its schedule."
+        )
+        return True, why, f"recheck-{iso(row.tried_at)}"
     return False, "", ""
 
 
@@ -294,11 +291,12 @@ def _automatic_action(
     resource: ManagedResource,
     action: str,
     now,
+    rechecks: Rechecks,
 ) -> tuple[bool, str, str]:
     """Evaluate one declared automatic action without executing it."""
 
     if action == OperationRequest.Action.RECONCILE:
-        return _automatic_reconcile(resource)
+        return _automatic_reconcile(resource, rechecks)
     if action == OperationRequest.Action.RENEW:
         return _automatic_renewal(resource, now)
     return False, "", ""
@@ -348,23 +346,37 @@ def _repairs(controller_id: str) -> list[str]:
 # One record's automatic work: the record, its action, why, and the key it is queued once for.
 type Scheduled = tuple[ManagedResource, str, str, str]
 
+# The row of each record due to be read again, by its kind and key.
+type Rechecks = Mapping[tuple[str, str], Row]
 
-def _automatic_due(resources: QuerySet[ManagedResource], now: datetime) -> list[Scheduled]:
-    """What the controller asks for of its own accord on ``resources`` now:
-    each record's first due automatic action, a renewal before a reconcile."""
+
+def _acted_on(resources: QuerySet[ManagedResource]) -> list[ManagedResource]:
+    """Those of ``resources`` the controller acts on of its own accord: enabled, and HQ's to change."""
+
+    manages = manages_through()
+    return [each for each in resources.filter(enabled=True) if not observes_only(each.kind, each.spec, manages)]
+
+
+def _rechecks(now: datetime) -> Rechecks:
+    """The records only a reconcile reads that are due to be read again ``now``."""
+
+    return {(row.kind, row.subject): row for row in reading_due.due(Reach(frozenset(rechecked())), now)}
+
+
+def _automatic_due(resources: QuerySet[ManagedResource], now: datetime, rechecks: Rechecks) -> list[Scheduled]:
+    """What the controller asks for of its own accord on ``resources`` now,
+    ``rechecks`` among it: each record's first due automatic action, a renewal
+    before a reconcile."""
 
     by_kind: dict[str, list[str]] = {}
     for kind, action in enabled_controller_actions(automatic_only=True):
         by_kind.setdefault(kind, []).append(action)
     for actions in by_kind.values():
         actions.sort(key=lambda action: action != OperationRequest.Action.RENEW)
-    manages = manages_through()
     due: list[Scheduled] = []
-    for resource in resources.filter(enabled=True, kind__in=by_kind):
-        if observes_only(resource.kind, resource.spec, manages):
-            continue
+    for resource in _acted_on(resources.filter(kind__in=by_kind)):
         for action in by_kind[resource.kind]:
-            asked, reason, identity = _automatic_action(resource, action, now)
+            asked, reason, identity = _automatic_action(resource, action, now, rechecks)
             if asked:
                 key = f"controller:{action}:{resource.pk}:g{resource.generation}:{identity}:{today()}"
                 due.append((resource, action, reason, key[:200]))
@@ -372,11 +384,26 @@ def _automatic_due(resources: QuerySet[ManagedResource], now: datetime) -> list[
     return due
 
 
-def _answered(resources: QuerySet[ManagedResource]) -> list[tuple[Scheduled, OperationRequest | None]]:
+def _sync_rechecks() -> None:
+    """A row for each record its reconcile reads again, so none is asked for that no pass would answer."""
+
+    automatic = {kind for kind, action in enabled_controller_actions(automatic_only=True) if action == "reconcile"}
+    records = _acted_on(ManagedResource.objects.filter(kind__in=rechecked().keys() & automatic))
+    for kind, every in rechecked().items():
+        read = {each.key: each.last_observed_at for each in records if each.kind == kind}
+        for key in reading_due.sync(kind, read):
+            # One HQ has read already is due an interval after that.
+            if at := read[key]:
+                reading_due.settle(reading_due.of(kind, (key,)), at, at + every)
+
+
+def _answered(
+    resources: QuerySet[ManagedResource], now: datetime, rechecks: Rechecks
+) -> list[tuple[Scheduled, OperationRequest | None]]:
     """The automatic work due on ``resources`` now, each with the operation
     that already answers it (``resource_operations.answering``), None for none."""
 
-    due = _automatic_due(resources, timezone.now())
+    due = _automatic_due(resources, now, rechecks)
     answered = answering((resource, action, key) for resource, action, _reason, key in due)
     return [(each, answered.get(each[3])) for each in due]
 
@@ -387,15 +414,19 @@ def schedules() -> list[Scheduled]:
     A pass is due for it (``cadence.pass_due``) exactly when the schedule
     would queue it, so work held or ended at its key rings nothing."""
 
-    return [each for each, work in _answered(ManagedResource.objects.all()) if work is None]
+    now = timezone.now()
+    return [each for each, work in _answered(ManagedResource.objects.all(), now, _rechecks(now)) if work is None]
 
 
 def doing_itself(resources: QuerySet[ManagedResource]) -> frozenset[str]:
     """The keys of ``resources`` whose automatic work is due on the schedule,
     queued or under way: what HQ is still doing about them itself, which a
-    finding leaves to it until that work has ended."""
+    finding leaves to it until that work has ended. A look on the clock at
+    what stands as declared does nothing about it, so none is counted, and a
+    finding never rests on the rows each pass moves."""
 
-    return frozenset(each[0].key for each, work in _answered(resources) if work is None or not work.completed_at)
+    due = _answered(resources, timezone.now(), {})
+    return frozenset(each[0].key for each, work in due if work is None or not work.completed_at)
 
 
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
@@ -403,7 +434,10 @@ def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     scheduled: list[str] = []
     now = timezone.now()
     with transaction.atomic():
-        for resource, action, reason, key in _automatic_due(ManagedResource.objects.select_for_update(), now):
+        _sync_rechecks()
+        for resource, action, reason, key in _automatic_due(
+            ManagedResource.objects.select_for_update(), now, _rechecks(now)
+        ):
             operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=key)
             if created:
                 scheduled.append(str(operation.id))
@@ -476,7 +510,7 @@ def _holds(capabilities: tuple[tuple[str, str], ...], stopped: Q) -> tuple[tuple
 def _awaiting_read() -> Q:
     """A reconcile that applies only over a live record read since it was
     queued (``over_live``), while no read has come. The read asked for as it
-    was queued comes due on its own (``sweep_verdict.sweep_due``), and the pass
+    was queued comes due on its own (``reading_due``), and the pass
     that stores it takes the work as it ends."""
 
     read = Exists(reads_since(OuterRef("resource__kind"), OuterRef("created_at")))
@@ -858,6 +892,13 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
     if resource is None:
         return {"ok": True, "operation": serialize_operation(operation)}
 
+    if every := rechecked().get(resource.kind):
+        began, row = operation.claimed_at or timezone.now(), reading_due.of(resource.kind, (resource.key,))
+        if report.success:
+            reading_due.settle(row, began, began + every)
+        else:
+            # It is work somebody acts on, so its clock tries it no sooner.
+            reading_due.failed(row, began, Clock(every), soonest=every)
     resource.conditions = stamped(resource.conditions, report.conditions)
     resource_fields: tuple[str, ...] = ("conditions",)
     if report.success:

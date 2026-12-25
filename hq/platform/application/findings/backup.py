@@ -90,7 +90,7 @@ def off_site_copies() -> tuple[OffSiteCopy, ...]:
             manages=row.manages,
             uploaded_at=record.uploaded_at if record else None,
             copies=record.copies if record else 0,
-            read_at=snapshot.observed_at if snapshot else None,
+            read_at=snapshot.read_through(row.connection_ref) if snapshot else None,
             answered=reads_whole((BACKUP_KIND,), through=row.connection_ref),
         )
     return tuple(sorted(found.values(), key=lambda copy: copy.connection_ref))

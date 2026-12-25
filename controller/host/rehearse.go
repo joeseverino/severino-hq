@@ -176,7 +176,7 @@ func (v verdict) result() runtime.HostRehearsalRecordResult {
 
 // Rehearse is the half of image's rehearsal that needs no approval, on an
 // image admitted as Deploy admits it. said gets the verdict and nothing
-// before it, so a run's summary shows it as it stands; what comes before goes
+// before it, for the Deploy run's summary to word; what comes before goes
 // where a deploy's progress does. It prunes nothing, since an image a deploy
 // just pulled is in no container yet; the next deploy runs image or prunes it.
 func (d *Deployer) Rehearse(ctx context.Context, image string, piped io.Reader, said io.Writer) error {

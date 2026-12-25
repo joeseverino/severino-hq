@@ -9,6 +9,7 @@ from .answers.machine import MachineRecord, PeeringPart, PresencePart
 from .card_items import Answer
 from .display_words import Code
 from .entity_links import EntityLink, entity_link
+from .freshness import NOT_READ, last_read
 from .hq_self import LABEL as HQ_LABEL
 from .labels import Listed, human_bytes, lower_first, say
 from .linked import Linked
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
 
 
 def _state(device: PresencePart) -> Said:
+    if device["online"] is None:
+        return Listed(NOT_READ, last_read(device["observed_at"]))
     if device["online"]:
         return "Connected"
     if (seen := moment(device["last_seen"])) is None:

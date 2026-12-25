@@ -26,9 +26,9 @@ lazy from hq.domains.control_plane.providers import LOGGING_IN
 from .asks import Asked, AskedAnswer, Standing, read_standing
 from .cadence import ask, controller_standing, swept
 from .command_fields import Describe
+from .derived_inputs import owed
 from .freshness import PAGE_VISIT, freshness
 from .pages import PageVisit
-from .read_requests import ForcedRead, forced_reads
 from .record_errors import RecordNotFound
 lazy from . import machines
 lazy from .connections.credential_sight import fed_kinds
@@ -50,8 +50,7 @@ class Reads:
 def askable(kind: str) -> bool:
     """Whether opening a page may ask for ``kind``.
 
-    The sweep must read it, or the request is never answered and forces sweeps
-    until it expires. And its reader must not log in to a machine: a host
+    The sweep must read it, or nothing answers the ask. And its reader must not log in to a machine: a host
     counts its logins, so those are left to the sweep's own clock. A kind
     nothing declares is neither, so it is not asked for, nor one events keep
     current.
@@ -134,18 +133,18 @@ def reads_of(subject: str, name: str) -> Reads | None:
     return lookup(name) if lookup and name else None
 
 
-def _whole_reads() -> list[ForcedRead]:
-    """The pending reads that read all of what they name. A page is assembled
+def _waiting() -> dict[str, datetime]:
+    """When each kind a read is owed all of was asked for. A page is assembled
     from whole kinds, so a read narrowed to one subject (one repository an
     event or a scan names) neither answers it nor stands for its ask."""
 
-    return [read for read in forced_reads() if not read.subject]
+    return {row.kind: row.asked_at for row in owed() if not row.subject and row.asked_at}
 
 
 def _due(kinds: tuple[str, ...], now: datetime) -> list[str]:
     """The kinds old enough to ask for again, not already asked for."""
 
-    asked = {read.kind for read in _whole_reads() if read.kind}
+    asked = _waiting()
     # Judged by the last attempt, not the last reading that worked: a provider
     # that is down or refusing stores nothing new, and judged by its last good
     # reading it would be due again the moment it was asked, without end.
@@ -176,13 +175,10 @@ def worth_asking(subject: str, name: str) -> bool:
 
 
 def _watching(kinds: tuple[str, ...]) -> tuple[list[str], datetime | None]:
-    """Of ``kinds``, the ones a read request is still waiting on, and when the
+    """Of ``kinds``, the ones a read asked for is still owed of, and when the
     earliest of those was asked for."""
 
-    waiting: dict[str, datetime] = {}
-    for read in _whole_reads():
-        for kind in (read.kind,) if read.kind else read.kinds or ():
-            waiting[kind] = min(read.requested_at, waiting.get(kind, read.requested_at))
+    waiting = _waiting()
     found = [kind for kind in kinds if kind in waiting]
     return found, min((waiting[kind] for kind in found), default=None)
 
@@ -233,8 +229,8 @@ def request_visit_refresh(command: VisitRefreshCommand) -> VisitRefreshed:
     """Ask for the readings behind one page that are due.
 
     Asks for nothing, and promises nothing, while no controller is arriving to
-    read it: a request then would force sweeps when it returns, for a page
-    that has long been closed.
+    read it: an ask then would be read when it returns, for a page that has
+    long been closed.
     """
 
     reads = reads_of(command.subject, command.name)

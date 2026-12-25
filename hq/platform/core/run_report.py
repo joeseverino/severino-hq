@@ -350,7 +350,9 @@ def report_class_times(result, stream) -> None:
         rows = "".join(f"| {seconds:.1f} | `{name}` |\n" for name, seconds in times)
         task = os.environ.get("MISE_TASK_NAME", "")
         with Path(summary).open("a", encoding="utf-8") as kept:
-            kept.write(f"### {task}{': ' if task else ''}{heading}\n\n| Seconds | Class |\n| ---: | --- |\n{rows}\n")
+            title = f"{task}{': ' if task else ''}{heading}"
+            table = f"| Seconds | Class |\n| ---: | --- |\n{rows}"
+            kept.write(f"<details><summary>{title}</summary>\n\n{table}\n</details>\n\n")
 
 
 def cpu_ticks() -> list[int] | None:

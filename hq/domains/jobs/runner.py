@@ -22,13 +22,12 @@ from hq.platform.application.projection import iso
 from hq.platform.application.record_errors import RecordConflict
 from hq.platform.application.security import CLI_ACTOR, JOB_INTERFACE, Principal, person_of
 from hq.platform.core.attribution import OperationContext, own_operation
-from hq.platform.core.audit import Outcome, tallied, work_ended
+from hq.platform.core.audit import READ_REQUEST_AUDIT_TYPE, Outcome, tallied, work_ended
 from hq.platform.core.facets import Counts, Failure
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import OutboundInRequest, serving_request
 from hq.platform.core.outbound_allowed import off_request
 from hq.platform.core.outside_requests import connections_of_its_own
-lazy from hq.platform.application.history import read_request_type
 
 from .models import LAPSE, LIVE, LOST_ERROR, Job, live
 
@@ -353,7 +352,7 @@ def _changed(counts: list[Counts], written: list[AuditLog]) -> bool:
     operation, or a count of records it made or changed. An ask for a reading
     changes nothing."""
 
-    return any(row.object_type != read_request_type() for row in written) or any(
+    return any(row.object_type != READ_REQUEST_AUDIT_TYPE for row in written) or any(
         (count.created or 0) + (count.updated or 0) + (count.deleted or 0) for count in counts
     )
 

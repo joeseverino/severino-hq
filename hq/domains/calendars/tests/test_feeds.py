@@ -11,13 +11,14 @@ from django.utils import timezone
 from hq.domains.calendars import feeds
 from hq.domains.calendars.models import FeedEvent
 from hq.domains.calendars.services import list_agenda
-from hq.domains.control_plane.models import ManagedResource, ReadRequest, SealedSecret
+from hq.domains.control_plane.models import ManagedResource, SealedSecret
 from hq.domains.control_plane.observations.calendar import FEED_KIND
 from hq.domains.projects.models import Project
 from hq.platform.application import references
 from hq.platform.application.calendar import CalendarEvent
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.inventory import record_inventory
+from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
 from hq.platform.application.references import Referable, Target, referenced_by_row
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, opened
@@ -50,6 +51,7 @@ def an_event(key, uid, starts, **fields):
 @override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
 class SubscribeTests(TestCase):
     def test_the_address_is_sealed_to_the_controller_and_shown_nowhere(self):
+        nothing_asked()
         result = subscribe()
 
         self.assertTrue(result["ok"], result)
@@ -68,8 +70,8 @@ class SubscribeTests(TestCase):
         )
         self.assertNotIn("example-feed-token", written)
         # The controller is handed it sealed, and asked to read now.
-        self.assertEqual(feeds.plan(), {"feeds": [{"key": key, "address": sealed.sealed}], "due": True})
-        self.assertTrue(ReadRequest.objects.filter(kind=FEED_KIND).exists())
+        self.assertEqual(feeds.plan(), {"feeds": [{"key": key, "address": sealed.sealed}]})
+        self.assertIn(FEED_KIND, asked_kinds())
 
     def test_an_address_that_is_not_an_https_feed_is_refused(self):
         for address in ("http://feeds.example.com/a.ics", "https://user:pass@feeds.example.com/a.ics", "feeds"):

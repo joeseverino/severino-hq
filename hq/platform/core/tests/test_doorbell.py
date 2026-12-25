@@ -17,7 +17,6 @@ from hq.platform.application import cadence
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.inventory_testing import whole_sweep
 from hq.platform.application.security import cli_principal
-from hq.platform.application.tests.test_cadence import swept
 from hq.platform.core import ahead
 from hq.platform.core.duties import Duty
 from hq.platform.core.testing import declare
@@ -82,8 +81,7 @@ class AWriteAsksOffTheRequestThreadTests(_Estate):
 class AnyWriterRingsTests(TransactionTestCase):
     def setUp(self):
         # Read a minute ago: no sweep is due, so only what the test does rings.
-        whole_sweep()
-        swept(age_seconds=60)
+        whole_sweep(age=timedelta(minutes=1))
         self.rung = threading.Event()
         self.enterContext(mock.patch.object(cadence, "_ring", side_effect=lambda _doorbell: self.rung.set() or True))
 

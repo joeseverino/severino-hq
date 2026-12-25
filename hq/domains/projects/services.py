@@ -36,7 +36,8 @@ from hq.platform.application.records.links import newest_expenses, slugs
 from hq.platform.application.records.saves import held, linked_saver, row
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import safe_doc_ids
-lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, REPOSITORY_KIND
+lazy from hq.platform.application.cadence import ask
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
 lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of
@@ -194,13 +195,15 @@ def set_dependency_updates(
     *,
     current: Project,
 ) -> DependencyUpdatesSet:
-    """Opt a project's repository in to dependency updates, or out. The switch
-    records intent; the run that acts on it reads it later."""
+    """Opt a project's repository in to dependency updates, or out. One opted
+    in is asked a run of its own, and every run after covers it."""
 
     project = held(current)
     project.dependency_updates = command.dependency_updates
     project.full_clean()
     project.save()
+    if project.dependency_updates:
+        ask(reads=(DEPENDENCY_RUN_KIND,), subject=repository_key(project.repository_url))
     return {"ok": True, "project": serialize_project(project)}
 
 

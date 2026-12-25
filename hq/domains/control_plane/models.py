@@ -28,7 +28,6 @@ lazy from hq.platform.application.capabilities import capability_title, private_
 lazy from hq.platform.application.finding_flow import said_of
 lazy from hq.platform.application.findings.model import rule_of
 lazy from hq.platform.application.findings.rules import rule_for
-lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
 lazy from hq.platform.application.work_runs import operation_name
@@ -290,54 +289,6 @@ class RefusedReport(models.Model):
     @override
     def __str__(self) -> str:
         return f"{self.action} refused for {self.controller_id or 'a controller'}"
-
-
-class DashboardRefreshRequest(TimestampedModel):
-    """A credential-free request the controller may claim by panel id."""
-
-    panel_id = models.SlugField("panel ID", max_length=80, unique=True)
-    requested_at = models.DateTimeField(default=timezone.now)
-    completed_at = models.DateTimeField(null=True, blank=True)
-    # A person pressed for it and waits on it, so its panel says it is under
-    # way; one HQ asked for itself shows nothing until it lands.
-    awaited = models.BooleanField(default=False)
-
-    @override
-    def __str__(self) -> str:
-        # Its panel by the name the panel's head shows.
-        return f"A fresh reading of the {_panel_names([self.panel_id])[0]} panel"
-
-
-class ReadRequest(TimestampedModel):
-    """Somebody, or an event, asking for one connection, one kind, or
-    everything read now, of one ``subject`` where the event names one (a
-    repository).
-
-    Blank ``connection_ref`` and ``kind`` is every connection. Answered once
-    every reading it forces was read after it; see
-    ``application.read_requests``.
-    """
-
-    connection_ref = models.CharField(max_length=160, blank=True)
-    kind = models.CharField(max_length=64, blank=True)
-    # What of the kind is to be read, as the provider names it; blank is all of it.
-    subject = models.CharField(max_length=255, blank=True)
-    requested_at = models.DateTimeField(default=timezone.now)
-    # HQ asked it of itself and nobody has since: work the audit log keeps no
-    # row of, from the asking to its answer.
-    by_hq = models.BooleanField("asked by HQ", default=False, db_default=False, editable=False)
-    # The chain of its latest ask, which the sweep that answers it continues
-    # (``sweep.record_sweep``).
-    traceparent = queued_chain()
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=("connection_ref", "kind", "subject"), name="one_read_request_per_subject")
-        ]
-
-    @override
-    def __str__(self) -> str:
-        return f"Read {self.connection_ref or self.kind or 'every connection'} now"
 
 
 class InboundSource(models.TextChoices):

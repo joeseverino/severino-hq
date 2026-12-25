@@ -122,6 +122,8 @@ class Finds:
     clears: str
     under_way: str
     failed: str
+    # How it is settled once the step failed or stalled, by that step; ``remedy`` where none is given.
+    mends: Callable[[Step], Remedy] | None = None
     notice: Callable[[Any], str] | None = None
     # What raises it, where its subjects are no records.
     detects: Callable[[FindingEstate], tuple[Finding, ...]] | None = None
@@ -505,6 +507,12 @@ class SequenceSpec[Subject]:
         found = self._one(Filed(row.key, row, held))
         return found[1] if found is not None else None
 
+    def carried_now(self, subject: Subject | None) -> Carried | None:
+        """What ``subject`` carries as it stands now, while it can still be
+        pressed, never as it stood when work was last filed."""
+
+        return self.carries(subject) if self.carries is not None and subject is not None else None
+
     def live(self, row: WorkflowInstance, reader: Principal | None = None) -> Sequence:
         """The way of the open instance ``row`` as ``reader`` may read it,
         named for what it does now, or by the finding it was started from:
@@ -657,6 +665,9 @@ class SequenceSpec[Subject]:
         since = at.standing.since
         own = self.press(subject)
         press = own if own is not None and self._yours(lines.sequence, own.capability) else None
+        # The row holds the press, so it says what its reader weighs before it too.
+        now = self.carried_now(subject) if press else None
+        weighs = [f"{each.label} {each.said}" for each in now.weighed] if now else []
         lead = self.opens(self.instance(key, subject))
         # A press decided on a page of its own (a preview's) leads there, by the control its remedy names.
         if press and at.standing.url and isinstance(finds.remedy, Yours):
@@ -665,7 +676,7 @@ class SequenceSpec[Subject]:
             **held.placed,
             claim=lines.claim,
             crossed=finds.levels[1 if lines.failed else 0],
-            gist=lines.explanation,
+            gist=str(dotted(at.standing.note, *weighs)) if weighs else lines.explanation,
             evidence=lines.facts,
             primary=lead,
             steps=(
@@ -675,6 +686,7 @@ class SequenceSpec[Subject]:
             else (),
             since=since,
             instance=f"{self.name}:{self.instance(key, subject)}",
+            remedy=finds.mends(at) if finds.mends and lines.failed else None,
             notice=finding_model.Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,
         )
 

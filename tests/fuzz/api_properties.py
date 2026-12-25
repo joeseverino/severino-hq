@@ -495,7 +495,10 @@ class _LiveOperations(APIProperties):
             scope for path in schema.raw_schema["paths"].values() for each in path.values() for scope in _needs(each)
         }
         operations = [result.ok() for result in schema.get_all_operations()]
-        for operation in share(operations, __name__, self.share):
+        # Reads first: a write's cases are rolled back with every answer derived for them, while a read's stay
+        # stored, so the writes after it derive only what they moved.
+        ordered = sorted(share(operations, __name__, self.share), key=lambda each: each.method.upper() != "GET")
+        for operation in ordered:
             with self.subTest(operation=operation.label):
                 self.reads(operation) if operation.method.upper() == "GET" else self.exercise(operation)
                 self.refuses_without(operation, scopes)

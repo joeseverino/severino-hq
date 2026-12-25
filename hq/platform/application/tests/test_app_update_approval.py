@@ -432,7 +432,7 @@ class ApproveUpdateTests(TestCase):
     def test_an_apply_s_deployment_reads_its_own_ask_after_a_later_apply_asks_on_its_machine(self):
         from django.utils import timezone
 
-        from ..app_update_deployments import asked, deployed
+        from ..app_release_runs import ask_deployment, deployed
 
         self.merged()
         first = self.started()
@@ -448,14 +448,14 @@ class ApproveUpdateTests(TestCase):
             idempotency_key="example-later-apply",
             input={**first.input, "parameters": {"revision": "d" * 40}},
         )
-        asked(later, (APP,))
+        ask_deployment(later, (APP,))
 
         self.assertEqual([(part.title, part.standing.state) for part in deployed(first)], [(APP, "done")])
 
     def test_a_deployment_hq_refuses_to_ask_for_as_its_apply_starts_is_said_on_the_apply(self):
         from django.test import override_settings
 
-        from ..app_update_deployments import deployed
+        from ..app_release_runs import deployed
 
         self.merged()
         # A run page no deployment's log may link, so GitHub is asked for none.
@@ -553,16 +553,16 @@ class ApproveUpdateTests(TestCase):
                 transaction.set_rollback(True)
 
     def test_a_failed_apply_reads_what_it_left_and_is_applied_at_main_in_one_press(self):
-        from hq.domains.control_plane.models import ReadRequest
-
         from ..app_updates import merged_of, update_state
+        from ..inventory_testing import asked_kinds, nothing_asked
         from ..work_runs import run_url
         from .test_containers import running
 
         self.merged()
+        nothing_asked()
         applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
 
-        self.assertTrue(ReadRequest.objects.filter(kind="portainer.container").exists())
+        self.assertIn("portainer.container", asked_kinds())
         # Merged already, so nothing presses Approve again before HQ reads the merge.
         self.assertIsNone(self.act(self.container_page().context["view"].container))
         # The read that answers finds the release before still running, healthy.
@@ -640,7 +640,7 @@ class ApproveUpdateTests(TestCase):
         self.assertIsNotNone(self.act(page.context["view"].container))
 
     def test_an_apply_that_did_not_end_well_never_stands_applied_and_an_app_it_released_stays_released(self):
-        from ..app_update_approval import applied_at
+        from ..app_release_runs import applied_at
 
         for result, unit, success in (
             ("rolled_back", "exit-code", True),
@@ -666,3 +666,48 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual(applied_at(APP, "app"), MERGED if result == "ok" else "")
                 self.assertEqual(ManagedResource.objects.get(kind="github.deployment").spec["state"], "failure")
                 transaction.set_rollback(True)
+
+
+class AheadOfSetupTests(TestCase):
+    """A commit an update releases before its machine's setup applied it is
+    said so, until that setup applied it or found nothing to change, and never
+    where HQ cannot tell."""
+
+    def test_a_commit_is_said_ahead_of_its_setup_only_while_hq_knows_the_machine_lacks_it(self):
+        from hq.domains.control_plane.playbook_models import SourceProposal
+        from hq.platform.core import seeds
+        from hq.platform.core.example_estate.automation import EARLIER_HEAD, NEWEST_HEAD
+        from hq.platform.core.example_estate.names import MACHINE
+        from hq.platform.core.testing import operator
+
+        from ..app_update_approval import reached
+        from ..app_updates import app_updates
+
+        seeds.plant("app-update-ahead-of-setup", operator(username=PERSON.actor))
+        setups = OperationRequest.objects.filter(resource__key__endswith="host_apply")
+        applied, previewed = setups.exclude(input__has_key="check"), setups.filter(input__check=True)
+        in_sync = {"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]}
+        at = {"revision": NEWEST_HEAD}
+
+        def said():
+            return "setup not applied" in str(reached(app_updates()[0].containers))
+
+        self.assertTrue(said())
+        for why, change in {
+            "a later run of the setup applied it, on another machine too": lambda: previewed.update(
+                input={**applied.get().input, "parameters": at, "hosts": [MACHINE, "other.example.com"]}
+            ),
+            "a preview found nothing to change": lambda: previewed.update(
+                result={"stated": {"readings": {MACHINE: in_sync}}}
+            ),
+            "the setup never ran there": applied.delete,
+            "its last apply is older than the history read": lambda: applied.update(
+                input={**applied.get().input, "parameters": {"revision": "0" * 40}}
+            ),
+            "its parent was never scanned": SourceProposal.objects.filter(revision=EARLIER_HEAD).delete,
+        }.items():
+            with self.subTest(why), transaction.atomic():
+                change()
+                self.assertFalse(said())
+                transaction.set_rollback(True)
+        self.assertTrue(said())

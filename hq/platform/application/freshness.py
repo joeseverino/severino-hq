@@ -25,12 +25,17 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, op
 from .absence import Absent, NotRead
 from .answer_clock import reached
 from .labels import as_later, dotted, lower_first, say
-from .moments import Reworded, Span, when
+from .moments import Reworded, every, when
 from .pieces import Partial
 from .process_caches import kept
 from .tone import Phrase, Tone
 lazy from . import plugins
-lazy from .cadence import CONTROLLER_SILENT_AFTER, slowest_sweep_interval, ssh_probe_interval
+lazy from .cadence import (
+    CONTROLLER_SILENT_AFTER,
+    quickest_sweep_interval,
+    slowest_sweep_interval,
+    ssh_probe_interval,
+)
 lazy from .entity_links import provider_label
 lazy from .page_reads import here, readers
 lazy from .tables import Piece
@@ -49,11 +54,13 @@ LAST_READ: Final = "Last read"
 OUT_OF_DATE: Final = "Out of date"
 # What every page calls a reading whose last try failed.
 COULD_NOT_READ = "Could not be read"
+# What every page calls a thing whose connection has not answered since it was read.
+NOT_READ: Final = "Not read"
 # What every control that asks for a reading again now says.
 READ_AGAIN = "Refresh"
 
 
-def last_read(at: datetime | str) -> Phrase:
+def last_read(at: datetime | str | None) -> Phrase:
     """When a reading was taken, worded as of its reading (``moments.Reworded``)."""
 
     return say(t"{LAST_READ} {when(at)}")
@@ -133,11 +140,17 @@ def age_of(
     return Age(NEVER, absent=unread)
 
 
-def reading_age(reading: Freshness | None = None, *, at: datetime | None = None, unread: Absent | None = None) -> Piece:
+def reading_age(
+    reading: Freshness | None = None,
+    *,
+    at: datetime | None = None,
+    unread: Absent | None = None,
+    tried: datetime | None = None,
+) -> Piece:
     """A reading's age as a table's cell draws it (``age_of``)."""
 
-    age = age_of(reading, at=at, unread=unread)
-    return Piece(Partial.READING_AGE, {"reading": reading, "at": at, "unread": unread}, age.words)
+    age = age_of(reading, at=at, unread=unread, tried=tried)
+    return Piece(Partial.READING_AGE, {"reading": reading, "at": at, "unread": unread, "tried": tried}, age.words)
 
 
 # Cadence names for readings that are not observation kinds.
@@ -156,11 +169,6 @@ VISIT_EVERY = timedelta(minutes=2)
 # How long a reading asked for when a page opens may take to arrive. One takes
 # seconds, so an ask still unanswered after this one never reached a reader.
 ANSWER_WITHIN = timedelta(minutes=1)
-
-# A read or hand-off that failed is asked again after this, not on every
-# pass, whatever the cadence of its kind. GitHub's allowance is by the hour,
-# so an hour also lets a read refused by its rate limit succeed.
-RETRY_AFTER = timedelta(hours=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,8 +196,7 @@ class ReadCadence:
     def said(self) -> str:
         """How often it is read, in words: "every 5 minutes", "every hour"."""
 
-        # One of a unit is said as the unit alone; the count and its unit hold on a non-breaking space.
-        return f"every {Span(self.every).removeprefix('1\xa0')}"
+        return every(self.every)
 
 
 def missed(every: timedelta, runs: int) -> ReadCadence:
@@ -213,8 +220,9 @@ _NAMED: Mapping[str, Callable[[], ReadCadence]] = {
     SSH_PROBE: lambda: missed(ssh_probe_interval(), 2),
     # A look at what is open derives the whole queue, so a report is followed
     # by one at most this often. A new item is dated by a look only while the
-    # look before it is current; past that it began somewhere in a gap.
-    FIRST_SEEN: lambda: missed(timedelta(minutes=15), 4),
+    # look before it is current, which it is while each read in use comes; past
+    # that it began somewhere in a gap.
+    FIRST_SEEN: lambda: ReadCadence(timedelta(minutes=15), 2 * quickest_sweep_interval()),
     # A session is renewed every few minutes and each renewal is a sign-in, so
     # a picture is asked for again only once it is a day old.
     AVATAR: lambda: missed(timedelta(days=1), 2),
@@ -277,7 +285,11 @@ def cadence(kind: str = "") -> ReadCadence:
         return named()
     spec = OBSERVATIONS.get(kind)
     if spec is not None and spec.every is not None:
-        return on_open(spec.every) if spec.on_open else missed(spec.every, 2)
+        if spec.on_open:
+            return on_open(spec.every)
+        # A clock the controller keeps waits for its next sweep, however long that is while HQ is idle.
+        slowest = slowest_sweep_interval() if spec.read_by == "controller" else spec.every
+        return ReadCadence(spec.every, max(spec.every, slowest) * 2)
     if spec is None and (read := _read_through().get(kind)):
         # A connection HQ reaches itself is judged by the readings through it:
         # by the slowest it reads on a clock, else by one asked for on open.

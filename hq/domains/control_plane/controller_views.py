@@ -19,7 +19,7 @@ from hq.platform.application.moments import length, when
 from hq.platform.application.page_body import Band, Empty, Section
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.pieces import Partial
-from hq.platform.application.read_requests import ForcedRead
+from hq.platform.application.read_requests import AskedRead
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import change_table, work_cells
@@ -73,7 +73,7 @@ class ControllerView(PageMixin, TemplateView):
     regions = frozendict({"pending": _pending})
 
 
-def _read_cells(read: ForcedRead, standing: Standing) -> tuple[tuple[Cell, ...], tuple[Cell, ...]]:
+def _read_cells(read: AskedRead, standing: Standing) -> tuple[tuple[Cell, ...], tuple[Cell, ...]]:
     """A read asked of the controller, beside the changes: what it reads, how
     it stands, why where it failed, and when it was asked."""
 

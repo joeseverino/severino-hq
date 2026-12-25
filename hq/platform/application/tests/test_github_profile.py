@@ -1,22 +1,21 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.platform.application.markup_testing import select, text
 from hq.platform.core.models import LinkedAccount
 
 from .. import github_profile
-from ..cadence import ask
 from ..cadence_testing import controller_arrived
-from ..derivation_testing import frozen
-from ..freshness import RETRY_AFTER, cadence
+from ..freshness import cadence
 from ..inventory import record_inventory
-from ..inventory_testing import whole_sweep
 from ..report_testing import refused_part
 from ..sections import watching
-from ..sweep_verdict import sweep_due
 
 PROFILE_EVERY = cadence(github_profile.KIND).every
 
@@ -87,59 +86,27 @@ class ProfileCase(TestCase):
         LinkedAccount.objects.create(user=self.user, provider="github", login="example-user")
 
 
-class PlanTests(ProfileCase):
-    """HQ holds the profile's clock: the controller reads when the plan says."""
-
-    def test_a_profile_is_due_when_unread_past_its_clock_or_asked_for(self):
-        def due():
-            return github_profile.plan()["due"]
-
-        self.assertEqual(github_profile.plan(), {"accounts": ["example-user"], "due": True})
-        whole_sweep()
-        hold(at=timezone.now() - PROFILE_EVERY)
-        self.assertTrue(due())
-        # On its own clock: its age alone starts no sweep.
-        self.assertFalse(sweep_due()["due"])
-        hold()
-        self.assertFalse(due())
-
-        ask(reads=(github_profile.KIND,))
-
-        self.assertTrue(due())
-        LinkedAccount.objects.all().delete()
-        self.assertEqual(github_profile.plan(), {"accounts": [], "due": False})
-
-    def test_a_read_that_failed_is_tried_again_on_its_own_clock_never_on_every_sweep(self):
-        failed = {"reachable": False, "error": "GitHub API returned HTTP 502."}
-        for first, arrange in (
-            (False, lambda: hold(at=timezone.now() - PROFILE_EVERY, read_at=timezone.now(), **failed)),
-            (True, lambda: hold(None, observed_at=None, **failed)),
-        ):
-            with self.subTest(first=first):
-                arrange()
-                self.assertFalse(github_profile.plan()["due"])
-                with frozen(timezone.now() + RETRY_AFTER):
-                    self.assertTrue(github_profile.plan()["due"])
-
-
 class IngestTests(TestCase):
     def record(self, **report):
         return record_inventory({github_profile.KIND: {"ok": True, "records": [], **report}})
 
     def test_a_sweep_that_carries_the_profile_moves_nothing_hq_holds_but_the_attempt_it_was_refused(self):
-        before = hold(at=timezone.now() - RETRY_AFTER)
+        unread = clean_refused_parts(github_profile.KIND, [refused_part("avatar", scope="example-user")])
+        before = hold(at=timezone.now() - timedelta(hours=1), refused_parts=unread)
 
         self.assertEqual(self.record(carried=True)["recorded"], [])
         before.refresh_from_db()
         self.assertEqual(before.records, [PROFILE])
-        self.assertLess(before.read_at, timezone.now() - RETRY_AFTER / 2)
+        self.assertLess(before.read_at, timezone.now() - timedelta(hours=1) / 2)
 
         reason = "GitHub allows this address 2 more anonymous calls until 18:46 UTC"
-        self.record(carried=True, refused_parts=[refused_part("", reason=reason)])
+        for _again in range(2):
+            self.record(carried=True, refused_parts=[refused_part("", reason=reason), *unread])
         before.refresh_from_db()
         self.assertEqual(before.records, [PROFILE])
         self.assertEqual(before.refused_parts[0]["reason"], reason)
-        self.assertGreater(before.read_at, timezone.now() - RETRY_AFTER / 2)
+        self.assertEqual(before.refused_parts[1:], unread)
+        self.assertGreater(before.read_at, timezone.now() - timedelta(hours=1) / 2)
 
     def test_the_newest_star_leads_whatever_order_the_reading_held(self):
         (repo,) = PROFILE["watched"]
