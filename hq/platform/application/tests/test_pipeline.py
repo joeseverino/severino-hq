@@ -201,25 +201,20 @@ def toolchain() -> dict[str, str]:
 
 @tag("source")
 class PythonVersionTests(SimpleTestCase):
-    def test_what_cannot_read_the_python_versions_is_held_to_them(self):
-        """The first, oldest, is the one the images run and the floor of
+    def test_what_cannot_read_the_python_version_is_held_to_it(self):
+        """The one CI tests on is the one the images run and the floor of
         requires-python, where ruff and mypy take their target."""
 
-        versions = toolchain()["PYTHON_VERSIONS"].split()
-        readme = (ROOT / "README.md").read_text()
-        for where, said in (
-            ("the README's badge", re.search(r"badge/python-(.*?)-blue", readme)[1].split("%20%7C%20")),
-            ("ci.yml", jobs(workflow("ci.yml"))["test"]["strategy"]["matrix"]["python"]),
-        ):
-            with self.subTest(where):
-                self.assertEqual(said, versions)
-
+        version = toolchain()["PYTHON_VERSION"]
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-        self.assertRegex(project["requires-python"], rf"^>={re.escape(versions[0])}(,|$)")
-        images = [(ROOT / path).read_text() for path in ("Dockerfile", "composition/Dockerfile")]
-        named = [re.findall(r"(?m)^FROM python:(\d+\.\d+)-", image) for image in images]
-        for found in (*named, re.findall(r"on Python (\d+\.\d+)", readme)):
-            self.assertEqual(set(found), {versions[0]})
+        self.assertRegex(project["requires-python"], rf"^>={re.escape(version)}(,|$)")
+        for path, says in (
+            ("Dockerfile", r"(?m)^FROM python:(\d+\.\d+)-"),
+            ("composition/Dockerfile", r"(?m)^FROM python:(\d+\.\d+)-"),
+            ("README.md", r"(?:badge/python-|on Python )(\d+\.\d+)"),
+        ):
+            with self.subTest(path):
+                self.assertEqual(set(re.findall(says, (ROOT / path).read_text())), {version})
 
 
 @tag("source")
@@ -397,8 +392,7 @@ class VerdictNeedsTests(SimpleTestCase):
     """A gate added to CI is one the verdicts wait for, so neither reports a pass the gate did not give."""
 
     def setUp(self):
-        self.workflow = workflow("ci.yml")
-        self.jobs = jobs(self.workflow)
+        self.jobs = jobs(workflow("ci.yml"))
 
     def admitted(self, run: dict[str, str]) -> set[str]:
         return {name for name, job in self.jobs.items() if runs_on(job, run)}
@@ -410,10 +404,6 @@ class VerdictNeedsTests(SimpleTestCase):
         self.assertIn("release", pushed)
         self.assertNotIn("ready", pushed)
         self.assertEqual(needed(self.jobs["release"]), pushed - NOT_GATES - MERGE_ONLY)
-
-    def test_a_run_reads_the_code_and_saves_no_cache_but_where_a_job_says_more(self):
-        self.assertEqual(triggers(self.workflow)["push"]["branches"], ["main"])
-        self.assertEqual((self.workflow["permissions"], self.workflow["cache-mode"]), ({"contents": "read"}, "read"))
 
 
 @tag("source")

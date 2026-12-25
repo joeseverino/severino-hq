@@ -19,7 +19,7 @@ from urllib.parse import unquote
 
 import schemathesis
 from django.core.wsgi import get_wsgi_application
-from django.test import override_settings
+from django.test import override_settings, tag
 from django.urls import reverse
 from hypothesis import HealthCheck, settings, strategies as st
 from schemathesis.config import SchemathesisConfig
@@ -472,6 +472,7 @@ class APIPropertyTests(APIProperties):
             self.exercise(operation, examples=6, after=reset)
 
 
+@tag("heavy")
 class _LiveOperations(APIProperties):
     """A share of the operations the document declares, each held to its contract. The shares together
     hold every one, each in a test class of its own, which the runner's workers take side by side."""

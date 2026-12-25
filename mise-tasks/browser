@@ -15,6 +15,7 @@
 #MISE ]
 #MISE outputs=[]
 #USAGE arg "[target]..." var=#true help="Legs by name (webkit, catalog, demo), each the gate browser:<leg>; every leg but CI's Chromium and changes ones by default"
+#USAGE flag "--yes" help="Run it here: outside CI a whole leg stops before it begins, since GitHub runs it on the push"
 
 # One gate at a time: each starts a browser
 # per core. The Chromium leg is CI's alone, since HQ is read in Safari, and
@@ -22,9 +23,12 @@
 # the catalog leg draws in its fonts, as CI's macOS legs do.
 set -eu
 
+[ "${usage_yes:-}" != true ] || export HQ_RUN_HEAVY=1
+
 # mise hands the targets over shell-quoted, one word each.
 eval "set -- ${usage_target:-}"
 if [ "$#" -eq 0 ]; then
+    uv run python -m hq.platform.core.heavy "every browser leg, whole"
     exec env MISE_TASK_SKIP=browser:chromium,browser:changes \
         uv run python -m tools.gate.verdict browser mise run -c -j 1 'browser:*'
 fi

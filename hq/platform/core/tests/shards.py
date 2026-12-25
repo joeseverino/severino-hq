@@ -25,6 +25,10 @@ from functools import cache
 from typing import Any
 from unittest import TestCase
 
+from django.test import tag
+
+from hq.platform.core.heavy import TAG
+
 VARIABLE = "HQ_SHARD"
 
 
@@ -63,10 +67,10 @@ def share[T](items: Iterable[T], test_id: str, at: tuple[int, int] | None = None
 
 def sweep[F: Callable[..., Any]](test: F) -> F:
     """Marks a test that reads its pages through ``BrowserGate.mine``: it runs
-    in every share, each reading its own share of the pages."""
+    in every share, each reading its own share of the pages. Whole, it is heavy (``hq.platform.core.heavy``)."""
 
     vars(test)["sweeps"] = True
-    return test
+    return tag(TAG)(test)
 
 
 def sweeps(test: Any) -> bool:

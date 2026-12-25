@@ -188,6 +188,7 @@ class EveryRuleTests(TestCase):
                     [examples.rule for examples in examples_of(module)], [rule.name for rule in module.RULES]
                 )
 
+    @tag("heavy")
     def test_every_example_of_every_rule(self):
         walked_beside = quieted = False
         self.kept_from = 0

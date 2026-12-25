@@ -1014,6 +1014,8 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `HQ_BROWSER_ENGINE` | development | the engine a run of browser tests draws in, installed as the run starts: `webkit` by default, or `chromium` |
 | `HQ_BROWSER_FINDINGS` | development | the folder a share of CI's browser run writes its findings to, which the Browser verdict job reads; unset, the run fails on its own findings; set by CI |
 | `HYPOTHESIS_PROFILE` | development | the Hypothesis profile every property runs under: `dev` by default, `ci` where Hypothesis detects CI |
+| `CI` | development | `true` where GitHub runs the tests, the one place a heavy test runs unasked; set by GitHub Actions |
+| `HQ_RUN_HEAVY` | development | `1` lets the runs a task starts hold heavy tests outside CI; set by a task given `--yes` |
 | `HQ_TEST_REPORTS` | development | the folder a gate names for a test run to write each failed test into, with its exception and traceback; set by `tools/gate/verdict.py` |
 | `HQ_TEST_PROFILES` | development | the folder each test process writes one profile per test class into, for the report `mise run test --profile` prints; set by the test runner |
 

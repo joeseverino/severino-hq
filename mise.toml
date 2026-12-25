@@ -51,7 +51,7 @@ fetch_remote_versions_timeout = "20s"
 output = "keep-order"
 
 [env]
-# Facts that are not tools: the Python matrix, the failure
+# Facts that are not tools: the suite's Python, the failure
 # logs' key. Shell and workflows read the same file.
 _.file = "tools/pipeline/toolchain.env"
 # The npm tools setup:lint-tools installs run by name.
@@ -358,7 +358,7 @@ extends = "django"
 output = "prefix"
 usage = 'arg "<labels>..." var=#true help="The test modules fast picked"'
 # The tests' own mise runs read the checkout's config alone.
-run = 'eval "set -- ${usage_labels}"; exec env -u MISE_ENV uv run python manage.py test --noinput --parallel auto --exclude-tag walk "$@"'
+run = 'eval "set -- ${usage_labels}"; exec env -u MISE_ENV uv run python manage.py test --noinput --parallel auto --exclude-tag walk --exclude-tag heavy "$@"'
 
 [tasks.lint]
 description = "After editing, or when fast is not enough: CI's lint job, every lint:* gate: lint, types, structure, dependencies, security, derived files"

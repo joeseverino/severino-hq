@@ -1143,7 +1143,7 @@ if HYPOTHESIS:
             return self._acting(lambda: self.test.client.post(url, sent))
 
 
-@tag("walk")
+@tag("walk", "heavy")
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class WorkflowTests(TestCase):
     def setUp(self):

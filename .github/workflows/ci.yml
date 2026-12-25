@@ -187,14 +187,7 @@ jobs:
     if: ${{ !cancelled() && needs.proven.outputs.digest == '' && (needs.legs.outputs.test != 'false' || needs.legs.outputs.controller != 'false') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # PythonVersionTests holds this to tools/pipeline/toolchain.env: a matrix cannot read it.
-        python: ["3.15"]
     env:
-      # `mise run test` walks this list; a leg is one interpreter.
-      TEST_PYTHONS: ${{ matrix.python }}
       # The Go tests, left out where the change reaches none of what they read.
       MISE_TASK_SKIP: ${{ needs.legs.outputs.controller == 'false' && 'test:controller' || '' }}
     steps:
@@ -203,7 +196,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
         with:
-          python: ${{ matrix.python }}
           # The live bridge tests build the controller, and test:controller
           # runs its race tests.
           go: true

@@ -99,6 +99,8 @@ UNSETTLED = "-"
 # every process a gate starts inherits (an extension's check judges its own).
 JUDGED_FOLDER = "HQ_GATE_TREE"
 JUDGED = Path(os.environ.get(JUDGED_FOLDER) or ROOT)
+# A run's exit when it stopped before it began (hq/platform/core/heavy.py), which the gate passes on.
+NOT_STARTED = 2
 # The command that reruns a test by label, by the task or gate it failed under.
 TESTS_RERUN = {"test:composed": "mise run test --composed"}
 TEST_RERUN = "mise run test"
@@ -632,6 +634,8 @@ def main(argv: list[str]) -> int:
     except KeyboardInterrupt:
         return 130
     gate.close(steps)
+    if any(step.code == NOT_STARTED for step in steps):
+        return NOT_STARTED
     return 0 if all(step.ok for step in steps) else 1
 
 

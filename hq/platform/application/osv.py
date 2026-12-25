@@ -14,7 +14,7 @@ from itertools import batched
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote
 
-lazy from cvss import CVSS3, CVSS4, CVSSError
+from cvss import CVSS3, CVSS4, CVSSError
 
 from hq.platform.core.errors import UpstreamUnavailable
 lazy from hq.domains.control_plane.observations.public_registry import VulnerabilityFinding

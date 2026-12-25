@@ -13,7 +13,7 @@ Where every pin lives, and how to move one.
 | The Python base image, every stage's start | `Dockerfile` and `composition/Dockerfile`, by digest | `image:build`; `lint:toolchain` refuses any other image |
 | GitHub Actions | each workflow, by commit with its version beside it | `lint:workflows` (arbitre's `unpinned-uses` and `missing-version-comment`); `ActionPinTests`, one commit per action |
 | Hosted runner image | each workflow's `runs-on`, a versioned label | `lint:workflows`, arbitre's `mutable-runner-label` |
-| Python matrix, coverage floor | [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `PythonVersionTests` |
+| The Python release | [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `PythonVersionTests` |
 | cosign, on the host, and in every workflow | `mise.toml`, checksums in `mise.lock`; the host's verifier, `controller/host/verifier.gen.go`, is generated from that lock's linux-x64 entry | `lint:controller`, which fails a stale `verifier.gen.go`; `hq-host install` checks the download against its digest |
 | The extensions, by one commit of their repository | `composition/extensions.json` | Compose, which builds that commit ([Composition](Plugins.md#composition)) |
 | The API reference bundle | `static/vendor/scalar/standalone.js`, version and SHA-256 in `UPSTREAM` | a test |
@@ -27,8 +27,8 @@ the code it runs to the runtime dependencies.
 
 ## Updates
 
-Renovate proposes every move above except the Python matrix and coverage
-floor, which are decisions; a cosign move generates the host's verifier
+Renovate proposes every move above except the suite's Python release and
+coverage floor, which are decisions; a cosign move generates the host's verifier
 again. Its configuration is
 [`.github/renovate.json`](../.github/renovate.json), each rule with its reason
 beside it. [`.github/workflows/renovate.yml`](../.github/workflows/renovate.yml)
@@ -48,15 +48,16 @@ Renovate moves that workflow's own action and image too.
   never groups it with other updates.
 - **Each major on its own pull request**, with its release notes, so a
   breaking change never holds the weekly one. A new Python or Go minor is
-  treated as one: the matrix and the target versions move with it.
+  treated as one: the suite's release and the target versions move with it.
 - **Security fixes at once**, outside the schedule, from GitHub's alerts and
   the OSV database, in one pull request. A Go patch release is a security
   release that OSV sees through `go.mod`'s toolchain line, so it opens
-  at once too, as `go patch`.
+  at once too, as `go patch`. A Django patch opens at once as `django patch`,
+  since its advisories are reviewed days to weeks after the release.
 - **The extensions' pin at once**, outside the schedule and the limit, once
   their `main` moves ([Composition](Plugins.md#composition)).
-- At most three of these are open at a time, security fixes and the
-  extensions' pin aside. Nothing
+- At most three of these are open at a time, security fixes, the Go and
+  Django patches and the extensions' pin aside. Nothing
   merges itself: a merge to `main` deploys after an approval, and that
   approval is the review.
 
@@ -81,8 +82,9 @@ to their jobs:
   with uv alone.
 - osv-scanner against every lockfile git tracks: each `uv.lock`, each
   `package-lock.json` and `go.mod`. It judges a Go advisory by
-  whether the controller calls the vulnerable code, as govulncheck does, so
-  an advisory in an uncalled function passes.
+  whether the controller calls the vulnerable code, by govulncheck's own
+  analysis, so an advisory in a function nothing calls, or only a test calls,
+  passes.
 - `mise audit` against the tools `mise.toml` pins. It has no ignore list, so
   `tools/pipeline/tool_advisories.py` drops what the root `osv-scanner.toml`
   ignores, until each entry's expiry.
@@ -96,9 +98,7 @@ audit, and `mise run check --release` does with `--remote` too, so a release
 reads the day's advisories.
 
 Each queries its advisory service, so the gate fails offline.
-`mise run lint:govulncheck` runs govulncheck over the controller, its tests
-included, and queries vuln.go.dev, so it too is left to `mise run check` and
-CI's lint job rather than `fast`. The image gates scan the built image with
+The image gates scan the built image with
 Trivy. When an advisory lands against a transitive
 dependency, move only that package:
 
@@ -121,5 +121,5 @@ dependents ask for the fixed release. None is needed now.
    it is built and tested with.
 2. `mise run check`. A browser or Playwright change can move rendering: it
    runs `mise run browser` among its gates, the one to repeat.
-3. A change to the Python matrix changes the README badge; `PythonVersionTests`
-   fails until they agree.
+3. A change to the Python release changes the images and the README;
+   `PythonVersionTests` fails until they agree.
