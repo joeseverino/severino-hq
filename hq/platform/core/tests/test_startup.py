@@ -18,7 +18,7 @@ from hq.platform.core.tests.test_settings_env import answered
 # that saves nothing never needs them.
 WEB_BUDGET = 570
 SETUP_BUDGET = 500
-# What the web process has loaded once it can serve, its keeper's work held.
+# What the web process has loaded once it can serve, its keeper's thread held.
 SERVING_BUDGET = 830
 # Loaded by the first MCP request, never at start.
 ON_FIRST_MCP_REQUEST = ("mcp", "mcp_types", "opentelemetry", "sse_starlette")
@@ -27,13 +27,14 @@ AFTER_SETUP = ("pydantic", "pydantic_core")
 PROBE = "import json, sys; {start}; print(json.dumps(sorted(sys.modules)))"
 
 # The application's lifespan, entered and left as the server does. What its
-# keeper settles is work of its own, so it is left out for a count that repeats.
+# keeper derives, settles and visits is loaded on a thread serving waits for no
+# part of, so the thread does none of it and the count repeats.
 SERVED = """
 import asyncio, json, sys
 from hq.config import asgi
-from hq.platform.core.duties import Duty
+from hq.platform.core.ahead import Keeper
 
-Duty.settle = lambda _duty, _changed: None
+Keeper._run = lambda keeper, _writes: keeper._started.set()
 
 async def served():
     async with asgi.lifespan(asgi.application):
