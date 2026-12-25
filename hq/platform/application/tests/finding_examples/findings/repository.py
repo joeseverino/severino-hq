@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 from hq.domains.projects.models import Project
@@ -48,7 +49,7 @@ def told_since_read(example: Example, *events: tuple[str, str, dict[str, Any]]) 
         from ....inbound_testing import told
 
         for event, about, says in events:
-            told(ALPHA["repository"], event, about, says, at=AT)
+            told(ALPHA["repository"], event, about, says, at=AT + timedelta(seconds=1))
 
     return replace(example, given=given)
 

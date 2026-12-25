@@ -73,7 +73,7 @@ func TestTheUnitsKeepTheBoundsTheirWorkNests(t *testing.T) {
 		{"the web unit waits out a stop, a render, the release phase and HQ's start", unitSetting(t, hostcore.WebUnit, "TimeoutStartSec"), StopBound + RenderBound + ReleaseBound + HealthStartPeriod, false},
 		{"the web unit lets hq-host's own stop finish", unitSetting(t, hostcore.WebUnit, "TimeoutStopSec"), StopBound, false},
 		// sd_watchdog_enabled(3): ping at least every half of the limit.
-		{"a healthy HQ's pings keep its watchdog", unitSetting(t, hostcore.WebUnit, "WatchdogSec"), 2*WebPoll - 1, false},
+		{"a healthy HQ's pings keep its watchdog", unitSetting(t, hostcore.WebUnit, "WatchdogSec"), 2*HealthEvery - 1, false},
 		// Its server's bound, then the bridge's within the lifespan, then a
 		// request cut on a thread as the process exits.
 		{"HQ is given its last moment and three graceful bounds before docker kills it", StopGrace, serveSeconds(t, "LAME_DUCK_SECONDS") + 3*serveSeconds(t, "GRACEFUL_SHUTDOWN_SECONDS"), true},

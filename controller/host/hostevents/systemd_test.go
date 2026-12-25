@@ -2,6 +2,8 @@ package hostevents
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -27,21 +29,22 @@ type closed struct{}
 func (closed) Close() error { return nil }
 
 // bus is a systemd source whose signals the test sends; each open of it
-// arrives on opened, and closing a read's signals ends that read.
-func bus(t *testing.T) (source Source, opened chan chan *dbus.Signal) {
+// arrives on opened, and closing a read's signals ends that read. Each opens
+// on a machine whose units in failed already are.
+func bus(t *testing.T, failed ...string) (source Source, opened chan chan *dbus.Signal) {
 	t.Helper()
 	opened = make(chan chan *dbus.Signal, 8)
 	return func(context.Context) (Stream, error) {
 		signals := make(chan *dbus.Signal, 8)
 		opened <- signals
-		return jobs{signals, closed{}}, nil
+		return listening(signals, closed{}, failed), nil
 	}, opened
 }
 
-// Each job's end the contract names is told at once, by its unit's name and
+// Each job's end that is news is told at once, by its unit's name and
 // the job's result, the dependency run's, HQ's own passes' and runs' and each
-// key's probe's as their own events; a job that ended any other way, one of
-// HQ's own passes or runs that ended done, or a unit no reading of the
+// key's probe's as their own events; a job that ended any other way, a
+// unit's or one of HQ's own passes' or runs' that ended done, or a unit no reading of the
 // machine's units holds (a scope systemd makes and forgets, a socket's
 // instance for one connection), is not.
 func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
@@ -56,7 +59,7 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	var want []job
 	for id, ended := range []job{
 		{"", "done", host.ControllerUnit}, {"", "done", host.GlanceUnit}, {"", "done", host.AutomationUnit},
-		{runtime.HostEventUnitJob, "done", "example-pull@0123abc.service"},
+		{"", "done", "example-pull@0123abc.service"},
 		{runtime.HostEventUnitJob, "failed", "example-pull@4567def.service"},
 		{"", "skipped", "example-check.service"},
 		{runtime.HostEventDependencyRun, "done", host.RenovateUnit},
@@ -84,6 +87,86 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 		if got.Provider != runtime.InboundProviderHost || got.Event != string(want.event)+"."+want.result || got.Subject != want.unit {
 			t.Errorf("told %+v, want %s of %s", got, want.result, want.unit)
 		}
+	}
+}
+
+// unitSignal is systemd's PropertiesChanged(s interface, a{sv} changed, as
+// invalidated) of example-pull.service, whose object's path escapes its name.
+func unitSignal(state string) *dbus.Signal {
+	return &dbus.Signal{
+		Sender: ":1.0",
+		Path:   "/org/freedesktop/systemd1/unit/example_2dpull_2eservice",
+		Name:   "org.freedesktop.DBus.Properties.PropertiesChanged",
+		Body:   []any{"org.freedesktop.systemd1.Unit", map[string]dbus.Variant{"ActiveState": dbus.MakeVariant(state)}, []string{}},
+	}
+}
+
+// A unit's job is told where the unit went wrong, once however often it does,
+// and where it then ends well, though it failed or was cleared with no job of
+// its own or before the bus was read; a dependency run and a pass of HQ's own
+// that went wrong are told each time. Nothing is held of a unit that stands
+// well, whatever names systemd makes for one run.
+func TestAUnitsJobIsToldOnlyWhereItSaysSomethingNew(t *testing.T) {
+	const unit, before = "example-pull.service", "example-failed-before.service"
+	signals := make(chan *dbus.Signal)
+	stream := listening(signals, closed{}, []string{before})
+	heard, ended := make(chan runtime.InboundArrival, 64), make(chan error)
+	go func() { ended <- stream.Read(t.Context(), heard) }()
+
+	ends := func(unit, result string) { signals <- jobRemovedSignal(1, unit, result) }
+	// Each state a unit passes through as its job runs is said before the job's end.
+	runs := func(state, result string) {
+		signals <- unitSignal("activating")
+		signals <- unitSignal(state)
+		ends(unit, result)
+	}
+	hears := func(when string, want ...string) {
+		t.Helper()
+		// Taken only once everything before it was handled.
+		signals <- unitSignal("activating")
+		var got []string
+		for len(heard) > 0 {
+			got = append(got, (<-heard).Event)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: told %q, want %q", when, got, want)
+		}
+	}
+
+	runs("inactive", "done")
+	runs("inactive", "done")
+	for id := range 100 {
+		ends("example-run-"+strconv.Itoa(id)+".service", "done")
+	}
+	hears("units that end done")
+	ends(before, "done")
+	ends(before, "done")
+	hears("one that had failed before, recovered", "unit.job.done")
+	runs("failed", "failed")
+	runs("failed", "failed")
+	hears("a unit that keeps failing", "unit.job.failed")
+	runs("inactive", "done")
+	runs("inactive", "done")
+	hears("one that recovers", "unit.job.done")
+	signals <- unitSignal("failed")
+	runs("active", "done")
+	hears("one that died while it ran, started again", "unit.job.done")
+	runs("failed", "failed")
+	signals <- unitSignal("inactive")
+	runs("failed", "failed")
+	hears("one cleared that fails again", "unit.job.failed", "unit.job.failed")
+	signals <- unitSignal("inactive")
+	runs("inactive", "done")
+	hears("one cleared that ends well", "unit.job.done")
+	ends(host.ControllerUnit, "failed")
+	ends(host.ControllerUnit, "failed")
+	ends(host.RenovateUnit, "done")
+	ends(host.RenovateUnit, "done")
+	hears("HQ's own runs", "own_run.failed", "own_run.failed", "dependency_run.done", "dependency_run.done")
+
+	close(signals)
+	if err := <-ended; !errors.Is(err, errBusClosed) || len(stream.amiss) != 0 {
+		t.Errorf("ended %v, holding %q of units that all stand well", err, stream.amiss)
 	}
 }
 

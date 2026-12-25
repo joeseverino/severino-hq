@@ -8,7 +8,6 @@ docs/Architecture.md#derived-once-per-change.
 """
 
 import hashlib
-import inspect
 import logging
 import pickle
 import re
@@ -18,9 +17,8 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Set
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import Context, ContextVar, copy_context
-from dataclasses import dataclass, field, fields, is_dataclass
-from datetime import date, datetime, timedelta
-from enum import Enum
+from dataclasses import dataclass, field
+from datetime import datetime
 from functools import cache, partial, wraps
 from operator import attrgetter
 from typing import Any
@@ -41,11 +39,13 @@ lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
-from . import derived_flight
+from . import derived_flight, passes
 from .answer_clock import FRAME, Frame, alone, note_asked, reached, within
+from .compared import asked_bare, comparable
 from .projection import answering, projection_scope, read_once, seeded, shared_reads
 from .request import context as request_context
 lazy from .request.identity import signed_in
+lazy from .security import WEB_INTERFACE
 
 logger = logging.getLogger("severino.derivations")
 
@@ -257,7 +257,7 @@ def derivation[**P, T](
     (left out, they must be plain values). ``learns`` keys it on every table it
     is seen to read besides; ``ahead`` is how many ways of asking are kept
     current. ``compared`` lets a reader name it, and holds its answer to a
-    frozen dataclass or tuple of plain values (``_comparable``).
+    frozen dataclass or tuple of plain values (``compared``).
     """
 
     named = tuple(sorted((_named(each) for each in reads if not isinstance(each, str)), key=attrgetter("name")))
@@ -303,24 +303,9 @@ def _named(answer: Callable[..., Any]) -> Derivation:
     could be keyed on a value that never compares equal twice."""
 
     declared = getattr(answer, "derivation", None)
-    if not isinstance(declared, Derivation) or not declared.compared or not _asked_bare(declared.compute):
+    if not isinstance(declared, Derivation) or not declared.compared or not asked_bare(declared.compute):
         raise ImproperlyConfigured(f"{answer!r} is named in a read set but is no compared derivation asked bare.")
     return declared
-
-
-# What a compared answer may hold: values whose ``repr`` is the same in every
-# process for equal values, unlike a set's, a dict's order or an object's address.
-_PLAIN = (type(None), bool, int, float, str, bytes, datetime, date, timedelta, Enum)
-
-
-def _comparable(value: Any) -> bool:
-    if isinstance(value, _PLAIN):
-        return True
-    if isinstance(value, tuple):
-        return all(_comparable(each) for each in value)
-    if is_dataclass(value) and not isinstance(value, type) and value.__dataclass_params__.frozen:  # type: ignore[attr-defined]  # every dataclass carries its parameters
-        return all(_comparable(getattr(value, each.name)) for each in fields(value))
-    return False
 
 
 def _compared(declared: Derivation) -> str:
@@ -440,7 +425,11 @@ def _answer(
     if found:
         SERVED[declared.name] += 1
     else:
-        with derived_flight.deriving(key) as derived, derived_flight.for_a_request(ahead=_AHEAD.get()):
+        with (
+            derived_flight.deriving(key) as derived,
+            derived_flight.for_a_request(ahead=_AHEAD.get()),
+            passes.PASSES.deriving(declared.name) as counted,
+        ):
             value, until, learned, refreshed = _compute(declared, args, kwargs)
             if refreshed:
                 # Built from an answer served while refreshed earlier in this
@@ -448,6 +437,7 @@ def _answer(
                 derived_flight.note("refreshing", declared.name)
                 return value, until, None, True
             pickled = _pickled(value) if key is not None else None
+            counted.same = int(entry is not None and entry.value == pickled)
             derived(pickled, until)
             if learned and key is not None:
                 # Stored under a stamp that moves with what it was seen to read.
@@ -719,7 +709,7 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
         with apart, connection.execute_wrapper(partial(_note, frame)), answering(None, None):
             value = declared.compute(*args, **kwargs)
         derived_flight.note("ran", declared.name, (monotonic_time.perf_counter() - began) * 1000)
-    if declared.compared and not _comparable(value):
+    if declared.compared and not comparable(value):
         raise ImproperlyConfigured(f"Derivation {declared.name!r} is compared but answered {type(value).__name__}.")
     COMPUTED[declared.name] += 1
     learned = declared.learn(frame.undeclared, frame.unanswered)
@@ -780,7 +770,7 @@ _STEP = 0.001
 
 @dataclass
 class _Ask:
-    """One way a request asked a derivation, kept so it can be asked again."""
+    """One way a page asked a derivation, kept so it can be asked again."""
 
     answer: Callable[..., Any]
     args: tuple
@@ -820,12 +810,19 @@ def asked_ahead() -> bool:
 def _asked(
     declared: Derivation, answer: Callable[..., Any], variant: str, args: tuple, kwargs: dict
 ) -> tuple[Any, datetime | None, bool]:
-    """Answer, whether it is served while refreshed, and remember how a request asked."""
+    """Answer, whether it is served while refreshed, and remember how a person's page asked."""
 
     value, until, stamp, refreshed = _answer(declared, variant, args, kwargs)
-    if declared.ahead and FRAME.get() is None and not (_UNCACHED.get() or _AHEAD.get()):
+    if declared.ahead and FRAME.get() is None and not (_UNCACHED.get() or _AHEAD.get()) and _through_the_web():
         _remember(declared, variant, answer, args, kwargs, None if stamp is None else until, stamp or "")
     return value, until, refreshed
+
+
+def _through_the_web() -> bool:
+    """Whether a page asks, which a person waits on. An agent, a job and the
+    controller ask by a clock of their own, so each is answered as it asks."""
+
+    return (door := bound()) is not None and door.interface == WEB_INTERFACE
 
 
 def _remember(
@@ -951,14 +948,6 @@ def _again(ask: _Ask) -> tuple[bool, bool]:
             return True, False
         ask.until, ask.stamp = answered[kept], kept.stamp
         return True, True
-
-
-def _asked_bare(function: Callable[..., Any]) -> bool:
-    try:
-        inspect.signature(function).bind()
-    except TypeError:
-        return False
-    return True
 
 
 @contextmanager

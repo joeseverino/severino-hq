@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -16,24 +18,35 @@ import (
 // jobRemoved is the manager's signal of a job's end.
 const jobRemoved = "JobRemoved"
 
+// PropertiesChanged is a unit's own object's signal that its state moved.
+const (
+	unitPath          = systemd.Path + "/unit"
+	unitInterface     = systemd.Name + ".Unit"
+	properties        = "org.freedesktop.DBus.Properties"
+	propertiesChanged = "PropertiesChanged"
+)
+
 // Systemd is the source of each job systemd ends as the contract's
-// HostJobResult names, for any unit on the machine. systemd sends
-// JobRemoved only to a client that asked with Subscribe, and stops when that
+// HostJobResult names, for any unit on the machine, a unit's own told only
+// where it went wrong or has recovered (jobs.news). systemd sends its signals
+// only to a client that asked with Subscribe, and stops when that
 // client's connection closes.
 func Systemd() Source {
 	return func(ctx context.Context) (Stream, error) {
-		conn, err := systemd.Connect(dbus.WithContext(ctx))
+		conn, err := systemd.Connect(dbus.WithContext(ctx), dbus.WithSignalHandler(dbus.NewSequentialSignalHandler()))
 		if err != nil {
 			return nil, err
 		}
 		// The bus delivers only what the manager itself sent, so no other
 		// client of the bus can speak for it.
-		if err := conn.AddMatchSignalContext(ctx,
-			dbus.WithMatchSender(systemd.Name), dbus.WithMatchObjectPath(systemd.Path),
-			dbus.WithMatchInterface(systemd.Manager), dbus.WithMatchMember(jobRemoved),
-		); err != nil {
-			conn.Close()
-			return nil, err
+		for _, match := range [][]dbus.MatchOption{
+			{dbus.WithMatchObjectPath(systemd.Path), dbus.WithMatchInterface(systemd.Manager), dbus.WithMatchMember(jobRemoved)},
+			{dbus.WithMatchPathNamespace(unitPath), dbus.WithMatchInterface(properties), dbus.WithMatchMember(propertiesChanged), dbus.WithMatchArg(0, unitInterface)},
+		} {
+			if err := conn.AddMatchSignalContext(ctx, append(match, dbus.WithMatchSender(systemd.Name))...); err != nil {
+				conn.Close()
+				return nil, err
+			}
 		}
 		signals := make(chan *dbus.Signal, 16)
 		conn.Signal(signals)
@@ -41,7 +54,13 @@ func Systemd() Source {
 			conn.Close()
 			return nil, err
 		}
-		return jobs{signals, conn}, nil
+		// Asked once every later change is heard, so none falls between.
+		failed, err := systemd.Failed(ctx, conn)
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return listening(signals, conn, failed), nil
 	}
 }
 
@@ -51,6 +70,59 @@ var errBusClosed = errors.New("the system bus closed")
 type jobs struct {
 	signals <-chan *dbus.Signal
 	conn    interface{ Close() error }
+	// amiss is each unit HQ may hold failed: the event last told of its job,
+	// or "" where its state moved with no job. A unit not in it stands as
+	// done, so the names systemd makes for one run or one session cost nothing.
+	amiss map[string]string
+}
+
+// listening is the stream of signals, on a machine whose units in failed
+// already are: HQ reads them as the stream opens.
+func listening(signals <-chan *dbus.Signal, conn interface{ Close() error }, failed []string) jobs {
+	j := jobs{signals, conn, map[string]string{}}
+	for _, unit := range failed {
+		j.amiss[unit] = unitJob + string(runtime.HostJobResultFailed)
+	}
+	return j
+}
+
+const unitJob = string(runtime.HostEventUnitJob) + "."
+
+// news is whether event says of its unit what HQ was not told: that it went
+// wrong, once for each way it did, or that one gone wrong has ended done. A
+// run of the dependency updates or of HQ's own and a key's probe are each
+// news whatever the one before said.
+func (j jobs) news(event runtime.InboundArrival) bool {
+	if !strings.HasPrefix(event.Event, unitJob) {
+		return true
+	}
+	last, amiss := j.amiss[event.Subject]
+	if event.Event == unitJob+string(runtime.HostJobResultDone) {
+		delete(j.amiss, event.Subject)
+		return amiss
+	}
+	j.amiss[event.Subject] = event.Event
+	return last != event.Event
+}
+
+// moved has a unit's next job told, however it ends, where the unit failed or
+// was cleared with no job of its own (a service that died running,
+// reset-failed): a sweep may have read the state between.
+func (j jobs) moved(signal *dbus.Signal) {
+	escaped, ours := strings.CutPrefix(string(signal.Path), string(unitPath)+"/")
+	if !ours || signal.Name != properties+"."+propertiesChanged || len(signal.Body) != 3 || signal.Body[0] != unitInterface {
+		return
+	}
+	changed, _ := signal.Body[1].(map[string]dbus.Variant)
+	state, _ := changed["ActiveState"].Value().(string)
+	// systemd writes every other byte of a unit's name as _ and its two hex digits.
+	unit, err := url.PathUnescape(strings.ReplaceAll(escaped, "_", "%"))
+	if err != nil || !host.IsUnit(unit) {
+		return
+	}
+	if _, amiss := j.amiss[unit]; state == "failed" && !amiss || state == "inactive" && amiss {
+		j.amiss[unit] = ""
+	}
 }
 
 func (j jobs) Close() error { return j.conn.Close() }
@@ -68,7 +140,8 @@ func (j jobs) Read(ctx context.Context, heard chan<- runtime.InboundArrival) err
 			}
 			signal = received
 		}
-		if event, told := jobArrival(signal, time.Now()); told {
+		j.moved(signal)
+		if event, told := jobArrival(signal, time.Now()); told && j.news(event) {
 			if err := hand(ctx, heard, event); err != nil {
 				return err
 			}

@@ -154,7 +154,7 @@ def update(
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
         for event, about, says in told:
-            inbound_testing.told("example/alpha", event, about, says)
+            inbound_testing.told("example/alpha", event, about, says, at=timezone.now() + timedelta(seconds=1))
         if held:
             github(**{**REPOSITORY, **held})
         if branches:

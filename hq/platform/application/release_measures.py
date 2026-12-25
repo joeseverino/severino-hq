@@ -108,6 +108,9 @@ WORKING_SET = Measure("container.memory.working_set", "By", "Memory less file ca
 FILE_CACHE = Measure("hq.container.memory.file", "By", "File cache", "MB", 1_048_576, chart="Memory")
 PEAK = Measure("hq.container.memory.peak", "By", "Peak memory", "MB", 1_048_576, chart="Memory")
 CPU = Measure("container.cpu.usage", "{cpu}", "CPU", "%", 0.01, 1)
+# A keeper's pass (``core.ahead``), over the hour before production's figures are taken.
+PASS_CPU = Measure("hq.pass.cpu.time", "s", "CPU per pass", "ms", 0.001)
+PASSES = Measure("hq.passes", "{pass}/h", "Passes an hour")
 READY = Measure("hq.ready.duration", "s", "Time to ready", "s", places=1, chart="Time to ready")
 READY_CPU = Measure("hq.ready.cpu.time", "s", "CPU to ready", "s", places=1, chart="Time to ready")
 UNIT_RUN = Measure("hq.unit.run.duration", "s", "Run", "s", places=1, chart="Unit runs")
@@ -129,6 +132,8 @@ MEASURES = {
         FILE_CACHE,
         PEAK,
         CPU,
+        PASS_CPU,
+        PASSES,
         READY,
         READY_CPU,
         UNIT_RUN,

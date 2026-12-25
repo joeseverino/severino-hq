@@ -87,7 +87,7 @@ def repository(name: str = HQ, **fields) -> dict:
 
     return {
         "connection_ref": "github", "repository": name, "url": f"https://github.com/{name}",
-        "default_branch": "main", "head": {"sha": HEAD}, **fields,
+        "default_branch": "main", "head": {"sha": HEAD}, "read_at": stamp(timedelta(hours=2)), **fields,
     }  # fmt: skip
 
 

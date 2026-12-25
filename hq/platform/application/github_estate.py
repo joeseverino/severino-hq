@@ -809,7 +809,7 @@ def _pulls() -> dict[str, tuple[PullRequestRecord, ...]]:
 
 @projected
 def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
-    return told(PROVIDER, {name: repository.record.read_at for name, repository in repositories().items()})
+    return told(PROVIDER, {name: at for name, held in repositories().items() if (at := held.observed_at) is not None})
 
 
 # What GitHub's events told of a repository since its read, laid over what was

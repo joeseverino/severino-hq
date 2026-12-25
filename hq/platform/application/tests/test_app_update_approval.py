@@ -417,10 +417,10 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual((deployment.spec["run"], deployment.spec["state"], asks.all().count()), (run, "failure", 2))
 
         # What GitHub's event says of it is what the apply step reads.
+        self.merged_on_main()
         said = {"environment": APP, "run": run, "state": "failure"}
         for fact in ({**said, "run": "0" * 36}, said):
             told("example/alpha", "deployment_status.created", MERGED, fact)
-        self.merged_on_main()
         steps = {step.title: step for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
         (part,) = steps["Apply"].parts
         self.assertEqual((part.title, part.standing.state), (APP, "failed"))

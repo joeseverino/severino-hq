@@ -68,6 +68,17 @@ func (b bus) Unit(ctx context.Context, name string) (host.Unit, error) {
 }
 
 func (b bus) Loaded(ctx context.Context, glob string) ([]string, error) {
+	return b.listed(ctx, []string{}, []string{glob})
+}
+
+// Failed is the name of each unit systemd holds as failed, asked over conn.
+func Failed(ctx context.Context, conn *dbus.Conn) ([]string, error) {
+	return bus{func() (*dbus.Conn, error) { return conn, nil }}.listed(ctx, []string{"failed"}, []string{})
+}
+
+// listed is the name of each loaded unit in one of states whose name one of
+// globs matches, an empty list of either being any.
+func (b bus) listed(ctx context.Context, states, globs []string) ([]string, error) {
 	var listed []struct {
 		Name, Description, Load, Active, Sub, Following string
 		Path                                            dbus.ObjectPath
@@ -75,7 +86,7 @@ func (b bus) Loaded(ctx context.Context, glob string) ([]string, error) {
 		JobType                                         string
 		JobPath                                         dbus.ObjectPath
 	}
-	if err := b.call(ctx, Path, Manager+".ListUnitsByPatterns", &listed, []string{}, []string{glob}); err != nil {
+	if err := b.call(ctx, Path, Manager+".ListUnitsByPatterns", &listed, states, globs); err != nil {
 		return nil, err
 	}
 	names := make([]string, len(listed))

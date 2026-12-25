@@ -466,6 +466,10 @@ _REPOSITORY_EVENTS = {
     "secret_scanning_alert": "Secret scanning alert",
     "workflow_run": "Workflow run",
 }
+# What GitHub sends every App, with nothing to tick and no way to
+# (docs.github.com, webhook events and payloads): a permission accepted or a
+# repository added changes what the App can read of each repository.
+UNTICKED = {"installation": "Installation", "installation_repositories": "Installation repositories"}
 # The actions that change what only a read of a pull request holds: its head's
 # checks, files and alerts, its base's mergeability, or its review.
 _PULL_READ_ON = frozenset(
@@ -520,8 +524,9 @@ INBOUND = {
         {
             **dict.fromkeys(_REPOSITORY_EVENTS, (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
             "workflow_job": readings.REPOSITORY_KINDS,
+            **dict.fromkeys(UNTICKED, (readings.INSTALLATION_KIND, *readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
         },
-        named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job"},
+        named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job", **UNTICKED},
         path="/github",
         # "sha256=<hex>" over the body alone (docs.github.com, validating
         # webhook deliveries).

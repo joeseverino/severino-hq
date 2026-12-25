@@ -211,9 +211,12 @@ def start_scheduled() -> datetime | None:
 
 # Starts the work whose cadence has come round, and settles what ran out
 # unanswered, on the keeper's turn: a job queued, beating or ended, an
-# approval asked for or answered, or a reading's due moment moved, moves when
-# it next has work.
-SCHEDULED = Duty(("jobs.Job", "control_plane.ApprovalRequest", "control_plane.ReadingDue"), start_scheduled)
+# approval asked for or answered, a run ended, or a reading's due moment moved,
+# as storing one the sweep reads moves it, moves when it next has work.
+SCHEDULED = Duty(
+    ("jobs.Job", "control_plane.ApprovalRequest", "control_plane.OperationRequest", "control_plane.ReadingDue"),
+    start_scheduled,
+)
 # Starts what a boot leaves to derive and to read, on the keeper's first turn.
 LEFT_BY_START = Duty((), start_due_at_start)
 
@@ -260,7 +263,13 @@ def outbound() -> tuple[OutboundWork, ...]:
         _own("audit.prune", "Log cleanup", prune_audit, every=DAILY),
         _own("events.prune", "Event cleanup", prune_events, every=DAILY),
         # The act it asks of each profile's worker, by that act's name.
-        _reading(automation_logins.TRY, OperationRequest.Action.TRY_LOGINS.label, _logins, (LOGIN_KIND,)),
+        _reading(
+            automation_logins.TRY,
+            OperationRequest.Action.TRY_LOGINS.label,
+            _logins,
+            (LOGIN_KIND,),
+            owed=automation_logins.next_try,
+        ),
         _reading(public_registry.REFRESH, "Registry refresh", _public_registry, here, owed=lambda: next_due(here)),
         _reading(automation_runs.READS, "Playbook reads", _run_reads, _read_by_run()),
         _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),

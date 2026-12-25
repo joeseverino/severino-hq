@@ -291,7 +291,7 @@ func (h *webHost) during(t *testing.T, span time.Duration, then func()) {
 }
 
 // A start removes a container left behind, migrates, then serves, and is
-// ready at the first healthy read, from which every poll pings the watchdog.
+// ready at the first healthy read, from which every read, HealthEvery apart, pings the watchdog.
 func TestHQIsReadyOnlyWhenHealthyAndStopsCleanly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newWebHost(t)
@@ -302,11 +302,11 @@ func TestHQIsReadyOnlyWhenHealthyAndStopsCleanly(t *testing.T) {
 			if h.told("READY=1") != 0 || h.told("WATCHDOG=1") != 0 {
 				t.Errorf("ready before HQ was healthy: %q", h.notes)
 			}
-			time.Sleep(4 * WebPoll)
+			time.Sleep(4*WebPoll + 2*HealthEvery)
 			synctest.Wait()
 			if h.told("serves") != 1 || h.told("READY=1") != 1 || h.told("WATCHDOG=1") != 3 ||
 				slices.Index(h.notes, "serves") > slices.IndexFunc(h.notes, func(note string) bool { return strings.HasPrefix(note, "READY=1") }) {
-				t.Errorf("not handed its port and then ready, once, and pinged on each poll after: %q", h.notes)
+				t.Errorf("not handed its port and then ready, once, and pinged on each read after: %q", h.notes)
 			}
 			if held := h.left(); !slices.Equal(held, []string{hostcore.Container}) {
 				t.Errorf("a stale container stands beside HQ: %q", held)
@@ -401,9 +401,9 @@ func TestHQKeepsItsContainerAcrossADockerRestart(t *testing.T) {
 			h.lost = make(chan struct{})
 			h.mu.Unlock()
 			before := h.told("WATCHDOG=1")
-			time.Sleep(10 * WebPoll)
+			time.Sleep(3 * HealthEvery)
 			synctest.Wait()
-			if h.told("WATCHDOG=1") < before+3 || h.called(serveCall) != 1 || h.called("docker logs --follow --since ") != 1 {
+			if h.told("WATCHDOG=1") < before+2 || h.called(serveCall) != 1 || h.called("docker logs --follow --since ") != 1 {
 				t.Errorf("HQ was not kept, followed again and pinged for across a Docker restart: %q\n%s", h.notes, strings.Join(h.Lines(), "\n"))
 			}
 		})

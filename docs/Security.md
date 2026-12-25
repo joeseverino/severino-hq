@@ -1324,13 +1324,13 @@ names its ends (`controller/host/hostevents`,
 which states its security properties). It holds Docker's socket, which the
 controller's units hold already, and the system bus, under the shared
 sandbox alone: no network, no address family but `AF_UNIX`, no capability
-and no credential. It reads only Docker's event stream and systemd's
-`JobRemoved` signals, matched to the bus name systemd owns so no other
-client of the bus speaks for it, and tells HQ only names (the container's,
+and no credential. It reads only Docker's event stream, the names of the units
+systemd holds failed, and systemd's `JobRemoved` and units' `PropertiesChanged`
+signals, matched to the bus name systemd owns so no other client of the bus
+speaks for it, and tells HQ only names (the container's,
 Docker's action, id and time; the unit's, the job's result and id) through
 `hq-controller events`, so a forged event costs one read of the containers
-or the units, and one read-only settling read of the run held on the unit
-it names, which settles nothing unless it states what the unit did.
+or the units.
 
 The deploy token is the one standing secret a workflow holds. Every other
 write a workflow makes is a GitHub token minted for one permission and one

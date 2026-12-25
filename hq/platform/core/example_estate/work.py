@@ -57,7 +57,17 @@ from hq.platform.application.host_work import declare_readings, read_here
 from hq.platform.application.labels import short_commit
 from hq.platform.application.oci_registry import RegistryPrivate
 from hq.platform.application.references import Kind
-from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
+from hq.platform.application.release_measures import (
+    ANONYMOUS,
+    CPU,
+    PASS_CPU,
+    PASSES,
+    PEAK,
+    UNIT_RUN,
+    Measure,
+    Measurement,
+    Testbed,
+)
 from hq.platform.application.release_snapshots import KeptRelease
 from hq.platform.application.report_testing import refused_part
 from hq.platform.application.security import internal_principal
@@ -223,6 +233,8 @@ def repositories():
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",
+            # Read before what its events have told since (``events.github_told``).
+            "read_at": iso(timedelta(minutes=8)),
             "url": f"https://github.com/example/{name}",
             "default_branch": "main",
             "pushed_at": iso(timedelta(days=REPOSITORIES.index(name) + 1)),
@@ -740,6 +752,8 @@ def release_readings(release: rehearsals.Release, at: int) -> KeptRelease:
         production(ANONYMOUS, release.memory_mb * 1_048_576),
         production(PEAK, (release.memory_mb + 24) * 1_048_576),
         production(CPU, 0.015 + at % 3 * 0.003),
+        production(PASS_CPU, 0.052 + at % 3 * 0.007),
+        production(PASSES, 196 + at % 4 * 11),
         production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
         production(UNIT_RUN, 3, DRIFT_UNIT),
     )

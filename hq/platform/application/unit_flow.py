@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import InboundEvent, ManagedResource
 from hq.domains.control_plane.observations.host import PROVIDER as HOST, UNIT_KIND
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
@@ -100,11 +100,15 @@ def _rows() -> dict[str, UnitState]:
 
 
 def held_failed(unit: str) -> bool:
-    """Whether the stored ``host.unit`` reading holds ``unit`` failed: the one
-    state a job of it that ended done changes, since a read then clears it."""
+    """Whether HQ holds ``unit`` failed: the one state a job of it that ended
+    done changes, since a read then clears it. The stored ``host.unit`` reading
+    says so, or the last event told of it does, whose read may be under way."""
 
     row = _rows().get(unit)
-    return row is not None and row.failed
+    if row is not None and row.failed:
+        return True
+    told = InboundEvent.objects.filter(provider=HOST, subject=unit).values_list("event", flat=True).first()
+    return told is not None and not told.endswith(".done")
 
 
 def _way(record: ManagedResource) -> UnitWay:

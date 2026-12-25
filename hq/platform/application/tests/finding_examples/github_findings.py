@@ -13,8 +13,12 @@ from ...findings.steps import Do
 from ...inventory import record_inventory
 from . import AT, Example, Examples, Raised, Says, on
 
-# What HQ takes from the App, by the name each is ticked under.
-TAKEN = {event.partition(".")[0] for event in INBOUND["github_app"].events}
+# What HQ takes from the App, by the name each is ticked under: GitHub lists
+# neither of the two it sends every App among an App's events.
+TAKEN = {event.partition(".")[0] for event in INBOUND["github_app"].events} - {
+    "installation",
+    "installation_repositories",
+}
 
 RESETS = AT + timedelta(minutes=50)
 

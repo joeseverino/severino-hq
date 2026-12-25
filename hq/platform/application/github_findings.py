@@ -135,8 +135,10 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-# Each event HQ takes from the App, by the name the App's settings tick it under.
-TAKEN = tuple(dict.fromkeys(event.partition(".")[0] for event in INBOUND[PROVIDER].events))
+# Each event HQ takes from the App that its settings tick, by the name they tick it under.
+TAKEN = tuple(
+    dict.fromkeys(event.partition(".")[0] for event in INBOUND[PROVIDER].events if event not in delivery.UNTICKED)
+)
 
 
 def _unsubscribed(record: WebhookRecord) -> tuple[str, ...]:

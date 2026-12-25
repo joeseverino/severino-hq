@@ -34,8 +34,8 @@ type WebRunner struct {
 	Docker func(ctx context.Context, args ...string) *hostcore.Cmd
 	// Notify sends one sd_notify state.
 	Notify func(state string) error
-	// Poll is how often the environment and the health are looked at
-	// (WebPoll on a host); Await
+	// Poll is how often the environment, an ask and a health not yet healthy
+	// are looked at (WebPoll on a host); Await
 	// bounds the wait for the environment, after which the start fails and
 	// the unit tries again.
 	Poll, Await time.Duration
@@ -79,10 +79,15 @@ type WebRunner struct {
 	Log            *slog.Logger
 }
 
-// WebPoll is how often a host's web runner reads HQ's health, and so how
-// often a healthy HQ pings the watchdog: well under half the unit's
-// WatchdogSec=, the pace sd_watchdog_enabled(3) asks for.
+// WebPoll is how often a host's web runner looks for what HQ waits on: its
+// environment, its first healthy read and an ask to hand over.
 const WebPoll = 2 * time.Second
+
+// HealthEvery is how often a healthy HQ's health is read again, and so how
+// often it pings the watchdog: as often as the image's HEALTHCHECK can change
+// it, and under half the unit's WatchdogSec=, the pace sd_watchdog_enabled(3)
+// asks for. A read that is not healthy is followed by one a poll later.
+const HealthEvery = 30 * time.Second
 
 // stopping asks docker to stop containers, killing each once StopGrace has
 // passed.
@@ -356,7 +361,7 @@ func (r *WebRunner) died(web *serving) error {
 	return fmt.Errorf("the container stopped on its own: %s", web.ended)
 }
 
-// supervise watches the web that serves until it stops. Every poll that reads
+// supervise watches the web that serves until it stops. Every read that is
 // healthy pings the service manager's watchdog (WatchdogSec= in the unit),
 // and one that reads unhealthy stops HQ and fails the unit, which restarts
 // it. A read that fails sends no ping, so a Docker that stops answering, or a
@@ -367,6 +372,8 @@ func (r *WebRunner) supervise(ctx context.Context, web *serving) error {
 	defer ticker.Stop()
 	over, stop := context.WithCancel(ctx)
 	defer stop()
+	// When the health is next read: at once for a web that takes over.
+	var due time.Time
 	var under *handingOver
 	if r.HandOver != nil {
 		under = r.handOver(over, web)
@@ -395,19 +402,24 @@ func (r *WebRunner) supervise(ctx context.Context, web *serving) error {
 			_ = r.Notify("STOPPING=1")
 			return end(nil)
 		case web = <-taken:
+			due = time.Time{}
 		case err := <-done:
 			r.answer(r.HandOver.Nonce, err)
 			under = nil
-		case <-ticker.C:
+		case now := <-ticker.C:
 			// An ask waits while a handover is under way.
 			if under == nil {
 				r.again(web)
+			}
+			if now.Before(due) {
+				continue
 			}
 			switch hostcore.Health(ctx, r.Docker, web.id) {
 			case "healthy":
 				// A ping that is not delivered is a missed one, which the
 				// watchdog already answers.
 				_ = r.Notify("WATCHDOG=1")
+				due = now.Add(HealthEvery)
 			case "unhealthy":
 				_ = r.Notify("STATUS=HQ is unhealthy.")
 				return end(errors.New("HQ turned unhealthy"))

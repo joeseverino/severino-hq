@@ -51,6 +51,9 @@ if TYPE_CHECKING:
     from .github_estate import Repository
 
 RUN_NOW = "project.dependency_updates.run"
+# The subject an ask names to start a run of them all: one that names none, as
+# a listener that reconnects asks, reads the last run's outcome.
+EVERY_REPOSITORY = "every repository"
 # The switch that has a run cover a project.
 DEPENDENCY_UPDATES = "project.dependency_updates.set"
 # Each outcome a run reports, as the job state every page words and tones.
@@ -241,10 +244,10 @@ def _last_runs() -> dict[RepositoryKey, Run]:
 
 def _asked() -> tuple[tuple[str, datetime], ...]:
     """What of the run each pending ask names, oldest first, with when it was
-    asked: "" for every opted-in repository, else a repository, or a
-    repository and a branch of it as ``owner/name@branch``. An ask of another
-    subject, such as the run's own unit telling HQ it ended, reads the run's
-    outcome and asks no run."""
+    asked: ``EVERY_REPOSITORY``, a repository, or a repository and a
+    branch of it as ``owner/name@branch``. An ask of another subject, such as
+    the run's own unit telling HQ it ended, or of none reads the run's outcome
+    and asks no run."""
 
     return derived_inputs.runs_asked()
 
@@ -261,7 +264,9 @@ def asked_at(repository: str = "") -> datetime | None:
     every repository, or one of ``repository`` (a URL or ``owner/name``)."""
 
     key = repository_key(repository) if repository else ""
-    return next((at for subject, at in _asked() if subject == "" or (key and _subject(subject)[0] == key)), None)
+    return next(
+        (at for subject, at in _asked() if subject == EVERY_REPOSITORY or (key and _subject(subject)[0] == key)), None
+    )
 
 
 def plan() -> dict[str, Any]:
@@ -287,7 +292,7 @@ def plan() -> dict[str, Any]:
     asked = [subject for subject, _at in _asked()]
     if scoped := _scoped(covered, asked):
         return {**found, "owners": scoped, "due": True}
-    if "" in asked:
+    if EVERY_REPOSITORY in asked:
         due = True
     elif snapshot is not None and not snapshot.reachable and not reached(snapshot.read_at + RETRY_AFTER):
         due = False
@@ -344,7 +349,7 @@ def request_run(_command: DependencyRunCommand) -> AskedAnswer:
     finds the plan due, hands off, and reports the hand-off, which answers it.
     """
 
-    at = ask(reads=(KIND,), activity=True)
+    at = ask(reads=(KIND,), subject=EVERY_REPOSITORY, activity=True)
     return asked_read((KIND,), at, message=command_spec(RUN_NOW).requested()).answer()
 
 

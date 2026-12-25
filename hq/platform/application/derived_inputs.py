@@ -19,10 +19,13 @@ lazy from hq.domains.control_plane.models import UNENDED, OperationRequest
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 
 from .derivations import derivation
+from .projection import iso
 from .readings import HEARD, Heard, judged
 lazy from . import agent_access, first_seen, github_estate, github_findings
 lazy from .cadence import recently_used, silent_after
+lazy from .dependency_updates import updated_by
 lazy from .domains import composition
+lazy from .github_estate import Repository
 lazy from .held_answer import is_no_credential
 lazy from .hq_self import listens_at
 lazy from .read_requests import forced_reads
@@ -94,18 +97,43 @@ def drift_near() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]]
 
 
 # A repository's events tell of each run and job of every branch, and the map
-# draws a pull request's checks alone, so what it draws keys it, not their rows.
+# draws the checks of an update alone, so what it draws keys it, not their rows.
 @derivation(
     "estate.repositories_told", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
 )
 def repositories_told() -> tuple[str, ...]:
     """What the map draws of each repository, as read and told since: its
-    head, its open pull requests and its deployments."""
+    head, its open updates and its deployments."""
 
     return tuple(
-        json.dumps([each.name, each.head, *(on.model_dump_json() for on in (*each.pull_requests, *each.deployments))])
+        json.dumps([each.name, each.head, *(on.model_dump_json() for on in (*each.update_pulls, *each.deployments))])
         for each in github_estate.repositories().values()
     )
+
+
+@derivation(
+    "estate.repositories_judged", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
+)
+def repositories_judged() -> tuple[str, ...]:
+    """What the findings, the queue and the dashboard draw of each repository
+    beside what the map does: what fails its default branch and why, the runs
+    that wait on a reviewer, the run production's release came from, what
+    updates its dependencies, and its last push."""
+
+    return tuple(json.dumps(_judged(each)) for each in github_estate.repositories().values())
+
+
+def _judged(repository: Repository) -> list[Any]:
+    checks, release = repository.checks, repository.running_run
+    return [
+        repository.name,
+        [(job, why.stored() if (why := checks.failures.get(job)) else None) for job in checks.failing],
+        [(run.label, run.url) for run in repository.failing_runs],
+        repository.waiting,
+        release.model_dump_json(exclude={"jobs", "failures"}) if release else None,
+        updated_by(False, repository),
+        iso(repository.pushed_at),
+    ]
 
 
 # What a finding says of a worker's heartbeat, of a run asked and of when it
@@ -196,8 +224,8 @@ def delivered() -> tuple[str, ...]:
 # record section a finding rule reads (``records.findings``).
 FINDINGS_READS: tuple[str | Any, ...] = (
     *ESTATE_READS,
-    # Each run and job the events told of, which fails a branch before a read says so.
-    "control_plane.InboundFact",
+    # A run or job told of, which fails a branch before a read says so.
+    repositories_judged,
     judgment,
     "control_plane.OperationRequest",
     runs_asked,

@@ -36,7 +36,7 @@ type Source func(ctx context.Context) (Stream, error)
 // Its security properties: it runs as root only to reach Docker's socket and
 // the system bus, in the shared sandbox, with no network, capability or
 // credential. Of each it reads events alone: Docker's event stream, and
-// systemd's job ends, which it subscribes to and never acts on. It tells HQ
+// systemd's job ends and unit states, which it subscribes to and never acts on. It tells HQ
 // only each event's names through the `hq-controller events` HQ's container
 // runs, and an event carries no truth: HQ answers it by reading with its own
 // connection. Each time it begins reading, its first start included, it

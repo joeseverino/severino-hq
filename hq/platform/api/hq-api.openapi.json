@@ -6263,6 +6263,34 @@
         },
         "type": "object"
       },
+      "AnswerCost": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_ms": {
+            "description": "The CPU it took, in milliseconds, less that of the answers it is made from.",
+            "type": "integer"
+          },
+          "derived": {
+            "description": "How many times the passes derived it.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The kept answer, such as `estate.findings`.",
+            "type": "string"
+          },
+          "unchanged": {
+            "description": "How many of those came out as the answer kept before.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "derived",
+          "unchanged",
+          "cpu_ms"
+        ],
+        "type": "object"
+      },
       "AnyCallBadRequestRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -17902,6 +17930,9 @@
               "next": {
                 "$ref": "#/components/schemas/AnyPage/properties/next"
               },
+              "passes": {
+                "$ref": "#/components/schemas/PassCosts"
+              },
               "previous": {
                 "$ref": "#/components/schemas/AnyPage/properties/previous"
               },
@@ -17940,6 +17971,7 @@
               "release",
               "where",
               "work",
+              "passes",
               "sees"
             ],
             "type": "object"
@@ -25376,6 +25408,38 @@
             "$ref": "#/components/schemas/PartAnswer/properties/title"
           }
         },
+        "type": "object"
+      },
+      "PassCosts": {
+        "additionalProperties": false,
+        "description": "What HQ's background passes, which keep its answers current as its records change, cost it.",
+        "properties": {
+          "answers": {
+            "description": "The answers that took the most CPU, costliest first.",
+            "items": {
+              "$ref": "#/components/schemas/AnswerCost"
+            },
+            "type": "array"
+          },
+          "count": {
+            "description": "How many ran in the last hour, or since HQ started where that is less.",
+            "type": "integer"
+          },
+          "cpu_ms": {
+            "description": "The CPU they took, in milliseconds.",
+            "type": "integer"
+          },
+          "seconds": {
+            "description": "How long they are counted over: 3600, or since HQ started where that is less.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "seconds",
+          "cpu_ms",
+          "answers"
+        ],
         "type": "object"
       },
       "PathRecord": {

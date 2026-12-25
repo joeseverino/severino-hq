@@ -14,13 +14,17 @@ from django.utils import timezone
 
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.observations.automation import LOGIN_KIND
+from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND
 from hq.domains.control_plane.tests import bridge_client
+from hq.domains.jobs.models import Job, JobState
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import AGENT, declare, managing_everything
 
-from ..automation_logins import ask_logins
+from ..automation_logins import TRY, ask_logins, next_try
 from ..capabilities import execute_capability, run_capability
 from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
+from ..inventory_testing import store
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, enqueue, request_lifecycle, request_removal
 from ..run_outcome import Ending, ended_as
@@ -189,6 +193,51 @@ class EndedRunTests(LeasedRunTestCase):
         note = run_of(claimed["operation"]["id"])[0].note
         self.assertIn("example-read", note)
         self.assertIn("2 of 3 let in", note)
+
+    def test_the_logins_are_tried_daily_once_let_in_hourly_until_then_and_at_once_when_a_connection_moves(self):
+        def found(edge: str) -> None:
+            tries = [(host, edge if host == EDGE else "reached") for host in (APP, DB, EDGE)]
+            store(
+                LOGIN_KIND,
+                *(
+                    {"connection_ref": host, "machine": host, "profile": READ_PROFILE, "outcome": how}
+                    for host, how in tries
+                ),
+            )
+
+        def due() -> timedelta:
+            return timedelta(minutes=round((next_try() - timezone.now()) / timedelta(minutes=1)))
+
+        now, minutes = timezone.now(), timedelta(minutes=5)
+        found("reached")
+        self.assertEqual(due(), timedelta(0), "never tried")
+        ago = now - timedelta(hours=2)
+        Job.objects.create(kind=TRY, label="Check logins", state=JobState.SUCCEEDED, finished_at=ago)
+        Job.objects.update(created_at=ago)
+        self.assertEqual(due(), timedelta(hours=22))
+        for how in ("refused", "unanswered"):
+            found(how)
+            self.assertLessEqual(due(), -timedelta(hours=1), how)
+        found("reached")
+        rendered = {"at": now.isoformat(), "rendered_at": (now - minutes).isoformat()}
+        attempt = {"at": now.isoformat(), "outcome": "rendered"}
+        status = {"last_attempt": attempt, "last_success": rendered}
+        store(RENDER_STATUS_KIND, {"renderer": "hq", "state": "read", "status": status})
+        self.assertEqual(due(), timedelta(0))
+
+    def test_a_run_that_changes_a_machine_has_the_logins_tried_once_it_ends_and_a_read_does_not(self):
+        self.claim()
+        job = Job.objects.create(kind=TRY, label="Check logins", state=JobState.SUCCEEDED, finished_at=timezone.now())
+        self.assertGreater(next_try(), timezone.now(), "it has not ended")
+
+        self.report()
+
+        self.assertLessEqual(next_try(), timezone.now())
+        self.supply(manifest(retry="never", effect="read"))
+        self.assertGreater(next_try(), timezone.now(), "it only read")
+        self.supply(manifest(retry="never"))
+        Job.objects.filter(pk=job.pk).update(created_at=timezone.now())
+        self.assertGreater(next_try(), timezone.now(), "tried since")
 
     def word(self) -> str:
         (run,) = recent_runs(manifest().id)
