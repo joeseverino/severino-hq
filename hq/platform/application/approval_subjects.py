@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
 
     from .record_errors import Refused
+    from .sequence_steps import Flow
 
 DECLARATIONS = "infrastructure"
 
@@ -106,6 +107,9 @@ class Change:
     # Whether it is worth asking for where nothing it compares moves: work
     # done over again (an apply, a run).
     again: bool = False
+    # The workflow instance it is a step of whoever asks for it and however,
+    # None where its press alone says (``instances.filed_for``).
+    flow: Flow | None = None
 
     @property
     def already(self) -> bool:

@@ -11,19 +11,18 @@ from django.db.models.functions import Concat, Replace, Substr
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
-lazy from hq.domains.control_plane.provider_adapters import INBOUND
+lazy from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL
+lazy from hq.domains.control_plane.provider_adapters import INBOUND, OBSERVATIONS
 lazy from hq.platform.core.tracing import chain_of
 
 from .answer_fields import DateTime
 from .describe import Describe, listed
 from .integration_specs import ListFilter, ListRead, ListSort, ListSpan, ResourceSpec, StoredRead
-from .labels import field_label
 from .page_reads import here
 from .projection import iso
 from .resources import several_like
 from .search_contracts import SearchDefinition, lines, said
 from .security import Capability
-from .tone import words_and_tone
 from .ui import ended
 lazy from .entity_links import provider_label
 lazy from .history import chain_url
@@ -144,24 +143,16 @@ def _providers() -> list[tuple[str, str]]:
     return sorted(((name, provider_label(name)) for name in told), key=lambda each: each[1])
 
 
-def _entry(provider: str, event: str) -> str:
-    """The name ``event`` is declared by, before its action; its name before
-    the last dot for one HQ does not take."""
-
-    spec = INBOUND.get(provider)
-    return (spec.declared(event) if spec is not None else "") or event.rpartition(".")[0] or event
-
-
 def _event_names() -> list[tuple[str, str]]:
-    """Each event kept, its actions as one, in its declaration's words."""
+    """Each event those providers are declared to tell of, less one whose readings nothing here takes."""
 
-    named: dict[str, str] = {}
-    for provider, event in InboundEvent.objects.order_by().values_list("provider", "event").distinct():
-        entry, spec = _entry(provider, event), INBOUND.get(provider)
-        if entry not in named:
-            named[entry] = (
-                str(words_and_tone(spec.named[entry])[0]) if spec and entry in spec.named else field_label(entry)
-            )
+    told = [INBOUND[provider] for provider, _label in _providers()]
+    named = {
+        name: str(spec.said(name))
+        for spec in told
+        for name, due in (*spec.events.items(), *(((LOGOUT_ARRIVAL, ()),) if spec.logout_path else ()))
+        if here(kind for kind in due if kind in OBSERVATIONS)
+    }
     return sorted(named.items(), key=lambda each: each[1])
 
 

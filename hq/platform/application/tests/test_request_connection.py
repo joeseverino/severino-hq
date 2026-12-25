@@ -40,6 +40,8 @@ class ReadFromTheEstateTests(TestCase):
 
     def test_a_published_name_is_not_treated_as_a_defense(self):
         published = {"zone": "example.test", "name": "hq.example.test", "record_type": "A", "content": "203.0.113.7"}
+        self.assertIsNone(self.layer("name"), "nothing here reads public DNS")
+        store("cloudflare.dns_record", {**published, "zone": "other.test", "name": "www.other.test"})
         self.assertEqual(self.layer("name").state, "unavailable", "its domain is not one HQ read")
 
         store("cloudflare.dns_record", {**published, "name": "www.example.test"})

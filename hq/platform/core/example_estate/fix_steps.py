@@ -8,13 +8,13 @@ from functools import partial
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations import portainer
-from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
+from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND
 
 from . import automation, doors
 from .names import BUILT, GITHUB, MACHINE, hexed
 from .sweep import amend, containers_read
 from .update_steps import Passes, applied, merge_made
-from .work import APPS, app_update, check_run
+from .work import APPS, app_update, check_run, landed
 
 CHECKING, CHECKS_FAILED, APPLIED = "checking", "checks-failed", "applied"
 # The pull request the proposal opens, and the commit HQ makes on its branch.
@@ -54,6 +54,11 @@ def fixing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     containers_read()
     # Read since: its pull request merged, and the container recreated as the fix leaves it.
     amend(PULL_REQUEST_KIND, change=lambda _each: None, number=_NUMBER)
+    amend(
+        REPOSITORY_KIND,
+        change=lambda each: {**each, **landed(each, _MERGED, pull["title"], BUILT)},
+        repository=f"example/{APPS}",
+    )
     amend(portainer.RUNTIME_KIND, change={"privileged": False}, container=BUILT)
 
 

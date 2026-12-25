@@ -6,9 +6,9 @@ The words these docs use for HQ's own parts, each with where it is described in 
 | --- | --- |
 | Host | This repository: the application every extension runs inside. It names none of them. |
 | Extension | A separate package that adds a domain (its pages, data and work) through `hq_sdk`. The code calls it a plugin (`hq_sdk.plugin`, `PLUGIN_API_VERSION`). [Extensions](Plugins.md) |
-| Admission | An extension's own pipeline building its wheel, checking it against the host and signing it. Only an admitted wheel can be composed. |
-| Cordon | The tool admission uses to verify a wheel and to lock the set of wheels that may be composed. [Extensions](Plugins.md#cordon-admission) |
-| Composition | The host image plus every admitted extension, built by the Compose workflow into the one image production runs. [Deployment](Deployment.md) |
+| Admission | HQ's check, as it starts, that the extensions enabled are exactly those its image's lock names. [Extensions](Plugins.md#admission) |
+| Pin | The commit of the extensions' repository a host tree is composed with (`composition/extensions.json`). [Extensions](Plugins.md#composition) |
+| Composition | The host image plus every extension its tree pins, built by the Compose workflow into the one image production runs. [Deployment](Deployment.md) |
 | Provider | An outside system HQ reads or acts on: a DNS host, a container manager, a tailnet, a repository host. |
 | Connection | A credential HQ holds for one provider, with what it is allowed to see and do. |
 | Reading | What one provider says about one kind of thing at one moment, as stored rows. [Derived Facts](Derived-Facts.md) |

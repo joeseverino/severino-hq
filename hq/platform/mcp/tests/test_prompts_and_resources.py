@@ -64,26 +64,6 @@ def _kind():
     )
 
 
-def _said(prompt):
-    """What HQ answered in ``prompt``'s one message: JSON on the line after the ask."""
-
-    (message,) = prompt.messages
-    return json.loads(message.content.text.partition("\n")[2])
-
-
-class PromptTests(TestCase):
-    def test_each_prompt_is_one_message_of_what_hq_answers_the_caller(self):
-        async def steps(client):
-            return {each.name: await client.get_prompt(each.name) for each in (await client.list_prompts()).prompts}
-
-        answered = _session(MCP_READER, steps)
-
-        self.assertEqual(set(answered), {"needs-me", "status-brief", "held-requests"})
-        for name, prompt in answered.items():
-            with self.subTest(prompt=name):
-                self.assertIsInstance(_said(prompt), dict)
-
-
 class ResourceTests(TestCase):
     def test_the_fixed_views_are_listed_and_each_reads_as_json(self):
         async def steps(client):

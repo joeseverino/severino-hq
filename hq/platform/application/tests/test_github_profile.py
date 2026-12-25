@@ -4,6 +4,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.platform.application.markup_testing import select, text
 from hq.platform.core.models import LinkedAccount
 
@@ -127,7 +128,8 @@ class IngestTests(TestCase):
         return record_inventory({github_profile.KIND: {"ok": True, "records": [], **report}})
 
     def test_a_sweep_that_carries_the_profile_moves_nothing_hq_holds_but_the_attempt_it_was_refused(self):
-        before = hold(at=timezone.now() - RETRY_AFTER)
+        unread = clean_refused_parts(github_profile.KIND, [refused_part("avatar", scope="example-user")])
+        before = hold(at=timezone.now() - RETRY_AFTER, refused_parts=unread)
 
         self.assertEqual(self.record(carried=True)["recorded"], [])
         before.refresh_from_db()
@@ -135,10 +137,12 @@ class IngestTests(TestCase):
         self.assertLess(before.read_at, timezone.now() - RETRY_AFTER / 2)
 
         reason = "GitHub allows this address 2 more anonymous calls until 18:46 UTC"
-        self.record(carried=True, refused_parts=[refused_part("", reason=reason)])
+        for _again in range(2):
+            self.record(carried=True, refused_parts=[refused_part("", reason=reason), *unread])
         before.refresh_from_db()
         self.assertEqual(before.records, [PROFILE])
         self.assertEqual(before.refused_parts[0]["reason"], reason)
+        self.assertEqual(before.refused_parts[1:], unread)
         self.assertGreater(before.read_at, timezone.now() - RETRY_AFTER / 2)
 
     def test_the_newest_star_leads_whatever_order_the_reading_held(self):

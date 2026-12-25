@@ -42,7 +42,7 @@ lazy from . import (
     release_snapshots,
     sweep_verdict,
 )
-lazy from .automation_sources import PREVIEW_HEAD, SCAN, preview_heads, scan_when_due
+lazy from .automation_sources import SCAN, preview_heads, scan_when_due
 lazy from .first_seen import look_due
 lazy from .instance_rows import close_ended
 lazy from .public_registry import list_subjects
@@ -100,8 +100,7 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
         with bindings.audit_operation(operation=SCAN, principal=principal):
             serialized(partial(scan_when_due, principal=principal))
         # And a playbook that previews each head is previewed at a new one.
-        with bindings.audit_operation(operation=PREVIEW_HEAD, principal=principal):
-            serialized(partial(preview_heads, principal=principal))
+        serialized(preview_heads)
     # A fix whose checks a read of its pull request holds passed is previewed,
     # as the person who pressed it.
     if PULL_REQUEST_KIND in payload:
@@ -218,14 +217,14 @@ class KindReport(TypedDict, total=False):
     refusal: Refusal
     refused_parts: list[RefusedPart]
     carried: bool
-    """True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and
-    HQ keeps the last records and when they were read.
+    """True when the pass had nothing newer of the kind than HQ holds, which answers whoever asked for it: HQ keeps the
+    last records and when they were read. A kind whose read did not stand is left out of the inventory instead.
     """
     retry_at: RetryMoment
     """The moment the provider that refused the whole read named for asking again; absent where it named none."""
     left_unread: list[Annotated[str, Field(max_length=255)]]
-    """The kind's subjects, as its provider names each (a repository), that the pass left unread because its request
-    allowance ran low. The next pass reads them.
+    """The kind's subjects, as its provider names each (a repository), that the pass left unread: its request
+    allowance ran low, or it had nowhere to hand a run off to. They are still owed to whoever asked.
     """
 
 

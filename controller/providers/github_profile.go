@@ -57,9 +57,10 @@ var (
 	githubLogin        = api.MustPattern("GitHubProfilePlan", "properties", "accounts", "items")
 )
 
-// errCarried is a reader's answer when its kind was not due: nothing was asked
-// of the provider, and HQ keeps what it holds.
-var errCarried = errors.New("not due; the last reading is kept")
+// errCarried is a reader's answer when it has nothing newer than HQ holds: HQ
+// keeps that, and whoever asked for the kind is answered. What it could not
+// read it names with leave, which keeps an ask standing.
+var errCarried = errors.New("nothing newer; the last reading is kept")
 
 // githubProfileCost is the calls one account's read makes at most.
 func githubProfileCost() int { return 3 + 2*githubWatchedLimit }

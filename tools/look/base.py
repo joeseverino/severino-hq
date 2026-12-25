@@ -16,8 +16,7 @@ from django.conf import settings
 
 from tools import task
 from tools.browser import probes
-from tools.look import kept as kept_bases
-from tools.look.asked import _CLOCK, _FINDINGS, _SHOTS, KEEP_BASE, NOT_AT_BASE, _asked, this_run
+from tools.look.asked import _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
 from tools.look.report import Found, Measured, read_looked
 from tools.task import PREFIX
 
@@ -111,16 +110,14 @@ def kept_own(
     env: dict[str, str],
     *,
     taken: tuple[str, ...] = (),
-    loads: tuple[str, ...] = (LOOK,),
 ) -> list[str]:
     """The files of this tree's lens laid over the worktree ``tree`` of
     ``commit`` (``laid``, with ``taken`` those this tree took out) that the
     base cannot run, each put back as the base has it, or taken out where the
     base has none: the files put back. A Python file that does not import there
-    goes first, until every one left does; then, should the base's own modules
-    ``loads`` (its look, its survey and catalog with it) still not import, the
-    whole lens is the base's own. A base that cannot import those even so is
-    `BaseUnfit`. ``python`` is the command that runs Python there with its settings."""
+    goes first, until every one left does; then, should the base's own look
+    (its survey and catalog with it) still not import, the whole lens is the
+    base's own. A base that cannot import those even so is `BaseUnfit`. ``python`` is the command that runs Python there with its settings."""
 
     checked = [path for path in laid if path.endswith(".py")]
     kept: list[str] = []
@@ -131,10 +128,10 @@ def kept_own(
         checked = [path for path in checked if path not in back]
     # Only Python laid or taken out changes what imports there.
     rest = [path for path in [*laid, *taken] if path not in kept]
-    if any(path.endswith(".py") for path in rest) and _unimportable(tree, list(loads), python, env):
+    if any(path.endswith(".py") for path in rest) and _unimportable(tree, [LOOK], python, env):
         _put_back(tree, commit, rest)
         kept += rest
-        if failed := _unimportable(tree, list(loads), python, env):
+        if failed := _unimportable(tree, [LOOK], python, env):
             name, why = next(iter(failed.items()))
             raise BaseUnfit(f"its own {name} does not import there ({why})")
     return sorted(kept)
@@ -156,6 +153,10 @@ def committed_at(commit: str) -> float:
     return float(task.git("show", "-s", "--format=%ct", commit, root=Path(settings.BASE_DIR))[0])
 
 
+# What a look found at the base, beside its shots, written once every page has been looked at.
+FOUND = "found.json"
+
+
 @contextmanager
 def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found, Measured, Found, list[str]]]]:
     """What this run finds, measures and hears go wrong, looked for at ``ref`` while
@@ -164,8 +165,7 @@ def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found
     draws with its own code. Its environment is this run's, but for a
     database of its own, this run's clock, and the CSS already read and the
     script's absolute path, since a relative path names this checkout, and
-    without ``--css``'s sheet. With ``--keep-base`` a base kept there is read
-    instead, and one that is not is drawn into it. A base whose look cannot
+    without ``--css``'s sheet. A base whose look cannot
     run or does not finish is `BaseUnfit`, with why."""
 
     checkout = Path(settings.BASE_DIR).resolve()
@@ -173,16 +173,7 @@ def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found
     lens = [path.relative_to(checkout).as_posix() for path in LENS]
     present, deleted = task.changed_tests(commit, checkout, functools.partial(_in_lens, lens))
     shots = this_run() / BASE_OUT
-    found = shots / kept_bases.FOUND
-    if keep := _asked().text(KEEP_BASE):
-        laid_over = {path: (checkout / path).read_bytes() for path in present} | dict.fromkeys(deleted)
-        shots.symlink_to(kept_bases.folder(checkout / keep, kept_bases.drawn_from(commit, laid_over, _asked())))
-    if found.is_file():
-        print(f"{ref}: read from the shots kept of it in {keep}", flush=True)
-        already: Future[tuple[Found, Measured, Found, list[str]]] = Future()
-        already.set_result((*read_looked(found), []))
-        yield already
-        return
+    found = shots / FOUND
     # Making the worktree, its lint tools and its run are the base's to fail.
     try:
         with task.worktree(commit, checkout, lint_tools=True) as tree:
@@ -235,12 +226,7 @@ def look_at(ref: str, rule: str, clock_at: float) -> Iterator[Future[tuple[Found
                         print(f"{ref}: {line}", end="", flush=True)
                     if not found.is_file():
                         raise BaseUnfit(f"its look did not finish ({_why_it_ended(said)})")
-                    looked = read_looked(found)
-                    # A page that stopped or threw may draw next time, so a base with one is drawn again.
-                    if keep and any(looked[-1].values()):
-                        print(f"{ref}: not kept in {keep}, as a page of it had an error", flush=True)
-                        found.unlink()
-                    return *looked, kept
+                    return *read_looked(found), kept
 
                 try:
                     yield beside.submit(read)

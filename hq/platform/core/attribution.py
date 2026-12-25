@@ -8,12 +8,13 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from typing import Any
+from uuid import uuid7
 
 lazy from django.db import models
 
 lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 lazy from hq.platform.application.request import context as request_context
-lazy from hq.platform.application.security import CLI_ACTOR, CLI_INTERFACE, WEB_INTERFACE
+lazy from hq.platform.application.security import CLI_ACTOR, CLI_INTERFACE, WEB_INTERFACE, internal_principal
 
 from . import bindings, bound_operation, tracing
 lazy from .audit import made_in
@@ -143,6 +144,17 @@ def own_operation(
         isinstance(record, OperationRequest) and getattr(principal, "actor", None) == record.requested_actor
     )
     return _continued(carried, named, _rebound(binding) if rebinds else binding)
+
+
+def hqs_own(operation: str) -> AbstractContextManager[None]:
+    """An act of HQ's own that another's operation made due (a head previewed
+    as its playbook is adopted): an operation HQ started, caused by that one,
+    so neither's rows are the other's."""
+
+    binding = bindings.audit_operation(
+        operation=operation, principal=internal_principal("controller"), operation_id=uuid7().hex
+    )
+    return _rebound(binding)
 
 
 @contextmanager

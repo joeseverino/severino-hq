@@ -1,11 +1,14 @@
 name: Deploy
 
-# Production, and nothing else. Started by Compose once it has published HQ
-# for a commit on main, handed that commit; or by a person, to redeploy or roll
+# Production, and nothing else. Started by CI once it has composed HQ for a
+# commit on main, handed that commit; or by a person, to redeploy or roll
 # back: choose "Run workflow" and give it the commit.
 #
 #   Resolve  finds the signed image for the commit, and records a deployment
 #            of that commit to the production environment
+#   Rehearse on the self-hosted runner, before anyone is asked: the installed
+#            hq-host starts the image on a copy of production's data, and its
+#            verdict is this run's summary. A failed one still asks
 #   Approve  waits for a person. A newer release takes its place in the wait
 #   Deploy   on the self-hosted runner, once approved: hands the image to
 #            root's hq-host, which verifies its signature, refuses one that
@@ -35,8 +38,8 @@ on:
         description: The commit on main to deploy. Blank deploys main as it is now.
         required: false
         default: ""
-      compose_run:
-        description: The Compose run that published it, when Compose started this.
+      ci_run:
+        description: The CI run that composed it, when CI started this.
         required: false
         default: ""
 
@@ -49,6 +52,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    # HQ's app key, on an environment only main's workflows can name. The
+    # deployment is the one recorded below, never the job's own.
+    environment: &app
+      name: hq-app
+      deployment: false
     permissions:
       contents: read
       packages: read
@@ -78,7 +86,7 @@ jobs:
           tag="ghcr.io/${GITHUB_REPOSITORY}/composition:${commit}"
           if ! digest=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}' 2>/dev/null) \
              || [ -z "$digest" ]; then
-            echo "::error title=Never composed::No image of HQ was published for ${commit:0:12}. Run Compose for it first."
+            echo "::error title=Never composed::No image of HQ was published for ${commit:0:12}. Re-run its CI run on main first."
             exit 1
           fi
           echo "image=${tag%:*}@$digest" >> "$GITHUB_OUTPUT"
@@ -110,34 +118,72 @@ jobs:
           COMMIT: ${{ steps.find.outputs.commit }}
           IMAGE: ${{ steps.find.outputs.image }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          COMPOSE_RUN: ${{ inputs.compose_run }}
-        # No required contexts: CI passed before Compose published this
+          CI_RUN: ${{ inputs.ci_run }}
+        # No required contexts: CI passed before it published this
         # image, and this run's own jobs are checks on the commit still
         # running. A commit is deployed as it is, never merged with main.
         run: |
           set -euo pipefail
-          awaiting="$(jq -c .standings.awaiting deploy/outcomes.json)"
+          awaiting="$(jq -ce .standings.awaiting deploy/outcomes.json)"
+          deploying="$(jq -ce .standings.deploying deploy/outcomes.json)"
           deployment="$(jq -n --arg ref "$COMMIT" --arg image "$IMAGE" --argjson standing "$awaiting" '{
               ref: $ref, environment: "production", production_environment: true,
               auto_merge: false, required_contexts: [], payload: {image: $image},
               description: $standing.description}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
+          # Said before anything else can fail, so Report always ends what this began.
+          echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
           jq -n --arg log "$RUN_URL" --argjson standing "$awaiting" '$standing + {log_url: $log}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" --input - --silent
-          echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
-          echo "deploying=$(jq -c .standings.deploying deploy/outcomes.json)" >> "$GITHUB_OUTPUT"
+          echo "deploying=$deploying" >> "$GITHUB_OUTPUT"
           {
-            echo "Deploys \`$IMAGE\`, composed from ${COMMIT:0:12}."
-            if [[ "$COMPOSE_RUN" =~ ^[0-9]+$ ]]; then
+            echo "Deploys \`$IMAGE\`, composed from ${COMMIT:0:12}. Its approval is asked for once the self-hosted runner has rehearsed it, so a Rehearse job that stays queued is that runner offline."
+            if [[ "$CI_RUN" =~ ^[0-9]+$ ]]; then
               echo
-              echo "Published by [Compose run $COMPOSE_RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$COMPOSE_RUN)."
+              echo "Published by [CI run $CI_RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CI_RUN)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The half of a release's rehearsal that needs no approval (Rehearse,
+  # controller/host/rehearse.go): root's installed hq-host verifies the
+  # signature itself, and runs the image only in containers with no network, on
+  # a copy it removes. It holds no id-token, which root would take for the
+  # approval, no environment and no key of HQ's app, and shares no concurrency
+  # group with Deploy, so it never cancels one that was approved.
+  rehearse:
+    name: Rehearse
+    needs: resolve
+    # A failure is shown, and the approval is still asked for: the installed
+    # hq-host may not start a release that changes how it is started, and the
+    # deploy rehearses again in the release's own code.
+    continue-on-error: true
+    runs-on: [self-hosted, severino-hq]
+    timeout-minutes: 25
+    permissions:
+      # To pull the image, as Deploy does.
+      packages: read
+    steps:
+      - name: Rehearse the image on a copy of production's data
+        # Its standard output is the verdict, and the run's summary as it
+        # stands. One refused before it rehearsed says why in this log.
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
+        run: |
+          set -euo pipefail
+          status=0
+          printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" \
+            | sudo /usr/local/lib/severino-hq/deploy/bin/hq-host rehearse "$IMAGE" | tee "$GITHUB_STEP_SUMMARY" || status=$?
+          [ -s "$GITHUB_STEP_SUMMARY" ] || echo "Not rehearsed: this job's log says why." > "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
   approve:
     name: Approve
-    needs: resolve
-    if: success() && needs.resolve.outputs.image != ''
+    needs: [resolve, rehearse]
+    # Resolve's success, never one of its outputs, which a failed one leaves too:
+    # nobody is asked to approve a release with no deployment to move.
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     # The approval, apart from the deploy it allows. One release waits at a
     # time and it is the newest: a later run takes this group and the older
     # wait is cancelled, so the queue holds the build that includes everything
@@ -174,10 +220,11 @@ jobs:
   deploy:
     name: Deploy
     needs: [resolve, approve]
-    if: success() && needs.resolve.outputs.image != ''
+    # The approval alone: success() would also ask it of the rehearsal before it.
+    if: ${{ !cancelled() && needs.approve.result == 'success' }}
     # Self-hosted runner ON the homelab. It dials out to GitHub; GitHub never
-    # connects in. Of HQ's workflows only this job runs there, only for main,
-    # and it holds no key of HQ's app.
+    # connects in. Of HQ's workflows only this one's run there, only for main,
+    # and there they hold no key of HQ's app.
     runs-on: [self-hosted, severino-hq]
     # Allows for the release's rehearsal, bounded in controller/host/rehearse.go.
     timeout-minutes: 40
@@ -245,6 +292,7 @@ jobs:
     if: always() && needs.resolve.outputs.deployment != ''
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    environment: *app
     # actions: read, to see whether the deploy step began.
     permissions:
       actions: read
@@ -344,8 +392,8 @@ jobs:
               echo "To verify the image production runs was signed by the identity a deploy requires:"
               echo
               echo '```sh'
-              jq -r --arg repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --arg image "$IMAGE" \
-                '.signer | "cosign verify --certificate-oidc-issuer \(.issuer) --certificate-identity \($repository)/\(.workflow)@\(.ref) \($image)"' \
+              jq -r --arg server "$GITHUB_SERVER_URL" --arg repository "$GITHUB_REPOSITORY" --arg image "$IMAGE" \
+                '.signer | "cosign verify --certificate-oidc-issuer \(.issuer) --certificate-identity \($server)/\($repository)/\(.workflow)@\(.ref) --certificate-github-workflow-repository \($repository) --certificate-github-workflow-ref \(.ref) \($image)"' \
                 deploy/outcomes.json
               echo '```'
             fi

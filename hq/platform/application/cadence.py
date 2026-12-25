@@ -53,6 +53,7 @@ lazy from hq.domains.control_plane.providers import (
 )
 lazy from hq.platform.core.attribution import queued_in
 lazy from hq.platform.core.audit import say_on_save
+lazy from hq.platform.core.database import newest
 
 from . import readings, unit_timers
 from .absence import NOT_SET_UP
@@ -384,11 +385,17 @@ def _automation_claims() -> dict[str, tuple[datetime | None, datetime | None]]:
 
     found: dict[str, tuple[datetime | None, datetime | None]] = {}
     rows = (
-        OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
+        OperationRequest.objects.filter(
+            Q(pk__in=newest(OperationRequest, "resource", "action", where="claimed_at IS NOT NULL"))
+            # Work no worker ever claimed names its profile too.
+            | Q(pk__in=newest(OperationRequest, "resource", "action"))
+            | Q(state=OperationRequest.State.CLAIMED),
+            action__in=AUTOMATION_WORK,
+        )
         .values("resource__spec__privilege")
         .annotate(
             newest=Max("claimed_at"),
-            leased=Max("lease_expires_at", filter=Q(state=OperationRequest.State.CLAIMED)),
+            leased=Max("lease__expires_at", filter=Q(state=OperationRequest.State.CLAIMED)),
         )
     )
     for row in rows:

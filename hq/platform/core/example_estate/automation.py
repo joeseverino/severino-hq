@@ -27,13 +27,14 @@ from hq.domains.control_plane.models import (
     CapabilityRule,
     ManagedResource,
     OperationHost,
+    OperationLease,
     OperationRequest,
-    ReadRequest,
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import HEALTH_KIND
+from hq.domains.control_plane.observations.portainer import STACK_KIND
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -51,7 +52,7 @@ from hq.platform.application.automation_runs import (
     resource_key,
     run_profile,
 )
-from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN, preview_heads, queue_scan
+from hq.platform.application.automation_sources import SCAN, queue_scan
 from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbeat, note_automation
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
@@ -75,12 +76,24 @@ from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
 from hq.platform.core.models import UpstreamReading
 
-from . import doors
+from . import docker, doors
 from .agents import CLAIMS, assistant_claims, placed, ruled, signed_in
-from .names import CONTAINERS, EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share, stamp
+from .names import (
+    APPLY_REVISION,
+    CONTAINERS,
+    EDGE,
+    EDGE_CONTAINER,
+    EDGE_CONTAINERS,
+    GITHUB_LOGIN,
+    MACHINE,
+    back,
+    hexed,
+    share,
+    stamp,
+)
 from .preview import PREVIEW
 from .sweep import amend
-from .work import late_reading
+from .work import landed, late_reading
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -398,7 +411,6 @@ def _adopt(scan: OperationRequest, person: Principal) -> None:
 
 
 APPS_APPLY = "homelab.apps_apply"
-APPLY_REVISION = _commit("Apply each app's Compose pins.")
 
 
 def _at_commit(name: str, playbook: str, hosts: tuple[str, ...], **declared: Any) -> dict[str, Any]:
@@ -440,6 +452,7 @@ def _apply(hosts: tuple[str, ...]) -> dict[str, Any]:
         recovery=["Run it again; each app converges to its pins."],
         fixes=["container-image-update"],
         readings=["apps.pull", "apps.receipt"],
+        delegates_to=[] if EDGE in hosts else [EDGE],
         title="Apply the apps' pins",
         verification=["Each app runs the image its Compose file pins."],
         words="Apply the apps at one commit",
@@ -525,20 +538,15 @@ def _applying(person: Principal, host: str) -> None:
 
 def released_elsewhere(person: Principal, app: str) -> None:
     """The applier's last pull on the server, asked by ``person`` an hour
-    ago, which refused a commit moving only ``app``: another playbook
-    releases it there, so the pull names every app but it."""
+    ago, of a commit moving only ``app``: another playbook releases it
+    there, so the pull left every app it states as it ran."""
 
-    why = f"compose/{app} changed, which {MACHINE} does not release"
-    refused = Ended(
-        Ending.TASK_FAILED,
-        events=(("Fetch the commit", "ok", ""), ("Stop before anything is released", "failed", why)),
-        readings={
-            "apps.pull": [
-                {**release, "result": "refused", "changed": False, "health": f"refused: {why}"}
-                for release in RELEASES
-                if release["project"] != app
-            ]
-        },
+    revision = hexed("apps", app, length=40)
+    others = [{**release, "changed": False} for release in RELEASES if release["project"] != app]
+    unmoved = Ended(
+        Ending.SUCCEEDED,
+        events=(("Fetch the commit", "ok", ""), ("Keep each app that runs as the commit says", "ok", "")),
+        readings={"apps.pull": others, "apps.receipt": [_receipt(revision, others)]},
     )
     _freed(MACHINE)
     with numbered(_ELSEWHERE):
@@ -547,9 +555,9 @@ def released_elsewhere(person: Principal, app: str) -> None:
             MACHINE,
             person,
             timedelta(hours=1),
-            _reported(refused),
+            _reported(unmoved),
             approver=person,
-            parameters={"revision": hexed("apps", app, length=40)},
+            parameters={"revision": revision},
         )
 
 
@@ -582,14 +590,22 @@ HOST_REVISION = _commit("Preview host.yml at each head of main.")
 EARLIER_HEAD = hexed("playbooks", "earlier head", length=40)
 NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
 PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
+_ROLE_CHANGED = "Rotate the journal by size (#42)"
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
 _UNTOLD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/untold-head")
 _APPLYING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/applying-head")
+_ASKED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/asked-head")
+_BARRED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/barred-head")
 _STALE = uuid5(NAMESPACE_URL, "https://example.com/stale-preview")
 # An app's Compose file, which the pull releases and no playbook reads, and
 # the role host.yml plays.
 RELEASED = "compose/photos/compose.yaml"
 HOST_ROLE = "roles/host/tasks/main.yml"
+APPS_ROLE = "roles/apps/tasks/main.yml"
+# The apps the newest head changes where the playbooks' repository holds them, one on each machine.
+CHANGED_APPS = ("forgejo", EDGE_CONTAINER)
+# One HQ knows no release of.
+UNREAD_APP = "relay"
 _ROLE = {HOST_ROLE: "changed"}
 DISK_ROLE = "roles/disk/tasks/main.yml"
 
@@ -605,21 +621,22 @@ def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
         recovery=["Run it again at the same commit; each task converges."],
         readings=["host.recap"],
         previews_head=True,
-        paths=["**", "!compose/photos/**"],
+        paths=["**", "!compose/photos/**", f"!{APPS_ROLE}"],
         title="Apply host.yml at a commit",
         verification=["host.yml ends with no task failed."],
         words="Apply host.yml at one commit",
     )
 
 
-def _host_catalog(revision: str, **changed: str) -> dict[str, Any]:
+def _host_catalog(revision: str, *also: dict[str, Any], **changed: str) -> dict[str, Any]:
     """The example repository at ``revision`` with the procedure HQ previews
-    at each head, its files by their object ids, each of ``changed`` (a
+    at each head and those of ``also``, its files by their object ids, each of ``changed`` (a
     path's object by its name) moved since the commit it was adopted at."""
 
     procedures = (
         *(_moved(procedure, declared={"paths": ["**", "!compose/**"]}) for procedure in PROCEDURES),
         _host_apply((MACHINE,)),
+        *also,
     )
     moved = {RELEASED: "", **changed}
     return catalog(
@@ -627,67 +644,188 @@ def _host_catalog(revision: str, **changed: str) -> dict[str, Any]:
     )
 
 
-def _read_again(at: datetime) -> None:
-    """The sweep of the repositories a scan stored or an adoption asked for
-    at ``at``, answering that ask, which previews the head where it changes
-    what a playbook reads or the playbook was adopted anew."""
+def _source_read() -> None:
+    """The playbooks' repository read at the commit its playbook was adopted from."""
 
-    asked = ReadRequest.objects.filter(kind=REPOSITORY_KIND)
-    if not asked.exists():
-        raise RuntimeError("A sweep of the repositories ran that nothing asked for.")
-    asked.delete()
-    hq = internal_principal(doors.CONTROLLER)
-    with (
-        stamped(lambda *_: {"created_at": at}),
-        doors.controller("sweep"),
-        bindings.audit_operation(operation=PREVIEW_HEAD, principal=hq),
-    ):
-        preview_heads(principal=hq)
+    known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
+    read = {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}", "history": []}
+    amend(REPOSITORY_KIND, read)
+    _head_read(HOST_REVISION, "Preview host.yml at each head of main (#40)")
 
 
-def _heads_previewed(person: Principal, ended: Ended) -> None:
+def _head_read(head: str, subject: str, *apps: str) -> None:
+    amend(
+        REPOSITORY_KIND,
+        change=lambda each: {**each, **landed(each, head, subject, *apps)},
+        repository=SOURCE_REPOSITORY,
+    )
+
+
+def _apps_beside(person: Principal, *unread: str) -> None:
+    """The apps' Compose files held beside the playbooks, and each machine's
+    apps released at the commit the playbooks were adopted from, but
+    ``unread`` on the edge machine (``_edge_released``)."""
+
+    held = [f"compose/{app}/compose.yaml" for app, _ports, _image in EDGE_CONTAINERS]
+    amend(REPOSITORY_KIND, change={"compose": []}, repository="example/homelab")
+    amend(
+        REPOSITORY_KIND,
+        change=lambda each: {**each, "compose": [*each["compose"], *held]},
+        repository=SOURCE_REPOSITORY,
+    )
+    amend(STACK_KIND, *({**docker.stack(app), "host": EDGE} for app, _ports, _image in EDGE_CONTAINERS))
+    _freed(EDGE)
+    ended = _reported(released(CHANGED_APPS[0], HOST_REVISION))
+    _release_ran(person, MACHINE, HOST_REVISION, timedelta(hours=18), ended)
+    _edge_released(person, HOST_REVISION, timedelta(hours=17), *unread)
+
+
+def _edge_released(person: Principal, revision: str, ago: timedelta, *unread: str) -> None:
+    """The edge machine's apps released ``ago`` at ``revision``, and each of ``unread``, which HQ knows no release of, not."""
+
+    said = {**RELEASES[-1], "changed": False}
+    apps = [{**said, "project": app, "service": app, "image": image} for app, _ports, image in EDGE_CONTAINERS]
+    apps += [{**said, "project": app, "service": app, "result": "failed"} for app in unread]
+    readings = {"apps.pull": apps, "apps.receipt": [_receipt(revision, apps)]}
+    _release_ran(person, EDGE, revision, ago, _reported(Ended(Ending.SUCCEEDED, readings=readings)))
+
+
+def _release_ran(
+    person: Principal, host: str, revision: str, ago: timedelta, ended: Callable[[OperationRequest], None]
+) -> None:
+    """``person``'s own run of the playbook that releases apps, on ``host`` at ``revision``."""
+
+    manifest = operation_registry()[APPS_APPLY]
+    _asked(manifest, host, person, ago, ended, approver=person, parameters={"revision": revision})
+
+
+def _heads_previewed(person: Principal, ended: Ended, *, releases: bool = False, unread: tuple[str, ...] = ()) -> None:
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, and HQ's own preview ended as ``ended`` at the head before the
-    newest and again at the newest, which changed its role and was adopted."""
+    newest and again at the newest, which changed its role and was adopted;
+    given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``."""
 
-    _adopt(
-        _scanned("example-scan-host-apply", _host_catalog(HOST_REVISION), "Read the playbooks.", timedelta(days=1)),
-        person,
-    )
+    also = (_apply((MACHINE, EDGE)),) if releases else ()
+    found = _host_catalog(HOST_REVISION, *also)
+    _adopt(_scanned("example-scan-host-apply", found, "Read the playbooks.", timedelta(days=1)), person)
     _freed(MACHINE)
-    known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
-    amend(REPOSITORY_KIND, {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}"})
+    _source_read()
+    if releases:
+        _apps_beside(person, *unread)
     previews = OperationRequest.objects.filter(
         resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
     )
-    for head, ago, changed in ((EARLIER_HEAD, timedelta(hours=6), {}), (NEWEST_HEAD, timedelta(hours=3), _ROLE)):
-        amend(REPOSITORY_KIND, change={"head": {"sha": head}}, repository=SOURCE_REPOSITORY)
-        scan = _scanned(f"example-scan-{head}", _host_catalog(head, **changed), "Read the playbooks.", ago)
+    for head, subject, ago, changed in (
+        (EARLIER_HEAD, "Keep the journal for 30 days (#41)", timedelta(hours=6), {}),
+        (NEWEST_HEAD, _ROLE_CHANGED, timedelta(hours=3), _ROLE),
+    ):
+        _head_read(head, subject, *(CHANGED_APPS if releases and changed else ()))
+        scan = _scanned(f"example-scan-{head}", _host_catalog(head, *also, **changed), "Read the playbooks.", ago)
         if changed:
             if [change.key for change in judged(scan.result["proposal"]).changes] != [HOST_APPLY]:
                 raise RuntimeError("A change to the role host.yml plays waits to adopt more than its playbook.")
             _adopt(scan, person)
-        _read_again(scan.created_at)
         run = previews.get()
         OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
         _carry_out(run, scan.created_at, _reported(ended))
 
 
-def head_applying(person: Principal) -> None:
+def head_applying(person: Principal, stand: str) -> None:
     """HQ's preview of the newest head passed with changes
     (``_heads_previewed``), and the apply ``person`` pressed from it four
-    minutes ago runs on the server."""
+    minutes ago runs on the server while ``stand`` is "applying" or failed
+    ("apply-failed"); else it is done, and the release of the apps that head
+    changes stands as ``stand`` says: under way, done, failed, failed and
+    then run by hand on each machine ("release-settled"), or refused for what
+    happens while the apply runs."""
+
+    failed = _reported(released("jellyfin", NEWEST_HEAD, failed=CHANGED_APPS[0]))
+    releases = {
+        "releasing": _working(((PULL_TASK, "started", ""),)),
+        "released": _reported(released(CHANGED_APPS[0], NEWEST_HEAD)),
+        "release-failed": failed,
+        "release-settled": failed,
+    }
+    refuses = {
+        "release-readopted": lambda: _releaser_moved(person),
+        "release-unnamed": lambda: _edge_released(person, HOST_REVISION, timedelta(minutes=3), UNREAD_APP),
+    }
+    with numbered(_APPLYING_HEAD):
+        _heads_previewed(person, HOST_CHANGES, releases=stand != "applying")
+        run = _applied_from(_previews().latest("created_at"), person)
+        at, began = run.created_at, _working(((HOST_TASK, "started", ""),))
+        if stand in refuses:
+            _carry_out(run, at, began)
+            refuses[stand]()
+        _carry_out(
+            run,
+            at,
+            {"applying": began, "apply-failed": _reported(HOST_FAILED)}.get(stand, _reported(HOST_APPLIED)),
+        )
+        if stand in releases:
+            release = OperationRequest.objects.get(instance=run.instance, resource__key=resource_key(APPS_APPLY))
+            _carry_out(release, timezone.now() - timedelta(minutes=1), releases[stand])
+        if stand == "release-settled":
+            by_hand = _reported(released(CHANGED_APPS[0], NEWEST_HEAD))
+            _release_ran(person, MACHINE, NEWEST_HEAD, timedelta(seconds=30), by_hand)
+            _edge_released(person, NEWEST_HEAD, timedelta(seconds=20))
+
+
+def _applied_from(preview: OperationRequest, person: Principal) -> OperationRequest:
+    """The apply ``person`` pressed four minutes ago from ``preview``."""
+
+    at = timezone.now() - timedelta(minutes=4)
+    with stamped(lambda *_: {"created_at": at}), doors.request(f"/commands/{APPLY_PREVIEW}/"):
+        asked = {"operation_id": str(preview.pk)}
+        answer = _ran(APPLY_PREVIEW, asked, principal=person, key=f"example-apply-{preview.pk}")
+    OperationRequest.objects.filter(pk=answer["operation"]["id"]).update(created_at=at, updated_at=at)
+    return OperationRequest.objects.get(pk=answer["operation"]["id"])
+
+
+def _releaser_moved(person: Principal) -> None:
+    """The playbook that releases apps adopted anew, at a commit that changes its role alone."""
+
+    procedures, moved = SourceProposal.objects.latest("pk").procedures, {**_ROLE, APPS_ROLE: "changed"}
+    found = _host_catalog(hexed("playbooks", "releaser moved", length=40), *procedures[-1:], **moved)
+    _adopt(_scanned("example-scan-releaser", found, "Read the playbooks.", timedelta(minutes=70)), person)
+
+
+def head_barred(person: Principal) -> None:
+    """The agent's apply of the newest head (``head_asked``) approved by
+    ``person`` and done, the agent barred from releasing apps meanwhile."""
+
+    head_asked(person)
+    with numbered(_BARRED_HEAD):
+        held = ApprovalRequest.objects.filter(capability=APPLY_PREVIEW).latest("created_at")
+        with doors.page("approvals:request", approval_id=held.pk):
+            answer = _ran(APPROVE, {"approval_id": str(held.pk)}, principal=person, key="example-approve-head")
+        run = OperationRequest.objects.get(pk=answer["result"]["operation"]["id"])
+        ruled(None, capability_name(APPS_APPLY), CapabilityRule.Rule.DENY)
+        _carry_out(run, run.created_at, _reported(HOST_APPLIED))
+
+
+def head_asked(person: Principal) -> None:
+    """HQ's preview of the newest head passed with changes
+    (``_heads_previewed``) since ``person`` last applied the playbook, and the
+    agent's apply of it, with the release of the apps it changes, is held."""
+
+    agent = token_principal(CLAIMS, MCP_INTERFACE)
+    with numbered(_ASKED_HEAD):
+        _heads_previewed(person, HOST_CHANGES, releases=True)
+        manifest, ago, at = operation_registry()[HOST_APPLY], timedelta(hours=20), {"revision": HOST_REVISION}
+        _asked(manifest, MACHINE, person, ago, _reported(DONE), approver=None, parameters=at)
+        with doors.mcp():
+            observe(agent)
+            asked = {"operation_id": str(_previews().latest("created_at").pk)}
+            doors.held(run_capability(APPLY_PREVIEW, asked, principal=agent, idempotency_key="example-apply-head"))
+
+
+def head_unread(person: Principal) -> None:
+    """HQ's preview of the newest head passed with changes, for ``person`` to
+    apply, the edge machine releasing an app HQ knows no release of."""
 
     with numbered(_APPLYING_HEAD):
-        _heads_previewed(person, HOST_CHANGES)
-        preview = _previews().latest("created_at")
-        at = timezone.now() - timedelta(minutes=4)
-        with stamped(lambda *_: {"created_at": at}), doors.request(f"/commands/{APPLY_PREVIEW}/"):
-            asked = {"operation_id": str(preview.pk)}
-            answer = _ran(APPLY_PREVIEW, asked, principal=person, key=f"example-apply-{preview.pk}")
-        run = OperationRequest.objects.get(pk=answer["operation"]["id"])
-        OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
-        _carry_out(run, at, _working((("Start the host unit for the revision and wait for it to end", "started", ""),)))
+        _heads_previewed(person, HOST_CHANGES, releases=True, unread=(UNREAD_APP,))
 
 
 def head_untold(person: Principal) -> None:
@@ -716,10 +854,9 @@ def head_superseded(person: Principal) -> None:
             parameters={"revision": NEWEST_HEAD},
             check=True,
         )
-        amend(REPOSITORY_KIND, change={"head": {"sha": PINNED_HEAD}}, repository=SOURCE_REPOSITORY)
+        _head_read(PINNED_HEAD, "Pin the relay to 1.9.1 (#43)")
         pinned = _host_catalog(PINNED_HEAD, **_ROLE, **{RELEASED: "pinned"})
         scan = _scanned("example-scan-pinned", pinned, "Read the playbooks.", timedelta(minutes=30))
-        _read_again(scan.created_at)
     if _previews().filter(state=OperationRequest.State.QUEUED).exists() or judged(scan.result["proposal"]).changes:
         raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")
 
@@ -727,7 +864,7 @@ def head_superseded(person: Principal) -> None:
 def _head_waits(person: Principal) -> OperationRequest:
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, then a head that changes the role it plays, scanned, its change
-    waiting for a person: the sweep that read it previews nothing, since
+    waiting for a person: HQ previews nothing of it, since
     adopting or rejecting the change would replace that preview. The scan."""
 
     _adopt(
@@ -735,16 +872,14 @@ def _head_waits(person: Principal) -> OperationRequest:
         person,
     )
     _freed(MACHINE)
-    known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
-    amend(REPOSITORY_KIND, {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}"})
-    amend(REPOSITORY_KIND, change={"head": {"sha": NEWEST_HEAD}}, repository=SOURCE_REPOSITORY)
+    _source_read()
+    _head_read(NEWEST_HEAD, _ROLE_CHANGED)
     scan = _scanned(
         "example-scan-stale",
         _host_catalog(NEWEST_HEAD, **{HOST_ROLE: "changed"}),
         "Read the playbooks.",
         timedelta(hours=2),
     )
-    _read_again(scan.created_at)
     if _previews().exists():
         raise RuntimeError("HQ previewed a head whose change to its playbook waits for a person.")
     return scan
@@ -766,9 +901,9 @@ def head_previewed_then_adopted(person: Principal) -> None:
     """A head whose change to the procedure HQ previews at each head waits
     (``_head_waits``), previewed by ``person``, the preview passing with
     changes, and the change ``person`` adopted only after it, so the
-    preview ran the playbook as adopted before. The sweep the adoption
-    asks for previews the head again as HQ, at the playbook as adopted
-    now, and that preview passes with changes."""
+    preview ran the playbook as adopted before. The adoption previews the
+    head again as HQ, at the playbook as adopted now, and that preview
+    passes with changes."""
 
     with numbered(_STALE):
         scan = _head_waits(person)
@@ -784,7 +919,6 @@ def head_previewed_then_adopted(person: Principal) -> None:
         )
         _adopt(scan, person)
         adopted_at = scan.created_at + timedelta(hours=1)
-        _read_again(adopted_at)
         run = _previews().get(state=OperationRequest.State.QUEUED)
         OperationRequest.objects.filter(pk=run.pk).update(created_at=adopted_at, updated_at=adopted_at)
         _carry_out(run, adopted_at, _reported(HOST_CHANGES))
@@ -967,7 +1101,8 @@ def unattended() -> None:
             key=automation_heartbeat(profile), defaults={"value": {}, "observed_at": then}
         )
     work = OperationRequest.objects.filter(action__in=AUTOMATION_WORK, claimed_at__gt=then)
-    work.update(claimed_at=then, lease_expires_at=then)
+    OperationLease.objects.filter(operation__in=work).update(expires_at=then)
+    work.update(claimed_at=then)
 
 
 # The id the agent's runs are found by, as an investigation's would be.
@@ -990,6 +1125,8 @@ class Ended:
     ending: Ending
     message: str = ""
     events: Events = ()
+    # The machine each task that was delegated acted on, by the task.
+    delegated: Mapping[str, str] = frozendict()
     # The readings its playbook stated on its machine, by kind (``RunStated``).
     readings: dict[str, list[dict[str, Any]]] | None = None
     # What its playbook wrote of what it changes on its machine (``RunPreview``).
@@ -998,18 +1135,21 @@ class Ended:
     left_out: str = ""
 
 
-def _events(host: str, events: Events) -> list[RunEvent]:
-    return [
-        RunEvent(
-            host=host,
+def _events(host: str, events: Events, delegated: Mapping[str, str] = frozendict()) -> list[RunEvent]:
+    found = []
+    for task, outcome, said, *warned in events:
+        event = RunEvent(
+            host=delegated.get(task, host),
             task=task,
             outcome=TaskOutcome(outcome),
             message=said,
             warnings=[line for lines in warned for line in lines],
             data="",
         )
-        for task, outcome, said, *warned in events
-    ]
+        if task in delegated:
+            event["ran_for"] = host
+        found.append(event)
+    return found
 
 
 # How the server's past runs ended, as their worker reported it: a playbook
@@ -1119,6 +1259,22 @@ RELEASES = [
         ),
     )
 ]
+
+
+def _receipt(revision: str, pulled: Iterable[dict[str, Any]], *, unit: str = "success") -> dict[str, Any]:
+    """The machine's pull of ``revision``, its unit ended as ``unit``, as the
+    applier states it of what it ``pulled``: every app the machine releases."""
+
+    pulled = tuple(pulled)
+    return {
+        "revision": revision,
+        "last_attempt": revision,
+        "ok": all(each["result"] == "ok" for each in pulled),
+        "unit_result": unit,
+        "releases": sorted({each["project"] for each in pulled}),
+    }
+
+
 APPLIED = Ended(
     Ending.SUCCEEDED,
     events=(
@@ -1129,7 +1285,7 @@ APPLIED = Ended(
     ),
     readings={
         "apps.pull": RELEASES,
-        "apps.receipt": [{"revision": APPLY_REVISION, "last_attempt": APPLY_REVISION, "ok": True}],
+        "apps.receipt": [_receipt(APPLY_REVISION, RELEASES)],
     },
 )
 UPGRADED = Ended(
@@ -1165,18 +1321,25 @@ ENDS_WELL = {
     APPS_APPLY: APPLIED,
     "homelab.reboot_verify": _came_back(timedelta(days=40)),
 }
+HOST_TASK = "Start the host unit for the revision and wait for it to end"
+# An apply of the host playbook that changed the server, and one whose unit failed there.
+HOST_APPLIED = Ended(Ending.SUCCEEDED, events=((HOST_TASK, "changed", ""),))
+HOST_FAILED = Ended(
+    Ending.TASK_FAILED,
+    events=((HOST_TASK, "failed", "The unit ended with exit code 2."),),
+)
 # HQ's preview of the host playbook, stopped as it read the recap, and one that says nothing would change.
 HOST_PREVIEW_FAILED = Ended(
     Ending.TASK_FAILED,
     events=(
-        ("Start the host unit for the revision and wait for it to end", "ok", ""),
+        (HOST_TASK, "ok", ""),
         ("State what host.yml said for HQ", "failed", "The recap could not be read."),
     ),
 )
 HOST_IN_SYNC = Ended(
     Ending.SUCCEEDED,
     events=(
-        ("Start the host unit for the revision and wait for it to end", "ok", ""),
+        (HOST_TASK, "ok", ""),
         ("State what host.yml said for HQ", "ok", ""),
     ),
     readings={"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]},
@@ -1185,6 +1348,7 @@ HOST_IN_SYNC = Ended(
 HOST_CHANGES = Ended(
     Ending.SUCCEEDED,
     events=HOST_IN_SYNC.events,
+    preview=PREVIEW,
     readings={"host.recap": [{"host": MACHINE, "ok": 37, "changed": 3, "unreachable": 0, "failed": 0}]},
 )
 # HQ's preview of the host playbook that passed, what it stated past the bridge's bounds.
@@ -1405,18 +1569,36 @@ def started(run: OperationRequest, events: Events) -> None:
     run.refresh_from_db()
 
 
-def released(app: str, revision: str, image: str = "") -> Ended:
-    """The applier's pull of ``revision`` that released ``app`` alone, on
-    ``image`` where a registry publishes it, each other app left as it ran."""
+# The task that pulls, delegated to the machine that plays the server's pull.
+PULL_TASK = "Start the pull unit and wait for it to end"
 
-    moved = {"changed": True, **({"image": image} if image else {})}
+
+def released(app: str, revision: str, image: str = "", *, unit: str = "success", failed: str = "") -> Ended:
+    """The applier's pull of ``revision`` that released ``app`` alone, on
+    ``image`` where a registry publishes it, each other app left as it ran,
+    its unit ended as ``unit``; one whose app ``failed`` did not start failed
+    for that app, and its run with it."""
+
+    moved: dict[str, Any] = {"changed": True, **({"image": image} if image else {})}
+    fell: dict[str, Any] = {
+        "result": "failed",
+        "health": "failed: exited with code 1",
+        "image": "",
+        "running_digest": "",
+    }
+    pulled = [
+        {**each, "changed": False, **{app: moved, failed: fell}.get(str(each["project"]), {})} for each in RELEASES
+    ]
+    unproven = (("Require the pull to have proven every app", "failed", f"{failed}: exited with code 1"),)
     return Ended(
-        Ending.SUCCEEDED,
-        events=(("Fetch the commit", "ok", ""), (f"Release {app}", "changed", "Released.")),
-        readings={
-            "apps.pull": [{**each, **(moved if each["project"] == app else {"changed": False})} for each in RELEASES],
-            "apps.receipt": [{"revision": revision, "last_attempt": revision, "ok": True}],
-        },
+        Ending.TASK_FAILED if failed else Ending.SUCCEEDED,
+        events=(
+            (PULL_TASK, "changed", ""),
+            (f"Release {app}", "changed", "Released."),
+            *(unproven if failed else ()),
+        ),
+        delegated={PULL_TASK: EDGE},
+        readings={"apps.pull": pulled, "apps.receipt": [_receipt(revision, pulled, unit=unit)]},
     )
 
 
@@ -1507,7 +1689,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
         _claimed(run)
         host = run.input["hosts"][0]
         with doors.controller("renew"):
-            renew_operation(str(run.pk), controller_id=WORKER, events=_events(host, ended.events))
+            renew_operation(str(run.pk), controller_id=WORKER, events=_events(host, ended.events, ended.delegated))
         failed = next((task for task, outcome, *_ in ended.events if outcome == "failed"), "")
         report = ControllerReport(
             success=ended.ending == Ending.SUCCEEDED,
@@ -1562,14 +1744,15 @@ def _working(events: Events) -> Callable[[OperationRequest], None]:
         _claimed(run)
         with doors.controller("renew"):
             renew_operation(str(run.pk), controller_id=WORKER, events=_events(run.input["hosts"][0], events))
-        OperationRequest.objects.filter(pk=run.pk).update(lease_expires_at=timezone.now() + WORKING_LEASE)
+        OperationLease.objects.filter(operation=run).update(expires_at=timezone.now() + WORKING_LEASE)
 
     return carry_out
 
 
 def _lapse(run: OperationRequest) -> None:
     lapsed = timezone.now() - timedelta(minutes=10)
-    OperationRequest.objects.filter(pk=run.pk).update(claimed_at=lapsed - timedelta(minutes=5), lease_expires_at=lapsed)
+    OperationRequest.objects.filter(pk=run.pk).update(claimed_at=lapsed - timedelta(minutes=5))
+    OperationLease.objects.filter(operation=run).update(expires_at=lapsed)
 
 
 def _times(pk, at) -> tuple[datetime, datetime]:

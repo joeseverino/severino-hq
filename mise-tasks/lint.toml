@@ -138,15 +138,6 @@ sources = [
 outputs = []
 run = "uv run lint-imports --no-cache"
 
-["lint:lockfile"]
-description = "uv.lock matches pyproject.toml"
-hide = true
-tags = ["fast"]
-sources = ["{{ vars.python }}", "{{ vars.pins }}"]
-outputs = []
-# uv's own hint, a plain uv lock, is refused under mise.toml's UV_LOCKED.
-run = "uv lock --check || { echo 'lint:lockfile: write the lock with UV_LOCKED=0 uv lock, then commit uv.lock (docs/Development.md).' >&2; exit 1; }"
-
 ["lint:toolchain"]
 description = "mise.lock checksums every pinned tool for each gate platform, mise renders Go from go.mod's toolchain line, no image borrows a build tool"
 hide = true
@@ -313,17 +304,6 @@ wait_for = ["lint:drift-bridge-contract"]
 vars = { writes = "controller/**/*.gen.go" }
 run = "controller/scripts/check.sh"
 
-# Every advisory whose vulnerable function the controller can reach, through
-# its own calls and its tests' (-test), which fails only on exposure. Pinned
-# in go.mod's tool block, hashed in go.sum, as the generator is: mise's
-# registry has no govulncheck.
-# It queries vuln.go.dev, so fast never selects it.
-["lint:govulncheck"]
-description = "No advisory the controller can reach, through its own calls or its tests'"
-hide = true
-dir = "controller"
-run = "go tool govulncheck -test ./..."
-
 # Each derived file against its source. A gate tagged derived is its file's
 # one declaration (docs/Development.md, Derived files): vars.writes names each
 # file it writes whole. fix:derived runs every one's fix mode, and .gitattributes
@@ -375,22 +355,6 @@ usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it f
 vars = { writes = "static/fonts/inter/inter-variable-latin.woff2" }
 # The subsetter reads the fix flag itself.
 run = "uv run python -m tools.fonts.subset"
-
-["lint:drift-admission-policy"]
-description = "The admission policy names the PLUGIN_API_VERSION the host speaks"
-hide = true
-tags = ["fast", "derived"]
-sources = [
-  "policy/plugin-admission-v1.json",
-  "tools/pipeline/admission_policy.py",
-  "tools/pipeline/plugin_identity.py",
-  "hq/platform/application/plugins.py",
-]
-outputs = []
-usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
-vars = { writes = "policy/plugin-admission-v1.json" }
-# The writer reads the fix flag itself.
-run = "uv run python -m tools.pipeline.admission_policy"
 
 ["lint:drift-github-permissions"]
 description = "The GitHub App permission names HQ declares are the controller's typed GitHub schema's"

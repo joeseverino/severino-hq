@@ -62,8 +62,8 @@ OBSERVATIONS = (
         describe=lambda record: _WORDS.get(record.outcome, ""),
         relation="Logged in to by",
         read_by="runner",
-        # Once an hour: a key authorized since shows within the hour, and one
-        # refused try an hour never trips a host's ban on failed logins.
-        every=timedelta(hours=1),
+        # While every machine lets its login in: until then, and once what
+        # they rest on changes, they are tried sooner (``automation_logins.next_try``).
+        every=timedelta(days=1),
     ),
 )

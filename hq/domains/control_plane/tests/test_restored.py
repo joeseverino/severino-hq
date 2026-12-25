@@ -14,7 +14,7 @@ from django.utils import timezone
 from hq.platform.application.agent_access import agents_paused
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.resource_operations import enqueue
-from hq.platform.core.testing import declare, managing_everything
+from hq.platform.core.testing import claimed, declare, managing_everything
 
 from ..models import OperationRequest, ReadRequest
 from ..providers import enabled_controller_actions
@@ -35,7 +35,7 @@ class RestoredTests(TestCase):
         managing_everything()
         lapsed = timezone.now() - timedelta(days=3)
         self.asked("queued")
-        self.asked("claimed", state="claimed", claimed_by="example", lease_expires_at=lapsed, attempt_count=1)
+        self.asked("claimed", **claimed(until=lapsed), attempt_count=1)
         ReadRequest.objects.create()
         Session.objects.create(session_key="example", session_data="", expire_date=timezone.now() + timedelta(days=1))
         said = StringIO()

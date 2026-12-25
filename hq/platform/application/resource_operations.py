@@ -17,7 +17,7 @@ from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
-from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
@@ -39,6 +39,7 @@ from .infrastructure import (
     save_managed_resource,
     suggest_key,
 )
+from .json_schemas import MESSAGE
 from .record_errors import HostRefusal, PolicyError
 from .records.saves import Created, held
 from .run_outcome import OUTCOME, Ending, ended_as
@@ -59,16 +60,18 @@ lazy from .labels import dotted
 lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
-lazy from .run_evidence import run_said
+lazy from .run_evidence import RUN_EVENTS, STATED, run_said
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
+
+type AskReason = Annotated[str, Describe(api="Why it is done, kept with the operation it queues.")]
 
 
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
-    reason: Annotated[str, Field(title="Why"), Describe(api="Why it is done, kept with the operation it queues.")] = ""
+    reason: Annotated[AskReason, Field(title="Why")] = ""
 
 
 # The reconcile a save queues, which every answer built on a save carries.
@@ -153,7 +156,8 @@ def serialize_operation(operation: OperationRequest, run: WorkRun | None = None)
         "requested_interface": run.by.interface,
         # A condition the controller reported is the part's shape.
         "condition": cast(ConditionPart | None, next(iter(holding(result.get("conditions"))), None)),
-        "result": shown_result(result),
+        # Its tasks and readings are the row's own ``events`` and ``stated``.
+        "result": {key: said for key, said in shown_result(result).items() if key not in (RUN_EVENTS, STATED)},
     }
 
 
@@ -187,7 +191,7 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
 
     last: dict[tuple[Any, str], tuple[Any, ...]] = {}
     kept: list[OperationRequest] = []
-    for operation in reversed(list(operations.select_related("resource")[:HISTORY_WINDOW])):
+    for operation in reversed(list(operations.select_related("resource", "lease")[:HISTORY_WINDOW])):
         key = (operation.resource_id, operation.action)
         said = signature(operation)
         repeats = (
@@ -228,6 +232,14 @@ REPLACES = "replaces"
 THEN = "then"
 # The key of what an operation's step said once HQ refused to queue it (``refusal``).
 REFUSED = "refused"
+
+
+@MESSAGE
+class RoutesInput(TypedDict):
+    """What a claimed approval of a tailnet device's routes binds to, as it was asked for."""
+
+    routes: list[str]
+    """The routes to approve, beside those approved already, and no other."""
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
@@ -337,7 +349,13 @@ CALLED_OFF = {
 
 # Every route back to the queue relinquishes the entire claim, including
 # the attempt id under which its worker can ask for the same lease again.
-RELEASED = {"claimed_by": "", "claimed_at": None, "lease_expires_at": None, "claim_attempt": ""}
+RELEASED = {"claimed_by": "", "claimed_at": None, "lease": None, "claim_attempt": ""}
+
+
+def drop_leases(*let_go: int | None) -> None:
+    """Delete each lease of ``let_go``, by its id, once no claim holds it."""
+
+    OperationLease.objects.filter(pk__in=[each for each in let_go if each is not None]).delete()
 
 
 def end(
@@ -360,7 +378,7 @@ def end(
     """
 
     now = timezone.now()
-    ended_at = min(now, operation.lease_expires_at or now) if lapsed else now
+    ended_at = min(now, operation.lease.expires_at) if lapsed and operation.lease else now
     if operation.completed_at:
         reopen(operation)
     outcome = result.get(OUTCOME) or {}
@@ -378,10 +396,11 @@ def end(
         "routine": routine,
         "completed_at": ended_at,
         "updated_at": now,
-        **(RELEASED if given_back else {"lease_expires_at": None}),
+        **(RELEASED if given_back else {"lease": None}),
         **({} if lapsed else {"claim_attempt": ""}),
     }
     OperationRequest.objects.filter(pk=operation.pk).update(**fields)
+    drop_leases(operation.lease_id)
     for name, value in fields.items():
         setattr(operation, name, value)
     word = operation.get_state_display()
@@ -427,9 +446,11 @@ def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
         call_off(operation)
         return
     fields = {**RELEASED, "state": OperationRequest.State.QUEUED, "result": result}
+    lease = operation.lease_id
     for name, value in fields.items():
         setattr(operation, name, value)
     operation.save(update_fields=tuple(fields))
+    drop_leases(lease)
 
 
 # What queued work an ask for its record as it stands replaced says it ended as.
@@ -740,14 +761,16 @@ def request_lifecycle(
     consented: Consented,
     current: ManagedResource,
     action: OperationRequest.Action,
+    carries: dict[str, Any] | None = None,
 ) -> OperationAsked:
-    """Ask the controller for ``action``, one of the verbs a person presses on a declaration."""
+    """Ask the controller for ``action``, one of the verbs a person presses
+    on a declaration, with what its worker reads beside it in ``carries``."""
 
     resource = held(current)
     # Which verbs exist is the capability registry's to say, so a verb the
     # controller does not implement is refused here rather than queued for
     # work nothing will claim.
-    result = _queue_operation(resource, command, consented=consented, action=action)
+    result = _queue_operation(resource, command, consented=consented, action=action, carries=carries)
     # The page that asked for a lifecycle verb shows the state the sweep last
     # read, so the run that applies it reads the kind again after it, rather
     # than leaving the old state up until the cadence comes round. Only a kind
@@ -786,7 +809,7 @@ ALLOW_UPLOADS = "infrastructure.resource.uploads.allow"
 # The capability that asks for each verb, so a page asks for one by its verb
 # and runs it through the capability runner like every other caller. A run is
 # asked through its procedure's own command (``automation_runs.capability_name``).
-ACTION_CAPABILITY = {
+ACTION_CAPABILITY: dict[OperationRequest.Action, str] = {
     OperationRequest.Action.RECONCILE: "infrastructure.resource.reconcile",
     OperationRequest.Action.RENEW: "certificate.renew",
     OperationRequest.Action.DELETE: "infrastructure.resource.remove",

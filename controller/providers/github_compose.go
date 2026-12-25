@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"path"
 	"slices"
@@ -28,7 +29,10 @@ import (
 // directory per app.
 const githubApps = "compose"
 
-var githubComposeKept = api.MustLimit("GitHubRepositoryRecord", "properties", "compose", "maxItems")
+var (
+	githubComposeKept = api.MustLimit("GitHubRepositoryRecord", "properties", "compose", "maxItems")
+	githubHistoryKept = api.MustLimit("GitHubRepositoryRecord", "properties", "history", "maxItems")
+)
 
 // optedIn is whether a project opts the repository in to dependency updates,
 // as HQ's update plan names it.
@@ -39,11 +43,11 @@ func (g *githubRepository) optedIn() bool {
 }
 
 // githubLayout is the apps part: the Compose files, the images they pin and
-// the apps built on their host.
+// the commits that changed them.
 type githubLayout struct {
 	compose []string
 	images  []runtime.ComposeImage
-	builds  []runtime.HostBuild
+	history []runtime.MainCommit
 	updater string
 }
 
@@ -62,9 +66,10 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 // same head, which fixes every file it reads, else read. A read fails whole
 // unless each app loaded or failed on its own files, so a layout HQ holds is
 // never one a transient failure cut short.
+// A commit is in its own history, so an empty one was never read.
 func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (githubLayout, error) {
-	if held := g.laidOut; held != nil && held.Head == head {
-		return githubLayout{compose: held.Compose, images: held.ComposeImages, builds: held.Builds}, nil
+	if held := g.laidOut; held != nil && held.Head == head && len(held.History) > 0 {
+		return githubLayout{compose: held.Compose, images: held.ComposeImages, history: held.History}, nil
 	}
 	compose, err := g.composeFiles(ctx, branch)
 	if err != nil {
@@ -76,7 +81,6 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 		files[app] = append(files[app], file)
 	}
 	layout := githubLayout{compose: compose, images: []runtime.ComposeImage{}}
-	built := []string{}
 	for _, app := range sortedKeys(files) {
 		// An app whose files do not load pins nothing HQ can say.
 		services, err := g.composedServices(ctx, app, files[app], head)
@@ -89,48 +93,61 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 		for _, name := range sortedKeys(services) {
 			service := services[name]
 			layout.images = append(layout.images, runtime.ComposeImage{Path: files[app][0], Service: name, Image: service.image, Build: service.build})
-			if service.build && !slices.Contains(built, app) {
-				built = append(built, app)
-			}
 		}
 	}
-	if layout.builds, err = g.builds(ctx, head, built); err != nil {
+	if layout.history, err = g.history(ctx, head, sortedKeys(files)); err != nil {
 		return githubLayout{}, err
 	}
 	return layout, nil
 }
 
-// builds is each app of built with the commits from the newest that changed
-// its directory to head: the head's history, one page of it, cut at that
-// commit. The default branch takes squash merges alone, so its history is one
-// line and those commits are exactly the revisions that build what the head
-// builds. An app whose last change is past that page is left out, since HQ
-// could not say which revisions build it.
-func (g *githubRepository) builds(ctx context.Context, head string, built []string) ([]runtime.HostBuild, error) {
-	found := []runtime.HostBuild{}
-	if len(built) == 0 {
-		return found, nil
+// githubHistory is a commit's newest history as the query answers it.
+type githubHistory struct {
+	Nodes []struct {
+		Oid             string `json:"oid"`
+		MessageHeadline string `json:"messageHeadline"`
+		Parents         struct {
+			Nodes []struct {
+				Oid string `json:"oid"`
+			} `json:"nodes"`
+		} `json:"parents"`
+	} `json:"nodes"`
+}
+
+// history is head's newest commits, each with the apps whose directory it
+// changed: one GraphQL query with an alias for each app's directory, which
+// costs one point of GraphQL's hour for up to 99 apps.
+func (g *githubRepository) history(ctx context.Context, head string, apps []string) ([]runtime.MainCommit, error) {
+	var declares, asks strings.Builder
+	variables := map[string]any{"head": head, "kept": githubHistoryKept}
+	for i, app := range apps {
+		fmt.Fprintf(&declares, ", $p%d: String!", i)
+		fmt.Fprintf(&asks, " a%d: history(first: $kept, path: $p%d) { nodes { oid } }", i, i)
+		variables[fmt.Sprintf("p%d", i)] = githubApps + "/" + app
 	}
-	history, err := json200(g.api.ReposListCommitsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListCommitsParams{Sha: &head, PerPage: new(githubListPage)}))
-	if err != nil {
-		return nil, err
+	query := `query($owner: String!, $name: String!, $head: String!, $kept: Int!` + declares.String() + `) {
+  repository(owner: $owner, name: $name) { object(expression: $head) { ... on Commit {
+    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` } } }
+}`
+	answer, err := queried[struct {
+		Object map[string]githubHistory `json:"object"`
+	}](ctx, g, githubRead, query, variables, "commit history")
+	found, at := []runtime.MainCommit{}, map[string]int{}
+	for i, node := range answer.Object["all"].Nodes {
+		commit := runtime.MainCommit{Sha: node.Oid, Subject: node.MessageHeadline, Parents: []string{}, Apps: []string{}}
+		for _, parent := range node.Parents.Nodes {
+			commit.Parents = append(commit.Parents, parent.Oid)
+		}
+		found, at[node.Oid] = append(found, commit), i
 	}
-	for _, app := range built {
-		last, err := json200(g.api.ReposListCommitsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListCommitsParams{Sha: &head, Path: new(githubApps + "/" + app), PerPage: new(1)}))
-		if err != nil {
-			return nil, err
+	for i, app := range apps {
+		for _, node := range answer.Object[fmt.Sprintf("a%d", i)].Nodes {
+			if place, kept := at[node.Oid]; kept {
+				found[place].Apps = append(found[place].Apps, app)
+			}
 		}
-		at := slices.IndexFunc(history, func(commit githubapi.Commit) bool { return len(last) > 0 && commit.Sha == last[0].Sha })
-		if at < 0 {
-			continue
-		}
-		build := runtime.HostBuild{App: app, Commits: []string{}}
-		for _, commit := range history[:at+1] {
-			build.Commits = append(build.Commits, commit.Sha)
-		}
-		found = append(found, build)
 	}
-	return found, nil
+	return found, err
 }
 
 // composeApp is the app a path's Compose file belongs to: a file directly in

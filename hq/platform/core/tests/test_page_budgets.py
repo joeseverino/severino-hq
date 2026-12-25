@@ -1,27 +1,91 @@
 """What a page costs over the bench estate: the same at any size, and nothing derived twice."""
 
 from collections import Counter
+from collections.abc import Callable
 from contextlib import closing
 from datetime import timedelta
+from functools import partial
 from http import HTTPStatus
 from itertools import count
+from typing import Any
+from uuid import UUID
 
+from django.db.models import QuerySet
 from django.test import Client, TestCase, override_settings, tag
 
-from hq.domains.control_plane.models import ProviderConnection
-from hq.platform.application import readings
+from hq.domains.analytics.models import RumDaily
+from hq.domains.control_plane.models import (
+    InboundEvent,
+    InboundFact,
+    InboundOutcome,
+    InboundSource,
+    OperationRequest,
+    ProviderConnection,
+    WorkflowInstance,
+)
+from hq.domains.jobs.models import Job
+from hq.platform.application import inbound_testing, readings
 from hq.platform.application.cadence import ask
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, forget
 from hq.platform.application.findings import rules, rules_testing
+from hq.platform.application.github_estate import repositories
+from hq.platform.application.host_work import prune_audit
+from hq.platform.application.resources import list_resource, resource_registry
+from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs, seeds
 from hq.platform.core.bench import Seeded, seed
 from hq.platform.core.bench_requests import pages
+from hq.platform.core.bindings import audit_operation
+from hq.platform.core.database import optimize
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.models import ServerError
+from hq.platform.core.models import AuditLog, ServerError
 
-from .estate_sizes import SMALL, at_both_sizes
+from .estate_sizes import SMALL, at_both_sizes, long_ago, steps_by
+
+# What only accrues, as it stands once it is done with, and how much of each is laid behind the
+# estate: enough that reading one whole, a step a row at the least, is told from what a page moves.
+HISTORY_ROWS = 2000
+HISTORY: tuple[tuple[Callable[[], QuerySet], Callable[[Any, str], dict[str, Any]]], ...] = (
+    (InboundEvent.objects.all, lambda _row, name: {"delivery_id": name}),
+    # What events told of the estate's repositories, whose records name no moment they were read.
+    (
+        InboundFact.objects.all,
+        lambda row, name: {
+            "inbound_event": InboundEvent.objects.create(
+                provider=row.provider,
+                event=row.event,
+                delivery_id=name,
+                source=InboundSource.WORKER,
+                outcome=InboundOutcome.APPLIED,
+                received_at=row.said_at,
+                applied_at=row.said_at,
+            )
+        },
+    ),
+    (
+        AuditLog.objects.all,
+        lambda row, name: {
+            "object_id": name,
+            "connection": ProviderConnection.objects.values_list("connection_ref", flat=True)[0],
+            "metadata": {**row.metadata, "trace": name},
+        },
+    ),
+    (WorkflowInstance.objects.exclude(ended_at=None).all, lambda _row, name: {"pk": UUID(name), "key": name}),
+    (RumDaily.objects.all, lambda _row, _name: {}),
+    (Job.objects.exclude(finished_at=None).all, lambda _row, name: {"pk": UUID(name)}),
+    (
+        OperationRequest.objects.exclude(completed_at=None).all,
+        lambda row, name: {
+            "pk": UUID(name),
+            "idempotency_key": name,
+            "claimed_at": row.completed_at,
+            "instance": None,
+            "approval": None,
+        },
+    ),
+)
 
 
 class _Numbered(RuntimeError):
@@ -60,8 +124,6 @@ STORED_PAGES = (
 )
 # What a page's queue is derived from, each costly over a real estate.
 ESTATE_CHAIN = ("estate.services", "estate.topology", "estate.findings", "attention.queue", "dashboard.sections")
-# The topology is derived per reader, the queue's and the operator's: it offers each their presses.
-READERS = 2
 
 
 def _twice(url: str, sent: list[Counter[str]]) -> dict[str, list[str]]:
@@ -134,8 +196,7 @@ class StoredPageBudgetTests(TestCase):
         self.assertEqual(large_deriving, small_deriving)
         self.assertEqual(large_stored, small_stored)
         self.assertEqual(large_first, small_first)
-        self.assertLessEqual(max(large_first.values()), READERS)
-        self.assertEqual(large_first["estate.findings"], 1, "readers who hold the same share its findings")
+        self.assertEqual(max(large_first.values()), 1, "readers who hold the same share each answer")
         self.assertEqual((small_again, large_again), (Counter(), Counter()))
         self.assertEqual((small_twice, large_twice), ({}, {}))
         # A read waiting on the controller changes what a page's controls say, never what it costs.
@@ -152,6 +213,9 @@ class StoredPageBudgetTests(TestCase):
 class DerivedOnceTests(TestCase):
     """What changes nothing the estate is derived from derives none of it again."""
 
+    # A failure names every statement that grew.
+    maxDiff = None
+
     @classmethod
     def setUpTestData(cls):
         cls.seeded = seed(SMALL)
@@ -159,6 +223,38 @@ class DerivedOnceTests(TestCase):
     def setUp(self):
         forget()
         self.client.force_login(self.seeded.user)
+
+    def test_what_ended_long_ago_costs_a_page_or_an_agents_read_nothing(self):
+        with host_only():
+            reads: dict[str, Callable[[], object]] = {
+                url: partial(self.client.get, url, secure=True) for url in page_costs.listed_pages()
+            }
+            reads |= {
+                name: partial(list_resource, name, principal=web_principal(self.seeded.user))
+                for name, spec in resource_registry().items()
+                if spec.listing is not None
+            }
+            for number in range(20):
+                inbound_testing.told(next(iter(repositories())), "workflow_job.completed", f"{number:040x}")
+        # A page of jobs and runs is full before and after, so what grows is what reads past it.
+        for kept, anew in HISTORY[-2:]:
+            long_ago(kept(), HISTORY_ROWS, anew)
+        optimize()
+        with host_only(), frozen():
+            for read in reads.values():
+                read()
+            before = {name: steps_by(read) for name, read in reads.items()}
+            for kept, anew in HISTORY:
+                long_ago(kept(), HISTORY_ROWS, anew)
+            with audit_operation(operation="audit.prune", principal=cli_principal()):
+                prune_audit()
+            grown = {
+                (name, sql): taken - before[name][sql]
+                for name, read in reads.items()
+                for sql, taken in steps_by(read).items()
+                if taken - before[name][sql] > HISTORY_ROWS
+            }
+        self.assertEqual(grown, {})
 
     def test_a_heartbeat_a_read_asked_or_a_sign_in_leaves_the_estate_derived_as_it_was(self):
         urls = pages(self.seeded)

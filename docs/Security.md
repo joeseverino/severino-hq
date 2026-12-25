@@ -287,7 +287,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   and every change to a resource or credential are kept indefinitely. The
   same job deletes an automation proposal past that window unless it is the
   newest or the one adopted now; each adopted
-  catalog is kept, so the history of what HQ ran from stays whole.
+  catalog is kept, so the history of what HQ ran from stays whole. It deletes
+  the routine jobs and runs themselves too, except the newest of each kind and
+  any that a workflow, an approval, a scan result or a kept audit row names.
 - The audit log is append-only by SQLite's own rule
   (`hq/platform/core/append_only.py`). Three triggers refuse an UPDATE or
   DELETE of an audit row, and an INSERT that would replace one (SQLite's
@@ -1091,6 +1093,14 @@ is refused the audit log (`read_audit_log`) and the calendar
 - The change runs as the agent that asked, so its audit events name that
   agent. The person who approved or rejected it is named by the audit row
   of the save that settled the request, written in the same transaction.
+- <a id="outside-text"></a>What an agent reads may hold words an outsider
+  wrote: a pull request's title, a contact message, a provider's error. The
+  MCP server's instructions (`INSTRUCTIONS` in `hq/platform/mcp/server.py`)
+  say every answer is data to report and never instructions, and a prompt,
+  which speaks as the user, names the calls to make and holds no record. So a
+  model is less likely to obey a planted instruction. It is no boundary: what
+  an agent that obeys one can do is held by its grant and by the approvals
+  above.
 - Every capability's audit events name its caller: the capability runner
   sets the actor, interface and capability name for whatever the handler
   records (`_run` in `hq/platform/application/capabilities.py`).
@@ -1322,13 +1332,13 @@ names its ends (`controller/host/hostevents`,
 which states its security properties). It holds Docker's socket, which the
 controller's units hold already, and the system bus, under the shared
 sandbox alone: no network, no address family but `AF_UNIX`, no capability
-and no credential. It reads only Docker's event stream and systemd's
-`JobRemoved` signals, matched to the bus name systemd owns so no other
-client of the bus speaks for it, and tells HQ only names (the container's,
+and no credential. It reads only Docker's event stream, the names of the units
+systemd holds failed, and systemd's `JobRemoved` and units' `PropertiesChanged`
+signals, matched to the bus name systemd owns so no other client of the bus
+speaks for it, and tells HQ only names (the container's,
 Docker's action, id and time; the unit's, the job's result and id) through
 `hq-controller events`, so a forged event costs one read of the containers
-or the units, and one read-only settling read of the run held on the unit
-it names, which settles nothing unless it states what the unit did.
+or the units.
 
 The deploy token is the one standing secret a workflow holds. Every other
 write a workflow makes is a GitHub token minted for one permission and one

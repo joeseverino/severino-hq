@@ -20,7 +20,7 @@ from ..connections.reachable import ConnectionAbility, ConnectionInstance, Conne
 from ..plugin_testing import offering
 from ..references import Kind
 from ..security import Capability
-from ..topology import derive_topology, topology as serialized_topology
+from ..topology import derive_topology, offered, topology as serialized_topology
 from ..topology_lenses import apply_lens, lens_for, topology_lenses
 from ..topology_model import observable
 from .host_only import host_only
@@ -199,10 +199,10 @@ class ConnectionActionTests(TestCase):
                 ),
             )
         )
-        for principal, offered in ((READER, {"focus"}), (MANAGE, {"focus", "command"})):
+        for principal, names in ((READER, {"focus"}), (MANAGE, {"focus", "command"})):
             nodes = self.project(spec, principal).nodes
             ability = next(n for n in nodes if n.id == "ability:example.declared:example.rotate")
-            self.assertEqual({a.name for a in ability.actions}, offered)
+            self.assertEqual({a.name for a in offered(ability, principal).actions}, names)
 
 
 class TopologyLensTests(TestCase):

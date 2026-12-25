@@ -106,7 +106,6 @@ static/        CSS, scripts and pinned vendor bundles
 deploy/        systemd units, tmpfiles rule, remote targets, host.json shape,
                the GitHub App permissions CI's writes use
 composition/   the composed image
-policy/        the extension admission policy
 demo/          the static demo site built from HQ's own pages
 mise-tasks/    mise tasks: one per CI job, its gates in a TOML file of its name, and their scripts
 tools/         development and CI programs, never in the image

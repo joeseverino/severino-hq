@@ -18,8 +18,8 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
-from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, after_apply, apply_merged
-from .app_update_deployments import deployed
+from .app_release_runs import after_apply, deployed
+from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged
 from .app_update_open import OPEN as OPEN_PRESS, fix_in, proposed
 from .app_updates import (
     BRINGS,
@@ -56,12 +56,12 @@ from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .action_links import Press
+lazy from .app_releases import pulls_applied, released_beside
 lazy from .app_update_approval import (
     REACHES,
     REFUSED,
     made_in,
     moves_in,
-    pull_applied,
     reached,
     rows_naming,
 )
@@ -132,7 +132,7 @@ def _of(row: WorkflowInstance, head: str, *, listed: bool) -> _Asked:
     apply = next((each for each in runs if not merge or each.created_at >= merge.created_at), None)
     proposal = next((each for each in asked if each.action == "propose"), None)
     found = [each.pk for each in (merge, apply, proposal) if each is not None]
-    rows = run_rows(OperationRequest.objects.filter(pk__in=found).select_related("resource")) if found else []
+    rows = run_rows(OperationRequest.objects.filter(pk__in=found).select_related("resource", "lease")) if found else []
     approver = asked_by(OperationRequest, (merge,)).get(str(merge.pk)) if merge is not None else None
     return _Asked(merge, apply, proposal, {row.id: row for row in rows}, approver.named if approver else "")
 
@@ -290,10 +290,14 @@ def _apply(state: UpdateState) -> Read | None:
     stands = standing_of(run)
     if stands.live:
         return Read(stands, parts)
-    if stands.state != DONE:
+    stated, hosts = run.evidence.stated, set(run.evidence.hosts)
+    # A pull that failed for an app beside this update's released this one all the same.
+    beside = released_beside(stated, _scope(state).apps)
+    applied = hosts <= pulls_applied(stated) | beside
+    if stands.state != DONE and not (applied and beside):
         return Read(replace(stands, word="Failed"), parts, yours=True)
-    # Applied only where every machine's pull released every app.
-    if not pull_applied(run.evidence.stated):
+    # Applied only where every machine's pull released every app and its unit ended well.
+    if not applied:
         return Read(replace(stands, state=FAILED, word="Incomplete"), parts, yours=True)
     # Applied only once each container read since runs what the update moves it to.
     if behind := [item for item in _read_since(_scope(state).items, apply) if state.behind(item)]:
@@ -620,6 +624,8 @@ UPDATE = SequenceSpec(
         "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE, row="yours"),
         # Its image scan refused the new image: nothing is anyone's until its publisher builds a fixed one.
         "scan-refused": Example("app-update-scan-refused", _UPDATED, CHECKS, FAILED, APPROVE),
+        # Its branch conflicts with its base, so GitHub would refuse the merge its approval asks.
+        "conflicted": Example("app-update-conflicted", _UPDATED, APPROVE, IDLE, APPROVE, row="yours"),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),
@@ -641,6 +647,10 @@ UPDATE = SequenceSpec(
         ),
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
         "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY, row="run"),
+        # Each app released, and the pull's unit failed at a step after them: no container waits on an apply again.
+        "unit-failed": Example("update-unit-failed", _UPDATED, APPLY, FAILED, row="yours"),
+        # Released, and an app beside it in the same pull failed: the run failed, and this update did not.
+        "partly-released": Example("update-built-partly-released", _SOURCE, row="yours"),
         # Approved, merged, and its apply waiting behind the run on its machine.
         "apply-queued": Example("update-apply-queued", _UPDATED, APPLY, QUEUED, row="waiting"),
         # Applied, its Health check waits on HQ's next read of its containers.

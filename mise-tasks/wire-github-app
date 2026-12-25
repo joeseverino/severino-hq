@@ -1,11 +1,12 @@
 #!/bin/sh
-#MISE description="Put HQ's GitHub App key and client ID where the pipeline reads them, and point its webhook at the inbound-events Worker (docs/Deployment.md)"
+#MISE description="Put HQ's GitHub App key and client ID, and the key CI reads the extensions with, where the pipeline reads them, and point its webhook at the inbound-events Worker (docs/Deployment.md)"
+#MISE extends="django"
 #MISE hide=true
 #MISE raw=true
 #USAGE flag "--vault <vault>" required=#true help="The 1Password vault holding the app's private key"
 #USAGE flag "--item <item>" required=#true help="The 1Password item holding the app's private key"
 #USAGE flag "--client-id <id>" required=#true help="The app's client ID, from its settings page"
-#USAGE flag "--extension <repo>" var=#true help="OWNER/REPO, once per extension; none for a host without any"
+#USAGE flag "--extensions <repo>" help="OWNER/REPO, the repository that holds the extensions: a new read-only deploy key on it replaces the last; none for a host without any"
 #USAGE flag "--webhook-secret <ref>" help="op://<vault>/<item>/<field> holding the Worker's GITHUB_WEBHOOK_SECRET: set the App's webhook to the Worker's github route with it"
 #USAGE flag "--webhook-host <hostname>" env="HQ_INBOUND_HOSTNAME" help="The name on your own zone the inbound-events Worker answers on"
 

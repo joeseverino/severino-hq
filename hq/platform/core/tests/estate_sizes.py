@@ -7,9 +7,15 @@ passes on it.
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Sequence
+from copy import copy
+from datetime import timedelta
+from typing import Any
+from uuid import uuid4
 
 from django.db import connection
+from django.db.models import DateField, QuerySet
 from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 
@@ -96,6 +102,54 @@ def _assert_flat[T](
         held(produced, size)
         costs.append(cost)
     case.assertLessEqual(costs[-1], costs[0] + slack, f"the cost grows with the rows: {costs} for {list(sizes)}")
+
+
+def long_ago(kept: QuerySet, rows: int, anew: Callable[[Any, str], dict[str, Any]]) -> None:
+    """``rows`` more like those ``kept``, each round of them two years before
+    the last: the same work done and over with. ``anew`` names what tells one
+    from the row it is like, given a name no other row has."""
+
+    like, made = list(kept), []
+    dated = [each.attname for each in kept.model._meta.concrete_fields if isinstance(each, DateField)]
+    while len(made) < rows:
+        row = copy(like[len(made) % len(like)])
+        back = timedelta(days=730) * (len(made) // len(like) + 1)
+        row.pk = None
+        for name in dated:
+            if (at := getattr(row, name)) is not None:
+                setattr(row, name, at - back)
+        for name, value in anew(row, uuid4().hex).items():
+            setattr(row, name, value)
+        made.append(row)
+    kept.model.objects.bulk_create(made, batch_size=1000)
+
+
+def steps_by(draw: Callable[[], object]) -> Counter[str]:
+    """The steps SQLite takes for each statement ``draw`` sends, whatever a
+    cache holds: one that reads a table whole is one statement at any size,
+    and its steps grow with the rows."""
+
+    taken: Counter[str] = Counter()
+    sent = [""]
+
+    def step() -> None:
+        taken[sent[0]] += EVERY
+
+    def record(execute, sql, params, many, context):
+        sent[0] = sql
+        return execute(sql, params, many, context)
+
+    connection.connection.set_progress_handler(step, EVERY)
+    try:
+        with uncached(), connection.execute_wrapper(record):
+            draw()
+    finally:
+        connection.connection.set_progress_handler(None, 0)
+    return taken
+
+
+# How many steps SQLite takes between two that are counted.
+EVERY = 100
 
 
 def distinct(pattern: str) -> Callable[[object], int]:

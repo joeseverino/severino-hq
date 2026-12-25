@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.github import COMPOSE_WORKFLOW, CURRENT, KIND
+from hq.domains.control_plane.provider_adapters.github import CURRENT, KIND
 from hq.platform.application.markup_testing import all_elements, select, texts
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.testing import declare, managing_everything, operator
@@ -177,7 +177,6 @@ class ReportedFieldTests(TestCase):
         managing_everything()
         self.spec = {
             "repository": "example/host",
-            "workflow": COMPOSE_WORKFLOW,
             "branch": "main",
             "production": CURRENT,
         }
@@ -191,7 +190,7 @@ class ReportedFieldTests(TestCase):
             status={**self.spec, "extensions": []},
         )
         self.behind = (
-            "example.alpha: bbbbbbb is approved, production still runs aaaaaaa. "
+            "example.alpha: bbbbbbb is pinned, production still runs aaaaaaa. "
             "Deploy run 9 finished without deploying it."
         )
         operator(self.client)

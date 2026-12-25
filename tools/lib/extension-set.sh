@@ -3,13 +3,13 @@
 # plugins HQ_LOCAL_PLUGINS names, imported from the sources HQ_LOCAL_PYTHONPATH
 # lists (mise.local.toml, or the environment, which wins), as the host tree
 # can load them (tools/dev/extension_set.py, pick), admission off since a
-# checkout has no admitted wheels. Sourced, then `compose_extensions [tree]`
+# checkout has no lock. Sourced, then `compose_extensions [tree]`
 # (this checkout by default), before anything else the task prints:
 #   . ./tools/lib/extension-set.sh
 #   compose_extensions
 #
 # The pick composes a repository's branch named as the one the host tree lands
-# on where it carries one, as CI does; otherwise each package's tree as named
+# on where it carries one; otherwise each package's tree as named
 # when every package requires the plugin API the host tree speaks, else the
 # newest commit of its repository that does, else no extension. Its line
 # names what it composed and why. A measured task runs its body again,

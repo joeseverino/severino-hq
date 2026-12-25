@@ -15,7 +15,21 @@ from hq.platform.application.references import Kind
 from hq.platform.application.worker_findings import ON_WORKERS_DEV
 from hq.platform.core.network import SOCKET_PEER
 
-from . import agents, automation, docker, events, failures, history, infra, network, records, rehearsals, web, work
+from . import (
+    agents,
+    automation,
+    docker,
+    events,
+    failures,
+    history,
+    infra,
+    network,
+    passes,
+    records,
+    rehearsals,
+    web,
+    work,
+)
 from .names import HQ, LAPTOP, OWNER, OWNER_NAME, OWNER_USERNAME, PROXY, SSO, ZONE
 
 # What the estate leaves to point out beside the agent's held change, each as
@@ -91,6 +105,7 @@ def _seed(owner):
         work.repositories()
         work.units()
         rehearsals.walked()
+        passes.passed()
         work.releases()
         events.told()
         work.jobs()

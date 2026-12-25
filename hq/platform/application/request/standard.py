@@ -16,6 +16,7 @@ from django.utils import timezone
 from django.utils.csp import CSP
 
 from hq.domains.control_plane.names import is_hostname
+from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD
 from hq.domains.control_plane.provider_adapters.npm import DEFINITION as NPM_HOST, FORWARDING_HEADERS
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.platform.application.labels import capfirst, dotted
@@ -659,6 +660,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "",
         None,
         unmet="The name is in public DNS",
+        tools=DNS_RECORD.connection_providers,
         hop="dns",
         boundary="Exposure",
         mechanism="Public DNS records",

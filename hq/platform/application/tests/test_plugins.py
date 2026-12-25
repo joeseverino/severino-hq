@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import TestCase, mock
 
 from django.core.exceptions import ImproperlyConfigured
-from django.test import SimpleTestCase, TestCase as DatabaseTestCase, tag
+from django.test import SimpleTestCase, TestCase as DatabaseTestCase
 from django.utils import timezone
 
 from hq.platform.application.action_links import Press, read_link
@@ -116,7 +116,6 @@ VALID = PluginManifest(
     version="1.2.3",
     distribution="example-notes",
     source_repository="example/example-notes",
-    source_workflow=".github/workflows/admit-plugin.yml",
     api_version=PLUGIN_API_VERSION,
     integration_provider="example.plugin:integration",
     navigation=(NavigationItem("notes:list", 40),),
@@ -231,23 +230,15 @@ class PluginContractTests(TestCase):
             search.assert_not_called()
             dashboard.assert_not_called()
 
-    def test_only_the_exact_set_cordon_approved_is_installed_in_production(self):
-        policy = "c" * 64
+    def test_only_the_exact_set_the_lock_names_is_installed_in_production(self):
         approval = {
-            "ok": True,
-            "schema_version": 1,
             "plugin": VALID.id,
             "version": VALID.version,
             "distribution": VALID.distribution,
-            "host": "severino-hq",
             "plugin_api_version": PLUGIN_API_VERSION,
             "source_repository": VALID.source_repository,
-            "source_workflow": VALID.source_workflow,
             "source_commit": "b" * 40,
-            "signer_identity": f"https://github.com/{VALID.source_repository}/{VALID.source_workflow}@refs/heads/main",
-            "oidc_issuer": "https://token.actions.githubusercontent.com",
             "artifact_sha256": "a" * 64,
-            "policy_sha256": policy,
         }
 
         def admitted(*approvals, installed=VALID.version, **env):
@@ -257,7 +248,7 @@ class PluginContractTests(TestCase):
                 json.dump({"schema_version": 1, "host": "severino-hq", "plugins": list(approvals)}, lock)
                 lock.flush()
                 # Unsaid, admission is required wherever DEBUG is off.
-                held = {"SEVERINO_HQ_PLUGIN_LOCK": lock.name, "SEVERINO_HQ_PLUGIN_POLICY_SHA256": policy, **env}
+                held = {"SEVERINO_HQ_PLUGIN_LOCK": lock.name, **env}
                 version = mock.patch("hq.platform.application.plugin_admission.package_version", return_value=installed)
                 with composed(VALID, clear=True, DJANGO_DEBUG="0", **held), version:
                     return installed_plugins()
@@ -265,16 +256,10 @@ class PluginContractTests(TestCase):
         self.assertEqual(admitted(approval), (VALID,))
         for said, approvals, changed in (
             ("PLUGIN_LOCK is required", [approval], {"SEVERINO_HQ_PLUGIN_LOCK": ""}),
-            ("must be a lowercase SHA-256", [approval], {"SEVERINO_HQ_PLUGIN_POLICY_SHA256": ""}),
             ("does not exactly match", [], {}),
             ("does not exactly match", [approval, approval | {"plugin": "example.unknown"}], {}),
             ("must be unique", [approval, approval], {}),
             ("not canonical", [approval | {"extra": True}], {}),
-            ("verdict", [approval | {"ok": False}], {}),
-            ("another host", [approval | {"host": "example"}], {}),
-            ("signer identity", [approval | {"signer_identity": "https://github.com/example/other"}], {}),
-            ("OIDC issuer", [approval | {"oidc_issuer": "https://example.com"}], {}),
-            ("Cordon policy", [approval | {"policy_sha256": "d" * 64}], {}),
             ("invalid artifact_sha256", [approval | {"artifact_sha256": "a"}], {}),
             ("invalid source commit", [approval | {"source_commit": "main"}], {}),
             ("version does not match its approval", [approval | {"version": "9.9.9"}], {}),
@@ -282,48 +267,6 @@ class PluginContractTests(TestCase):
         ):
             with self.subTest(said), self.assertRaisesRegex(ImproperlyConfigured, said):
                 admitted(*approvals, **changed)
-
-
-@tag("source")
-class PluginContractSourceTests(SimpleTestCase):
-    """What the repository states about the plugin contract."""
-
-    def test_every_host_path_the_admission_action_reads_exists(self):
-        """An extension's admission checks this repository out as ``host``."""
-
-        root = Path(__file__).resolve().parents[4]
-        sources = (
-            root / ".github" / "actions" / "admit-plugin" / "action.yml",
-            *(root / ".github" / "workflows").glob("*.yml"),
-        )
-        named = {
-            path
-            for source in sources
-            for path in re.findall(r"(?<![\w/])host/([A-Za-z0-9_./-]+\.[a-z]+)", source.read_text())
-        }
-        self.assertTrue(named, "the pattern found no host path, so it checks nothing")
-        for path in sorted(named):
-            with self.subTest(path=path):
-                self.assertTrue((root / path).exists())
-
-    def test_the_committed_inventory_stays_a_shape_and_not_a_list(self):
-        """`composition/extensions.json` documents the format, never the set.
-
-        The set is supplied at composition time through
-        `COMPOSITION_EXTENSIONS`, so the host builds and runs identically with a
-        different one, or with none. A committed list would make this file the
-        thing that has to change to add an extension, which is the coupling the
-        runtime variable exists to avoid.
-        """
-
-        root = Path(__file__).resolve().parents[4]
-        document = json.loads((root / "composition" / "extensions.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            document["extensions"],
-            [],
-            "the installed set belongs in COMPOSITION_EXTENSIONS at composition time, not in the host source",
-        )
-        self.assertEqual(document["retired"], [], "a retired extension is named in the secret, not here")
 
 
 def wrong(claim: str, severity: str = "serious", rule: str = "example-a") -> Finding:

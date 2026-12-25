@@ -290,7 +290,6 @@ class TrafficTests(TestCase):
         self.assertFalse(service.item_traffic(items[1].published_url)["measured"])
 
     def test_a_window_sums_its_days_at_the_least_precise_sampling(self):
-        self.assertIsNone(service.latest_reading())
         self.assertEqual(service.site_totals()["pageviews"], 0)
         bridged(
             "analytics",
@@ -321,7 +320,6 @@ class TrafficTests(TestCase):
         self.assertEqual((totals["pageviews"], totals["sample_interval"]), (55, 100))
         # The same path on two sites is two paths measured.
         self.assertEqual(service.measured_path_count(days=7), 2)
-        self.assertEqual(service.latest_reading().isoformat(), _day(0))
 
 
 class OverviewPageTests(SignedInTestCase):

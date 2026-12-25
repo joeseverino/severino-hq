@@ -7,12 +7,13 @@ from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
 from hq.platform.application.inventory_testing import store
-from hq.platform.core.testing import managing_everything, operator
+from hq.platform.core.testing import declare, managing_everything, operator
 
 from .. import restore
+from ..app_update_open import FIX
 from ..app_updates import app_updates, update_state
 from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
@@ -22,11 +23,12 @@ from ..github_estate_testing import check_runs
 from ..instances import instances
 from ..machines import Machine
 from ..report_testing import bridged
+from ..resource_operations import REFUSED, THEN
 from ..roles import Role, assign
 from . import test_app_update_approval as approval
 from .inventory_records import a_sweep
 from .procedures import Supply
-from .test_app_update_approval import APP, CONTROLLER, MERGED, PERSON, applies, receipt
+from .test_app_update_approval import AGENT, APP, CONTROLLER, MERGED, PERSON, applies, last_pull, on_branch, receipt
 from .test_app_updates import UPDATER, arranged, pull
 from .test_container_standard import KEPT, runtime
 from .test_github_estate import store as github
@@ -119,6 +121,30 @@ class ProposedFixTests(TestCase):
         url = reverse("control_plane:container_fix", kwargs={"address": f"{APP}:app", "check": "not-root"})
         self.assertEqual(self.client.post(url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.proposals().count(), 1)
+
+    def test_its_approval_names_each_commit_its_apply_brings_and_one_landing_since_ends_it(self):
+        from ..approval_review import preview
+
+        declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
+        last_pull("app")
+        on_branch("1" * 40)
+        with transaction.atomic():
+            payload = {"address": f"{APP}:app", "check": "not-root"}
+            key = "example-propose-agent"
+            asked = enveloped(run_capability(FIX, payload, principal=AGENT, idempotency_key=key))
+            self.assertEqual(asked["status"], "awaiting_approval", asked)
+            shown = preview(ApprovalRequest.objects.get())
+            self.assertIn(("Applies", "1 commit"), [(fact.label, fact.said.text) for fact in shown.facts])
+            self.assertTrue(shown.rows)
+            transaction.set_rollback(True)
+
+        self.propose()
+        self.opened()
+        on_branch("2" * 40, "1" * 40)
+        self.read(PASSED)
+
+        self.assertFalse(self.merges().exists())
+        self.assertIn("commits its approval did not name", self.proposals().get().result[THEN][REFUSED])
 
     def test_one_press_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
         self.propose()

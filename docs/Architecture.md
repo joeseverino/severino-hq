@@ -342,7 +342,7 @@ counts first.
 
 `pages` in `hq/platform/core/bench_requests.py` reads the pages to hold from
 the URL configuration. A route with arguments is asked for with the seeded
-record `SAMPLES` names for it, and one with no sample is left out.
+record `SAMPLES` names for it, and one with no sample fails.
 
 ### A page while HQ writes
 
@@ -413,11 +413,8 @@ before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
 five statements per derivation on top of the reads. One change of the estate
-costs six derivations in all, whichever pages ask first:
-
-- the queue, the catalog, the relation graph and the findings;
-- the topology, once for the queue's reader and once for the operator's,
-  since it offers each its presses.
+costs five derivations in all, whichever pages ask first: the queue, the
+catalog, the relation graph, the topology and the findings.
 
 `test_page_budgets.py` pins both: each page's queries at two sizes, and the
 derivations a change costs.
@@ -501,7 +498,7 @@ uptime words is a `moments.Age`, and text that quotes ages (a finding's gist
 and why, `last_read`, `expiry_words`) is a `moments.Reworded`, which
 `labels.say` answers for a sentence whose t-string holds one: each is worded
 again each time a stored answer holding it is read back, so it holds nothing.
-Both are a `moments.Fresh`, which inside a derivation refuses to be copied
+Each is a `moments.Fresh`, which inside a derivation refuses to be copied
 into plain text (an f-string, `+`, `str()`) and raises `moments.FixedWords`,
 since words fixed there would be stored stale. The text helpers (`say`,
 `ended`, `prose`, `capfirst`, `lower_first`, through `moments.rewords`) answer a
@@ -514,7 +511,8 @@ timestamp.
 **What else it varies by.** `estate_variant`: the reader (a projection is
 narrowed to what they may see), the address and port the request reached HQ
 on, and whether HQ is in use, which sets the sweep interval a finding quotes.
-An answer that offers its reader nothing, as the findings do, is derived for
+An answer that offers its reader nothing, as the topology and the findings do
+(a press is offered as it is read), is derived for
 the host's shell holding what a person holds (`derived_inputs.shared_reader`),
 so every person who holds the same shares it. A credential reads only what it
 asked for, so its answer is derived for it alone.
@@ -540,7 +538,11 @@ value did not change. A heartbeat, a read asked and a look at what is open
 each write every minute or so, while what a finding says of them (a worker
 overdue, a run asked, when an item was first seen) changes far less often, so
 the findings and everything composed from them name those three
-(`derived_inputs`). Who a row names is read through the accounts as one
+(`derived_inputs`). GitHub tells of every run and job of every branch, and
+they draw few of them, so the map is keyed on what it draws of each repository
+(`estate.repositories_told`), and the findings on what they draw beside that
+(`estate.repositories_judged`): a job no page draws derives neither, and
+`test_repositories_told` holds each to saying what was told. Who a row names is read through the accounts as one
 answer (`people.accounts`: each one's name and whether it may sign in), so a
 sign-in, which moves when its account last signed in, leaves them stored. A
 derivation keyed on a compared answer may read that answer's tables directly,
@@ -548,7 +550,11 @@ and what it reads there must be what the answer holds. A compared answer is a fr
 values, refused otherwise, and passes no moment to its reader: it stands until
 its own moment, and the next key read after that moment asks it again. Inside
 a derivation keyed on the heartbeats' judgment a heartbeat's moment is
-withheld until it is overdue (`readings.heard`).
+withheld until it is overdue (`readings.heard`). A run's renewals are kept
+from the findings the same way (`derived_inputs.leased`): they are keyed on
+whether each lease ran out and whether a task is under way, and which task
+that is is a `work_runs.Doing`, `Fresh` words read from the lease each time a
+stored answer holding them is read back.
 
 `test_derivations` holds every declared derivation to its `reads` over the
 bench estate, each derived uncached as if it had learned nothing, and writes a row every way Django can to show the revision moves.
@@ -582,8 +588,9 @@ longer than it does. The rules an extension keeps are in
 minutes while HQ is in use, and every report moves a revision the estate reads.
 The first request after each would otherwise derive while a person waits.
 
-So every top-level question a request asks is remembered, with its arguments,
-context and seeded projection. One thread, `hq.platform.core.ahead`, sleeps
+So every top-level question a page asks is remembered, with its arguments,
+context and seeded projection. What an agent, a job or the controller asks is
+not: no person waits on it, so it is derived as it is asked. One thread, `hq.platform.core.ahead`, sleeps
 on a kernel file watch of the database's write-ahead log (inotify on Linux,
 kqueue on the Mac, `core.wal_watch`). In WAL mode every commit writes that
 log, from any connection in this process or another, so the watch needs
@@ -593,10 +600,15 @@ comes before its commit is visible. It then reads SQLite's
 `PRAGMA data_version`, which moves when any other connection commits, and
 the revisions' sum, which moves with its own duties' writes too. Once either
 moves, the thread reads the table revisions and finds the
-tables written since its last pass. When a remembered question reads one, `derive_ahead` asks again whatever
-no longer stands. Only then does it tell the pages open on HQ which read sets
+tables written since its last pass. `derive_ahead` looks at the remembered
+questions that read one, and asks again whatever no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
+
+HQ's own page and the `hq` resource say what the passes of the last hour cost:
+how many ran, their CPU, and the answers that took the most of it, each with how
+often it was derived and how often it came out unchanged. The thread counts
+them in memory (`application.passes`), so they start again with the process.
 
 The same wake settles each of the keeper's duties, work that is no derived
 answer (`core.duties`), before it derives anything, and settles one asked
@@ -1339,7 +1351,7 @@ so what HQ shows between an event and the next read is what the read will say.
 What an event says of the change alone, such as the label it added, goes
 `beside` it. A told fact stands only until the next read of its
 subject, which holds what the body cannot carry, and an event asks for that
-read only where its fact says so (`asks_when`, `always_asks`). GitHub's
+read only where its fact says so (`asks_when`). GitHub's
 pushes, workflow runs, check suites, pull requests, jobs and deployment
 statuses are laid over the repository's reading by
 `github_estate.Repository`.
@@ -1391,8 +1403,13 @@ lease (`LEASE_SECONDS`) is longer than the longest restart a deploy allows, and
 a worker HQ does not answer goes on with its work, tries the renewal again and
 sends its report until HQ answers, so a restart of HQ stops no run. A run's renewal also carries its tasks so far
 (`RunProgress`), each a `RunEvent` that reads `started` while its task is under
-way and then how it ended; they replace what the run's result held of them,
+way and then how it ended; they replace what its lease held of them,
 so a renewal sent twice holds the same, and one that carries none keeps them.
+The lease and those tasks are an `OperationLease`, a row beside the run, as
+Kubernetes keeps a node's heartbeat in a `Lease`: it exists exactly while the
+run is claimed, and the tasks go to the run's result as the claim ends. So a
+renewal never writes the runs, which most answers read
+([Derived once per change](#derived-once-per-change)).
 That is the one record of a run's tasks, written only through the claimant's
 live lease, within the contract's bounds and struck at the bridge's door, and
 the run's page draws it as it changes, as AWX streams ansible-runner's events
@@ -1874,13 +1891,13 @@ validates every input and a run still goes through the canonical capability.
 ### Applying each head
 
 A playbook whose sidecar says `previews_head` reaches its machines the way
-Argo CD's manual sync does: a diff of each commit, then one press. Each time a
-reading of the repositories is stored, HQ queues a preview of it, as itself, at the head of the source's default branch, on the
-hosts it names, once for each head that changes one of its `paths` since the
+Argo CD's manual sync does: a diff of each commit, then one press. As a
+reading of the repositories or a scan is stored, and as a playbook change is
+adopted or rejected, HQ queues a preview of it, as itself, at the head of the
+source's default branch, on the hosts it names, once for each head that changes one of its `paths` since the
 head it was last previewed at, as the scans of the two list their files
 (`automation_sources.preview_heads`). A head not yet scanned waits for its
-scan, which asks for the repository to be read again once it is stored, and
-the way stands on the head last previewed. The preview is the run in check mode,
+scan, and the way stands on the head last previewed. The preview is the run in check mode,
 so it applies nothing. Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_sources.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
@@ -1888,16 +1905,50 @@ after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playb
 stands at Approve while that preview's `host.recap` says a task would change,
 or tells nothing of a machine the preview ran on (`host_recap.would_change`),
 and it is still a preview of the playbook as adopted now
-(`automation_verdict.outdated`), and raises a finding until the apply queued
-once for that preview runs. A preview of a playbook adopted anew since offers
-no Apply, anywhere it is drawn or asked, and says to preview it again. The preview's page draws what each
-machine would change and the press that applies it,
-`automation.run.apply`, which queues the same playbook as adopted then, on
-the same machines with the same inputs, acting, once for that preview, as
-AWX runs a check job's template. Its security properties: HQ asks by itself
+(`automation_verdict.outdated`), and raises a finding until its head is applied.
+That step takes one press, `automation.run.apply` of the newest preview, which
+its page, its row on Needs you and an agent's held request each are. It queues
+the same playbook as adopted then, on the same machines with the same inputs,
+acting, once for that preview, as AWX runs a check job's template. A preview
+that found nothing to change, that a newer one replaced, or whose playbook was
+adopted anew since is refused, wherever it is drawn or asked; one that could
+not tell is offered. The preview's page draws what each machine would change,
+and so does a held apply's, beside the commits it brings since the playbook
+last succeeded there (`automation_sources.commits_applied`).
+
+The press approves the release of the commit's apps too, where the commit is of
+a repository that holds apps and some machine has one to release, or one HQ
+cannot tell of (`app_release_runs.release_of`). The release is a second run,
+of the one adopted playbook that applies app updates, and it is the way's last
+step, Release; a commit with nothing to release has no such step. What it
+releases, on which machines, and what that interrupts is said beside the press
+(`app_update_approval.release_said`): on the way's page, the preview's, the
+held request's card and the row on Needs you.
+
+The approval binds the preview and its commit, both playbooks as adopted, the
+machines of each, and each commit the release applies, by app and machine.
+Any of them moving before the press stales the request. After it, the run
+hands the release on as approved (`Flow.hands`), and `APPLY.then` queues it
+once that run succeeds (`app_release_runs.after_setup`), as its requester and
+approver. The way ends there, its reason on the Release step and nothing
+released, where:
+
+- the setup did not succeed, which its own step shows;
+- either playbook was adopted anew;
+- the release would apply a commit the approval did not name;
+- whoever asked or approved may no longer run the release.
+
+A release that failed or was refused raises the way's finding until a later
+run leaves none of its commits to apply (`released_since`).
+
+A request that would apply a head is held in that head's workflow, whichever
+command asks (`Change.flow`): the preview's apply, or a run of the playbook at
+that revision. Once one of them runs, or a person's own run there does, the
+head needs none (`SequenceSpec.needs`), and each other request is settled
+stale (`approvals.overtake`). Its security properties: HQ asks by itself
 only for previews; an apply is a person's press, or an agent's held for one,
-and it runs only the playbook that was previewed, refused once another is
-adopted; the revision a preview names is judged on the host, by whatever the
+and it runs only the playbook that was previewed, and after it only the release
+that press named; the revision a preview names is judged on the host, by whatever the
 playbook runs there.
 
 ### Checking a repository of playbooks
@@ -2168,7 +2219,8 @@ that head and queues its merge as the person
 (`resource_operations.request_step`), handing on the apply: the playbook on each
 machine the update's containers run on (`applied_on`, which approval and apply
 both read, since the playbook releases every app of the machine it runs on and
-refuses a commit that moves an app the machine does not run). The pull
+answers ok, with nothing changed, for a commit that moves only another
+machine's). The pull
 request's diff and its checks are the review; nothing runs on a host before
 the merge.
 
@@ -2187,7 +2239,7 @@ its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
 containers as, a failed apply's among them.
 An apply is a GitHub deployment on each machine it runs on
-(`app_update_deployments`). As its run is claimed, the apply step asks for
+(`app_release_runs`). As its run is claimed, the apply step asks for
 one, and as it ends, for how it ended: each
 writes the `github.deployment` record of the repository and the machine (the
 commit, the run, the state `in_progress`, `success` or `failure`, and the
@@ -2243,8 +2295,8 @@ vets that target, and a change of its tags asks the managing repository's run
 not the file the container runs from says so, and a container no repository
 holds keeps the upgrade plan's steps by hand. While something holds the press
 back, the card draws it unusable with that reason and the finding names the
-reason as its one step: a machine the playbook does not run on, or whose last
-pull named the apps it releases there and not this one (another playbook
+reason as its one step: a machine the playbook does not run on, or that
+states the apps it releases and not this one (another playbook
 releases it), is refused by Approve and Apply at their own boundary
 (`applied_on`), which their presses ask before they are drawn
 (their `change`). The update's way from
@@ -2275,10 +2327,17 @@ apply names each app its machine did not release, in the tone the `apps.pull`
 reading declares for that app's result. The applier states two readings of
 each machine, each record read through its model (`AppRelease`,
 `PullReceipt`): `apps.receipt`, the machine's last pull beside the revision
-asked (`{revision, last_attempt, ok}`, a preview's too), and `apps.pull`, what
+asked (`{revision, last_attempt, ok}`, a preview's too, `unit_result`,
+how the pull's unit ended in systemd's word, where it says, and `releases`,
+the apps the machine releases: without it HQ does not know them, and holds
+nothing back for it), and `apps.pull`, what
 each app runs once that pull is of the revision asked (`{project, result,
-health, changed}`). An apply stands applied only where every machine's receipt
-is `ok`, and a preview says the last pull as attempted, never as applied. An
+health, changed}`). An apply stands applied, and its machine's GitHub
+deployment a success, only where that machine's receipt is `ok` and its unit did
+not fail: one that failed after every app released says both, and each app stays
+released. A pull that released this update's apps and failed for one beside them
+fails its run and the machine's deployment, and leaves this update applied
+(`app_releases.released_beside`). A preview says the last pull as attempted, never as applied. An
 app released with `changed` false reads as unchanged.
 
 Before it is pressed, Approve says what applying it interrupts while its
@@ -2297,6 +2356,16 @@ applied there, with its release, and what restarting it interrupts, and the row 
 apps after the move. A held request is bound to them: one merged on GitHub
 after it was asked stales it.
 
+A commit that edits an app without moving its pin is applied the same way, so
+each of those requests, and a run of the playbook asked for by itself, is also
+bound to every commit the release applies (`app_releases.carried_by`): for each
+app the machine states it releases, those that changed its directory since the
+revision that machine last released it at, by the parents in the default
+branch's `history`, the newest `HISTORY_KEPT` commits HQ reads with the Compose
+part. The card links each by its subject. The hardening Fix's approval is bound to them
+too, and one landing before its checks pass ends the press unmerged. Where HQ has no released revision, or
+one older than that history, the card says the app's commits are unknown.
+
 An image built on its host is classified once, where its standing is decided
 (`containers._built_here`): the machine's copy holds no registry digest, and
 the repository's Compose service that runs it declares `build:` (the record's
@@ -2308,12 +2377,11 @@ app's change, a Dockerfile or a lock file moving no image
 (`github_compose.go`'s `appChanges`), so an open pull request that changes
 what it is built from is Approve, and what it brings is never called clean,
 since no scan reads a build's inputs. Once merged, it is Apply while its
-machine last released it at a revision outside the record's `builds` for
-the app: the commits from the newest that changed its directory to the head,
-exact because the default branch takes squash merges alone. That revision is
-the `revision` of the newest run that succeeded on the machine whose
-`apps.pull` reading has a record of the app with `result` "ok"
-(`app_update_approval.applied_at`).
+directory was changed by a commit of the record's `history` since the revision its
+machine last released it at (`app_releases.commits_since`). That revision is
+the `revision` of the newest run on the machine, however it ended, whose
+`apps.pull` reading has every service of the app with `result` "ok"
+(`app_release_runs.applied_at`).
 
 Its security properties:
 
@@ -2333,6 +2401,9 @@ Its security properties:
   are its record's, and the apply's playbook, revision and machines are held
   under the merge's own id by its instance. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
+- The merge reports the commit it was made onto. Where that brings a released
+  app a commit the approval did not name, or GitHub did not say it, nothing is
+  applied: the update says so, and its Apply is a new approval that names it.
 - Each runs as the approver and never exceeds them. Each step is asked as
   the requester of the one before, keyed to its approval
   (`attribution.own_operation` rebinds an operation only to its own
@@ -2442,7 +2513,10 @@ profile (`playbook_reach.login_profile`) on every machine it is written for and
 every one in its `delegates_to`, where the newest scan says the worker has that
 login (`playbook_reach.logins`). Nothing declares them a second time.
 
-HQ's hourly work "Check logins" (`host_work`) queues one try per profile,
+HQ's own work "Check logins" (`host_work`) runs daily while every machine lets
+each login in and hourly until it does (`automation_logins.next_try`), and at
+once after the worker's connections are rendered again or a run that changes a
+machine ends. It queues one try per profile,
 asked on one of that profile's playbook records, so only the worker lent that
 profile's keys claims it (`automation.operation:try-logins`), once for the job
 that asks.
@@ -2607,7 +2681,7 @@ strike secrets, the worker as it reports and HQ as it settles; a secret
 Ansible prints is already hidden by `no_log`. The `runs` read carries each reading as stated; the run's page says
 each record in the words its kind declares, a swept reading's
 `ObservationSpec` (`title`, `describe`) or a playbook's own `StatedKind`
-(the applier's `apps.pull` and `apps.receipt`, `app_update_approval.PULLED_KIND`
+(the applier's `apps.pull` and `apps.receipt`, `app_releases.PULLED_KIND`
 and `RECEIPT_KIND`, and Ansible's recap of each host, `host_recap.RECAP_KIND`),
 names and counts a kind HQ declares nothing of (`run_evidence.wording`), and, as every
 operation's page does, ends with what the worker answered, whole, folded under Raw data. A
@@ -2716,9 +2790,10 @@ whatever its commit. `plan()` refuses with every reason at once, in
 
 Each change is compared file by file, and each way it lets a run do more is
 a widening. A widening is a playbook that may run on more machines or kinds
-of record, a raised effect, a new privilege, or a playbook whose files
-change, or a changed file every playbook may read. So is a new playbook
-that does more than read. A playbook HQ can't adopt is a row of the
+of record, a raised effect or a new privilege. So is a new playbook
+that does more than read. Files that change widen nothing: the comparison
+names each by the commit it runs from, and the page the commits and pull
+requests between the two (`Reviewed.commits`). A playbook HQ can't adopt is a row of the
 comparison of its own, its problems in it, lined up by its id with the
 playbook it would replace.
 

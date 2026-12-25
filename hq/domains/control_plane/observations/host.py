@@ -569,11 +569,12 @@ class RehearsedCheck(ObservationRecord):
 
 
 class HostRehearsalRecord(ObservationRecord):
-    """The last release's rehearsal on a copy of production's data: how it
-    stands, each check it ran and what every page cost, the host.rehearsal
-    reading's one record. Root keeps it for itself
-    (``controller/host/rehearse.go``) and prints the Deploy job's verdict
-    line from it, and the launcher gives the controller a copy."""
+    """A release's rehearsal on a copy of production's data: how it stands,
+    each check it ran and what every page cost. Root keeps the last one's for
+    itself (``controller/host/rehearse.go``), beside that of the release
+    production runs, which one that is never approved leaves as it was, and
+    prints the job's verdict line from it. The launcher gives the controller
+    a copy."""
 
     model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
 
@@ -582,6 +583,11 @@ class HostRehearsalRecord(ObservationRecord):
         pattern=REHEARSAL_IMAGE, max_length=REHEARSAL_IMAGE_LENGTH, description="The digest-pinned image it rehearsed."
     )
     result: RehearsalResult = Field(description="Whether it is under way, passed or failed.")
+    whole: bool = Field(
+        default=False,
+        description="Whether it is the approved deploy's, every check of it, which alone refuses the release;"
+        " otherwise it is the half run before anyone is asked.",
+    )
     checks: tuple[RehearsedCheck, ...] = Field(
         default=(),
         max_length=len(get_args(RehearsalCheckName)),

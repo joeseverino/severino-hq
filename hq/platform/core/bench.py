@@ -31,7 +31,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     ProviderConnection,
 )
-from hq.domains.control_plane.observations.github import COMPOSE_KEPT, Deployment
+from hq.domains.control_plane.observations.github import Deployment
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
@@ -39,6 +39,7 @@ from hq.domains.jobs.models import Job
 from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
 from hq.platform.application.conditions import READY
+from hq.platform.application.github_estate_testing import check_runs
 from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.security import (
@@ -49,7 +50,8 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.core.example_estate import automation, doors, rehearsals
-from hq.platform.core.models import AuditLog
+from hq.platform.core.example_estate.names import UPDATER
+from hq.platform.core.models import AuditLog, ServerError
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.jobs.runner import SCHEDULER
@@ -520,8 +522,8 @@ def _device_spec(name: str) -> dict[str, str]:
     return {"node_id": f"n-{name}", "name": name, "connection_ref": "example-tailscale"}
 
 
-def _machines(now: datetime) -> tuple[list[ManagedResource], list[dict[str, Any]]]:
-    hosts = [(f"lab-{index}", f"192.0.2.{10 + index}") for index in range(1, 7)]
+def _machines(now: datetime, scale: float) -> tuple[list[ManagedResource], list[dict[str, Any]]]:
+    hosts = [(f"lab-{index}", f"192.0.2.{10 + index}") for index in range(1, 7 + _count(scale, 24))]
     hosts.append(("edge-1", EDGE_ADDRESS))
     resources = [_resource("machine", name, {"name": name, "addresses": [address]}, now) for name, address in hosts]
     resources += [_resource("tailscale.device", f"device-{name}", _device_spec(name), now) for name, _ in hosts]
@@ -581,11 +583,30 @@ def _releases(scale: float) -> None:
             release_snapshots.keep(release.sha, kept, (deployment,))
 
 
+def _errors(scale: float) -> None:
+    """Requests HQ failed, one an hour back."""
+
+    now = timezone.now()
+    ServerError.objects.bulk_create(
+        ServerError(
+            error_id=f"bench-{at}",
+            request_id=f"bench-{at}",
+            occurred_at=now - timedelta(hours=at),
+            method="GET",
+            path=f"/example/{at}/",
+            exception="ValueError",
+            message=f"Example failure {at}",
+            traceback="Traceback (most recent call last):\nValueError",
+        )
+        for at in range(_count(scale, 64))
+    )
+
+
 def _hosts(scale: float) -> list[ManagedResource]:
     """The machines, their devices and the connections that reach them."""
 
     now = timezone.now()
-    resources, devices = _machines(now)
+    resources, devices = _machines(now, scale)
     ManagedResource.objects.bulk_create(resources)
     _store("tailscale.device", devices)
     _connections(now, scale)
@@ -735,13 +756,14 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
         ],
     )
     # The repositories the GitHub App reads, which the estate lays its events
-    # over, each holding as many apps' Compose files as a record keeps.
+    # over, each holding a few apps' Compose files, and an update open for each app.
+    repositories = [(f"example/repo-{index}", apps) for index, apps in enumerate(batched(containers, 4, strict=False))]
     _store(
         "github.repository",
         [
             {
                 "connection_ref": "example-github",
-                "repository": f"example/repo-{index}",
+                "repository": repository,
                 "default_branch": "main",
                 "compose": [f"compose/{each['name']}/compose.yaml" for each in apps],
                 "compose_images": [
@@ -753,12 +775,32 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
                     }
                     for each in apps
                 ],
-                "builds": [
-                    {"app": each["name"], "commits": [f"{number:040x}"]}
-                    for number, each in enumerate(apps, index * COMPOSE_KEPT)
-                ],
+                "history": [{"sha": f"{each['ports'][0]:040x}", "apps": [each["name"]]} for each in apps],
             }
-            for index, apps in enumerate(batched(containers, COMPOSE_KEPT, strict=False))
+            for repository, apps in repositories
+        ],
+    )
+    _store(
+        "github.open_pull_request",
+        [
+            {
+                "connection_ref": "example-github",
+                "repository": repository,
+                "number": each["ports"][0],
+                "title": f"Update {each['image']} Docker tag",
+                "url": f"https://github.com/{repository}/pull/{each['ports'][0]}",
+                "author": UPDATER,
+                "head": f"{each['ports'][0]:040x}",
+                "head_repository": repository,
+                "branch": f"renovate/{each['name']}",
+                "base_branch": "main",
+                "check_runs": check_runs(scan="success"),
+                "files": [{"path": f"compose/{each['name']}/compose.yaml", "app": each["name"]}],
+                "changed_files": 1,
+                "apps": [{"app": each["name"], "read": True, "images": []}],
+            }
+            for repository, apps in repositories
+            for each in apps
         ],
     )
     return sorted([*hosts, *resources], key=lambda resource: (resource.kind, resource.key))
@@ -900,6 +942,7 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
     _events(scale)
     _analytics(rng, scale, today)
     _releases(scale)
+    _errors(scale)
     hosts = _hosts(scale)
     # Before the records that grow with scale: each run reads every declaration
     # as it is asked, claimed and reported, so they would make the seed's time

@@ -1,6 +1,6 @@
 """The probe that holds a cut line to its ellipsis."""
 
-from tools.browser.probes import Check
+from tools.browser.probes import Check, Plant
 from tools.browser.probes.describe import DESCRIBE
 
 # A line cut with an ellipsis says it was cut, but only where the ellipsis is
@@ -35,6 +35,14 @@ CUT_WITH_NO_ELLIPSIS = (
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
     "cut with no ellipsis": Check(
-        CUT_WITH_NO_ELLIPSIS, reader_sees="a value cut off mid-word with no mark that it goes on"
+        CUT_WITH_NO_ELLIPSIS,
+        reader_sees="a value cut off mid-word with no mark that it goes on",
+        plants=(
+            Plant(
+                '<p style="inline-size: 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">'
+                '<span class="example-value" style="display: inline-block">example value too long</span></p>',
+                finds=("span.example-value",),
+            ),
+        ),
     ),
 }

@@ -50,7 +50,7 @@ class PlanTests(TestCase):
             "compose": ["compose/web/compose.yml"],
             "updater": "hq-example[bot]",
             "compose_images": [],
-            "builds": [],
+            "history": [],
         }
         # A release still waiting is sent no approver, one that left waiting with none an empty one.
         waiting = {**release, "sha": "def", "approved_by": "", **standings()[AWAITING]}
@@ -178,6 +178,12 @@ class PlanTests(TestCase):
         alpha = read("example/alpha")
         sweep(alpha, refused_parts=[refused_part("code_scanning", scope="example/alpha", refusal="unoffered")])
         sweep({**alpha, "carried": True})
+        self.assertEqual(off(), "code_scanning")
+        # A read that got to the part again before it failed holds it once.
+        sweep(
+            {**alpha, "carried": True},
+            refused_parts=[refused_part("code_scanning", scope="example/alpha", refusal="unoffered")],
+        )
         self.assertEqual(off(), "code_scanning")
         sweep(alpha)
         self.assertIsNone(off(), "a read that asked again says what it was answered")

@@ -4,11 +4,9 @@ report alone, the controller's every other kind's, and the event readers'
 takes events alone. All run as one account and name one host, so the socket
 is all that tells them apart."""
 
-from datetime import timedelta
 from typing import Any
 
 from django.test import TestCase
-from django.utils import timezone
 
 from hq.domains.control_plane.bridge_actions import (
     ACTIONS,
@@ -21,7 +19,7 @@ from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS, STORED_KINDS
 from hq.platform.application.cadence import automation_standing
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import claimed, declare
 
 from . import bridge_client
 
@@ -31,9 +29,7 @@ CONTROLLER, WORKER, EVENTS = bridge_client.application, bridge_client.worker(), 
 def held() -> dict[str, Any]:
     """The members of work the one host holds: both sides name themselves for it, so the name decides nothing."""
 
-    now = timezone.now()
-    lease = {"claimed_at": now, "lease_expires_at": now + timedelta(minutes=5)}
-    return {"state": OperationRequest.State.CLAIMED, "claimed_by": "example-host", **lease}
+    return claimed("example-host")
 
 
 def queued(kind: str, action: str, **members: Any) -> OperationRequest:
@@ -67,7 +63,7 @@ class LaneTests(TestCase):
                 ):
                     self.assertEqual(bridge_client.request(path, query=asked, body=body, app=other).status, 400, path)
                 kept = OperationRequest.objects.get(pk=work.pk)
-                self.assertEqual((kept.state, kept.lease_expires_at), (work.state, work.lease_expires_at))
+                self.assertEqual((kept.state, kept.lease), (work.state, work.lease))
                 self.assertEqual(bridge_client.request("/renew", query=on_it, body=b"{}", app=own).status, 200)
         self.assertLessEqual(AUTOMATION_KINDS, set(STORED_KINDS))
 

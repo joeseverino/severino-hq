@@ -6,10 +6,11 @@
 #USAGE arg "[sarif]" env="CODEQL_SARIF_ID" help="The upload the answer must include, as CodeQL's analyze action names it"
 
 # CI's scan job judges its analysis here, by the alerts GitHub holds open
-# rather than the SARIF it uploaded: a dismissal lives on GitHub, so these are
-# the alerts the ruleset refuses a merge for. scan:codeql judges a local
-# checkout's SARIF; `mise run scan` gives no ref, and there is nothing here
-# to read.
+# rather than the SARIF it uploaded, since a dismissal lives on GitHub. The
+# ruleset holds a merge only for an alert whose every line is in the pull
+# request's diff, so one a change raises in code it leaves alone is refused
+# here. `mise run scan` on a developer's machine gives no ref, and there is
+# nothing to read.
 set -eu
 
 ref="${usage_ref:-}"
@@ -47,10 +48,12 @@ if [ -n "$sarif" ]; then
     fi
 fi
 
-answer="$(mktemp)"
-trap 'rm -f "${answer}"' EXIT
-gh api --paginate --slurp \
+alerts="$(gh api --paginate \
     "repos/{owner}/{repo}/code-scanning/alerts?ref=${ref}&state=open&tool_name=CodeQL&per_page=100" \
-    >"${answer}"
-jq -r -f tools/pipeline/codeql_report.jq "${answer}"
+    --jq '.[] | "  \(.rule.id)  " + (.most_recent_instance
+        | "\(.location.path):\(.location.start_line)  \(.message.text | gsub("\n"; " ") | .[:96])")')"
+if [ -n "${alerts}" ]; then
+    printf '%s\n' "${alerts}" "[security] GitHub holds these CodeQL alerts open on ${ref}." >&2
+    exit 1
+fi
 echo "[codeql] no open alert on ${ref}"

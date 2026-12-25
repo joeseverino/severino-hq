@@ -13,24 +13,14 @@ the findings it expects) and markup it must pass (``clear``). One test walks
 them all (`plants.py`), so a new check is held by its examples and needs no
 test of its own.
 
-A check that measures a shared part names it (``part``), and its probe says
-how many of the part's elements it read beside what it found: ``{read,
-found}``. The part's own catalog entry draws it, so a probe that reads none
-there has measured nothing (`BrowserGate.checked`).
-
 A check says in ``reader_sees`` what a reader sees when it fails, by the bar
 docs/Design.md opens with: it fails the browser verdict and dev:look."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from tools.browser.widths import WIDE
-
-# Named by type alone, so the settle probes the demo's check waits with come
-# without Django, which the check runs without.
-if TYPE_CHECKING:
-    from hq.platform.core.template_parts import Part
 
 
 @dataclass(frozen=True)
@@ -38,9 +28,10 @@ class Example:
     """Markup a check reads, alone on a probe page (`reading.probe`, which
     prints ``values``) at ``width``, with script when ``scripted``.
     ``setup`` is a script run on the loaded page for what markup cannot
-    say (a popover shown, a modal opened), and ``premise`` a probe and its
+    say (a popover shown, a modal opened), ``premise`` a probe and its
     argument returning what the page falls short of to stand for the case
-    it is drawn for, as a catalog entry's (`Entry.premise`)."""
+    it is drawn for, as a catalog entry's (`Entry.premise`), and ``engine``
+    the one browser that can show it, where the rest keep no record of it."""
 
     markup: str
     width: int = WIDE
@@ -48,6 +39,7 @@ class Example:
     values: Mapping[str, Any] = field(default_factory=dict)
     setup: str = ""
     premise: tuple[str, Any] | None = None
+    engine: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,8 +58,8 @@ class Check:
     page is drawn in, ``table`` when the sweep of every width reads it too,
     ``scripted`` when it holds only once script has run, ``findings`` what
     turns its probe's value into findings when that is not the value itself,
-    ``part`` the shared part it measures, and its examples, ``plants`` it
-    must find and ``clear`` markup it must pass."""
+    and its examples, ``plants`` it must find and ``clear`` markup it must
+    pass."""
 
     probe: Any
     reader_sees: str = field(kw_only=True)
@@ -75,10 +67,11 @@ class Check:
     table: bool = False
     scripted: bool = False
     findings: Callable[[Any], list] | None = None
-    part: Part | None = None
-    plants: tuple[Plant, ...] = ()
+    plants: tuple[Plant, ...] = field(kw_only=True)
     clear: tuple[Example, ...] = ()
 
     def __post_init__(self):
         if not self.reader_sees.strip():
             raise ValueError("a check says what a reader sees when it fails")
+        if not self.plants:
+            raise ValueError("a check plants what it finds")

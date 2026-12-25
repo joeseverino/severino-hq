@@ -29,6 +29,27 @@ const githubMergeQuery = `query($owner: String!, $name: String!, $number: Int!) 
   }
 }`
 
+// githubOntoQuery asks what the default branch held as a merge was made: the
+// first parent of the commit it made.
+const githubOntoQuery = `query($owner: String!, $name: String!, $merged: String!) {
+  repository(owner: $owner, name: $name) { object(expression: $merged) { ... on Commit { parents(first: 1) { nodes { oid } } } } }
+}`
+
+// mergedAs is what a merge that made sha reports. The merge stands whatever
+// this read says, so a parent it cannot read is left unsaid, never a failure.
+func (g *githubRepository) mergedAs(ctx context.Context, sha string) runtime.GitHubPullRequestStatus {
+	status := runtime.GitHubPullRequestStatus{MergeSha: sha}
+	made, err := queried[struct {
+		Object struct {
+			Parents githubHistory `json:"parents"`
+		} `json:"object"`
+	}](ctx, g, githubRead, githubOntoQuery, map[string]any{"merged": sha}, "merge commit")
+	if err == nil && len(made.Object.Parents.Nodes) > 0 {
+		status.Onto = made.Object.Parents.Nodes[0].Oid
+	}
+	return status
+}
+
 // githubMerging is what githubMergeQuery answers of the repository.
 type githubMerging struct {
 	DefaultBranchRef struct {
@@ -83,7 +104,7 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	}
 	// A merge whose report never reached HQ is asked for again.
 	if pull.Merged && pull.MergeCommit.Oid != "" {
-		return Result{Status: runtime.GitHubPullRequestStatus{MergeSha: pull.MergeCommit.Oid}, Message: which + " is merged as " + short(pull.MergeCommit.Oid, 7) + "."}, nil
+		return Result{Status: of.mergedAs(ctx, pull.MergeCommit.Oid), Message: which + " is merged as " + short(pull.MergeCommit.Oid, 7) + "."}, nil
 	}
 	checks, _ := pull.StatusCheckRollup.checks(spec.HeadSha)
 	if failing := checksFailing(checks); len(failing) > 0 {
@@ -109,7 +130,7 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	if !merged.Merged || merged.Sha == "" {
 		return Result{}, &ProviderError{Message: "GitHub did not merge " + which + "."}
 	}
-	return Result{Changed: true, Status: runtime.GitHubPullRequestStatus{MergeSha: merged.Sha}, Message: "Merged " + which + " as " + short(merged.Sha, 7) + "."}, nil
+	return Result{Changed: true, Status: of.mergedAs(ctx, merged.Sha), Message: "Merged " + which + " as " + short(merged.Sha, 7) + "."}, nil
 }
 
 // mergeRefused is a refusal whose status names why.

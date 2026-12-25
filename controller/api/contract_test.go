@@ -3,17 +3,16 @@ package api
 import (
 	"net/netip"
 	"slices"
-	"strings"
 	"testing"
 )
 
 func TestKeywordReadsWhatTheContractStates(t *testing.T) {
-	workflow, err := Keyword("GitHubDeliverySpec", "properties", "workflow", "default")
-	if err != nil || !strings.HasPrefix(workflow, ".github/workflows/") {
-		t.Fatalf("workflow default = %q, %v", workflow, err)
+	branch, err := Keyword("GitHubDeliverySpec", "properties", "branch", "default")
+	if err != nil || branch == "" {
+		t.Fatalf("branch default = %q, %v", branch, err)
 	}
-	if !MustPattern("GitHubDeliverySpec", "properties", "workflow").MatchString(workflow) {
-		t.Errorf("the default workflow %q does not match its own pattern", workflow)
+	if !MustPattern("GitHubDeliverySpec", "properties", "branch").MatchString(branch) {
+		t.Errorf("the default branch %q does not match its own pattern", branch)
 	}
 }
 

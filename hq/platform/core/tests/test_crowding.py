@@ -107,7 +107,7 @@ class CrowdedEstateTests(TestCase):
         states = {
             "waiting": _runs(state=State.QUEUED),
             # Still working hours after the estate is built.
-            "working": _runs(state=State.CLAIMED, lease_expires_at__gt=now + timedelta(hours=2)),
+            "working": _runs(state=State.CLAIMED, lease__expires_at__gt=now + timedelta(hours=2)),
             "done": _runs(state=State.SUCCEEDED),
             "failed a task": _runs(state=State.FAILED, result__outcome__ending="task_failed"),
             "machine unreached": _runs(state=State.FAILED, result__outcome__ending="unreachable"),

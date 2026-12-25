@@ -413,7 +413,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         taken = False
         while operation := claim_next_operation(CONTROLLER, capabilities=enabled_controller_actions())["operation"]:
             OperationRequest.objects.filter(pk=operation["id"]).update(
-                state=OperationRequest.State.FAILED, completed_at=timezone.now()
+                state=OperationRequest.State.FAILED, completed_at=timezone.now(), lease=None
             )
             taken = True
         return taken

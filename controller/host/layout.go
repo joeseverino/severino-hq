@@ -196,6 +196,9 @@ const (
 	// before its own to its end: every rehearsal uses the same names, and one
 	// reads whether the live web restarted.
 	RehearsalLock = DeployLockDir + "/rehearsal.lock"
+	// RestoreLock is held exclusively by a restore, which puts back what it finds
+	// one before it left.
+	RestoreLock = DeployLockDir + "/restore.lock"
 	// ACMEDir is the controller's certificate state on the host.
 	ACMEDir = "/opt/apps/severino-hq/secrets/acme"
 	// SealDir holds the private keys HQ's web seals secrets to: the
@@ -239,11 +242,19 @@ const (
 	// AutomationImage is the worker's image in the tree, one digest-pinned
 	// reference; a release without one runs no worker.
 	AutomationImage = "deploy/automation/image"
-	// AutomationBound is the longest the worker runs before it is removed:
-	// the longest run a procedure may ask for (an hour), its checkout and its
-	// report, with room for one queued behind it. The unit's start
-	// timeout outlasts it (tested).
-	AutomationBound = 90 * time.Minute
+	// RenovateImage is Renovate's, pinned in the tree the same way.
+	RenovateImage = "deploy/renovate/image"
+	// LongestRun is the longest run a playbook's declaration may ask for: HQ's
+	// LONGEST_TIMEOUT_SECONDS (tested).
+	LongestRun = time.Hour
+	// automationWork is room for what the worker does around one run, its
+	// checkout and its report.
+	automationWork = 10 * time.Minute
+	// AutomationBound is the longest the worker runs before it is removed. It
+	// works every queued run in turn, so it covers one of the longest behind
+	// another as long: an update's apply and the host's after it. The unit's
+	// start timeout outlasts it (tested).
+	AutomationBound = 2 * (LongestRun + automationWork)
 )
 
 // IdentityLock is the renderer's lock on the connections document and the

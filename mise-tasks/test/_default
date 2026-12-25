@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="To run tests: some by label as the gates run them, --at <ref> to prove a new one fails on the old code; with none, CI's test job on every Python"
+#MISE description="To run tests: some by label as the gates run them, --at <ref> to prove a new one fails on the old code; with none, CI's test job"
 #MISE extends="django"
 #MISE lock="hq-test"
 #MISE depends=["setup:lint-tools"]
@@ -11,14 +11,14 @@
 #MISE   ".github/**/*", "composition/**/*", "controller/**/*", "demo/**/*", "deploy/**/*",
 #MISE   "Dockerfile", "Dockerfile.dockerignore", "examples/**/*", "go.mod", "go.sum",
 #MISE   "hq/**/*", "hq_sdk/**/*", "hq_runner/**/*", "hq_bridge/**/*", "manage.py", "mise-tasks/**/*", "mise.fast.toml", "mise.lock", "mise.toml",
-#MISE   "policy/**/*", "pyproject.toml", "static/**/*", "templates/**/*", "tests/**/*", "tools/**/*", "uv.lock", "worker/**/*",
+#MISE   "pyproject.toml", "static/**/*", "templates/**/*", "tests/**/*", "tools/**/*", "uv.lock", "worker/**/*",
 #MISE ]
 #MISE outputs=[]
 #USAGE flag "--at <ref>" help="Run this tree's test files, uncommitted work included, on the code at <ref> in a throwaway worktree: the way to prove a new test fails without the fix. A support file (a gate, probe or fixture) is laid over too, and the closing line names what was laid over and kept, each support file that replaced the ref's own copy apart from one the ref lacks. A Python or Go pass with such a file laid over runs again with each kept at <ref>, and the line gives both outcomes, that second run's as the verdict; a kept Python file the tests import a name from that <ref>'s copy lacks is a fixture, laid over again and named (docs/Development.md)"
 #USAGE flag "--keep <path>" var=#true help="With --at, keep this changed test file as <ref> has it: a support file that holds the logic being proven, or a test module (test_*.py, _test.go) whose fakes or helpers the fix changed, so a new test in a file of its own runs beside the ref's. A file new in this tree has nothing at <ref> to keep. Repeatable"
 #USAGE flag "--go" help="The controller's Go tests instead, as test:controller runs them: the arguments are go test's, packages from controller/ then its flags (./host -run TestName). With --at, the Go test files laid over are each _test.go, testdata and test-support package file this tree changed, a _test.go file is kept as <ref> has it with --keep, and a package that does not build at <ref> is said so"
 #USAGE flag "--composed" help="When a change reaches the extensions (hq_sdk, shared templates): the suite composed with the set mise.local.toml names, as the image runs it, on this checkout (it takes no --at); labels narrow it"
-#USAGE arg "[arguments]..." var=#true double_dash="automatic" help="Test labels, dotted, then any options for Django's test command, passed as typed (--profile, for a slow test before anything is changed to speed it up: each class's cProfile summed up by its costliest frames, kept in var/profile on the machine that ran it; with --go, go test's); or shell suites by path (tests/shell/test-composed.sh), each run as lint:shell runs it, under every shell its first line calls for, with --at on <ref>'s scripts. Without one, every test:* gate on every Python and the controller's tests"
+#USAGE arg "[arguments]..." var=#true double_dash="automatic" help="Test labels, dotted, then any options for Django's test command, passed as typed (--profile, for a slow test before anything is changed to speed it up: each class's cProfile summed up by its costliest frames, kept in var/profile on the machine that ran it; with --go, go test's); or shell suites by path (tests/shell/test-composed.sh), each run as lint:shell runs it, under every shell its first line calls for, with --at on <ref>'s scripts. Without one, every test:* gate, side by side. A run that would hold a heavy test (one that keeps every core for minutes) stops before it begins outside CI, since GitHub runs it on the push: --yes runs it here"
 #USAGE example "pkill -USR1 -f 'manage.py test'" header="Print every thread's stack of a run that seems stalled, and go on; its workers' with pkill -USR1 -P <that pid>"
 
 # Labels, shell suites, a ref or --go are handed to tools/gate/at.py, which reads mise's parse. The lint
@@ -39,23 +39,16 @@ if [ "${usage_composed:-}" = true ]; then
     eval "set -- ${usage_arguments:-}"
     exec mise run test:composed -- "$@"
 fi
+if [ "${usage_arguments:-}" = --yes ] && [ -z "${usage_at+set}" ] && [ "${usage_go:-}" != true ]; then
+    export HQ_RUN_HEAVY=1
+    usage_arguments=""
+fi
 if [ -n "${usage_arguments:-}" ] || [ -n "${usage_at+set}" ] || [ "${usage_go:-}" = true ]; then
     exec uv run --group browser python -m tools.gate.at
 fi
 
-# Every gate, then the Go tests. A
-# pipeline leg names its one interpreter in TEST_PYTHONS. Each interpreter's
-# run is a step of one verdict, headed by its Python; the composed suite and
-# the Go tests stay out of the loop, and Go runs once after it. The project's
-# own interpreter, the first of PYTHON_VERSIONS, runs in the project's
-# environment; each other has one of its own beside it. The suite judges its
-# coverage floor itself.
-set --
-for version in ${TEST_PYTHONS:-$PYTHON_VERSIONS}; do
-    environment="${UV_PROJECT_ENVIRONMENT:-.venv}"
-    [ "$version" = "${PYTHON_VERSIONS%% *}" ] || environment="$environment-$version"
-    set -- "$@" --step "Python $version" \
-        env MISE_TASK_SKIP="${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}test:composed,test:controller" \
-        UV_PYTHON="$version" UV_PROJECT_ENVIRONMENT="$environment" mise run -c 'test:*'
-done
-exec uv run python -m tools.gate.verdict test "$@" --step "Go controller" mise run test:controller
+# Every gate but the composed suite, which CI runs in its composition job, side
+# by side as one verdict. The suite judges its coverage floor itself.
+uv run python -m hq.platform.core.heavy "every test:* gate, the whole suite among them"
+exec uv run python -m tools.gate.verdict test \
+    env MISE_TASK_SKIP="${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}test:composed" mise run -c 'test:*'

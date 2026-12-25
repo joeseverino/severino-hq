@@ -55,29 +55,29 @@ ruleset before they can publish anything.
 
 1. Register HQ's GitHub App with its webhook's Active unticked and the
    permissions in [`deploy/github-apps.json`](../deploy/github-apps.json).
-   Install it on this repository and each extension. [Step
+   Install it on this repository and the extensions'. [Step
    12](#12-hear-providers-events) points its webhook
    at the inbound-events Worker.
-2. Store the app's private key in 1Password, then set the secrets with
-   `mise run wire-github-app`; name each extension with `--extension`, or
-   none. It needs `gh` and `op` signed in:
+2. Create the `production` environment with yourself as a required reviewer,
+   and `main` as the one branch that may deploy to it.
+3. Store the app's private key in 1Password, then set the secrets with
+   `mise run wire-github-app`; name the repository that holds your extensions
+   with `--extensions`, or leave it out. It needs `gh` and `op` signed in:
 
    ```sh
-   mise run wire-github-app --vault 'Example Vault' --item 'example github app' --client-id EXAMPLE_CLIENT_ID --extension example-owner/example-extension
+   mise run wire-github-app --vault 'Example Vault' --item 'example github app' --client-id EXAMPLE_CLIENT_ID --extensions example-owner/example-extensions
    ```
 
-3. Set the `COMPOSITION_EXTENSIONS` repository secret: JSON in the shape of
-   [`composition/extensions.json`](../composition/extensions.json), listing
-   the extensions to compose; `{"extensions": []}` composes the host alone.
-   To take one out of production later, move its id to `retired`: a deploy
-   refuses an image that drops an extension production runs unless it is named
-   there. How an extension is admitted is in [Extensions](Plugins.md#composition).
-4. Create the `production` environment with yourself as a required reviewer.
+4. Pin the extensions' commit with `mise run extensions:pin <checkout>`, or make
+   `commit` in [`composition/extensions.json`](../composition/extensions.json)
+   empty, which composes the host alone, and commit it. How they are composed is
+   in [Extensions](Plugins.md#composition).
 5. Add a `main` ruleset requiring the **Ready** check, with GitHub Actions
    as its expected source.
 
-**Check:** the repository's secrets list `HQ_APP_KEY`, `HQ_APP_CLIENT_ID` and
-`COMPOSITION_EXTENSIONS`.
+**Check:** the `hq-app` and `production` environments each list `HQ_APP_KEY` and
+`HQ_APP_CLIENT_ID`, and with extensions the repository's secrets list
+`EXTENSIONS_REPOSITORY` and `EXTENSIONS_DEPLOY_KEY`.
 
 ## 3. Publish a composition
 
@@ -282,11 +282,11 @@ Name the image once for this shell, with the reference from step 3:
 export IMAGE='ghcr.io/OWNER/REPO/composition@sha256:DIGEST'
 ```
 
-Verify its signature against your Compose workflow on `main`. Run this here
+Verify its signature against your Compose workflow, in a run of `main`. Run this here
 or on any machine with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```sh
-cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github\.com/OWNER/REPO/\.github/workflows/compose\.yml@refs/heads/main$' "$IMAGE"
+cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github\.com/OWNER/REPO/\.github/workflows/compose\.yml@refs/heads/main$' --certificate-github-workflow-repository OWNER/REPO --certificate-github-workflow-ref refs/heads/main "$IMAGE"
 ```
 
 Pull it. If the package is private, `docker login ghcr.io` first.
@@ -527,7 +527,7 @@ and item names for you to fill in.
    2](#2-set-up-the-repository), with the secret it signs with.
 
    ```sh
-   HQ_INBOUND_HOSTNAME=events.example.com mise run wire-github-app --vault 'Example Vault' --item 'example github app' --client-id EXAMPLE_CLIENT_ID --extension example-owner/example-extension --webhook-secret 'op://Example Vault/example events/GITHUB_WEBHOOK_SECRET'
+   HQ_INBOUND_HOSTNAME=events.example.com mise run wire-github-app --vault 'Example Vault' --item 'example github app' --client-id EXAMPLE_CLIENT_ID --webhook-secret 'op://Example Vault/example events/GITHUB_WEBHOOK_SECRET'
    ```
 
    Then, on the App's settings page, tick Active and subscribe to the events

@@ -14,37 +14,10 @@
 # and exiting 2 under it.
 set -eu
 
-log="$(mktemp)"
-trap 'rm -f "$log"' EXIT
-status=0
 # A run judges only its own data: a worker's file left by a run that was
 # stopped would otherwise be combined into this one's total.
 mkdir -p var/coverage
 uv run coverage erase
-uv run coverage run manage.py test --noinput --parallel auto --durations 10 >"$log" 2>&1 || status=$?
-cat "$log"
-[ "$status" -eq 0 ]
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    ran="$(sed -nE 's/^Ran ([0-9]+) tests? in ([0-9.]+)s$/\1 tests in \2s/p' "$log")"
-    {
-        echo "### Python ${UV_PYTHON:-default}: ${ran}"
-        echo
-        echo "<details><summary>Slowest tests</summary>"
-        echo
-        echo "| Seconds | Test |"
-        echo "| ---: | --- |"
-        sed -n '/^Slowest test durations/,/^$/p' "$log" | grep -E '^[0-9.]+s ' \
-            | sed -E 's/^([0-9.]+)s +[^ ]+ \(([^)]+)\).*/| \1 | <code>\2<\/code> |/'
-        echo
-        echo "</details>"
-    } >>"$GITHUB_STEP_SUMMARY"
-fi
-total="$(uv run coverage report --format=total --precision=2)" || {
-    status=$?
-    echo "$total" >&2
-    exit "$status"
-}
-echo "coverage ${total}%"
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    echo "### Suite coverage ${total}%" >>"$GITHUB_STEP_SUMMARY"
-fi
+uv run coverage run manage.py test --noinput --parallel auto --durations 10 "$@"
+printf 'coverage: '
+uv run coverage report --format=total --precision=2

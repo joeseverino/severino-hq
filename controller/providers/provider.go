@@ -154,7 +154,7 @@ type Registry struct {
 	TailnetURL string
 	// ControllerID names this installation; empty uses HQ_CONTROLLER_ID or the host name.
 	ControllerID string
-	// Extensions is each admitted extension the running image composes, from HQ's registry.
+	// Extensions is each extension the running image composes, from HQ's registry.
 	Extensions []runtime.AdmittedExtension
 	// Profiles is whose public GitHub profile to read and whether it is due, from HQ's registry.
 	Profiles runtime.GitHubProfilePlan
@@ -463,8 +463,8 @@ type refusals struct {
 	unread  []string
 }
 
-// leave reports that a kind's subjects were left unread because the allowance
-// they spend ran low: nothing refused them, and the next pass reads them.
+// leave reports that a kind's subjects were left unread, by an allowance that
+// ran low or a pass with nowhere to hand a run off to: they are still owed.
 func leave(ctx context.Context, subjects ...string) {
 	if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
 		ledger.mu.Lock()

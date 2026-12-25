@@ -37,12 +37,12 @@ func newDeployer(f *fakeHost) *Deployer {
 		Cosign:  "/verifier/cosign",
 		Drain:   50 * time.Millisecond, Poll: 10 * time.Millisecond, FreeOn: f.root,
 		Rehearsal: Rehearsal{
-			SecretDir: secrets, ACME: filepath.Join(f.root, "acme"),
+			SecretDir: secrets, ACME: filepath.Join(f.root, "kept", "acme"),
 			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
 			Poll:     time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
 			Lock: filepath.Join(f.root, "rehearsal.lock"),
 		},
-		Lock: filepath.Join(f.root, "deploy.lock"), WebLock: filepath.Join(f.root, "web.lock"),
+		Lock: filepath.Join(f.root, "deploy.lock"), WebLock: filepath.Join(f.root, "web.lock"), RestoreLock: filepath.Join(f.root, "restore.lock"),
 		Asks: Asks(filepath.Join(f.root, "asks")), GitHub: published(f.t),
 	}
 }
@@ -345,7 +345,7 @@ func left(call string) []string {
 // ways is how call can fail, late or not: what only asks has nothing to have
 // done before it fails.
 func ways(call string) []bool {
-	for _, asks := range []string{"/verifier/cosign ", "docker inspect ", "docker image inspect ", "docker volume inspect ",
+	for _, asks := range []string{"/verifier/cosign ", "docker inspect ", "docker image inspect ", "docker image ls ", "docker volume inspect ",
 		"docker exec ", "docker logs ", asked, "journalctl "} {
 		if strings.HasPrefix(call, asks) || strings.Contains(call, handover) {
 			return []bool{false}
@@ -586,6 +586,33 @@ func TestAFullDiskStopsADeployBeforeThePull(t *testing.T) {
 	}
 	if f.called("docker pull") {
 		t.Error("pulled onto a full disk")
+	}
+}
+
+// A deploy frees the disk of HQ's own old images and of nothing else: not
+// another app's, nor what the release on the host or the one coming runs. One
+// a container still holds stays, and keeps no other from going.
+func TestADeployRemovesOnlyHQsOldImages(t *testing.T) {
+	f := released(t)
+	put(t, filepath.Join(f.machine.Lib, AutomationImage), keptRunner+"\n")
+	put(t, filepath.Join(f.machine.Lib, RenovateImage), exampleImage+"\n")
+	at := func(image, digit string) string {
+		name, _, _ := strings.Cut(image, "@")
+		return name + "@sha256:" + strings.Repeat(digit, 64)
+	}
+	held := at(next, "a")
+	f.containers["stopped"] = held
+	kept := []string{running, keptRunner, exampleImage, next, held, at("ghcr.io/example/app", "a"), at("ghcr.io/example/app", "b"),
+		"ghcr.io/example/app@" + strings.SplitN(olderRunner, "@", 2)[1]}
+	f.images = map[string]bool{at(next, "b"): true, at(next, "c"): true, olderRunner: true, at(exampleImage, "d"): true}
+	for _, image := range kept {
+		f.images[image] = true
+	}
+
+	newDeployer(f).prune(t.Context(), next)
+
+	if left := slices.Sorted(maps.Keys(f.images)); !slices.Equal(left, slices.Sorted(slices.Values(kept))) {
+		t.Errorf("left %q, not %q", left, kept)
 	}
 }
 

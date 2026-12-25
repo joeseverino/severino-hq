@@ -6,7 +6,7 @@ and ``github.open_pull_request`` readings taken in the same pass; nothing here
 calls GitHub. A
 project joins to its repository by its URL, and the action queue takes the
 few things on GitHub that wait on a person: a deploy held for approval, a
-default branch failing, a serious alert, an admission about to lapse.
+default branch failing, a serious alert.
 """
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -20,11 +20,13 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.contract import ObservationRecord, ReadingPart
 from hq.domains.control_plane.observations.github import (
+    ACTIONS,
     CODE_SCANNING,
     DEPENDABOT,
     LEAKED_CREDENTIALS,
     PROVIDER,
     REPOSITORY_KIND,
+    ActionsRunner,
     DependabotAlert,
     Deployment,
     HeadCommit,
@@ -48,13 +50,13 @@ from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
 from .check_refusals import Refused
 from .containers.image_findings import SERIOUS
-from .expiry import days_until
+from .deploy_outcomes import PRODUCTION
 from .failure_causes import NO_CAUSE, failing_said, refused_by, stated
 from .freshness import Freshness, freshness
 from .github_public import RepositoryKey, repository_key
 from .inbound_events import Told, told
 from .labels import say
-from .moments import Span, moment, when
+from .moments import Span, when
 from .projection import iso, projected, read_once
 from .sequence_steps import Step
 from .tables import Cell, Said
@@ -66,10 +68,6 @@ from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
 lazy from .facts import last_held, loaded, snapshots_of
 
-# An admission artifact that lapses stops the composition admitting its
-# extension, and nothing else says so until a deploy fails.
-ARTIFACT_ATTENTION_DAYS = Threshold(14, "days")
-ARTIFACT_SERIOUS_DAYS = Threshold(3, "days")
 # A deploy held for approval is fine for a while; hours later it is a
 # scheduled run about to be cancelled.
 WAITING_SERIOUS_AFTER = Threshold(timedelta(hours=1), "time")
@@ -118,13 +116,9 @@ ALERT_PAGES: Mapping[ReadingPart, str] = {
     DEPENDABOT: "dependabot",
     LEAKED_CREDENTIALS: "secret-scanning",
 }
-# The app whose suites are workflow runs, as GitHub names it.
-_ACTIONS = "github-actions"
 # The branches an app update's pull request is opened from: Renovate's, and
 # HQ's own proposals of a Compose change (``github.PullBranch``).
 UPDATE_BRANCHES = (UPDATE_BRANCH, PROPOSAL_BRANCH)
-# The environment whose deployments are releases, as Deploy names it.
-PRODUCTION = "production"
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,7 +172,7 @@ def laid[R: (PullRequestRecord, RepositoryRecord, WorkflowRunRecord)](
         if not isinstance(run := each.fact, CheckRun) or run.run_id in aside:
             continue
         if (app := each.said.get("app")) and (
-            app == _ACTIONS or (run.name not in runs and run.conclusion not in FAILING_CONCLUSIONS)
+            app == ACTIONS or (run.name not in runs and run.conclusion not in FAILING_CONCLUSIONS)
         ):
             continue
         runs[run.name] = run
@@ -371,6 +365,17 @@ class Repository:
         """Its deployments as read, with what its events told since laid over them (``_told_deployments``)."""
 
         return self._told_over("deployments", self.record.deployments, _told_deployments)
+
+    @property
+    def runners(self) -> list[ActionsRunner]:
+        """Its runners as read, each busy as the newest job told of it since says."""
+
+        told = {
+            each.said["runner"]: job.status == "in_progress"
+            for each, job in _of_record(self.told, CheckRun)
+            if each.said.get("runner")
+        }
+        return [{**each, "busy": told.get(each["name"], each["busy"])} for each in self.record.runners]
 
     @property
     def waiting(self) -> list[WaitingRun]:
@@ -750,21 +755,6 @@ class Repository:
             return None
         return head != deployed
 
-    def expiring(self, names: Collection[str]) -> list[dict[str, Any]]:
-        """The artifacts called one of ``names`` that lapse within ``ARTIFACT_ATTENTION_DAYS``, soonest first.
-
-        Compose reads the newest admission run's, the one the reading holds under its name.
-        """
-
-        found = []
-        for item in self.record.artifacts:
-            lapses = moment(item.get("expires_at", ""))
-            if lapses is None or item.get("name", "") not in names:
-                continue
-            if (days := days_until(lapses)) <= ARTIFACT_ATTENTION_DAYS.value:
-                found.append({**item, "days": max(days, 0)})
-        return found
-
 
 @projected
 def repositories() -> dict[str, Repository]:
@@ -778,7 +768,7 @@ def repositories() -> dict[str, Repository]:
                 name = record.repository
                 # A record carried across sweeps holds what it held when it
                 # was read, so its age is that read's, never the sweep's.
-                read_at = record.read_at or snapshot.observed_at
+                read_at = snapshot.read_of(record)
                 off = frozenset(part for scope, part in unoffered if scope == repository_key(name))
                 found[name] = Repository(name, record, read_at, off)
     return found
@@ -809,7 +799,7 @@ def _pulls() -> dict[str, tuple[PullRequestRecord, ...]]:
 
 @projected
 def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
-    return told(PROVIDER, {name: repository.record.read_at for name, repository in repositories().items()})
+    return told(PROVIDER, {name: at for name, held in repositories().items() if (at := held.observed_at) is not None})
 
 
 # What GitHub's events told of a repository since its read, laid over what was

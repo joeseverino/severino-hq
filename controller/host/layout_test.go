@@ -29,19 +29,25 @@ func unitSetting(t *testing.T, unit, key string) time.Duration {
 	return span
 }
 
-// serveSeconds is the bound hq/config/serve.py declares under name.
-func serveSeconds(t *testing.T, name string) time.Duration {
+// declaredSeconds is the bound the Python module at path declares under name.
+func declaredSeconds(t *testing.T, path, name string) time.Duration {
 	t.Helper()
-	source, err := os.ReadFile(filepath.Join("..", "..", "hq", "config", "serve.py"))
+	source, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := regexp.MustCompile(`(?m)^` + name + ` = (\d+)$`).FindSubmatch(source)
 	if found == nil {
-		t.Fatal("hq/config/serve.py declares no " + name)
+		t.Fatal(path + " declares no " + name)
 	}
 	seconds, _ := strconv.Atoi(string(found[1]))
 	return time.Duration(seconds) * time.Second
+}
+
+// serveSeconds is the bound hq/config/serve.py declares under name.
+func serveSeconds(t *testing.T, name string) time.Duration {
+	t.Helper()
+	return declaredSeconds(t, "hq/config/serve.py", name)
 }
 
 // The port systemd holds is the one the image's server binds on its own, and
@@ -73,10 +79,11 @@ func TestTheUnitsKeepTheBoundsTheirWorkNests(t *testing.T) {
 		{"the web unit waits out a stop, a render, the release phase and HQ's start", unitSetting(t, hostcore.WebUnit, "TimeoutStartSec"), StopBound + RenderBound + ReleaseBound + HealthStartPeriod, false},
 		{"the web unit lets hq-host's own stop finish", unitSetting(t, hostcore.WebUnit, "TimeoutStopSec"), StopBound, false},
 		// sd_watchdog_enabled(3): ping at least every half of the limit.
-		{"a healthy HQ's pings keep its watchdog", unitSetting(t, hostcore.WebUnit, "WatchdogSec"), 2*WebPoll - 1, false},
+		{"a healthy HQ's pings keep its watchdog", unitSetting(t, hostcore.WebUnit, "WatchdogSec"), 2*HealthEvery - 1, false},
 		// Its server's bound, then the bridge's within the lifespan, then a
 		// request cut on a thread as the process exits.
 		{"HQ is given its last moment and three graceful bounds before docker kills it", StopGrace, serveSeconds(t, "LAME_DUCK_SECONDS") + 3*serveSeconds(t, "GRACEFUL_SHUTDOWN_SECONDS"), true},
+		{"the longest run a playbook may ask for is the one the worker is given room for", LongestRun, declaredSeconds(t, "hq/platform/application/automation_manifest.py", "LONGEST_TIMEOUT_SECONDS"), true},
 		// A container past its bound is removed, which has a minute.
 		{"the worker's unit waits out its removal", unitSetting(t, AutomationUnit, "TimeoutStartSec"), AutomationBound + time.Minute, false},
 		// Every owner's run ends by its token's expiry, which the hand-off
@@ -181,9 +188,9 @@ func TestTheShippedFilesNameWhatTheLaunchersDo(t *testing.T) {
 	// What holds a stream holds it while HQ runs, and starts again with it.
 	// The listener with nothing to hold stops, and starts when a render
 	// changes the connections.
-	holds(listenerUnit, map[string]string{"ExecStart": HostProgram + " controller --events", "Restart": "on-failure", "PartOf": hostcore.WebUnit})
+	holds(listenerUnit, map[string]string{"ExecStart": HostProgram + " controller --events", "Restart": "on-failure", "PartOf": hostcore.WebUnit, "Requires": ""})
 	holds("severino-hq-listener.path", map[string]string{"PathChanged": filepath.Join(hostcore.SecretDir, "controller-connections.json")})
-	holds(eventsUnit, map[string]string{"ExecStart": HostProgram + " events", "Restart": "always", "PartOf": hostcore.WebUnit})
+	holds(eventsUnit, map[string]string{"ExecStart": HostProgram + " events", "Restart": "always", "PartOf": hostcore.WebUnit, "Requires": ""})
 	holds("severino-hq-unit.socket", map[string]string{"ListenStream": UnitSocket})
 	// hq-host's own errors go to the journal, never into the answer.
 	holds("severino-hq-unit@.service", map[string]string{"ExecStart": HostProgram + " unit --serve", "StandardError": "journal"})

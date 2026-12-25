@@ -22,7 +22,11 @@ const pocketId = routes.providers.find((route) => route.provider === "pocket_id"
 const ORIGIN = "https://example.com";
 // What a push's fact forwards of the recorded push, which states no time it
 // was pushed: the commit it moved to, its ref and message, never the body.
-const pushTold = { about: push.after, said_at: "", fact: { ref: push.ref, "head.message": push.head_commit.message } };
+const pushTold = {
+  about: push.after,
+  said_at: "",
+  fact: { ref: push.ref, created: String(push.created), deleted: String(push.deleted), "head.message": push.head_commit.message },
+};
 
 /** A listener: the Hub's opening, then each event its socket has been sent, in order. */
 interface Listener {

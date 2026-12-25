@@ -1,6 +1,4 @@
-# The Test job: these and the suite under mise-tasks/test/. Each Python gate
-# runs on the interpreter UV_PYTHON names; `mise run test` walks the matrix and
-# runs test:controller once beside it.
+# The Test job: these and the suite under mise-tasks/test/.
 
 ["test:plugins"]
 description = "The public plugin contract"
@@ -9,11 +7,10 @@ extends = "django"
 env = { SEVERINO_HQ_PLUGINS = "tests.fixtures.example_hq_plugin.plugin:plugin" }
 run = ["uv run python manage.py check", "uv run python manage.py plugins"]
 
-# The check every extension's CI runs (plugin-checks.yml), on a package of the
-# host's own, so a host change that breaks it fails here rather than in each
-# extension once it reaches main.
+# The check Compose runs on every pinned extension (check-extensions.sh), on a package of the
+# host's own, so a host change that breaks it fails here whatever the pin holds.
 ["test:plugin-check"]
-description = "The extension check on a packaged example extension, as an extension's CI runs it"
+description = "The extension check on a packaged example extension, as Compose runs it"
 hide = true
 run = "tools/pipeline/check-plugin.sh --plugin-root examples/extension"
 
@@ -33,9 +30,8 @@ hide = true
 extends = "django"
 run = "uv run --group fuzz python manage.py test tests.fuzz.api_properties tests.fuzz.api_links --noinput --parallel auto"
 
-# Go does not vary with Python, so `mise run test` runs it once, outside the
-# interpreter loop. gotestsum renders go test's JSON events as text, and writes
-# them to the file GOTESTSUM_JSONFILE names, which `test --at --go` reads.
+# gotestsum renders go test's JSON events as text, and writes them to the file
+# GOTESTSUM_JSONFILE names, which `test --at --go` reads.
 ["test:controller"]
 description = "The Go controller's tests, on GitHub uncached and under the race detector"
 hide = true
@@ -46,18 +42,18 @@ tags = ["fast"]
 # What the Go tests read, which tools/pipeline/legs.py and fast match a change
 # against, so the Test job and fast leave them out when none moved: the
 # controller, the units and host files under deploy/ its host checks hold to,
-# and the files of elsewhere its tests open.
+# and the directories of elsewhere its tests open a file in.
 sources = [
+  "composition/**/*",
   "controller/**/*",
   "go.mod",
   "go.sum",
   "deploy/**/*",
-  "hq/config/controller-connections.json",
+  "hq/config/**/*",
+  "hq_runner/**/*",
   "Dockerfile",
   "docs/Deployment.md",
-  ".github/renovate.json",
-  ".github/workflows/ci.yml",
-  ".github/actions/toolchain/**/*",
+  ".github/**/*",
   "tools/lib/**/*",
   "{{ vars.pins }}",
 ]

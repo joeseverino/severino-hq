@@ -21,13 +21,7 @@
 # stored_json`), so a shape that tightens refuses here what it would refuse on
 # a host. That release also seeds the database the web serves (`manage.py seed
 # scale`, hq/platform/core/bench.py), which IMAGE's release phase migrates and
-# its web loads the same way. Restored from
-# UPGRADE_ESTATE (a registry repository), where a copy at UPGRADE_SCALE times
-# the bench's counts is kept for UPGRADE_FROM's image, it says how long the
-# release phase and the start took, failing on neither. Where none is kept, the
-# release seeds it at the tests' small scale, which proves the same and times
-# nothing. With UPGRADE_ESTATE_PUBLISH the release seeds it at UPGRADE_SCALE
-# and pushes it there; `seed` keeps no set its own shapes refuse.
+# its web loads the same way.
 set -euo pipefail
 
 image="${1:?usage: image-health.sh IMAGE}"
@@ -41,7 +35,7 @@ mkdir -p "$root/var"
 scratch=$(mktemp -d "$root/var/image-health.XXXXXX")
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 cleanup() {
-  docker rm --force --volumes "$name" "$name-release" "$name-estate" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$name" "$name-release" >/dev/null 2>&1 || true
   docker volume rm --force "$data" "$examples" >/dev/null 2>&1 || true
   rm -rf "$scratch"
 }
@@ -91,48 +85,15 @@ if [ -n "${UPGRADE_FROM:-}" ]; then
     failed "Stored values refused" "A value $UPGRADE_FROM's example estate stored does not load through this release's shapes."
   volume=$data
 
-  scale="${UPGRADE_SCALE:?UPGRADE_SCALE says how many times the bench counts to seed}"
-  # The kept copy, by the release's image ID, which names the same image
-  # by any tag or digest it was pulled by.
-  release_id=$(docker image inspect --format '{{.Id}}' "$UPGRADE_FROM")
-  estate="${UPGRADE_ESTATE:?UPGRADE_ESTATE names the registry repository the seeded databases are kept in}:${release_id/:/-}-x$scale"
-  # The volume's files as tar writes and reads them, by the release's own
-  # tar, as root so each keeps its owner.
-  mkdir "$scratch/estate"
-  volume_tar() {
-    docker run --rm --network none --user 0 --entrypoint tar \
-      --mount "type=volume,source=$data,target=/data" --mount "type=bind,source=$scratch/estate,target=/estate" \
-      "$UPGRADE_FROM" "$@"
-  }
-  if [ -n "${UPGRADE_ESTATE_PUBLISH:-}" ]; then
-    started=$SECONDS
-    host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
-    docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
-    volume_tar -cpf /estate/estate.tar -C /data .
-    printf 'FROM scratch\nCOPY estate.tar /\n' | docker build --quiet --tag "$estate" --file - "$scratch/estate" >/dev/null
-    docker push --quiet "$estate" >/dev/null
-    echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s, kept for each release after it to drill on: $estate"
-    exit 0
-  elif docker pull --quiet --platform linux/amd64 "$estate" >/dev/null 2>&1; then
-    docker create --name "$name-estate" "$estate" none >/dev/null
-    docker cp "$name-estate:/estate.tar" "$scratch/estate/estate.tar"
-    docker rm "$name-estate" >/dev/null
-    volume_tar -xpf /estate/estate.tar -C /data
-    echo "$UPGRADE_FROM's database at ${scale}x the bench's counts, as it seeded it once: $estate"
-  else
-    # The scale the bench's own tests seed at, which takes seconds.
-    host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale 0.05
-    docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
-    untimed="no timing was taken, since no database at ${scale}x the bench's counts is kept for $UPGRADE_FROM at $estate"
-  fi
+  # The scale the bench's own tests seed at, which takes seconds.
+  host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale 0.05
+  docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
 fi
 
 # As a host starts it: the release phase migrates in a container of its own,
 # and the web serves only a database it migrated.
-started=$SECONDS
 host_run release "$image"
 docker "${run[@]}" >"$log" 2>&1 || failed "Image not migrated" "The release phase failed."
-migrated=$((SECONDS - started))
 if [ -n "${UPGRADE_FROM:-}" ]; then
   # The web then starts on it as `hq-host restore` leaves an archive's database.
   host_run release "$image" python manage.py release --restored
@@ -164,10 +125,4 @@ if [ -z "${UPGRADE_FROM:-}" ]; then
 fi
 docker exec "$name" python manage.py stored_json ||
   failed "Stored values refused" "A value $UPGRADE_FROM stored does not load through this release's shapes."
-if [ -n "${untimed:-}" ]; then
-  said="The upgrade from $UPGRADE_FROM migrated and came up healthy, every stored value loading; $untimed."
-else
-  said="The upgrade from $UPGRADE_FROM migrated in ${migrated}s and came up healthy in ${healthy}s, every stored value loading."
-fi
-echo "$said"
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$said" >>"$GITHUB_STEP_SUMMARY"; fi
+echo "The upgrade from $UPGRADE_FROM migrated and came up healthy, every stored value loading."

@@ -10,7 +10,7 @@ How agents work on HQ through these gates: [AI](AI.md).
 Install [mise](https://mise.jdx.dev) and a `python3`; `mise install` brings uv
 with the other tools `fast` and `check` run.
 
-A tool only a heavier gate needs (CodeQL, age) is `lazy` in `mise.toml`: its
+A tool only a heavier gate needs (Scorecard, age) is `lazy` in `mise.toml`: its
 first use installs it, checked against `mise.lock` like the rest. The audit
 sandbox refuses that install, so an `audit:` task names each lazy tool it runs
 to `setup:sandbox` (`depends = ["setup:sandbox ripgrep"]`), which installs it
@@ -287,20 +287,12 @@ To see what a change would run, against the base it merges into:
 python3 -m tools.pipeline.legs origin/main HEAD
 ```
 
-A push to a branch named `trial/...` runs the same Legs, Lint, Test and
-Browser jobs over its difference from `main`, with no pull request:
-
-```sh
-git push origin HEAD:trial/<name>
-mise run check --remote
-```
-
-A newer push to the branch cancels its older run. The change is read from the
-commit where the branch left `main`, which Legs finds once and hands to the
-jobs that compare with it. A trial builds, scans and composes nothing and holds
-no permission to write, as `ci.yml` says at its top, so it never answers for
-Ready: `check --remote` reads it only where no pull request ran the commit,
-and `check --release` never does.
+Open a pull request as a draft at the branch's first push, and read its runs
+with `mise run check --remote`. A draft runs everything a ready one does, so it
+finds what only the composed image or the host playbook shows, and once the
+work is done its last run is the proof the merge promotes
+([Checked once](Deployment.md#checked-once)). No push but `main`'s runs CI
+without one. A newer push cancels the older run.
 
 A push to `main` whose pull request proved its tree promotes that image and
 runs no leg; any other runs every leg but `lint:audit`
@@ -419,10 +411,10 @@ suites share the machine's memory:
 | Job | What it runs |
 | --- | --- |
 | `lint` | every `lint:*` gate, the Go controller's static half and the derived files among them |
-| `test` | the `test:*` gates on every Python in `PYTHON_VERSIONS`, the suite as production configures it with `DJANGO_DEBUG` unset and the coverage floor, then the Go controller's race tests once |
+| `test` | the `test:*` gates side by side: the suite as production configures it with `DJANGO_DEBUG` unset and the coverage floor, the Go controller's tests and the rest |
 | `browser` | the browser gates ([Browser layout](#browser-layout)) |
 | `build` | the image build and what an image must pass |
-| `scan` | CodeQL's analysis, which finds no alert here; in CI, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
+| `scan` | no secret in the history; in CI, where CodeQL's own action analyzes, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
 
 A Go fuzz target's seeds and kept inputs run as plain tests in `test`; the
 search for new inputs is `mise run fuzz`, outside every gate, which runs each
@@ -514,7 +506,7 @@ A rebase conflict in one is settled by
 
 `mise run setup:extensions <checkout>...`, run once per machine in the main
 checkout, names the set in the gitignored `mise.local.toml`. It reads each
-package of each checkout as admission reads it: `HQ_LOCAL_PYTHONPATH` lists
+package of each checkout as Compose reads it: `HQ_LOCAL_PYTHONPATH` lists
 their `src` directories and `HQ_LOCAL_PLUGINS` the manifests they declare.
 mise writes the file and keeps every other value in it, and
 `mise doctor project` then checks that the set imports.
@@ -540,7 +532,7 @@ it, picked in one place, `pick` in `tools/dev/extension_set.py`. A file task rea
 `tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
 `fast` runs), asked about the branches a named checkout's repository carries
 and its default. Where it lands on one of them other than the default, that
-branch is composed, as CI composes a coordinated change:
+branch is composed, the other half of the work in hand:
 the worktree checked out on it as it stands, else the branch's commit,
 unpacked under `var/extensions/`. So a worktree of a host branch composes the
 extensions' branch of the same name whatever `mise.local.toml` names. Each
@@ -601,13 +593,9 @@ The same file holds this machine's other values, each written with
 | `SEVERINO_HQ_DEPLOY_HOST` | the SSH destination `mise run check --release` checks read-only before a release |
 | `SEVERINO_FAILURE_LOG_IDENTITY` | the age identity that opens a failed run's sealed logs (`mise run failure-logs`): a password-manager reference read at use, or a file path |
 
-Compose builds each extension from its branch named like the host branch, or
-from its admitted main when it has none, so a host branch pushed ahead of its
-extension work is verified without it.
-
-`mise-tasks/git/pre-push` refuses that push: with a set named, every extension
-checkout with work off main must carry the host branch's name and be pushed
-first. The global pre-push hook runs it with git's refs on stdin.
+CI composes the commit the tree pins, whatever this machine composes. So an
+extension's change reaches a pull request once it is pushed and pinned
+(`mise run extensions:pin <checkout>`, [Composition](Plugins.md#composition)).
 
 ### What runs at once
 
@@ -615,8 +603,16 @@ first. The global pre-push hook runs it with git's refs on stdin.
 through mise's own task lock, since test runs side by side push an 8 GB Mac
 into swap and end no sooner. Every other gate starts when it is asked for. A
 worktree runs `fast` and the tests it names, and the whole suites are
-GitHub's; `mise run check` runs them here one after another, for a machine
-with room for it.
+GitHub's; `mise run check --yes` runs them here one after another, for a
+machine with room for it.
+
+A test tagged `heavy` takes a CI runner two minutes or more, and a browser
+sweep (`@sweep`) is one while it reads every page. Outside CI, a run that has
+loaded one, named or brought in by an import, stops before it begins, exits 2
+and says what it would have run (`hq/platform/core/heavy.py`); so do the whole
+of `test`, `browser` and `check`. `--yes` after the task runs it here. One
+share of a sweep (`HQ_SHARD=1/4`) needs no flag, nor does
+`check --release`.
 
 ### What the gates need
 
@@ -626,16 +622,11 @@ each pin lives. Beyond those:
 - **An unprivileged account and a checkout it can write.** The systemd unit
   contracts model the host's runner with the current account, which must not
   be root. The readiness tests need `var/` writable.
-- **Every supported Python** (`PYTHON_VERSIONS` in
-  [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env)). `mise run test` walks
-  the list, the first in the project's `.venv` and each other in its own
-  `.venv-<version>`, with uv supplying the interpreter.
 - **System tools:** `ssh-keygen`, `sqlite3` and `zstd` for the shell suites.
 - **A container runtime** for `build`'s gates and `perf --image`. On a Mac each
   of those tasks starts colima's VM when no daemon answers and stops it when
   the run that started it ends (`mise-tasks/image/docker`), since a running VM
   never hands its memory back to macOS; a VM started by hand is left alone.
-- **About 2 GB of memory** for CodeQL.
 - **Network, the first time:** mise downloads and verifies each tool.
   Scorecard's vulnerability check queries `api.osv.dev` on every run.
 
@@ -997,18 +988,12 @@ however small. The run copies each changed pair into its `changed/` folder,
 as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
 `--only-shots` drops the survey and the bands a tall shot is cut into,
 so that list is the whole report. Both sides start their clock when the base was
-committed, so one base draws the same pictures in every look. `--keep-base <dir>`
-keeps them there, and the next look at the same base for the same pages reads
-them and draws only this checkout.
+committed, so one base draws the same pictures in every look.
 
 The Browser changes job (`browser:changes`) runs it on every pull request:
 every catalog entry and estate page at 390, 1000 and 1435, here and at the
 branch it merges into. The table lands in the job summary, and the pairs in
-the `layout-changes` artifact the summary links. The base is drawn once: the
-Browser base job draws each commit of main and caches it, and a pull request's
-run that finds no copy (its base is minutes old, or another branch) draws it
-itself. That job holds the commit against itself, so any shot its summary lists
-draws two ways and is fixed there. Nothing waits for either, and a
+the `layout-changes` artifact the summary links. Nothing waits for it, and a
 shot that differs fails nothing, since a change may mean to move a layout. A
 page it could not draw fails the job and leaves the run passing. Before
 layout work is called done, read that summary: each entry or page it lists
@@ -1196,7 +1181,6 @@ controller/               Go: the controller, hq-host, hq-secrets, hq-edge and t
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape
 composition/              the composed image
-policy/                   the extension admission policy
 demo/                     the static demo site built from HQ's own pages
 worker/                   TypeScript: the Cloudflare Worker that verifies providers' webhooks and sends their names to the host's listener (lint:worker, test:worker; worker:deploy deploys it, [Security](Security.md#the-inbound-events-worker))
 tools/                    development and CI programs, never in the image (tools/README.md)

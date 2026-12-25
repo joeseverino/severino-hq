@@ -41,7 +41,7 @@ from hq.platform.core.testing import run_ended
 from .. import automation_adoption, automation_sources
 from ..action_links import READ_NOW_CAPABILITY
 from ..approvals import lapse_expired
-from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
+from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, capability_name, resource_key
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, release_lapsed, renew_operation, report_operation
 from ..dashboard import readable_queue
@@ -49,7 +49,7 @@ from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..github_estate_testing import check_runs
 from ..held_answer import pending
-from ..instance_rows import asker, close_ended, handed, rows as every_row, steps_said, under_way, way
+from ..instance_rows import asker, close_ended, handed, newest, rows as every_row, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..record_errors import HostRefusal, RecordNotFound
@@ -176,6 +176,24 @@ def _altered(call):
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
     "nothing asked": (),
+    "an agent's apply of a head and its run of the playbook there, applied by a person": (
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        ("worker_scans_the_head",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("agent_asks_to_apply_the_preview",),
+        ("agent_asks_to_run_the_head",),
+        ("person_applies_the_preview",),
+    ),
+    "a head applied by a person's own run of its playbook": (
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        ("worker_scans_the_head",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("agent_asks_to_apply_the_preview",),
+        ("person_runs_the_head",),
+        ("person_applies_the_preview",),
+    ),
     "a merge refused": (
         ("github_reads_the_pull_request", "passing", HEAD),
         ("person_presses_the_first",),
@@ -287,6 +305,18 @@ OPENINGS = {
         ("worker_arrives",),
         ("time_passes", 16),
         ("hq_gives_up_lapsed_work",),
+        ("worker_reports_a_run", "succeeded"),
+    ),
+    "a head applied, then the apps it changes released": (
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        ("worker_scans_the_head",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("agent_asks_to_apply_the_preview",),
+        ("person_decides", _DECISIONS[0]),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
     ),
     "an approved apply whose worker went quiet, then a newer head": (
@@ -682,8 +712,7 @@ if HYPOTHESIS:
         @rule()
         def worker_scans_the_head(self):
             """The worker's scan of the head, asked as HQ reads it, claimed and
-            reported with what it read, which a preview waits for; then the
-            sweep that follows it."""
+            reported with what it read, which a preview waits for."""
 
             from hq.platform.core import bindings
 
@@ -708,7 +737,6 @@ if HYPOTHESIS:
             scan = OperationRequest.objects.get(pk=claimed["operation"]["id"])
             self._ask(automation_adoption.ADOPT, {"proposal": scan.result["proposal"]}, self.test.person)
             self.scanned.add(self.head)
-            self._preview_heads()
 
         @precondition(lambda self: self._previews())
         @rule()
@@ -728,6 +756,21 @@ if HYPOTHESIS:
         @rule()
         def agent_asks_to_apply_the_preview(self):
             self._ask(APPLY_PREVIEW, {"operation_id": str(self._previews()[-1].pk)})
+
+        def _at_the_head(self) -> dict:
+            return {"hosts": list(HOST_APPLY.hosts), "parameters": self._previews()[-1].input["parameters"]}
+
+        @precondition(lambda self: self._previews())
+        @rule()
+        def agent_asks_to_run_the_head(self):
+            """The other command that applies a head: a run of its playbook, asked by name."""
+
+            self._ask(capability_name(HOST_APPLY.id), self._at_the_head())
+
+        @precondition(lambda self: self._previews())
+        @rule()
+        def person_runs_the_head(self):
+            self._ask(capability_name(HOST_APPLY.id), self._at_the_head(), self.test.person)
 
         # The clock.
 
@@ -756,6 +799,7 @@ if HYPOTHESIS:
                     self.queues[reader.actor] = queue
                 self.listed = {each.row.pk for each in listed.values()}
                 self._presses_wait_their_turn()
+                self._a_head_is_applied_once()
                 self._holds_are_their_askers(listed)
             self._runs_are_their_claimants()
             self.judged = self._stands()
@@ -797,9 +841,13 @@ if HYPOTHESIS:
                 # The steps that stand as a request does, which its reader alone is told.
                 whole = way(named_spec(row.workflow), row, self.test.person)
                 as_asked = {step.title for step in whole.steps if step.held in {str(held.pk) for held in theirs}}
+                # Its name reads its newest time through, whose steps are another's once it has gone through again.
+                again = newest(row.workflow, row.key) != row
                 for address in (str(row.pk), row.name):
                     with suppress(RecordNotFound):
                         told.append(read := get_sequence(address, principal=other))
+                        if again and address == row.name:
+                            continue
                         words = {step["standing"]["label"] for step in read["steps"] if step["title"] in as_asked}
                         assert not words & set(ApprovalState.labels), f"{other.actor} is told {words}"
                 if row.ended_at and not row.runs and (held := row.requests[0]) in theirs:
@@ -890,6 +938,29 @@ if HYPOTHESIS:
                         raise AssertionError(
                             f"{capability} on {named} is filed under {instance}, which offers no such press"
                         )
+
+        def _a_head_is_applied_once(self) -> None:
+            """No request to apply a head waits once that head's apply was
+            asked, by whichever command, nor is one apply of a preview queued over another."""
+
+            waiting = pending(principal=self.test.person, limit=None)
+            applies = [held for held in waiting if held.resource_key == resource_key(HOST_APPLY.id)]
+            for held in applies:
+                assert held.instance is not None, f"{held} is a step of no head"
+                assert held.instance.workflow == "head_apply", f"{held} is filed on {held.instance}"
+                since = held.instance.operations.filter(created_at__gte=held.created_at).exclude(input__has_key="check")
+                assert not since, f"{held} waits though its head's apply was asked"
+            for release in OperationRequest.objects.filter(instance__workflow="head_apply", input__operation=APPLY):
+                setup = release.instance.operations.filter(input__operation=HOST_APPLY.id).exclude(
+                    input__has_key="check"
+                )
+                assert setup.filter(state=OperationRequest.State.SUCCEEDED).exists(), f"{release} follows no setup"
+            for preview in self._previews():
+                since = preview.instance.operations.filter(created_at__gt=preview.created_at).exclude(NEVER_STARTED)
+                acted = since.exclude(input__has_key="check").order_by("created_at")
+                assert not acted.filter(idempotency_key=applying(preview))[:1] or acted[0].idempotency_key == applying(
+                    preview
+                ), f"{preview} was applied over a run that applied its head"
 
         def _presses_wait_their_turn(self) -> None:
             """A press a row once offered opens only while its instance waits on the person, whatever moved it since."""
@@ -1015,8 +1086,8 @@ if HYPOTHESIS:
         def _lapsed(self, work: OperationRequest):
             """When the lease of ``work``'s claim ran out, None while it holds or nothing claimed it."""
 
-            lease = work.lease_expires_at if work.claimed_at else None
-            return lease if lease is not None and lease <= self.clock.at else None
+            lease = work.lease
+            return lease.expires_at if lease is not None and lease.expires_at <= self.clock.at else None
 
         @staticmethod
         def _previews() -> list[OperationRequest]:
@@ -1026,14 +1097,9 @@ if HYPOTHESIS:
             return list(runs.order_by("created_at"))
 
         def _preview_heads(self):
-            from hq.platform.core import bindings
+            from ..automation_sources import preview_heads
 
-            from ..automation_sources import PREVIEW_HEAD, preview_heads
-            from ..security import internal_principal
-
-            hq = internal_principal("controller")
-            with bindings.audit_operation(operation=PREVIEW_HEAD, principal=hq):
-                self._acting(lambda: preview_heads(principal=hq))
+            self._acting(preview_heads)
 
         @staticmethod
         def _work(action, state) -> list[OperationRequest]:
@@ -1094,7 +1160,7 @@ if HYPOTHESIS:
             return self._acting(lambda: self.test.client.post(url, sent))
 
 
-@tag("walk")
+@tag("walk", "heavy")
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class WorkflowTests(TestCase):
     def setUp(self):
@@ -1109,7 +1175,8 @@ class WorkflowTests(TestCase):
         super().setUp()
         managing_everything()
         operator(self.client, username=PERSON.actor)
-        arranged(pull(moves=[moved()]))
+        # The apps' repository holds the playbooks' heads, each of which changes the app.
+        arranged(pull(moves=[moved()]), history=[{"sha": sha, "apps": ["app"]} for sha in HEADS])
         self.supply = Supply(self, applies(hosts=(APP, ELSEWHERE)), SCHEDULE, READY, BACK, FREE, HOST_APPLY, manifest())
         self.supply.machines = (*self.supply.machines, Machine(APP))
         self.user = get_user_model().objects.get(username=PERSON.actor)

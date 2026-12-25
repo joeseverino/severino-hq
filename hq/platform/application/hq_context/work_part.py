@@ -1,9 +1,10 @@
 """HQ's own work: the units it ships and its credentials renderers, as the
-``host.unit`` and ``host.render_status`` readings of its machine say."""
+``host.unit`` and ``host.render_status`` readings of its machine say, and what
+its background passes cost it."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Any, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 from django.utils import timezone
 lazy from django.db.models import Max, Q
@@ -28,13 +29,13 @@ from ..drawings import Dot, Dots
 from ..findings.backup import OffSiteCopy, off_site_copies
 from ..labels import Listed, capfirst
 from ..linked import Linked
-from ..moments import Span, moment, when_at
+from ..moments import Span, moment, the_last, when_at
 from ..pieces import Partial
 from ..projection import projected
 from ..tables import Cell, DataTable, Fact, Field, Piece
 from ..tone import Phrase, Tone
-from ..ui import counted, ended
-lazy from .. import outbound_work
+from ..ui import counted, ended, measured
+lazy from .. import outbound_work, passes
 lazy from ..facts import loaded, stored_snapshots
 lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..findings.unit import unit_state
@@ -42,6 +43,9 @@ lazy from ..freshness import Freshness, freshness
 lazy from ..history import chain_url
 lazy from ..records import saves as record_saves
 lazy from ..work_runs import job_run
+
+if TYPE_CHECKING:
+    from ..page_body import Body
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,7 +365,7 @@ def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
         return (), unread
     found = []
     for record in loaded(snapshot, HostRenderStatusRecord):
-        run = rendering(record, snapshot.observed_at)
+        run = rendering(record, snapshot.read_of(record))
         if run.reason:
             result, tone = UNREAD_REASONS.get(run.reason, run.reason), Tone.ATTENTION
         elif run.failed:
@@ -526,3 +530,66 @@ def own_work(work: Work) -> OwnWork:
             for worker in work.workers
         ],
     }
+
+
+# ----- What its background passes cost it (``passes``) -------------------------
+
+# How many answers are named, costliest first.
+NAMED = 5
+
+
+class AnswerCost(TypedDict):
+    name: Annotated[str, Describe("The kept answer, such as `estate.findings`.")]
+    derived: Annotated[int, Describe("How many times the passes derived it.")]
+    unchanged: Annotated[int, Describe("How many of those came out as the answer kept before.")]
+    cpu_ms: Annotated[int, Describe("The CPU it took, in milliseconds, less that of the answers it is made from.")]
+
+
+class PassCosts(TypedDict):
+    """What HQ's background passes, which keep its answers current as its records change, cost it."""
+
+    count: Annotated[int, Describe("How many ran in the last hour, or since HQ started where that is less.")]
+    seconds: Annotated[int, Describe("How long they are counted over: 3600, or since HQ started where that is less.")]
+    cpu_ms: Annotated[int, Describe("The CPU they took, in milliseconds.")]
+    answers: Annotated[list[AnswerCost], Describe("The answers that took the most CPU, costliest first.")]
+
+
+def pass_costs() -> PassCosts:
+    """What this process has counted of its passes: none where it keeps no answers current."""
+
+    found, over = passes.PASSES.last_hour()
+    costliest = sorted(found.answers.items(), key=lambda item: item[1].cpu, reverse=True)[:NAMED]
+    return {
+        "count": found.passes,
+        "seconds": int(over.total_seconds()),
+        "cpu_ms": round(found.cpu * 1000),
+        "answers": [
+            {"name": name, "derived": each.times, "unchanged": each.same, "cpu_ms": round(each.cpu * 1000)}
+            for name, each in costliest
+        ],
+    }
+
+
+def passes_drawn(found: PassCosts) -> tuple[Body, ...]:
+    """What HQ's page says of its passes: nothing where none ran."""
+
+    if not found["count"]:
+        return ()
+    over, each = the_last(timedelta(seconds=found["seconds"])), found["cpu_ms"] / found["count"]
+    facts = (
+        Fact("Passes", measured(found["count"], ""), capfirst(over)),
+        Fact("CPU", _seconds(found["cpu_ms"]), measured(each, "ms a pass", 0)),
+    )
+    return facts, DataTable.of("Costliest answers", _ANSWER_COLUMNS, found["answers"])
+
+
+def _seconds(cpu_ms: int) -> Cell:
+    return Cell(measured(cpu_ms / 1000, "s", 1))
+
+
+_ANSWER_COLUMNS = (
+    Field("Answer", kind="identifier", value=lambda each: Cell(Code(each["name"]))),
+    Field("CPU", kind="numeric", css="key-col", value=lambda each: _seconds(each["cpu_ms"])),
+    Field("Derived", kind="numeric", drop=1, value=lambda each: Cell(measured(each["derived"], ""))),
+    Field("Unchanged", kind="numeric", drop=2, value=lambda each: Cell(measured(each["unchanged"], ""))),
+)

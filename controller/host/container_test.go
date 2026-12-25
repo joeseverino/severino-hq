@@ -119,11 +119,11 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 	lent := []string{"reads /run/secrets/controller-connections.json of /secrets/run/connections.json", "reads /run/secrets/controller-ssh of /secrets/run/ssh",
 		"reads /run/secrets/severino_controller_ca.pem of /secrets/run/ca.pem", "reads /run/severino-hq-runs"}
 	pass := with(lent, "signs with a key in file", "is found as severino-hq.role=controller", "256m, 128 processes", "joins host", "reads /run/hq-bridge of severino-hq_severino_bridge", "writes /run/severino-hq-unit of /unit",
-		"writes /run/severino-hq/out of /secrets/run/out", "writes /var/lib/severino-hq/acme of /acme", "reads /run/severino-hq/held of /secrets/run/held", "reads /usr/bin/op of /op",
+		"writes /run/severino-hq/out of /secrets/run/out", "writes /var/lib/severino-hq/acme of /kept/acme", "reads /run/severino-hq/held of /secrets/run/held", "reads /usr/bin/op of /op",
 		// The newest archive alone, never an older one, a file that is no
 		// archive or a link that names one.
 		"reads /var/lib/severino-hq/backups/severino-hq-20291231T031500Z.tar.gz.age of /backups/severino-hq-20291231T031500Z.tar.gz.age",
-		"reads /var/lib/severino-hq/seal of /seal")
+		"reads /var/lib/severino-hq/seal of /kept/seal")
 	worker := func(profile string) []string {
 		return []string{"is found as severino-hq.role=automation", "512m, 512 processes", "joins severino-hq-automation", "runs python -m hq_runner", "writes /var/lib/hq-automation of /journal",
 			"reads /run/hq-automation-bridge of severino-hq_severino_automation_bridge", "reads /run/secrets/automation-connections.json of /secrets/automation/connections.json",

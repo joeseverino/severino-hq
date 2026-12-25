@@ -155,6 +155,13 @@ def fixing(at: str) -> Callable[[Any], None]:
     return seed
 
 
+def conflicted(owner: AbstractBaseUser) -> None:
+    """The updates (``updates``), the open one in conflict with its base."""
+
+    updates(owner)
+    update_steps.conflicted()
+
+
 def checks_failed(*, refused: bool = False) -> Callable[[Any], None]:
     def seed(owner: AbstractBaseUser) -> None:
         updates(owner)

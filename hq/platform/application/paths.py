@@ -120,7 +120,7 @@ def _swept(kind: str) -> dict[str, list[_Row]]:
             spec = record_spec(kind, record)
             if spec is None:
                 continue
-            source = HopSource(kind, record.through, snapshot.observed_at)
+            source = HopSource(kind, record.through, snapshot.read_of(record))
             declaration = declared.get(record_identity(kind, spec), "")
             for name in _names(provider, spec):
                 found.setdefault(name, []).append(_Row(kind, record, spec, source, declaration))

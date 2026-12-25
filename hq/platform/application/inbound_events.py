@@ -459,7 +459,7 @@ class Told:
     said: Mapping[str, str]
 
 
-def told(provider: str, read_at: Mapping[str, datetime | None]) -> dict[str, dict[str, tuple[Told, ...]]]:
+def told(provider: str, read_at: Mapping[str, datetime]) -> dict[str, dict[str, tuple[Told, ...]]]:
     """The facts ``provider``'s events said of each subject after its reading
     was read at ``read_at``, by subject and then by what each is about, in the
     order they were said, in one query however many subjects: what a page
@@ -470,10 +470,7 @@ def told(provider: str, read_at: Mapping[str, datetime | None]) -> dict[str, dic
 
     if not read_at:
         return {}
-    since = reduce(
-        operator.or_,
-        (Q(subject=subject) if at is None else Q(subject=subject, said_at__gt=at) for subject, at in read_at.items()),
-    )
+    since = reduce(operator.or_, (Q(subject=subject, said_at__gt=at) for subject, at in read_at.items()))
     # Read apart from the events, so an event that tells nothing leaves what was told standing.
     facts = InboundFact.objects.filter(since, provider=provider)
     found: dict[str, dict[str, list[Told]]] = {}

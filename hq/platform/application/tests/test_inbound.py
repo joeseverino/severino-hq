@@ -3,7 +3,7 @@ per delivery, and makes nothing due that no declaration names."""
 
 import json
 import tempfile
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -38,6 +38,7 @@ DIED = {
 
 
 PUSHED = sorted(INBOUND[PROVIDER].events["push"])
+LONG_AGO = datetime(1999, 1, 1, tzinfo=UTC)
 
 
 def worker(*events: dict) -> dict:
@@ -118,8 +119,8 @@ class ApplyEventsTests(TestCase):
         tells of systemd's JobRemoved: the unit's name, and the job's id and
         when it was heard as the delivery. A job that failed, timed out or was
         canceled reads the units; one that ended done reads them only where HQ
-        holds its unit failed, which the read clears, and is otherwise stored
-        with nothing asked, so no pass starts."""
+        holds its unit failed, or was last told it went wrong, which the read
+        clears, and is otherwise stored with nothing asked, so no pass starts."""
 
         from ..inventory_testing import store
 
@@ -135,18 +136,20 @@ class ApplyEventsTests(TestCase):
             "example-new.service": "unread",
         }
         for subject, state in held.items():
-            for result in ("done", "failed", "timeout", "canceled"):
-                with self.subTest(unit=state, result=result):
+            for turn, result in enumerate(("done", "failed", "timeout", "canceled", "done")):
+                with self.subTest(unit=state, result=result, turn=turn):
                     ReadRequest.objects.all().delete()
 
                     answer = self.apply({"source": "host", "events": [{
                         "provider": "host", "event": f"unit.job.{result}", "subject": subject,
-                        "delivery_id": f"job-4021-{subject}-{result}", "received_at": "2026-11-26T12:00:00Z",
+                        "delivery_id": f"job-{turn}-{subject}-{result}", "received_at": "2026-11-26T12:00:00Z",
                     }]})  # fmt: skip
 
-                    reads = [] if result == "done" and state != "failed" else ["host.unit"]
+                    reads = [] if not turn and state != "failed" else ["host.unit"]
                     self.assertEqual((asked(), answer["asked"], answer["applied"]), (reads, reads, 1))
-                    self.assertEqual(InboundEvent.objects.get(event=f"unit.job.{result}", subject=subject).reads, reads)
+                    self.assertEqual(
+                        InboundEvent.objects.get(delivery_id=f"job-{turn}-{subject}-{result}").reads, reads
+                    )
                     self.assertEqual(self.ring.called, bool(reads))
 
     def test_a_pocket_id_change_has_the_reconcile_read_pocket_id_again_now(self):
@@ -343,14 +346,14 @@ class ApplyEventsTests(TestCase):
                     self.assertEqual(self.apply(worker(arrived))["applied"], 1)
                     self.assertEqual(
                         asked(),
-                        sorted(spec.events[event]) if fact.always_asks else [],
+                        sorted(spec.events[event]) if not fact.asking and fact.asks_when else [],
                         "a fact that only draws asks nothing",
                     )
                     ReadRequest.objects.all().delete()
                     replayed = {**arrived, "delivery_id": f"replayed-{walked}", "said_at": "2000-01-01T00:00:00Z"}
                     self.apply(worker(replayed))
 
-                    facts = told(provider, {subject: None}).get(subject, {}).get(said["about"], ())
+                    facts = told(provider, {subject: LONG_AGO}).get(subject, {}).get(said["about"], ())
                     self.assertEqual(bool(facts), bool(fact.values), "one that only names what to read lays nothing")
                     if facts:
                         self.assertIsInstance(facts[-1].fact, fact.record)
@@ -383,7 +386,7 @@ class ApplyEventsTests(TestCase):
         derived = []
 
         def standing():
-            derived.append(told(PROVIDER, {subject: None}))
+            derived.append(told(PROVIDER, {subject: LONG_AGO}))
 
         answer = derivation("test.told", reads=(), learns=True)(standing)
         self.addCleanup(DERIVATIONS.pop, "test.told", None)

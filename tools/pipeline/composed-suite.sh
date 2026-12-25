@@ -19,7 +19,8 @@ fi
 full="the full output is in this run's sealed failure logs (mise run failure-logs ${GITHUB_RUN_ID:-RUN_ID})"
 
 status=0
-docker run --rm --entrypoint python \
+# CI goes in where it is set, since the suite's heavy tests stop anywhere else.
+docker run --rm --entrypoint python --env CI \
   --env DJANGO_SECRET_KEY=ci-only-composition-key-0123456789abcdef0123456789abcdef \
   --env DJANGO_ALLOWED_HOSTS=localhost \
   --env SEVERINO_LOG_LEVEL=CRITICAL \
@@ -53,6 +54,11 @@ fi
 if ! grep -qE '^Ran [0-9]+ tests? in' "$output"; then
   # Only the exception's type: its message can name an extension's app or model.
   raised="$(grep -E '^[A-Za-z_.]+(Error|Exception|Configured)\b' "$output" | tail -1 | cut -d: -f1 || true)"
-  echo "::error title=Composed suite did not run::The composed suite did not run: ${raised:-the image did not start it}; ${full}."
+  # Django says how many tests it found before it runs the first.
+  if grep -qE '^Found [0-9]+ test' "$output"; then
+    echo "::error title=Composed suite stopped::The composed suite stopped before its result: ${raised:-no error was printed}; ${full}."
+  else
+    echo "::error title=Composed suite did not run::The composed suite did not run: ${raised:-the image did not start it}; ${full}."
+  fi
 fi
 exit "$status"

@@ -7,21 +7,16 @@ from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
-from unittest import SkipTest
 
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.tests.procedures import APP
 from hq.platform.application.tests.test_run_lease import LeasedRunTestCase
-
-try:
-    from hq_runner.bridge import Bridge, BridgeError
-    from hq_runner.connections import Target
-    from hq_runner.journal import Journal
-    from hq_runner.tests import fakes
-    from hq_runner.worker import work_once
-except ImportError as absent:  # pragma: no cover - the web image does not ship the worker
-    raise SkipTest("the automation worker is not here") from absent
+from hq_runner.bridge import Bridge, BridgeError
+from hq_runner.connections import Target
+from hq_runner.journal import Journal
+from hq_runner.tests import fakes
+from hq_runner.worker import work_once
 
 # The automation timer's wait between passes (severino-hq-automation.timer).
 NEXT_PASS = timedelta(minutes=15)

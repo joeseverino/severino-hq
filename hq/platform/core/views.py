@@ -57,7 +57,7 @@ lazy from hq.platform.application import pocket_id_manager
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.held_answer import awaiting_ids
-lazy from hq.platform.application.hq_context import HQContext, hq_context
+lazy from hq.platform.application.hq_context import HQContext, hq_context, passes_drawn
 lazy from hq.platform.application.posture import estate_posture
 lazy from hq.platform.application.request.path import request_path
 lazy from hq.platform.application.visit_refresh import worth_asking
@@ -770,6 +770,7 @@ class HQView(PageMixin, TemplateView):
                 aside=Cell.reading(reading=work.reading) if work.jobs and work.read_at else None,
                 problems=filed["work"],
             ),
+            Section("Background passes", passes_drawn(hq.passes), id="hq-passes"),
         )
 
 

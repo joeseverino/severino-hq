@@ -10,22 +10,34 @@ from typing import Any
 from unittest import mock
 
 from django.db import connection, transaction
-from django.test import TestCase, TransactionTestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 
-from hq.platform.application import answer_clock, derivations
+from hq.platform.application import answer_clock, derivations, passes
 from hq.platform.application.cadence import recently_used
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, derive_ahead
+from hq.platform.application.hq_context.work_part import pass_costs
 from hq.platform.application.projection import projection_scope, read_once, seeded
+from hq.platform.application.security import (
+    API_INTERFACE,
+    CONTROLLER_INTERFACE,
+    JOB_INTERFACE,
+    MCP_INTERFACE,
+    WEB_INTERFACE,
+)
 from hq.platform.core import ahead
+from hq.platform.core.bindings import operation_context
 from hq.platform.core.demo_mode import demo_scope, showing_demo
 from hq.platform.core.duties import Duty
+from hq.platform.core.middleware import request_operation
 from hq.platform.core.models import UpstreamReading
 
 from .test_derivations import declared
 
 READING = "core.UpstreamReading"
 MOMENT = datetime(2026, 1, 1, 18, 0, tzinfo=UTC)
+# The doors no person waits at.
+MACHINES = (MCP_INTERFACE, API_INTERFACE, JOB_INTERFACE, CONTROLLER_INTERFACE)
 
 
 def _readings() -> int:
@@ -36,13 +48,32 @@ def _write(key: str = "one") -> None:
     UpstreamReading.objects.create(key=key, value={}, observed_at=MOMENT)
 
 
-class Remembering(TestCase):
+class Remembering(SimpleTestCase):
+    """Each question asked as a page asks it, and none remembered from before."""
+
     def setUp(self):
         derivations.forget()
         self.addCleanup(derivations.forget)
+        self.enterContext(request_operation("/", operation_id="example-page"))
 
 
-class AskedAgainTests(Remembering):
+class AskedAgainTests(Remembering, TestCase):
+    def test_what_an_agent_a_job_or_the_controller_asks_is_derived_as_it_asks(self):
+        for door, kept in ((WEB_INTERFACE, 1), *((each, 0) for each in MACHINES)):
+            with (
+                self.subTest(door),
+                declared("test.ahead.door", reads=(READING,)) as (register, _calls),
+                operation_context(interface=door, actor="example", operation="test.read"),
+            ):
+                count = register(_readings)
+                with projection_scope():
+                    count()
+                _write(door)
+                self.assertEqual(len(derive_ahead()), kept)
+                with projection_scope():
+                    self.assertEqual(count(), _readings())
+                derivations.forget()
+
     def test_a_question_a_request_asked_is_derived_when_its_table_is_written(self):
         with declared("test.ahead.count", reads=(READING,)) as (register, calls):
             count = register(_readings)
@@ -56,6 +87,35 @@ class AskedAgainTests(Remembering):
 
         self.assertEqual((dict(ran), served["test.ahead.count"]), ({}, 1))
         self.assertEqual(len(calls), 2)
+
+    def test_hq_says_what_its_passes_cost_and_never_what_a_page_derived_for_itself(self):
+        self.enterContext(mock.patch.object(passes, "PASSES", passes.Passes()))
+        with (
+            declared("test.ahead.inner", reads=(READING,)) as (register_inner, _),
+            declared("test.ahead.outer", reads=(READING,)) as (register_outer, _calls),
+        ):
+            inner = register_inner(_readings)
+            outer = register_outer(lambda: inner() > 0)
+            _write("first")
+            with projection_scope():
+                outer()
+            self.assertEqual(pass_costs()["count"], 0)
+            for key in ("a", "b"):
+                _write(key)
+                with passes.PASSES.counted():
+                    derive_ahead()
+
+        found, over = passes.PASSES.last_hour()
+        self.assertEqual(
+            {name: (each.times, each.same) for name, each in found.answers.items()},
+            {"test.ahead.outer": (2, 2), "test.ahead.inner": (2, 0)},
+        )
+        self.assertLessEqual(sum(each.cpu for each in found.answers.values()), found.cpu)
+        self.assertLess(over, passes.KEPT)
+        self.assertEqual(pass_costs()["count"], 2)
+        # An hour on, they are no longer counted.
+        with mock.patch.object(passes, "monotonic", return_value=passes.monotonic() + passes.KEPT.total_seconds()):
+            self.assertEqual(pass_costs()["count"], 0)
 
     def test_it_is_derived_once_however_many_writes_landed(self):
         with declared("test.ahead.once", reads=(READING,)) as (register, calls):
@@ -154,6 +214,26 @@ class AskedAgainTests(Remembering):
             self.assertEqual(asked, ["test.ahead.works"])
             self.assertEqual(derivations._ASKS["test.ahead.fails"], {})
 
+    def test_what_a_moment_alone_moves_is_asked_again_with_all_it_keys_and_a_write_asks_only_its_readers(self):
+        ends = MOMENT + timedelta(minutes=5)
+        with (
+            frozen(MOMENT) as clock,
+            declared("test.ahead.ended", reads=(READING,), compared=True) as (ended_as, _),
+            declared("test.ahead.apart", reads=("projects.Project",)) as (apart_as, _),
+        ):
+            ended = ended_as(lambda: answer_clock.reached(ends))
+            apart = apart_as(lambda: 0)
+            with declared("test.ahead.keyed", reads=(ended,)) as (keyed_as, _):
+                keyed = keyed_as(ended)
+                with projection_scope():
+                    self.assertEqual((keyed(), apart()), (False, 0))
+                with mock.patch.object(derivations, "_ask_once", wraps=derivations._ask_once) as looked:
+                    derive_ahead(written={UpstreamReading._meta.db_table})
+                self.assertNotIn("test.ahead.apart", [call.args[0] for call in looked.call_args_list])
+
+                clock.shift(timedelta(minutes=6))
+                self.assertIn("test.ahead.keyed", derive_ahead(written=set()))
+
     def test_an_answer_that_cannot_be_kept_is_not_derived_in_a_loop(self):
         with declared("test.ahead.unkept", reads=(READING,)) as (register, calls):
             read = register(lambda: (*(lambda: None, _readings())[1:], lambda: None))
@@ -209,7 +289,7 @@ def _until_of(name: str) -> datetime | None:
     return next(until for key, until in answered.items() if key.slot.startswith(f"{name}:"))
 
 
-class AskedTwiceTests(Remembering):
+class AskedTwiceTests(Remembering, TestCase):
     """What one derivation is told by another holds whether or not the other
     was already answered in this projection."""
 
@@ -295,12 +375,8 @@ def past_its_first_pass(*duties: Duty) -> Iterator[None]:
         yield
 
 
-class KeeperThreadTests(TransactionTestCase):
+class KeeperThreadTests(Remembering, TransactionTestCase):
     """The thread the web application runs: woken by a commit, stopped with it."""
-
-    def setUp(self):
-        derivations.forget()
-        self.addCleanup(derivations.forget)
 
     def test_a_commit_by_another_process_wakes_the_thread_and_the_answer_is_stored_off_the_request(self):
         from hq.platform.core.tests.test_wal_watch import committed_elsewhere
@@ -418,12 +494,8 @@ class KeeperThreadTests(TransactionTestCase):
         return seen[-1]
 
 
-class OneThreadDerivesTests(TransactionTestCase):
+class OneThreadDerivesTests(Remembering, TransactionTestCase):
     """An answer two threads want at once is derived by one of them."""
-
-    def setUp(self):
-        derivations.forget()
-        self.addCleanup(derivations.forget)
 
     def _ask_from_another_thread(self, read, found):
         def ask():
@@ -619,12 +691,8 @@ class OneThreadDerivesTests(TransactionTestCase):
         self.assertFalse(flight._REQUESTS)
 
 
-class ServedWhileRefreshedTests(TransactionTestCase):
+class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
     """A request that comes while the keeper's pass has a change in hand."""
-
-    def setUp(self):
-        derivations.forget()
-        self.addCleanup(derivations.forget)
 
     def _asked_by(self, reader: tuple[str, str], read: Callable[[], Any]) -> tuple[Any, dict[str, int]]:
         """What ``reader`` is answered from another thread, as a request reads

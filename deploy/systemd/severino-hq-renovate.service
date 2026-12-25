@@ -2,6 +2,7 @@
 Description=Run Renovate over the repositories HQ opted in
 After=network-online.target docker.service
 Wants=network-online.target
+# Required as severino-hq-controller.service requires it.
 Requires=docker.service
 
 [Service]

@@ -3,6 +3,7 @@ snapshot the one production runs keeps, not yet taken."""
 
 from dataclasses import replace
 from datetime import datetime, timedelta
+from unittest import mock
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -19,10 +20,10 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application import cadence, error_reads, release_snapshots, release_verdicts, releases
+from hq.platform.application import cadence, error_reads, passes, release_snapshots, release_verdicts, releases
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.refused_reports import READINGS_ACTION
-from hq.platform.application.release_measures import ANONYMOUS, SETTLE, UNIT_RUN, Testbed
+from hq.platform.application.release_measures import ANONYMOUS, PASS_CPU, PASSES, SETTLE, UNIT_RUN, Testbed
 from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep_verdict import sweep_due
 from hq.platform.core import bindings, seeds
@@ -63,7 +64,7 @@ class ReleaseTests(TestCase):
         hq = internal_principal(doors.CONTROLLER)
         with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
             found = release_snapshots.settle()
-        return release_snapshots.every_reading()[found.commit] if found is not None else None
+        return release_snapshots.readings_of(found.commit)[found.commit] if found is not None else None
 
     def measured_on(self, taken) -> set[Testbed]:
         return {testbed for testbed, _measure, _subject in taken.totals}
@@ -125,7 +126,13 @@ class ReleaseTests(TestCase):
         with frozen(now):
             self.up(started, now)
             ProviderInventory.objects.filter(kind__in=read["kinds"]).update(read_at=now, observed_at=now)
-            self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL, Testbed.PRODUCTION})
+            self.enterContext(mock.patch.object(passes, "PASSES", passes.Passes()))
+            passes.PASSES.keep(passes.Tally(200, 10.0))
+            settled = self.settle()
+            self.assertEqual(self.measured_on(settled), {Testbed.REHEARSAL, Testbed.PRODUCTION})
+            # What keeping its answers current cost over that hour, so two releases compare on it.
+            cost = [settled.totals[Testbed.PRODUCTION, each.name, ""] for each in (PASSES, PASS_CPU)]
+            self.assertEqual(cost, [200, 0.05])
             self.assertFalse(sweep_due()["due"])
 
     # The estate's release went live days ago: the sweep's clocks and the
@@ -273,7 +280,7 @@ class ReleaseTests(TestCase):
         )
 
     def test_a_verdict_says_nothing_moved_only_of_what_was_compared(self):
-        kept = release_snapshots.every_reading().values()
+        kept = release_snapshots.readings_of(*ReleaseSnapshot.objects.values_list("commit", flat=True)).values()
         read = next(each for each in kept if each.rehearsed and each.read_live and not each.unsettled)
         unread, unmeasured = (
             replace(read, read_live=False),

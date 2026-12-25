@@ -90,6 +90,8 @@ type Deployer struct {
 	// deploy's end so the unit socket starts nothing the hold stopped, and
 	// WebLock (WebLock on a host) while the database is put back.
 	Lock, WebLock string
+	// RestoreLock is held for the whole of a restore (RestoreLock on a host).
+	RestoreLock string
 	// Asks is where the web's supervisor takes a handover (WebAsksDir on a
 	// host).
 	Asks Asks
@@ -122,14 +124,28 @@ var (
 // something other than a request.
 const deployLockWait = 6 * time.Minute
 
-// verified refuses image unless root's cosign finds it signed by the
-// source's compose workflow. image is pinned by digest, so what is verified
-// is what is pulled and run. The refusal is the deploy's outcome, so the
-// deployment says its signature was refused.
-func (d *Deployer) verified(ctx context.Context, image, what string) error {
-	if err := d.run(ctx, d.Cosign, "verify",
+// Signed is what a signature root accepts says, as cosign asks it: the
+// workflow that signed (Signer), and the repository and ref whose run it
+// was. The first alone is not enough. compose.yml is a reusable workflow, and
+// its certificate names the file and ref it was called at, so any branch's
+// workflow, or another repository's, that calls it at main has a certificate
+// Signer matches. The run's own repository and ref are GitHub's claims of the
+// caller (Fulcio's GitHub Workflow Repository and Ref), which only a run of main has.
+func (s Source) Signed() []string {
+	return []string{
 		"--certificate-oidc-issuer", signerIssuer,
-		"--certificate-identity-regexp", d.Source.Signer(), image); err != nil {
+		"--certificate-identity-regexp", s.Signer(),
+		"--certificate-github-workflow-repository", string(s),
+		"--certificate-github-workflow-ref", signerRef,
+	}
+}
+
+// verified refuses image unless root's cosign finds it signed by the
+// source's compose workflow, in a run of its main. image is pinned by digest,
+// so what is verified is what is pulled and run. The refusal is the deploy's
+// outcome, so the deployment says its signature was refused.
+func (d *Deployer) verified(ctx context.Context, image, what string) error {
+	if err := d.run(ctx, d.Cosign, append(append([]string{"verify"}, d.Source.Signed()...), image)...); err != nil {
 		return outcomeError{fmt.Errorf("refusing to deploy %s: %s is not signed by this repository's compose workflow", image, what), DeployRefused}
 	}
 	return nil
@@ -155,13 +171,11 @@ func (d *Deployer) Deploy(ctx context.Context, image, asker string, piped io.Rea
 	if err != nil {
 		return err
 	}
-	// Read before the prune below, so a release image it pulls again is one
-	// the prune keeps.
 	running, err := d.runningExtensions(ctx)
 	if err != nil {
 		return fmt.Errorf("refusing to deploy %s: %w", image, err)
 	}
-	d.prune(ctx, d.standing()...)
+	d.prune(ctx, image)
 	if err := d.pull(ctx, image); err != nil {
 		return err
 	}
@@ -214,7 +228,7 @@ func (d *Deployer) admit(ctx context.Context, image string, credentials given) (
 // pull pulls an admitted image, where the host has the room.
 func (d *Deployer) pull(ctx context.Context, image string) error {
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
-		return fmt.Errorf("a release needs %d MiB free; %d MiB are", d.FreeBytes>>20, free>>20)
+		return fmt.Errorf("a release needs %d MiB free; %d MiB are, and HQ removes no image but its own: 'docker image ls --all' there lists the others", d.FreeBytes>>20, free>>20)
 	}
 	return d.private(ctx, "Image pull", "pull", "docker", "pull", image)
 }
@@ -389,46 +403,36 @@ func (d *Deployer) replace(ctx context.Context, image, runner, overlap string) (
 	return nil
 }
 
-// prune frees the disk a pull needs: it removes every image no container
-// uses, except keep. Each kept image is held by a container that never
-// starts, made and removed by open, since docker's prune spares exactly the
-// images a container uses and none of its filters names a digest.
-func (d *Deployer) prune(ctx context.Context, keep ...string) {
-	if len(keep) == 0 {
-		_ = d.run(ctx, "docker", "image", "prune", "--all", "--force")
-		return
+// prune frees the disk a pull needs: of each repository HQ runs an image of,
+// it removes every image but image, the one being deployed, and those the
+// release on the host pins, so a deploy that fails at any later step leaves
+// that release runnable. No other repository's image is touched: another app
+// may keep one to roll back to. docker refuses one a container uses, stopped
+// or not, and goes on to the rest.
+func (d *Deployer) prune(ctx context.Context, image string) {
+	_, deploying, _ := strings.Cut(image, "@")
+	keep := map[string][]string{d.Source.Composition(): {deploying}}
+	for _, file := range []string{d.ReleasePath(), filepath.Join(d.Lib, AutomationImage), filepath.Join(d.Lib, RenovateImage)} {
+		pin, _ := os.ReadFile(file)
+		name, digest, _ := strings.Cut(strings.TrimSpace(string(pin)), "@")
+		// docker lists what was pulled by digest under no tag.
+		if tag := strings.LastIndex(name, ":"); tag > strings.LastIndex(name, "/") {
+			name = name[:tag]
+		}
+		keep[name] = append(keep[name], digest)
 	}
-	held := false
-	_ = d.open(ctx, keep[0], func(string) error {
-		held = true
-		d.prune(ctx, keep[1:]...)
-		return nil
-	})
-	if !held {
-		// Not on this host, so there is nothing of it to keep.
-		d.prune(ctx, keep[1:]...)
-	}
-}
-
-// standing is what the release on the host runs: its recorded image and the
-// worker image its tree pins. The prune keeps both, so a deploy that fails at
-// any later step (the rehearsal, the hold, the sync, HQ's health, the install,
-// the rollback) leaves that release runnable, and an image no standing
-// release names, an older worker's among them, goes. Only images a deploy
-// verified run: the worker runs its pin with --pull never, so its image is
-// kept here rather than fetched again in its place. A record or pin of the
-// wrong shape names nothing to keep.
-func (d *Deployer) standing() []string {
-	var refs []string
-	keep := func(path, name string) {
-		data, _ := os.ReadFile(path)
-		if ref, err := d.Source.pinnedTo(name, strings.TrimSpace(string(data))); err == nil {
-			refs = append(refs, ref)
+	remove := []string{"image", "rm"}
+	// Without --all, docker leaves out what no tag names.
+	listed, _ := d.Command(ctx, "docker", "image", "ls", "--all", "--digests", "--format", "{{.Repository}}@{{.Digest}}").Said()
+	for ref := range strings.FieldsSeq(listed) {
+		name, digest, _ := strings.Cut(ref, "@")
+		if kept, ours := keep[name]; ours && !slices.Contains(kept, digest) {
+			remove = append(remove, ref)
 		}
 	}
-	keep(d.ReleasePath(), d.Source.Composition())
-	keep(filepath.Join(d.Lib, AutomationImage), d.Source.Runner())
-	return refs
+	if len(remove) > 2 {
+		_ = d.run(ctx, "docker", remove...)
+	}
 }
 
 // pullRunner verifies and pulls the runner image the release pins

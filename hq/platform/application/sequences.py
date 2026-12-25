@@ -505,6 +505,12 @@ class SequenceSpec[Subject]:
         found = self._one(Filed(row.key, row, held))
         return found[1] if found is not None else None
 
+    def carried_now(self, subject: Subject | None) -> Carried | None:
+        """What ``subject`` carries as it stands now, while it can still be
+        pressed, never as it stood when work was last filed."""
+
+        return self.carries(subject) if self.carries is not None and subject is not None else None
+
     def live(self, row: WorkflowInstance, reader: Principal | None = None) -> Sequence:
         """The way of the open instance ``row`` as ``reader`` may read it,
         named for what it does now, or by the finding it was started from:
@@ -601,13 +607,20 @@ class SequenceSpec[Subject]:
         return {INSTANCE: f"{self.name}:{key}"}
 
     def pressing(
-        self, key: str, capability: str, target: str | Mapping[str, str] = "", *, posted: bool = False
+        self,
+        key: str,
+        capability: str,
+        target: str | Mapping[str, str] = "",
+        *,
+        posted: bool = False,
+        sends: Mapping[str, str] = frozendict(),
     ) -> Press:
         """The press of ``capability`` a finding offers for the instance
-        ``key``: its form (``press_url``), or, ``posted`` from its row, the
-        route its command is reached at, which files it there just the same."""
+        ``key``: its form (``press_url``), or, ``posted`` from its row or
+        where it ``sends`` all its command asks, the route its command is
+        reached at, which files it there just the same."""
 
-        return Press(capability, target, self.naming(key), form=not posted)
+        return Press(capability, target, self.naming(key), form=not (posted or sends), sends=sends)
 
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding it raises (``finds``); one another module raises is that module's."""
@@ -650,22 +663,25 @@ class SequenceSpec[Subject]:
         since = at.standing.since
         own = self.press(subject)
         press = own if own is not None and self._yours(lines.sequence, own.capability) else None
-        # A person's step no press here takes is decided on its page (a
-        # preview's apply): it waits for that person as a held request does,
-        # its lead the control its remedy names for that page.
-        waits = at.by == PERSON and own is None
+        # The row holds the press, so it says what its reader weighs before it too.
+        now = self.carried_now(subject) if press else None
+        weighs = [f"{each.label} {each.said}" for each in now.weighed] if now else []
         lead = self.opens(self.instance(key, subject))
-        if waits and at.standing.url and isinstance(finds.remedy, Yours):
+        # A press decided on a page of its own (a preview's) leads there, by the control its remedy names.
+        if press and at.standing.url and isinstance(finds.remedy, Yours):
             lead = finding_model.opens(finds.remedy.step.label, at.standing.url)
         return finding_model.Finding(
             **held.placed,
             claim=lines.claim,
             crossed=finds.levels[1 if lines.failed else 0],
-            gist=lines.explanation,
+            gist=str(dotted(at.standing.note, *weighs)) if weighs else lines.explanation,
             evidence=lines.facts,
             primary=lead,
-            steps=(self.pressing(self.instance(key, subject), press.capability, press.target or key),) if press else (),
-            held=waits,
+            steps=(
+                self.pressing(self.instance(key, subject), press.capability, press.target or key, sends=press.sends),
+            )
+            if press
+            else (),
             since=since,
             instance=f"{self.name}:{self.instance(key, subject)}",
             notice=finding_model.Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,

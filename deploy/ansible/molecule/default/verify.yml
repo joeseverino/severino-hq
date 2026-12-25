@@ -4,6 +4,8 @@
   vars:
     setup: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') ~ '/setup.json') | from_json }}"
     web_unit: "{{ setup.systemd_dir }}/{{ setup.web_unit }}"
+    state: /opt/apps/severino-hq/secrets
+    elsewhere: /var/lib/severino-hq/secrets
   tasks:
     - name: Its timers and sockets run
       ansible.builtin.command:
@@ -116,6 +118,59 @@
       ansible.builtin.assert:
         that: probes.results | map(attribute='stdout') | list == ['success', 'success']
         fail_msg: "{{ probes.results | map(attribute='stdout') | list }}"
+
+    # The release after this one keeps the controller's state in HQ's own
+    # directory and leaves a link where this one has it, so a rollback to this
+    # one runs over that link. On the upgraded host alone, which nothing runs
+    # on after this scenario.
+    - name: The release runs with the controller's state reached through a link
+      when: lookup('ansible.builtin.env', 'HQ_PREVIOUS_IMAGE') | length > 0
+      block:
+        - name: Move the state and leave a link to it
+          ansible.builtin.shell:
+            cmd: mv "{{ state }}" "{{ elsewhere }}" && ln -s "{{ elsewhere }}" "{{ state }}"
+          changed_when: true
+
+        - name: Its tmpfiles rule applies over the link, as at a boot
+          ansible.builtin.command:
+            argv: [systemd-tmpfiles, --create, "{{ setup.tmpfiles_dir }}/severino-hq.conf"]
+          changed_when: false
+
+        - name: Each unit's program starts in its sandbox
+          ansible.builtin.command:
+            argv: ["{{ setup.host_program }}", rehearse-units, "{{ lookup('ansible.builtin.env', 'HQ_IMAGE') }}"]
+          changed_when: false
+
+        - name: The controller's sandbox writes its state through the link
+          ansible.builtin.command:
+            argv:
+              - systemd-run
+              - --wait
+              - --collect
+              - --property=ProtectSystem=strict
+              - --property=ReadWritePaths={{ state }}/acme {{ state }}/seal
+              - /bin/sh
+              - -c
+              - for dir; do touch "$dir/written" && rm "$dir/written" || exit 1; done
+              - sh
+              - "{{ state }}/acme"
+              - "{{ state }}/seal"
+          changed_when: false
+
+        - name: Render the secrets again
+          ansible.builtin.systemd_service:
+            name: "{{ setup.secrets_unit }}"
+            state: restarted
+
+        - name: Run a pass, its container lent the state
+          ansible.builtin.command:
+            argv: ["{{ setup.host_program }}", controller]
+          changed_when: false
+
+        - name: The state is still reached through the link
+          ansible.builtin.command:
+            argv: [test, -L, "{{ state }}"]
+          changed_when: false
 
     - name: Read host.json
       ansible.builtin.slurp:

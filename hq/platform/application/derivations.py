@@ -8,19 +8,17 @@ docs/Architecture.md#derived-once-per-change.
 """
 
 import hashlib
-import inspect
 import logging
 import pickle
 import re
 import threading
 import time as monotonic_time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Set
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import Context, ContextVar, copy_context
-from dataclasses import dataclass, field, fields, is_dataclass
-from datetime import date, datetime, timedelta
-from enum import Enum
+from dataclasses import dataclass, field
+from datetime import datetime
 from functools import cache, partial, wraps
 from operator import attrgetter
 from typing import Any
@@ -41,11 +39,13 @@ lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
-from . import derived_flight
+from . import derived_flight, passes
 from .answer_clock import FRAME, Frame, alone, note_asked, reached, within
+from .compared import asked_bare, comparable
 from .projection import answering, projection_scope, read_once, seeded, shared_reads
 from .request import context as request_context
 lazy from .request.identity import signed_in
+lazy from .security import WEB_INTERFACE
 
 logger = logging.getLogger("severino.derivations")
 
@@ -257,7 +257,7 @@ def derivation[**P, T](
     (left out, they must be plain values). ``learns`` keys it on every table it
     is seen to read besides; ``ahead`` is how many ways of asking are kept
     current. ``compared`` lets a reader name it, and holds its answer to a
-    frozen dataclass or tuple of plain values (``_comparable``).
+    frozen dataclass or tuple of plain values (``compared``).
     """
 
     named = tuple(sorted((_named(each) for each in reads if not isinstance(each, str)), key=attrgetter("name")))
@@ -303,24 +303,9 @@ def _named(answer: Callable[..., Any]) -> Derivation:
     could be keyed on a value that never compares equal twice."""
 
     declared = getattr(answer, "derivation", None)
-    if not isinstance(declared, Derivation) or not declared.compared or not _asked_bare(declared.compute):
+    if not isinstance(declared, Derivation) or not declared.compared or not asked_bare(declared.compute):
         raise ImproperlyConfigured(f"{answer!r} is named in a read set but is no compared derivation asked bare.")
     return declared
-
-
-# What a compared answer may hold: values whose ``repr`` is the same in every
-# process for equal values, unlike a set's, a dict's order or an object's address.
-_PLAIN = (type(None), bool, int, float, str, bytes, datetime, date, timedelta, Enum)
-
-
-def _comparable(value: Any) -> bool:
-    if isinstance(value, _PLAIN):
-        return True
-    if isinstance(value, tuple):
-        return all(_comparable(each) for each in value)
-    if is_dataclass(value) and not isinstance(value, type) and value.__dataclass_params__.frozen:  # type: ignore[attr-defined]  # every dataclass carries its parameters
-        return all(_comparable(getattr(value, each.name)) for each in fields(value))
-    return False
 
 
 def _compared(declared: Derivation) -> str:
@@ -416,14 +401,14 @@ def _tell(declared: Derivation, until: datetime | None, *, refreshed: bool) -> N
 
 def _answer(
     declared: Derivation, variant: str, args: tuple, kwargs: dict
-) -> tuple[Any, datetime | None, datetime | None, bool]:
-    """The answer, the moment it stops standing, that moment again when the
-    answer is kept to be served (None when it is not), and whether it is
-    served while the keeper refreshes it."""
+) -> tuple[Any, datetime | None, str | None, bool]:
+    """The answer, the moment it stops standing, the stamp it was found or
+    stored under ("" where another thread stores it, None where it is not
+    kept), and whether it is served while the keeper refreshes it."""
 
     key = None if _UNCACHED.get() else _key(declared, variant)
     entry = _stored_for_the_page(key)
-    until, found = None, False
+    until, found, stamp = None, False, key.stamp if key is not None else None
     if entry is not None and key is not None:
         if entry.stamp == key.stamp:
             value, until, found = _opened(entry)
@@ -436,11 +421,15 @@ def _answer(
                 return value, until, None, True
     if not found and not holds_write_lock() and (handed := derived_flight.awaited(key, declared.name)) is not None:
         # Another thread derived this very answer and stores it under ``key``.
-        (value, until), found = handed, True
+        (value, until), found, stamp = handed, True, ""
     if found:
         SERVED[declared.name] += 1
     else:
-        with derived_flight.deriving(key) as derived, derived_flight.for_a_request(ahead=_AHEAD.get()):
+        with (
+            derived_flight.deriving(key) as derived,
+            derived_flight.for_a_request(ahead=_AHEAD.get()),
+            passes.PASSES.deriving(declared.name) as counted,
+        ):
             value, until, learned, refreshed = _compute(declared, args, kwargs)
             if refreshed:
                 # Built from an answer served while refreshed earlier in this
@@ -448,15 +437,17 @@ def _answer(
                 derived_flight.note("refreshing", declared.name)
                 return value, until, None, True
             pickled = _pickled(value) if key is not None else None
+            counted.same = int(entry is not None and entry.value == pickled)
             derived(pickled, until)
             if learned and key is not None:
                 # Stored under a stamp that moves with what it was seen to read.
                 key = _key(declared, variant)
+                stamp = key.stamp if key is not None else None
             found = _keep(key, pickled, until)
     if found and key is not None:
         # What this projection was answered from, for asking ahead (``_again``).
         _answered()[key] = until
-        return value, until, until, False
+        return value, until, stamp, False
     return value, until, None, False
 
 
@@ -718,7 +709,7 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
         with apart, connection.execute_wrapper(partial(_note, frame)), answering(None, None):
             value = declared.compute(*args, **kwargs)
         derived_flight.note("ran", declared.name, (monotonic_time.perf_counter() - began) * 1000)
-    if declared.compared and not _comparable(value):
+    if declared.compared and not comparable(value):
         raise ImproperlyConfigured(f"Derivation {declared.name!r} is compared but answered {type(value).__name__}.")
     COMPUTED[declared.name] += 1
     learned = declared.learn(frame.undeclared, frame.unanswered)
@@ -779,7 +770,7 @@ _STEP = 0.001
 
 @dataclass
 class _Ask:
-    """One way a request asked a derivation, kept so it can be asked again."""
+    """One way a page asked a derivation, kept so it can be asked again."""
 
     answer: Callable[..., Any]
     args: tuple
@@ -791,8 +782,14 @@ class _Ask:
     asked: float
     # The moment the last answer stops standing; None when it names none.
     until: datetime | None = None
-    # What the answer the pass last stored or found is stamped with.
+    # What the answer last found or stored is stamped with; "" until one is.
     stamp: str = ""
+
+    def moved_by(self, written: Set[str]) -> bool:
+        """Whether a write to those tables may have outdated its answer, or none was kept."""
+
+        declared: Derivation = self.answer.derivation  # type: ignore[attr-defined]  # set by @derivation
+        return not self.stamp or any(map(declared.reads_table, written))
 
 
 # Every remembered question, by derivation and by what it varied on.
@@ -813,12 +810,19 @@ def asked_ahead() -> bool:
 def _asked(
     declared: Derivation, answer: Callable[..., Any], variant: str, args: tuple, kwargs: dict
 ) -> tuple[Any, datetime | None, bool]:
-    """Answer, whether it is served while refreshed, and remember how a request asked."""
+    """Answer, whether it is served while refreshed, and remember how a person's page asked."""
 
-    value, until, kept_until, refreshed = _answer(declared, variant, args, kwargs)
-    if declared.ahead and FRAME.get() is None and not (_UNCACHED.get() or _AHEAD.get()):
-        _remember(declared, variant, answer, args, kwargs, kept_until)
+    value, until, stamp, refreshed = _answer(declared, variant, args, kwargs)
+    if declared.ahead and FRAME.get() is None and not (_UNCACHED.get() or _AHEAD.get()) and _through_the_web():
+        _remember(declared, variant, answer, args, kwargs, None if stamp is None else until, stamp or "")
     return value, until, refreshed
+
+
+def _through_the_web() -> bool:
+    """Whether a page asks, which a person waits on. An agent, a job and the
+    controller ask by a clock of their own, so each is answered as it asks."""
+
+    return (door := bound()) is not None and door.interface == WEB_INTERFACE
 
 
 def _remember(
@@ -828,6 +832,7 @@ def _remember(
     args: tuple,
     kwargs: dict,
     until: datetime | None,
+    stamp: str,
 ) -> None:
     now = monotonic_time.monotonic()
     with _ASKS_LOCK:
@@ -838,7 +843,7 @@ def _remember(
         # of its own, from the same seed.
         context.run(alone)
         derived_flight.untimed(context)
-        asks[variant] = _Ask(answer, args, kwargs, context, seeded(), now, until)
+        asks[variant] = _Ask(answer, args, kwargs, context, seeded(), now, until, stamp)
         # The most recently asked are kept; ``ahead`` 0 keeps none.
         while len(asks) > declared.ahead:
             asks.pop(next(iter(asks)))
@@ -869,9 +874,11 @@ def _remembered() -> list[tuple[str, str, _Ask]]:
         return [(name, variant, ask) for name, asks in _ASKS.items() for variant, ask in asks.items()]
 
 
-def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
+def derive_ahead(between: Callable[[], None] = lambda: None, *, written: Set[str] | None = None) -> list[str]:
     """Ask again every remembered question whose answer no longer stands; the
-    derivations asked.
+    derivations asked. ``written`` is every table written since the last pass,
+    whose readers alone are looked at. Every question is with None, and once
+    an answer's moment has come, which may key others that no write moves.
 
     One that fails is forgotten and logged: the next request asks it afresh and
     is told what went wrong. Between two questions the pass waits for requests
@@ -880,11 +887,15 @@ def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
     meanwhile.
     """
 
+    if (due := next_due()) is not None and due <= timezone.now():
+        written = None
     asked: list[str] = []
     seen: set[tuple[str, str]] = set()
     # A question first asked while the pass runs is asked in it too, so one a
     # request was served unstored while refreshed is never left to the next.
-    while pending := [each for each in _remembered() if each[:2] not in seen]:
+    while pending := [
+        each for each in _remembered() if each[:2] not in seen and (written is None or each[2].moved_by(written))
+    ]:
         for name, variant, ask in pending:
             seen.add((name, variant))
             derived_flight.give_way()
@@ -937,22 +948,6 @@ def _again(ask: _Ask) -> tuple[bool, bool]:
             return True, False
         ask.until, ask.stamp = answered[kept], kept.stamp
         return True, True
-
-
-def _asked_bare(function: Callable[..., Any]) -> bool:
-    try:
-        inspect.signature(function).bind()
-    except TypeError:
-        return False
-    return True
-
-
-def asked_of(table: str) -> bool:
-    """Whether a remembered question reads ``table``, so a write to it is news."""
-
-    with _ASKS_LOCK:
-        asked = [name for name, asks in _ASKS.items() if asks]
-    return any((declared := DERIVATIONS.get(name)) is not None and declared.reads_table(table) for name in asked)
 
 
 @contextmanager

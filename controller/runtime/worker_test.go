@@ -363,8 +363,8 @@ func TestARingWhileTheSweepReadsIsClaimedBeforeItEnds(t *testing.T) {
 			continue
 		}
 		inventory := call.Payload.(Inventory)
-		if acted := inventory["example.kind"]; !acted.Carried || len(acted.Records) != 0 {
-			t.Errorf("the kind an operation acted on mid-read was reported as read: %+v", acted)
+		if acted, reported := inventory["example.kind"]; reported {
+			t.Errorf("the kind an operation acted on mid-read was reported: %+v", acted)
 		}
 		if other := inventory["example.other"]; other.Carried || len(other.Records) != 1 {
 			t.Errorf("a kind no operation touched was withheld: %+v", other)
@@ -497,7 +497,7 @@ func TestLongWorkStaysLeasedAndItsReportIsSentUntilAnswered(t *testing.T) {
 	}{{3, nil, nil}, {1, refused, nil}, {0, refused, refused}} {
 		synctest.Test(t, func(t *testing.T) {
 			w, b, p := newWorker()
-			w.Providers = slowProviders{p, func() { b.Away = c.away }}
+			w.Providers = slowProviders{p, func() { b.mu.Lock(); b.Away = c.away; b.mu.Unlock() }}
 			b.Pending = []Pending{pending("one")}
 			b.Fail["report"] = c.says
 			_, _, err := w.queue().applyOne(t.Context())

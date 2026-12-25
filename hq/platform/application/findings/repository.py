@@ -8,7 +8,6 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import timedelta
-from pathlib import PurePosixPath
 from typing import Any
 
 from hq.domains.control_plane.observations.contract import ReadingPart
@@ -25,8 +24,6 @@ from ..derivations import reached
 from ..failure_causes import NO_CAUSE, VULNERABILITY, failure_cause
 from ..github_estate import (
     ALERT_PAGES,
-    ARTIFACT_ATTENTION_DAYS,
-    ARTIFACT_SERIOUS_DAYS,
     REPOSITORY_KIND,
     SERIOUS_ALERTS,
     SEVERITY_ORDER,
@@ -48,13 +45,11 @@ from .standard import Help, Measured, Per, Standard
 from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
 lazy from ..deploy_flow import failed_on
-lazy from ..plugins import installed_plugins
 
 PROJECTS = "hq.projects"
 FAILING = "github-failing"
 UNVERIFIED = "github-unverified"
 ALERTS = "github-alerts"
-LAPSING = "github-artifact"
 POSTURE = "github-posture"
 
 # Each finding about one repository, with what it says once its reading is out of date.
@@ -275,32 +270,6 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     yield finding, f"{counted(repo.serious_alerts, f'{one} was', f'{many} were')} open"
 
 
-LAPSES = Level(Tone.ATTENTION, f"an admission artifact lapses within {ARTIFACT_ATTENTION_DAYS}")
-LAPSES_SOON = Level(Tone.SERIOUS, f"an admission artifact lapses within {ARTIFACT_SERIOUS_DAYS}")
-
-
-def _lapsing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
-    # Compose reads each composed extension's ``admission-<id>`` from its own
-    # repository, so no other artifact keeps anything in the build.
-    composed = {
-        f"admission-{manifest.id}": manifest
-        for manifest in installed_plugins()
-        if repository_key(manifest.source_repository) == repository_key(repo.name)
-    }
-    for artifact in repo.expiring(composed):
-        days = artifact["days"]
-        workflow = PurePosixPath(composed[artifact["name"]].source_workflow).name
-        finding = _about(
-            repo,
-            artifact["name"],
-            claim=f"Its admission lapses in {Span(timedelta(days=days))}",
-            crossed=LAPSES_SOON if days <= ARTIFACT_SERIOUS_DAYS.value else LAPSES,
-            evidence=(("Lapses in", Span(timedelta(days=days))),),
-            primary=opens("Open workflow", f"{repo.url}/actions/workflows/{workflow}"),
-        )
-        yield finding, f"Its admission was due to lapse in {Span(timedelta(days=days))}"
-
-
 def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     """Each repository's exact commands, and what they leave out as the last step, in words."""
 
@@ -420,21 +389,6 @@ RULES: tuple[FindingRule, ...] = (
             Do("Upgrade, fix or revoke what each alert names.", label="Fix alerts"),
             "No update HQ can ask for settles these.",
         ),
-        reads=REPOSITORY_KIND,
-        domain=PROJECTS,
-        gathered=True,
-        tools=("github_app",),
-    ),
-    FindingRule(
-        LAPSING,
-        "Lapsing admissions",
-        (LAPSES, LAPSES_SOON, LAST_KNOWN),
-        _each(_lapsing),
-        remedy=Yours(
-            Do("Run the extension's admission workflow again on GitHub.", label="Rerun admission"),
-            "HQ has no command that runs a GitHub workflow.",
-        ),
-        clears="its admission runs again, which renews the artifact",
         reads=REPOSITORY_KIND,
         domain=PROJECTS,
         gathered=True,

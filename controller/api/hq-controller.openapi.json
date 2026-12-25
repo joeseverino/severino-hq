@@ -1294,17 +1294,13 @@
       },
       "AdmittedExtension": {
         "additionalProperties": false,
-        "description": "One admitted extension's source, from the plugin lock the image carries.",
+        "description": "One extension's source, from the plugin lock the image carries.",
         "properties": {
           "plugin": {
             "type": "string"
           },
           "source_repository": {
             "description": "owner/name of the repository the extension is built from.",
-            "type": "string"
-          },
-          "source_workflow": {
-            "description": "The workflow whose successful run on main admits it.",
             "type": "string"
           },
           "source_commit": {
@@ -1315,7 +1311,6 @@
         "required": [
           "plugin",
           "source_repository",
-          "source_workflow",
           "source_commit"
         ],
         "type": "object"
@@ -3610,7 +3605,7 @@
             "type": "array"
           },
           "extensions": {
-            "description": "Each admitted extension the running image composes, which delivery follows.",
+            "description": "Each extension the running image composes, which delivery follows.",
             "items": {
               "$ref": "#/components/schemas/AdmittedExtension"
             },
@@ -3725,7 +3720,7 @@
         "type": "object"
       },
       "DeliveredExtension": {
-        "description": "One extension's running and latest admitted commits, and where its delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None for one production already runs.",
+        "description": "The commit of one extension production runs and the one main pins, and where its delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None for one production already runs.",
         "properties": {
           "plugin": {
             "type": "string"
@@ -3734,7 +3729,7 @@
             "default": "",
             "type": "string"
           },
-          "admitted": {
+          "pinned": {
             "default": "",
             "type": "string"
           },
@@ -3758,7 +3753,7 @@
         "required": [
           "plugin",
           "running",
-          "admitted",
+          "pinned",
           "stage",
           "run_url"
         ],
@@ -4177,9 +4172,9 @@
             },
             "type": "array"
           },
-          "builds": {
+          "history": {
             "items": {
-              "$ref": "#/components/schemas/HostBuild"
+              "$ref": "#/components/schemas/MainCommit"
             },
             "type": "array"
           }
@@ -4188,27 +4183,24 @@
           "head",
           "compose",
           "compose_images",
-          "builds"
+          "history"
         ],
         "type": "object"
       },
       "GitHubDeliveryProduction": {
         "type": "string",
-        "description": "What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.",
+        "description": "What a github.delivery record says of production once it runs the commit main pins. Until then it says what stands between.",
         "enum": [
-          "Every extension's latest admission, confirmed on GitHub"
+          "Every extension at the commit main pins, confirmed on GitHub"
         ],
         "x-enum-varnames": [
           "GitHubDeliveryProductionCurrent"
         ]
       },
       "GitHubDeliveryRecord": {
-        "description": "What production runs of each extension, against its latest admission.",
+        "description": "What production runs of each extension, against the commit main pins.",
         "properties": {
           "repository": {
-            "type": "string"
-          },
-          "workflow": {
             "type": "string"
           },
           "branch": {
@@ -4227,7 +4219,6 @@
         },
         "required": [
           "repository",
-          "workflow",
           "branch",
           "production",
           "extensions"
@@ -4236,34 +4227,27 @@
       },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
-        "description": "The repository and workflow that deploy HQ, which HQ checks production against.",
+        "description": "The repository that deploys HQ, which HQ checks production against.",
         "properties": {
           "repository": {
             "description": "The repository whose deploy workflow deploys HQ.",
             "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
             "type": "string"
           },
-          "workflow": {
-            "default": ".github/workflows/compose.yml",
-            "description": "The workflow file, in the repository, that deploys HQ.",
-            "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml$",
-            "type": "string"
-          },
           "branch": {
             "default": "main",
-            "description": "The branch the workflow deploys from.",
+            "description": "The branch HQ is deployed from.",
             "pattern": "^[A-Za-z0-9_./-]+$",
             "type": "string"
           },
           "production": {
             "$ref": "#/components/schemas/GitHubDeliveryProduction",
-            "default": "Every extension's latest admission, confirmed on GitHub",
+            "default": "Every extension at the commit main pins, confirmed on GitHub",
             "description": "What production must match."
           }
         },
         "required": [
           "repository",
-          "workflow",
           "branch",
           "production"
         ],
@@ -5137,9 +5121,13 @@
       },
       "GitHubPullRequestStatus": {
         "additionalProperties": false,
-        "description": "What a merge reports: the commit it made, or why GitHub refused it.",
+        "description": "What a merge reports: the commit it made and the one it was made onto, \"\" where GitHub did not say, or why GitHub refused it.",
         "properties": {
           "merge_sha": {
+            "default": "",
+            "type": "string"
+          },
+          "onto": {
             "default": "",
             "type": "string"
           },
@@ -5389,13 +5377,6 @@
             "x-go-type-skip-optional-pointer": false,
             "default": null
           },
-          "artifacts": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/RunArtifact"
-            },
-            "type": "array"
-          },
           "rules": {
             "anyOf": [
               {
@@ -5486,11 +5467,12 @@
             },
             "type": "array"
           },
-          "builds": {
+          "history": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/HostBuild"
+              "$ref": "#/components/schemas/MainCommit"
             },
+            "maxItems": 100,
             "type": "array"
           },
           "fingerprint": {
@@ -5524,13 +5506,12 @@
           "waiting",
           "deployments",
           "alerts",
-          "artifacts",
           "environments",
           "runners",
           "compose",
           "updater",
           "compose_images",
-          "builds",
+          "history",
           "fingerprint",
           "read_at",
           "carried"
@@ -6063,26 +6044,6 @@
           "url"
         ]
       },
-      "HostBuild": {
-        "additionalProperties": false,
-        "description": "An app with a service built on its host, and each commit from the newest that changed its directory to the head, newest first: a host that applied one of them builds what a merge does.",
-        "properties": {
-          "app": {
-            "type": "string"
-          },
-          "commits": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "app",
-          "commits"
-        ]
-      },
       "HostEdgeRebootRecord": {
         "additionalProperties": false,
         "description": "Whether an edge waits on a restart: the host.edge_reboot reading's record for each edge, read the same way by its receiver's reboot operation and handed over its SSH transport.",
@@ -6352,7 +6313,7 @@
       },
       "HostRehearsalRecord": {
         "additionalProperties": false,
-        "description": "The last release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost, the host.rehearsal reading's one record. Root keeps it for itself (``controller/host/rehearse.go``) and prints the Deploy job's verdict line from it, and the launcher gives the controller a copy.",
+        "description": "A release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost. Root keeps the last one's for itself (``controller/host/rehearse.go``), beside that of the release production runs, which one that is never approved leaves as it was, and prints the job's verdict line from it. The launcher gives the controller a copy.",
         "properties": {
           "revision": {
             "description": "The release's commit.",
@@ -6373,6 +6334,11 @@
               "fail"
             ],
             "type": "string"
+          },
+          "whole": {
+            "default": false,
+            "description": "Whether it is the approved deploy's, every check of it, which alone refuses the release; otherwise it is the half run before anyone is asked.",
+            "type": "boolean"
           },
           "checks": {
             "default": [],
@@ -6463,6 +6429,7 @@
           "revision",
           "image",
           "result",
+          "whole",
           "checks",
           "reason",
           "pages",
@@ -6878,7 +6845,7 @@
               "type": "string"
             },
             "description": "Each value of the fact, by its field.",
-            "maxProperties": 12,
+            "maxProperties": 13,
             "propertyNames": {
               "maxLength": 64
             },
@@ -7092,7 +7059,7 @@
             "type": "array"
           },
           "carried": {
-            "description": "True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and HQ keeps the last records and when they were read.",
+            "description": "True when the pass had nothing newer of the kind than HQ holds, which answers whoever asked for it: HQ keeps the last records and when they were read. A kind whose read did not stand is left out of the inventory instead.",
             "type": "boolean"
           },
           "retry_at": {
@@ -7102,7 +7069,7 @@
             "x-omitzero": true
           },
           "left_unread": {
-            "description": "The kind's subjects, as its provider names each (a repository), that the pass left unread because its request allowance ran low. The next pass reads them.",
+            "description": "The kind's subjects, as its provider names each (a repository), that the pass left unread: its request allowance ran low, or it had nowhere to hand a run off to. They are still owed to whoever asked.",
             "items": {
               "maxLength": 255,
               "type": "string"
@@ -7183,6 +7150,37 @@
           "hosts"
         ],
         "type": "object"
+      },
+      "MainCommit": {
+        "additionalProperties": false,
+        "description": "One commit of the default branch, and each app whose directory it changed.",
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "parents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "apps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sha",
+          "subject",
+          "parents",
+          "apps"
+        ]
       },
       "Material": {
         "additionalProperties": false,
@@ -8019,9 +8017,12 @@
               },
               {
                 "$ref": "#/components/schemas/LoginsInput"
+              },
+              {
+                "$ref": "#/components/schemas/RoutesInput"
               }
             ],
-            "description": "What a claimed run or try of the logins binds to; a claim of any other work carries none.",
+            "description": "What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           }
         },
@@ -9098,6 +9099,10 @@
             "default": "",
             "type": "string"
           },
+          "base": {
+            "default": "",
+            "type": "string"
+          },
           "network_mode": {
             "default": "",
             "type": "string"
@@ -9150,6 +9155,7 @@
           "image",
           "source",
           "revision",
+          "base",
           "network_mode",
           "state",
           "status",
@@ -10751,28 +10757,33 @@
           "ResourceKindTLSUploadedCertificate"
         ]
       },
-      "RunArtifact": {
+      "RoutesInput": {
         "additionalProperties": false,
-        "description": "The last to lapse of the artifacts a repository's runs uploaded under one name.",
+        "description": "What a claimed approval of a tailnet device's routes binds to, as it was asked for.",
         "properties": {
-          "name": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string"
+          "routes": {
+            "description": "The routes to approve, beside those approved already, and no other.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
-        "type": "object",
         "required": [
-          "name",
-          "expires_at"
-        ]
+          "routes"
+        ],
+        "type": "object"
       },
       "RunEvent": {
         "additionalProperties": false,
         "description": "One task on one machine: started while it is under way, else how it ended.",
         "properties": {
           "host": {
+            "maxLength": 253,
+            "type": "string"
+          },
+          "ran_for": {
+            "description": "The machine the task ran for, where it was delegated to host; left out of any other, and of one under way, which Ansible starts under the machine it runs for.",
             "maxLength": 253,
             "type": "string"
           },

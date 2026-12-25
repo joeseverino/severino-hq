@@ -44,9 +44,19 @@ func (m *Machine) prepareSeal() error {
 
 // heldSeed is the one sealing key in dir, or held false where it has none.
 func heldSeed(dir string) (key sealing.Key, held bool, err error) {
-	seeds, err := filepath.Glob(filepath.Join(dir, "*.seed"))
-	if err != nil || len(seeds) == 0 {
+	// A directory that cannot be read is an error, never one with no key.
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return key, false, err
+	}
+	var seeds []string
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) == ".seed" {
+			seeds = append(seeds, filepath.Join(dir, entry.Name()))
+		}
+	}
+	if len(seeds) == 0 {
+		return key, false, nil
 	}
 	if len(seeds) > 1 {
 		return key, false, fmt.Errorf("%s holds %d sealing keys, and which one the web seals to is not recorded", dir, len(seeds))

@@ -291,11 +291,6 @@ class DashboardView(PageMixin, TemplateView):
         )
 
     def _links(self) -> Section | None:
-        """Consoles come from the connections a controller reported. Anything
-        else an operator wants here is a fact about their installation and is
-        named in their environment: an address written into this file is
-        published to everyone who clones it and true for nobody else."""
-
         links, _ = outward_links(self.request.user)
         if not links:
             return None

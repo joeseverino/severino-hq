@@ -7,7 +7,7 @@ what a reader may see of either is decided as they read (``way``)."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 from itertools import batched
 from typing import TYPE_CHECKING, Any
@@ -39,7 +39,7 @@ lazy from .approval_review import change_said
 lazy from .derivations import as_of
 lazy from .finding_flow import said_of
 lazy from .held_answer import reads_every_hold, unread_since
-lazy from .moments import today
+lazy from .moments import as_yesterday_began
 lazy from .tables import Cell
 
 if TYPE_CHECKING:
@@ -195,7 +195,7 @@ def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
 def rows() -> QuerySet[WorkflowInstance]:
     """Every instance with the work filed in it, in three queries however many."""
 
-    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource"))
+    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource", "lease"))
     return WorkflowInstance.objects.prefetch_related(runs, "approvals").order_by("opened_at", "pk")
 
 
@@ -203,7 +203,7 @@ def rows() -> QuerySet[WorkflowInstance]:
 def recent_rows() -> tuple[WorkflowInstance, ...]:
     """Each instance that is open or ended today or the day before, oldest first, in one read for every asker."""
 
-    return tuple(rows().filter(Q(ended_at=None) | Q(ended_at__date__gte=today() - timedelta(days=1))))
+    return tuple(rows().filter(Q(ended_at=None) | Q(ended_at__gte=as_yesterday_began())))
 
 
 @projected

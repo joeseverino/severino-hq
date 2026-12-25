@@ -134,6 +134,9 @@ func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.Depen
 	if r.Env.Out == "" {
 		r.Commands.logger().Warn("a dependency update run is due, but this pass was given no HQ_CONTROLLER_OUT to hand it to root through",
 			slog.String("event", "controller.dependency_run.skipped"))
+		for _, owner := range plan.Owners {
+			leave(ctx, owner.Repositories...)
+		}
 		return nil, nil
 	}
 	c, err := r.githubConnection("")

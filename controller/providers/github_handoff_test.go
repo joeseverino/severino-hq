@@ -134,7 +134,7 @@ func TestARefusedHandOffMintsNothing(t *testing.T) {
 		c.HandOffGrants(t.Context())
 		report := c.readKind(t.Context(), c.readers[string(runtime.ResourceKindGitHubDependencyRun)])
 		failed := c.Commands.StepFailures()
-		if told := len(failed) == 1 && failed[0].Subject == "hq-app"; told != (test.carried && test.e != nowhere) || report.OK != test.carried || report.Carried != test.carried {
+		if told := len(failed) == 1 && failed[0].Subject == "hq-app"; told != (test.carried && test.e != nowhere) || report.OK != test.carried || report.Carried != test.carried || (len(report.LeftUnread) == 1) != (test.e == nowhere) {
 			t.Errorf("%s: failed %+v, report %+v", name, failed, report)
 		}
 		if minted := slices.ContainsFunc(test.e.requests(), func(request string) bool { return strings.Contains(request, "/access_tokens") }); minted || len(test.e.handed()) != 0 {

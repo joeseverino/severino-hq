@@ -52,9 +52,9 @@ func (d *Deployer) keepsExtensions(ctx context.Context, image string, running []
 }
 
 // runningExtensions is the set the recorded release carries, nil when no
-// release is recorded. Read before anything is pruned, and pulled by its
-// digest when the host no longer has it: the digest is what was verified when
-// it was deployed, so the bytes are the same either way.
+// release is recorded. Its image is pulled by digest when the host no longer
+// has it: the digest is what was verified when it was deployed, so the bytes
+// are the same either way.
 func (d *Deployer) runningExtensions(ctx context.Context) ([]string, error) {
 	data, err := os.ReadFile(d.ReleasePath())
 	if errors.Is(err, os.ErrNotExist) {
@@ -90,7 +90,7 @@ func (d *Deployer) extensionsOf(ctx context.Context, image, from string, parse f
 	return parse(data)
 }
 
-// lockedIDs is the plugin ids in Cordon's merged lock: the set the runtime
+// lockedIDs is the plugin ids in the composition's lock: the set the runtime
 // refuses to start without, so the set the release runs. Its keys are matched
 // as spelled and a repeated one is refused, so no second spelling of
 // "plugins" names a set the runtime's reading of the same bytes does not.

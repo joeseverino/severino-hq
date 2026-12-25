@@ -32,7 +32,9 @@ jobs:
           go: true
       - id: corpus
         name: Read where Go keeps its corpus
-        run: echo "path=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"
+        run: |
+          kept=$(go env GOCACHE)
+          echo "path=${kept:?}/fuzz" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.corpus.outputs.path }}

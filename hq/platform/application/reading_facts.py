@@ -11,8 +11,6 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from hq.domains.control_plane.observations import OBSERVATIONS
-
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import RefusedReport
 
@@ -22,7 +20,7 @@ from .findings.model import Finding, FindingEstate, Level, LookInto, fact_values
 from .findings.steps import Advice, Remedy
 from .freshness import LAST_READ, Freshness, freshness
 from .labels import say
-from .moments import moment, when
+from .moments import when
 from .references import Kind
 from .tone import Phrase
 from .topology_model import TopologyNode, derived_id
@@ -74,10 +72,7 @@ class ReadingRow:
         with none held, or of ``REFUSED`` where some of its answer was."""
 
         for record in snapshot.loaded:
-            # A run states one machine at a time, so each record is as old as its own machine's.
-            by_run = OBSERVATIONS[snapshot.kind].read_by == "run"
-            taken = moment(getattr(record, "read_at", None)) if by_run else None
-            yield replace(cls.record(record, snapshot), taken=taken or snapshot.observed_at)
+            yield replace(cls.record(record, snapshot), taken=snapshot.read_of(record))
         if standing(snapshot.kind, snapshot).read:
             if snapshot.error:
                 yield cls(reason=REFUSED, taken=snapshot.observed_at)

@@ -15,6 +15,7 @@ import schemathesis
 from django.core.wsgi import get_wsgi_application
 from django.db import models
 from django.db.models.functions import Concat
+from django.test import tag
 from django.utils import timezone
 from hypothesis import HealthCheck, settings
 from schemathesis.checks import CheckContext, not_a_server_error
@@ -192,6 +193,7 @@ def _writes() -> dict[str, tuple[str, ...]]:
     }
 
 
+@tag("heavy")
 class APILinkTests(InProcessAPITestCase):
     """The local records' reads and writes, walked as their links lead, each scenario rolled back."""
 

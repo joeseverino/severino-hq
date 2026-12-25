@@ -7,10 +7,12 @@ Walked by ``test_command_needs``, which a command with no example here fails.
 import json
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
+from copy import copy
 from datetime import timedelta
 from functools import partial
 from typing import Any
 from unittest import mock
+from uuid import uuid4
 
 from django.db.models import Model
 from django.test import override_settings
@@ -26,6 +28,7 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     OperationRequest,
     ProviderConnection,
+    WorkflowInstance,
 )
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
@@ -38,12 +41,12 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
 from hq.platform.core.models import AgentIdentity, UpstreamReading
-from hq.platform.core.testing import connection, declare, managing_everything, operator
+from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
 from ..adoption import Unmanaged, unmanaged
 from ..agent_access import AgentAccessCommand, set_agents_paused
 from ..automation_adoption import operation_registry
-from ..automation_sources import propose
+from ..automation_sources import HEAD as HEAD_WAY, propose
 from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
 from ..command_testing import ALREADY, MISSING, Broke, CommandExample
@@ -58,7 +61,7 @@ from ..uploads import proxy_body_mib
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
-from .procedures import RESTART_RUN, catalog, procedure, reported, run_payload
+from .procedures import APP, RESTART_RUN, catalog, procedure, reported, run_payload
 from .test_app_update_approval import APP as UPDATED, HEAD
 from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
 from .test_approvals import POLICY_KEY, declare_policy
@@ -167,13 +170,12 @@ def waiting_run() -> dict[str, str]:
     return {"operation_id": str(operation.pk)}
 
 
-CLAIMED = {
-    "state": OperationRequest.State.CLAIMED,
-    "claimed_by": "example-worker",
-    "claimed_at": timezone.now(),
-    "lease_expires_at": timezone.now() + timedelta(days=1),
-}
 PASSED = {"state": OperationRequest.State.SUCCEEDED, "completed_at": timezone.now()}
+
+
+in_sync = {
+    "stated": {"readings": {APP: {"host.recap": [{"host": APP, "ok": 9, "changed": 0, "unreachable": 0, "failed": 0}]}}}
+}
 
 
 def passed_preview() -> dict[str, str]:
@@ -189,6 +191,17 @@ def previewed_at(revision: str) -> Broke:
             operation.save(update_fields=["input"])
 
     return broke
+
+
+def previewed_since() -> None:
+    """The playbook previewed at a newer head, whose preview is the one its way stands on."""
+
+    first = OperationRequest.objects.get()
+    for number, preview in enumerate((first, copy(first))):
+        preview.instance = WorkflowInstance.objects.create(workflow=HEAD_WAY.name, key=f"example@{number}")
+        preview.pk = first.pk if number == 0 else uuid4()
+        preview.idempotency_key = f"example-preview-{number}"
+        preview.save()
 
 
 def worker_silent() -> None:
@@ -574,7 +587,7 @@ EXAMPLES = (
         command="automation.run.cancel",
         kept=waiting_run,
         breaks={
-            "run-unclaimed": changed(OperationRequest, **CLAIMED),
+            "run-unclaimed": lambda: OperationRequest.objects.update(**claimed()),
             "run-unended": changed(OperationRequest, **PASSED),
             MISSING: gone(OperationRequest),
         },
@@ -599,7 +612,9 @@ EXAMPLES = (
         breaks={
             "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
             "preview-current": previewed_at("1" * 40),
-            "playbook-runs": changed(ManagedResource, enabled=False),
+            "preview-newest": previewed_since,
+            "preview-changes": changed(OperationRequest, result=in_sync),
+            "switched off": changed(ManagedResource, enabled=False),
             MISSING: gone(OperationRequest),
         },
     ),

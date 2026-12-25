@@ -28,6 +28,7 @@ from hq.platform.application.security import Capability, Principal, web_principa
 from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.playbook_models import SourceProposal
+lazy from hq.platform.application.app_update_approval import carried_said, reach_fact
 lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_sources import (
     Reviewed,
@@ -412,6 +413,7 @@ def _scan_facts(scan: Reviewed) -> tuple[Fact, ...]:
     return (
         Fact("Commit read", Quoted(f"{scan.revision} on {proposal.branch}{by}")),
         Fact("Commit adopted", Code(adopted_revision())),
+        *(reach_fact(*said) for said in (carried_said(scan.commits()) if scan.pending else ())),
         Fact("Rejected by", rejected.get(str(proposal.pk), NOBODY).words),
         Fact("Rejected", proposal.rejected_at),
     )

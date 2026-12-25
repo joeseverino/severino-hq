@@ -49,6 +49,8 @@ REPOSITORY_KINDS: tuple[str, ...] = (REPOSITORY_KIND, WORKFLOW_RUN_KIND, PULL_RE
 # variables, runners, environments, branch rules, access, artifacts).
 FULL_READ_EVERY = timedelta(hours=1)
 
+# The app whose check suites are workflow runs, as GitHub names it.
+ACTIONS = "github-actions"
 
 # The event GitHub sends as a code scanning alert is raised, fixed, dismissed
 # or reopened, whose ref names the pull request whose merge it was found on.
@@ -107,6 +109,8 @@ PARTS = (
 # The most Compose files a record keeps, which the controller reads from the
 # record's schema in the bridge contract.
 COMPOSE_KEPT = 500
+# How many commits of a default branch HQ reads back, at most the 100 GitHub answers in a page.
+HISTORY_KEPT = 100
 
 
 class WorkflowRunRecord(ObservationRecord):
@@ -252,13 +256,6 @@ class DependabotAlert(TypedDict, total=False):
     url: str
 
 
-class RunArtifact(TypedDict, total=False):
-    """The last to lapse of the artifacts a repository's runs uploaded under one name."""
-
-    name: str
-    expires_at: Instant
-
-
 class BranchRules(TypedDict, total=False):
     pull_request: bool
     reviews: int
@@ -303,13 +300,13 @@ class ComposeImage(TypedDict, total=False):
     build: bool
 
 
-class HostBuild(TypedDict, total=False):
-    """An app with a service built on its host, and each commit from the newest
-    that changed its directory to the head, newest first: a host that applied
-    one of them builds what a merge does."""
+class MainCommit(TypedDict, total=False):
+    """One commit of the default branch, and each app whose directory it changed."""
 
-    app: str
-    commits: list[str]
+    sha: str
+    subject: str
+    parents: list[str]
+    apps: list[str]
 
 
 class RepositoryRecord(ObservationRecord):
@@ -335,7 +332,6 @@ class RepositoryRecord(ObservationRecord):
     alerts: dict[AlertPart, AlertCounts] = {}
     # Each open Dependabot alert, None when that part was refused.
     dependabot_alerts: list[DependabotAlert] | None = None
-    artifacts: list[RunArtifact] = []
     rules: BranchRules | None = None
     environments: list[DeployEnvironment] = []
     runners: list[ActionsRunner] = []
@@ -357,7 +353,8 @@ class RepositoryRecord(ObservationRecord):
     # Each service of those files as compose-go loads them at the default
     # branch's head (``head``): what a merge pins.
     compose_images: list[ComposeImage] = []
-    builds: list[HostBuild] = []
+    # Its newest commits, newest first, read with the Compose part.
+    history: list[MainCommit] = Field(default=[], max_length=HISTORY_KEPT)
     # What GitHub's change query answered when this record was read, hashed,
     # and when it was read in full: the plan HQ sends the controller.
     fingerprint: str = ""
@@ -549,23 +546,22 @@ DELIVERIES_READ = 100
 
 
 class DeliveredExtension(ObservationRecord):
-    """One extension's running and latest admitted commits, and where its
-    delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None
+    """The commit of one extension production runs and the one main pins, and
+    where its delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None
     for one production already runs."""
 
     plugin: str
     running: str = ""
-    admitted: str = ""
+    pinned: str = ""
     stage: str = ""
     stage_state: str | None = None
     run_url: str = ""
 
 
 class DeliveryRecord(ObservationRecord):
-    """What production runs of each extension, against its latest admission."""
+    """What production runs of each extension, against the commit main pins."""
 
     repository: str
-    workflow: str
     branch: str
     production: str
     extensions: tuple[DeliveredExtension, ...] = ()
@@ -701,6 +697,27 @@ def with_others_spent(last: Iterable[Mapping[str, Any]], records: list[dict[str,
     return records
 
 
+def with_standing_runs(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The runs reported, which are only what is news, and each run HQ held
+    that is still a repository's latest or its latest that ended ``ok``."""
+
+    named: set[tuple[str, bool]] = set()
+
+    def stands(run: Mapping[str, Any]) -> bool:
+        ways = (False, True) if run.get("outcome") == "ok" else (False,)
+        said = {(str(name).lower(), ended) for name in run.get("repositories", ()) for ended in ways}
+        new = not said <= named
+        named.update(said)
+        return new
+
+    def started(run: Mapping[str, Any]) -> float:
+        at = moment(run.get("started_at"))
+        return at.timestamp() if at is not None else 0.0
+
+    # Newest first, a report's own ahead of one HQ held as started with it.
+    return [dict(run) for run in sorted((*records, *last), key=started, reverse=True) if stands(run)]
+
+
 def _run_said(record: WorkflowRunRecord) -> str:
     """A run's conclusion once it has one, else its status, in its word."""
 
@@ -808,6 +825,7 @@ OBSERVATIONS = (
         relation="Dependency updates of",
         at=lambda record: record.finished_at or record.started_at,
         every=_DEPENDENCY_RUN_EVERY,
+        from_last=with_standing_runs,
     ),
     ObservationSpec(
         ALLOWANCE_KIND,

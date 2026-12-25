@@ -12,10 +12,9 @@ from functools import cached_property
 from typing import Any
 from uuid import UUID
 
-from django.db.models import OuterRef, Subquery
-
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE, CERTIFICATE_KIND
+lazy from hq.platform.core.database import newest
 
 from .action_links import Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
@@ -98,9 +97,9 @@ class Certificate:
 def _renewals() -> dict[UUID | None, tuple[OperationRequest, Standing]]:
     """Each certificate's newest renewal and its run, by the certificate's id."""
 
-    renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW)
-    newest = renewals.filter(resource=OuterRef("resource")).order_by("-created_at").values("pk")[:1]
-    newest_runs = renewals.filter(pk=Subquery(newest)).select_related("resource")
+    newest_runs = OperationRequest.objects.filter(
+        pk__in=newest(OperationRequest, "resource", "action"), action=OperationRequest.Action.RENEW
+    ).select_related("resource", "lease")
     # A taken renewal is seen lost once its lease runs out.
     now = as_of(OPERATION_LAPSE, newest_runs)
     found = list(newest_runs)

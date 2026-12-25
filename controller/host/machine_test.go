@@ -24,10 +24,12 @@ const imageID = "sha256:11111111111111111111111111111111111111111111111111111111
 // running is the image a host runs before a deploy.
 const running = "ghcr.io/joeseverino/severino-hq/composition@" + digest
 
-// signedBy is the command root's cosign is asked with: GitHub's issuer, and
-// the one workflow that may sign what this host runs.
+// signedBy is the command root's cosign is asked with: GitHub's issuer, the
+// one workflow that may sign what this host runs, and the one repository and
+// ref a run that calls it may be of.
 const signedBy = "/verifier/cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp " +
-	`^https://github\.com/joeseverino/severino-hq/\.github/workflows/compose\.yml@refs/heads/main$ `
+	`^https://github\.com/joeseverino/severino-hq/\.github/workflows/compose\.yml@refs/heads/main$ ` +
+	"--certificate-github-workflow-repository joeseverino/severino-hq --certificate-github-workflow-ref refs/heads/main "
 
 // handover is the release's own hq-host, run in the deploy's place.
 const handover = "/hq-host release --stage "
@@ -331,9 +333,20 @@ func (f *fakeHost) docker(c hosttest.Call, last string) error {
 		container := fmt.Sprintf("c%d", len(f.Calls()))
 		f.containers[container] = image
 		return c.Says(container + "\n")
-	case c.Is("docker image prune --all --force"):
+	case c.Is("docker image ls --all --digests "):
+		var listed strings.Builder
+		for image := range f.images {
+			fmt.Fprintln(&listed, untagged(image))
+		}
+		return c.Says(listed.String())
+	case c.Is("docker image rm "):
 		used := slices.Collect(maps.Values(f.containers))
-		maps.DeleteFunc(f.images, func(image string, _ bool) bool { return !slices.Contains(used, image) })
+		maps.DeleteFunc(f.images, func(image string, _ bool) bool {
+			return slices.Contains(c.Args[3:], untagged(image)) && !slices.Contains(used, image)
+		})
+		if slices.ContainsFunc(used, func(image string) bool { return slices.Contains(c.Args[3:], image) }) {
+			return c.Fails("conflict: a container is using its referenced image")
+		}
 	case c.Is("docker rm --force "):
 		delete(f.containers, last)
 	case c.Is("docker pull "):
@@ -377,6 +390,9 @@ func (f *fakeHost) docker(c hosttest.Call, last string) error {
 	return nil
 }
 
+// untagged is image as docker lists one pulled by its digest, under no tag.
+func untagged(image string) string { return strings.Replace(image, ":1.2.3@", "@", 1) }
+
 // setUp is what the playbook of the tree does to the host: its units
 // installed, a unit it does not ship retired, and each timer, and each unit
 // that goes with HQ, started, but for what starts a controller pass. A drop-in it does not ship is the host's own. Its
@@ -417,6 +433,17 @@ func copied(from, to string) error {
 		return os.CopyFS(to, os.DirFS(from))
 	}
 	return os.WriteFile(to, []byte(text(from)), info.Mode().Perm())
+}
+
+// linked has the directory of the controller's state be elsewhere, and a link
+// where it was, as a release that keeps it in a place of its own leaves it for
+// this one.
+func (f *fakeHost) linked() {
+	f.t.Helper()
+	kept := filepath.Join(f.root, "kept")
+	if err := errors.Join(os.Rename(kept, kept+"-elsewhere"), os.Symlink(kept+"-elsewhere", kept)); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 // put writes body at path, its directories made.
@@ -463,7 +490,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		Sudoers:    filepath.Join(root, "sudoers.d"),
 		LogDir:     filepath.Join(root, "log"),
 		State:      filepath.Join(root, "state"),
-		Seal:       filepath.Join(root, "seal"),
+		Seal:       filepath.Join(root, "kept", "seal"),
 		SealPublic: filepath.Join(root, "state", "seal", "public.key"),
 		Runtime:    filepath.Join(root, "run"),
 		Backups:    filepath.Join(root, "backups"),
@@ -481,7 +508,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 			t.Errorf("runs outlived the work they registered for: %v", left)
 		}
 	})
-	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "acme", "seal", "state/seal"} {
+	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "kept/acme", "kept/seal", "state/seal"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}

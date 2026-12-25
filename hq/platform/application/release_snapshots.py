@@ -4,7 +4,7 @@ live. The readings both are taken from are replaced on every read.
 
 What HQ read of itself is taken from readings it already holds, never from the
 host: the ``host.rehearsal`` record of the image it runs, once that rehearsal
-ended, which the next deploy's rehearsal replaces, so it is kept at the
+ended, which the host holds until another release runs, so it is kept at the
 release's end (``settles_at``); then, once the container has run ``SETTLE``
 and its and the units' readings are newer than the release, its own
 container's ``portainer.runtime`` record, its machine's ``host.unit`` records
@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
-from django.db.models import QuerySet
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.observations.github import Deployment
@@ -37,6 +36,7 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNT
 from hq.platform.core.duties import earliest
 from hq.platform.core.models import ReleaseSnapshot
 
+from .deploy_outcomes import PRODUCTION
 from .derivations import derivation
 from .moments import moment
 from .page_measures import bytes_per_row, page_bytes, page_queries
@@ -48,6 +48,8 @@ from .release_measures import (
     MEMORY,
     PAGE_HTML,
     PAGES,
+    PASS_CPU,
+    PASSES,
     PEAK,
     QUERIES,
     READY,
@@ -65,10 +67,9 @@ from .release_measures import (
     totals,
 )
 from .titled import Titled
-lazy from . import hq_self
+lazy from . import hq_self, passes
 lazy from .facts import kept_by, stored_snapshot
 lazy from .findings.unit import UnitState
-lazy from .github_estate import PRODUCTION
 lazy from .hq_context.release_part import release, repository
 
 if TYPE_CHECKING:
@@ -171,18 +172,15 @@ def _reading(kept: KeptRelease) -> ReleaseReading:
 def readings_of(*commits: str) -> dict[str, ReleaseReading]:
     """What HQ read of itself on each of ``commits`` it kept readings of."""
 
-    return _readings(ReleaseSnapshot.objects.filter(commit__in=commits))
+    rows = ReleaseSnapshot.objects.filter(commit__in=commits).exclude(readings={}).defer("deployments")
+    return {row.commit: _reading(loaded(row)) for row in rows}
 
 
 @derivation("releases.readings", reads=("core.ReleaseSnapshot",))
-def every_reading() -> dict[str, ReleaseReading]:
-    """What HQ read of itself on every release it kept readings of, by commit."""
+def charted(*commits: str) -> dict[str, ReleaseReading]:
+    """``readings_of`` the releases a chart draws, the same ones on every page until the next."""
 
-    return _readings(ReleaseSnapshot.objects.all())
-
-
-def _readings(rows: QuerySet[ReleaseSnapshot]) -> dict[str, ReleaseReading]:
-    return {row.commit: _reading(loaded(row)) for row in rows.exclude(readings={}).defer("deployments")}
+    return readings_of(*commits)
 
 
 _DEPLOYMENTS = TypeAdapter(tuple[Deployment, ...])
@@ -310,7 +308,7 @@ def settle() -> ReleaseSnapshot | None:
     """Keep each deployment that ended, before GitHub's page drops it, then
     what HQ holds of production's newest release, live and run here:
     its rehearsal's figures once HQ holds its rehearsal's record, which the
-    next deploy's rehearsal replaces, and production's beside them once its
+    host holds until another release runs, and production's beside them once its
     container has run ``SETTLE``; the snapshot kept, or None."""
 
     _keep_ended()
@@ -423,8 +421,8 @@ def _measured(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
 def _production(runtime: RuntimeRecord, up: timedelta, states: list[Any]) -> tuple[Measurement, ...]:
     """What HQ read of its own container, up for ``up``, and of its timed
     units once the release went live: its memory, counted as its basis says,
-    its peak, its CPU since it started, and how long each timed unit's last
-    run took."""
+    its peak, its CPU since it started, what the keeper's passes of its last
+    hour cost (``passes``), and how long each timed unit's last run took."""
 
     def taken(measure: Measure, value: float | None, subject: str = "") -> tuple[Measurement, ...]:
         if value is None:
@@ -432,10 +430,13 @@ def _production(runtime: RuntimeRecord, up: timedelta, states: list[Any]) -> tup
         return (Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.PRODUCTION),)
 
     cpu = runtime.cpu_time
+    ran, _over = passes.PASSES.last_hour()
     return (
         *taken(BASES.get(runtime.memory_usage_basis, MEMORY), runtime.memory_usage or None),
         *taken(PEAK, own_peak()),
         *taken(CPU, round(cpu / (up.total_seconds() * 1e9), 4) if cpu else None),
+        *taken(PASS_CPU, round(ran.cpu / ran.passes, 4) if ran.passes else None),
+        *taken(PASSES, ran.passes or None),
         *(
             figure
             for state in states

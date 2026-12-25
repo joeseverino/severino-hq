@@ -186,6 +186,8 @@ class WorkerRecord(ObservationRecord):
     Cloudflare connection's page.
     """
 
+    WITHIN = "name"
+
     connection_ref: str = ""
     account_id: str = ""
     name: str
@@ -363,6 +365,8 @@ class TunnelRecord(ObservationRecord):
 
 
 class EdgeCertificateRecord(ObservationRecord):
+    WITHIN = "zone"
+
     connection_ref: str = ""
     account_id: str = ""
     zone: str

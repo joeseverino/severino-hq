@@ -18,16 +18,22 @@ mise run image:docker start
 . ./tools/lib/source-url.sh
 source="$(source_url)"
 revision="${usage_revision:-$(git rev-parse HEAD)}"
-# The security archive's release date keys the layer that applies Debian's
-# fixes, so a cached layer is reused until Debian publishes. Unreachable, the
-# day keys it instead: rebuilt at most daily. The Debian release is the one
-# the runtime stage is built on.
+# The release dates of Debian's two archives key the layer that applies its
+# fixes, so a cached layer is reused until Debian publishes: the security
+# archive moves with each advisory, the main one with each point release, which
+# brings fixes no advisory did. Unreachable, the day keys it instead: rebuilt
+# at most daily. The Debian release is the one the runtime stage is built on.
 codename="$(sed -nE 's/^FROM python:[^@]*-slim-([a-z]+)@.* AS runtime$/\1/p' Dockerfile)"
-security_release="$(curl -fsSL --retry 3 "https://deb.debian.org/debian-security/dists/${codename}-security/InRelease" 2>/dev/null \
-    | sed -n 's/^Date: //p' || true)"
-if [ -z "$security_release" ]; then
+released() {
+    curl -fsSL --retry 3 "https://deb.debian.org/$1/InRelease" 2>/dev/null | sed -n 's/^Date: //p'
+}
+security="$(released "debian-security/dists/${codename}-security" || true)"
+point="$(released "debian/dists/${codename}" || true)"
+if [ -n "$security" ] && [ -n "$point" ]; then
+    security_release="$security, $point"
+else
     security_release="$(date -u +%F)"
-    echo "::warning title=Debian security date unknown::deb.debian.org did not answer; the upgrade layer is keyed on ${security_release} instead."
+    echo "::warning title=Debian release dates unknown::deb.debian.org did not answer; the upgrade layer is keyed on ${security_release} instead."
 fi
 # A cache entry maps a step to a layer on its writer's word, so only main's
 # Build cache job writes one; every build may read it. mode=max keeps the

@@ -50,6 +50,7 @@ from .sealed_secrets import SEALS
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability, Principal
 from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, ROUTES_WAITING, TAILNET_KIND
+from .tailnet_routes import APPROVE_ROUTES, ApproveRoutesCommand, approve_routes, approving
 lazy from .topology_estate import stood_for
 
 RECORD = managed()
@@ -230,23 +231,23 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             for target in (managed(*_acting(action)),)
         ),
         CapabilitySpec(
-            operations.ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES],
+            APPROVE_ROUTES,
             "Approve the routes a tailnet device already offers.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
-            operations.OperationCommand,
-            partial(operations.request_lifecycle, action=OperationRequest.Action.APPROVE_ROUTES),
+            ApproveRoutesCommand,
+            approve_routes,
             managed(TAILNET_KIND),
+            change=approving,
             approves=True,
             needs=(*acting(OperationRequest.Action.APPROVE_ROUTES), ROUTES_WAITING),
             execution_notes=(
-                "Read what the device currently advertises and what is already approved.",
-                "Queue one approval for the controller; the API call runs outside this request.",
-                "Approve exactly the advertised set, so no other route is withdrawn.",
+                "Queue one approval of the routes named; the API call runs outside this request.",
+                "Read what the device advertises now, and refuse a route it no longer does.",
+                "Approve those routes beside the ones approved already, and no other.",
             ),
-            label="Approve subnet routes",
-            verb=OperationRequest.Action.APPROVE_ROUTES.label,
-            wants="approve the subnet routes {target} offers",
+            label=OperationRequest.Action.APPROVE_ROUTES.label,
+            wants="approve routes {target} offers",
         ),
         CapabilitySpec(
             "tailnet.reach.allow",

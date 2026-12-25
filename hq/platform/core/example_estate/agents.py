@@ -22,6 +22,7 @@ from django.test import override_settings
 
 from hq.domains.assets.models import Asset
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
+from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, BUILT_IN_POLICY, MANAGER_ID, ROLE_CLAIMS
 from hq.platform.application import (
     agent_admission,
@@ -52,6 +53,7 @@ from hq.platform.application.security import (
     agent_subject,
     web_principal,
 )
+from hq.platform.application.tailnet_routes import APPROVE_ROUTES
 from hq.platform.application.tokens import granted as token_grant, token_principal
 from hq.platform.core import bindings, sign_in_key
 from hq.platform.core.attribution import from_the_shell, signing_in
@@ -62,6 +64,7 @@ from . import doors
 from .infra import CERTIFICATE
 from .names import (
     HQ,
+    LAN_SUBNET,
     LAPTOP_NAME,
     MACHINE,
     SIGN_IN,
@@ -161,6 +164,22 @@ def asks_to_edit_the_server_s_record(owner):
             idempotency_key="example-asset-update",
         )
     doors.held(update)
+
+
+def asks_to_approve_routes(owner):
+    """The server offering a second subnet and itself as an exit node since
+    its LAN was approved, and the agent asking to approve what it offers,
+    held for the owner with each route named."""
+
+    offered = [LAN_SUBNET, "198.51.100.0/24", *sorted(EXIT_ROUTES)]
+    amend("tailscale.device", change={"advertised_routes": offered}, name=MACHINE)
+    agent = placed(token_principal(CLAIMS, MCP_INTERFACE), MACHINE)
+    ruled(owner, APPROVE_ROUTES, CapabilityRule.Rule.APPROVE)
+    with doors.mcp():
+        asked = run_capability(
+            APPROVE_ROUTES, {}, principal=agent, target=f"{MACHINE}-device", idempotency_key="example-routes"
+        )
+    doors.held(asked)
 
 
 def asks_to_keep_and_raise(owner):

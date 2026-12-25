@@ -5,7 +5,6 @@ sweeping must not cost a provider call a minute for records that change monthly.
 """
 
 import tempfile
-from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import get_args
@@ -17,12 +16,13 @@ from django.test import RequestFactory, SimpleTestCase, TestCase, override_setti
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest, ProviderConnection, ReadRequest
+from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.models import AuditLog, UpstreamReading
-from hq.platform.core.testing import channel_heard, connection, declare
+from hq.platform.core.testing import channel_heard, claimed, connection, declare
 
-from .. import cadence, read_requests, readings
+from .. import asks, cadence, read_requests, reading_due, readings, sweep_verdict
 from ..cadence import (
     RECORD_CONTRACTS,
     ControllerSweepCommand,
@@ -393,7 +393,7 @@ class PassDueTests(TestCase):
 
         OperationRequest.objects.all().delete()
         lease = timezone.now() + timedelta(minutes=5)
-        self.operation(state=OperationRequest.State.CLAIMED, claimed_by="example-controller", lease_expires_at=lease)
+        self.operation(**claimed(until=lease))
         self.assertEqual(cadence.pass_due(), "")
         self.assertEqual(cadence.next_due(), lease)
         with frozen(lease):
@@ -505,11 +505,6 @@ class AnsweredReadTests(TestCase):
         self.start = timezone.now()
         self.enterContext(markers()[0])
 
-    @contextmanager
-    def at(self, seconds):
-        with frozen(self.start + timedelta(seconds=seconds)):
-            yield
-
     def ask(self, **subject):
         ReadRequest.objects.create(requested_at=self.start, **subject)
 
@@ -518,28 +513,46 @@ class AnsweredReadTests(TestCase):
             kind=kind, defaults={"records": [], "reachable": True, "read_at": self.start + timedelta(seconds=seconds)}
         )
 
-    def test_a_refresh_asked_while_a_pass_reads_waits_for_the_next_pass(self):
+    def test_an_ask_ends_with_the_first_pass_begun_after_it_that_reads_its_kind_or_finds_nothing_newer(self):
+        """A pass that had nowhere to hand a run off to, or whose read an
+        operation overtook, leaves it standing, and "nothing new" is never
+        said as a fresh reading."""
+
         from hq.domains.control_plane.tests import bridge_client
 
-        from ..asks import DONE, read_standing
+        kind, controller = DEPENDENCY_RUN_KIND, {"controller_id": "example-controller"}
+        read = {"ok": True, "records": []}
+        unchanged = {**read, "carried": True}
 
-        kind, controller = "adguard.rewrite", {"controller_id": "example-controller"}
-        cadence.note_controller()
-        with self.at(0):
-            bridge_client.call("sweep-due", **controller)
-        with self.at(1):
-            asked = cadence.ask(reads=(kind,), activity=True)
-        # The pass that began before the ask stores after it.
-        with self.at(2):
-            bridge_client.call("inventory", {kind: {"ok": True, "records": []}}, **controller)
-            self.assertEqual([read.kind for read in read_requests.forced_reads()], [kind])
-            self.assertTrue(read_standing((kind,), asked).live)
-        with self.at(3):
-            bridge_client.call("sweep-due", **controller)
-        with self.at(4):
-            bridge_client.call("inventory", {kind: {"ok": True, "records": []}}, **controller)
-            self.assertEqual(read_requests.forced_reads(), ())
-            self.assertEqual(read_standing((kind,), asked).state, DONE)
+        def standing():
+            rows = reading_due.standing(sweep_verdict.reach(), timezone.now())
+            return [each.kind for each in read_requests.forced_reads()], [
+                row.subject for row in rows if row.kind == kind and row.subject
+            ]
+
+        for report, said in ((read, asks.REFRESHED), (unchanged, "Nothing new.")):
+            with self.subTest(said), frozen(self.start) as clock:
+                cadence.note_controller()
+                bridge_client.call("sweep-due", **controller)
+                clock.shift(timedelta(seconds=1))
+                asked = cadence.ask(reads=(kind,), subject="example/app", activity=True)
+                clock.shift(timedelta(seconds=1))
+                # The pass that began before the ask stores after it.
+                bridge_client.call("inventory", {kind: report}, **controller)
+                for left in ({}, {kind: {**unchanged, "left_unread": ["example/app"]}}):
+                    self.assertEqual(standing(), ([kind], ["example/app"]))
+                    self.assertTrue(asks.read_standing((kind,), asked).live)
+                    bridge_client.call("sweep-due", **controller)
+                    clock.shift(timedelta(seconds=1))
+                    bridge_client.call("inventory", left, **controller)
+                self.assertEqual(standing(), ([kind], ["example/app"]))
+                bridge_client.call("sweep-due", **controller)
+                clock.shift(timedelta(seconds=1))
+                bridge_client.call("inventory", {kind: report}, **controller)
+                self.assertEqual(standing(), ([], []))
+                ended = asks.read_standing((kind,), asked)
+                self.assertEqual((ended.state, ended.note), (asks.DONE, said))
+            self.start += timedelta(hours=1)
 
     def test_a_connection_probed_at_the_moment_it_was_asked_for_is_still_owed(self):
         connection("tailscale", "example-tailnet", observed_at=self.start)

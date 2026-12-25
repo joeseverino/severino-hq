@@ -99,6 +99,7 @@
         "started_at": "2026-01-15T12:00:05Z",
         "completed_at": "2026-01-15T12:01:05Z",
         "name": "build",
+        "runner_name": "example-runner",
         "workflow_name": "CI",
         "head_branch": "renovate/example"
       },
@@ -115,7 +116,8 @@
         "conclusion": "success",
         "started_at": "2026-01-15T12:00:05Z",
         "completed_at": "2026-01-15T12:01:05Z",
-        "url": "https://github.com/example/app/actions/runs/1/job/2"
+        "url": "https://github.com/example/app/actions/runs/1/job/2",
+        "runner": "example-runner"
       }
     }
   },
@@ -139,7 +141,8 @@
         "updated_at": "2026-01-15T12:02:00Z"
       },
       "repository": {
-        "full_name": "example/app"
+        "full_name": "example/app",
+        "default_branch": "main"
       }
     },
     "told": {
@@ -153,7 +156,8 @@
         "status": "in_progress",
         "url": "https://github.com/example/app/actions/runs/7",
         "created_at": "2026-01-15T12:01:30Z",
-        "updated_at": "2026-01-15T12:02:00Z"
+        "updated_at": "2026-01-15T12:02:00Z",
+        "default_branch": "main"
       }
     }
   },
@@ -165,17 +169,17 @@
     "body": {
       "action": "completed",
       "check_suite": {
-        "id": 8,
+        "id": 9,
         "head_branch": "main",
         "head_sha": "456789abcdef0123456789abcdef0123456789ab",
         "status": "completed",
-        "conclusion": "failure",
-        "url": "https://api.github.com/repos/example/app/check-suites/8",
+        "conclusion": "success",
+        "url": "https://api.github.com/repos/example/app/check-suites/9",
         "created_at": "2026-01-15T12:00:00Z",
         "updated_at": "2026-01-15T12:04:00Z",
         "app": {
-          "slug": "example-scan",
-          "name": "Example Scan"
+          "slug": "github-actions",
+          "name": "GitHub Actions"
         }
       },
       "repository": {
@@ -186,11 +190,11 @@
       "about": "456789abcdef0123456789abcdef0123456789ab",
       "said_at": "2026-01-15T12:04:00Z",
       "fact": {
-        "name": "Example Scan",
+        "name": "GitHub Actions",
         "status": "completed",
-        "conclusion": "failure",
+        "conclusion": "success",
         "completed_at": "2026-01-15T12:04:00Z",
-        "app": "example-scan"
+        "app": "github-actions"
       }
     }
   },
@@ -258,9 +262,10 @@
     "event": "push",
     "named": "push",
     "body": {
-      "ref": "refs/heads/main",
-      "before": "0123456789abcdef0123456789abcdef01234567",
+      "ref": "refs/heads/example-feature",
+      "before": "0000000000000000000000000000000000000000",
       "after": "89abcdef0123456789abcdef0123456789abcdef",
+      "created": true,
       "deleted": false,
       "head_commit": {
         "id": "89abcdef0123456789abcdef0123456789abcdef",
@@ -274,7 +279,8 @@
       },
       "repository": {
         "full_name": "example/app",
-        "pushed_at": 1768479000
+        "pushed_at": 1768479000,
+        "default_branch": "main"
       }
     },
     "told": {
@@ -282,11 +288,14 @@
       "said_at": "1768479000",
       "fact": {
         "pushed_at": "1768479000",
+        "default_branch": "main",
         "head.url": "https://github.com/example/app/commit/89abcdef0123456789abcdef0123456789abcdef",
         "head.message": "Add the example feature",
         "head.author": "example",
         "head.date": "2026-01-15T12:10:00Z",
-        "ref": "refs/heads/main",
+        "ref": "refs/heads/example-feature",
+        "created": "true",
+        "deleted": "false",
         "author_name": "Example Person"
       }
     }

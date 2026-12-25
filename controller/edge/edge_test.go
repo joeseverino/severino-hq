@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -61,6 +62,7 @@ func newEdge(t *testing.T) *edge {
 		RoutesFile:     filepath.Join(e.dir, "hq-routes.caddy"),
 		UID:            os.Getuid(),
 		GID:            os.Getgid(),
+		Group:          user.LookupGroupId,
 		Command:        e.host.Command,
 		RebootRequired: filepath.Join(e.dir, "reboot-required"),
 		Born:           func(string) (time.Time, error) { return now.Add(-48 * time.Hour), nil },

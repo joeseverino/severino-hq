@@ -765,6 +765,7 @@
               "supply_chain.provenance.commit_url",
               "supply_chain.packages",
               "supply_chain.sbom",
+              "supply_chain.packages_of_base",
               "supply_chain.attestations_unread",
               "supply_chain.vulnerabilities_read_at",
               "supply_chain.vulnerabilities",
@@ -1874,6 +1875,7 @@
               "operations.lease_until",
               "operations.events",
               "operations.events.host",
+              "operations.events.ran_for",
               "operations.events.task",
               "operations.events.outcome",
               "operations.events.message",
@@ -2781,6 +2783,7 @@
               "lease_until",
               "events",
               "events.host",
+              "events.ran_for",
               "events.task",
               "events.outcome",
               "events.message",
@@ -3528,6 +3531,7 @@
               "lease_until",
               "events",
               "events.host",
+              "events.ran_for",
               "events.task",
               "events.outcome",
               "events.message",
@@ -6263,6 +6267,34 @@
         },
         "type": "object"
       },
+      "AnswerCost": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_ms": {
+            "description": "The CPU it took, in milliseconds, less that of the answers it is made from.",
+            "type": "integer"
+          },
+          "derived": {
+            "description": "How many times the passes derived it.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The kept answer, such as `estate.findings`.",
+            "type": "string"
+          },
+          "unchanged": {
+            "description": "How many of those came out as the answer kept before.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "derived",
+          "unchanged",
+          "cpu_ms"
+        ],
+        "type": "object"
+      },
       "AnyCallBadRequestRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -6972,6 +7004,10 @@
       "AsRead": {
         "description": "An object in its source's own shape, passed on as HQ read it: its keys are the source's.",
         "type": "object"
+      },
+      "AskReason": {
+        "description": "Why it is done, kept with the operation it queues.",
+        "type": "string"
       },
       "AskedAnswer": {
         "additionalProperties": false,
@@ -17616,23 +17652,23 @@
         "type": "object"
       },
       "GitHubDeliveryProduction": {
-        "const": "Every extension's latest admission, confirmed on GitHub",
+        "const": "Every extension at the commit main pins, confirmed on GitHub",
         "type": "string"
       },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
-        "description": "The repository and workflow that deploy HQ, which HQ checks production against.",
+        "description": "The repository that deploys HQ, which HQ checks production against.",
         "properties": {
           "branch": {
             "default": "main",
-            "description": "The branch the workflow deploys from.",
+            "description": "The branch HQ is deployed from.",
             "pattern": "^[A-Za-z0-9_./-]+$",
             "title": "Branch",
             "type": "string"
           },
           "production": {
             "$ref": "#/components/schemas/GitHubDeliveryProduction",
-            "default": "Every extension's latest admission, confirmed on GitHub",
+            "default": "Every extension at the commit main pins, confirmed on GitHub",
             "description": "What production must match.",
             "title": "Production"
           },
@@ -17640,13 +17676,6 @@
             "description": "The repository whose deploy workflow deploys HQ.",
             "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
             "title": "Repository",
-            "type": "string"
-          },
-          "workflow": {
-            "default": ".github/workflows/compose.yml",
-            "description": "The workflow file, in the repository, that deploys HQ.",
-            "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml$",
-            "title": "Deploy workflow",
             "type": "string"
           }
         },
@@ -17902,6 +17931,9 @@
               "next": {
                 "$ref": "#/components/schemas/AnyPage/properties/next"
               },
+              "passes": {
+                "$ref": "#/components/schemas/PassCosts"
+              },
               "previous": {
                 "$ref": "#/components/schemas/AnyPage/properties/previous"
               },
@@ -17940,6 +17972,7 @@
               "release",
               "where",
               "work",
+              "passes",
               "sees"
             ],
             "type": "object"
@@ -24549,11 +24582,10 @@
         "description": "The command: the fields its input schema names.",
         "properties": {
           "reason": {
+            "$ref": "#/components/schemas/AskReason",
             "default": "",
-            "description": "Why it is done, kept with the operation it queues.",
             "maxLength": 300,
-            "title": "Why",
-            "type": "string"
+            "title": "Why"
           }
         },
         "type": "object"
@@ -24653,7 +24685,7 @@
             "$ref": "#/components/schemas/WorkItem/properties/resource"
           },
           "result": {
-            "description": "What its worker reported of its run, leaving out a certificate's file; empty until then.",
+            "description": "What its worker reported of its run beside its `events` and `stated`, leaving out a certificate's file; empty until then.",
             "type": "object"
           },
           "source": {
@@ -25376,6 +25408,38 @@
             "$ref": "#/components/schemas/PartAnswer/properties/title"
           }
         },
+        "type": "object"
+      },
+      "PassCosts": {
+        "additionalProperties": false,
+        "description": "What HQ's background passes, which keep its answers current as its records change, cost it.",
+        "properties": {
+          "answers": {
+            "description": "The answers that took the most CPU, costliest first.",
+            "items": {
+              "$ref": "#/components/schemas/AnswerCost"
+            },
+            "type": "array"
+          },
+          "count": {
+            "description": "How many ran in the last hour, or since HQ started where that is less.",
+            "type": "integer"
+          },
+          "cpu_ms": {
+            "description": "The CPU they took, in milliseconds.",
+            "type": "integer"
+          },
+          "seconds": {
+            "description": "How long they are counted over: 3600, or since HQ started where that is less.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "seconds",
+          "cpu_ms",
+          "answers"
+        ],
         "type": "object"
       },
       "PathRecord": {
@@ -31218,7 +31282,7 @@
             "type": "array"
           },
           "history": {
-            "description": "Each release production ran whose readings HQ kept, newest first.",
+            "description": "The 100 releases production ran last, or around an older one, whose readings HQ kept, newest first.",
             "items": {
               "$ref": "#/components/schemas/HistoryRecord"
             },
@@ -31365,7 +31429,7 @@
             "type": "array"
           },
           "history": {
-            "description": "Each release production ran whose readings HQ kept, newest first.",
+            "description": "The 100 releases production ran last, or around an older one, whose readings HQ kept, newest first.",
             "items": {
               "$ref": "#/components/schemas/HistoryRecordPartial"
             },
@@ -32712,6 +32776,10 @@
             "description": "How it ended, or `started` while it is under way: `started`, `ok`, `changed`, `skipped`, `failed`, `unreachable` or `refused`.",
             "type": "string"
           },
+          "ran_for": {
+            "description": "The machine the task ran for, where it was delegated to `host`; empty for one that ran on its own.",
+            "type": "string"
+          },
           "task": {
             "description": "The task, by its name in the playbook.",
             "type": "string"
@@ -32730,6 +32798,7 @@
         },
         "required": [
           "host",
+          "ran_for",
           "task",
           "outcome",
           "message",
@@ -32754,6 +32823,9 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/RunTask/properties/outcome"
+          },
+          "ran_for": {
+            "$ref": "#/components/schemas/RunTask/properties/ran_for"
           },
           "task": {
             "$ref": "#/components/schemas/RunTask/properties/task"
@@ -35002,6 +35074,10 @@
             "description": "How many packages the list its publisher attached names.",
             "type": "integer"
           },
+          "packages_of_base": {
+            "description": "The image it is built on, by digest, whose list that is where its own could not be read; empty when the list is its own.",
+            "type": "string"
+          },
           "provenance": {
             "anyOf": [
               {
@@ -35061,6 +35137,7 @@
           "provenance",
           "packages",
           "sbom",
+          "packages_of_base",
           "attestations_unread",
           "vulnerabilities_read_at",
           "vulnerabilities",
@@ -35078,6 +35155,9 @@
           },
           "packages": {
             "$ref": "#/components/schemas/SupplyChainPart/properties/packages"
+          },
+          "packages_of_base": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/packages_of_base"
           },
           "provenance": {
             "anyOf": [
@@ -36045,7 +36125,27 @@
             "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
+            "additionalProperties": false,
+            "description": "The routes to approve, of those the device offers.",
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/AskReason",
+                "default": "",
+                "maxLength": 300,
+                "title": "Why"
+              },
+              "routes": {
+                "default": [],
+                "description": "Empty approves each route the device offers now. Name each as the device's `unapproved_routes` does. Any it no longer offers, `details.gone`, refuse the call.",
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
           },
           "target": {
             "description": "The tailnet device, by its key.",
@@ -44524,7 +44624,7 @@
             ]
           }
         ],
-        "summary": "Approve subnet routes",
+        "summary": "Approve routes",
         "tags": [
           "hq.infrastructure"
         ],
@@ -50456,6 +50556,7 @@
                   "uuid",
                   "version",
                   "website",
+                  "whole",
                   "window_hours",
                   "window_start",
                   "working_dir",

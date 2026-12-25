@@ -2,6 +2,10 @@
 Description=Severino HQ infrastructure controller
 After=network-online.target docker.service severino-hq-secrets.service
 Wants=network-online.target
+# Required, so a restart of Docker stops the run first (systemd.unit(5): the
+# stop is Requires=', and its order After='s), while hq-host can still end its
+# container. The daemon's end would only cut off its docker client, and
+# live-restore would leave the container running with nothing following it.
 Requires=docker.service
 
 [Service]

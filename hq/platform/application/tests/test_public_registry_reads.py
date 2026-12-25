@@ -11,12 +11,13 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.dns_lookup import LookupNotFound
+from hq.domains.control_plane.observations.public_registry import VulnerabilityFinding as Finding
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.errors import UpstreamUnavailable
 
 from ..derivation_testing import frozen
 from ..images import affected
-from ..osv import finding, matches, query_of
+from ..osv import finding, grouped, matches, query_of
 from ..public_registry import read_upstream, wanted_images
 from .network import Response, answering
 
@@ -182,9 +183,19 @@ class MatchTests(SimpleTestCase):
                 "package": {"ecosystem": "Alpine:v3.19", "name": "busybox"},
                 "version": "1.36.1-r0",
             },
-            "pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12&upstream=openssl%403.0.11": {
-                "package": {"ecosystem": "Debian:12", "name": "openssl"},
-                "version": "3.0.11-1~deb12u1",
+            # Built from another source package, at its own version, as Syft names it.
+            "pkg:apk/alpine/libssl3@3.1.4-r5?upstream=openssl&distro=alpine-3.18.5": {
+                "package": {"ecosystem": "Alpine:v3.18", "name": "openssl"},
+                "version": "3.1.4-r5",
+            },
+            "pkg:deb/debian/bsdutils@1%3A2.38.1-5?distro=debian-12&upstream=util-linux%402.38.1-5": {
+                "package": {"ecosystem": "Debian:12", "name": "util-linux"},
+                "version": "2.38.1-5",
+            },
+            # Its epoch beside the version, as Trivy names it.
+            "pkg:deb/debian/git@2.47.3-0%2Bdeb13u1?arch=amd64&distro=debian-13.8&epoch=1": {
+                "package": {"ecosystem": "Debian:13", "name": "git"},
+                "version": "1:2.47.3-0+deb13u1",
             },
             f"{docker}?type=module": {"package": {"purl": docker}},
             "pkg:rpm/redhat/openssl@3.0": None,
@@ -211,6 +222,37 @@ class MatchTests(SimpleTestCase):
 
         self.assertEqual(asked, [purls[0:2], purls[2:4], purls[4:5]])
         self.assertEqual((checked, found), (5, {purls[1]: [("GHSA-1", "m")], purls[3]: [("GHSA-2", "m")]}))
+
+
+class SeverityTests(SimpleTestCase):
+    def test_a_distributions_word_leads_then_the_databases_then_the_worst_of_its_vectors(self):
+        from ..osv import severity
+
+        # FIRST's own examples: CVSS 3.1 scores Heartbleed 7.5, CVSS 4.0 a worst case 10.
+        three = {"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}
+        four = {"type": "CVSS_V4", "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"}
+        named = {"database_specific": {"severity": "MODERATE"}}
+        for case, record, urgency, said in (
+            ("Debian calls it unimportant", {"severity": [four]}, "unimportant", "unimportant"),
+            ("Debian has not judged it", {"severity": [three]}, "not yet assigned", "high"),
+            ("the database's word", {**named, "severity": [four]}, "", "moderate"),
+            ("the worst vector", {"severity": [three, four]}, "", "critical"),
+            ("a vector that is none", {"severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/x"}]}, "", ""),
+            ("nobody rates it", {}, "not yet assigned", ""),
+        ):
+            with self.subTest(case):
+                self.assertEqual(severity(record, [{"ecosystem_specific": {"urgency": urgency}}]), said)
+
+    def test_a_debian_advisory_is_left_out_where_a_vulnerability_it_fixes_is_said(self):
+        purl = "pkg:deb/debian/openssl@3.5.9-1~deb13u1?distro=debian-13.8"
+
+        def read(*records):
+            return [each.id for each in grouped(Finding.model_validate(finding(record, purl)) for record in records)]
+
+        upload = {"id": "DSA-6682-1", "upstream": ["CVE-2026-1", "CVE-2026-2"]}
+        one, two = ({"id": f"DEBIAN-CVE-2026-{n}", "upstream": [f"CVE-2026-{n}"]} for n in (1, 2))
+        self.assertEqual(read(upload, one, two), [one["id"], two["id"]])
+        self.assertEqual(read(upload), [upload["id"]])
 
 
 class FindingTests(SimpleTestCase):

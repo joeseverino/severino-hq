@@ -37,13 +37,13 @@
     unit_file_states: "{{ installable | zip(unit_files.stdout_lines) | list }}"
     # The units that install and the instances they want: those that keep
     # running once started, in a fixed order its read of their states pairs
-    # with, and those that run once and end (run_once), which read inactive
+    # with, and those that run once and end (one_shots), which read inactive
     # again after every run.
     started: >-
       {{ (unit_file_states | rejectattr('1', 'equalto', 'static') | map(attribute='0') | list + wanted)
          | unique | reject('in', pass_starters + [secrets_unit]) | list }}
-    startable: "{{ started | reject('in', run_once) | list }}"
-    runnable: "{{ started | select('in', run_once) | list }}"
+    startable: "{{ started | reject('in', one_shots) | list }}"
+    runnable: "{{ started | select('in', one_shots) | list }}"
   tasks:
     # Every variable comes from the file setup_vars names, through a lookup:
     # Ansible renders a template in a value given on its command line or in a

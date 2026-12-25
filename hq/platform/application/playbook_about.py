@@ -17,23 +17,28 @@ from .automation_runs import (
     CHECK,
     MACHINES,
     PREVIEW,
+    PREVIEWED,
     capability_name,
+    manifest_of,
     run_title,
 )
 from .contracts import Effect
 from .integration_specs import CommandAbout
-from .labels import Listed, prose, short_commit
+from .labels import Listed, dotted, prose, short_commit
 from .quoted import Quoted
 from .security import Principal
 from .tables import Fact
 from .tone import Tone
 lazy from . import automation_adoption, held_answer
 lazy from .absence import Unreadable
+lazy from .app_update_approval import carried_said, reach_fact, release_said
 lazy from .approval_review import ChangePreview
+lazy from .automation_verdict import preview_of, told
 lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
 lazy from .history import asked_by
+lazy from .host_recap import InSync
 lazy from .json_schemas import json_schema
 lazy from .moments import Span, when
 lazy from .page_body import Section, listed
@@ -44,7 +49,7 @@ lazy from .run_readings import wording
 lazy from .service_context import machines_cell, recent_work
 lazy from .tables import Cell
 lazy from .ui import ended
-lazy from .work_runs import recent_runs
+lazy from .work_runs import recent_runs, run_url
 
 # What a manifest's ``retry`` lets a run that stopped without a known
 # outcome do, in every page's words.
@@ -157,21 +162,23 @@ def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
     return CommandAbout(label="Playbook", facts=facts, sections=tuple(section for section in sections if section))
 
 
-def run_preview(manifest: AdoptedProcedure, held: ApprovalRequest) -> ChangePreview:
+def run_preview(held: ApprovalRequest) -> ChangePreview:
     """What a held run would do, as its card shows it: its machines and its
     inputs, each by its form's label, then what it does, its access and the
-    commit adopted. Read from what the run was measured against
-    (``running``), so it shows what approving it applies; only the
-    inputs' labels come from ``manifest``, the catalog adopted now."""
+    commit adopted, under the commits it applies, the apps released after it
+    and what the preview it was asked from found. Read from what the run was measured against
+    (``running``), so it shows what approving it applies; only the inputs'
+    labels come from the catalog adopted now."""
 
-    pinned = held.baseline.get("spec") or {}
+    manifest, pinned = manifest_of(held.baseline), held.baseline.get("spec") or {}
     said = terms(pinned)
-    title = run_title(manifest.id, automation_adoption.playbook_titles())
     hosts = get_text_list([str(host) for host in held.baseline.get("hosts") or ()], "and")
     # Its title names the playbook and its machines, so its queue row says the inputs.
     leads = (
         *changed_words({}, {str(PREVIEW.title): held.baseline.get(CHECK) or None}),
-        *changed_words({}, held.baseline.get("parameters") or {}, schema=json_schema(manifest.input_type)),
+        *changed_words(
+            {}, held.baseline.get("parameters") or {}, schema=json_schema(manifest.input_type) if manifest else None
+        ),
     )
     pins = {
         "effect": said["effect"],
@@ -179,11 +186,30 @@ def run_preview(manifest: AdoptedProcedure, held: ApprovalRequest) -> ChangePrev
         "adopted_commit": short_commit(pinned.get("revision")),
         "correlation": str(held.payload.get("correlation") or ""),
     }
-    rows = (*changed_words({}, {"playbook": title, str(MACHINES.title): hosts}), *leads, *changed_words({}, pins))
-    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads)
+    rows = (
+        *changed_words({}, {"playbook": held_title(held), str(MACHINES.title): hosts}),
+        *leads,
+        *changed_words({}, pins),
+    )
+    then = release_said(held.baseline.get("release") or {})
+    facts = tuple(reach_fact(*said) for said in (*carried_said(held.baseline.get("commits") or {}), *then))
+    if (previewed := preview_of({"operation_id": held.baseline.get(PREVIEWED)})) is not None:
+        found = told(previewed)
+        facts = (
+            Fact("Preview", "" if isinstance(found, InSync) else found.said, url=run_url(str(previewed.pk))),
+            *facts,
+        )
+    beside = str(dotted(*(f"{label} {answer.short}" for label, answer in then)))
+    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
 
 
-def run_said(manifest: AdoptedProcedure, held: ApprovalRequest) -> str:
+def held_title(held: ApprovalRequest) -> str:
+    """The playbook a held run is of, by its own title."""
+
+    return run_title(str(held.baseline.get("operation", "")), automation_adoption.playbook_titles())
+
+
+def run_said(held: ApprovalRequest) -> str:
     """What a held run wants done, after "wants to": its playbook by its own
     title, the machines it is bound to and the commit it applies, where it
     takes one, read from what the run was measured against (``running``)."""
@@ -191,7 +217,10 @@ def run_said(manifest: AdoptedProcedure, held: ApprovalRequest) -> str:
     hosts = get_text_list([str(host) for host in held.baseline.get("hosts") or ()], "and")
     revision = str(dict(held.baseline.get("parameters") or {}).get(REVISION_INPUT) or "")
     verb = "preview" if held.baseline.get(CHECK) else "run"
-    title = run_title(manifest.id, automation_adoption.playbook_titles())
     return "".join(
-        (f"{verb} “{title}”", f" on {hosts}" if hosts else "", f" at {short_commit(revision)}" if revision else "")
+        (
+            f"{verb} “{held_title(held)}”",
+            f" on {hosts}" if hosts else "",
+            f" at {short_commit(revision)}" if revision else "",
+        )
     )

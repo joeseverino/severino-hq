@@ -28,7 +28,7 @@ from hq.domains.control_plane.observations.host import (
     HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
-from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
+from hq.domains.control_plane.observations.public_registry import DIGEST_KIND, IMAGE_KIND, VULNERABILITY_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.contracts import UNOFFERED
 from hq.domains.control_plane.provider_adapters.github import granting
@@ -57,7 +57,17 @@ from hq.platform.application.host_work import declare_readings, read_here
 from hq.platform.application.labels import short_commit
 from hq.platform.application.oci_registry import RegistryPrivate
 from hq.platform.application.references import Kind
-from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
+from hq.platform.application.release_measures import (
+    ANONYMOUS,
+    CPU,
+    PASS_CPU,
+    PASSES,
+    PEAK,
+    UNIT_RUN,
+    Measure,
+    Measurement,
+    Testbed,
+)
 from hq.platform.application.release_snapshots import KeptRelease
 from hq.platform.application.report_testing import refused_part
 from hq.platform.application.security import internal_principal
@@ -68,6 +78,7 @@ from hq.platform.core.models import ReleaseSnapshot
 
 from . import doors, events, rehearsals
 from .names import (
+    APPLY_REVISION,
     BUILT,
     CONTAINERS,
     GITHUB,
@@ -222,6 +233,8 @@ def repositories():
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",
+            # Read before what its events have told since (``events.github_told``).
+            "read_at": iso(timedelta(minutes=8)),
             "url": f"https://github.com/example/{name}",
             "default_branch": "main",
             "pushed_at": iso(timedelta(days=REPOSITORIES.index(name) + 1)),
@@ -271,9 +284,6 @@ def repositories():
                 }
             ]
         if name == "backups":
-            # It runs HQ's own workflow at HQ's main, so it leaves pinning
-            # optional by design.
-            record["access"]["pinning_required"] = False
             # No ruleset holds its default branch, which GitHub answers with
             # every rule off, while its pull requests run a check.
             record["rules"] = {
@@ -284,15 +294,6 @@ def repositories():
                 "blocks_deletion": False,
             }
             record["pull_request_checks"] = ["test"]
-            record["pins"] = [
-                {
-                    "path": ".github/workflows/checks.yml",
-                    "uses": "example/hq/.github/workflows/plugin-checks.yml@main",
-                    "action": "example/hq/.github/workflows/plugin-checks.yml",
-                    "ref": "main",
-                    "sha": "",
-                }
-            ]
         if name == UPDATED:
             record.update(everyday(name))
             # Its plan offers these features and no other.
@@ -307,6 +308,13 @@ def repositories():
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_built()]
             record["updater"] = UPDATER
+            # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
+            relayed = hexed("relayed", name, length=40)
+            record["history"] = [
+                _landed(head, "Update ghcr.io/immich-app/immich-server to v1.120.1", relayed, "immich"),
+                _landed(relayed, "Send Forgejo's mail through the relay", APPLY_REVISION, "forgejo"),
+                _landed(APPLY_REVISION, "Apply each app's Compose pins.", "", *HELD_APPS),
+            ]
         return record
 
     _store_repositories([repository(name) for name in REPOSITORIES])
@@ -354,10 +362,9 @@ def repositories():
         },
         age=started,
     )
-    # Production runs what was last approved, as the deploy workflow reports it.
+    # Production runs what main pins, as the controller reports it.
     deploys = {
         "repository": "example/hq",
-        "workflow": delivery.COMPOSE_WORKFLOW,
         "branch": delivery.MAIN_BRANCH,
         "production": delivery.CURRENT,
     }
@@ -732,6 +739,8 @@ def release_readings(release: rehearsals.Release, at: int) -> KeptRelease:
         production(ANONYMOUS, release.memory_mb * 1_048_576),
         production(PEAK, (release.memory_mb + 24) * 1_048_576),
         production(CPU, 0.015 + at % 3 * 0.003),
+        production(PASS_CPU, 0.052 + at % 3 * 0.007),
+        production(PASSES, 196 + at % 4 * 11),
         production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
         production(UNIT_RUN, 3, DRIFT_UNIT),
     )
@@ -748,16 +757,50 @@ def release_readings(release: rehearsals.Release, at: int) -> KeptRelease:
 def hq_as_run() -> None:
     """HQ as production runs it: on the host's network, its image private as a
     composition carrying private packages is (its registry refuses an
-    anonymous read)."""
+    anonymous read), so its packages are those of the public image its labels
+    say it was built on."""
 
     image = image_ref(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
+    running, base = f"{image.name}@{image.digest}", f"{image.name}-host@{digest(image.name, 'host')}"
+    packages = [
+        f"pkg:deb/debian/{package}?arch=amd64&distro=debian-13.8"
+        for package in ("bash@5.2.37-2", "libcap2@2.75-10", "ncurses-base@6.5-2", "zlib1g@1.3.1-1")
+    ]
+    # As OSV answers for Debian: no fixed version until one is packaged.
+    known = [
+        {
+            "id": f"DEBIAN-CVE-2026-{number}",
+            "package": package,
+            "installed": installed,
+            "severity": severity,
+            "url": f"https://osv.dev/vulnerability/DEBIAN-CVE-2026-{number}",
+        }
+        for number, package, installed, severity in (
+            ("0001", "ncurses-base", "6.5-2", "high"),
+            ("0002", "bash", "5.2.37-2", "unimportant"),
+        )
+    ]
+    listed = {"digest": base, "image": f"{image.name}-host", "packages": packages, "sbom": "CycloneDX"}
+    read_at = {"read_at": stamp(timedelta(hours=3))}
+    amend(
+        DIGEST_KIND,
+        {**listed, **read_at},
+        change=lambda record: {"digest": running, "unread": refused, "read_at": record["read_at"]},
+        digest=running,
+    )
+    amend(
+        VULNERABILITY_KIND,
+        {"digest": base, "checked": len(packages), "findings": known, **read_at},
+        change=lambda _record: None,
+        digest=running,
+    )
     amend(
         IMAGE_KIND,
         change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]},
         image=image.name,
     )
-    amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
+    amend(CONTAINER_KIND, change={"network_mode": "host", "base": base}, name="hq")
     amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 
 
@@ -789,8 +832,10 @@ def deploying_next() -> None:
 
 def awaiting_deploy() -> None:
     """HQ's main moved past what production runs, to the commit its deploy
-    waits on production's reviewer to take there (``rehearsals.APPROVED``)."""
+    waits on production's reviewer to take there (``rehearsals.APPROVED``),
+    rehearsed before it asked."""
 
+    rehearsals.passed_next(whole=False)
     sha = rehearsals.APPROVED.sha
     run = {
         "id": 4100,
@@ -961,32 +1006,30 @@ def unlisted() -> None:
 
 def deploying(state: str) -> None:
     """HQ's deploy with nothing held for its reviewer: an extension's
-    admission on its way at the controller's stage ``state``
-    (``github_delivery.go``), or, given "", every admission live."""
+    pinned commit on its way at the controller's stage ``state``
+    (``github_delivery.go``), or, given "", every one live."""
 
     run = "https://github.com/example/hq/actions/runs/4101"
     held = amend(REPOSITORY_KIND, change=lambda record: {**unheld(record), **_composed(record, state)})
     if state == "failed":
         # HQ's main fails on the composing run, as GitHub reads the run on its head.
         (hq,) = (record for record in held if record["repository"] == "example/hq")
-        failed = {"name": "Compose", "url": run, "status": "completed", "conclusion": "failure", "branch": "main"}
+        failed = {"name": "CI", "url": run, "status": "completed", "conclusion": "failure", "branch": "main"}
         named = {"connection_ref": hq["connection_ref"], "repository": hq["repository"], "sha": hq["head"]["sha"]}
         amend(WORKFLOW_RUN_KIND, {**named, **failed})
     if not state:
         return
-    stage = {"running": "Compose run 4101 is running", "failed": "Compose run 4101 failed"}[state]
-    admitted, running = hexed("admitted", "example.alpha", length=40), hexed("running", "example.alpha", length=40)
+    stage = {"running": "CI run 4101 is running", "failed": "CI run 4101 failed"}[state]
+    pinned, running = hexed("pinned", "example.alpha", length=40), hexed("running", "example.alpha", length=40)
     extension = {
         "plugin": "example.alpha",
         "running": running,
-        "admitted": admitted,
+        "pinned": pinned,
         "stage": stage,
         "stage_state": state,
         "run_url": run,
     }
-    said = (
-        f"example.alpha: {short_commit(admitted)} is approved, production still runs {short_commit(running)}. {stage}."
-    )
+    said = f"example.alpha: {short_commit(pinned)} is pinned, production still runs {short_commit(running)}. {stage}."
     ManagedResource.objects.filter(key="delivery", kind=delivery.KIND).update(
         status={**ManagedResource.objects.get(key="delivery").status, "production": said, "extensions": [extension]},
         conditions=[
@@ -1019,8 +1062,8 @@ def _composed(record, state: str) -> dict:
         ],
     }
     return {
-        "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="failure"),
-        "failures": {"Compose": failure},
+        "check_runs": check_runs(Lint="success", Test="success", Build="success", Composition="failure"),
+        "failures": {"Composition": failure},
     }
 
 
@@ -1096,6 +1139,18 @@ def source_update() -> dict:
     }
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}"} | update)
     return update
+
+
+def _landed(sha: str, subject: str, parent: str, *apps: str) -> dict:
+    """A commit of the apps repository's default branch that changed ``apps``."""
+
+    return {"sha": sha, "subject": subject, "parents": [parent] if parent else [], "apps": list(apps)}
+
+
+def landed(each: dict, sha: str, subject: str, *apps: str) -> dict:
+    """The apps repository's record ``each`` with a commit landed on its head."""
+
+    return {"head": {"sha": sha}, "history": [_landed(sha, subject, each["head"]["sha"], *apps), *each["history"]]}
 
 
 def _built() -> dict:

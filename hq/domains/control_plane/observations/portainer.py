@@ -97,6 +97,9 @@ class ContainerRecord(ObservationRecord):
     # The repository and commit its image's labels name.
     source: str = ""
     revision: str = ""
+    # The image its image's labels say it was built on, pinned to its digest;
+    # "" where they name none, or no digest.
+    base: str = ""
     network_mode: str = ""
     # Docker's word for its state, and its sentence about it.
     state: str = ""

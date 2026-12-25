@@ -7,6 +7,8 @@ being given a credential rather than by anything here being edited.
 """
 
 from datetime import timedelta
+from ipaddress import ip_network
+from unittest import mock
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -32,7 +34,7 @@ from ..connections.lifecycle import Lifecycle
 from ..connections.reachable import connections_for, reachable_through
 from ..derivation_testing import frozen
 from ..naming import name_context
-from ..outward_links import link_choices, outward_links
+from ..outward_links import OUTSIDE, link_choices, outward_links
 from ..provider_choices import container
 from ..report_testing import bridged, report_connections
 from ..security import cli_principal
@@ -334,6 +336,47 @@ class OutwardLinkChoiceTests(TestCase):
             self.client.post(reverse("dashboard_links"), form_keyed({"keys": chosen}))
             offered, curated = outward_links(user)
             self.assertEqual(([item["href"] for item in offered], curated), ([chosen], True))
+
+    def test_a_site_is_offered_where_something_answers_a_browser_and_once(self):
+        """A private service was offered nowhere, and a name nothing opens at was."""
+
+        operator(self.client)
+        sweep(
+            {**A_PORTAINER, "endpoint": "https://portainer.example.com:443"},
+            {**A_PORTAINER, "connection_ref": "a-loopback", "endpoint": "http://127.0.0.1:81"},
+            {**A_PORTAINER, "connection_ref": "an-inbox", "endpoint": "wss://events.example.com/socket"},
+        )
+        for name in ("status", "plain", "portainer", "*.apps"):
+            route = {"connection_ref": "an-edge", "domain": f"{name}.example.com", "upstream": "a-container:3001"}
+            declare(f"route-{name.strip('*.')}", "caddy.route", route)
+        declare("route-health", "caddy.route", {"connection_ref": "an-edge", "domain": "health.example.com"})
+        for name, address in (("www", "198.51.100.7"), ("events", "100::"), ("parked", "192.0.2.1")):
+            record = {"zone": "example.com", "record_type": "AAAA" if ":" in address else "A", "ttl": 1}
+            declare(
+                f"record-{name}", "cloudflare.dns_record", {**record, "name": f"{name}.example.com", "content": address}
+            )
+        store(
+            "caddy.route",
+            {
+                "connection_ref": "an-edge",
+                "domain": "status.example.com",
+                "upstream": "a-container:3001",
+                "certificate": {"provider": "example-ca", "name": "example", "expires_on": None},
+            },
+        )
+
+        with mock.patch("hq.platform.application.reach.DOCUMENTATION", (ip_network("192.0.2.0/24"),)):
+            offered = [item["href"] for item in outward_links()[0] if item["where"] == OUTSIDE]
+
+        self.assertCountEqual(
+            offered,
+            [
+                "http://plain.example.com",
+                "https://portainer.example.com:443",
+                "https://status.example.com",
+                "https://www.example.com",
+            ],
+        )
 
 
 class StepFailureRecordingTests(TestCase):

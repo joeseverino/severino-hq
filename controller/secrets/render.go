@@ -272,7 +272,7 @@ func (r *Runner) inputs(salt string, registry []byte) string {
 	// format never takes an older render for a current one. The registry,
 	// which names the required variables, is one too.
 	return digest(salt, []byte("hq-secrets/1"), registry, []byte(config.Vault), []byte(config.EnvItem),
-		[]byte(config.Layout.SecretDir), []byte(config.Layout.RuntimeDir), []byte(config.Layout.WebDir),
+		[]byte(config.Layout.RuntimeDir), []byte(config.Layout.WebDir),
 		[]byte(strconv.Itoa(connections.SchemaVersion)))
 }
 

@@ -120,8 +120,10 @@ fi
 
 # A server already on this database would lose it to --fresh or a new scratch
 # run, and two servers on one database answer as one estate that is two.
+# The system hands a stopped server's number to another program, so the number
+# counts only while the program that holds it is the server.
 pidfile="$database.pid"
-if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+if [ -f "$pidfile" ] && ps -o command= -p "$(cat "$pidfile")" | grep -q 'tools[./]dev[./]'; then
     die "A server already runs on $database (pid $(cat "$pidfile")). Stop it first."
 fi
 

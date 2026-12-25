@@ -53,7 +53,7 @@ from hq.platform.core.run_report import (
 )
 from hq.platform.core.stalls import stall_watch
 lazy from hq.platform.application import plugins, roles
-lazy from hq.platform.core import append_only, doorway
+lazy from hq.platform.core import append_only, doorway, heavy
 lazy from hq.platform.core.attribution import bound, command_operation, from_the_shell
 lazy from hq.platform.core.tests import composed, shards
 
@@ -392,6 +392,24 @@ def in_this_share(test: unittest.TestCase) -> bool:
     return not drives_a_browser(test) or shards.sweeps(test) or shards.runs_here(test.id())
 
 
+def is_heavy(test: unittest.TestCase) -> bool:
+    """Whether ``test`` carries the ``heavy`` tag; a sweep narrowed to one share of its pages is light."""
+
+    method = getattr(test, test._testMethodName, None)
+    if heavy.TAG not in {*getattr(test, "tags", ()), *getattr(method, "tags", ())}:
+        return False
+    return not (shards.sweeps(test) and shards.shard()[1] > 1)
+
+
+def stop_a_heavy_run(suite: unittest.TestSuite) -> None:
+    """Refuse a run whose loaded tests hold a heavy one (``heavy``), however each came to be loaded."""
+
+    tests = [*tests_in(suite)]
+    if found := sorted(test.id() for test in tests if is_heavy(test)):
+        named = ", ".join(found[:3]) + (f" and {len(found) - 3} more" if len(found) > 3 else "")
+        heavy.refuse(f"heavy tests, {len(found)} of the {len(tests)} loaded ({named})")
+
+
 def browser_failures() -> Path:
     """Where a browser run keeps the shots of what failed: in the checkout,
     since they outlive the run, in a folder of the task that ran it, so each
@@ -435,8 +453,10 @@ class SeverinoTestRunner(DiscoverRunner):
     parallel_test_suite = FileClonedParallelSuite
     test_suite = ClassTimedSuite
 
-    def __init__(self, *args, installed_plugins=False, profile=False, **kwargs):
+    def __init__(self, *args, installed_plugins=False, profile=False, yes=False, **kwargs):
         super().__init__(*args, **kwargs)
+        if yes:
+            os.environ[heavy.ASKED] = "1"
         self.installed_plugins = installed_plugins
         self.profile = profile
 
@@ -459,6 +479,11 @@ class SeverinoTestRunner(DiscoverRunner):
             "--profile",
             action="store_true",
             help="Profile each test class, written to var/profile/<class>.prof and summed up by its costliest frames.",
+        )
+        parser.add_argument(
+            "--yes",
+            action="store_true",
+            help="Run heavy tests here, which a run outside CI otherwise leaves to GitHub.",
         )
 
     def setup_test_environment(self, **kwargs):
@@ -492,7 +517,8 @@ class SeverinoTestRunner(DiscoverRunner):
         # across the workers, and a suite rebuilt after that runs in one process.
         tests = super().load_tests_for_label(label, discover_kwargs)
         if self.named:
-            return self.test_suite([test for test in tests_in(tests) if in_this_share(test)])
+            here = filter(in_this_share, tests_in(tests))
+            return self.test_suite([part for test in here for part in shards.parts(test, self.parallel)])
         found = [test for test in tests_in(tests) if not drives_a_browser(test)]
         if self.composed and label == HOST_TESTS:
             # Tagged as the run is first, so the line counts what would run.
@@ -516,6 +542,7 @@ class SeverinoTestRunner(DiscoverRunner):
                 raise RuntimeError("--installed-plugins: no plugin is installed.")
             suite = super().build_suite([*modules] if self.installed_plugins else [HOST_TESTS, *modules], **kwargs)
             require_tests_from(suite, modules)
+        stop_a_heavy_run(suite)
         if any(drives_a_browser(test) for test in tests_in(suite)):
             # Here, in the process that starts the run and before any worker
             # shoots: the last run's shots of this task give way to this one's.

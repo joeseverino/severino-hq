@@ -7,8 +7,10 @@ than a controller. Every host here is named by someone else, so each request is
 checked before it is made (docs/Derived-Facts.md#containers-and-images).
 """
 
+import json
 import re
 import urllib.parse
+from base64 import b64decode
 from typing import Any
 
 import httpx2
@@ -141,7 +143,8 @@ MAX_STATEMENT_BYTES = 32 * 1024 * 1024
 
 def attestations(image: ImageRef, digest: str) -> dict[str, Any]:
     """What the publisher attached to ``digest``: ``{platform_digest,
-    statements: [(predicate type, predicate)]}``, SBOM and provenance only.
+    statements: [(predicate type, predicate)]}``, SBOM and provenance only,
+    whether BuildKit put it in the image's index or cosign beside it.
 
     Metadata beside the image, read like its manifest: no layer of the image
     itself is fetched, and nothing is run.
@@ -149,12 +152,74 @@ def attestations(image: ImageRef, digest: str) -> dict[str, Any]:
 
     host = _API_HOST.get(image.registry, image.registry)
     index, _response, token = _get(host, f"/v2/{image.repository}/manifests/{digest}", image, "", _MANIFESTS)
+    platform, statements = _in_index(host, image, digest, index, token)
+    if not any(predicate in SBOM_PREDICATES for predicate, _stated in statements):
+        statements += _in_bundles(host, image, digest, token)
+    return {"platform_digest": platform, "statements": statements}
+
+
+# How cosign attaches an attestation (``cosign attest``, 3.0 on): a Sigstore
+# bundle whose DSSE envelope holds the in-toto statement, in a manifest that
+# refers to the image (sigstore/cosign specs/BUNDLE_SPEC.md).
+_BUNDLE = "application/vnd.dev.sigstore.bundle.v0.3+json"
+_BUNDLE_PREDICATE = "dev.sigstore.bundle.predicateType"
+
+
+def _in_bundles(host: str, image: ImageRef, digest: str, token: str) -> list[tuple[str, dict[str, Any]]]:
+    """The newest SBOM cosign attached to ``digest``, by the referrers tag its
+    referrers are listed under where a registry has no referrers API, which
+    GHCR does not (OCI distribution spec, "Referrers Tag Schema").
+
+    The bundle's signature is not checked: it is read as the publisher's word,
+    as BuildKit's unsigned statements are, and only where it says it is about
+    ``digest``."""
+
+    listed = f"/v2/{image.repository}/manifests/{digest.replace(':', '-')}"
+    index, _response, token = _get(host, listed, image, token, _MANIFESTS, missing_ok=True)
+    boms = [
+        item
+        for item in index.get("manifests") or ()
+        if item.get("artifactType") == _BUNDLE
+        and (item.get("annotations") or {}).get(_BUNDLE_PREDICATE) in SBOM_PREDICATES
+    ]
+    if not boms:
+        return []
+    newest = max(boms, key=lambda item: str(item["annotations"].get("org.opencontainers.image.created", "")))
+    path = f"/v2/{image.repository}/manifests/{newest.get('digest', '')}"
+    manifest, _response, token = _get(host, path, image, token, _MANIFESTS)
+    bundle, _token = _blob(host, image, next(iter(manifest.get("layers") or ()), {}), token)
+    try:
+        statement = json.loads(b64decode(bundle["dsseEnvelope"]["payload"]))
+        about = {each["digest"].get("sha256") for each in statement["subject"]}
+        stated = [(str(statement["predicateType"]), dict(statement["predicate"]))]
+    except KeyError, TypeError, ValueError:
+        # No statement in it: nothing the publisher said of the image.
+        return []
+    return stated if digest.removeprefix("sha256:") in about else []
+
+
+def _blob(host: str, image: ImageRef, layer: dict[str, Any], token: str) -> tuple[dict[str, Any], str]:
+    """The document an attestation's ``layer`` holds."""
+
+    if int(layer.get("size") or 0) > MAX_STATEMENT_BYTES:
+        raise RegistryReadError(f"An attestation of {image.name} is larger than HQ reads.")
+    body, _response, token = _get(
+        host, f"/v2/{image.repository}/blobs/{layer.get('digest', '')}", image, token, limit=MAX_STATEMENT_BYTES
+    )
+    return body, token
+
+
+def _in_index(
+    host: str, image: ImageRef, digest: str, index: dict[str, Any], token: str
+) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
+    """The platform's digest, and the statements BuildKit put beside it."""
+
     manifests = [item for item in index.get("manifests") or () if isinstance(item, dict)]
     runnable = [
         item for item in manifests if (item.get("annotations") or {}).get("vnd.docker.reference.type") != _ATTESTATION
     ]
     if not runnable:
-        return {"platform_digest": digest, "statements": []}
+        return digest, []
     platform = str(_platform(runnable).get("digest", ""))
     attached = next(
         (
@@ -166,7 +231,7 @@ def attestations(image: ImageRef, digest: str) -> dict[str, Any]:
         None,
     )
     if attached is None:
-        return {"platform_digest": platform, "statements": []}
+        return platform, []
     manifest, _response, token = _get(
         host, f"/v2/{image.repository}/manifests/{attached.get('digest', '')}", image, token, _MANIFESTS
     )
@@ -175,13 +240,9 @@ def attestations(image: ImageRef, digest: str) -> dict[str, Any]:
         predicate = str((layer.get("annotations") or {}).get("in-toto.io/predicate-type", ""))
         if predicate not in SBOM_PREDICATES + PROVENANCE_PREDICATES:
             continue
-        if int(layer.get("size") or 0) > MAX_STATEMENT_BYTES:
-            raise RegistryReadError(f"An attestation of {image.name} is larger than HQ reads.")
-        body, _response, token = _get(
-            host, f"/v2/{image.repository}/blobs/{layer.get('digest', '')}", image, token, limit=MAX_STATEMENT_BYTES
-        )
+        body, token = _blob(host, image, layer, token)
         statements.append((predicate, body.get("predicate") or {}))
-    return {"platform_digest": platform, "statements": statements}
+    return platform, statements
 
 
 def digest_of(image: ImageRef, tag: str) -> str:
@@ -207,12 +268,16 @@ def _get(
     accept: str = "application/json",
     method: str = "GET",
     limit: int = MAX_RESPONSE_BYTES,
+    *,
+    missing_ok: bool = False,
 ) -> tuple[dict[str, Any], httpx2.Response, str]:
     answer = _request(f"https://{host}{path}", token, accept, method, limit)
     challenge = answer.response.headers.get("WWW-Authenticate", "") or ""
     if answer.response.status_code == 401 and not token and challenge.lower().startswith("bearer"):
         token = _anonymous_token(challenge, image)
         answer = _request(f"https://{host}{path}", token, accept, method, limit)
+    if missing_ok and answer.response.status_code == 404:
+        return {}, answer.response, token
     if not answer.response.is_success:
         raise RegistryReadError(
             f"The registry returned HTTP {answer.response.status_code} for {image.name}.", retry_at=answer.retry_at

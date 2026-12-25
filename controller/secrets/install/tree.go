@@ -53,8 +53,6 @@ func Refuse(parts ...string) error { return &refusal{message: strings.Join(parts
 
 // Layout is where everything lives and who owns it.
 type Layout struct {
-	// SecretDir is the renderer's directory on disk, under the deploy checkout.
-	SecretDir string
 	// RuntimeDir is the private tmpfs: connections, identities, staging.
 	RuntimeDir string
 	// WebDir holds the application environment the web container binds.
@@ -124,9 +122,6 @@ type Tree struct {
 // this has passed: a disk-backed or swappable runtime directory is refused
 // first.
 func Open(layout Layout, mounts MountChecker) (*Tree, error) {
-	if err := ensurePrivate(layout.SecretDir, layout.RootUID, layout.RootGID, "The secret directory"); err != nil {
-		return nil, err
-	}
 	tree := &Tree{Layout: layout}
 	var err error
 	if tree.runtime, err = openPrivate(layout.RuntimeDir, layout.RootUID, "Controller secret directory"); err != nil {
@@ -165,8 +160,8 @@ func (t *Tree) Close() {
 // Lock refuses a concurrent run. The lock is not about speed: two renderers
 // interleaving their installs is how a host ends up holding files from two
 // different reads of the vault. It lives on the runtime tmpfs, which only root
-// can enter and whose parent only root can change; a lock under the checkout
-// could be held, or swapped, by the account that deploys.
+// can enter and whose parent only root can change, so no other account can
+// hold or swap it.
 func (t *Tree) Lock(ctx context.Context) (func(), error) {
 	unlock, err := t.lock(lockName, 0).Exclusive(ctx)
 	if errors.As(err, new(flock.Held)) {

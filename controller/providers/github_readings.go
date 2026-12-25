@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -440,7 +439,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	record = runtime.GitHubRepositoryRecord{
 		ConnectionRef: g.c.ref, Repository: g.name, Private: repo.Private, Archived: repo.Archived, URL: repo.HTMLURL,
 		DefaultBranch: branch, PushedAt: repo.PushedAt, Head: head, Compose: []string{},
-		ComposeImages: []runtime.ComposeImage{}, Builds: []runtime.HostBuild{},
+		ComposeImages: []runtime.ComposeImage{}, History: []runtime.MainCommit{},
 	}
 	if uses, ok := part(ctx, g, runtime.PartWorkflowPins, func() (githubUsesFound, error) { return g.workflowUses(ctx, branch) }); ok {
 		record.Pins, record.CalledWorkflows = &uses.pins, &uses.called
@@ -450,7 +449,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	if g.optedIn() {
 		if apps, ok := part(ctx, g, runtime.PartCompose, func() (githubLayout, error) { return g.apps(ctx, branch, commit.Sha) }); ok {
 			record.Compose, record.Updater, layout = apps.compose, apps.updater, apps.compose
-			record.ComposeImages, record.Builds = apps.images, apps.builds
+			record.ComposeImages, record.History = apps.images, apps.history
 		}
 	}
 	workflows, err := json200(g.api.ActionsListRepoWorkflowsWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoWorkflowsParams{PerPage: new(githubListPage)}))
@@ -497,11 +496,6 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	if err := g.pullAlerts(ctx, pulls, record.Alerts); err != nil {
 		return record, runs, pulls, err
 	}
-	artifacts, err := json200(g.api.ActionsListArtifactsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListArtifactsForRepoParams{PerPage: new(githubListPage)}))
-	if err != nil {
-		return record, runs, pulls, err
-	}
-	record.Artifacts = lastArtifacts(artifacts.Artifacts)
 	if rules, ok := part(ctx, g, runtime.PartBranchRules, func() (runtime.BranchRules, error) {
 		found, err := json200(g.api.ReposGetBranchRulesWithResponse(ctx, g.owner, g.repo, branch))
 		if err != nil {
@@ -699,19 +693,4 @@ func (g *githubRepository) waiting(ctx context.Context, runs []githubapi.Workflo
 		})
 	}
 	return found, nil
-}
-
-// lastArtifacts is the last to expire of the artifacts that have not, under
-// each name, soonest first: every run uploads its own, and a name lapses with
-// the last of them.
-func lastArtifacts(artifacts []githubapi.Artifact) []runtime.RunArtifact {
-	last := map[string]runtime.RunArtifact{}
-	for _, each := range artifacts {
-		if !each.Expired && each.ExpiresAt > last[each.Name].ExpiresAt {
-			last[each.Name] = runtime.RunArtifact{Name: each.Name, ExpiresAt: each.ExpiresAt}
-		}
-	}
-	return slices.SortedFunc(maps.Values(last), func(a, b runtime.RunArtifact) int {
-		return cmp.Or(cmp.Compare(a.ExpiresAt, b.ExpiresAt), cmp.Compare(a.Name, b.Name))
-	})
 }

@@ -40,3 +40,16 @@ composed suite: FAILED (failures=4, errors=3)
 ::error title=Composed suite::1 extension test(s) failed; the full output is in this run's sealed failure logs (mise run failure-logs RUN_ID).
 WANT
 diff "${work}/want" "${work}/out"
+
+# One whose runner died mid-way began: it says so, by the error's type alone.
+died() { # died <what docker prints> <the annotation's title>
+    printf '#!/bin/sh\ncat <<OUT\n%s\nOUT\nexit 1\n' "$1" >"${work}/bin/docker"
+    (cd "${repo}" && PATH="${work}/bin:${PATH}" WITHHELD_DIR="${work}/withheld" \
+        tools/pipeline/composed-suite.sh example-image) >"${work}/out" || true
+    grep -q "title=$2::.*: _pickle.PicklingError; " "${work}/out" || { echo "not '$2':" >&2; cat "${work}/out" >&2; exit 1; }
+    if grep -q example_alpha "${work}/out"; then echo "the public log names an extension" >&2; exit 1; fi
+}
+error='_pickle.PicklingError: cannot pickle example_alpha.tests'
+died "Found 1104 test(s).
+${error}" "Composed suite stopped"
+died "${error}" "Composed suite did not run"

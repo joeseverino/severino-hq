@@ -5,7 +5,7 @@ drawn and the widths a table's columns leave at, each made one way here."""
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.contrib.auth import get_user_model
@@ -15,7 +15,13 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
-from hq.domains.control_plane.models import InboundSource, ManagedResource, ProviderConnection
+from hq.domains.control_plane.models import (
+    InboundSource,
+    ManagedResource,
+    OperationLease,
+    OperationState,
+    ProviderConnection,
+)
 from hq.platform.application import automation_adoption, readings, roles
 from hq.platform.application.inbound_events import CHANNEL_EVERY, channel
 from hq.platform.application.markup_testing import elements
@@ -128,6 +134,14 @@ def channel_heard(source: InboundSource = InboundSource.WORKER, *, silent: bool 
 
     observed_at = timezone.now() - (3 * CHANNEL_EVERY if silent else timedelta(0))
     readings.record(readings.heartbeat(channel(source)), {}, observed_at=observed_at)
+
+
+def claimed(worker: str = "example-controller", *, until: datetime | None = None) -> dict[str, Any]:
+    """The members of an operation ``worker`` claimed now, its lease held for five minutes or ``until`` then."""
+
+    now = timezone.now()
+    lease = OperationLease.objects.create(expires_at=until or now + timedelta(minutes=5))
+    return {"state": OperationState.CLAIMED, "claimed_by": worker, "claimed_at": now, "lease": lease}
 
 
 def run_ended(operation_id: str, worker: str, *, events: Any = (), ending: str = "succeeded", **report: Any) -> None:

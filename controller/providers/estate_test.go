@@ -215,7 +215,7 @@ func newEstate(t *testing.T, over ...replies) *estate {
 	e.held = e.connections()
 	e.declared = runtime.ControllerRegistry{
 		LoggingIn:         []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
-		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceWorkflow: ".github/workflows/admit.yml", SourceCommit: composedCommit}},
+		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
 		CalendarFeeds:     runtime.CalendarFeedsPlan{Due: true, Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
 		GithubProfiles:    runtime.GitHubProfilePlan{Due: true, Accounts: []string{"example"}},
 		DependencyUpdates: runtime.DependencyUpdatesPlan{Due: true, Owners: []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/app"}}}},
@@ -521,10 +521,13 @@ func requestName(req *http.Request, sent []byte) string {
 	case "graphql":
 		_ = json.Unmarshal(sent, &query)
 		repository := fmt.Sprintf("%v/%v", query.Variables["owner"], query.Variables["name"])
-		if query.Variables["workflows"] != nil {
+		switch {
+		case query.Variables["workflows"] != nil:
 			return named(name + "?pins=" + repository)
-		} else if query.Variables["pulls"] != nil {
+		case query.Variables["pulls"] != nil:
 			return named(name + "?pulls=" + repository)
+		case query.Variables["kept"] != nil:
+			return named(name + "?history=" + repository)
 		}
 		asked := url.Values{}
 		for variable, value := range query.Variables {

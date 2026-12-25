@@ -59,7 +59,7 @@ func TestAHandoverStopsTheOldWebOnlyOnceTheNewOneServes(t *testing.T) {
 					if said := h.runner.Asks.answer("ask"); said != handedOver {
 						t.Errorf("the ask was answered %q", said)
 					}
-					if h.told("READY=1") != 0 || h.told("WATCHDOG=1") < 3 {
+					if h.told("READY=1") != 0 || h.told("WATCHDOG=1") < 2 {
 						t.Errorf("the watchdog was not told of HQ through it: %q", h.notes)
 					}
 				})

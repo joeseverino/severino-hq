@@ -255,6 +255,15 @@ _SHOW_POPOVER = """() => {
 _OPEN_EVERY_ROW = "() => document.querySelectorAll('main [data-row-toggle]').forEach((toggle) => toggle.click())"
 
 
+# Every row's toggle pressed, and each value in the lines beneath cut.
+_CUT_WHAT_OPENS = """() => {
+  document.querySelectorAll('main [data-row-toggle]').forEach((toggle) => toggle.click());
+  for (const value of document.querySelectorAll('main .row-detail dd')) {
+    value.style.cssText = 'inline-size: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap';
+  }
+}"""
+
+
 # Every row's toggle pressed, and then the plain row saying it holds a part below.
 _OPEN_EVERY_ROW_AND_SAY_BELOW = """() => {
   document.querySelectorAll('main [data-row-toggle]').forEach((toggle) => toggle.click());
@@ -310,6 +319,16 @@ CHECKS = {
         (CUT_WHEN_OPEN, SELECTORS["unseen"]),
         table=True,
         reader_sees="a value still cut in its opened row",
+        plants=(
+            Plant(
+                "{% data_table opening %}",
+                width=PHONE_SCREEN[0],
+                scripted=True,
+                values=_cut_values(),
+                setup=_CUT_WHAT_OPENS,
+                finds=("is cut in a row that is open",),
+            ),
+        ),
     ),
     "opens nothing": Check(
         OPENS_NOTHING,
@@ -346,5 +365,13 @@ CHECKS = {
         table=True,
         scripted=True,
         reader_sees="a folded row drawn while its group is closed",
+        plants=(
+            Plant(
+                '<table class="data-table"><tbody><tr data-folded style="visibility: visible"><td>Example</td></tr>'
+                "</tbody></table>",
+                scripted=True,
+                finds=("is drawn while its family is folded: Example",),
+            ),
+        ),
     ),
 }

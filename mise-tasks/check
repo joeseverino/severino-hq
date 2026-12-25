@@ -3,9 +3,15 @@
 #MISE raw=true
 #USAGE flag "--release" help="Then the deploy host, read-only, on the committed HEAD: exit 0 means ready to release (the composed suite is the pull request's Composition job's)"
 #USAGE flag "--remote" help="Read every check GitHub ran on this commit instead of running the gates here; the commit must be pushed"
+#USAGE flag "--yes" help="Run the gates here, which outside CI a plain check otherwise leaves to GitHub"
 #USAGE flag "--skip-host" help="A release run without the deploy host, exiting 2: not a verdict on the release"
 
 # The verdict is tools/gate/check.py's, which runs one gate at a time.
 set -eu
 
+if [ "${usage_release:-}${usage_skip_host:-}${usage_remote:-}" = "" ]; then
+    uv run python -m hq.platform.core.heavy "every gate CI runs, one after another"
+fi
+# The gates hold heavy runs, which each would stop on its own.
+export HQ_RUN_HEAVY=1
 exec uv run python -m tools.gate.check

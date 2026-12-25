@@ -80,9 +80,10 @@ from .integration_specs import CapabilitySpec
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, Refused
 from .security import Capability
 lazy from .action_links import Press
-lazy from .app_update_approval import applies_on, held_back, merge_fix
+lazy from .app_update_approval import applies_on, held_back, merge_fix, reaching, releasing
 lazy from .app_update_flow import UPDATE as SEQUENCE, acted_on
 lazy from .app_updates import Managed, UpdateKind, UpdateState, managed_by, of_app, update_state
+lazy from .approval_review import ChangePreview, compared_with
 lazy from .approval_subjects import Change, Declaration, Declares, every_call
 lazy from .cadence import ask, controller_standing
 lazy from .capabilities import Consented
@@ -233,8 +234,15 @@ def _proposing(current: _Fixing) -> Change | Refused:
     spec = proposal_of(current.item, current.check)
     if (held := held_back((current.item,))) is not None:
         return held
-    address = {"address": current.item.address}
-    return Change(kind=PROPOSAL_KIND, key="", read=address, declares=(Declaration(spec=spec),), again=True)
+    read = {"address": current.item.address, **releasing((current.item,))}
+    return Change(kind=PROPOSAL_KIND, key="", read=read, declares=(Declaration(spec=spec),), again=True)
+
+
+def _shown(held: Any) -> ChangePreview:
+    """The proposal, and what the release that applies it reaches."""
+
+    fixing = _fixing(held.payload)
+    return reaching(compared_with(held), held, (fixing.item,) if fixing else ())
 
 
 def _held_file(item: Container) -> Managed:
@@ -392,6 +400,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             change=Declares(PROPOSAL_KIND, _proposing),
             waits=every_call,
+            shown=_shown,
             execution_notes=(
                 RUNS_ITS_PLAYBOOK,
                 "Commit that file on a branch of HQ's own and open a pull request into the default branch.",

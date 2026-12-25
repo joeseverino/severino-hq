@@ -2,22 +2,14 @@
 which the Design page draws on a server, so a draw of the Design page imports
 none of the browser harness."""
 
-from dataclasses import replace
 from typing import override
-from unittest import mock
 
 from django.test import tag
 
 from hq.platform.core.tests.browser.catalog import PAGES, page, premise_of
 from hq.platform.core.tests.shards import sweep
-from tools.browser import survey
-from tools.browser.gate import BrowserGate
 from tools.browser.layout import LayoutBrowserTests
-from tools.browser.widths import ENTRY, SCRIPTED_ENTRY, WIDE
-
-# The dialog's own entry, and an entry that draws none.
-_DIALOG_ENTRY = "part/modal"
-_NO_DIALOG = "part/topology-map"
+from tools.browser.widths import ENTRY, SCRIPTED_ENTRY
 
 
 # The catalog's two walks, each run in one engine: scripted in WebKit on macOS
@@ -29,6 +21,9 @@ class EntryLayoutTests(LayoutBrowserTests):
     its page is read in (`widths.ENTRY`, `widths.SCRIPTED_ENTRY`): as the
     server drew it, and once HQ's scripts have run, which every entry's page
     loads as base.html does."""
+
+    # Each walk is one sweep, the longest a leg runs.
+    spread = True
 
     @classmethod
     @override
@@ -70,29 +65,3 @@ class ScriptedCatalogLayoutTests(EntryLayoutTests):
     @sweep
     def test_every_entry_keeps_the_layout_rules_once_its_script_has_run(self):
         self.sweep(SCRIPTED_ENTRY, script="on")
-
-
-class MeasuredPartTests(BrowserGate):
-    """A check of a shared part reads some of it on the part's own entry."""
-
-    @classmethod
-    @override
-    def render(cls):
-        return {name: page(name) for name in (_DIALOG_ENTRY, _NO_DIALOG)}
-
-    def test_a_check_that_reads_none_of_the_part_its_entry_draws_finds_that(self):
-        """The dialogs check, its dialog matched by nothing, reads none of the
-        dialog its entry draws, which is a finding naming that page; on a page
-        that draws none it finds nothing, as it does on the dialog's entry
-        when it reads the dialog."""
-
-        source, selectors = survey.CHECKS["dialogs"].probe
-        blind = replace(survey.CHECKS["dialogs"], probe=(source, ["[data-matches-nothing]", *selectors[1:]]))
-        self.open(_DIALOG_ENTRY, WIDE)
-        self.assertEqual(self.geometry(_DIALOG_ENTRY, WIDE)["dialogs"], [])
-        with mock.patch.dict(survey.CHECKS, {"dialogs": blind}):
-            found = self.geometry(_DIALOG_ENTRY, WIDE)["dialogs"]
-            self.assertEqual(len(found), 1)
-            self.assertIn(_DIALOG_ENTRY, found[0])
-            self.open(_NO_DIALOG, WIDE)
-            self.assertEqual(self.geometry(_NO_DIALOG, WIDE)["dialogs"], [])

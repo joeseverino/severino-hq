@@ -1,8 +1,8 @@
 """GitHub as HQ declares it: continuous delivery and the pull requests it merges.
 
 Delivery: the controller (controller/providers/github_delivery.go) compares
-the running image's lock with each extension's latest admission on GitHub and
-reports each stage there; HQ starts nothing. A pull request is merged at the
+the running image's lock with the commit of the extensions its repository's
+main pins, and reports each stage on that commit; HQ starts nothing. A pull request is merged at the
 head commit a person approved (controller/providers/github_merge.go).
 """
 
@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal, get_args
 from django.utils.text import get_text_list
 from pydantic import Field
 
-from hq.platform.application.deploy_outcomes import ENDED_STATES
+from hq.platform.application.deploy_outcomes import ENDED_STATES, PRODUCTION
 from hq.platform.application.describe import Describe
 from hq.platform.application.labels import capfirst, prose, short_commit
 from hq.platform.application.records.fields import RecordId
@@ -30,9 +30,8 @@ from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, Readout
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
 # same defaults, which is what lets `adopts` recognize it.
-type GitHubDeliveryProduction = Literal["Every extension's latest admission, confirmed on GitHub"]
+type GitHubDeliveryProduction = Literal["Every extension at the commit main pins, confirmed on GitHub"]
 (CURRENT,) = get_args(GitHubDeliveryProduction.__value__)
-COMPOSE_WORKFLOW = ".github/workflows/compose.yml"
 MAIN_BRANCH = "main"
 # A repository as owner/name, and a commit by its whole sha, as GitHub names each.
 REPOSITORY = r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
@@ -42,23 +41,22 @@ COMMIT = r"^[0-9a-f]{40}$"
 def _from_record(record: readings.DeliveryRecord) -> dict[str, Any]:
     return {
         "repository": record.repository,
-        "workflow": record.workflow,
         "branch": record.branch,
         "production": record.production,
     }
 
 
-GOAL = "Production runs the latest approved commit of each plugin."
+GOAL = "Production runs each plugin at the commit main pins."
 
 
 def _plugin_state(item: Mapping[str, Any]) -> str:
     """One plugin's line: what runs, and what stands between it and the latest."""
 
-    running, approved = short_commit(item.get("running")), short_commit(item.get("admitted"))
-    if not approved or approved == running:
+    running, pinned = short_commit(item.get("running")), short_commit(item.get("pinned"))
+    if not pinned or pinned == running:
         return f"Live at {running}" if running else "Live"
     stage = str(item.get("stage", "")).strip()
-    return prose(ended(f"Runs {running}, latest approved is {approved}"), ended(stage))
+    return prose(ended(f"Runs {running}, main pins {pinned}"), ended(stage))
 
 
 def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
@@ -82,19 +80,14 @@ def _console(record: dict[str, Any]) -> str:
 
 
 class GitHubDeliverySpec(ProviderModel):
-    """The repository and workflow that deploy HQ, which HQ checks production against."""
+    """The repository that deploys HQ, which HQ checks production against."""
 
     repository: str = Field(
         pattern=REPOSITORY,
         title="Repository",
         description="The repository whose deploy workflow deploys HQ.",
     )
-    workflow: Annotated[str, Describe(api="The workflow file, in the repository, that deploys HQ.")] = Field(
-        default=COMPOSE_WORKFLOW,
-        pattern=r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$",
-        title="Deploy workflow",
-    )
-    branch: Annotated[str, Describe(api="The branch the workflow deploys from.")] = Field(
+    branch: Annotated[str, Describe(api="The branch HQ is deployed from.")] = Field(
         default=MAIN_BRANCH, pattern=r"^[A-Za-z0-9_./-]+$", title="Branch"
     )
     production: Annotated[GitHubDeliveryProduction, Describe(api="What production must match.")] = Field(
@@ -104,7 +97,7 @@ class GitHubDeliverySpec(ProviderModel):
 
 DEFINITION = ProviderSpec(
     KIND,
-    "Checks that production runs each plugin's latest approved commit, and reports it on its pull request.",
+    "Checks that production runs each plugin at the commit main pins, and reports it on its pull request.",
     GitHubDeliverySpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": readings.DeliveryRecord},
@@ -123,7 +116,7 @@ DEFINITION = ProviderSpec(
     adopts=lambda record: record.production == CURRENT,
     record=readings.DeliveryRecord,
     readout=_readout,
-    advanced_fields=("workflow", "branch", "production"),
+    advanced_fields=("branch", "production"),
     declaration_only=True,
     removal_note=lambda spec: (
         "HQ stops reporting on plugin commits. Their approvals still "
@@ -159,9 +152,11 @@ class GitHubPullRequestSpec(ProviderModel):
 
 
 class GitHubMergeStatus(ProviderModel):
-    """What a merge reports: the commit it made, or why GitHub refused it."""
+    """What a merge reports: the commit it made and the one it was made onto,
+    "" where GitHub did not say, or why GitHub refused it."""
 
     merge_sha: str = ""
+    onto: str = ""
     refused: GitHubMergeRefusal | None = None
 
 
@@ -319,8 +314,8 @@ SHARED = (
     SharedValue(
         "GitHubDeliveryProduction",
         (CURRENT,),
-        "What a github.delivery record says of production once every extension's "
-        "latest admission runs there. Until then it says what stands between.",
+        "What a github.delivery record says of production once it runs the commit "
+        "main pins. Until then it says what stands between.",
         varnames=("GitHubDeliveryProductionCurrent",),
     ),
     SharedValue(
@@ -464,20 +459,51 @@ _REPOSITORY_EVENTS = {
     "secret_scanning_alert": "Secret scanning alert",
     "workflow_run": "Workflow run",
 }
+# What GitHub sends every App, with nothing to tick and no way to
+# (docs.github.com, webhook events and payloads): a permission accepted or a
+# repository added changes what the App can read of each repository.
+UNTICKED = {"installation": "Installation", "installation_repositories": "Installation repositories"}
+# What each event asks a read for: what its body cannot carry and HQ uses. Its
+# pointers and values are GitHub's schema of its payload (docs.github.com,
+# webhook events and payloads).
+
 # The actions that change what only a read of a pull request holds: its head's
-# checks, files and alerts, its base's mergeability, or its review.
+# checks, files and alerts, whether it can merge, or its review.
 _PULL_READ_ON = frozenset(
-    {
-        "opened",
-        "reopened",
-        "synchronize",
-        "edited",
-        "review_requested",
-        "review_request_removed",
-        "enqueued",
-        "dequeued",
-    }
+    {"opened", "reopened", "synchronize", "review_requested", "review_request_removed", "enqueued", "dequeued"}
 )
+# The events whose runs on the default branch are always the branch's own.
+_BRANCH_EVENTS = frozenset({"push", "schedule"})
+
+
+def _pull_asks(said: Mapping[str, str]) -> bool:
+    """One whose action moves what only a read holds, or whose base branch was
+    changed: an edit of its title or its text is told whole."""
+
+    return said["action"] in _PULL_READ_ON or bool(said["base_was"])
+
+
+def _run_asks(said: Mapping[str, str]) -> bool:
+    """One that ended, for why it failed, whether its pull request can merge
+    now, or whether a dispatched one checked the commit it ran at. One that
+    passed for the default branch is told whole: its jobs, and a tag or a
+    deployment it made, have events of their own."""
+
+    passed = said["conclusion"] == "success" and said["event"] in _BRANCH_EVENTS
+    return said["status"] == "completed" and not (passed and said["branch"] == said["default_branch"])
+
+
+def _push_asks(said: Mapping[str, str]) -> bool:
+    """One that moved a branch, for the default branch's files and checks and
+    whether each pull request into it can still merge, or a tag, for its
+    release. A branch other than the default one that was made or deleted
+    holds nothing HQ reads until a pull request, which has events of its own."""
+
+    head = said["ref"].removeprefix("refs/heads/")
+    other = head not in (said["ref"], said["default_branch"])
+    return not (other and "true" in (said["created"], said["deleted"]))
+
+
 # A pull request as GitHub's webhook payload carries it
 # (docs.github.com, webhook events and payloads, pull_request).
 _PULL_REQUEST = {
@@ -518,8 +544,9 @@ INBOUND = {
         {
             **dict.fromkeys(_REPOSITORY_EVENTS, (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
             "workflow_job": readings.REPOSITORY_KINDS,
+            **dict.fromkeys(UNTICKED, (readings.INSTALLATION_KIND, *readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
         },
-        named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job"},
+        named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job", **UNTICKED},
         path="/github",
         # "sha256=<hex>" over the body alone (docs.github.com, validating
         # webhook deliveries).
@@ -558,7 +585,7 @@ INBOUND = {
                 beside={"ref": "/ref"},
                 about="/ref",
                 said_at=("/alert/dismissed_at", "/alert/fixed_at", "/alert/created_at"),
-                always_asks=True,
+                asks_when=lambda _said: True,
                 example={
                     "action": "fixed",
                     "alert": {
@@ -580,8 +607,10 @@ INBOUND = {
             # deployment_status): about the commit deployed, naming the
             # environment and the run or image its payload carries, so what
             # production runs moves as its deploy ends, and an app update's
-            # apply reads how its own deployment stands. One that ended asks
-            # for the read that holds how its deploy ended.
+            # apply reads how its own deployment stands. A release that ended
+            # asks, since who approved it, its subject and its pull request are
+            # only read, and its record is kept from the read; every other
+            # environment's deployment is told whole.
             "deployment_status": EventFact(
                 _READ[readings.REPOSITORY_KIND],
                 "deployments",
@@ -598,7 +627,7 @@ INBOUND = {
                 about="/deployment/sha",
                 about_is="sha",
                 said_at=("/deployment_status/updated_at", "/deployment_status/created_at"),
-                asks_when={"state": ENDED_STATES},
+                asks_when=lambda said: said["environment"] == PRODUCTION and said["state"] in ENDED_STATES,
                 asking={
                     "action": "created",
                     "deployment_status": {
@@ -650,7 +679,8 @@ INBOUND = {
             ),
             # A job's lifecycle, as GitHub's job object says it
             # (docs.github.com, REST workflow jobs): the one event that says a
-            # check started.
+            # check started, and which runner took it. One that failed asks,
+            # since its log says why.
             "workflow_job": EventFact(
                 _READ[readings.PULL_REQUEST_KIND],
                 "check_runs",
@@ -662,9 +692,10 @@ INBOUND = {
                     "completed_at": "/workflow_job/completed_at",
                     "url": "/workflow_job/html_url",
                 },
+                beside={"runner": "/workflow_job/runner_name"},
                 about="/workflow_job/head_sha",
                 said_at=("/workflow_job/completed_at", "/workflow_job/started_at", "/workflow_job/created_at"),
-                asks_when={"conclusion": FAILING_CONCLUSIONS},
+                asks_when=lambda said: said["conclusion"] in FAILING_CONCLUSIONS,
                 asking={
                     "action": "completed",
                     "workflow_job": {
@@ -678,6 +709,7 @@ INBOUND = {
                         "started_at": "2026-01-15T12:00:05Z",
                         "completed_at": "2026-01-15T12:01:05Z",
                         "name": "build",
+                        "runner_name": "example-runner",
                         "workflow_name": "CI",
                         "head_branch": "renovate/example",
                     },
@@ -696,6 +728,7 @@ INBOUND = {
                         "started_at": "2026-01-15T12:00:05Z",
                         "completed_at": "2026-01-15T12:01:05Z",
                         "name": "build",
+                        "runner_name": "example-runner",
                         "workflow_name": "CI",
                         "head_branch": "renovate/example",
                     },
@@ -705,9 +738,7 @@ INBOUND = {
             # A run's start, progress and end, as GitHub's webhook payload
             # says them (docs.github.com, webhook events and payloads,
             # workflow_run): about the commit it ran on, it stands as the
-            # newest run of its workflow on its branch. One that completed asks,
-            # since what it made (its jobs and why they failed, its artifacts,
-            # its images) is only read.
+            # newest run of its workflow on its branch.
             "workflow_run": EventFact(
                 _READ[readings.WORKFLOW_RUN_KIND],
                 "",
@@ -723,33 +754,36 @@ INBOUND = {
                     "created_at": "/workflow_run/created_at",
                     "updated_at": "/workflow_run/updated_at",
                 },
+                beside={"default_branch": "/repository/default_branch"},
                 about="/workflow_run/head_sha",
                 about_is="sha",
                 said_at=("/workflow_run/updated_at", "/workflow_run/created_at"),
-                asks_when={"status": frozenset({"completed"})},
+                asks_when=_run_asks,
                 asking={
                     "action": "completed",
                     "workflow_run": {
                         **_WORKFLOW_RUN,
+                        "head_branch": "example-feature",
+                        "event": "pull_request",
                         "status": "completed",
-                        "conclusion": "failure",
+                        "conclusion": "success",
                         "updated_at": "2026-01-15T12:04:00Z",
                     },
-                    "repository": {"full_name": "example/app"},
+                    "repository": {"full_name": "example/app", "default_branch": "main"},
                 },
                 example={
                     "action": "in_progress",
                     "workflow_run": _WORKFLOW_RUN,
-                    "repository": {"full_name": "example/app"},
+                    "repository": {"full_name": "example/app", "default_branch": "main"},
                 },
             ),
             # An app's checks of a commit as they ended, as GitHub's webhook
             # payload says them (docs.github.com, webhook events and payloads,
             # check_suite), as one check named for the app
             # (``github_estate.laid``): all that is told of an app other than
-            # GitHub Actions, whose jobs have events of their own.
-            # It asks whatever it came to, since how the commit's checks stand
-            # across every app, and why one failed, are only read.
+            # GitHub Actions, so one asks, since its checks and why one failed
+            # are only read. Each of GitHub Actions' suites is one run, whose
+            # jobs and end have events of their own.
             "check_suite.completed": EventFact(
                 _READ[readings.PULL_REQUEST_KIND],
                 "check_runs",
@@ -764,8 +798,8 @@ INBOUND = {
                 # What tells an app's suite from one check, and GitHub Actions'
                 # suites from another app's.
                 beside={"app": "/check_suite/app/slug"},
-                always_asks=True,
-                example={
+                asks_when=lambda said: said["app"] != readings.ACTIONS,
+                asking={
                     "action": "completed",
                     "check_suite": {
                         "id": 8,
@@ -780,12 +814,26 @@ INBOUND = {
                     },
                     "repository": {"full_name": "example/app"},
                 },
+                example={
+                    "action": "completed",
+                    "check_suite": {
+                        "id": 9,
+                        "head_branch": "main",
+                        "head_sha": "456789abcdef0123456789abcdef0123456789ab",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://api.github.com/repos/example/app/check-suites/9",
+                        "created_at": "2026-01-15T12:00:00Z",
+                        "updated_at": "2026-01-15T12:04:00Z",
+                        "app": {"slug": readings.ACTIONS, "name": "GitHub Actions"},
+                    },
+                    "repository": {"full_name": "example/app"},
+                },
             ),
             # A pull request's change, as GitHub's webhook payload says it
             # (docs.github.com, webhook events and payloads, pull_request):
             # about its head commit, it opens, moves, renames, labels and
-            # closes the open pull request at once. One whose action changes
-            # what only a read holds asks for it.
+            # closes the open pull request at once.
             "pull_request": EventFact(
                 _READ[readings.PULL_REQUEST_KIND],
                 "",
@@ -800,11 +848,17 @@ INBOUND = {
                     "created_at": "/pull_request/created_at",
                     "updated_at": "/pull_request/updated_at",
                 },
-                beside={"action": "/action", "state": "/pull_request/state", "label": "/label/name"},
+                beside={
+                    "action": "/action",
+                    "state": "/pull_request/state",
+                    "label": "/label/name",
+                    # The branch an edit moved it from, only where it moved it.
+                    "base_was": "/changes/base/ref/from",
+                },
                 about="/pull_request/head/sha",
                 about_is="head",
                 said_at=("/pull_request/updated_at", "/pull_request/created_at"),
-                asks_when={"action": _PULL_READ_ON},
+                asks_when=_pull_asks,
                 asking={
                     "action": "opened",
                     "number": 12,
@@ -823,27 +877,33 @@ INBOUND = {
             # webhook events and payloads, push): about the commit its ref
             # moved to, at the repository's ``pushed_at``, which this payload
             # alone states in Unix seconds. One to the default branch moves its
-            # head at once. It asks whatever it moved, since what the commit
-            # holds (its checks, its Compose files, its pins) is only read.
+            # head at once.
             "push": EventFact(
                 _READ[readings.REPOSITORY_KIND],
                 "",
                 {
                     "pushed_at": "/repository/pushed_at",
+                    "default_branch": "/repository/default_branch",
                     "head.url": "/head_commit/url",
                     "head.message": Text("/head_commit/message"),
                     "head.author": "/head_commit/author/username",
                     "head.date": "/head_commit/timestamp",
                 },
-                beside={"ref": "/ref", "author_name": Text("/head_commit/author/name")},
+                beside={
+                    "ref": "/ref",
+                    "created": "/created",
+                    "deleted": "/deleted",
+                    "author_name": Text("/head_commit/author/name"),
+                },
                 about="/after",
                 about_is="head.sha",
                 said_at=("/repository/pushed_at",),
-                always_asks=True,
-                example={
+                asks_when=_push_asks,
+                asking={
                     "ref": "refs/heads/main",
                     "before": "0123456789abcdef0123456789abcdef01234567",
                     "after": "89abcdef0123456789abcdef0123456789abcdef",
+                    "created": False,
                     "deleted": False,
                     "head_commit": {
                         "id": "89abcdef0123456789abcdef0123456789abcdef",
@@ -852,7 +912,22 @@ INBOUND = {
                         "url": "https://github.com/example/app/commit/89abcdef0123456789abcdef0123456789abcdef",
                         "author": {"name": "Example Person", "username": "example"},
                     },
-                    "repository": {"full_name": "example/app", "pushed_at": 1768479000},
+                    "repository": {"full_name": "example/app", "pushed_at": 1768479000, "default_branch": "main"},
+                },
+                example={
+                    "ref": "refs/heads/example-feature",
+                    "before": "0" * 40,
+                    "after": "89abcdef0123456789abcdef0123456789abcdef",
+                    "created": True,
+                    "deleted": False,
+                    "head_commit": {
+                        "id": "89abcdef0123456789abcdef0123456789abcdef",
+                        "message": "Add the example feature\n\nIts reason.",
+                        "timestamp": "2026-01-15T12:10:00Z",
+                        "url": "https://github.com/example/app/commit/89abcdef0123456789abcdef0123456789abcdef",
+                        "author": {"name": "Example Person", "username": "example"},
+                    },
+                    "repository": {"full_name": "example/app", "pushed_at": 1768479000, "default_branch": "main"},
                 },
             ),
         },

@@ -39,7 +39,7 @@ from .quoted import Quoted
 from .tone import Tone
 from .ui import ended
 lazy from .arrivals import arrivals
-lazy from .facts import last_held, records_of, stored_snapshots
+lazy from .facts import last_held, records_of, stored_snapshot, stored_snapshots
 lazy from .hq_self import own_machine
 lazy from .infrastructure import enabled_resources
 lazy from .locate import container_hosts
@@ -131,7 +131,8 @@ def devices() -> dict[str, Device]:
                 aliases_at.setdefault(address, []).append(alias)
     arrived = arrivals()
     found: dict[str, Device] = {}
-    for row, record in last_held(TailnetDeviceRecord):
+    stored = stored_snapshot(TAILNET_KIND)
+    for read_at, record in last_held(TailnetDeviceRecord):
         if not record.name:
             continue
         aliases = {alias for address in record.addresses for alias in aliases_at.get(address, ())}
@@ -140,11 +141,21 @@ def devices() -> dict[str, Device]:
                 **vars(record),
                 "aliases": tuple(sorted(aliases)),
                 "reached_hq": arrived.get(record.key),
-                "observed_at": row.observed_at,
-                "controller_id": row.controller_id,
+                "observed_at": read_at,
+                "controller_id": stored.controller_id if stored else "",
             }
         )
     return found
+
+
+# What each default route is: everything, in one family, through this device.
+_EXIT = {"0.0.0.0/0": "exit node, all IPv4", "::/0": "exit node, all IPv6"}
+
+
+def route_words(route: str) -> str:
+    """A route as a person reads it: a default route as the exit node it makes the device."""
+
+    return f"{route} ({_EXIT[route]})" if route in _EXIT else route
 
 
 def routes_waiting(declared: ManagedResource) -> Reading:
@@ -449,7 +460,7 @@ def policy() -> Policy:
     with the last lock reading either way."""
 
     lock = next((record for _snapshot, record in last_held(HostTailnetLockRecord)), None)
-    for snapshot, held in last_held(TailnetPolicyRecord):
+    for read_at, held in last_held(TailnetPolicyRecord):
         document = _document(held.document)
         return Policy(
             groups=held.groups,
@@ -466,7 +477,7 @@ def policy() -> Policy:
             ssh_rules=held.ssh_rules,
             written_grants=tuple(grant for grant in document.get("grants") or () if isinstance(grant, dict)),
             funnel=held.funnel,
-            observed_at=snapshot.observed_at,
+            observed_at=read_at,
         )
     return Policy(lock=lock)
 

@@ -92,6 +92,14 @@ def write_failures(result) -> None:
         Path(folder, f"{os.getpid()}.json").write_text(json.dumps([asdict(each) for each in failed]))
 
 
+def _class_name(kind: type) -> str:
+    """A test class as the run's times and profiles name it, a class dealt
+    across the workers with the part of it one ran (``shards.parts``)."""
+
+    turn, parts = getattr(kind, "part", (1, 1))
+    return unittest.util.strclass(kind) + (f" ({turn} of {parts})" if parts > 1 else "")
+
+
 class ClassTimes:
     """Each test class's wall time, its class fixtures included, by class.
 
@@ -103,7 +111,7 @@ class ClassTimes:
     """
 
     def addClassTime(self, test, seconds):
-        vars(self).setdefault("class_times", {})[unittest.util.strclass(type(test))] = seconds
+        vars(self).setdefault("class_times", {})[_class_name(type(test))] = seconds
 
 
 @dataclass
@@ -320,7 +328,7 @@ class ClassTimedSuite(unittest.TestSuite):
         profile = vars(self).pop("_profile", None) if previous is not type(test) else None
         if profile is not None and previous is not None:
             profile.disable()
-            profile.dump_stats(Path(os.environ[PROFILES]) / f"{unittest.util.strclass(previous)}.prof")
+            profile.dump_stats(Path(os.environ[PROFILES]) / f"{_class_name(previous)}.prof")
         if timing and (record := getattr(result, "addClassTime", None)):
             first, began = timing
             record(first, monotonic() - began)

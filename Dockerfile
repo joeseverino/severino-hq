@@ -157,7 +157,7 @@ RUN purelib=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib", v
 # its module under ~/.ansible/tmp, and Ansible finds ~ from the passwd entry.
 FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS runner
 # As the runtime stage's: Debian's fixes since the base was built, keyed on
-# the security archive's release date.
+# the release dates of its archives.
 ARG DEBIAN_SECURITY_RELEASE=
 RUN python -m pip uninstall --yes pip \
     && groupadd --system --gid 10001 severino \
@@ -186,7 +186,7 @@ FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fdd
 # Non-root user. UID/GID 10001 to be predictable in volume permissions.
 # `apt-get upgrade` applies Debian security fixes published after the base
 # image was last rebuilt; the image scan fails on any fixed HIGH/CRITICAL.
-# The security archive's release date keys this layer, so a build cache
+# The release dates of Debian's archives key this layer, so a build cache
 # reuses it only until Debian publishes a fix.
 ARG DEBIAN_SECURITY_RELEASE=
 #
@@ -236,10 +236,11 @@ COPY --from=programs /hq-controller /usr/local/bin/hq-controller
 WORKDIR /app
 # The controller's source is the controller stage's input: its programs are
 # copied in built, and HQ never reads the source. The worker's source is the
-# runner stage's, whose image the web process never runs. The toolchain and dependency
+# runner stage's, whose image the web process never runs, and the test of the two together needs both.
+# The toolchain and dependency
 # manifests and locks are the tools and build stages' inputs in the same way.
 # The host playbook's Molecule scenarios run from a checkout.
-COPY --exclude=controller --exclude=hq_runner --exclude=deploy/ansible/molecule --exclude=mise.toml --exclude=mise.lock --exclude=pyproject.toml --exclude=uv.lock . /app
+COPY --exclude=controller --exclude=hq_runner --exclude=tests/test_interrupted_runs.py --exclude=deploy/ansible/molecule --exclude=mise.toml --exclude=mise.lock --exclude=pyproject.toml --exclude=uv.lock . /app
 # The renderer root runs on the host. It ships in the root-run tree, beside
 # the units that name it, which hq-host copies out of the signed image: the
 # host's copy is the image's, byte for byte, and checked daily like every script.

@@ -273,7 +273,7 @@ def _pressable(
         if fix.capability == READ_NOW_CAPABILITY:
             press = read_now(reads, "remedy") if reads else None
         elif subject is not None and any(
-            (link.capability, link.target) == (fix.capability, fix.target) for link in subject.actions
+            (press.capability, press.target) == (fix.capability, fix.target) for press in subject.presses
         ):
             press = replace(fix, given={**fix.given, "next": reverse("control_plane:findings")})
         if press is not None and press.reach[0]:
@@ -377,11 +377,7 @@ def _resolved(
     adopted, diagnostics = _playbooks(finding, subject, principal, plays=isinstance(remedy, Plays))
     about = part or subject
     investigations = topology_investigation_links(subject.id) if subject else ()
-    subject_reads = tuple(
-        action
-        for action in (subject.actions if subject else ())
-        if action.effect == Effect.READ and action.method == "GET"
-    )
+    subject_reads = subject.actions if subject else ()
     wanted = _read_subject(finding, subject)
     steps = _filed(finding, _steps(finding, adopted, remedy, subject, wanted, about))
     # A remedy done outside HQ leads with where it is done, as does a press's
@@ -472,10 +468,10 @@ def _read_subject(finding: Finding, subject: TopologyNode | None) -> cadence.Con
 
     if subject is not None and subject.kind == "connection" and subject.connection_ref:
         return cadence.ControllerSweepCommand(connection_refs=(subject.connection_ref,))
-    # What it rests on before the scope its identity is kept by, which may be another's.
-    kinds = (finding.reads, finding.scope or (subject.kind_key if subject is not None else ""))
-    if kind := next(filter(observed, kinds), ""):
-        return cadence.ControllerSweepCommand(kinds=(kind,))
+    kind = finding.scope or (subject.kind_key if subject is not None else "")
+    if observed(kind):
+        # The scope its identity is kept by may be another machine's: what it rests on is read.
+        return cadence.ControllerSweepCommand(kinds=(finding.reads if observed(finding.reads) else kind,))
     if finding.affected_scopes:
         return cadence.ControllerSweepCommand(every_connection=True)
     return None

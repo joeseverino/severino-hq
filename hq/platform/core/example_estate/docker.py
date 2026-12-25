@@ -83,7 +83,7 @@ def containers():
     store(portainer.IMAGE_KIND, *(_pulled(name, image) for name, _port, image in CONTAINERS))
     store(portainer.RUNTIME_KIND, *(_runtime(name, port) for name, port, _image in CONTAINERS))
     store(portainer.VOLUME_KIND, *_volumes())
-    store(portainer.STACK_KIND, *(_stack(name) for name, _port, _image in CONTAINERS))
+    store(portainer.STACK_KIND, *(stack(name) for name, _port, _image in CONTAINERS))
     store(portainer.NETWORK_KIND, _network())
     store(portainer.ENVIRONMENT_KIND, _environment())
     _registries()
@@ -270,7 +270,9 @@ def _volumes():
     ]
 
 
-def _stack(name):
+def stack(name):
+    """The Compose project of the app ``name``, as its machine's reading holds it."""
+
     return _on_machine(
         name=name,
         source="compose",

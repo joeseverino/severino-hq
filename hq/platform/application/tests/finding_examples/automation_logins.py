@@ -6,9 +6,10 @@ from hq.domains.control_plane.observations.automation import LOGIN_KIND
 from hq.platform.core.testing import connection, declare
 
 from ...findings.steps import Do
+from ...freshness import stale_after
 from ...machines import Machine
 from ..test_app_update_approval import APPLY, applies
-from . import Example, Examples, Raised, on
+from . import NOW, Ago, Example, Examples, Raised, on
 
 BOX = "example-box"
 KEY = "ssh-ed25519 AAAAExampleRefusedLoginKey"
@@ -90,6 +91,11 @@ EXAMPLES = (
             logins(login("reached")),
             # No adopted playbook plays as the login any longer.
             logins(REFUSED, adopted=False),
+            # A machine's login last tried too long ago, whenever another's was.
+            logins(
+                {**REFUSED, "read_at": Ago(stale_after(LOGIN_KIND))},
+                login("reached") | {"machine": "example-other", "read_at": NOW},
+            ),
         ),
     ),
 )

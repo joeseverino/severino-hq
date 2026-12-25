@@ -147,7 +147,7 @@ def get_findings(**narrowing: Any) -> AgentFindings:
     """The open problems HQ found, most severe first, each with its evidence and what to do about it.
 
     `list_resource` of `health` says only whether HQ answers. The
-    `status-brief` prompt returns health and problems together.
+    `status-brief` prompt asks for health and problems together.
 
     Every action a finding carries (a press, its check, an offer, an
     investigation) is a tool call: send its `arguments` to its `tool`, with

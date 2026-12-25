@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     )
 
 # Worst first; a level not named sorts after these.
-SEVERITIES = ("critical", "high", "medium", "moderate", "low")
+SEVERITIES = ("critical", "high", "medium", "moderate", "low", "unimportant", "none")
 SERIOUS: tuple[str, ...] = ("critical", "high")
 
 
@@ -97,6 +97,11 @@ class ImageFacts:
     # None where not read.
     attested: DigestRecord | None = None
     checked: VulnerabilitiesRecord | None = None
+    # The image its labels say it was built on, by digest, where its own
+    # package list is not to be had, and what that one's publisher attached:
+    # ``checked`` is then of that list.
+    base: ImageRef | None = None
+    base_attested: DigestRecord | None = None
     # Why the registry could not be read, when it could not.
     unread: str = ""
     read_at: datetime | None = None
@@ -124,8 +129,14 @@ class ImageFacts:
         return self.aimed
 
     @property
+    def listed(self) -> DigestRecord | None:
+        """The record whose package list its findings are of: its own, or its base's."""
+
+        return self.base_attested if self.base is not None else self.attested
+
+    @property
     def packages(self) -> int:
-        return len(self.attested.packages) if self.attested is not None else 0
+        return len(self.listed.packages) if self.listed is not None else 0
 
     @property
     def compared(self) -> bool:

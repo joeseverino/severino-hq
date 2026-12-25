@@ -7,6 +7,7 @@ extension's tables cannot be named here: a derivation learns those the first
 time it reads them and keys its answers on them from then on (``derivations``).
 """
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
@@ -14,17 +15,22 @@ from typing import Any
 
 lazy from django.contrib.auth import get_user_model
 
-lazy from hq.domains.control_plane.models import UNENDED, OperationRequest
+lazy from hq.domains.control_plane.models import UNENDED, OperationLease, OperationRequest
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 
 from .derivations import derivation
+from .projection import iso
 from .readings import HEARD, Heard, judged
-lazy from . import agent_access, first_seen, github_findings
+lazy from . import agent_access, first_seen, github_estate, github_findings
+lazy from .answer_clock import reached
 lazy from .cadence import recently_used, silent_after
+lazy from .dependency_updates import updated_by
 lazy from .domains import composition
+lazy from .github_estate import Repository
 lazy from .held_answer import is_no_credential
 lazy from .hq_self import listens_at
 lazy from .read_requests import forced_reads
+lazy from .run_evidence import doing
 lazy from .security import CLI_ACTOR, CLI_INTERFACE, Principal, agent_subject
 lazy from .topology_facts import drifts
 
@@ -33,8 +39,6 @@ _CATALOG_TABLES = (
     "control_plane.ManagedResource",
     "control_plane.ProviderInventory",
     "control_plane.ProviderConnection",
-    # What the providers' events told since each reading, laid over it.
-    "control_plane.InboundFact",
     # The adopted playbooks, whose logins a machine lets in or refuses.
     "control_plane.AdoptedCatalog",
 )
@@ -94,6 +98,46 @@ def drift_near() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]]
     return drifts()
 
 
+# A repository's events tell of each run and job of every branch, and the map
+# draws the checks of an update alone, so what it draws keys it, not their rows.
+@derivation(
+    "estate.repositories_told", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
+)
+def repositories_told() -> tuple[str, ...]:
+    """What the map draws of each repository, as read and told since: its
+    head, its open updates and its deployments."""
+
+    return tuple(
+        json.dumps([each.name, each.head, *(on.model_dump_json() for on in (*each.update_pulls, *each.deployments))])
+        for each in github_estate.repositories().values()
+    )
+
+
+@derivation(
+    "estate.repositories_judged", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
+)
+def repositories_judged() -> tuple[str, ...]:
+    """What the findings, the queue and the dashboard draw of each repository
+    beside what the map does: what fails its default branch and why, the runs
+    that wait on a reviewer, the run production's release came from, what
+    updates its dependencies, and its last push."""
+
+    return tuple(json.dumps(_judged(each)) for each in github_estate.repositories().values())
+
+
+def _judged(repository: Repository) -> list[Any]:
+    checks, release = repository.checks, repository.running_run
+    return [
+        repository.name,
+        [(job, why.stored() if (why := checks.failures.get(job)) else None) for job in checks.failing],
+        [(run.label, run.url) for run in repository.failing_runs],
+        repository.waiting,
+        release.model_dump_json(exclude={"jobs", "failures"}) if release else None,
+        updated_by(False, repository),
+        iso(repository.pushed_at),
+    ]
+
+
 # What a finding says of a worker's heartbeat, of a run asked and of when it
 # was first seen moves less often than the rows each is read from, so each is
 # a compared derivation whose answer, not those rows, keys the findings
@@ -117,10 +161,42 @@ def removals_pending() -> tuple[str, ...]:
     return tuple(removals.order_by("resource__key").values_list("resource__key", flat=True).distinct())
 
 
+# A press on a certificate is offered by whether its renewal is under way.
+@derivation(
+    "estate.renewals_pending", reads=("control_plane.OperationRequest", "control_plane.OperationLease"), compared=True
+)
+def renewals_pending() -> tuple[tuple[str, str, bool], ...]:
+    """Each certificate renewal queued or claimed, its state, and whether its claim's lease ran out."""
+
+    renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW, state__in=UNENDED)
+    return tuple(
+        (str(each.pk), each.state, each.lease is not None and reached(each.lease.expires_at))
+        for each in renewals.select_related("lease").order_by("pk")
+    )
+
+
+# A worker's renewal moves its lease's end and its tasks so far, and neither moves an
+# answer: one held to a lease's end reads it again there (``derivations.as_of``),
+# and the tasks under way are said as the answer is read back (``work_runs.Doing``).
+@derivation("runs.leased", reads=("control_plane.OperationLease",), compared=True)
+def leased() -> tuple[tuple[int, bool, bool], ...]:
+    """Each claim's lease, whether it ran out, and whether a task is under way."""
+
+    leases = OperationLease.objects.order_by("pk").values_list("pk", "expires_at", "events")
+    return tuple((pk, reached(ends), bool(doing(events))) for pk, ends, events in leases)
+
+
 # A connection no probe reads stands as its event channel's heartbeat
 # (``connections.lifecycle.Use``), so the estate is keyed on their judgment.
-CATALOG_READS: tuple[str | Any, ...] = (*_CATALOG_TABLES, judgment)
-ESTATE_READS: tuple[str | Any, ...] = (*_ESTATE_TABLES, drift_near, judgment, removals_pending)
+CATALOG_READS: tuple[str | Any, ...] = (*_CATALOG_TABLES, repositories_told, judgment)
+ESTATE_READS: tuple[str | Any, ...] = (
+    *_ESTATE_TABLES,
+    repositories_told,
+    drift_near,
+    judgment,
+    removals_pending,
+    renewals_pending,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,8 +252,11 @@ def delivered() -> tuple[str, ...]:
 # record section a finding rule reads (``records.findings``).
 FINDINGS_READS: tuple[str | Any, ...] = (
     *ESTATE_READS,
+    # A run or job told of, which fails a branch before a read says so.
+    repositories_judged,
     judgment,
     "control_plane.OperationRequest",
+    leased,
     runs_asked,
     first_seen_at,
     delivered,
@@ -286,6 +365,7 @@ def _reads() -> dict[str, tuple[str, ...]]:
         "run": (
             "jobs.Job",
             "control_plane.OperationRequest",
+            "control_plane.OperationLease",
             "control_plane.OperationHost",
             "control_plane.InboundFact",
         ),

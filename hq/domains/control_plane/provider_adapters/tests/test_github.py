@@ -16,8 +16,8 @@ class AdoptionTests(SimpleTestCase):
     def test_adoption_takes_only_a_current_record(self):
         provider = PROVIDERS[github.KIND]
         behind, current = (
-            provider.record(repository="example/host", workflow=github.COMPOSE_WORKFLOW, branch="main", production=said)
-            for said in ("alpha bbbbbbb is admitted", github.CURRENT)
+            provider.record(repository="example/host", branch="main", production=said)
+            for said in ("alpha bbbbbbb is pinned", github.CURRENT)
         )
 
         self.assertFalse(provider.adopts(behind))
@@ -65,7 +65,5 @@ class PipelineReportTests(SimpleTestCase):
         # workflow_run fires for any run of the workflow it watches, a pull
         # request's included, so it can start a deploy of the wrong commit.
         self.assertEqual([path.name for path in workflows.glob("*.yml") if "workflow_run:" in path.read_text()], [])
-        self.assertIn("gh workflow run compose.yml", self.read(".github", "workflows", "ci.yml"))
-        self.assertIn('-f commit="$COMMIT"', self.read(".github", "workflows", "ci.yml"))
-        self.assertIn("gh workflow run deploy.yml", self.read(".github", "workflows", "compose.yml"))
-        self.assertIn('-f commit="$COMMIT"', self.read(".github", "workflows", "compose.yml"))
+        self.assertIn("gh workflow run deploy.yml", self.read(".github", "workflows", "ci.yml"))
+        self.assertIn('-f commit="$GITHUB_SHA"', self.read(".github", "workflows", "ci.yml"))

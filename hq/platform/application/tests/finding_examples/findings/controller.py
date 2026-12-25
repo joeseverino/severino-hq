@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, BUILT_IN_POLICY, ROLE_CLAIMS
-from hq.platform.core.testing import connection, declare
+from hq.platform.core.testing import claimed, connection, declare
 
 from ....controller import schedule_automatic_operations
 from ....findings.steps import ByHand, Do, Why
@@ -29,9 +29,8 @@ FORGET = "infrastructure.connection.remove"
 DELIVERY = "github.delivery"
 DELIVERED = {
     "repository": "example/host",
-    "workflow": ".github/workflows/compose.yml",
     "branch": "main",
-    "production": "Every extension's latest admission, confirmed on GitHub",
+    "production": "Every extension at the commit main pins, confirmed on GitHub",
 }
 UNCONFIRMED = "example.alpha: aaaaaaa is live, not yet confirmed on GitHub"
 DRIFTED = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "It answers 10.0.0.99."}]
@@ -152,10 +151,7 @@ def renewing() -> None:
         resource=ManagedResource.objects.get(kind="tls.certificate"),
         action=OperationRequest.Action.RENEW,
         idempotency_key="example-renewal",
-        state=OperationRequest.State.CLAIMED,
-        claimed_by="example-controller",
-        claimed_at=AT,
-        lease_expires_at=AT + timedelta(minutes=5),
+        **claimed(until=AT + timedelta(minutes=5)),
     )
 
 
@@ -455,7 +451,7 @@ EXAMPLES = (
             replace(
                 delivery_findings.FAILED,
                 given=lambda: (delivery_findings.FAILED.given(), reconciled()),
-                raises=(on("HQ deploys", "example.alpha: bbbbbbb is approved, production still runs aaaaaaa"),),
+                raises=(on("HQ deploys", "example.alpha: bbbbbbb is pinned, production still runs aaaaaaa"),),
             ),
             # Beneath the finding of the place that could not be reached, or of the unit that failed.
             replace(

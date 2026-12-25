@@ -394,7 +394,7 @@ def unmanaged() -> tuple[Unmanaged, ...]:
                     hostnames=service_hostnames(snapshot.kind, spec),
                     live=_live(snapshot.kind, spec),
                     record=record.stored(),
-                    observed_at=snapshot.observed_at,
+                    observed_at=snapshot.read_of(record),
                     adoptable=not provider.adoption_gap and (provider.adopts is None or provider.adopts(record)),
                     connection_ref=connection_ref,
                     observed_only=bool(provider.adoption_gap) or not manages(snapshot.kind, connection_ref),

@@ -20,6 +20,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 )
@@ -268,8 +269,9 @@ func TestAnEventIsHeldToTheContractsBounds(t *testing.T) {
 		}
 		return fact
 	}
+	most := api.MustLimit("InboundArrival", "properties", "fact", "maxProperties")
 	for _, kept := range [][]byte{
-		with("subject", strings.Repeat("é", 255)), with("subject", ""), with("fact", values(12, 512)),
+		with("subject", strings.Repeat("é", 255)), with("subject", ""), with("fact", values(most, 512)),
 	} {
 		if _, err := ReadArrival(kept); err != nil {
 			t.Errorf("%s refused: %v", kept, err)
@@ -278,7 +280,7 @@ func TestAnEventIsHeldToTheContractsBounds(t *testing.T) {
 	for _, refused := range [][]byte{
 		with("subject", strings.Repeat("a", 256)), with("event", strings.Repeat("a", 121)),
 		with("delivery_id", strings.Repeat("a", 129)), with("about", strings.Repeat("a", 256)),
-		with("fact", values(13, 1)), with("fact", values(1, 513)),
+		with("fact", values(most+1, 1)), with("fact", values(1, 513)),
 		with("fact", map[string]string{strings.Repeat("a", 65): ""}),
 	} {
 		if _, err := ReadArrival(refused); err == nil {

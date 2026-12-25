@@ -70,6 +70,8 @@ class ControlPlaneConfig(AppConfig):
             ),
             connection=lambda operation: _resource_connection(operation.resource),
             subject=lambda operation: Reference(Kind.RESOURCE, operation.resource.key),
+            # HQ's own upkeep, once ended, only ever goes (``host_work.prune_audit``).
+            unrecorded=lambda operation: operation.routine,
         )
         # An operator's choice that a record stays unmanaged, and its reversal.
         register_audit(NotManaged, "Not managed")
@@ -157,11 +159,11 @@ def _swept_kinds() -> Mapping[str, ObservationSpec]:
 def _stated_kinds() -> dict[str, StatedKind]:
     """The readings only a playbook states, by kind."""
 
-    from hq.platform.application import app_update_approval, host_recap
+    from hq.platform.application import app_releases, host_recap
 
     return {
-        app_update_approval.PULLED: app_update_approval.PULLED_KIND,
-        app_update_approval.RECEIPT: app_update_approval.RECEIPT_KIND,
+        app_releases.PULLED: app_releases.PULLED_KIND,
+        app_releases.RECEIPT: app_releases.RECEIPT_KIND,
         host_recap.RECAP: host_recap.RECAP_KIND,
     }
 

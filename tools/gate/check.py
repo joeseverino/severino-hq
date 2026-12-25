@@ -21,7 +21,6 @@ from tools.task import RefError, git, usage
 ROOT = Path(__file__).resolve().parents[2]
 
 CI = ".github/workflows/ci.yml"
-COMPOSE = ".github/workflows/compose.yml"
 DEPLOY = ".github/workflows/deploy.yml"
 # Deploy waits for an approval this gate comes before.
 PASSING = {"success", "skipped", "neutral"}
@@ -57,22 +56,15 @@ class Summary:
         self.add("passed" if gate() else "FAILED", Step(label))
 
 
-def trial(run: dict) -> bool:
-    """Whether a run is of a push to a branch other than main: the gates alone, with no image built or composed."""
-
-    return run["event"] == "push" and run["head_branch"] != "main"
-
-
 def gh(*args: str) -> str:
     return subprocess.run(["gh", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
 class GitHub:
-    """What GitHub ran on one commit, read until all of it has finished. A
-    trial run counts where no pull request ran the commit, and never for a release."""
+    """What GitHub ran on one commit, read until all of it has finished."""
 
-    def __init__(self, sha: str, repository: str, *, release: bool = False):
-        self.sha, self.repository, self.release = sha, repository, release
+    def __init__(self, sha: str, repository: str):
+        self.sha, self.repository = sha, repository
         self.api = API()
         self.runs: list[dict] = []
         self.checks: list[dict] = []
@@ -82,16 +74,14 @@ class GitHub:
             f"repos/{self.repository}/actions/runs?head_sha={self.sha}&per_page=100", "workflow_runs"
         )
         newest: dict[str, dict] = {}
-        for item in sorted(listed, key=lambda item: (not trial(item), item["created_at"])):
+        for item in sorted(listed, key=lambda item: item["created_at"]):
             item["path"] = item["path"].split("@", 1)[0]
-            if item["path"] != DEPLOY and not (self.release and trial(item)):
+            if item["path"] != DEPLOY:
                 newest[item["path"]] = item
         self.runs = sorted(newest.values(), key=lambda item: item["path"])
-        unread = {item["check_suite_id"] for item in listed if trial(item) and item not in self.runs}
-        checks = self.api.pages(
+        self.checks = self.api.pages(
             f"repos/{self.repository}/commits/{self.sha}/check-runs?filter=latest&per_page=100", "check_runs"
         )
-        self.checks = [item for item in checks if item["check_suite"]["id"] not in unread]
 
     def ci(self) -> dict | None:
         return next((item for item in self.runs if item["path"] == CI), None)
@@ -102,9 +92,7 @@ class GitHub:
         waiting = []
         ci = self.ci()
         if ci is None:
-            waiting.append("no CI run on this commit" + " of main or a pull request" * self.release)
-        elif ci["event"] == "push" and not trial(ci) and not any(item["path"] == COMPOSE for item in self.runs):
-            waiting.append("CI's Release has not started Compose")
+            waiting.append("no CI run on this commit")
         running = [item for item in self.runs if item["status"] != "completed"]
         waiting += [f"{item['path']} is {item['status']}" for item in running]
         waiting += [
@@ -154,17 +142,15 @@ class GitHub:
         return lines[0] if lines else f"gh exited {watched.returncode}"
 
     def passed(self) -> bool:
-        # CI concludes success only when its verdict job (Ready, or Release on main)
-        # passed, or on a trial every job it ran, and on main the Compose it starts must pass too.
+        # CI concludes success only when every job it ran did: on a pull request Ready
+        # with them, and on main the composition it releases.
         ok = True
         for item in self.runs:
             print(f"  {item.get('conclusion') or '-'}  {item['path']} ({item['event']}, run {item['id']})")
         for item in self.checks:
             print(f"  {item.get('conclusion') or '-'}  {item['name']}")
         if any(
-            item.get("conclusion") != "success"
-            if item["path"] in (CI, COMPOSE)
-            else item.get("conclusion") not in PASSING
+            item.get("conclusion") != "success" if item["path"] == CI else item.get("conclusion") not in PASSING
             for item in self.runs
         ):
             print("  a workflow run did not pass")
@@ -190,7 +176,7 @@ def checked_commit() -> str:
     return upstream if git("rev-parse", "HEAD^{tree}") == git("rev-parse", f"{upstream}^{{tree}}") else ""
 
 
-def github_gates(*, release: bool = False) -> bool:
+def github_gates() -> bool:
     sha = checked_commit()
     if not sha:
         print(
@@ -201,7 +187,7 @@ def github_gates(*, release: bool = False) -> bool:
     if [sha] != git("rev-parse", "HEAD"):
         print(f"HEAD's tree is the upstream tip's, {sha[:12]}, which GitHub checked.")
     repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").strip()
-    github = GitHub(sha, repository, release=release)
+    github = GitHub(sha, repository)
     deadline = time.monotonic() + int(os.environ.get("CHECK_REMOTE_TIMEOUT", "3600"))
     try:
         if not github.settle(deadline, int(os.environ.get("CHECK_REMOTE_POLL", "30"))):
@@ -226,7 +212,7 @@ def main() -> int:
             summary.add("passed", Step(f"committed tree at {head}"))
 
     if asked.switch("remote"):
-        summary.check("every GitHub check on this commit", lambda: github_gates(release=release))
+        summary.check("every GitHub check on this commit", github_gates)
         if release:
             # CI reads the advisories only where a change moves a lock.
             summary.command("today's advisories", ["mise", "run", "lint:audit"])

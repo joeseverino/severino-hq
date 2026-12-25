@@ -3,11 +3,13 @@ reviewed, and then applies the merge's commit through the adopted playbook
 that applies app updates, as that person, once. Each step that ends badly says so on the
 update, and stops what comes after it."""
 
+from itertools import pairwise
 from types import SimpleNamespace
 
 from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from pydantic import MISSING
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
@@ -20,6 +22,8 @@ from ..approvals import APPROVE as APPROVE_HELD
 from ..capabilities import enveloped, refusal, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..machines import Machine
+from ..quoted import Quoted
+from ..resource_operations import REFUSED, THEN
 from ..security import Capability, Principal
 from .consent import decided, pressed
 from .procedures import APPROVER, AT_REVISION, Supply, manifest, text
@@ -35,6 +39,8 @@ CONTROLLER = "controller-example"
 WORKER = "worker-example"
 HEAD = "f" * 40
 MERGED = "c" * 40
+# What the machine last applied.
+APPLIED = "e" * 40
 # A failed task's message as a playbook may write it, with the record it held.
 STOPPED = "The host did not apply it: {'apps': [{'project': 'app', 'result': 'failed'}]}"
 PERSON = Principal("example-operator", "web", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
@@ -48,12 +54,44 @@ def applies(hosts=(APP,), **fields):
     return manifest(id=APPLY, **{"inputs": AT_REVISION, **fields}, hosts=hosts, fixes=("container-image-update",))
 
 
-def receipt(revision=MERGED, *, last=MERGED, ok=True, apps=()):
+def receipt(revision=MERGED, *, last=MERGED, ok=True, unit="success", apps=()):
     """What the applier states of the machine's last pull beside ``revision``,
-    and each app it released when that pull was of it."""
+    with the apps the machine releases, and each app it released when that pull was of it."""
 
-    readings = {"apps.receipt": [{"revision": revision, "last_attempt": last, "ok": ok}]}
+    pull = {"revision": revision, "last_attempt": last, "ok": ok, "unit_result": unit}
+    readings = {"apps.receipt": [{**pull, "releases": sorted({each["project"] for each in apps})} if apps else pull]}
     return {"readings": {APP: {**readings, **({"apps.pull": list(apps)} if apps else {})}}}
+
+
+def last_pull(*names):
+    """The machine's last pull, which released each app of ``names`` at ``APPLIED``."""
+
+    from ..automation_runs import resource_key
+
+    OperationRequest.objects.create(
+        resource=ManagedResource.objects.get(key=resource_key(APPLY)),
+        action=OperationRequest.Action.RUN,
+        state=OperationRequest.State.SUCCEEDED,
+        completed_at=timezone.now(),
+        requested_actor=PERSON.actor,
+        requested_interface=PERSON.interface,
+        idempotency_key="example-last-pull",
+        input={"parameters": {"revision": APPLIED}},
+        result={"stated": receipt(apps=[{"project": name, "result": "ok", "changed": False} for name in names])},
+    )
+
+
+def on_branch(*landed, **held):
+    """The app's repository with each commit ``landed``, newest first, that
+    changed the app since the machine's last pull, and its ``held`` fields."""
+
+    history = [
+        {"sha": sha, "subject": "Change app", "parents": [parent], "apps": ["app"]}
+        for sha, parent in pairwise((*landed, APPLIED))
+    ]
+    history.append({"sha": APPLIED, "apps": ["app"]})
+    head = {"sha": history[0]["sha"]}
+    github(compose=["compose/app/compose.yaml"], updater=UPDATER, head=head, history=history, **held)
 
 
 def stopped(task=REFUSED_TASK, message=REFUSED_SAID):
@@ -188,6 +226,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(
             {fact.label: fact.said.text for fact in shown.facts},
             {
+                "Commits unknown": "Every app on example-box",
                 "Interrupts resolving": "hq.example.com",
                 "Interrupts routing": "wiki.example.com",
                 "Interrupts serving": "wiki.example.com",
@@ -199,15 +238,13 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("Interrupts resolving hq.example.com", page.context["view"].container.state.approval.said)
 
     def test_a_card_names_every_other_app_its_pull_releases_and_a_merge_of_one_more_stales_it(self):
-        from django.utils import timezone
-
         from hq.platform.core.testing import declare, operator
 
         from ..approval_review import change_said, preview
         from ..attention import INFRASTRUCTURE, raised
 
-        # Two apps run beside the update's own, and the machine's last pull named web, never kuma.
-        machine = declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
+        # Two apps run beside the update's own, and the machine states it releases web, never kuma.
+        declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
         spec = {"host": APP, "name": "web", "connection_ref": "example-portainer", "serves_ports": [8080]}
         declare("example-box-web", "portainer.container", spec)
         spec = {"domain_names": ["web.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.5"}
@@ -215,23 +252,19 @@ class ApproveUpdateTests(TestCase):
         names = ("app", "web", "kuma")
         files = [{"host": APP, "name": name, "config_files": [f"/srv/apps/{name}/compose.yaml"]} for name in names]
         store("portainer.compose_project", *files)
-        OperationRequest.objects.create(
-            resource=machine,
-            action=OperationRequest.Action.RUN,
-            state=OperationRequest.State.SUCCEEDED,
-            completed_at=timezone.now(),
-            requested_actor=PERSON.actor,
-            requested_interface=PERSON.interface,
-            idempotency_key="example-last-pull",
-            result={
-                "stated": receipt(apps=[{"project": name, "result": "ok", "changed": False} for name in names[:2]])
-            },
-        )
+        last_pull(*names[:2])
 
-        def on_main(head=MERGED, pulls=(), **pins):
+        def on_main(*landed, pulls=(), since=APPLIED, **pins):
+            shas = [*(f"{index:040x}" for index, _app in enumerate(landed)), MERGED, since]
+            history = [
+                {"sha": sha, "subject": f"Change {app}", "parents": [parent], "apps": [app]}
+                for (sha, parent), app in zip(pairwise(shas), [*landed, "kuma"], strict=True)
+            ]
+            history.append({"sha": since, "apps": list(names)})
             images = [{"path": f"compose/{name}/compose.yaml", "image": image} for name, image in pins.items()]
             compose = [f"compose/{name}/compose.yaml" for name in names]
-            github(compose=compose, compose_images=images, head={"sha": head}, updater=UPDATER, pull_requests=pulls)
+            repository = {"compose": compose, "compose_images": images, "head": {"sha": shas[0]}, "history": history}
+            github(**repository, updater=UPDATER, pull_requests=pulls)
 
         def held():
             return ApprovalRequest.objects.latest("created_at")
@@ -252,6 +285,29 @@ class ApproveUpdateTests(TestCase):
         reached = {"Also releases": "web 1.1.0", "Interrupts serving": "web.example.com"}
         self.assertEqual(facts(), reached)
         self.assertIn("also releases web", change_said(held()))
+
+        # A commit to an app it never releases moves nothing; one to an app it
+        # does, its pin where it was, stales the ask and is named in the next.
+        on_main("kuma", pulls=opened, **others)
+        waiting = held().pk
+        self.press(principal=AGENT, key="example-approve-still")
+        self.assertEqual(held().pk, waiting)
+        on_main("web", "kuma", pulls=opened, **others)
+        self.assertEqual(decided(held()), ApprovalRequest.State.STALE)
+        self.press(principal=AGENT, key="example-approve-commit")
+        self.assertEqual(facts(), {**reached, "Applies": "1 commit"})
+        (commit,) = (each for fact in preview(held()).facts if fact.label == "Applies" for each in fact.detail)
+        self.assertIsInstance(commit.label, Quoted)
+        self.assertEqual((commit.label, commit.detail), ("Change web", "web"))
+        # So does a run of the playbook at that commit, asked for by itself.
+        asked = {"parameters": {"revision": f"{0:040x}"}, "hosts": [APP]}
+        ran = enveloped(run_capability(APPLY_RUN, asked, principal=AGENT, idempotency_key="example-run"))
+        self.assertEqual(ran["status"], "awaiting_approval", ran)
+        self.assertEqual(facts(), {"Applies": "1 commit"})
+        # Last released before the history HQ holds, it says it cannot tell.
+        on_main(pulls=opened, since="9" * 40, **others)
+        self.press(principal=AGENT, key="example-approve-unknown")
+        self.assertEqual(facts(), {**reached, "Commits unknown": "2 apps"})
 
         # The update's own merged on GitHub too, its apply says the same.
         on_main(app=PINNED, **others)
@@ -364,10 +420,10 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual((deployment.spec["run"], deployment.spec["state"], asks.all().count()), (run, "failure", 2))
 
         # What GitHub's event says of it is what the apply step reads.
+        self.merged_on_main()
         said = {"environment": APP, "run": run, "state": "failure"}
         for fact in ({**said, "run": "0" * 36}, said):
             told("example/alpha", "deployment_status.created", MERGED, fact)
-        self.merged_on_main()
         steps = {step.title: step for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
         (part,) = steps["Apply"].parts
         self.assertEqual((part.title, part.standing.state), (APP, "failed"))
@@ -376,7 +432,7 @@ class ApproveUpdateTests(TestCase):
     def test_an_apply_s_deployment_reads_its_own_ask_after_a_later_apply_asks_on_its_machine(self):
         from django.utils import timezone
 
-        from ..app_update_deployments import asked, deployed
+        from ..app_release_runs import ask_deployment, deployed
 
         self.merged()
         first = self.started()
@@ -392,14 +448,14 @@ class ApproveUpdateTests(TestCase):
             idempotency_key="example-later-apply",
             input={**first.input, "parameters": {"revision": "d" * 40}},
         )
-        asked(later, "success")
+        ask_deployment(later, (APP,))
 
         self.assertEqual([(part.title, part.standing.state) for part in deployed(first)], [(APP, "done")])
 
     def test_a_deployment_hq_refuses_to_ask_for_as_its_apply_starts_is_said_on_the_apply(self):
         from django.test import override_settings
 
-        from ..app_update_deployments import deployed
+        from ..app_release_runs import deployed
 
         self.merged()
         # A run page no deployment's log may link, so GitHub is asked for none.
@@ -481,6 +537,21 @@ class ApproveUpdateTests(TestCase):
                 self.assertFalse(self.standing().taken)
                 transaction.set_rollback(True)
 
+    def test_a_commit_that_lands_before_the_merge_is_never_applied_on_its_approval(self):
+        last_pull("app")
+        named, late, opened = "1" * 40, "2" * 40, {"pull_requests": [pull(moves=[moved()])]}
+        for onto, applied in ((named, True), (late, False), ("", False)):
+            with self.subTest(onto=onto), transaction.atomic():
+                on_branch(named, **opened)
+                self.press()
+                on_branch(late, named, **opened)
+                merge = self.settle(status={"merge_sha": MERGED, "onto": onto})
+
+                self.assertEqual(self.applies().exclude(idempotency_key="example-last-pull").exists(), applied)
+                said = str((merge.result.get(THEN) or {}).get(REFUSED, ""))
+                self.assertEqual("commits its approval did not name" in said, not applied)
+                transaction.set_rollback(True)
+
     def test_a_failed_apply_reads_what_it_left_and_is_applied_at_main_in_one_press(self):
         from hq.domains.control_plane.models import ReadRequest
 
@@ -537,7 +608,11 @@ class ApproveUpdateTests(TestCase):
         # The commits since the last that changed its directory, the head first.
         for commits, tone in ((("d" * 40, MERGED, "e" * 40), "good"), (("d" * 40, "e" * 40), "attention")):
             with self.subTest(tone):
-                built(head={"sha": commits[0]}, builds=[{"app": "thumb", "commits": list(commits)}])
+                history = [
+                    {"sha": sha, "parents": [parent], "apps": ["thumb"] if sha == "e" * 40 else []}
+                    for sha, parent in pairwise((*commits, "9" * 40))
+                ]
+                built(head={"sha": commits[0]}, history=history)
                 page = self.client.get(reverse("control_plane:detail", args=["example-box-thumb"]))
                 container = page.context["view"].container
                 _known, row = standing_cells(container.item)
@@ -564,16 +639,30 @@ class ApproveUpdateTests(TestCase):
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
         self.assertIsNotNone(self.act(page.context["view"].container))
 
-    def test_an_apply_that_did_not_release_every_app_never_stands_applied_nor_quotes_its_failed_task(self):
-        for result, success in (("rolled_back", True), ("failed", False)):
-            with self.subTest(result), transaction.atomic():
+    def test_an_apply_that_did_not_end_well_never_stands_applied_and_an_app_it_released_stays_released(self):
+        from ..app_release_runs import applied_at
+
+        for result, unit, success in (
+            ("rolled_back", "exit-code", True),
+            ("failed", "exit-code", False),
+            ("ok", "exit-code", True),
+            ("ok", "exit-code", False),
+            # Its start was refused: only the task's own message says so.
+            ("ok", "success", False),
+        ):
+            with self.subTest(result, unit=unit, success=success), transaction.atomic():
                 self.merged()
                 app = {"project": "app", "result": result, "changed": True}
                 events = () if success else stopped("Require the pull released every app", STOPPED)
-                self.worked(success=success, events=events, stated=receipt(ok=False, apps=[app]))
+                # An app is released once every service of it is.
+                stated = receipt(ok=result == "ok", unit=unit, apps=[{**app, "service": "web", "result": "ok"}, app])
+                self.worked(success=success, events=events, stated=stated)
 
                 standing = self.standing()
                 self.assertNotEqual(standing.tone, "good")
                 self.assertNotIn("applied", standing.words.lower())
-                self.assertNotIn(STOPPED, standing.words)
+                self.assertEqual(STOPPED in standing.words, unit == "success", standing.words)
+                self.assertEqual("exit-code" in standing.words, result == "ok" and unit != "success", standing.words)
+                self.assertEqual(applied_at(APP, "app"), MERGED if result == "ok" else "")
+                self.assertEqual(ManagedResource.objects.get(kind="github.deployment").spec["state"], "failure")
                 transaction.set_rollback(True)
