@@ -67,6 +67,8 @@ RULE = "login-refused"
 # authorized since shows within the hour, and one refused try an hour never
 # trips a host's ban on failed logins.
 UNTIL_LET_IN = timedelta(hours=1)
+# The longest a run asked before a try waits its turn and still ends since it.
+WAITED = timedelta(days=1)
 # Why a run is refused before it starts while a machine it logs in to refuses its login.
 LOGIN_REFUSED = worded("A machine this runs on refuses the login it plays as. Authorize its key there first.")
 
@@ -110,8 +112,13 @@ def next_try() -> datetime:
     successes = (each.status.last_success for each in records_of(HostRenderStatusRecord) if each.status)
     if any(each and each.rendered_at and each.rendered_at > tried for each in successes):
         return now
+    # By when each was asked, as the table is indexed: one that waited longer than that for its turn is met by
+    # the reading's own clock.
     ran = OperationRequest.objects.filter(
-        action=OperationRequest.Action.RUN, claimed_at__isnull=False, completed_at__gt=tried
+        action=OperationRequest.Action.RUN,
+        created_at__gt=tried - WAITED,
+        claimed_at__isnull=False,
+        completed_at__gt=tried,
     )
     if any(
         (playbook := manifest_of(asked)) is not None and playbook.effect.changes and not asked.get(CHECK)

@@ -7,6 +7,7 @@ from typing import Any
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ReadRequest
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import inventory_testing
@@ -42,6 +43,9 @@ def read_again(**which: Any) -> None:
 
     now = timezone.now()
     ProviderInventory.objects.filter(**which).update(observed_at=now, read_at=now)
+    if ProviderInventory.objects.filter(kind=REPOSITORY_KIND).filter(**which).exists():
+        # A repository's record names its own read, which its events are told since.
+        amend(REPOSITORY_KIND, change={"read_at": now.isoformat()})
     ReadRequest.objects.filter(**which).delete()
 
 
