@@ -44,7 +44,7 @@ from hq.platform.application.printable import format_html
 from hq.platform.application.tables import Cell, DataTable, Piece, Region, Said
 from hq.platform.application.url_query import with_query
 from hq.platform.application.where_it_runs import named_links
-from hq.platform.core.drawn_values import Drawing, block, joined, lone_link, safe, value_html
+from hq.platform.core.drawn_values import Drawing, as_read, block, joined, lone_link, safe, value_html
 from hq.platform.core.part_examples import pages
 from hq.platform.core.template_parts import Part, Purpose, enclosed, placed, slotted
 from hq.platform.core.templatetags.action_tags import button
@@ -148,7 +148,7 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
         case Steps():
             return placed(STEPS, context, of=body.of, listed=body.offered)
         case Readout():
-            return format_html('<pre tabindex="0">{}</pre>', body.text)
+            return as_read(body.text)
         case Words():
             return Drawing(context).included("partials/_linked_text.html", parts=named_links(body.text))
         case Notice():

@@ -187,6 +187,8 @@ def value_html(
 
     drawn = _named(value, cell, drawing, own=own, later=later)
     gist = value.shows == "gist"
+    if value.whole:
+        drawn = safe('<span class="whole">', drawn, "</span>")
     if value.aloud:
         drawn = format_html(
             '<span aria-hidden="true">{}</span><span class="visually-hidden">{}</span>', drawn, value.aloud
@@ -268,6 +270,12 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: Drawing, *, later: bool
     if cell is not None and cell.cell.says_nothing and not cell.quiet:
         return empty_value()
     return SafeString()
+
+
+def as_read(text: str) -> SafeString:
+    """Text shown as it was read, each space kept, in a box that scrolls."""
+
+    return format_html('<pre tabindex="0">{}</pre>', text)
 
 
 def in_code(value: Cell) -> bool:

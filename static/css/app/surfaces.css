@@ -433,11 +433,16 @@
    distance from what they lead. A card laid out in a row, alone on its
    page or following a job, and a body in its grid's tracks, space their own. */
 :where(.card:not([data-alone], .job-progress, .section-tracks > *, :has(> .identity + .facts-band:last-child)), .modal-panel, :is(.card, .modal-panel) > :is(div, form):not([class])) > :nth-child(n + 2 of :where(:not(dialog, .visually-hidden, [hidden], [type="hidden"]))):not(:where(p:not(.section-foot), h1, h2, h3, .modal-head) + *) { margin-block-start: var(--stack-gap); }
-/* A reading a section holds (raw JSON, a provider's readout) has paths of any
-   length: wrapped, so only its height scrolls and never the page sideways. */
-.section-body > pre { max-block-size: 18rem; white-space: pre-wrap; }
+/* A reading a section or a row's open line holds (raw JSON, a diff) has paths
+   of any length: wrapped, so only its height scrolls and never the page sideways. */
+:is(.section-body, .row-below) > pre { max-block-size: 18rem; white-space: pre-wrap; }
 /* A folded section's mark stands inside the content edge, where a phone's
-   gutter cannot cut it, and as close to its heading as a details' mark is. */
-details.section.section-fold > summary.section-head::before { margin-inline-end: calc(var(--space-1) - var(--space-6)); }
+   gutter cannot cut it, in a column of its own beside the heading's first
+   line: the head is inset by a frame's own side and the mark stands in that
+   inset, asking nothing of the row. So no heading wraps away from it, a
+   framed fold's heading starts where every section's does, and what takes
+   the next line starts under the heading's words. */
+details.section.section-fold > summary.section-head { padding-inline-start: var(--section-side); }
+details.section.section-fold > summary.section-head::before { inline-size: var(--section-side); margin-inline: calc(-1 * var(--section-side)) calc(-1 * var(--space-6)); }
 
 }

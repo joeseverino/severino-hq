@@ -2680,8 +2680,10 @@ every machine's text of one run together is at most `PreviewText`'s
 `maxLength` bytes, each kept whole or left out whole and said. HQ keeps each
 on its machine's row of the run (`OperationHost.preview`), never in the
 result, so a list of runs never reads it; the `runs` read carries it whole,
-line by line, and the run's page draws it under Changes, folded at each
-header Ansible prints (`run_preview.MachinePreview`).
+line by line, and the run's page draws it under Changes as a list: each play
+that took a step a group, each step (a task, a handler) a row that opens onto
+what it wrote, and what the run wrote around them folded beneath
+(`run_preview.MachinePreview`).
 
 Their security property: a run
 states nothing about a machine it was not asked on. The worker drops what a

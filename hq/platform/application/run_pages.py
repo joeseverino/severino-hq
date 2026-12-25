@@ -17,19 +17,19 @@ from .instance_rows import way
 from .labels import Listed
 from .linked import Linked
 from .moments import moment
-from .page_body import Body, History, Readout, Section
+from .page_body import History, Readout, Section
 from .pages import offered
 from .pieces import Partial
 from .playbook_about import reading_words
 from .quoted import Quoted
 from .references import Kind
 from .routes import reverse
-from .run_evidence import RunEvidence
-from .run_preview import MachinePreview, Part
+from .run_evidence import RunEvidence, TaskOutcome
+from .run_preview import MachinePreview, Play, Step
 from .run_reads import evidence_of
 from .security import web_principal
 from .sequences import named
-from .tables import Cell, Fact, Piece
+from .tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, names
 from .work_runs import shown_result, worked_for
 lazy from .instances import workflow_of
 
@@ -98,17 +98,51 @@ def changes(record: Mapping[str, Any]) -> tuple[Section, ...]:
 
 
 def _changes(host: str, lines: tuple[str, ...], *, named: bool) -> Section:
-    """What the run's playbook wrote of what it changes on ``host``, folded at each task."""
+    """What the run's playbook wrote of what it changes on ``host``: a row for
+    each step that changes something or failed, then the rest it wrote, folded
+    but where no step did and it wrote no recap: it stopped before it had one,
+    and the rest says why."""
 
+    wrote = MachinePreview(lines)
     machine = Cell(parts=Listed(Cell.of(entity_link("machine", host))), fit=True) if named else Cell()
-    return Section("Changes", (machine, *map(_part, MachinePreview(host, lines).parts)))
+    around = Readout(wrote.around)
+    if not (wrote.plays or wrote.recap):
+        return Section("Changes", (machine, around))
+    several = len(wrote.machines) > 1
+    return Section(
+        "Changes",
+        (
+            machine,
+            DataTable(
+                "Changes",
+                (Field("Step"), Field("Outcome", kind="status")),
+                groups=tuple(_play(play, several=several) for play in wrote.plays),
+                headed=False,
+                region={"empty": "No changes."},
+            ),
+            Section("Other output", around, folded=True),
+            Section("Recap", Readout(wrote.recap), folded=True),
+        ),
+        counted=tuple(step for step in wrote.steps if step.changes),
+    )
 
 
-def _part(part: Part) -> Body:
-    wrote = Readout("\n".join(part.lines))
-    if not part.name:
-        return wrote
-    return Section(part.name, wrote, aside=part.outcome, folded=True) if part.lines else Cell(part.name, name=True)
+def _play(play: Play, *, several: bool) -> Group:
+    """The steps of ``play`` under its name, how many change something beside
+    it. Of ``several`` machines, those its steps change alike are said there
+    too, and a step's own only where they are others."""
+
+    def row(step: Step) -> Row:
+        machines = names(step.machines) if several and step.machines != play.machines else None
+        name = Cell(Quoted(step.name), name=True, parts=Listed(machines), below=(Below("", readout=step.text),))
+        return Row((name, Cell() if step.outcome is TaskOutcome.CHANGED else Cell.state(step.outcome)))
+
+    return Group(
+        play.name,
+        tuple(map(row, play.steps)),
+        counted=tuple(step for step in play.steps if step.changes),
+        shares=names(play.machines) if several else Listed(),
+    )
 
 
 def workflow_for(work: OperationRequest | ApprovalRequest, *, user: Any) -> EntityLink | None:

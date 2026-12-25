@@ -126,11 +126,13 @@ def _mark(*parts: Any, data: Mapping[str, str] = frozendict(), **options: Any) -
 @dataclass(frozen=True, slots=True)
 class Below:
     """A block its row shows only on its open line: under its label, or,
-    with none, whole before the labeled ones. Each line one value."""
+    with none, whole before the labeled ones. Each line one value, then text
+    shown as it was read, each space kept (a diff, a log)."""
 
     label: str
-    lines: tuple[Cell, ...]
+    lines: tuple[Cell, ...] = ()
     _: KW_ONLY
+    readout: str = field(default="", metadata=QUOTED)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -166,6 +168,8 @@ class Cell:
     # linked page cannot reach back through window.opener.
     external: bool = False
     muted: bool = False
+    # A name its line moves whole to the next rather than break inside.
+    whole: bool = False
     # An entity mention, rendered through the link builder's answer.
     link: EntityLink | None = None
     # In bold: a word its row stresses. The column that names each row draws
@@ -533,6 +537,14 @@ def codes(names: Iterable[str | EntityLink]) -> Cell:
     return Cell(parts=Listed(*said, join="spaced"))
 
 
+def names(each: Iterable[str]) -> Listed[Cell]:
+    """Names in the muted voice, a comma between them, their line breaking only between two."""
+
+    *first, last = each or ("",)
+    said = (*(Cell(name, muted=True, whole=True, after=",") for name in first), Cell(last, muted=True, whole=True))
+    return Listed(*(cell for cell in said if cell.text), join="spaced")
+
+
 def quiet(text: str) -> tuple[Cell, ...]:
     """A muted note beneath a value, or after it in a run, or none where it says nothing."""
 
@@ -757,8 +769,11 @@ class Group:
     label: str
     rows: tuple[Row, ...]
     _: KW_ONLY
-    # Its heading says how many things its rows show (``things``).
-    counted: bool = False
+    # Its heading says how many things its rows show (``things``), or counts
+    # the things themselves where its rows are not what is counted.
+    counted: bool | tuple[Any, ...] = False
+    # What holds for its rows alike, said once beside its name.
+    shares: Listed[Cell] = field(default_factory=Listed)
     folds: str = ""
     href: str = ""
     attention: bool = False
@@ -780,7 +795,8 @@ class Group:
     def count(self) -> int | None:
         """What its heading counts, when it counts."""
 
-        return len(self.things) if self.counted else None
+        counted = self.things if self.counted is True else self.counted
+        return None if counted is False else len(counted)
 
     @property
     def says_more(self) -> bool:
@@ -788,7 +804,7 @@ class Group:
         a name that is not only their count, where they are dealt with, a
         weight, or the fold it opens."""
 
-        return not self.counted or bool(self.href or self.attention or self.folds)
+        return self.counted is not True or bool(self.href or self.attention or self.folds or self.shares)
 
 
 # What would fill an empty table: the connection that reads it, or its page's own lead action.

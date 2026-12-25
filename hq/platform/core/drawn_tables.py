@@ -26,6 +26,7 @@ from hq.platform.application.tables import Below, Cell, DataTable, Group, Row
 from hq.platform.core.drawn_values import (
     SHOWN,
     Drawing,
+    as_read,
     bare,
     block,
     fitted,
@@ -140,6 +141,8 @@ class DrawnGroup:
     group: Group
     rows: list[DrawnRow]
     across: int
+    # What its rows share, drawn.
+    shares: SafeString = field(default_factory=SafeString)
 
 
 def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
@@ -179,6 +182,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
         _mark(alike.row, width, drawing, sorts=laid.sorts)
         alike.pieces, alike.sorts = (alike.row.drawn or "").split(_SLOT), laid.sorts
     for group in groups:
+        group.shares = joined(Cell(), SafeString(), group.group.shares, None, drawing)
         for row in group.rows:
             if row.alike is not None:
                 row.drawn = row.alike.filled(row.row)
@@ -386,11 +390,13 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
     return drawn_row
 
 
-def _is_one_place(cells: list[DrawnCell]) -> bool:
-    """Whether a short list's row holds nothing to press but its name's link."""
+def _presses_held(cells: list[DrawnCell]) -> list[bool]:
+    """Each thing to press a row's cells hold, by whether it is the row's name.
+    A short list's row that holds its name's link alone, or nothing but the
+    toggle of its open line, is one target whole."""
 
     held = [value for cell in cells for value in values(cell.cell)]
-    links = [
+    return [
         each.name
         for each in held
         if each.url
@@ -401,7 +407,6 @@ def _is_one_place(cells: list[DrawnCell]) -> bool:
         or each.tip
         or (each.status and each.status.options.get("href"))
     ]
-    return links == [True]
 
 
 def _name(cell: Cell, *, headed: bool) -> Cell:
@@ -458,7 +463,7 @@ def _mark(row: DrawnRow, width: int, drawing: Drawing, *, sorts: bool) -> None:
         attributes.append(format_html(' id="{}" data-folds', row.row.folds))
     if row.row.folded:
         attributes.append(format_html(' data-folded="{}"', row.row.folded))
-    if row.short and not row.facts.detail and _is_one_place(row.cells):
+    if row.short and _presses_held(row.cells) == ([] if row.facts.detail else [True]):
         attributes.append(" data-whole")
     if row.row.emphasized:
         attributes.append(" data-emphasized")
@@ -471,15 +476,22 @@ def _mark(row: DrawnRow, width: int, drawing: Drawing, *, sorts: bool) -> None:
         row.drawn = safe("<tr", row.attributes, ">", *(cell.drawn for cell in row.cells), "</tr>")
     if row.facts.detail:
         row.detail, blocks, entries = row.facts.detail
-        row.blocks = [block(moved.content.lines, None, drawing) for moved in blocks if isinstance(moved.content, Below)]
+        row.blocks = [_below(moved.content, drawing) for moved in blocks if isinstance(moved.content, Below)]
         row.entries = [
-            (moved.content.label, block(moved.content.lines, None, drawing))
+            (moved.content.label, _below(moved.content, drawing))
             for moved in entries
             if isinstance(moved.content, Below)
         ]
         row.entries += [
             (piece.words, drawing.included(piece.partial, **piece.context)) for piece in pieces(row.row.evidence)
         ]
+
+
+def _below(kept: Below, drawing: Drawing) -> SafeString:
+    """A block of a row's open line: its lines, then its text as it was read."""
+
+    lines = block(kept.lines, None, drawing) if kept.lines or not kept.readout else SafeString()
+    return safe(lines, as_read(kept.readout)) if kept.readout else lines
 
 
 def _attributes(facts: CellFacts, role: str, own: str = "", sort: str = "") -> SafeString:
@@ -515,8 +527,8 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         longest=max([line, *lines]),
         controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
-        # A block with no lines would open a line that draws nothing.
-        moved=[Moved("below", block.label or None, block) for block in cell.below if block.lines],
+        # A block with nothing in it would open a line that draws nothing.
+        moved=[Moved("below", block.label or None, block) for block in cell.below if block.lines or block.readout],
         holds={
             SHOWN[part.shows]
             for part in (cell, *cell.parts, *cell.lines)

@@ -895,6 +895,18 @@ ROW_GROUP = Example(
                     counted=True,
                 ),
                 tables.Group("Example other group", (tables.Row((Cell("example-host-03"),)),), counted=True),
+                # It counts what its rows are not, and says once what they share.
+                tables.Group(
+                    "Example play with a name longer than a phone is wide",
+                    (
+                        tables.Row(
+                            (Cell("Install the example files", below=(tables.Below("", readout="-old\n+new"),)),)
+                        ),
+                        tables.Row((Cell("Check the example files"),)),
+                    ),
+                    counted=("Install the example files",),
+                    shares=tables.names(("example-host-01", "example-host-02")),
+                ),
             ),
         )
     },

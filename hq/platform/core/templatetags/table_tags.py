@@ -185,10 +185,14 @@ ROW_GROUP = Part(
     Rows that belong to sections share one table as a `tbody` per group, headed by
     its `Group`'s label and count, which spans every column the headings declare. They are never
     two tables kept aligned by hand. A table's only group is headed only where its heading says more
-    than its rows (`Group.says_more`): uncounted, or with a link, a weight or a fold.
+    than its rows (`Group.says_more`): uncounted, or with a link, a weight or a fold. A group
+    whose rows are not what it counts is given the things themselves (`counted=`, a run's steps
+    that change something among all it took), and what holds for its rows alike (the machines
+    each changed) is said once beside its name (`shares=`), never on each row.
 
     Rows that belong under one row name it (`data-folded`) and show while it is open
-    (`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show.
+    (`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show,
+    and so does each row's open line.
     A group folded away is `Group(folds=<id>)`, its rows naming that id.
     """,
     about="The heading row of one group of a table's rows, first in its `tbody`: its name and how many rows.",
