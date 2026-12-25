@@ -145,7 +145,9 @@ class RequestContextMiddleware:
             # holds: see `core.outbound`.
             # A page fetched on a guess is further held to having no effect:
             # see `core.speculation`.
-            with serving(request), derived_flight.timed() as derived:
+            # The keeper's pass gives way until the answer is made: a body that
+            # streams (`core.live`) is sent after this returns.
+            with serving(request), derived_flight.for_a_request(), derived_flight.timed() as derived:
                 response = speculation.answer(request, self.get_response)
             # Django has settings for the other browser-boundary headers but
             # not these three. HQ uses none of these APIs, and an operator

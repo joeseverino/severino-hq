@@ -443,6 +443,12 @@ def kept(finding: Finding, source_id: str, source: str, work: Mapping[str, Stand
     }
 
 
+def every_row(row: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+    """``row`` and everything that follows from it, itself first (``Finding.every``)."""
+
+    return (row, *(found for each in row["consequences"] for found in every_row(each)))
+
+
 def with_beneath(row: Kept, beneath: list[Kept]) -> Kept:
     """``row`` with ``beneath`` as all that follows from it: its lines, its
     severity and its reason said again of those alone."""

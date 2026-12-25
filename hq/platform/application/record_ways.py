@@ -12,6 +12,7 @@ from typing import Any
 from .sequence_steps import Sequence, Step
 from .sequences import named
 lazy from .dashboard import readable_queue
+lazy from .findings.told import every_row
 lazy from .problems import problems_about
 lazy from .security import Principal
 
@@ -51,13 +52,18 @@ def way_here(
     found = tuple(problems_about(url, principal) if problems is None else problems)
     drawn = tuple(way for way in ways if way is not None)
     names = {name for way in drawn if (name := instance_of(way))} | set(moving)
-    queue = readable_queue(principal)
-    rows = [item for item in queue if item["instance"] in names] if names else []
+    waits = next((way.at for way in drawn), None)
+    if not names:
+        return WayHere(found, waits=waits)
     # The page's problems carry a row without its instance, so it is matched by its key.
     held = {item["key"] for item in found}
+    queue = readable_queue(
+        principal, only=lambda row: any(each["instance"] in names or each["key"] in held for each in every_row(row))
+    )
+    rows = [item for item in queue if item["instance"] in names]
     # In the order Needs you gives them, most urgent first.
     order = {item["key"]: at for at, item in enumerate(queue)}
     cut = sorted(
         (*(row for row in rows if row["key"] not in held), *found), key=lambda item: order.get(item["key"], len(order))
     )
-    return WayHere(tuple(cut), listed=bool(rows), waits=None if rows else next((way.at for way in drawn), None))
+    return WayHere(tuple(cut), listed=bool(rows), waits=None if rows else waits)

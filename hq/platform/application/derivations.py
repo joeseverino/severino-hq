@@ -882,9 +882,9 @@ def derive_ahead(between: Callable[[], None] = lambda: None, *, written: Set[str
 
     One that fails is forgotten and logged: the next request asks it afresh and
     is told what went wrong. Between two questions the pass waits for requests
-    that are deriving for themselves, and finds what they stored standing, and
-    then runs ``between``, where the keeper settles what was asked of it
-    meanwhile.
+    in flight (``derived_flight.give_way``), and finds what they stored
+    standing, and then runs ``between``, where the keeper settles what was
+    asked of it meanwhile.
     """
 
     if (due := next_due()) is not None and due <= timezone.now():

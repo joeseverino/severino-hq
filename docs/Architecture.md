@@ -680,6 +680,11 @@ and only when all of these hold:
   plus the longest it gives way between questions, plus the longest a thread
   waits for another's answer. A stuck keeper holds no page to an old answer.
 
+The pass gives way to every request in flight, until its answer is made and
+never while its body streams: before each question it waits for those in
+flight then, for `GIVES_WAY` (two seconds) at most, and asks beside any left.
+Meanwhile a page is served the older answer, and is told once the pass ends.
+
 A request whose stored answer qualifies takes it before it would wait on
 another thread deriving the same answer, so it never waits on the keeper's
 own derivation of it. An answer the request then derives from one it was

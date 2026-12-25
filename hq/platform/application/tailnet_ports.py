@@ -20,7 +20,7 @@ lazy from hq.platform.core.network import host_of, split_endpoint
 
 from .projection import projected, projection_scope
 lazy from .connections.rows import connection_rows
-lazy from .containers.running import containers
+lazy from .containers.running import running_containers
 lazy from .entity_links import provider_label
 lazy from .exposure import listening_ports
 lazy from .hq_self import own_container, site_label
@@ -186,7 +186,7 @@ class _Evidence:
 
     def __init__(self):
         own = own_container()
-        self.held = [item for item in containers() if own is None or item.address != own.address]
+        self.held = [item for item in running_containers() if own is None or item.address != own.address]
         rows = connection_rows()
         self.shells = [row for row in rows if points_at_host(row.endpoint)]
         self.services = [row for row in rows if row.provider in CONNECTION_KINDS and not points_at_host(row.endpoint)]

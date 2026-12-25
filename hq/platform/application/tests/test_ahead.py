@@ -1,5 +1,6 @@
 """Derived answers asked again as their inputs change, ahead of the next request."""
 
+import contextlib
 import itertools
 import threading
 import time
@@ -10,7 +11,8 @@ from typing import Any
 from unittest import mock
 
 from django.db import connection, transaction
-from django.test import SimpleTestCase, TestCase, TransactionTestCase
+from django.http import StreamingHttpResponse
+from django.test import RequestFactory, SimpleTestCase, TestCase, TransactionTestCase
 
 from hq.platform.application import answer_clock, derivations, passes
 from hq.platform.application.cadence import recently_used
@@ -29,7 +31,7 @@ from hq.platform.core import ahead
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.demo_mode import demo_scope, showing_demo
 from hq.platform.core.duties import Duty
-from hq.platform.core.middleware import request_operation
+from hq.platform.core.middleware import RequestContextMiddleware, request_operation
 from hq.platform.core.models import UpstreamReading
 
 from .test_derivations import declared
@@ -689,6 +691,25 @@ class OneThreadDerivesTests(Remembering, TransactionTestCase):
         self.assertIn(False, waited)
         self.assertEqual(len(calls), 2)
         self.assertFalse(flight._REQUESTS)
+
+    def test_a_pass_gives_way_to_a_request_until_its_answer_is_made(self):
+        # The request derives nothing, as one served an answer while it refreshes, and its body never ends.
+        from hq.platform.application import derived_flight as flight
+
+        def streamed(_request):
+            left.append(flight.give_way())
+            return StreamingHttpResponse(itertools.repeat(b""))
+
+        def failed(_request):
+            left.append(flight.give_way())
+            raise ZeroDivisionError
+
+        for answer, ends in ((streamed, contextlib.nullcontext()), (failed, self.assertRaises(ZeroDivisionError))):
+            left: list[bool] = []
+            with self.subTest(answer.__name__), mock.patch.object(flight, "GIVES_WAY", 0.0):
+                with ends:
+                    RequestContextMiddleware(answer)(RequestFactory().get("/"))
+                self.assertEqual([*left, flight.give_way()], [False, True])
 
 
 class ServedWhileRefreshedTests(Remembering, TransactionTestCase):

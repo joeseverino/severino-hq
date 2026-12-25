@@ -89,7 +89,7 @@ def last_reads(found: Iterable[Any]) -> tuple[tuple[EntityLink, Cell], ...]:
     for each in found:
         if each.was is not None:
             read.setdefault(each.connection_ref, each.observed_at)
-    snapshot = stored_snapshot(CONTAINER_KIND)
+    snapshot = stored_snapshot(CONTAINER_KIND) if read else None
     return tuple(
         (
             entity_link("connection", ref),

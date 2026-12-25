@@ -20,7 +20,7 @@ lazy from .attention import readable_by, standings
 lazy from .dashboard import gathered_rows
 lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
-lazy from .findings.told import Kept, Told, told_to
+lazy from .findings.told import Kept, Told, every_row, told_to
 lazy from .projection import projection_scope
 lazy from .security import Principal
 lazy from .tone import Tone
@@ -107,12 +107,15 @@ class _Part:
         )
 
     def holds(self, item: Mapping[str, Any]) -> bool:
-        """Whether the queue's ``item`` is about this part."""
+        """Whether this part draws the queue's ``item``, as its reader is told it."""
+
+        return self.about(item) and (not self.cards or _in_card(item, self.cards))
+
+    def about(self, item: Mapping[str, Any]) -> bool:
+        """Whether the queue's ``item`` is about this part, whoever reads it."""
 
         finding = item["finding"]
         if self.parts and finding.part and finding.part not in self.parts:
-            return False
-        if self.cards and not _in_card(item, self.cards):
             return False
         link = str(item["url"] or "")
         return (
@@ -129,8 +132,14 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
     tests = [_Part.of(name, about) for name, about in parts.items()]
     # A held request is about no part of a page: it is decided on its own.
     kept = [entry for entry in domains.domain_attention_items() if not entry["finding"].held]
+    # What follows from a cause its reader may not read or set aside stands by itself, so it is asked about too.
+    about = [
+        row
+        for row in gathered_rows(kept, standings())
+        if any(test.about(each) for each in every_row(row) for test in tests)
+    ]
     found = []
-    for item in with_aside_state(readable_by(principal, gathered_rows(kept, standings())), principal):
+    for item in with_aside_state(readable_by(principal, about), principal):
         name = next((test.name for test in tests if test.holds(item)), None)
         if not item["notice"] and name is not None:
             found.append((name, told_to(item, principal)))

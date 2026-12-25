@@ -2,10 +2,10 @@
 meanwhile (docs/Architecture.md, Asked again when the change lands).
 
 One thread at a time derives a given answer, and any other wanting it waits
-for it (single flight). The keeper's pass gives way to requests deriving for
-themselves. A request whose stored answer was outdated by writes the keeper
-has in hand, none of them its reader's own, is served that answer while the
-pass refreshes it, and the page is told once it has (``live.HUB.told``).
+for it (single flight). The keeper's pass gives way to requests in flight. A
+request whose stored answer was outdated by writes the keeper has in hand,
+none of them its reader's own, is served that answer while the pass refreshes
+it, and the page is told once it has (``live.HUB.told``).
 
 What a request derived, waited for another thread to derive, and was served
 while refreshed, is named in its ``Server-Timing`` (``timed``).
@@ -91,27 +91,32 @@ def deriving(key: Hashable | None) -> Iterator[Callable[[bytes | None, datetime 
 
 # ----- The pass gives way to requests -------------------------------------------
 
-# The requests deriving for themselves, each by a token of its own. Two threads
-# deriving at once each run at half speed, so the pass waits between two
-# questions for requests to finish; a request never waits on the pass, only on
-# a thread deriving the very answer it needs (``awaited``). Their end, or the
-# keeper asked meanwhile (``stop_giving_way``), ends the pass's wait.
+# The requests in flight, each by a token of its own: one HQ's middleware answers,
+# until its answer is made and never while its body streams, and one through any
+# other door (MCP, the bridge) while it derives. Two threads at work each run at
+# half speed, so the pass waits between two questions for requests to finish. It
+# holds no answer then, so a request that waits on one the pass derives
+# (``awaited``) never waits on a pass waiting on it. Their end, or the keeper
+# asked meanwhile (``stop_giving_way``), ends the pass's wait.
 _REQUESTS: set[object] = set()
 _GIVE_WAY = threading.Condition()
 _CUT_SHORT = threading.Event()
-# The longest a pass waits between questions for requests to finish, in seconds.
+# The longest a pass waits before each question for requests to finish, in
+# seconds: past it the pass asks beside them.
 GIVES_WAY = 2.0
 
 
 def give_way() -> bool:
-    """Wait for the requests deriving to finish, at most ``GIVES_WAY``, or
-    until the keeper is asked meanwhile; whether none is deriving now."""
+    """Wait for the requests in flight now to finish, at most ``GIVES_WAY``, or
+    until the keeper is asked meanwhile; whether they did. One that comes
+    after is not waited for, so traffic without a gap holds no pass."""
 
     with _GIVE_WAY:
-        _GIVE_WAY.wait_for(lambda: not _REQUESTS or _CUT_SHORT.is_set(), GIVES_WAY)
-        none = not _REQUESTS
+        now = set(_REQUESTS)
+        _GIVE_WAY.wait_for(lambda: now.isdisjoint(_REQUESTS) or _CUT_SHORT.is_set(), GIVES_WAY)
+        finished = now.isdisjoint(_REQUESTS)
     _CUT_SHORT.clear()
-    return none
+    return finished
 
 
 def stop_giving_way() -> None:
@@ -124,9 +129,9 @@ def stop_giving_way() -> None:
 
 
 @contextmanager
-def for_a_request(*, ahead: bool) -> Iterator[None]:
-    """Say a request is deriving for itself, so a pass waits its turn; nothing
-    when the pass is what derives (``ahead``)."""
+def for_a_request(*, ahead: bool = False) -> Iterator[None]:
+    """Say a request is in flight, so a pass waits its turn; nothing when the
+    pass is what derives (``ahead``)."""
 
     if ahead:
         yield
@@ -139,8 +144,7 @@ def for_a_request(*, ahead: bool) -> Iterator[None]:
     finally:
         with _GIVE_WAY:
             _REQUESTS.discard(request)
-            if not _REQUESTS:
-                _GIVE_WAY.notify_all()
+            _GIVE_WAY.notify_all()
 
 
 # ----- Served while the keeper refreshes it --------------------------------------
