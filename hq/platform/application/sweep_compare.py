@@ -124,7 +124,10 @@ def _rules(verdict: Mapping[str, Any], controller_id: str) -> _Rules:
         return _Rules({}, unsaid, str(verdict["reason"]))
     read = cast(dict[str, Any], verdict["read"])
     subjects: dict[str, list[str]] = read["subjects"]
-    asked = {kind for each in forced_reads() for kind in each.kinds or ()}
+    pending = forced_reads()
+    asked = {kind for each in pending for kind in each.kinds or ()}
+    # A pass deals with a kind asked for by name whatever its plan says.
+    named = {each.kind for each in pending}
     released = {kind for each in owed_by_release() for kind in each.kinds or ()} - asked
     # Whether each kind whose plan says so is read when a pass asks.
     plans = {
@@ -135,7 +138,7 @@ def _rules(verdict: Mapping[str, Any], controller_id: str) -> _Rules:
     found: dict[Key, str] = {}
     probed = read_together((REPOSITORY_KIND,))
     for kind in sweep_verdict.clocks() if read["every_kind"] else read["kinds"]:
-        if kind in SweepStep or (kind in plans and not subjects.get(kind) and not plans[kind]()["due"]):
+        if kind in SweepStep or (kind in plans and kind not in named and not plans[kind]()["due"]):
             continue
         if subjects.get(kind) == [] and kind not in probed:
             # Kept current by events, and asked for nothing.

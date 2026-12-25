@@ -55,7 +55,7 @@ class SignatureScheme:
 
 # The most values one fact carries over the bridge (``InboundArrival``), and
 # the most characters each one holds.
-FACT_VALUES = 12
+FACT_VALUES = 13
 FACT_TEXT = 512
 
 
@@ -78,9 +78,8 @@ class Text:
 class EventFact:
     """What one event's signed body says, as a partial of the record a read
     holds of it: HQ shows it laid over that record until the next read of
-    what it is about, and never stores it in a reading. What it says asks for
-    its event's readings only where ``asks_when`` names it, or always where
-    it ``always_asks``.
+    what it is about, and never stores it in a reading. It asks for its
+    event's readings only where what it says ``asks_when``.
 
     The Worker forwards the text at each pointer (a number or a true or false
     as its JSON text), bounded by the bridge contract, and never the body. A
@@ -107,14 +106,12 @@ class EventFact:
     about_is: str = ""
     # What it says of the change and no record holds, by name: the label it added.
     beside: Mapping[str, str | Text] = field(default_factory=dict)
-    # The values, by field, a fact asks for its event's readings at, each
-    # field one of its own; with none, a fact only draws. ``asking`` is one
-    # body that asks, as ``example`` is one that draws.
-    asks_when: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # Whether what it says, each value by its name and "" for one its body
+    # left empty, asks for its event's readings: where a read holds what the
+    # body cannot carry and something in HQ uses it. Without one, a fact only
+    # draws. ``asking`` is one body that asks, where ``example`` only draws.
+    asks_when: Callable[[Mapping[str, str]], bool] | None = None
     asking: Mapping[str, Any] = field(default_factory=dict)
-    # Whether its event asks whatever it says: what it says draws at once,
-    # and the read it asks holds what its body cannot carry.
-    always_asks: bool = False
 
     def __post_init__(self) -> None:
         said = {name.partition(".")[0] for name in (*self.values, *filter(None, [self.about_is]))}
@@ -123,10 +120,11 @@ class EventFact:
             raise ValueError(f"A fact names at most {FACT_VALUES} values, each field of {self.record.__name__} as one.")
         if not (self.about and self.said_at and self.example):
             raise ValueError("A fact says what it is about, when it was said, and one body it is read from.")
-        drawn = self.always_asks or not self.asks(self.read(self.example)["fact"])
-        asking = self.asks(self.read(self.asking)["fact"]) if self.asking else not self.asks_when
-        if not set(self.asks_when) <= set(self.forwarded) or not drawn or not asking:
-            raise ValueError("A fact asks only at values it reads; its example draws, and its asking body asks.")
+        asks = [self.asks(self.read(body)["fact"]) for body in (self.example, self.asking) if body]
+        if asks != ([False, True] if self.asking else [self.asks_when is not None]):
+            raise ValueError(
+                "A fact's asking body asks and its example draws; one that names no asking body always asks."
+            )
 
     @property
     def record(self) -> type[ObservationRecord]:
@@ -166,9 +164,7 @@ class EventFact:
     def asks(self, fact: Mapping[str, Any]) -> bool:
         """Whether ``fact``, as the Worker forwarded it, asks for its event's readings."""
 
-        return self.always_asks or (
-            bool(self.asks_when) and all(fact.get(n) in said for n, said in self.asks_when.items())
-        )
+        return self.asks_when is not None and self.asks_when({name: fact.get(name, "") for name in self.forwarded})
 
     def read(self, body: Any) -> dict[str, Any]:
         """What the Worker forwards of ``body``: the text at each pointer, a

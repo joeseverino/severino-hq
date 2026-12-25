@@ -70,7 +70,7 @@ def _supply_chain(item: Container) -> SupplyChainPart:
     against those packages, fixed versions included."""
 
     standing = item.standing
-    provenance, attested = standing.provenance, standing.attested
+    provenance, attested, listed = standing.provenance, standing.attested, standing.listed
     return {
         "source": standing.upstream,
         "source_known_by": standing.source_from,
@@ -87,7 +87,8 @@ def _supply_chain(item: Container) -> SupplyChainPart:
             else None
         ),
         "packages": standing.packages,
-        "sbom": attested.sbom if attested else "",
+        "sbom": listed.sbom if listed else "",
+        "packages_of_base": listed.digest if listed and standing.base else "",
         "attestations_unread": attested.unread if attested else NotRead("its registry").words,
         "vulnerabilities_read_at": iso(standing.checked_at),
         "vulnerabilities": [

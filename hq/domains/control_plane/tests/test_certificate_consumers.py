@@ -1,15 +1,12 @@
 """Where a certificate goes: consumers derived from targets, confirmed by verifying, recorded in places."""
 
-from datetime import timedelta
-
 from django.test import SimpleTestCase, TestCase
-from django.utils import timezone
 
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.infrastructure import resolved_spec
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.core.testing import connection, declare
+from hq.platform.core.testing import claimed, connection, declare
 
 from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.declarations import TLSDeliveryTargetSpec
@@ -74,9 +71,7 @@ class DeliveryTargetConfirmationTests(TestCase):
                     resource=certificate,
                     action=OperationRequest.Action.RECONCILE,
                     idempotency_key=case,
-                    state=OperationRequest.State.CLAIMED,
-                    claimed_by="example-controller",
-                    lease_expires_at=timezone.now() + timedelta(minutes=5),
+                    **claimed(),
                     input={"generation": certificate.generation},
                 )
 

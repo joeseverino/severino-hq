@@ -322,8 +322,18 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec runtime.Ta
 	return result(true, status, "Reconciled", "The device is as declared.", message), nil
 }
 
+// tailscaleApproveRoutes approves the routes the operation names, beside those
+// approved already. What else the device advertises by now nobody has agreed
+// to, so it waits, and a route named that it no longer advertises is refused.
 func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec runtime.TailscaleDeviceSpec, _ struct{}) (Result, error) {
 	name := spec.Name
+	asked, err := runtime.RoutesFrom(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(asked) == 0 {
+		return Result{}, &ProviderError{Message: "The approval for " + name + " names no route"}
+	}
 	device, err := r.tailnetDevice(spec)
 	if err != nil {
 		return Result{}, err
@@ -336,32 +346,28 @@ func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec runtime.Tail
 	if err != nil {
 		return Result{}, tailnetFailed("the route read for "+name, runtime.TailscaleScopeDevicesRoutesRead, err)
 	}
-	advertised := sortedCopy(current.AdvertisedRoutes)
 	enabled := sortedCopy(current.EnabledRoutes)
-	enabledSet := map[string]bool{}
-	for _, route := range enabled {
-		enabledSet[route] = true
-	}
-	pending := []string{}
-	for _, route := range advertised {
-		if !enabledSet[route] {
+	pending, gone := []string{}, []string{}
+	for _, route := range slices.Compact(sortedCopy(asked)) {
+		if !slices.Contains(current.AdvertisedRoutes, route) {
+			gone = append(gone, route)
+		} else if !slices.Contains(enabled, route) {
 			pending = append(pending, route)
 		}
 	}
-	status := runtime.TailscaleDeviceApproveRoutesStatus{NodeID: device.NodeID, AdvertisedRoutes: advertised, EnabledRoutes: enabled}
-	if len(pending) == 0 {
-		msg := "Nothing to approve."
-		if len(advertised) == 0 {
-			msg = name + " advertises no routes."
-		}
-		return result(false, status, "Reconciled", "Every route this device advertises is approved.", msg), nil
+	if len(gone) > 0 {
+		return Result{}, &ProviderError{Message: name + " no longer advertises " + strings.Join(gone, ", ")}
 	}
-	approved, err := tailnetJSON(client.SetDeviceRoutesWithResponse(ctx, device.NodeID, tailscaleapi.SetDeviceRoutesJSONRequestBody{Routes: advertised}))
+	status := runtime.TailscaleDeviceApproveRoutesStatus{NodeID: device.NodeID, AdvertisedRoutes: sortedCopy(current.AdvertisedRoutes), EnabledRoutes: enabled}
+	if len(pending) == 0 {
+		return result(false, status, "Reconciled", "The routes asked for are approved.", "Nothing to approve."), nil
+	}
+	approved, err := tailnetJSON(client.SetDeviceRoutesWithResponse(ctx, device.NodeID, tailscaleapi.SetDeviceRoutesJSONRequestBody{Routes: sortedCopy(append(pending, enabled...))}))
 	if err != nil {
 		return Result{}, tailnetFailed("the route approval for "+name, runtime.TailscaleScopeDevicesRoutes, err)
 	}
 	status.EnabledRoutes = sortedCopy(approved.EnabledRoutes)
-	return result(true, status, "Reconciled", "The advertised routes are approved.", fmt.Sprintf("Approved %s for %s.", strings.Join(pending, ", "), name)), nil
+	return result(true, status, "Reconciled", "The routes asked for are approved.", fmt.Sprintf("Approved %s for %s.", strings.Join(pending, ", "), name)), nil
 }
 
 func (r *Registry) tailscaleDNS(ctx context.Context) ([]runtime.TailscaleDNSRecord, error) {

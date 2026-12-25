@@ -10,7 +10,7 @@ How agents work on HQ through these gates: [AI](AI.md).
 Install [mise](https://mise.jdx.dev) and a `python3`; `mise install` brings uv
 with the other tools `fast` and `check` run.
 
-A tool only a heavier gate needs (CodeQL, age) is `lazy` in `mise.toml`: its
+A tool only a heavier gate needs (Scorecard, age) is `lazy` in `mise.toml`: its
 first use installs it, checked against `mise.lock` like the rest. The audit
 sandbox refuses that install, so an `audit:` task names each lazy tool it runs
 to `setup:sandbox` (`depends = ["setup:sandbox ripgrep"]`), which installs it
@@ -411,10 +411,10 @@ suites share the machine's memory:
 | Job | What it runs |
 | --- | --- |
 | `lint` | every `lint:*` gate, the Go controller's static half and the derived files among them |
-| `test` | the `test:*` gates on every Python in `PYTHON_VERSIONS`, the suite as production configures it with `DJANGO_DEBUG` unset and the coverage floor, then the Go controller's race tests once |
+| `test` | the `test:*` gates side by side: the suite as production configures it with `DJANGO_DEBUG` unset and the coverage floor, the Go controller's tests and the rest |
 | `browser` | the browser gates ([Browser layout](#browser-layout)) |
 | `build` | the image build and what an image must pass |
-| `scan` | CodeQL's analysis, which finds no alert here; in CI, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
+| `scan` | no secret in the history; in CI, where CodeQL's own action analyzes, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
 
 A Go fuzz target's seeds and kept inputs run as plain tests in `test`; the
 search for new inputs is `mise run fuzz`, outside every gate, which runs each
@@ -603,8 +603,16 @@ extension's change reaches a pull request once it is pushed and pinned
 through mise's own task lock, since test runs side by side push an 8 GB Mac
 into swap and end no sooner. Every other gate starts when it is asked for. A
 worktree runs `fast` and the tests it names, and the whole suites are
-GitHub's; `mise run check` runs them here one after another, for a machine
-with room for it.
+GitHub's; `mise run check --yes` runs them here one after another, for a
+machine with room for it.
+
+A test tagged `heavy` takes a CI runner two minutes or more, and a browser
+sweep (`@sweep`) is one while it reads every page. Outside CI, a run that has
+loaded one, named or brought in by an import, stops before it begins, exits 2
+and says what it would have run (`hq/platform/core/heavy.py`); so do the whole
+of `test`, `browser` and `check`. `--yes` after the task runs it here. One
+share of a sweep (`HQ_SHARD=1/4`) needs no flag, nor does
+`check --release`.
 
 ### What the gates need
 
@@ -614,16 +622,11 @@ each pin lives. Beyond those:
 - **An unprivileged account and a checkout it can write.** The systemd unit
   contracts model the host's runner with the current account, which must not
   be root. The readiness tests need `var/` writable.
-- **Every supported Python** (`PYTHON_VERSIONS` in
-  [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env)). `mise run test` walks
-  the list, the first in the project's `.venv` and each other in its own
-  `.venv-<version>`, with uv supplying the interpreter.
 - **System tools:** `ssh-keygen`, `sqlite3` and `zstd` for the shell suites.
 - **A container runtime** for `build`'s gates and `perf --image`. On a Mac each
   of those tasks starts colima's VM when no daemon answers and stops it when
   the run that started it ends (`mise-tasks/image/docker`), since a running VM
   never hands its memory back to macOS; a VM started by hand is left alone.
-- **About 2 GB of memory** for CodeQL.
 - **Network, the first time:** mise downloads and verifies each tool.
   Scorecard's vulnerability check queries `api.osv.dev` on every run.
 

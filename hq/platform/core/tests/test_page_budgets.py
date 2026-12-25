@@ -124,8 +124,6 @@ STORED_PAGES = (
 )
 # What a page's queue is derived from, each costly over a real estate.
 ESTATE_CHAIN = ("estate.services", "estate.topology", "estate.findings", "attention.queue", "dashboard.sections")
-# The topology is derived per reader, the queue's and the operator's: it offers each their presses.
-READERS = 2
 
 
 def _twice(url: str, sent: list[Counter[str]]) -> dict[str, list[str]]:
@@ -198,8 +196,7 @@ class StoredPageBudgetTests(TestCase):
         self.assertEqual(large_deriving, small_deriving)
         self.assertEqual(large_stored, small_stored)
         self.assertEqual(large_first, small_first)
-        self.assertLessEqual(max(large_first.values()), READERS)
-        self.assertEqual(large_first["estate.findings"], 1, "readers who hold the same share its findings")
+        self.assertEqual(max(large_first.values()), 1, "readers who hold the same share each answer")
         self.assertEqual((small_again, large_again), (Counter(), Counter()))
         self.assertEqual((small_twice, large_twice), ({}, {}))
         # A read waiting on the controller changes what a page's controls say, never what it costs.

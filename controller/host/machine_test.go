@@ -435,6 +435,17 @@ func copied(from, to string) error {
 	return os.WriteFile(to, []byte(text(from)), info.Mode().Perm())
 }
 
+// linked has the directory of the controller's state be elsewhere, and a link
+// where it was, as a release that keeps it in a place of its own leaves it for
+// this one.
+func (f *fakeHost) linked() {
+	f.t.Helper()
+	kept := filepath.Join(f.root, "kept")
+	if err := errors.Join(os.Rename(kept, kept+"-elsewhere"), os.Symlink(kept+"-elsewhere", kept)); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 // put writes body at path, its directories made.
 func put(t testing.TB, path, body string) {
 	t.Helper()
@@ -479,7 +490,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		Sudoers:    filepath.Join(root, "sudoers.d"),
 		LogDir:     filepath.Join(root, "log"),
 		State:      filepath.Join(root, "state"),
-		Seal:       filepath.Join(root, "seal"),
+		Seal:       filepath.Join(root, "kept", "seal"),
 		SealPublic: filepath.Join(root, "state", "seal", "public.key"),
 		Runtime:    filepath.Join(root, "run"),
 		Backups:    filepath.Join(root, "backups"),
@@ -497,7 +508,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 			t.Errorf("runs outlived the work they registered for: %v", left)
 		}
 	})
-	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "acme", "seal", "state/seal"} {
+	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "kept/acme", "kept/seal", "state/seal"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}

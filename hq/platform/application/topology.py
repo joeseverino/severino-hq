@@ -24,7 +24,6 @@ lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from .absence import Unreadable
 from .action_links import (
     READ_NOW_CAPABILITY,
-    ActionLink as TopologyAction,
     Press,
     connection_action_links,
     offer,
@@ -38,7 +37,7 @@ from .connections.contracts import ConnectionAbility
 from .connections.lifecycle import STATE_FACT
 from .connections.reachable import ConnectionLink, ConnectionSpec
 from .derivations import derivation
-from .derived_inputs import ESTATE_READS, estate_variant, removals_pending
+from .derived_inputs import ESTATE_READS, estate_variant, removals_pending, shared_reader
 from .entity_links import entity_link, kind_label, node_name, provider_label, record_name
 from .infrastructure import ResourceState, declared_resources, resource_health
 from .integration_validation import required_capability_names
@@ -68,6 +67,7 @@ from .topology_model import (
     Topology,
     TopologyEdge,
     TopologyNode,
+    TopologyRecord,
     TopologyTrace,
     ability_id,
     derived_id,
@@ -93,13 +93,8 @@ def _resource_status(resource: ManagedResource) -> tuple[Tone, str, str]:
     return ResourceState(health["state"]).tone, health["label"], health["message"]
 
 
-def _resource_actions(
-    resource: ManagedResource, name: str, principal: Principal, *, removal_pending: bool, manages
-) -> tuple[TopologyAction, ...]:
+def _resource_presses(resource: ManagedResource, *, removal_pending: bool, manages) -> tuple[Press, ...]:
     key = resource.key
-    page = open_link(name, resource.get_absolute_url())
-    if not principal.permits(Capability.MANAGE_INFRASTRUCTURE):
-        return page
     presses = []
     capabilities = resource_capabilities(resource, running=(), removal_pending=removal_pending, manages=manages)
     if capabilities.offered.edits:
@@ -117,7 +112,16 @@ def _resource_actions(
         presses.append(Press("certificate.renew", key, name="renew"))
     if capabilities.offered.removes:
         presses.append(Press(REMOVAL_CAPABILITY, key, variant=capabilities.removal_variant, name="remove"))
-    return (*page, *(link for press in presses if (link := offer(press, principal))))
+    return tuple(press.asked() for press in presses)
+
+
+def offered[Record: TopologyRecord](node: Record, reader: Principal) -> Record:
+    """``node`` as ``reader`` is shown it: what it opens, then each press they
+    are offered. The map is kept for everyone who holds the same, so only what
+    is answered is offered."""
+
+    links = tuple(link for press in node.presses if (link := offer(press, reader)))
+    return replace(node, actions=(*node.actions, *links), presses=())
 
 
 def _link_node(
@@ -213,7 +217,6 @@ def _merge_controller_node(
     label: str,
     group_label: str,
     url: str,
-    principal: Principal,
     read_capabilities: tuple[str, ...],
     observed_at: str = "",
 ) -> None:
@@ -222,8 +225,7 @@ def _merge_controller_node(
     Its observed time is the newest of the connections it reports.
     """
 
-    refresh = offer(Press(READ_NOW_CAPABILITY, name="command"), principal)
-    emitted = (*open_link(group_label, url), *((refresh,) if refresh is not None else ()))
+    emitted = open_link(group_label, url)
     current = nodes.get(node_id)
     if current is None:
         nodes[node_id] = TopologyNode(
@@ -234,6 +236,7 @@ def _merge_controller_node(
             url=url,
             observed_at=observed_at,
             actions=emitted,
+            presses=(Press(READ_NOW_CAPABILITY, name="command").asked(),),
             read_capabilities=read_capabilities,
         )
     else:
@@ -250,26 +253,25 @@ def _connection_nodes(
     groups: tuple[ConnectionGroup, ...],
     nodes: dict[str, TopologyNode],
     edges: dict[str, TopologyEdge],
-    principal: Principal,
     read: Mapping[str, datetime],
 ) -> None:
     for group in groups:
         spec_actions = connection_action_links(group.spec)
         connection_url = spec_actions[0].url if spec_actions else ""
-        _declared_ability_nodes(group, nodes, principal, read)
+        _declared_ability_nodes(group, nodes, read)
         for connection in group.connections:
             instance = connection.instance
             node = _connection_node(group, connection, spec_actions, connection_url)
             nodes[node.id] = node
             if instance.controller_id:
-                _controller_edge(group, instance, node, connection_url, nodes, edges, principal)
+                _controller_edge(group, instance, node, connection_url, nodes, edges)
             _target_edges(instance, node, nodes, edges)
             _dependency_edges(instance, node, nodes, edges)
             _ability_edges(group, connection, node.id, edges)
 
 
 @kept
-def _ability_nodes(graph: IntegrationGraph) -> dict[str, tuple[tuple[ConnectionAbility, TopologyNode], ...]]:
+def _ability_nodes(graph: IntegrationGraph) -> dict[str, tuple[TopologyNode, ...]]:
     """Each ability ``graph`` declares, by its connection's name, as the node
     every map holds of it: what no reading or reader moves."""
 
@@ -283,31 +285,28 @@ def _ability_nodes(graph: IntegrationGraph) -> dict[str, tuple[tuple[ConnectionA
             detail=ability.summary,
             url=_focus_url(node_id),
             actions=(read_link("focus", "Show links", _focus_url(node_id)),),
+            presses=(Press(ability.capability, name="command"),) if ability.capability else (),
             read_capabilities=required_capability_names(spec),
         )
 
-    return {
-        name: tuple((ability, node(spec, ability)) for ability in spec.abilities)
-        for name, spec in graph.connections.items()
-    }
+    return {name: tuple(node(spec, ability) for ability in spec.abilities) for name, spec in graph.connections.items()}
 
 
-def _declared_ability_nodes(group, nodes, principal, read: Mapping[str, datetime]) -> None:
+def _declared_ability_nodes(group, nodes, read: Mapping[str, datetime]) -> None:
     # A declared ability exists even when no controller currently reports a
     # matching connection. Keeping it in the graph makes the difference
     # between unsupported and temporarily unobserved explicit, and keeps
     # resources of that kind discoverable instead of orphaning them. One that
     # reads a kind was observed when that kind was last read, and one that
     # declares a command names it, without the graph acquiring a way to run it.
-    for ability, node in _ability_nodes(held_graph())[group.spec.name]:
+    for node in _ability_nodes(held_graph())[group.spec.name]:
         if node.id in nodes:
             continue
-        command = offer(Press(ability.capability, name="command"), principal) if ability.capability else None
-        observed_at = iso(read.get(read_kind(node.id))) or ""
-        if command is not None or observed_at:
-            actions = node.actions if command is None else (*node.actions, command)
-            node = replace(node, observed_at=observed_at, actions=actions)
-        nodes[node.id] = node
+        nodes[node.id] = replace(
+            node,
+            observed_at=iso(read.get(read_kind(node.id))) or "",
+            presses=tuple(press.asked() for press in node.presses),
+        )
 
 
 def _connection_node(group, connection, spec_actions, connection_url) -> TopologyNode:
@@ -337,7 +336,7 @@ def _connection_node(group, connection, spec_actions, connection_url) -> Topolog
     )
 
 
-def _controller_edge(group, instance, node, connection_url, nodes, edges, principal) -> None:
+def _controller_edge(group, instance, node, connection_url, nodes, edges) -> None:
     controller_id = derived_id(Kind.CONTROLLER, instance.controller_id)
     _merge_controller_node(
         nodes,
@@ -345,7 +344,6 @@ def _controller_edge(group, instance, node, connection_url, nodes, edges, princi
         label=instance.controller_id,
         group_label=group.spec.label,
         url=connection_url,
-        principal=principal,
         read_capabilities=node.read_capabilities,
         observed_at=node.observed_at,
     )
@@ -421,10 +419,11 @@ def _measure(nodes: dict[str, TopologyNode]) -> None:
 
 
 def derive_topology(*, principal: Principal) -> Topology:
-    """Derive the complete topology visible to ``principal`` from live state."""
+    """Derive the complete topology visible to ``principal`` from live state,
+    with no reader asked about its presses (``offered``)."""
 
     with projection_scope():
-        return _derive(principal)
+        return _derive(shared_reader(principal))
 
 
 def _resource_node(resource: ManagedResource) -> TopologyNode:
@@ -466,27 +465,17 @@ def relation_graph(*, principal: Principal) -> RelationGraph:
     Read once per projection, so every page section shares one derivation.
     """
 
-    def build() -> RelationGraph:
-        nodes: dict[str, TopologyNode] = {}
-        edges: dict[str, TopologyEdge] = {}
-        resources = declared_resources()
-        for resource in resources:
-            node = _resource_node(resource)
-            nodes[node.id] = node
-        _connection_nodes(connection_catalog(principal=principal), nodes, edges, principal, kinds_read())
-        subjects = add_estate(nodes, edges, resources)
-        return RelationGraph(Topology(tuple(nodes.values()), tuple(edges.values())), subjects)
-
-    return _relations(principal, build)
+    return _relations(shared_reader(principal))
 
 
-@derivation(
-    "estate.relations",
-    reads=ESTATE_READS,
-    vary=lambda principal, _build: estate_variant(principal),
-)
-def _relations(_principal: Principal, build: Any) -> RelationGraph:
-    return build()
+@derivation("estate.relations", reads=ESTATE_READS, vary=estate_variant)
+def _relations(principal: Principal) -> RelationGraph:
+    edges: dict[str, TopologyEdge] = {}
+    resources = declared_resources()
+    nodes = {node.id: node for node in map(_resource_node, resources)}
+    _connection_nodes(connection_catalog(principal=principal), nodes, edges, kinds_read())
+    subjects = add_estate(nodes, edges, resources)
+    return RelationGraph(Topology(tuple(nodes.values()), tuple(edges.values())), subjects)
 
 
 @derivation("estate.topology", reads=ESTATE_READS, vary=estate_variant)
@@ -502,7 +491,7 @@ def _derive(principal: Principal) -> Topology:
 
     groups = connection_catalog(principal=principal)
     read = kinds_read()
-    _connection_nodes(groups, nodes, edges, principal, read)
+    _connection_nodes(groups, nodes, edges, read)
     # Before the estate folds each record onto the real thing it stands for.
     _governs_edges(groups, resources, edges)
     add_estate(nodes, edges, resources)
@@ -522,8 +511,9 @@ def _derive(principal: Principal) -> Topology:
 def _resource_nodes(resources, principal: Principal) -> dict[str, TopologyNode]:
     """One node per declaration, with its state and what may be done to it."""
 
-    # Only an operator is offered actions, so only an operator's view reads this.
-    pending_removal = removals_pending() if principal.permits(Capability.MANAGE_INFRASTRUCTURE) else ()
+    # Only an operator is offered presses, so only an operator's map reads these.
+    operates = principal.permits(Capability.MANAGE_INFRASTRUCTURE)
+    pending_removal = removals_pending() if operates else ()
     # Read on first use, once for every resource.
     manages = manages_through()
     named = {resource.key: _resource_node(resource) for resource in resources}
@@ -545,8 +535,11 @@ def _resource_nodes(resources, principal: Principal) -> dict[str, TopologyNode]:
             managed=resource.enabled,
             on_demand=bool((resource.spec or {}).get("on_demand")),
             unconfirmed_fields=_unconfirmed(resource, provider),
-            actions=_resource_actions(
-                resource, node_name(node), principal, removal_pending=resource.key in pending_removal, manages=manages
+            actions=open_link(node_name(node), resource.get_absolute_url()),
+            presses=(
+                _resource_presses(resource, removal_pending=resource.key in pending_removal, manages=manages)
+                if operates
+                else ()
             ),
         )
     return nodes
@@ -602,6 +595,7 @@ def _counts(topology: Topology) -> TopologySummary:
 def serialize_topology(
     topology: Topology,
     *,
+    principal: Principal,
     lens: TopologyLens | None = None,
     trace: TopologyTrace | None = None,
 ) -> TopologyAnswer:
@@ -619,7 +613,12 @@ def serialize_topology(
             else None
         ),
         "summary": _counts(topology),
-        "nodes": [as_written(node) for node in topology.nodes],
+        "nodes": [
+            as_written(
+                replace(offered(node, principal), records=tuple(offered(each, principal) for each in node.records))
+            )
+            for node in topology.nodes
+        ],
         "edges": [as_written(edge) for edge in topology.edges],
     }
 
@@ -653,7 +652,7 @@ def topology(*, principal: Principal, **narrowing: object) -> TopologyAnswer:
             "The focus names no node on the map; it is a node's id, as a lens's answer gives each one."
         )
     projection, trace = apply_trace(projection, focus, direction=query["direction"], depth=query["depth"])
-    return serialize_topology(projection, lens=selected, trace=trace)
+    return serialize_topology(projection, principal=principal, lens=selected, trace=trace)
 
 
 def resources() -> tuple[ResourceSpec, ...]:

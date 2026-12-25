@@ -17,7 +17,8 @@
 //   - It writes only the two certificate files and the HQ-owned routes file,
 //     each put in place whole through atomicfile with its owner and mode set
 //     before the rename, and restores the previous contents when Caddy's
-//     reload fails.
+//     reload fails. Root owns each; the private key is also readable by the
+//     group a host gives its directory (keyAccess), and by no other account.
 //   - Besides what it installs it reads only whether the machine waits on a
 //     restart: the flag at RebootRequired and its package list, which are
 //     world-readable, through hostcore.ReadReboot.
@@ -37,10 +38,13 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
@@ -94,8 +98,11 @@ type Receiver struct {
 	CertDir string
 	// RoutesFile is the HQ-owned file the operator's Caddyfile imports.
 	RoutesFile string
-	// UID and GID own what the receiver installs.
+	// UID and GID own what the receiver installs, but for the private key's
+	// group (keyAccess).
 	UID, GID int
+	// Group is the machine's group by its id.
+	Group func(gid string) (*user.Group, error)
 	// Command is a program with root's environment and no input.
 	Command func(ctx context.Context, name string, args ...string) *hostcore.Cmd
 	// RebootRequired is the flag an update leaves when it waits on a restart
@@ -118,6 +125,7 @@ func Defaults() Receiver {
 		RoutesFile: "/opt/apps/caddy/config/hq-routes.caddy",
 		UID:        0,
 		GID:        0,
+		Group:      user.LookupGroupId,
 		Command: func(ctx context.Context, name string, args ...string) *hostcore.Cmd {
 			return &hostcore.Cmd{Cmd: hostcore.Process(ctx, hostcore.RootEnvironment(), name, args...)}
 		},
@@ -332,12 +340,12 @@ func (r Receiver) writeRoutes(ctx context.Context, body []byte, stdout, stderr i
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := r.install(r.RoutesFile, body, 0o644); err != nil {
+	if err := r.install(r.file(r.RoutesFile, body)); err != nil {
 		return err
 	}
 	if err := r.reload(ctx, stdout, stderr); err != nil {
 		return r.restore(ctx, stdout, stderr, "Severino HQ route reload failed; previous routes restored.",
-			installation{r.RoutesFile, previous, 0o644})
+			r.file(r.RoutesFile, previous))
 	}
 	return nil
 }
@@ -372,30 +380,97 @@ func (r Receiver) deploy(ctx context.Context, body []byte, stdout, stderr io.Wri
 	if err != nil {
 		return err
 	}
-	if err := r.install(filepath.Join(r.CertDir, Fullchain), fullchain, 0o644); err != nil {
+	chainPath, keyPath := filepath.Join(r.CertDir, Fullchain), filepath.Join(r.CertDir, PrivateKey)
+	stood, err := accessOf(keyPath)
+	if err != nil {
 		return err
 	}
-	if err := r.install(filepath.Join(r.CertDir, PrivateKey), privateKey, 0o600); err != nil {
-		return errors.Join(err, r.put(installation{filepath.Join(r.CertDir, Fullchain), previousChain, 0o644}))
+	given, err := r.keyAccess(stderr)
+	if err != nil {
+		return err
+	}
+	if err := r.install(r.file(chainPath, fullchain)); err != nil {
+		return err
+	}
+	if err := r.install(installation{keyPath, privateKey, given}); err != nil {
+		return errors.Join(err, r.put(r.file(chainPath, previousChain)))
 	}
 	if err := r.reload(ctx, stdout, stderr); err != nil {
 		return r.restore(ctx, stdout, stderr, "Severino HQ certificate reload failed; previous certificate restored.",
-			installation{filepath.Join(r.CertDir, Fullchain), previousChain, 0o644},
-			installation{filepath.Join(r.CertDir, PrivateKey), previousKey, 0o600})
+			r.file(chainPath, previousChain), installation{keyPath, previousKey, stood})
 	}
 	return nil
 }
 
-// installation is one file's contents and mode.
+// access is who owns a file, and its mode.
+type access struct {
+	uid, gid int
+	mode     fs.FileMode
+}
+
+func accessOf(path string) (access, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return access{}, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return access{}, fmt.Errorf("%s says no owner", path)
+	}
+	return access{int(stat.Uid), int(stat.Gid), info.Mode().Perm()}, nil
+}
+
+// everyone is each group a distribution puts every account in, or every
+// account that has none of its own.
+var everyone = []string{"users", "nogroup", "nobody"}
+
+// keyAccess is who may read the private key: its owner alone, and the group
+// the host gave CertDir, which is how a Caddy that is not root reads it.
+//
+// A directory another account may write, or whose group is everyone's, names no
+// reader to trust, so the key stays its owner's alone and stderr says why. The
+// deploy is not refused for it: a Caddy that runs as root still takes the
+// certificate, and one that does not fails its reload, which restores the pair
+// it was reading.
+func (r Receiver) keyAccess(stderr io.Writer) (access, error) {
+	private := access{r.UID, r.GID, 0o600}
+	dir, err := accessOf(r.CertDir)
+	if err != nil || dir.gid == r.GID {
+		return private, err
+	}
+	group, err := r.Group(strconv.Itoa(dir.gid))
+	// A group only the container names has no name here.
+	_, unnamed := errors.AsType[user.UnknownGroupIdError](err)
+	var why string
+	switch {
+	case dir.uid != r.UID || dir.mode&0o022 != 0:
+		why = "an account other than root may write there"
+	case err == nil && slices.Contains(everyone, group.Name):
+		why = "every account may be in its group, " + group.Name
+	case err != nil && !unnamed:
+		why = fmt.Sprintf("its group could not be read: %v", err)
+	default:
+		return access{r.UID, dir.gid, 0o640}, nil
+	}
+	fmt.Fprintf(stderr, "Only root may read the private key. The group of %s was not given it: %s.\n", r.CertDir, why)
+	return private, nil
+}
+
+// installation is one file's contents, and who may read them.
 type installation struct {
 	path string
 	data []byte
-	mode fs.FileMode
+	access
+}
+
+// file is an installation every account may read.
+func (r Receiver) file(path string, data []byte) installation {
+	return installation{path, data, access{r.UID, r.GID, 0o644}}
 }
 
 func (r Receiver) put(files ...installation) error {
 	for _, file := range files {
-		if err := r.install(file.path, file.data, file.mode); err != nil {
+		if err := r.install(file); err != nil {
 			return err
 		}
 	}
@@ -414,19 +489,22 @@ func (r Receiver) restore(ctx context.Context, stdout, stderr io.Writer, message
 	return refuse("%s", message)
 }
 
-// install puts data at path whole, owned by UID and GID with mode, both
-// set before the rename so the file is never readable wider than its mode.
-func (r Receiver) install(path string, data []byte, mode fs.FileMode) error {
-	file, err := atomicfile.Create(path, mode)
+// install puts file in place whole, its owner and mode set before the rename
+// so it is never readable wider than its mode.
+func (r Receiver) install(file installation) error {
+	staged, err := atomicfile.Create(file.path, 0o600)
 	if err != nil {
 		return err
 	}
-	defer file.Discard()
-	if err := file.Chown(r.UID, r.GID); err != nil {
+	defer staged.Discard()
+	if err := staged.Chown(file.uid, file.gid); err != nil {
 		return err
 	}
-	if _, err := file.Write(data); err != nil {
+	if err := staged.Chmod(file.mode); err != nil {
 		return err
 	}
-	return file.Replace()
+	if _, err := staged.Write(file.data); err != nil {
+		return err
+	}
+	return staged.Replace()
 }

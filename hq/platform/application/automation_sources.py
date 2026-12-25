@@ -370,7 +370,7 @@ def standing(proposal: int | None = None) -> SourceStanding:
     if proposal is not None and found is None:
         raise RecordNotFound("No scan result has that ID.")
     asked = models.OperationRequest.objects.filter(resource__key=SOURCE_KEY, action=models.OperationRequest.Action.SCAN)
-    scans = asked.select_related("resource").order_by("-created_at")
+    scans = asked.select_related("resource", "lease").order_by("-created_at")
     scan = scans.first()
     # While a newer scan has not ended, started or not, what the page says of
     # the repository's reach is still the last one that ended.

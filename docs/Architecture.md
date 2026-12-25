@@ -413,11 +413,8 @@ before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
 five statements per derivation on top of the reads. One change of the estate
-costs six derivations in all, whichever pages ask first:
-
-- the queue, the catalog, the relation graph and the findings;
-- the topology, once for the queue's reader and once for the operator's,
-  since it offers each its presses.
+costs five derivations in all, whichever pages ask first: the queue, the
+catalog, the relation graph, the topology and the findings.
 
 `test_page_budgets.py` pins both: each page's queries at two sizes, and the
 derivations a change costs.
@@ -501,7 +498,7 @@ uptime words is a `moments.Age`, and text that quotes ages (a finding's gist
 and why, `last_read`, `expiry_words`) is a `moments.Reworded`, which
 `labels.say` answers for a sentence whose t-string holds one: each is worded
 again each time a stored answer holding it is read back, so it holds nothing.
-Both are a `moments.Fresh`, which inside a derivation refuses to be copied
+Each is a `moments.Fresh`, which inside a derivation refuses to be copied
 into plain text (an f-string, `+`, `str()`) and raises `moments.FixedWords`,
 since words fixed there would be stored stale. The text helpers (`say`,
 `ended`, `prose`, `capfirst`, `lower_first`, through `moments.rewords`) answer a
@@ -514,7 +511,8 @@ timestamp.
 **What else it varies by.** `estate_variant`: the reader (a projection is
 narrowed to what they may see), the address and port the request reached HQ
 on, and whether HQ is in use, which sets the sweep interval a finding quotes.
-An answer that offers its reader nothing, as the findings do, is derived for
+An answer that offers its reader nothing, as the topology and the findings do
+(a press is offered as it is read), is derived for
 the host's shell holding what a person holds (`derived_inputs.shared_reader`),
 so every person who holds the same shares it. A credential reads only what it
 asked for, so its answer is derived for it alone.
@@ -552,7 +550,11 @@ and what it reads there must be what the answer holds. A compared answer is a fr
 values, refused otherwise, and passes no moment to its reader: it stands until
 its own moment, and the next key read after that moment asks it again. Inside
 a derivation keyed on the heartbeats' judgment a heartbeat's moment is
-withheld until it is overdue (`readings.heard`).
+withheld until it is overdue (`readings.heard`). A run's renewals are kept
+from the findings the same way (`derived_inputs.leased`): they are keyed on
+whether each lease ran out and whether a task is under way, and which task
+that is is a `work_runs.Doing`, `Fresh` words read from the lease each time a
+stored answer holding them is read back.
 
 `test_derivations` holds every declared derivation to its `reads` over the
 bench estate, each derived uncached as if it had learned nothing, and writes a row every way Django can to show the revision moves.
@@ -1349,7 +1351,7 @@ so what HQ shows between an event and the next read is what the read will say.
 What an event says of the change alone, such as the label it added, goes
 `beside` it. A told fact stands only until the next read of its
 subject, which holds what the body cannot carry, and an event asks for that
-read only where its fact says so (`asks_when`, `always_asks`). GitHub's
+read only where its fact says so (`asks_when`). GitHub's
 pushes, workflow runs, check suites, pull requests, jobs and deployment
 statuses are laid over the repository's reading by
 `github_estate.Repository`.
@@ -1401,8 +1403,13 @@ lease (`LEASE_SECONDS`) is longer than the longest restart a deploy allows, and
 a worker HQ does not answer goes on with its work, tries the renewal again and
 sends its report until HQ answers, so a restart of HQ stops no run. A run's renewal also carries its tasks so far
 (`RunProgress`), each a `RunEvent` that reads `started` while its task is under
-way and then how it ended; they replace what the run's result held of them,
+way and then how it ended; they replace what its lease held of them,
 so a renewal sent twice holds the same, and one that carries none keeps them.
+The lease and those tasks are an `OperationLease`, a row beside the run, as
+Kubernetes keeps a node's heartbeat in a `Lease`: it exists exactly while the
+run is claimed, and the tasks go to the run's result as the claim ends. So a
+renewal never writes the runs, which most answers read
+([Derived once per change](#derived-once-per-change)).
 That is the one record of a run's tasks, written only through the claimant's
 live lease, within the contract's bounds and struck at the bridge's door, and
 the run's page draws it as it changes, as AWX streams ansible-runner's events

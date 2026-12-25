@@ -64,6 +64,7 @@ from hq.platform.application.json_schemas import MESSAGE, OPEN_MESSAGE, POINTER,
 from hq.platform.application.outbound_work import JobOutcome, run_for_host
 from hq.platform.application.record_errors import CertificateError
 from hq.platform.application.refused_reports import READINGS_ACTION
+from hq.platform.application.resource_operations import RoutesInput
 from hq.platform.application.run_evidence import RunProgress
 from hq.platform.application.sealing import Sealed, sealer
 from hq.platform.application.security import CONTROLLER_INTERFACE, Principal, internal_principal
@@ -426,8 +427,9 @@ class Pending(TypedDict, total=False):
     resource: Resource
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
-    input: Annotated[RunInput | LoginsInput, POINTER]
-    """What a claimed run or try of the logins binds to; a claim of any other work carries none."""
+    input: Annotated[RunInput | LoginsInput | RoutesInput, POINTER]
+    """What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.
+    """
 
 
 class Renewal(BaseModel):

@@ -90,6 +90,8 @@ type Deployer struct {
 	// deploy's end so the unit socket starts nothing the hold stopped, and
 	// WebLock (WebLock on a host) while the database is put back.
 	Lock, WebLock string
+	// RestoreLock is held for the whole of a restore (RestoreLock on a host).
+	RestoreLock string
 	// Asks is where the web's supervisor takes a handover (WebAsksDir on a
 	// host).
 	Asks Asks

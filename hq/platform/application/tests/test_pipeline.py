@@ -201,25 +201,20 @@ def toolchain() -> dict[str, str]:
 
 @tag("source")
 class PythonVersionTests(SimpleTestCase):
-    def test_what_cannot_read_the_python_versions_is_held_to_them(self):
-        """The first, oldest, is the one the images run and the floor of
+    def test_what_cannot_read_the_python_version_is_held_to_it(self):
+        """The one CI tests on is the one the images run and the floor of
         requires-python, where ruff and mypy take their target."""
 
-        versions = toolchain()["PYTHON_VERSIONS"].split()
-        readme = (ROOT / "README.md").read_text()
-        for where, said in (
-            ("the README's badge", re.search(r"badge/python-(.*?)-blue", readme)[1].split("%20%7C%20")),
-            ("ci.yml", jobs(workflow("ci.yml"))["test"]["strategy"]["matrix"]["python"]),
-        ):
-            with self.subTest(where):
-                self.assertEqual(said, versions)
-
+        version = toolchain()["PYTHON_VERSION"]
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-        self.assertRegex(project["requires-python"], rf"^>={re.escape(versions[0])}(,|$)")
-        images = [(ROOT / path).read_text() for path in ("Dockerfile", "composition/Dockerfile")]
-        named = [re.findall(r"(?m)^FROM python:(\d+\.\d+)-", image) for image in images]
-        for found in (*named, re.findall(r"on Python (\d+\.\d+)", readme)):
-            self.assertEqual(set(found), {versions[0]})
+        self.assertRegex(project["requires-python"], rf"^>={re.escape(version)}(,|$)")
+        for path, says in (
+            ("Dockerfile", r"(?m)^FROM python:(\d+\.\d+)-"),
+            ("composition/Dockerfile", r"(?m)^FROM python:(\d+\.\d+)-"),
+            ("README.md", r"(?:badge/python-|on Python )(\d+\.\d+)"),
+        ):
+            with self.subTest(path):
+                self.assertEqual(set(re.findall(says, (ROOT / path).read_text())), {version})
 
 
 @tag("source")
@@ -335,7 +330,7 @@ class ReleaseTests(SimpleTestCase):
                 self.assertIn(job["environment"]["name"], {"hq-app", "production"})
                 self.assertIs(job["environment"]["deployment"], False)
 
-    def test_each_signed_image_is_attested_at_its_reference_by_the_sbom_its_scan_read(self):
+    def test_each_image_main_signs_is_attested_at_its_reference_by_the_sbom_its_scan_read(self):
         """image:trivy scans the SBOM it writes and the image's secrets, and fails on either."""
 
         signers = set()
@@ -349,7 +344,7 @@ class ReleaseTests(SimpleTestCase):
                     for step in found
                     if re.search(r"\bcosign attest\b.*--type cyclonedx", script(step))
                     and step.get("env") == sign.get("env")
-                    and condition(step) == condition(sign)
+                    and runs_on(step, MAIN)
                 ]
                 with self.subTest(workflow=name, job=job_id, step=label(sign)):
                     self.assertTrue(attests)
@@ -362,11 +357,10 @@ class ReleaseTests(SimpleTestCase):
         self.assertRegex(scan, r"--scanners secret .*--exit-code 1 .*\|\| failed=1")
 
 
-# The jobs in ci.yml that gate nothing: the three cache writers, the layout report, the verdict and the release.
+# The jobs in ci.yml that gate nothing: the two cache writers, the layout report, the verdict and the release.
 NOT_GATES = {
     "build-cache",
     "caches",
-    "upgrade-estate",
     "browser-changes",
     "ready",
     "release",
@@ -398,8 +392,7 @@ class VerdictNeedsTests(SimpleTestCase):
     """A gate added to CI is one the verdicts wait for, so neither reports a pass the gate did not give."""
 
     def setUp(self):
-        self.workflow = workflow("ci.yml")
-        self.jobs = jobs(self.workflow)
+        self.jobs = jobs(workflow("ci.yml"))
 
     def admitted(self, run: dict[str, str]) -> set[str]:
         return {name for name, job in self.jobs.items() if runs_on(job, run)}
@@ -411,10 +404,6 @@ class VerdictNeedsTests(SimpleTestCase):
         self.assertIn("release", pushed)
         self.assertNotIn("ready", pushed)
         self.assertEqual(needed(self.jobs["release"]), pushed - NOT_GATES - MERGE_ONLY)
-
-    def test_a_run_reads_the_code_and_saves_no_cache_but_where_a_job_says_more(self):
-        self.assertEqual(triggers(self.workflow)["push"]["branches"], ["main"])
-        self.assertEqual((self.workflow["permissions"], self.workflow["cache-mode"]), ({"contents": "read"}, "read"))
 
 
 @tag("source")

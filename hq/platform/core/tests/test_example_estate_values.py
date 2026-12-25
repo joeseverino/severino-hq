@@ -47,6 +47,8 @@ PUBLIC = {
     "github.com",
     "ghcr.io",
     "codeberg.org",
+    # Where public vulnerabilities are published.
+    "osv.dev",
     # A public resolver, a public certificate authority, and the formats a
     # build record names itself by.
     "dns.quad9.net",

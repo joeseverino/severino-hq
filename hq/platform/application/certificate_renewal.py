@@ -99,7 +99,7 @@ def _renewals() -> dict[UUID | None, tuple[OperationRequest, Standing]]:
 
     newest_runs = OperationRequest.objects.filter(
         pk__in=newest(OperationRequest, "resource", "action"), action=OperationRequest.Action.RENEW
-    ).select_related("resource")
+    ).select_related("resource", "lease")
     # A taken renewal is seen lost once its lease runs out.
     now = as_of(OPERATION_LAPSE, newest_runs)
     found = list(newest_runs)

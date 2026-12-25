@@ -808,10 +808,6 @@ SEVERINO_EVENTS_BRIDGE_SOCKET = env_str("SEVERINO_EVENTS_BRIDGE_SOCKET")
 # command are, whatever the machine running them has.
 SEVERINO_TAILSCALED_SOCKET = env_str("SEVERINO_TAILSCALED_SOCKET", "")
 
-# Extra dashboard links, as a JSON list of {label, sub, href}. One deployment's
-# status page is a fact about that deployment; the consoles HQ can reach are
-# derived from the connections a controller reported and need no entry here.
-SEVERINO_DASHBOARD_LINKS = env_str("SEVERINO_DASHBOARD_LINKS")
 # ----- I18N --------------------------------------------------------------------
 
 LANGUAGE_CODE = "en-us"

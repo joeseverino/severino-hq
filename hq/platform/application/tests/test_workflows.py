@@ -1069,8 +1069,8 @@ if HYPOTHESIS:
         def _lapsed(self, work: OperationRequest):
             """When the lease of ``work``'s claim ran out, None while it holds or nothing claimed it."""
 
-            lease = work.lease_expires_at if work.claimed_at else None
-            return lease if lease is not None and lease <= self.clock.at else None
+            lease = work.lease
+            return lease.expires_at if lease is not None and lease.expires_at <= self.clock.at else None
 
         @staticmethod
         def _previews() -> list[OperationRequest]:
@@ -1143,7 +1143,7 @@ if HYPOTHESIS:
             return self._acting(lambda: self.test.client.post(url, sent))
 
 
-@tag("walk")
+@tag("walk", "heavy")
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class WorkflowTests(TestCase):
     def setUp(self):

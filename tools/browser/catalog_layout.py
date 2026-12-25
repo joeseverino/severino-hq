@@ -22,6 +22,9 @@ class EntryLayoutTests(LayoutBrowserTests):
     server drew it, and once HQ's scripts have run, which every entry's page
     loads as base.html does."""
 
+    # Each walk is one sweep, the longest a leg runs.
+    spread = True
+
     @classmethod
     @override
     def render(cls):

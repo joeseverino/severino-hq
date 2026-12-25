@@ -64,7 +64,6 @@ func configure(args []string, getenv func(string) string) (secrets.Config, error
 		CredentialsDir:    getenv("CREDENTIALS_DIRECTORY"),
 		ConnectCredential: getenv("SEVERINO_CONNECT_CREDENTIAL"),
 		Layout: install.Layout{ //nolint:gosec // G101: directories' paths
-			SecretDir:  "/opt/apps/severino-hq/secrets",
 			RuntimeDir: hostcore.SecretDir,
 			WebDir:     hostcore.SecretDir + "/web",
 			RootUID:    0, RootGID: 0, WebUID: hostcore.WebUID, WebGID: hostcore.WebGID,

@@ -141,6 +141,12 @@ class Service:
         return served_here(self.origin, (item for facet in self.facets for item in facet.readings))
 
     @property
+    def without_tls(self) -> bool:
+        """Whether a proxy serves it with no certificate HQ knows of (``_without_tls``)."""
+
+        return _without_tls({facet.id: facet for facet in self.facets}, self.hostname)
+
+    @property
     def claims(self) -> tuple[Claim, ...]:
         return tuple(claim for facet in self.facets for claim in facet.claims)
 
@@ -496,23 +502,28 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
     # does not apply, which is the right answer for a question HQ cannot ask
     # rather than a fault to report.
     proxy = by_id.get("proxy")
-    certificate = by_id.get("certificate")
-    if proxy is None or certificate is None:
+    if proxy is None or by_id.get("certificate") is None:
         return tuple(faults)
 
-    serves = proxy.present
-    if (
-        serves
-        and not certificate.present
-        and all(each.certificate.unread for each in served_by_proxies().get(hostname, ()))
-    ):
+    if _without_tls(by_id, hostname):
         faults.append("Served without TLS. No certificate in HQ covers this name, and the proxy host uses none.")
-    if serves and origin is not None and not origin.known:
+    if proxy.present and origin is not None and not origin.known:
         faults.append(
             f"The proxy forwards to {origin.address}, which matches no known machine."
             " If it belongs to one, add it to that machine's addresses."
         )
     return tuple(faults)
+
+
+def _without_tls(by_id: dict[str, ServiceFacet], hostname: str) -> bool:
+    proxy, certificate = by_id.get("proxy"), by_id.get(CERTIFICATE_FACET)
+    return bool(
+        proxy
+        and proxy.present
+        and certificate
+        and not certificate.present
+        and all(each.certificate.unread for each in served_by_proxies().get(hostname, ()))
+    )
 
 
 def _served_by_the_provider(dns: ServiceFacet | None) -> bool:

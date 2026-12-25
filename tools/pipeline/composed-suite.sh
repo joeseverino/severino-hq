@@ -19,7 +19,8 @@ fi
 full="the full output is in this run's sealed failure logs (mise run failure-logs ${GITHUB_RUN_ID:-RUN_ID})"
 
 status=0
-docker run --rm --entrypoint python \
+# CI goes in where it is set, since the suite's heavy tests stop anywhere else.
+docker run --rm --entrypoint python --env CI \
   --env DJANGO_SECRET_KEY=ci-only-composition-key-0123456789abcdef0123456789abcdef \
   --env DJANGO_ALLOWED_HOSTS=localhost \
   --env SEVERINO_LOG_LEVEL=CRITICAL \

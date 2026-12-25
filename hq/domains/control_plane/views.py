@@ -796,7 +796,11 @@ class OperationView(AskMixin, View):
         return page_url(Kind.RESOURCE, self.kwargs["key"])
 
     def payload(self) -> dict[str, Any]:
-        return {"reason": self.request.POST.get("reason", "").strip()}
+        asked: dict[str, Any] = {"reason": self.request.POST.get("reason", "").strip()}
+        # The routes its page showed, which its address names (``tailnet_device_findings.approval_of``).
+        if self.action == OperationRequest.Action.APPROVE_ROUTES:
+            asked["routes"] = self.request.GET.getlist("routes")
+        return asked
 
     def target(self) -> str:
         return get_object_or_404(ManagedResource, key=self.kwargs["key"]).key

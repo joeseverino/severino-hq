@@ -11,6 +11,7 @@ from ..attestations import (
     packages_of,
     provenance_of,
 )
+from ..osv import query_of
 
 
 class PackageTests(SimpleTestCase):
@@ -21,6 +22,19 @@ class PackageTests(SimpleTestCase):
 
         self.assertEqual(packages_of(SPDX, {"packages": [express, cpe, express]}), ("pkg:npm/express@4.17.1",))
         self.assertEqual(packages_of(CYCLONEDX, bom), ("pkg:golang/a/b@v1", "pkg:golang/a/c@v2"))
+
+    def test_a_package_trivy_lists_is_asked_about_as_the_source_package_its_advisories_name(self):
+        # bsdutils as Trivy lists it in a Debian 13 image.
+        purl = "pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1?arch=amd64&distro=debian-13.8&epoch=1"
+        stated = {"PkgType": "debian", "SrcName": "util-linux", "SrcRelease": "0+deb13u1", "SrcVersion": "2.41.5"}
+        properties = [{"name": f"aquasecurity:trivy:{name}", "value": value} for name, value in stated.items()]
+
+        (listed,) = packages_of(CYCLONEDX, {"components": [{"purl": purl, "properties": properties}]})
+
+        self.assertEqual(
+            query_of(listed),
+            {"package": {"ecosystem": "Debian:13", "name": "util-linux"}, "version": "2.41.5-0+deb13u1"},
+        )
 
     def test_the_main_module_is_the_go_package_the_others_are_dependencies_of(self):
         def package(spdx_id, purl):

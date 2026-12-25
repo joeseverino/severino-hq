@@ -395,7 +395,7 @@ def _automation_claims() -> dict[str, tuple[datetime | None, datetime | None]]:
         .values("resource__spec__privilege")
         .annotate(
             newest=Max("claimed_at"),
-            leased=Max("lease_expires_at", filter=Q(state=OperationRequest.State.CLAIMED)),
+            leased=Max("lease__expires_at", filter=Q(state=OperationRequest.State.CLAIMED)),
         )
     )
     for row in rows:

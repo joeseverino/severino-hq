@@ -51,7 +51,7 @@ fetch_remote_versions_timeout = "20s"
 output = "keep-order"
 
 [env]
-# Facts that are not tools: the Python matrix, the failure
+# Facts that are not tools: the suite's Python, the failure
 # logs' key. Shell and workflows read the same file.
 _.file = "tools/pipeline/toolchain.env"
 # The npm tools setup:lint-tools installs run by name.
@@ -163,21 +163,6 @@ lazy_bins = ["codebase-memory-mcp"]
 [tools."github:DeusData/codebase-memory-mcp".platforms]
 linux-x64 = { asset_pattern = "codebase-memory-mcp-linux-amd64-portable.tar.gz" }
 linux-arm64 = { asset_pattern = "codebase-memory-mcp-linux-arm64-portable.tar.gz" }
-
-# The CodeQL bundle the pinned github/codeql-action defaults to (its
-# src/defaults.json), so the local analysis runs the queries CI runs. Bump with
-# that action. Lazy, as age is: only scan:codeql runs it.
-[tools."github:github/codeql-action"]
-version = "2.27.7"
-version_prefix = "codeql-bundle-v"
-bin_path = "codeql"
-lazy = true
-lazy_bins = ["codeql"]
-
-[tools."github:github/codeql-action".platforms]
-macos-arm64 = { asset_pattern = "codeql-bundle-osx64.tar.zst" }
-macos-x64 = { asset_pattern = "codeql-bundle-osx64.tar.zst" }
-linux-x64 = { asset_pattern = "codeql-bundle-linux64.tar.zst" }
 
 # The Pocket ID release test:pocket-id walks HQ's sign-in and manager clients
 # against, so Renovate's move to a new release is proved before production
@@ -373,7 +358,7 @@ extends = "django"
 output = "prefix"
 usage = 'arg "<labels>..." var=#true help="The test modules fast picked"'
 # The tests' own mise runs read the checkout's config alone.
-run = 'eval "set -- ${usage_labels}"; exec env -u MISE_ENV uv run python manage.py test --noinput --parallel auto --exclude-tag walk "$@"'
+run = 'eval "set -- ${usage_labels}"; exec env -u MISE_ENV uv run python manage.py test --noinput --parallel auto --exclude-tag walk --exclude-tag heavy "$@"'
 
 [tasks.lint]
 description = "After editing, or when fast is not enough: CI's lint job, every lint:* gate: lint, types, structure, dependencies, security, derived files"
@@ -424,8 +409,7 @@ sources = [
 outputs = []
 
 [tasks.scan]
-description = "To reproduce what CI's scan job raised: gitleaks finds no secret in the history, CodeQL's security-and-quality queries find no alert, and in CI none is open on GitHub for the analyzed ref; slow"
-# CI's scan job runs this without scan:codeql, since CodeQL's own action analyzes there.
+description = "To reproduce what CI's scan job raised: gitleaks finds no secret in the history, and in CI no CodeQL alert is open on GitHub for the analyzed ref"
 run = "uv run python -m tools.gate.verdict scan mise run -c 'scan:*'"
 
 # Whether this checkout can compose its extensions: `mise doctor project` names

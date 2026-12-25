@@ -17,6 +17,8 @@ from .tone import Tone
 if TYPE_CHECKING:
     from hq.domains.control_plane.observations.github import Deployment
 
+# The environment whose deployments are releases, as Deploy names it.
+PRODUCTION = "production"
 OUTCOMES = Path(settings.BASE_DIR) / "deploy" / "outcomes.json"
 # A state no declared outcome names, as what happened to the deployment.
 _STATES = {

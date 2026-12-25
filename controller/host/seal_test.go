@@ -3,6 +3,7 @@ package host
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,6 +97,18 @@ func TestASecondSeedStopsThePassRatherThanChoosing(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(l.controller.SealPublic); !bytes.Equal(before, after) {
 		t.Error("the public key changed while the seeds were in doubt")
+	}
+}
+
+// What cannot be read may hold the key every sealed value needs, so no other is
+// made.
+func TestASealDirectoryThatCannotBeReadIsNotOneWithNoKey(t *testing.T) {
+	f := newFakeHost(t)
+	if err := errors.Join(os.Remove(f.machine.Seal), os.WriteFile(f.machine.Seal, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := heldSeed(f.machine.Seal); err == nil {
+		t.Error("a directory that cannot be read is taken for one that holds no key")
 	}
 }
 

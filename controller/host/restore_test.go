@@ -59,6 +59,12 @@ func newSeedFile(t *testing.T, dir string, fill byte) string {
 func used(t *testing.T) (f *fakeHost, d *Deployer, archive, seed string) {
 	t.Helper()
 	f = released(t)
+	return usedOn(t, f)
+}
+
+// usedOn is used, on the host f.
+func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed string) {
+	t.Helper()
 	settings, identity := f.volumes(t)
 	second := hybridIdentity(t)
 	settings["SEVERINO_BACKUP_AGE_RECIPIENTS"] += ", " + second.Recipient().String()
@@ -159,10 +165,15 @@ func (f *fakeHost) holds(t *testing.T) map[string]string {
 // The restore drill: an archive restored over a host in use is the archive's
 // database, with what it held queued ended, its uploads, exports and seed, and
 // nothing written after it, from the file or the directory it was extracted
-// to; and HQ and what was up beside it run again.
+// to; and HQ and what was up beside it run again. The second host reaches the
+// controller's state through a link, which its backup and its restore follow.
 func TestARestoreOverAUsedHostIsExactlyTheArchive(t *testing.T) {
 	for _, extracted := range []bool{false, true} {
-		f, d, archive, seed := used(t)
+		host := released(t)
+		if extracted {
+			host.linked()
+		}
+		f, d, archive, seed := usedOn(t, host)
 		if extracted {
 			file, err := os.Open(archive)
 			if err != nil {
@@ -226,5 +237,129 @@ func TestARestoreThatCannotBeWholeChangesNothingAndSaysWhy(t *testing.T) {
 				t.Errorf("what was held is not started again: %v", f.active)
 			}
 		})
+	}
+}
+
+// A restore killed at any point is put back whole by the next one, before that
+// one begins its own: the database with what its log held, and the seed that
+// opens it. No cut leaves the seed of either database nowhere.
+func TestARestoreCutOffAtAnyPointIsPutBackByTheNext(t *testing.T) {
+	const pastEach = 4 // the database, media, exports and the seed
+	for made := 0; made <= pastEach; made++ {
+		for _, cut := range []string{"between trades", "with the log set aside", "with HQ up since"} {
+			t.Run(strconv.Itoa(made)+" traded, "+cut, func(t *testing.T) {
+				f, d, archive, seed := used(t)
+				before := f.holds(t)
+				trades := f.killed(t, d, archive)
+				if len(trades) != pastEach {
+					t.Fatalf("the restore wrote down %d trades", len(trades))
+				}
+				for _, each := range trades[:made] {
+					if err := each.swap(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				database := filepath.Join(f.data(), Database)
+				switch cut {
+				case "with the log set aside":
+					// The database of before, wherever it is, with its log still
+					// under the name a trade gives it.
+					of := database
+					if made > 0 {
+						of = trades[0].Staged
+					}
+					sql(t, of, ".dbconfig no_ckpt_on_close on\nPRAGMA wal_autocheckpoint=0;"+records("logged", 1))
+					if err := os.Rename(of+"-wal", trades[0].Staged+"-wal.live"); err != nil {
+						t.Fatal(err)
+					}
+					_ = os.Remove(of + "-shm")
+				case "with HQ up since":
+					sql(t, database, records("mixed", 1))
+				}
+				seeds := func(dir string) bool { return exists(filepath.Join(dir, seed)) }
+				if !seeds(d.Seal) && !seeds(d.Seal+".restore") {
+					t.Error("the cut left the archive's seed nowhere")
+				}
+
+				// Put back, and then not confirmed: the host is as it was.
+				asked := 0
+				err := d.Restore(t.Context(), archive, func(string) bool { asked++; return asked == 1 })
+				if err == nil || asked != 2 || !strings.Contains(err.Error(), "not confirmed") {
+					t.Fatalf("asked %d times, ended %v", asked, err)
+				}
+				held := f.holds(t)
+				if want := map[string]string{"with the log set aside": "1001|700|1"}[cut]; want != "" {
+					before["database"] = want
+				} else if cut == "with HQ up since" && made == 0 {
+					before["database"] = "1001|700|1"
+				}
+				if !maps.Equal(held, before) {
+					t.Errorf("put back %q, want %q", held, before)
+				}
+				if !slices.Contains(f.active, hostcore.WebUnit) || !slices.Contains(f.active, heldTimer) {
+					t.Errorf("HQ and its timers do not run: %v", f.active)
+				}
+				if exists(d.tradesPath()) || exists(d.Seal+".restore") {
+					t.Error("what the cut restore staged outlived it")
+				}
+				if err := d.Restore(t.Context(), archive, func(string) bool { return true }); err != nil {
+					t.Fatal(err)
+				}
+				if f.holds(t)["database"] != "300|0|0" || !seeds(d.Seal) {
+					t.Errorf("the restore run again left %q", f.holds(t))
+				}
+			})
+		}
+	}
+}
+
+// killed runs a restore up to where it stops HQ and leaves the disk as a kill
+// there does, none of its trades made: the trades it wrote down.
+func (f *fakeHost) killed(t *testing.T, d *Deployer, archive string) []trade {
+	t.Helper()
+	staged := []string{filepath.Join(f.root, "volumes", restoreName), d.Seal + ".restore", d.tradesPath()}
+	answer, stopped := f.Answer, false
+	f.Answer = func(c hosttest.Call) error {
+		if !stopped && c.Is("systemctl stop "+WebSocketUnit) {
+			stopped = true
+			for _, path := range staged {
+				if err := os.Rename(path, path+".at-the-kill"); err != nil {
+					t.Error(err)
+				}
+			}
+			return c.Fails("killed")
+		}
+		return answer(c)
+	}
+	if err := d.Restore(t.Context(), archive, func(string) bool { return true }); err == nil || !stopped {
+		t.Fatalf("the restore was not cut off: %v", err)
+	}
+	f.Answer = answer
+	for _, path := range staged {
+		if err := errors.Join(os.RemoveAll(path), os.Rename(path+".at-the-kill", path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A kill leaves HQ and its timers stopped.
+	f.stop(func(string) bool { return true })
+	trades, _, err := d.readTrades()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return trades
+}
+
+// What a release before this one's restore left is not known to be needless,
+// so it stands, and the restore says it may be all there is.
+func TestWhatAnEarlierReleasesRestoreLeftIsKept(t *testing.T) {
+	f, d, archive, seed := used(t)
+	left := filepath.Join(f.root, "volumes", restoreName, Database)
+	put(t, left, "the database it replaced")
+	put(t, filepath.Join(d.Seal+".restore", seed), "the archive's seed")
+
+	err := d.Restore(t.Context(), archive, func(string) bool { return true })
+
+	if err == nil || !strings.Contains(err.Error(), "only copy") || !exists(left) || !exists(filepath.Join(d.Seal+".restore", seed)) {
+		t.Errorf("what it left is gone, or was not said to be needed: %v", err)
 	}
 }

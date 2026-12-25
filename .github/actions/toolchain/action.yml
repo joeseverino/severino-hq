@@ -1,8 +1,7 @@
 name: Toolchain
 description: >-
   Set up Python and mise: the pinned tools (mise.toml, mise.lock) and the
-  runner every gate goes through. The oldest Python the test matrix runs,
-  unless a job names its own.
+  runner every gate goes through.
 
 # A step, not a job: every job that needs the toolchain reads the same files
 # itself, so a pull request's checks list carries no row that only passes
@@ -15,10 +14,6 @@ description: >-
 # Linux runner's home, so a job in a container or on macOS looks for none.
 
 inputs:
-  python:
-    description: The Python version to set up. Blank sets up the oldest the matrix runs.
-    required: false
-    default: ""
   go:
     description: Restore Go's module and build caches, for a job that builds the controller.
     required: false
@@ -68,13 +63,17 @@ runs:
         . ./tools/pipeline/toolchain.env
         mise="$("$GITHUB_ACTION_PATH/mise-version.sh" mise.toml)"
         {
-          echo "oldest-python=${PYTHON_VERSIONS%% *}"
+          echo "python=$PYTHON_VERSION"
           echo "mise=$mise"
         } >> "$GITHUB_OUTPUT"
+        # A gate a step runs prints its annotations, which GitHub reads only at
+        # the start of a line, where mise.toml's output would put the task's
+        # label. The gate gives what it runs its labels back (tools/gate/verdict.py).
+        echo "MISE_TASK_OUTPUT=interleave" >> "$GITHUB_ENV"
 
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: ${{ inputs.python || steps.read.outputs.oldest-python }}
+        python-version: ${{ steps.read.outputs.python }}
     # Each tool is checked against the attestation or signature its mise.lock
     # entry names, not only the entry's checksum, so an entry edited to an
     # artifact its publisher did not attest is refused. Every mise-action step
@@ -94,7 +93,7 @@ runs:
       shell: bash
       env:
         MISE_LOCK: ${{ hashFiles('mise.lock') }}
-        PYTHON: ${{ inputs.python || steps.read.outputs.oldest-python }}
+        PYTHON: ${{ steps.read.outputs.python }}
         UV_LOCK: ${{ hashFiles('uv.lock') }}
         GO_SUM: ${{ hashFiles('go.sum') }}
         NPM_LOCK: ${{ hashFiles('tools/*/package-lock.json', 'worker/package-lock.json') }}
@@ -116,8 +115,9 @@ runs:
           echo "grammars-key=vale-grammars-$MISE_LOCK"
           echo "grammars-fallback=$(fallback "vale-grammars-$MISE_LOCK")"
           if [ "$GO" = true ]; then
-            echo "go-key=go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM"
-            echo "go-fallback=$(fallback "go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM")"
+            go_key="go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM"
+            echo "go-key=$go_key"
+            echo "go-fallback=$(fallback "$go_key")"
             echo "go-path<<EOF"
             go env GOMODCACHE GOCACHE
             echo "EOF"

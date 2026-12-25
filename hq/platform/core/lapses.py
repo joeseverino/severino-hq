@@ -26,7 +26,7 @@ class Lapse:
     """A record in one of ``terms``' states has lapsed once its moment, plus
     the grace beside it, has come; a record with no moment has not."""
 
-    # Each ``(state, moment field, grace)``.
+    # Each ``(state, moment field, grace)``, the moment its own or, as a query names it, its relation's.
     terms: tuple[tuple[str, str, timedelta], ...]
 
     def q(self, now: datetime) -> Q:
@@ -45,7 +45,7 @@ class Lapse:
                 at + grace
                 for row in rows
                 for state, moment, grace in self.terms
-                if row.state == state and (at := getattr(row, moment)) is not None
+                if row.state == state and (at := _moment(row, moment)) is not None
             )
             return earliest(*(end for end in ends if end > now))
         moments = (
@@ -58,6 +58,10 @@ class Lapse:
         """Whether ``row`` has lapsed at ``now``."""
 
         return any(
-            row.state == state and (at := getattr(row, moment)) is not None and at <= now - grace
+            row.state == state and (at := _moment(row, moment)) is not None and at <= now - grace
             for state, moment, grace in self.terms
         )
+
+
+def _moment(row: Any, name: str) -> datetime | None:
+    return reduce(getattr, name.split("__"), row)

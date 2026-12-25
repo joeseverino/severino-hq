@@ -20,11 +20,13 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.contract import ObservationRecord, ReadingPart
 from hq.domains.control_plane.observations.github import (
+    ACTIONS,
     CODE_SCANNING,
     DEPENDABOT,
     LEAKED_CREDENTIALS,
     PROVIDER,
     REPOSITORY_KIND,
+    ActionsRunner,
     DependabotAlert,
     Deployment,
     HeadCommit,
@@ -48,6 +50,7 @@ from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
 from .check_refusals import Refused
 from .containers.image_findings import SERIOUS
+from .deploy_outcomes import PRODUCTION
 from .failure_causes import NO_CAUSE, failing_said, refused_by, stated
 from .freshness import Freshness, freshness
 from .github_public import RepositoryKey, repository_key
@@ -113,13 +116,9 @@ ALERT_PAGES: Mapping[ReadingPart, str] = {
     DEPENDABOT: "dependabot",
     LEAKED_CREDENTIALS: "secret-scanning",
 }
-# The app whose suites are workflow runs, as GitHub names it.
-_ACTIONS = "github-actions"
 # The branches an app update's pull request is opened from: Renovate's, and
 # HQ's own proposals of a Compose change (``github.PullBranch``).
 UPDATE_BRANCHES = (UPDATE_BRANCH, PROPOSAL_BRANCH)
-# The environment whose deployments are releases, as Deploy names it.
-PRODUCTION = "production"
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,7 +172,7 @@ def laid[R: (PullRequestRecord, RepositoryRecord, WorkflowRunRecord)](
         if not isinstance(run := each.fact, CheckRun) or run.run_id in aside:
             continue
         if (app := each.said.get("app")) and (
-            app == _ACTIONS or (run.name not in runs and run.conclusion not in FAILING_CONCLUSIONS)
+            app == ACTIONS or (run.name not in runs and run.conclusion not in FAILING_CONCLUSIONS)
         ):
             continue
         runs[run.name] = run
@@ -366,6 +365,17 @@ class Repository:
         """Its deployments as read, with what its events told since laid over them (``_told_deployments``)."""
 
         return self._told_over("deployments", self.record.deployments, _told_deployments)
+
+    @property
+    def runners(self) -> list[ActionsRunner]:
+        """Its runners as read, each busy as the newest job told of it since says."""
+
+        told = {
+            each.said["runner"]: job.status == "in_progress"
+            for each, job in _of_record(self.told, CheckRun)
+            if each.said.get("runner")
+        }
+        return [{**each, "busy": told.get(each["name"], each["busy"])} for each in self.record.runners]
 
     @property
     def waiting(self) -> list[WaitingRun]:

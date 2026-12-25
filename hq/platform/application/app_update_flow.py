@@ -132,7 +132,7 @@ def _of(row: WorkflowInstance, head: str, *, listed: bool) -> _Asked:
     apply = next((each for each in runs if not merge or each.created_at >= merge.created_at), None)
     proposal = next((each for each in asked if each.action == "propose"), None)
     found = [each.pk for each in (merge, apply, proposal) if each is not None]
-    rows = run_rows(OperationRequest.objects.filter(pk__in=found).select_related("resource")) if found else []
+    rows = run_rows(OperationRequest.objects.filter(pk__in=found).select_related("resource", "lease")) if found else []
     approver = asked_by(OperationRequest, (merge,)).get(str(merge.pk)) if merge is not None else None
     return _Asked(merge, apply, proposal, {row.id: row for row in rows}, approver.named if approver else "")
 

@@ -195,7 +195,7 @@ def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
 def rows() -> QuerySet[WorkflowInstance]:
     """Every instance with the work filed in it, in three queries however many."""
 
-    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource"))
+    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource", "lease"))
     return WorkflowInstance.objects.prefetch_related(runs, "approvals").order_by("opened_at", "pk")
 
 

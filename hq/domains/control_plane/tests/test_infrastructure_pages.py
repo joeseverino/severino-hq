@@ -1,7 +1,7 @@
 """What a resource's page says of it, and what it hands over."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
@@ -21,7 +21,7 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.resources import get_resource
-from hq.platform.core.testing import READER, connection, declare, managing_everything, operator
+from hq.platform.core.testing import READER, claimed, connection, declare, managing_everything, operator
 
 from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.cloudflare import _dns_record_readout
@@ -41,16 +41,12 @@ class CertificatePageTests(TestCase):
         return self.client.get(reverse(f"control_plane:{name}", args=[self.resource.key]))
 
     def operation(self, **fields):
-        now = timezone.now()
         return OperationRequest.objects.create(
             resource=self.resource,
             action=OperationRequest.Action.RECONCILE,
             requested_interface="web",
             idempotency_key=str(fields),
             input={"generation": self.resource.generation},
-            claimed_by="example-controller",
-            claimed_at=now,
-            lease_expires_at=now + timedelta(minutes=5),
             **fields,
         )
 
@@ -93,7 +89,7 @@ class CertificatePageTests(TestCase):
         verified = {"not_after": "2026-10-23T00:00:00+00:00", "certificate_pem": "public"}
         self.resource.status = verified
         self.resource.save(update_fields=("status",))
-        operation = self.operation(state=OperationRequest.State.CLAIMED)
+        operation = self.operation(**claimed())
 
         report_operation(
             str(operation.id),

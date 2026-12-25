@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.domains.jobs.models import LIVE, JobState
 from hq.platform.application.automation_adoption import catch_up, judged
@@ -146,7 +146,7 @@ class PlaybooksPageTests(TestCase):
 
         now = timezone.now()
         work = OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
-        work.filter(state=OperationRequest.State.CLAIMED).update(lease_expires_at=now - timedelta(minutes=1))
+        OperationLease.objects.filter(operation__in=work).update(expires_at=now - timedelta(minutes=1))
         heartbeat = UpstreamReading.objects.filter(key__startswith="automation.", key__endswith="-heartbeat")
         if seen is None:
             heartbeat.delete()

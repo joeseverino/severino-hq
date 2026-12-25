@@ -28,6 +28,8 @@ UP_TO_DATE = "current"
 UPDATE_UNKNOWN = "unknown"
 # What is known against a version that nothing published fixes.
 NO_FIX = "no fix yet"
+# What is known asks nothing of anyone: no serious one has a fix, published or packaged.
+NONE_FIXABLE = "none fixable"
 
 
 class ImageStandingWords(ImageFindings):
@@ -44,9 +46,13 @@ class ImageStandingWords(ImageFindings):
 
     @property
     def unrated(self) -> int:
-        """How many of what OSV matched HQ has yet to read the severity of."""
+        """How many of what OSV matched may ask for a move and have no
+        severity to say: one HQ has yet to read, or one with a fix that
+        nobody rates."""
 
-        return len(self.checked.unresolved) if self.checked is not None else 0
+        if self.checked is None:
+            return 0
+        return len({*self.checked.unresolved, *(item.id for item in self.findings if item.fixed and not item.severity)})
 
     @property
     def awaiting_read(self) -> bool:
@@ -64,9 +70,15 @@ class ImageStandingWords(ImageFindings):
             return "cannot check"
         if not self.known_vulnerabilities:
             if self.unrated:
-                return f"{self.unrated} not rated yet"
-            return "none serious" if self.findings else "none known"
-        said = f"{len(self.known_vulnerabilities)} {'known' if self.advisories else 'serious'}"
+                return f"{self.unrated} not rated"
+            if not self.findings:
+                return "none known"
+            return "none serious" if all(item.severity for item in self.findings) else NONE_FIXABLE
+        settled = not (self.advisories or self.actionable or self.fix_unread)
+        if settled and not self.packaged_fix:
+            return NONE_FIXABLE
+        count = len(self.packaged_fix) if settled else len(self.known_vulnerabilities)
+        said = f"{count} {'known' if self.advisories else 'serious'}"
         return said if self.actionable or self.fix_unread else f"{said}, {self.unfixed_said}"
 
     @property
@@ -93,7 +105,7 @@ class ImageStandingWords(ImageFindings):
             some = "" if fixed == len(self.unfixed) else f"{fixed} of {len(self.unfixed)} "
             return capfirst(f"{some}fixed in their packages.")
         if self.unfixed:
-            return "No fix is published yet."
+            return f"{len(self.unfixed)} serious, with no fix published."
         return self.checked_against
 
     @property
@@ -120,7 +132,8 @@ class ImageStandingWords(ImageFindings):
 
         checked = self.checked.checked if self.checked is not None else 0
         listed = self.packages
-        return f"{checked} of {counted(listed, 'package')}" if listed > checked else counted(checked, "package")
+        said = f"{checked} of {counted(listed, 'package')}" if listed > checked else counted(checked, "package")
+        return f"{said} of the image it is built on" if self.base is not None else said
 
     @property
     def worst(self) -> str:
@@ -149,7 +162,7 @@ class ImageStandingWords(ImageFindings):
         """``vulnerabilities`` as a fact says it, over its sentence, listing
         what is known against it, in its tone."""
 
-        minor = {item.id for item in self.findings if item not in self.serious_findings}
+        minor = {item.id for item in self.findings if item.severity and item not in self.serious_findings}
         lower = (f"{len(minor)} of lower severity",) if minor and not self.urgent else ()
         return Answer(
             Phrase(capfirst(self.vulnerabilities), self.vulnerability_tone),

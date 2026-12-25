@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,6 +33,9 @@ const (
 	composeService     = "com.docker.compose.service"
 	imageSourceLabel   = "org.opencontainers.image.source"
 	imageRevisionLabel = "org.opencontainers.image.revision"
+	// The image it was built on, by name, and that image's digest.
+	imageBaseNameLabel   = "org.opencontainers.image.base.name"
+	imageBaseDigestLabel = "org.opencontainers.image.base.digest"
 	// portainerReachable is the Status Portainer gives an environment it can reach.
 	portainerReachable = 1
 	// dockerIDLength is the short container id Docker itself prints.
@@ -372,6 +376,7 @@ func containerRecord(container dockerContainer, host, ref string, createdHere ma
 		Image:            container.Image,
 		Source:           container.Labels[imageSourceLabel],
 		Revision:         container.Labels[imageRevisionLabel],
+		Base:             baseImage(container.Labels),
 		NetworkMode:      container.HostConfig.NetworkMode,
 		State:            container.State,
 		Status:           container.Status,
@@ -383,6 +388,19 @@ func containerRecord(container dockerContainer, host, ref string, createdHere ma
 		ConnectionRef:    ref,
 		Unit:             said(supervisor(container)),
 	}
+}
+
+var imageDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// baseImage is the image labels say theirs was built on, pinned to its
+// digest, or "" where they name no digest: a tag names another build later.
+func baseImage(labels map[string]string) string {
+	name, _, _ := strings.Cut(labels[imageBaseNameLabel], "@")
+	digest := labels[imageBaseDigestLabel]
+	if name == "" || !imageDigest.MatchString(digest) {
+		return ""
+	}
+	return name + "@" + digest
 }
 
 // supervisor is the unit a container's label names, or "" when it names

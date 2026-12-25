@@ -122,7 +122,7 @@ func newHost(t *testing.T, items ...item) *machine {
 		Config: Config{
 			Vault: connecttest.VaultName, EnvItem: "example env", Endpoint: h.fake.Server.URL,
 			CredentialsDir: h.creds, ConnectCredential: "op_connect_example",
-			Layout: install.Layout{SecretDir: filepath.Join(root, "secrets"), RuntimeDir: runtime, WebDir: filepath.Join(runtime, "web"),
+			Layout: install.Layout{RuntimeDir: runtime, WebDir: filepath.Join(runtime, "web"),
 				RootUID: os.Getuid(), RootGID: os.Getgid(), WebUID: os.Getuid(), WebGID: os.Getgid()},
 			RegistryPath:   "../../hq/config/controller-connections.json",
 			ConnectTimeout: unreached, FullEvery: 24 * time.Hour,
@@ -323,7 +323,7 @@ func TestAFirstRenderInstallsEveryConsumersFile(t *testing.T) {
 	if len(h.staging()) != 0 {
 		t.Fatalf("staging was left behind: %v", h.staging())
 	}
-	for _, dir := range []string{h.layout().RuntimeDir, h.layout().WebDir, h.layout().SecretDir, filepath.Dir(h.ssh("x"))} {
+	for _, dir := range []string{h.layout().RuntimeDir, h.layout().WebDir, filepath.Dir(h.ssh("x"))} {
 		if mode(t, dir) != 0o700 {
 			t.Fatalf("%s is mode %o", dir, mode(t, dir))
 		}
@@ -397,7 +397,7 @@ func TestARunRendersWhatChangedAndNothingElse(t *testing.T) {
 			}
 			config := h.runner.Config
 			left.Inputs = digest(left.Salt, []byte("hq-secrets/1"), []byte(read(t, config.RegistryPath)), []byte(config.Vault), []byte(config.EnvItem),
-				[]byte(config.Layout.SecretDir), []byte(config.Layout.RuntimeDir), []byte(config.Layout.WebDir))
+				[]byte(config.Layout.RuntimeDir), []byte(config.Layout.WebDir))
 			data, err := json.Marshal(left)
 			if err != nil {
 				t.Fatal(err)
@@ -818,29 +818,6 @@ func TestNothingInstalledIsTouchedWhileALauncherHoldsTheLock(t *testing.T) {
 	h.runner.fault = nil
 	if result := h.ok(); !result.WebChanged || !result.Restarted {
 		t.Fatalf("after the launcher let go: %+v", result)
-	}
-}
-
-// The account that deploys can write the checkout. A lock it plants and holds
-// there does not stop a render.
-func TestALockHeldInTheCheckoutDoesNotStopARender(t *testing.T) {
-	h := newHost(t, apiToken(1, "example", "EXAMPLE"))
-	if err := os.MkdirAll(h.layout().SecretDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{".refresh.lock", "refresh.lock"} {
-		planted, err := os.OpenFile(filepath.Join(h.layout().SecretDir, name), os.O_WRONLY|os.O_CREATE, 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { planted.Close() })
-		if err := syscall.Flock(int(planted.Fd()), syscall.LOCK_EX); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.ok()
-	if _, err := os.Lstat(filepath.Join(h.layout().RuntimeDir, "refresh.lock")); err != nil {
-		t.Fatal("the lock is not on the runtime tmpfs")
 	}
 }
 

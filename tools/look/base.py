@@ -110,16 +110,14 @@ def kept_own(
     env: dict[str, str],
     *,
     taken: tuple[str, ...] = (),
-    loads: tuple[str, ...] = (LOOK,),
 ) -> list[str]:
     """The files of this tree's lens laid over the worktree ``tree`` of
     ``commit`` (``laid``, with ``taken`` those this tree took out) that the
     base cannot run, each put back as the base has it, or taken out where the
     base has none: the files put back. A Python file that does not import there
-    goes first, until every one left does; then, should the base's own modules
-    ``loads`` (its look, its survey and catalog with it) still not import, the
-    whole lens is the base's own. A base that cannot import those even so is
-    `BaseUnfit`. ``python`` is the command that runs Python there with its settings."""
+    goes first, until every one left does; then, should the base's own look
+    (its survey and catalog with it) still not import, the whole lens is the
+    base's own. A base that cannot import those even so is `BaseUnfit`. ``python`` is the command that runs Python there with its settings."""
 
     checked = [path for path in laid if path.endswith(".py")]
     kept: list[str] = []
@@ -130,10 +128,10 @@ def kept_own(
         checked = [path for path in checked if path not in back]
     # Only Python laid or taken out changes what imports there.
     rest = [path for path in [*laid, *taken] if path not in kept]
-    if any(path.endswith(".py") for path in rest) and _unimportable(tree, list(loads), python, env):
+    if any(path.endswith(".py") for path in rest) and _unimportable(tree, [LOOK], python, env):
         _put_back(tree, commit, rest)
         kept += rest
-        if failed := _unimportable(tree, list(loads), python, env):
+        if failed := _unimportable(tree, [LOOK], python, env):
             name, why = next(iter(failed.items()))
             raise BaseUnfit(f"its own {name} does not import there ({why})")
     return sorted(kept)

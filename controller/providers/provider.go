@@ -463,8 +463,8 @@ type refusals struct {
 	unread  []string
 }
 
-// leave reports that a kind's subjects were left unread because the allowance
-// they spend ran low: nothing refused them, and the next pass reads them.
+// leave reports that a kind's subjects were left unread, by an allowance that
+// ran low or a pass with nowhere to hand a run off to: they are still owed.
 func leave(ctx context.Context, subjects ...string) {
 	if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
 		ledger.mu.Lock()

@@ -14,7 +14,6 @@ ignore node_modules
 tool (
 	github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 	golang.org/x/tools/cmd/deadcode
-	golang.org/x/vuln/cmd/govulncheck
 )
 
 require (
@@ -66,6 +65,5 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/telemetry v0.0.0-20261209163622-71384a4e5764 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	golang.org/x/vuln v1.11.0 // indirect
 	software.sslmate.com/src/go-pkcs12 v0.7.4 // indirect
 )

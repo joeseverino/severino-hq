@@ -36,6 +36,7 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNT
 from hq.platform.core.duties import earliest
 from hq.platform.core.models import ReleaseSnapshot
 
+from .deploy_outcomes import PRODUCTION
 from .derivations import derivation
 from .moments import moment
 from .page_measures import bytes_per_row, page_bytes, page_queries
@@ -69,7 +70,6 @@ from .titled import Titled
 lazy from . import hq_self, passes
 lazy from .facts import kept_by, stored_snapshot
 lazy from .findings.unit import UnitState
-lazy from .github_estate import PRODUCTION
 lazy from .hq_context.release_part import release, repository
 
 if TYPE_CHECKING:

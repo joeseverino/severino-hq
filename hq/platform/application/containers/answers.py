@@ -158,6 +158,13 @@ class SupplyChainPart(TypedDict):
     provenance: Annotated[ProvenancePart | None, Describe("How it was built; null when its publisher says nothing.")]
     packages: Annotated[int, Describe("How many packages the list its publisher attached names.")]
     sbom: Annotated[str, Describe("The format of that list; empty when none is attached.")]
+    packages_of_base: Annotated[
+        str,
+        Describe(
+            "The image it is built on, by digest, whose list that is where its own could not be read; "
+            "empty when the list is its own."
+        ),
+    ]
     attestations_unread: Annotated[
         str, Describe("Why what its publisher attached could not be read; empty when it was.")
     ]

@@ -120,7 +120,7 @@ class PinnedExtensionsTests(SimpleTestCase):
         self.assertEqual((answered, self.unmasked(printed)), (code, []))
         return self.output.read_text()
 
-    def test_the_pin_may_move_to_main_and_only_where_main_holds_it(self):
+    def test_the_pin_may_move_to_main_and_only_where_main_holds_it_and_other_files(self):
         main = self.git("rev-parse", "HEAD")
         self.assertEqual(self.told(self.first), f"pinned={self.first}\nnewer={main}\n")
         self.git("checkout", "-qb", "example")
@@ -129,6 +129,11 @@ class PinnedExtensionsTests(SimpleTestCase):
         for stays in (main, unmerged, ""):
             with self.subTest(stays):
                 self.assertEqual(self.told(stays), "")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "--no-ff", "--no-verify", "-qm", "example", "example")
+        self.assertEqual(self.told(unmerged), "", "the merge that brings the pinned commit moves nothing")
+        merge = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.told(self.first), f"pinned={self.first}\nnewer={merge}\n")
 
     def test_a_main_that_cannot_be_read_is_refused_by_no_name(self):
         self.git("branch", "-m", "main", "example")

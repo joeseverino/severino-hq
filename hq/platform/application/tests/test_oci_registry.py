@@ -1,6 +1,8 @@
 """An image read from its registry, anonymously, and never from an address
 inside: every host here is named by someone else, so none is trusted."""
 
+import json
+from base64 import b64encode
 from contextlib import contextmanager
 
 from django.test import SimpleTestCase
@@ -67,7 +69,7 @@ class Registry:
                 return self.paths.get(url.path) or Response({"tags": ["2.0.0"]})
             after = {"Link": '</v2/team/app/tags/list?last=1.1.0&n=1000>; rel="next"'}
             return self.paths.get(url.path) or Response({"tags": ["1.0.0", "1.1.0"]}, after)
-        return self.paths[url.path]
+        return self.paths.get(url.path) or Response({}, status=404)
 
 
 @contextmanager
@@ -109,6 +111,35 @@ class RegistryTests(SimpleTestCase):
         with reads(attached(MAX_STATEMENT_BYTES + 1)) as registry, too_large:
             attestations(PLATFORM, "sha256:index")
         self.assertFalse([url for _method, url, _ in registry.asked if "/blobs/" in url])
+
+    def test_an_sbom_cosign_attached_beside_the_image_is_read_where_it_is_about_that_image(self):
+        # The referrers tag, bundle and statement as cosign 3 leaves them on GHCR.
+        digest, bom = "sha256:" + "1" * 64, "https://cyclonedx.org/bom"
+        plain = {"/v2/team/app/manifests/" + digest: Response({"config": {"digest": "sha256:config"}})}
+
+        def signed(about):
+            def referring(name, predicate):
+                kept = {"dev.sigstore.bundle.content": "dsse-envelope", "dev.sigstore.bundle.predicateType": predicate}
+                bundle = "application/vnd.dev.sigstore.bundle.v0.3+json"
+                return {"digest": f"sha256:{name}", "artifactType": bundle, "annotations": kept}
+
+            statement = {"predicateType": bom, "subject": [{"digest": {"sha256": about}}], "predicate": {"serial": "x"}}
+            envelope = {"payload": b64encode(json.dumps(statement).encode()).decode()}
+            beside = [referring("signature", "https://sigstore.dev/cosign/sign/v1"), referring("bom", bom)]
+            return Registry(
+                {
+                    **plain,
+                    "/v2/team/app/manifests/sha256-" + "1" * 64: Response({"manifests": beside}),
+                    "/v2/team/app/manifests/sha256:bom": Response({"layers": [{"digest": "sha256:bundle"}]}),
+                    "/v2/team/app/blobs/sha256:bundle": Response({"dsseEnvelope": envelope}),
+                }
+            )
+
+        with reads(signed("1" * 64)):
+            self.assertEqual(attestations(PLATFORM, digest)["statements"], [(bom, {"serial": "x"})])
+        for case, registry in (("about another image", signed("2" * 64)), ("nothing beside it", Registry(plain))):
+            with self.subTest(case), reads(registry):
+                self.assertEqual(attestations(PLATFORM, digest)["statements"], [])
 
     def test_a_private_image_is_said_to_be_private(self):
         private = {"/token": Response({"errors": [{"code": "UNAUTHORIZED"}]}, status=401)}

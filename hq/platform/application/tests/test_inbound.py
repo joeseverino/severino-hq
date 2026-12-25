@@ -346,7 +346,7 @@ class ApplyEventsTests(TestCase):
                     self.assertEqual(self.apply(worker(arrived))["applied"], 1)
                     self.assertEqual(
                         asked(),
-                        sorted(spec.events[event]) if fact.always_asks else [],
+                        sorted(spec.events[event]) if not fact.asking and fact.asks_when else [],
                         "a fact that only draws asks nothing",
                     )
                     ReadRequest.objects.all().delete()

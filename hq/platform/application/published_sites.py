@@ -1,4 +1,4 @@
-"""The names HQ publishes to the internet, and the projects each one serves."""
+"""The project published at each name."""
 
 from urllib.parse import urlparse
 
@@ -7,7 +7,6 @@ from hq.domains.projects.models import Project
 
 from .entity_links import entity_link
 from .projection import projected
-lazy from .service_declarations import declared_names
 
 
 @projected
@@ -49,23 +48,3 @@ def projects_by_hostname() -> dict[str, Project]:
             # stalest of them would be a worse answer than picking the freshest.
             found.setdefault(normalized_hostname(hostname), project)
     return found
-
-
-def public_sites() -> tuple[tuple[str, str, str], ...]:
-    """Names HQ publishes to the internet, as (label, sub, url).
-
-    A dashboard link to a site is a site HQ declares a public record for, so
-    the list follows what HQ publishes now rather than a template's last edit.
-    A name that is another one published here under a second name is left out.
-    """
-
-    projects, names = published_projects(), declared_names()
-    # A wildcard is a rule about names, not a name anything answers at.
-    public = {
-        name for _, provider, hostnames in names.rows if provider.public_effect for name in hostnames if "*" not in name
-    }
-    return tuple(
-        (name, projects.get(name, {}).get("name", ""), f"https://{name}")
-        for name in sorted(public)
-        if names.aliases.get(name) not in public
-    )

@@ -100,6 +100,7 @@ class BuiltTests(TestCase):
             seeds.plant("empty", example_owner(), 2)
         self.assertFalse(seeds.records_held())
 
+    @tag("heavy")
     def test_each_set_loads_through_its_shapes_and_stands_where_its_examples_say(self):
         """Every set built once: each stored value loads through its declared
         shape, and each workflow example's subject stands at its step, as one

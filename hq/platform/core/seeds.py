@@ -447,12 +447,14 @@ def _policy_change(owner: AbstractBaseUser) -> None:
 def _record_change(owner: AbstractBaseUser) -> None:
     """The example estate with an agent's edit of a record held, one that
     renames it, clears a field, sets a figure to zero and sends one as it
-    stands, and two acts that send no value, on a domain left to drift, so
-    what each changes is told on the page it is approved from."""
+    stands, two acts that send no value, on a domain left to drift, and an
+    approval of a device's routes, so what each changes is told on the page
+    it is approved from."""
 
     _neglected_domain(owner)
     example_estate.agents.asks_to_keep_and_raise(owner)
     example_estate.agents.asks_to_edit_the_server_s_record(owner)
+    example_estate.agents.asks_to_approve_routes(owner)
 
 
 def _records_asked(owner: AbstractBaseUser) -> None:

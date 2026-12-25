@@ -211,7 +211,8 @@ def wanted_upstreams() -> tuple[str, ...]:
 
 def wanted_digests() -> tuple[str, ...]:
     """``registry/repository@sha256:…`` for what runs, what its tag names now,
-    what its update moves it to, and what each open update or held branch of
+    what its update moves it to, what it was built on where that one's
+    packages stand for its own, and what each open update or held branch of
     an app pins: every digest a page compares."""
 
     found = set()
@@ -223,6 +224,8 @@ def wanted_digests() -> tuple[str, ...]:
         for digest in (standing.digest, standing.moved_to, aimed, held[1].digest if held else ""):
             if digest and standing.image.name:
                 found.add(f"{standing.image.name}@{digest}")
+        if standing.base is not None:
+            found.add(f"{standing.base.name}@{standing.base.digest}")
     found.update(f"{pin.after.name}@{pin.digest}" for update in app_updates() for pin in update.pins if pin.digest)
     return tuple(sorted(found))
 
@@ -306,19 +309,23 @@ def vulnerability_reader(budget: int = DETAILS_PER_REFRESH) -> Callable[[str], d
     }
     packages = {each.digest: (each.packages, each.main) for each in records_of(DigestRecord)}
     remaining = [budget]
+    # One vulnerability of a source package is against each package built from it.
+    details: dict[str, Mapping[str, Any]] = {}
 
     def one(identifier: str, modified: str, purl: str) -> tuple[Mapping[str, Any], bool]:
         bare = finding({"id": identifier}, purl, modified)
         held = kept.get((identifier, bare["package"], bare["installed"]))
         if held is not None and held.modified == moment(modified):
             return held.stored(), True
-        if remaining[0] <= 0:
-            return {**bare, "modified": ""}, False
-        remaining[0] -= 1
-        try:
-            return finding(osv.detail(identifier), purl, modified), True
-        except OSVReadError:
-            return {**bare, "modified": ""}, False
+        if identifier not in details:
+            if remaining[0] <= 0:
+                return {**bare, "modified": ""}, False
+            remaining[0] -= 1
+            try:
+                details[identifier] = osv.detail(identifier)
+            except OSVReadError:
+                return {**bare, "modified": ""}, False
+        return finding(details[identifier], purl, modified), True
 
     def read(key: str) -> dict[str, Any]:
         checked, found = osv.matches(*packages.get(key, ((), ())))

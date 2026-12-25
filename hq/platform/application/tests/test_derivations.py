@@ -619,6 +619,8 @@ SAMPLES = {
     "read_requests.pending": lambda s: _of("read_requests", "_pending")(),
     "estate.heard": lambda s: _of("derived_inputs", "judgment")(),
     "estate.removals_pending": lambda s: _of("derived_inputs", "removals_pending")(),
+    "estate.renewals_pending": lambda s: _of("derived_inputs", "renewals_pending")(),
+    "runs.leased": lambda s: _of("derived_inputs", "leased")(),
     "estate.runs_asked": lambda s: _of("derived_inputs", "runs_asked")(),
     "releases.readings": lambda s: _of("release_snapshots", "charted")(),
     "estate.first_seen": lambda s: _of("derived_inputs", "first_seen_at")(),

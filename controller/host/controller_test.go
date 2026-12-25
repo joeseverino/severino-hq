@@ -126,7 +126,7 @@ func newLaunch(t *testing.T) *launch {
 	l.controller = &Controller{
 		Machine:        f.machine,
 		SecretDir:      rendered(t, f.root),
-		ACME:           at("acme"),
+		ACME:           at("kept", "acme"),
 		CertStore:      at("certs"),
 		Tailscaled:     at("absent.sock"),
 		UnitSocket:     at("unit", "unit.sock"),
@@ -380,9 +380,22 @@ func FuzzReadFirewall(f *testing.F) {
 
 // Every file a pass is given is the controller's: its certificate state,
 // whose links are never followed, and each file of its run, the directory it
-// hands work back in open to it alone.
+// hands work back in open to it alone; and so where the directory of its state
+// is reached through a link.
 func TestWhatAPassIsGivenIsTheControllers(t *testing.T) {
-	l := newLaunch(t)
+	t.Run("in place", func(t *testing.T) { givesThePassItsOwn(t, newLaunch(t)) })
+	t.Run("through a link", func(t *testing.T) {
+		l := newLaunch(t)
+		l.f.linked()
+		givesThePassItsOwn(t, l)
+		if len(l.seeds(t)) != 1 {
+			t.Error("the pass made no sealing key through the link")
+		}
+	})
+}
+
+func givesThePassItsOwn(t *testing.T, l *launch) {
+	t.Helper()
 	put(t, filepath.Join(l.controller.ACME, "certificate", "example", "privkey.pem"), "key")
 	// Of the secrets, only what a run killed long ago left is removed.
 	web, killed := filepath.Join(l.controller.SecretDir, "web"), filepath.Join(l.controller.SecretDir, "run.killed")

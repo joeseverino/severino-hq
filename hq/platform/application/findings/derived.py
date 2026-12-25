@@ -273,7 +273,7 @@ def _pressable(
         if fix.capability == READ_NOW_CAPABILITY:
             press = read_now(reads, "remedy") if reads else None
         elif subject is not None and any(
-            (link.capability, link.target) == (fix.capability, fix.target) for link in subject.actions
+            (press.capability, press.target) == (fix.capability, fix.target) for press in subject.presses
         ):
             press = replace(fix, given={**fix.given, "next": reverse("control_plane:findings")})
         if press is not None and press.reach[0]:
@@ -377,11 +377,7 @@ def _resolved(
     adopted, diagnostics = _playbooks(finding, subject, principal, plays=isinstance(remedy, Plays))
     about = part or subject
     investigations = topology_investigation_links(subject.id) if subject else ()
-    subject_reads = tuple(
-        action
-        for action in (subject.actions if subject else ())
-        if action.effect == Effect.READ and action.method == "GET"
-    )
+    subject_reads = subject.actions if subject else ()
     wanted = _read_subject(finding, subject)
     steps = _filed(finding, _steps(finding, adopted, remedy, subject, wanted, about))
     # A remedy done outside HQ leads with where it is done, as does a press's

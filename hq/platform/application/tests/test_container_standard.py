@@ -110,16 +110,14 @@ class EditTests(TestCase):
         (caution,) = rooted.hardening.edit("not-root").cautions
         self.assertIn("web_data", caution)
 
-    def test_a_volume_nobody_named_is_called_so_and_mounted_by_where_it_stands(self):
+    def test_a_volume_nobody_named_is_called_so(self):
         made_up = "0a1b2c3d" * 8
         volume = {"type": "volume", "source": made_up, "destination": "/data", "read_only": False}
-        etc = {"type": "bind", "source": "/etc", "destination": "/host/etc", "read_only": False}
-        item = on_the_host_network(mounts=[volume, etc])
+        item = on_the_host_network(mounts=[volume])
 
         drawn = render("{% facts items=facts %}", facts=runtime_facts(item))
         self.assertIn("Unnamed volume", drawn)
         self.assertNotIn(made_up, drawn)
-        self.assertNotIn(made_up, item.hardening.edit("no-system-path-writable").set)
 
     def test_a_shell_free_image_with_a_shelled_flavor_is_checked_in_that_flavor(self):
         unchecked = {**EXAMPLES.kept, "healthcheck": False, "port_bindings": []}

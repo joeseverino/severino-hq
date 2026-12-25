@@ -5,7 +5,7 @@ from typing import override
 from unittest import TestLoader
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from hq.platform.core.tests.shards import share
+from hq.platform.core.tests.shards import share, within
 from tools.browser.gate import RULE_COSTS, BrowserGate
 from tools.browser.probes.settle import FINISH_TRANSITIONS, SETTLE
 from tools.browser.probes.tables import CELLS, TABLES_THAT_DO_NOT_FIT
@@ -79,7 +79,7 @@ class LayoutBrowserTests(BrowserGate):
             for name in TestLoader().getTestCaseNames(cls)
             if getattr(getattr(cls, name), "sweeps", False)
         ]
-        return {page for test in ids for page in share(family, test)}
+        return {page for test in ids for page in share(family, test, within(cls.part))}
 
     def across(self, name, judged, **where):
         """Script can depend on the width at load. Without it, resize the same page

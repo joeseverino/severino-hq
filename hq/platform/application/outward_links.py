@@ -1,59 +1,72 @@
-"""Links out of HQ.
-
-Each provider's own console and the operator's declared links, as the
-navigation offers them.
+"""Links out of HQ, as the dashboard offers them: each provider's own console
+and each site this estate serves.
 """
 
-lazy import json
 lazy from urllib.parse import urlsplit
 
-lazy from django.conf import settings
-
+lazy from hq.config.networks import is_loopback
+lazy from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.platform.application.routes import reverse
+lazy from hq.platform.core.network import host_of, split_endpoint
 
 from .derivations import derivation
-from .derived_inputs import repositories_told
+from .derived_inputs import ESTATE_READS, estate_variant
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import provider_label
 lazy from .pins import DASHBOARD_LINK, pinned
-lazy from .published_sites import public_sites
+lazy from .service_list import listed_services
 lazy from .web_addresses import web_url
-
-# Declared next to the domains that emit them, so a gateway can import the
-# record without importing this reader. Re-exported here as the one name
-# callers already use.
 
 # Where an offered link leads: a page HQ serves, or a web address elsewhere.
 HQ_OWN = "hq"
 OUTSIDE = "outside"
 
 
-def consoles() -> tuple[tuple[str, str, str], ...]:
-    """Connections that are a thing you can open, as (label, sub, url).
+def consoles() -> tuple[tuple[str, str], ...]:
+    """Connections that are a thing you can open, as (label, url).
 
     A console is reached at the host itself and an API at a path, so a proxy's
     web interface is offered and a DNS API is not, without a list naming either.
-    None is hand-authored: a URL written into this repository is one
-    deployment's address published to everyone who clones it, and stale for
-    the deployment it belonged to.
+    A loopback address opens the reader's own machine, never the console.
     """
 
     found = []
     for connection in connection_rows():
-        endpoint = connection.endpoint.strip()
-        if not endpoint or "://" not in endpoint:
+        endpoint = web_url(connection.endpoint)
+        if not endpoint or urlsplit(endpoint).path.strip("/") or is_loopback(host_of(endpoint)):
             continue
-        parsed = urlsplit(endpoint)
-        if parsed.path.strip("/"):
-            continue
-        found.append(
-            (
-                provider_label(connection.provider) or connection.connection_ref,
-                connection.connection_ref,
-                endpoint,
-            )
-        )
+        found.append((provider_label(connection.provider) or connection.connection_ref, endpoint))
     return tuple(sorted(found))
+
+
+def served_sites() -> tuple[tuple[str, str], ...]:
+    """The listed services a browser can open, as (label, url).
+
+    One is known to answer where a proxy forwards its name, a reading names
+    what serves it, or HQ publishes its record. A name HQ holds a socket to is
+    where events arrive, not a page.
+    """
+
+    endpoints = (connection.endpoint for connection in connection_rows())
+    sockets = {host_of(endpoint) for endpoint in endpoints if endpoint.startswith(("ws://", "wss://"))}
+    found = []
+    for service in listed_services():
+        name, origin = service.hostname, service.origin
+        public = service.served_by or any(PROVIDERS[claim.kind].public_effect for claim in service.claims)
+        answers = service.served_by or (origin and not origin.parked and (origin.routed or public))
+        if not answers or "*" in name or name in sockets:
+            continue
+        # A public name keeps https, which its provider may end in front of it.
+        scheme = "http" if service.without_tls and not public else "https"
+        found.append((name, web_url(f"{scheme}://{name}")))
+    return tuple(found)
+
+
+def _site(href: str) -> tuple[str, str]:
+    """The site a web address opens, one over http and https on their own ports."""
+
+    host, port = split_endpoint(href)
+    return host, "" if port in ("80", "443") else port
 
 
 def outward_links(user=None) -> tuple[list[dict[str, str]], bool]:
@@ -72,17 +85,7 @@ def outward_links(user=None) -> tuple[list[dict[str, str]], bool]:
     return [item for item in offered if item["href"].lower() in chosen] or offered, True
 
 
-@derivation(
-    "dashboard.links",
-    reads=(
-        "control_plane.ManagedResource",
-        "control_plane.ProviderConnection",
-        # Where a certificate's names are installed is placed from what was swept.
-        "control_plane.ProviderInventory",
-        repositories_told,
-        "projects.Project",
-    ),
-)
+@derivation("dashboard.links", reads=ESTATE_READS, vary=estate_variant)
 def offered_links() -> list[dict[str, str]]:
     """Every link HQ can offer, derived once per change of what it is read from.
 
@@ -91,14 +94,12 @@ def offered_links() -> list[dict[str, str]]:
     in place, or outside, which only a web address can.
     """
 
-    outside = (
-        *({"label": label, "sub": sub or "admin console", "href": href} for label, sub, href in consoles()),
-        *({"label": hostname, "sub": sub or "public site", "href": href} for hostname, sub, href in public_sites()),
-        *operator_links(),
-    )
+    outside: dict[tuple[str, str], dict[str, str]] = {}
+    for label, href in (*consoles(), *served_sites()):
+        outside.setdefault(_site(href), {"label": label, "href": href, "where": OUTSIDE})
     return [
         {"label": "Health endpoint", "sub": "HQ's own health check", "href": reverse("health_ready"), "where": HQ_OWN},
-        *({**link, "where": OUTSIDE} for link in outside),
+        *outside.values(),
     ]
 
 
@@ -112,26 +113,3 @@ def link_choices(user=None) -> list[tuple[dict[str, str], bool]]:
     chosen = pinned(user, DASHBOARD_LINK)
     offered = offered_links()
     return [(item, item["href"].lower() in chosen) for item in offered]
-
-
-def operator_links() -> list[dict[str, str]]:
-    """Extra dashboard links this deployment wants, from its own environment.
-
-    A status page or a public site is a fact about one installation and belongs
-    with its other deployment facts. Malformed input is ignored rather than
-    fatal: a dashboard is where an operator goes to fix things, and refusing to
-    render it over a bad link is the least useful moment to fail.
-    """
-
-    raw = settings.SEVERINO_DASHBOARD_LINKS.strip()
-    if not raw:
-        return []
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        return []
-    return [
-        {"label": str(item.get("label", ""))[:80], "sub": str(item.get("sub", ""))[:80], "href": href}
-        for item in parsed
-        if isinstance(item, dict) and (href := web_url(str(item.get("href", ""))[:500]))
-    ]

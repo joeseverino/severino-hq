@@ -50,7 +50,9 @@ jobs:
       # The host runs the same image, so the one declaration is read here.
       - name: Read the Renovate image
         id: image
-        run: echo "ref=$(cat deploy/renovate/image)" >> "$GITHUB_OUTPUT"
+        run: |
+          ref=$(cat deploy/renovate/image)
+          echo "ref=${ref:?}" >> "$GITHUB_OUTPUT"
       - name: Mint a token for Renovate
         id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0

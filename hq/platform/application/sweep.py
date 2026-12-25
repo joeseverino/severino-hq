@@ -217,14 +217,14 @@ class KindReport(TypedDict, total=False):
     refusal: Refusal
     refused_parts: list[RefusedPart]
     carried: bool
-    """True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and
-    HQ keeps the last records and when they were read.
+    """True when the pass had nothing newer of the kind than HQ holds, which answers whoever asked for it: HQ keeps the
+    last records and when they were read. A kind whose read did not stand is left out of the inventory instead.
     """
     retry_at: RetryMoment
     """The moment the provider that refused the whole read named for asking again; absent where it named none."""
     left_unread: list[Annotated[str, Field(max_length=255)]]
-    """The kind's subjects, as its provider names each (a repository), that the pass left unread because its request
-    allowance ran low. The next pass reads them.
+    """The kind's subjects, as its provider names each (a repository), that the pass left unread: its request
+    allowance ran low, or it had nowhere to hand a run off to. They are still owed to whoever asked.
     """
 
 

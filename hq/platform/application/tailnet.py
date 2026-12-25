@@ -147,6 +147,16 @@ def devices() -> dict[str, Device]:
     return found
 
 
+# What each default route is: everything, in one family, through this device.
+_EXIT = {"0.0.0.0/0": "exit node, all IPv4", "::/0": "exit node, all IPv6"}
+
+
+def route_words(route: str) -> str:
+    """A route as a person reads it: a default route as the exit node it makes the device."""
+
+    return f"{route} ({_EXIT[route]})" if route in _EXIT else route
+
+
 def routes_waiting(declared: ManagedResource) -> Reading:
     """Whether the device ``declared`` keeps settings of offers a route the
     tailnet has not approved, as its last read said: one that offers none is

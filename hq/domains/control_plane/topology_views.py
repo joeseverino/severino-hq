@@ -382,6 +382,7 @@ class TopologyView(PageMixin, TemplateView):
         return {
             "node": node,
             "link": node_link(node),
+            "actions": (*node.actions, *filter(None, map(PageAction.of, node.presses))),
             "relations": sorted(
                 (
                     row

@@ -27,6 +27,7 @@ from hq.domains.control_plane.models import (
     CapabilityRule,
     ManagedResource,
     OperationHost,
+    OperationLease,
     OperationRequest,
     WorkflowInstance,
 )
@@ -971,7 +972,8 @@ def unattended() -> None:
             key=automation_heartbeat(profile), defaults={"value": {}, "observed_at": then}
         )
     work = OperationRequest.objects.filter(action__in=AUTOMATION_WORK, claimed_at__gt=then)
-    work.update(claimed_at=then, lease_expires_at=then)
+    OperationLease.objects.filter(operation__in=work).update(expires_at=then)
+    work.update(claimed_at=then)
 
 
 # The id the agent's runs are found by, as an investigation's would be.
@@ -1606,14 +1608,15 @@ def _working(events: Events) -> Callable[[OperationRequest], None]:
         _claimed(run)
         with doors.controller("renew"):
             renew_operation(str(run.pk), controller_id=WORKER, events=_events(run.input["hosts"][0], events))
-        OperationRequest.objects.filter(pk=run.pk).update(lease_expires_at=timezone.now() + WORKING_LEASE)
+        OperationLease.objects.filter(operation=run).update(expires_at=timezone.now() + WORKING_LEASE)
 
     return carry_out
 
 
 def _lapse(run: OperationRequest) -> None:
     lapsed = timezone.now() - timedelta(minutes=10)
-    OperationRequest.objects.filter(pk=run.pk).update(claimed_at=lapsed - timedelta(minutes=5), lease_expires_at=lapsed)
+    OperationRequest.objects.filter(pk=run.pk).update(claimed_at=lapsed - timedelta(minutes=5))
+    OperationLease.objects.filter(operation=run).update(expires_at=lapsed)
 
 
 def _times(pk, at) -> tuple[datetime, datetime]:

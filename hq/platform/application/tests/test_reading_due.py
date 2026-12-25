@@ -15,6 +15,7 @@ from hq.domains.control_plane.observations.calendar import FEED_KIND
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PROFILE_KIND, REPOSITORY_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
+from hq.platform.core.example_estate.names import GITHUB
 from hq.platform.core.example_estate.testing import throwaway_media
 
 from .. import (
@@ -165,7 +166,10 @@ class _Estate:
         return self.during(self.at(day=UNHEARD, minutes=5), 20 * HOUR)
 
     def next(self):
-        return sweep_verdict.reach().next() if self.by_rows else cadence.next_due()
+        if self.by_rows:
+            return sweep_verdict.reach().next()
+        # An ask still standing rings the controller again at once.
+        return timezone.now() if sweep_verdict.sweep_due()["due"] else cadence.next_due()
 
     def settle(self):
         """One moment of it: whoever is there uses HQ, the channel beats, and a pass runs if one is due."""
@@ -234,6 +238,8 @@ class _Estate:
             sweep._store(payload, "")
             sweep_verdict.reported(payload, "")
             read_requests.settle_read_requests()
+            standing = [read.label for read in read_requests.forced_reads() if read.requested_at < began]
+            assert not standing, f"a pass that dealt with every kind asked for left an ask standing: {standing}"
 
     def follow_plans(self, payload, began):
         """What HQ's plans have the controller leave as stored, and the run it starts when one is due."""
@@ -311,6 +317,9 @@ class _Estate:
             (self.at(day=0, hours=6), lambda: push(MANY[0])),
             (self.at(day=1, minutes=20), die),
             (self.at(day=2, hours=9), lambda: cadence.ask(reads=(DOWN,))),
+            # As HQ restarts, and as somebody asks for a connection whose kinds keep clocks of their own.
+            (self.at(day=3, hours=2), lambda: bridged("events", {"source": "host", "events": [], "reconnected": True})),
+            (self.at(day=3, hours=3), lambda: cadence.ask(connection=GITHUB)),
             (self.at(day=4, hours=7), lambda: [push(name) for name in MANY]),
             (self.at(day=5, hours=5), lambda: cadence.ask(connection=SSH_DOWN)),
             (self.at(day=6, hours=4), lambda: cadence.ask(every=True)),
@@ -350,6 +359,8 @@ class PassWeekTests(TestCase):
             while timezone.now() < ends:
                 while events and events[0][0] <= timezone.now():
                     events.pop(0)[1]()
+                    # The pass it rings for begins after it.
+                    clock.shift(timedelta(seconds=1))
                 estate.settle()
                 now = timezone.now()
                 starts = began + ((now - began) // DAY + 1) * DAY

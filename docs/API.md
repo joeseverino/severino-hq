@@ -410,8 +410,11 @@ arrived is read at the next pass, and a page opened asks nothing for it. A
 read an event asked for, of one repository, or a whole read that failed,
 leaves that clock running.
 
-A request is answered once each forced reading is read after it, by a pass
-that began after it, and stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
+A request is answered once a pass that began after it has read each forced
+reading, failed to, or found nothing newer than HQ holds, and the reading's
+age moves only where it was read. One whose read an operation overtook, or
+that had nowhere to hand a due run off to, still waits
+(`read_requests.ReadMoments`). It stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
 `POST /infrastructure/connections/read/`, a `connection_ref` or `kind`
 parameter for each subject; a GET is refused.
 
@@ -647,7 +650,7 @@ A `payload` holds what HQ already knows; the agent adds an `idempotency_key`
 for an effect other than `read`, and any field the capability's schema
 requires. An action none of these derives is left out, as is a page elsewhere
 (a connection's settings, outside documentation). `run` and `do` steps are the
-same on both doors. The `status-brief` prompt carries the problems in this shape.
+same on both doors.
 
 The `analytics` resource reports `coverage` for the requested completed-day
 window. Coverage is recorded even when a healthy site had zero traffic, so
@@ -1116,16 +1119,20 @@ which it offers in its `@` menu. Both are the SDK's own prompt and resource
 handlers, over HQ's registries (`hq/platform/mcp/prompts.py`,
 `hq/platform/mcp/resources.py`).
 
-| Prompt | One message with |
+| Prompt | Asks for |
 |---|---|
-| `needs-me` | the action queue (`action_items`), each item's severity, source, title, gist, action and page |
-| `status-brief` | HQ itself (`hq`), its `health`, and the open findings at `attention` or worse, ten at most, with the summary counting every one |
-| `held-requests` | every change waiting for a person, each with the sentence it is decided by and its review page |
+| `needs-me` | the action queue (`action_items`), every page of it |
+| `status-brief` | HQ itself (`hq`), its `health`, and the open findings at `attention` or worse, ten at most |
+| `held-requests` | every change waiting for a person (`approvals`) |
+
+A prompt is one message in the user's voice: the ask, and the tool calls that
+answer it with their arguments. It reads nothing itself, so HQ's records
+arrive as tool results ([Security](Security.md#outside-text)).
 
 | Resource | Reads |
 |---|---|
-| `hq://action_items` | the whole action queue, every page of it, as `needs-me` reads it |
-| `hq://approvals` | the held requests, as `held-requests` reads them |
+| `hq://action_items` | the whole action queue, every page of it |
+| `hq://approvals` | the held requests |
 | `hq://hq` | the `hq` resource's list |
 | `hq://<kind>/{identifier}`, a template per kind | one record, through `get_resource` |
 
@@ -1147,7 +1154,7 @@ and a prompt, which takes no argument, has nothing to complete.
 Security properties:
 
 - Each read is the application's own (`list_resource`, `get_resource`,
-  `findings`, `held_answer.pending`), as the caller and under its
+  `held_answer.pending`), as the caller and under its
   authorization; nothing is read at a ceiling of its own. A caller without
   `read` is neither listed nor answered a prompt or fixed view, and a kind it
   may not read is neither listed as a template nor read.

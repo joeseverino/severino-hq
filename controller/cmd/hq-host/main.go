@@ -539,7 +539,7 @@ func deployer(stdout io.Writer) *host.Deployer {
 			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,
 			Lock: host.RehearsalLock,
 		},
-		Lock: host.DeployLock, WebLock: host.WebLock, Asks: host.WebAsksDir,
+		Lock: host.DeployLock, WebLock: host.WebLock, RestoreLock: host.RestoreLock, Asks: host.WebAsksDir,
 		GitHub: &http.Client{Timeout: 30 * time.Second},
 	}
 }

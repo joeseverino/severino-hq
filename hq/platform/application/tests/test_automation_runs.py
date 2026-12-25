@@ -55,7 +55,7 @@ class RunTestCase(TestCase):
         return answer["error"]
 
     def ended(self, state=OperationRequest.State.SUCCEEDED):
-        OperationRequest.objects.update(state=state, completed_at=timezone.now())
+        OperationRequest.objects.update(state=state, completed_at=timezone.now(), lease=None)
 
 
 class QueuedRunTests(RunTestCase):

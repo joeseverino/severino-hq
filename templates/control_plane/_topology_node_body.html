@@ -22,8 +22,8 @@ how many links it has, how it stands and the way to its own page.
   {% endif %}
 
   {% if topology_trace_focus and item.hop %}{% muted element="p" %}{{ item.hop|counted:"step" }} from {{ topology_trace_focus }}{% endmuted %}{% endif %}
-  {% if item.node.actions %}
-    <div><span class="row-actions">{% include "partials/_action_links.html" with actions=item.node.actions only %}</span></div>
+  {% if item.actions %}
+    <div><span class="row-actions">{% include "partials/_action_links.html" with actions=item.actions only %}</span></div>
   {% endif %}
   <div><span class="row-actions" role="group" aria-label="Follow links from {{ item.link.label }}">
     {% button "Dependents" item.inbound_url look="compact" %}

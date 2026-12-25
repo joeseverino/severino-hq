@@ -77,6 +77,10 @@ async def _tools(client, server):
 async def _prompts(client, _server):
     listed = {prompt.name for prompt in (await client.list_prompts()).prompts}
     usable = {name: await _not_forbidden(lambda name=name: client.get_prompt(name)) for name in prompts.PROMPTS}
+    # Whoever may get a prompt is answered every call it names, with the arguments it gives.
+    for call in (call for name, can in usable.items() if can for call in prompts.PROMPTS[name].calls):
+        answer = await client.call_tool(call["tool"], call["arguments"])
+        assert not answer.is_error, (call, answer.structured_content)
     return listed, usable
 
 

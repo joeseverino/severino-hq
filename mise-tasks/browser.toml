@@ -5,9 +5,14 @@
 ["browser:demo"]
 description = "Build the demo and check it in WebKit"
 hide = true
-depends = [{ task = "setup:browser", args = ["webkit"] }, "demo:build"]
+depends = [{ task = "setup:browser", args = ["webkit"] }]
 timeout = "30m"
-run = "uv run --group browser python -m unittest tools.demo_check -v"
+usage = 'flag "--yes" help="Run it here: outside CI it stops before it begins, since GitHub runs it on the push"'
+run = [
+  "uv run python -m hq.platform.core.heavy the demo, built and every page of it checked",
+  { task = "demo:build" },
+  "uv run --group browser python -m unittest tools.demo_check -v",
+]
 
 # Every browser test but the catalog walk, in WebKit, which judges, as HQ is
 # read in Safari: the whole package, whose modules are not named test*.py so
@@ -27,6 +32,8 @@ vars.labels = "tools.browser --pattern '[!_]*.py' --exclude-tag catalog"
 # and a laptop (`estate.SECOND_OPINION_AT`), every check's own examples
 # (`plants.py`), and the layout shifts only Chromium records (`probes/shifts.py`).
 # `mise run browser` leaves this leg to CI.
+# The estate is first: it is one class, so it takes one worker the longest,
+# while the catalog is dealt across those left.
 ["browser:chromium"]
 description = "The second-engine set in Chromium: a CI leg, which mise run browser leaves out"
 hide = true
@@ -34,8 +41,8 @@ extends = "django-browser"
 env = { HQ_BROWSER_ENGINE = "chromium" }
 depends = [{ task = "setup:browser", args = ["chromium"] }, "setup:lint-tools"]
 vars.labels = """\
-  tools.browser.catalog_layout.CatalogLayoutTests \
   tools.browser.estate.ExampleEstateBrowserTests \
+  tools.browser.catalog_layout.CatalogLayoutTests \
   tools.browser.plants.CheckExampleTests \
   tools.browser.components.ComponentLayoutTests.test_the_face_arriving_late_is_the_gates_move_under_a_fixed_clock"""
 
@@ -65,4 +72,5 @@ vars.labels = "tools.browser.catalog_layout.ScriptedCatalogLayoutTests"
 ["browser:changes"]
 description = "Every catalog entry and estate page shot here and at CHECK_BASE, listing each shot that draws differently: the Browser changes job's report"
 hide = true
-run = 'base=${CHECK_BASE:-$(uv run python -m tools.gate.forks)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'
+usage = 'flag "--yes" help="Run it here: outside CI it stops before it begins, since GitHub runs it on the push"'
+run = 'uv run python -m hq.platform.core.heavy every catalog entry and estate page shot here and at the base && base=${CHECK_BASE:-$(uv run python -m tools.gate.forks)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'

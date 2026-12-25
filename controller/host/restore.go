@@ -3,6 +3,7 @@ package host
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +13,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicdir"
+	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/sealing"
@@ -39,26 +42,41 @@ var restoredSaid = regexp.MustCompile(`(?m)^restored=(.+)\|(.+)$`)
 //
 // The archive's database is opened first by the release's image, which has no
 // network there and is lent no sealing key.
+//
+// What changes places is written down first (trades), so a restore cut off at
+// any point is put back by the next one, before it begins its own. Until HQ
+// serves what was restored, what it replaced is on the volume and beside the
+// sealing seed, and nothing removes it.
 func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked string) bool) (err error) {
+	release, err := flock.Lock{Path: d.RestoreLock}.Exclusive(ctx)
+	if err != nil {
+		return fmt.Errorf("another restore may be under way: %w", err)
+	}
+	defer release()
 	image, err := d.recorded()
 	if err != nil {
 		return err
 	}
-	if err := d.run(ctx, "docker", "volume", "create", restoreName); err != nil {
-		return err
-	}
-	stage, err := d.inspect(ctx, "volume", "{{.Mountpoint}}", restoreName)
+	stage, err := d.restoreStage(ctx)
 	if err != nil {
 		return err
 	}
 	seal := d.Seal + ".restore"
-	if left, _ := os.ReadDir(stage); len(left) > 0 {
-		return fmt.Errorf("a restore before this one was cut short, and the docker volume %s and %s hold what it had not put back: remove both to go on without it", restoreName, seal)
+	if err := d.finishCut(ctx, image, stage, seal, goOn); err != nil {
+		return err
+	}
+	// Written before anything is staged, so what an earlier release left, which
+	// it wrote down nowhere, is never taken for this one's.
+	if err := d.writeTrades(nil); err != nil {
+		return err
+	}
+	if stage, err = d.restoreStage(ctx); err != nil {
+		return err
 	}
 	keep := false
 	defer func() {
 		if !keep {
-			err = errors.Join(err, os.RemoveAll(seal), d.run(context.WithoutCancel(ctx), "docker", "volume", "rm", "--force", restoreName))
+			err = errors.Join(err, d.clearRestore(context.WithoutCancel(ctx), seal))
 		}
 	}()
 	if err := d.unarchive(ctx, from, stage, seal); err != nil {
@@ -77,10 +95,96 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 	if err != nil {
 		return err
 	}
+	keep, err = d.quieted(ctx, image, func() (stopped bool, err error) {
+		if err := d.writeTrades(trades); err != nil {
+			return false, fmt.Errorf("nothing was changed: %w", err)
+		}
+		err = d.trade(ctx, trades)
+		if err == nil {
+			err = d.run(ctx, "systemctl", "start", hostcore.WebUnit)
+		}
+		if err == nil {
+			return false, nil
+		}
+		if failed := d.putBack(context.WithoutCancel(ctx), trades); failed != nil {
+			return true, fmt.Errorf("%w; and what it replaced was not put back, so HQ is stopped: restore again, which puts it back first from the docker volume %s and %s: %w", err, restoreName, seal, failed)
+		}
+		return false, fmt.Errorf("HQ did not serve what was restored, so it is as it was: %w", err)
+	})
+	if err != nil {
+		return err
+	}
+	err = d.setUp(ctx)
+	fmt.Fprintf(d.Out, "HQ serves its database, uploads, exports and sealing seed as of %s.\nIt ended %s the archive held waiting or under way, paused every agent and signed everyone out.\n%s\n", acted, ended, notArchived)
+	if err != nil {
+		return fmt.Errorf("HQ serves what was restored, and its setup failed: %w", err)
+	}
+	return nil
+}
+
+// restoreStage makes the volume an archive is readied in, where there is none,
+// and answers its directory.
+func (d *Deployer) restoreStage(ctx context.Context) (string, error) {
+	if err := d.run(ctx, "docker", "volume", "create", restoreName); err != nil {
+		return "", err
+	}
+	return d.inspect(ctx, "volume", "{{.Mountpoint}}", restoreName)
+}
+
+// finishCut puts back what a restore cut off before this one had traded, once
+// goOn agrees, and clears what it staged.
+func (d *Deployer) finishCut(ctx context.Context, image, stage, seal string, goOn func(asked string) bool) error {
+	trades, written, err := d.readTrades()
+	if err != nil {
+		return err
+	}
+	if !written {
+		left, err := os.ReadDir(stage)
+		if _, sealErr := os.Lstat(seal); err == nil && len(left) == 0 && errors.Is(sealErr, fs.ErrNotExist) {
+			return nil
+		}
+		return errors.Join(err, fmt.Errorf("a restore by a release before this one was cut short, and the docker volume %s and %s may hold the only copy of HQ's database or its sealing seed: keep both until HQ is known to open every secret it holds", restoreName, seal))
+	}
+	if len(trades) > 0 {
+		if !goOn("A restore before this one was cut short. HQ first goes back to what it held before that one, and loses what it wrote since.") {
+			return errors.New("nothing was changed: the restore was not confirmed")
+		}
+		if _, err := d.quieted(ctx, image, func() (stopped bool, err error) {
+			if err := d.putBack(ctx, trades); err != nil {
+				return true, fmt.Errorf("the restore before this one was not put back, so HQ is stopped, and the docker volume %s and %s hold the rest: %w", restoreName, seal, err)
+			}
+			return false, d.run(ctx, "systemctl", "start", hostcore.WebUnit)
+		}); err != nil {
+			return err
+		}
+		// The cut one had stopped what the setup starts.
+		if err := d.setUp(ctx); err != nil {
+			return err
+		}
+		fmt.Fprintln(d.Out, "HQ is as it was before the restore that was cut short.")
+	}
+	return d.clearRestore(ctx, seal)
+}
+
+// clearRestore removes what a restore staged, once nothing of HQ's is there:
+// the trades are forgotten first, so a cut among these is only more to clear.
+func (d *Deployer) clearRestore(ctx context.Context, seal string) error {
+	if err := d.writeTrades(nil); err != nil {
+		return err
+	}
+	if err := errors.Join(os.RemoveAll(seal), d.run(ctx, "docker", "volume", "rm", "--force", restoreName)); err != nil {
+		return err
+	}
+	return os.Remove(d.tradesPath())
+}
+
+// quieted runs do with HQ's timers held and none of its runs under way, then
+// starts what was up again, unless do says HQ is to stay stopped.
+func (d *Deployer) quieted(ctx context.Context, image string, do func() (stopped bool, err error)) (stopped bool, err error) {
 	held, release, err := d.hold(ctx)
 	if err != nil {
 		d.restart(held)
-		return err
+		return false, err
 	}
 	defer release()
 	up, err := d.up(ctx)
@@ -89,36 +193,22 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 	}
 	if err != nil {
 		d.restart(held)
-		return fmt.Errorf("nothing was changed: %w", err)
+		return false, fmt.Errorf("nothing was changed: %w", err)
 	}
-	// Once HQ stops, what was up starts again, unless what HQ reads is not whole.
-	defer func() {
-		if !keep {
-			d.restart(append(up, held...))
-		}
-	}()
-	traded, err := d.trade(ctx, trades)
-	if err == nil {
-		err = d.run(ctx, "systemctl", "start", hostcore.WebUnit)
+	if stopped, err = do(); !stopped {
+		d.restart(append(up, held...))
 	}
-	if err != nil {
-		slices.Reverse(traded)
-		if _, failed := d.trade(context.WithoutCancel(ctx), traded); failed != nil {
-			keep = true
-			return fmt.Errorf("%w; and what it replaced was not put back, so HQ is stopped, and the docker volume %s and %s hold the rest: %w", err, restoreName, seal, failed)
-		}
-		return fmt.Errorf("HQ did not serve what was restored, so it is as it was: %w", err)
-	}
-	// It starts every unit the release ships, those a host HQ was down on had not.
+	return stopped, err
+}
+
+// setUp sets the host up as its tree does, which starts every unit the release
+// ships, those a host HQ was down on had not.
+func (d *Deployer) setUp(ctx context.Context) error {
 	runner, err := pinnedRunner(d.Lib)
-	if err == nil {
-		err = d.Setup(ctx, runner, d.Lib)
-	}
-	fmt.Fprintf(d.Out, "HQ serves its database, uploads, exports and sealing seed as of %s.\nIt ended %s the archive held waiting or under way, paused every agent and signed everyone out.\n%s\n", acted, ended, notArchived)
 	if err != nil {
-		return fmt.Errorf("HQ serves what was restored, and its setup failed: %w", err)
+		return err
 	}
-	return nil
+	return d.Setup(ctx, runner, d.Lib)
 }
 
 // ready checks what was unpacked and has image's release phase migrate its
@@ -173,40 +263,162 @@ func (d *Deployer) ready(ctx context.Context, image, stage, seal string) (acted,
 	return found[1], found[2], nil
 }
 
-// trades is each part of HQ's state changing places with the one readied.
-// Each undoes itself when run again.
-func (d *Deployer) trades(ctx context.Context, stage, seal string) ([]func() error, error) {
+// trade is one part of HQ's state changing places with the one readied: the
+// one at Staged is Inode, which names it wherever it is, so whether the two
+// have changed places is read from the disk, whatever cut a restore off.
+type trade struct {
+	Staged string `json:"staged"`
+	Live   string `json:"live"`
+	Inode  uint64 `json:"inode"`
+}
+
+// made is whether what was readied is in HQ's place.
+func (t trade) made() (bool, error) {
+	live, err := inode(t.Live)
+	if err != nil {
+		return false, err
+	}
+	return live == t.Inode, nil
+}
+
+// swap has the two change places. It undoes itself when run again.
+func (t trade) swap() error {
+	if filepath.Base(t.Live) == Database {
+		return tradeDatabase(t.Staged, t.Live)
+	}
+	return atomicdir.Replace(t.Staged, t.Live)
+}
+
+func inode(path string) (uint64, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return 0, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, fmt.Errorf("%s has no inode to know it by", path)
+	}
+	return stat.Ino, nil
+}
+
+// trades is each part of HQ's state to change places with the one readied.
+func (d *Deployer) trades(ctx context.Context, stage, seal string) ([]trade, error) {
 	data, err := d.dataDir(ctx)
 	if err != nil {
 		return nil, err
 	}
-	trades := []func() error{func() error { return tradeDatabase(filepath.Join(stage, Database), filepath.Join(data, Database)) }}
+	trades := []trade{{Staged: filepath.Join(stage, Database), Live: filepath.Join(data, Database)}}
 	for _, name := range []string{"media", "exports"} {
 		at, err := d.inspect(ctx, "volume", "{{.Mountpoint}}", volumeAt("/"+name).Name)
 		if err != nil {
 			return nil, err
 		}
-		trades = append(trades, func() error { return atomicdir.Replace(filepath.Join(stage, name), at) })
+		trades = append(trades, trade{Staged: filepath.Join(stage, name), Live: at})
 	}
-	if _, held, _ := heldSeed(seal); held {
-		trades = append(trades, func() error { return atomicdir.Replace(seal, d.Seal) })
+	if _, held, err := heldSeed(seal); err != nil {
+		return nil, err
+	} else if held {
+		trades = append(trades, trade{Staged: seal, Live: d.Seal})
+	}
+	for i := range trades {
+		if trades[i].Inode, err = inode(trades[i].Staged); err != nil {
+			return nil, err
+		}
 	}
 	return trades, nil
 }
 
-// trade makes each of trades with HQ stopped, publishes the sealing key HQ then
-// has, and answers those it made.
-func (d *Deployer) trade(ctx context.Context, trades []func() error) (made []func() error, err error) {
-	err = d.halted(ctx, func() error {
-		for _, trade := range trades {
-			if err := trade(); err != nil {
+// tradesPath is where a restore's trades are written down before the first is
+// made, and forgotten once HQ serves: an empty list is one with nothing of
+// HQ's staged.
+func (d *Deployer) tradesPath() string { return filepath.Join(d.State, "restore.json") }
+
+func (d *Deployer) writeTrades(trades []trade) error {
+	data, err := json.Marshal(trades)
+	if err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(d.tradesPath(), data, 0o600)
+}
+
+func (d *Deployer) readTrades() (trades []trade, written bool, err error) {
+	data, err := os.ReadFile(d.tradesPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	err = json.Unmarshal(data, &trades)
+	return trades, true, err
+}
+
+// trade makes each of trades with HQ stopped, and publishes the sealing key HQ
+// then has.
+func (d *Deployer) trade(ctx context.Context, trades []trade) error {
+	return d.halted(ctx, func() error {
+		for _, each := range trades {
+			if err := each.swap(); err != nil {
 				return err
 			}
-			made = append(made, trade)
 		}
 		return d.prepareSeal()
 	}, WebSocketUnit, hostcore.WebUnit)
-	return made, err
+}
+
+// putBack undoes those of trades that were made, as the disk says, with HQ
+// stopped. Cut off itself, it goes on when run again.
+func (d *Deployer) putBack(ctx context.Context, trades []trade) error {
+	return d.halted(ctx, func() error {
+		for _, each := range slices.Backward(trades) {
+			made, err := each.made()
+			if err != nil {
+				return err
+			}
+			if filepath.Base(each.Live) == Database {
+				if err := settleLogs(each.Staged, each.Live, made); err != nil {
+					return err
+				}
+			}
+			if !made {
+				continue
+			}
+			if err := each.swap(); err != nil {
+				return err
+			}
+		}
+		return d.prepareSeal()
+	}, WebSocketUnit, hostcore.WebUnit)
+}
+
+// settleLogs ends a tradeDatabase that was cut off, with the readied database
+// at live or not yet: a log still set aside goes to the database it is of,
+// unless HQ has served that one since, whose own log is there. The readied
+// database has none, since ready closed it last.
+func settleLogs(staged, live string, made bool) error {
+	of := live
+	if made {
+		of = staged
+	}
+	for _, log := range databaseLogs {
+		if _, err := os.Lstat(of + log); err == nil {
+			continue
+		}
+		if err := renamed(staged+log+".live", of+log); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// databaseLogs are what SQLite keeps beside a database in WAL mode.
+var databaseLogs = []string{"-wal", "-shm"}
+
+// renamed renames from to to, where there is a from.
+func renamed(from, to string) error {
+	if err := os.Rename(from, to); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // tradeDatabase puts the database at staged in the place of the one at live,
@@ -214,27 +426,20 @@ func (d *Deployer) trade(ctx context.Context, trades []func() error) (made []fun
 // beside its own database: SQLite would replay one it finds over whatever
 // database has its name, so live's is out of the way before staged takes it.
 func tradeDatabase(staged, live string) error {
-	move := func(from, to string) error {
-		if err := os.Rename(from, to); !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	logs := []string{"-wal", "-shm"}
-	for _, log := range logs {
-		if err := move(live+log, staged+log+".live"); err != nil {
+	for _, log := range databaseLogs {
+		if err := renamed(live+log, staged+log+".live"); err != nil {
 			return err
 		}
 	}
 	if err := atomicdir.Replace(staged, live); err != nil {
-		for _, log := range logs {
-			err = errors.Join(err, move(staged+log+".live", live+log))
+		for _, log := range databaseLogs {
+			err = errors.Join(err, renamed(staged+log+".live", live+log))
 		}
 		return err
 	}
 	var err error
-	for _, log := range logs {
-		err = errors.Join(err, move(staged+log, live+log), move(staged+log+".live", staged+log))
+	for _, log := range databaseLogs {
+		err = errors.Join(err, renamed(staged+log, live+log), renamed(staged+log+".live", staged+log))
 	}
 	return err
 }

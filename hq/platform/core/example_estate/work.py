@@ -28,7 +28,7 @@ from hq.domains.control_plane.observations.host import (
     HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
-from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
+from hq.domains.control_plane.observations.public_registry import DIGEST_KIND, IMAGE_KIND, VULNERABILITY_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.contracts import UNOFFERED
 from hq.domains.control_plane.provider_adapters.github import granting
@@ -757,16 +757,50 @@ def release_readings(release: rehearsals.Release, at: int) -> KeptRelease:
 def hq_as_run() -> None:
     """HQ as production runs it: on the host's network, its image private as a
     composition carrying private packages is (its registry refuses an
-    anonymous read)."""
+    anonymous read), so its packages are those of the public image its labels
+    say it was built on."""
 
     image = image_ref(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
+    running, base = f"{image.name}@{image.digest}", f"{image.name}-host@{digest(image.name, 'host')}"
+    packages = [
+        f"pkg:deb/debian/{package}?arch=amd64&distro=debian-13.8"
+        for package in ("bash@5.2.37-2", "libcap2@2.75-10", "ncurses-base@6.5-2", "zlib1g@1.3.1-1")
+    ]
+    # As OSV answers for Debian: no fixed version until one is packaged.
+    known = [
+        {
+            "id": f"DEBIAN-CVE-2026-{number}",
+            "package": package,
+            "installed": installed,
+            "severity": severity,
+            "url": f"https://osv.dev/vulnerability/DEBIAN-CVE-2026-{number}",
+        }
+        for number, package, installed, severity in (
+            ("0001", "ncurses-base", "6.5-2", "high"),
+            ("0002", "bash", "5.2.37-2", "unimportant"),
+        )
+    ]
+    listed = {"digest": base, "image": f"{image.name}-host", "packages": packages, "sbom": "CycloneDX"}
+    read_at = {"read_at": stamp(timedelta(hours=3))}
+    amend(
+        DIGEST_KIND,
+        {**listed, **read_at},
+        change=lambda record: {"digest": running, "unread": refused, "read_at": record["read_at"]},
+        digest=running,
+    )
+    amend(
+        VULNERABILITY_KIND,
+        {"digest": base, "checked": len(packages), "findings": known, **read_at},
+        change=lambda _record: None,
+        digest=running,
+    )
     amend(
         IMAGE_KIND,
         change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]},
         image=image.name,
     )
-    amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
+    amend(CONTAINER_KIND, change={"network_mode": "host", "base": base}, name="hq")
     amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 
 

@@ -765,6 +765,7 @@
               "supply_chain.provenance.commit_url",
               "supply_chain.packages",
               "supply_chain.sbom",
+              "supply_chain.packages_of_base",
               "supply_chain.attestations_unread",
               "supply_chain.vulnerabilities_read_at",
               "supply_chain.vulnerabilities",
@@ -7003,6 +7004,10 @@
       "AsRead": {
         "description": "An object in its source's own shape, passed on as HQ read it: its keys are the source's.",
         "type": "object"
+      },
+      "AskReason": {
+        "description": "Why it is done, kept with the operation it queues.",
+        "type": "string"
       },
       "AskedAnswer": {
         "additionalProperties": false,
@@ -24577,11 +24582,10 @@
         "description": "The command: the fields its input schema names.",
         "properties": {
           "reason": {
+            "$ref": "#/components/schemas/AskReason",
             "default": "",
-            "description": "Why it is done, kept with the operation it queues.",
             "maxLength": 300,
-            "title": "Why",
-            "type": "string"
+            "title": "Why"
           }
         },
         "type": "object"
@@ -35070,6 +35074,10 @@
             "description": "How many packages the list its publisher attached names.",
             "type": "integer"
           },
+          "packages_of_base": {
+            "description": "The image it is built on, by digest, whose list that is where its own could not be read; empty when the list is its own.",
+            "type": "string"
+          },
           "provenance": {
             "anyOf": [
               {
@@ -35129,6 +35137,7 @@
           "provenance",
           "packages",
           "sbom",
+          "packages_of_base",
           "attestations_unread",
           "vulnerabilities_read_at",
           "vulnerabilities",
@@ -35146,6 +35155,9 @@
           },
           "packages": {
             "$ref": "#/components/schemas/SupplyChainPart/properties/packages"
+          },
+          "packages_of_base": {
+            "$ref": "#/components/schemas/SupplyChainPart/properties/packages_of_base"
           },
           "provenance": {
             "anyOf": [
@@ -36113,7 +36125,27 @@
             "$ref": "#/components/schemas/InstanceName"
           },
           "payload": {
-            "$ref": "#/components/schemas/OperationCommand"
+            "additionalProperties": false,
+            "description": "The routes to approve, of those the device offers.",
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/AskReason",
+                "default": "",
+                "maxLength": 300,
+                "title": "Why"
+              },
+              "routes": {
+                "default": [],
+                "description": "Empty approves each route the device offers now. Name each as the device's `unapproved_routes` does. Any it no longer offers, `details.gone`, refuse the call.",
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
           },
           "target": {
             "description": "The tailnet device, by its key.",
@@ -44592,7 +44624,7 @@
             ]
           }
         ],
-        "summary": "Approve subnet routes",
+        "summary": "Approve routes",
         "tags": [
           "hq.infrastructure"
         ],

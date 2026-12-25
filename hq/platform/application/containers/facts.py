@@ -9,6 +9,7 @@ from django.utils.text import Truncator, get_text_list
 
 lazy from hq.domains.control_plane.cells import change
 
+from ..card_items import Answer
 from ..display_words import Code
 from ..entity_links import EntityLink, entity_link
 from ..figured import Figure
@@ -183,14 +184,12 @@ def source_facts(item: Container, managed: Any, edit: PageAction | None) -> tupl
     if commit and standing.repository and item.commit == standing.repository.deployed_sha:
         commit = "the commit production runs"
     by = Linked("a workflow run", made.builder) if made and web_url(made.builder) else None
-    said = (
-        (word, each)
-        for word, each in (("at", commit), ("by", by), ("on", standing.built_on and codes(standing.built_on)))
-        if each
-    )
+    built_on = standing.built_on or ((standing.base.name,) if standing.base else ())
+    said = ((word, each) for word, each in (("at", commit), ("by", by), ("on", built_on and codes(built_on))) if each)
     built = Listed(*(part for pair in said for part in pair), join="spaced")
+    lister = "Listed for the image it is built on" if standing.base else "Listed by its publisher"
     checked = Listed(
-        "Listed by its publisher, checked against" if standing.checked else "Listed by its publisher",
+        f"{lister}, checked against" if standing.checked else lister,
         *((Linked("OSV", "https://osv.dev"), when(standing.checked_at)) if standing.checked else ()),
         join="spaced",
     )
@@ -203,8 +202,15 @@ def source_facts(item: Container, managed: Any, edit: PageAction | None) -> tupl
         Fact("Packages", standing.packages, checked)
         if standing.packages
         else Fact("Packages", "None listed by its publisher" if unlisted else None),
-        Fact("Known in them", (*map(_known, standing.findings[:6]), _more(len(standing.findings) - 6))),
+        Fact("Known in them", _known_said(standing) if standing.findings else None),
     )
+
+
+def _known_said(standing: ImageStanding) -> Answer:
+    """What is known against its packages, in the words its row says it, over every one."""
+
+    said = standing.vulnerabilities_said
+    return replace(said, each=tuple(map(_known, standing.findings)))
 
 
 def _more(count: int) -> Phrase | Figure | None:

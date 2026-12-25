@@ -32,7 +32,7 @@ lazy from .cadence import controller_standing, every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
 lazy from .facts import kinds_read, kinds_tried
 lazy from .references import Kind
-lazy from .sweep_verdict import SweepStep, step_tried
+lazy from .sweep_verdict import SweepStep, kinds_unchanged, step_tried
 
 if TYPE_CHECKING:
     from .cadence import WorkerStanding
@@ -95,9 +95,9 @@ def forced_kinds(connection_ref: str, kind: str) -> tuple[str, ...] | None:
 
 @dataclass(frozen=True, slots=True)
 class ReadMoments:
-    """When each kind was last read, answered or not, each connection last
-    probed, and a pass last probed them all: the moments every answer to a
-    read is judged by."""
+    """When each kind was last read, answered or not, or found to have nothing
+    newer, each connection last probed, and a pass last probed them all: the
+    moments every answer to a read is judged by."""
 
     read: Mapping[str, datetime]
     probed: Mapping[str, datetime]
@@ -109,7 +109,8 @@ class ReadMoments:
     # The controller's last arrival, which says whether a read not yet
     # answered is under way, waiting, or waits for nothing.
     controller: WorkerStanding
-    # When each kind was last read with an answer, which a try that failed never moves.
+    # When each kind was last read with an answer, "nothing newer" among them,
+    # which a try that failed never moves.
     landed: Mapping[str, datetime]
 
     @staticmethod
@@ -172,15 +173,19 @@ def _moments() -> ReadMoments:
         probed[ref] = max(observed_at, probed.get(ref, observed_at))
         if provider:
             providers.setdefault(ref, set()).add(provider)
-    reconciled = _reconciled()
+    reconciled, unchanged = _reconciled(), kinds_unchanged()
     return ReadMoments(
-        {**reconciled, **kinds_tried()},
+        _latest(reconciled | kinds_tried(), unchanged),
         probed,
         step_tried(SweepStep.CONNECTIONS),
         {ref: tuple(sorted(found)) for ref, found in providers.items()},
         controller_standing(),
-        {**reconciled, **kinds_read()},
+        _latest(reconciled | kinds_read(), unchanged),
     )
+
+
+def _latest(read: dict[str, datetime], unchanged: dict[str, datetime]) -> dict[str, datetime]:
+    return read | {kind: max(at, read.get(kind, at)) for kind, at in unchanged.items()}
 
 
 def _reconciled() -> dict[str, datetime]:

@@ -1,9 +1,10 @@
 """What an image's publisher attached to it, reduced to what HQ uses.
 
-BuildKit attaches in-toto statements beside each platform's manifest: an SBOM
-(SPDX or CycloneDX) listing every package in the image, and SLSA provenance
-saying where and from what it was built. Both are the publisher's word and
-unsigned, so a page says "states" rather than "proves". HQ keeps the package
+BuildKit attaches in-toto statements beside each platform's manifest, and
+cosign beside the image: an SBOM (SPDX or CycloneDX) listing every package in
+the image, and SLSA provenance saying where and from what it was built. HQ
+checks no signature on either, so both are the publisher's word and a page says
+"states" rather than "proves". HQ keeps the package
 URLs and a handful of provenance fields; the statements themselves are dropped.
 """
 
@@ -13,6 +14,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from .github_public import github_repository
+from .url_query import with_query
 lazy from .web_addresses import https_url
 
 SPDX = "https://spdx.dev/Document"
@@ -36,10 +38,26 @@ def packages_of(predicate_type: str, predicate: Mapping[str, Any]) -> tuple[str,
             if reference.get("referenceType") == "purl"
         )
     elif predicate_type == CYCLONEDX:
-        found = (str(component.get("purl", "")) for component in _components(predicate.get("components") or ()))
+        found = map(_sourced, _components(predicate.get("components") or ()))
     else:
         return ()
     return tuple(dict.fromkeys(purl for purl in found if purl.startswith("pkg:")))
+
+
+def _sourced(component: Mapping[str, Any]) -> str:
+    """A component's package URL, naming the source package a distribution's
+    package was built from: Trivy keeps it in properties beside the URL, Syft
+    in the URL's ``upstream`` qualifier, which is how HQ keeps both."""
+
+    purl = str(component.get("purl", ""))
+    stated = {str(each.get("name", "")): str(each.get("value", "")) for each in component.get("properties") or ()}
+    name, epoch, version, release = (
+        stated.get(f"aquasecurity:trivy:Src{part}", "") for part in ("Name", "Epoch", "Version", "Release")
+    )
+    if not (name and version) or not purl.startswith(("pkg:deb/", "pkg:apk/")):
+        return purl
+    source = f"{name}@{epoch and f'{epoch}:'}{version}{release and f'-{release}'}"
+    return with_query(purl, {"upstream": source})
 
 
 def main_modules(predicate_type: str, predicate: Mapping[str, Any]) -> tuple[str, ...]:
