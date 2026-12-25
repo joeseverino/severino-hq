@@ -122,14 +122,28 @@ var (
 // something other than a request.
 const deployLockWait = 6 * time.Minute
 
-// verified refuses image unless root's cosign finds it signed by the
-// source's compose workflow. image is pinned by digest, so what is verified
-// is what is pulled and run. The refusal is the deploy's outcome, so the
-// deployment says its signature was refused.
-func (d *Deployer) verified(ctx context.Context, image, what string) error {
-	if err := d.run(ctx, d.Cosign, "verify",
+// Signed is what a signature root accepts says, as cosign asks it: the
+// workflow that signed (Signer), and the repository and ref whose run it
+// was. The first alone is not enough. compose.yml is a reusable workflow, and
+// its certificate names the file and ref it was called at, so any branch's
+// workflow, or another repository's, that calls it at main has a certificate
+// Signer matches. The run's own repository and ref are GitHub's claims of the
+// caller (Fulcio's GitHub Workflow Repository and Ref), which only a run of main has.
+func (s Source) Signed() []string {
+	return []string{
 		"--certificate-oidc-issuer", signerIssuer,
-		"--certificate-identity-regexp", d.Source.Signer(), image); err != nil {
+		"--certificate-identity-regexp", s.Signer(),
+		"--certificate-github-workflow-repository", string(s),
+		"--certificate-github-workflow-ref", signerRef,
+	}
+}
+
+// verified refuses image unless root's cosign finds it signed by the
+// source's compose workflow, in a run of its main. image is pinned by digest,
+// so what is verified is what is pulled and run. The refusal is the deploy's
+// outcome, so the deployment says its signature was refused.
+func (d *Deployer) verified(ctx context.Context, image, what string) error {
+	if err := d.run(ctx, d.Cosign, append(append([]string{"verify"}, d.Source.Signed()...), image)...); err != nil {
 		return outcomeError{fmt.Errorf("refusing to deploy %s: %s is not signed by this repository's compose workflow", image, what), DeployRefused}
 	}
 	return nil

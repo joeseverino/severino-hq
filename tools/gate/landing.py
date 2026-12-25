@@ -34,7 +34,7 @@ def landing(root: Path, among: Collection[str] = ()) -> Landing | None:
     """The branch the tree at ``root`` lands on, or None.
 
     A branch with an upstream lands on it: a pushed one is a pull request's head, so it lands as
-    itself, as CI reads it (tools/pipeline/coordinated-branches.sh). One with none lands as itself
+    itself. One with none lands as itself
     where ``among`` holds its name (an integration branch not yet pushed). Else it is a worktree's own
     work, landed on the tracking branch it was made from, the one it is nearest (fewest commits of its
     own off it, then fewest of the branch's it lacks), and named as that branch is pushed, since its

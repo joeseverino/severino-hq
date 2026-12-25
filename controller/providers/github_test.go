@@ -159,7 +159,7 @@ func TestEveryGitHubReadIsUnderATokenForItAlone(t *testing.T) {
 
 // The app is registered with exactly what the controller's code asks for,
 // a dependency update run's grant included, plus the pipeline's: Actions
-// write for an admission starting the host's composition, and Deployments
+// write for CI starting a deploy, and Deployments
 // write for Deploy recording production's deployment, and the webhook's.
 func TestTheAppHoldsExactlyWhatHQAsksFor(t *testing.T) {
 	data, err := os.ReadFile("../../deploy/github-apps.json")
@@ -194,13 +194,14 @@ func TestTheAppHoldsExactlyWhatHQAsksFor(t *testing.T) {
 	}
 }
 
-// The admission opens the check the controller moves on, under the same name,
-// and the Deploy runs it reads wait for approval on the production
-// environment, which is what a run's "waiting" status is.
+// CI composes a push to main and starts Deploy, whose runs wait for approval on
+// the production environment, which is what a run's "waiting" status is; and
+// the tree pins the extensions where the controller reads it.
 func TestDeliveryNamesAgreeWithThePipeline(t *testing.T) {
 	for path, says := range map[string]string{
-		".github/actions/admit-plugin/action.yml": githubCheckName,
+		githubCI:     "gh workflow run deploy.yml ",
 		githubDeploy: "environment:\n      name: production\n",
+		githubPin:    `"commit": "`,
 	} {
 		if data, err := os.ReadFile(filepath.Join("..", "..", path)); err != nil || !strings.Contains(string(data), says) {
 			t.Errorf("%s does not say %q: %v", path, says, err)

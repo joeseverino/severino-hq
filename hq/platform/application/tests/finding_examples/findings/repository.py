@@ -9,7 +9,6 @@ from ....decisions import Doing
 from ....findings.steps import Do
 from ....github_estate_testing import check_runs
 from ....github_posture import EXAMPLES as POSTURE
-from ....plugin_testing import installed, sibling
 from ....tone import Tone
 from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, stored
 
@@ -122,20 +121,6 @@ def projected(example: Example, **fields: Any) -> Example:
     return replace(example, given=given)
 
 
-def admission(days: float) -> list[dict]:
-    """example.alpha's admission, lapsing in ``days`` days."""
-
-    return [{"name": "admission-example.alpha", "expires_at": ago(days=-days, hours=-1)}]
-
-
-def composing(example: Example, *extensions: str) -> Example:
-    """``example`` read while only ``extensions`` are composed, each built from example/alpha."""
-
-    built = (sibling(identifier=identifier) for identifier in extensions)
-    alphas = tuple((replace(manifest, source_repository=ALPHA["repository"]), made) for manifest, made in built)
-    return replace(example, given=lambda: installed(*alphas, alone=True))
-
-
 def access(**changes) -> dict:
     """The access of the standard's kept repository, with ``changes``."""
 
@@ -239,20 +224,6 @@ def pin(uses: str) -> dict:
     action, _, ref = uses.rpartition("@")
     return {"path": ".github/workflows/ci.yml", "uses": uses, "action": action, "ref": ref, "sha": "a" * 40}
 
-
-def unpinned(*uses: dict, source: str = "https://github.com/example/host", raises=(), **record) -> Example:
-    """example/alpha, or the repository ``record`` names, not requiring pinning, its
-    ``uses`` lines read, HQ built from ``source``."""
-
-    held = {"private": True, "access": access(pinning_required=False), "variables": [], "pins": list(uses)}
-    return replace(alpha(raises=raises, **held, **record), settings={"SEVERINO_HQ_SOURCE": source})
-
-
-HOSTS = (
-    pin("example/host/.github/workflows/plugin-checks.yml@main"),
-    pin("example/host/.github/actions/admit-plugin@main"),
-)
-UNPINNED = "Unpinned actions can run"
 
 EXAMPLES = (
     Examples(
@@ -472,33 +443,6 @@ EXAMPLES = (
         quiet=(QUIET, alpha(alerts={"leaked_credentials": {"leaked": 0}, "dependabot": {}})),
     ),
     Examples(
-        "github-artifact",
-        # It leads to the workflow that makes it.
-        fires=(
-            composing(
-                alpha(
-                    artifacts=admission(6),
-                    raises=(
-                        Raised(
-                            "alpha: Its admission lapses in 6\xa0days",
-                            primary=(
-                                "Open workflow",
-                                "https://github.com/example/alpha/actions/workflows/admit-plugin.yml",
-                            ),
-                        ),
-                    ),
-                ),
-                "example.alpha",
-            ),
-        ),
-        # Compose reads no admission of an extension it does not compose, from that repository or another.
-        quiet=(
-            QUIET,
-            composing(alpha(artifacts=admission(2)), "example.beta"),
-            composing(alpha(artifacts=admission(2))),
-        ),
-    ),
-    Examples(
         "github-posture",
         # An archived repository is held to nothing.
         fires=(
@@ -519,12 +463,7 @@ EXAMPLES = (
                 },
                 raises=(Raised("Vulnerability alerts are off", evidence=(("Not met in", "kept"),)),),
             ),
-            # HQ's own workflows are followed at main on purpose, and nothing else is: no other
-            # action beside them, not the repository HQ is built from, and no host unnamed.
-            unpinned(*HOSTS, pin("actions/checkout@v4"), raises=(UNPINNED,)),
-            unpinned(*HOSTS, repository="example/host", raises=(UNPINNED,)),
-            unpinned(*HOSTS, source="", raises=(UNPINNED,)),
         ),
-        quiet=(alpha(private=True, access=access(), variables=[], read_at=NOW), unpinned(*HOSTS)),
+        quiet=(alpha(private=True, access=access(), variables=[], read_at=NOW),),
     ),
 )

@@ -17647,23 +17647,23 @@
         "type": "object"
       },
       "GitHubDeliveryProduction": {
-        "const": "Every extension's latest admission, confirmed on GitHub",
+        "const": "Every extension at the commit main pins, confirmed on GitHub",
         "type": "string"
       },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
-        "description": "The repository and workflow that deploy HQ, which HQ checks production against.",
+        "description": "The repository that deploys HQ, which HQ checks production against.",
         "properties": {
           "branch": {
             "default": "main",
-            "description": "The branch the workflow deploys from.",
+            "description": "The branch HQ is deployed from.",
             "pattern": "^[A-Za-z0-9_./-]+$",
             "title": "Branch",
             "type": "string"
           },
           "production": {
             "$ref": "#/components/schemas/GitHubDeliveryProduction",
-            "default": "Every extension's latest admission, confirmed on GitHub",
+            "default": "Every extension at the commit main pins, confirmed on GitHub",
             "description": "What production must match.",
             "title": "Production"
           },
@@ -17671,13 +17671,6 @@
             "description": "The repository whose deploy workflow deploys HQ.",
             "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
             "title": "Repository",
-            "type": "string"
-          },
-          "workflow": {
-            "default": ".github/workflows/compose.yml",
-            "description": "The workflow file, in the repository, that deploys HQ.",
-            "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml$",
-            "title": "Deploy workflow",
             "type": "string"
           }
         },
@@ -50531,6 +50524,7 @@
                   "uuid",
                   "version",
                   "website",
+                  "whole",
                   "window_hours",
                   "window_start",
                   "working_dir",

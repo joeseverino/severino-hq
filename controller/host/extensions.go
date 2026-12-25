@@ -90,7 +90,7 @@ func (d *Deployer) extensionsOf(ctx context.Context, image, from string, parse f
 	return parse(data)
 }
 
-// lockedIDs is the plugin ids in Cordon's merged lock: the set the runtime
+// lockedIDs is the plugin ids in the composition's lock: the set the runtime
 // refuses to start without, so the set the release runs. Its keys are matched
 // as spelled and a repeated one is refused, so no second spelling of
 // "plugins" names a set the runtime's reading of the same bytes does not.

@@ -16,7 +16,6 @@ plugin = PluginManifest(
     version="1.0.0",
     distribution="severino-hq",
     source_repository="joeseverino/severino-hq",
-    source_workflow=".github/workflows/ci.yml",
     api_version=PLUGIN_API_VERSION,
     integration_provider="tests.fixtures.example_hq_plugin.plugin:integration",
     django_apps=("tests.fixtures.example_hq_plugin",),

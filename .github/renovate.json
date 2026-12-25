@@ -139,9 +139,37 @@
       "description": "uv and the uv_build backend the example extension builds with are one release of uv, so they move as one update.",
       "matchPackageNames": ["uv", "uv_build"],
       "groupName": "uv"
+    },
+    {
+      "description": "A merge to the extensions' main waits only for its pin, so the pin comes on a pull request of its own as soon as Renovate runs, outside the week, the age and the limit.",
+      "matchDatasources": ["custom.extensions"],
+      "groupName": null,
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null,
+      "prConcurrentLimit": 0,
+      "prHourlyLimit": 0
     }
   ],
+  "customDatasources": {
+    "extensions": {
+      "description": "The commit the pin may move to, EXTENSIONS_NEWER, which the workflow judged against EXTENSIONS_PINNED. That repository is private and this one public, so Renovate is told the commit and never whose it is. Told none, or with another commit pinned by now, it reads the pin itself, and nothing moves.",
+      "defaultRegistryUrlTemplate": "file://composition/extensions.json",
+      "transformTemplates": [
+        "{\"releases\": [{\"version\": \"main\", \"digest\": commit = \"{{env.EXTENSIONS_PINNED}}\" ? \"{{env.EXTENSIONS_NEWER}}\" : commit}]}"
+      ]
+    }
+  },
   "customManagers": [
+    {
+      "description": "The commit of the extensions this tree composes (docs/Plugins.md, Composition).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^composition/extensions\\.json$/"],
+      "matchStrings": ["\"commit\": \"(?<currentDigest>[0-9a-f]{40})\""],
+      "depNameTemplate": "extensions",
+      "currentValueTemplate": "main",
+      "datasourceTemplate": "custom.extensions",
+      "versioningTemplate": "exact"
+    },
     {
       "description": "The mise release CI installs, which min_version decides; mise's own manager reads only the tools.",
       "customType": "regex",
@@ -159,16 +187,6 @@
       "matchStrings": ["package: (?<depName>\\S+)\\nversion: (?<currentValue>\\S+)"],
       "datasourceTemplate": "npm",
       "versioningTemplate": "npm"
-    },
-    {
-      "description": "The Cordon commit admission signs and verifies with, followed on its main branch.",
-      "customType": "regex",
-      "managerFilePatterns": ["/^tools/pipeline/toolchain\\.env$/"],
-      "matchStrings": ["CORDON_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
-      "depNameTemplate": "cordon",
-      "packageNameTemplate": "https://github.com/joeseverino/cordon",
-      "currentValueTemplate": "main",
-      "datasourceTemplate": "git-refs"
     },
     {
       "description": "The Renovate image the workflow and the host both run, by version and digest.",

@@ -15,7 +15,6 @@ plugin = PluginManifest(
     version="1.0.0",
     distribution="example-extension",
     source_repository="example/example-extension",
-    source_workflow=".github/workflows/admit-plugin.yml",
     # The host's own constant, where an extension writes the number: this one
     # ships in the host's tree, so it is never a wheel built for another host.
     api_version=PLUGIN_API_VERSION,

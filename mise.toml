@@ -51,7 +51,7 @@ fetch_remote_versions_timeout = "20s"
 output = "keep-order"
 
 [env]
-# Facts that are not tools: the Python matrix, the Cordon commit, the failure
+# Facts that are not tools: the Python matrix, the failure
 # logs' key. Shell and workflows read the same file.
 _.file = "tools/pipeline/toolchain.env"
 # The npm tools setup:lint-tools installs run by name.
@@ -125,7 +125,7 @@ gitleaks = { version = "8.30.1", lazy = true }
 # Times one command against another, by hand or in a scratch script, the same
 # release in every worktree. Lazy, as age is.
 hyperfine = { version = "2.0.0", lazy = true }
-# Signs and verifies the composition, here, in CI, in an extension's admission
+# Signs and verifies the composition, here, in CI
 # and on the host, whose verifier is generated from this lock's linux-x64 entry
 # (controller/host/verifier.gen.go). Lazy, as age is.
 cosign = { version = "3.1.7", lazy = true }
@@ -396,7 +396,6 @@ sources = [
   "hq_runner/**/*",
   "hq_sdk/**/*",
   "mise-tasks/**/*",
-  "policy/**/*",
   "static/**/*",
   "templates/**/*",
   "tests/**/*",

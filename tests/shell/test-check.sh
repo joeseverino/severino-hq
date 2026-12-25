@@ -220,11 +220,10 @@ pull_request() {
         "$(run 12 deploy.yml workflow_dispatch waiting null 2026-10-19T10:30:00Z)"
     checks 1 "$(check completed "${passed}" Lint)" "$(check completed "${passed}" Ready)"
 }
-# A push to main: CI, the Compose its Release started, and the Demo build.
+# A push to main: CI, its composition a job of it, and the Demo build.
 main_push() {
     fresh
     runs "$(run 21 ci.yml push completed "${passed}" 2026-10-19T11:00:00Z)" \
-        "$(run 22 compose.yml workflow_dispatch completed "${passed}" 2026-10-19T11:20:00Z)" \
         "$(run 23 demo.yml push completed "${passed}" 2026-10-19T11:00:01Z)"
     checks 1 "$(check completed "${passed}" Build)"
 }
@@ -262,32 +261,8 @@ remote_refuses "an earlier run that passed, after a newer one failed" "run 13"
 runs "$(run 11 ci.yml pull_request in_progress null 2026-10-19T10:00:00Z)"
 remote_refuses "a rerun still going when time runs out" "ci.yml is in_progress"
 
-# A trial's gates answer a plain read, with no Compose to wait for. A release
-# reads the pull request's run of the commit alone, whatever a trial said.
-trial() { run 41 ci.yml push completed "$1" 2026-10-19T12:00:00Z trial/example; }
-fresh
-runs "$(trial "${passed}")"
-checks 1 "$(check completed "${passed}" Lint 41)"
-run_check usage_remote=true || fail "a trial that passed: $(cat "${work}/out")"
-remote_refuses "a release only a trial ran" "no CI run on this commit of main or a pull request"
-runs "$(trial '"failure"')"
-checks 1 "$(check completed '"failure"' Lint 41)"
-if run_check usage_remote=true; then fail "a trial that failed reads as passed"; fi
-says "failure  Lint"
-pull_request
-runs "$(run 11 ci.yml pull_request completed "${passed}" 2026-10-19T10:00:00Z)" "$(trial '"failure"')"
-checks 1 "$(check completed "${passed}" Ready 11)" "$(check completed '"failure"' Lint 41)"
-expect 0 "a pull request that passed, beside a trial that failed" usage_remote=true
-runs "$(run 11 ci.yml pull_request completed '"failure"' 2026-10-19T10:00:00Z)" "$(trial "${passed}")"
-remote_refuses "a pull request that failed, before a trial that passed" "a workflow run did not pass"
-
 main_push
-expect 0 "a push to main whose CI and Compose passed" usage_remote=true
-runs "$(run 21 ci.yml push completed "${passed}" 2026-10-19T11:00:00Z)" \
-    "$(run 22 compose.yml workflow_dispatch in_progress null 2026-10-19T11:20:00Z)"
-remote_refuses "a Compose run still going" "compose.yml is in_progress"
-runs "$(run 21 ci.yml push completed "${passed}" 2026-10-19T11:00:00Z)"
-remote_refuses "a push whose Release has not started Compose" "has not started Compose"
+expect 0 "a push to main whose CI passed" usage_remote=true
 git_ update-ref -d refs/remotes/origin/feature
 git_ update-ref -d refs/remotes/origin/main
 expect 1 "an unpushed HEAD" usage_remote=true

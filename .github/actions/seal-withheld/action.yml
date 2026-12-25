@@ -3,12 +3,8 @@ description: >-
   Seal what a failed job withheld from its public log ($WITHHELD_DIR) for the
   operator, and upload it as the job's failure-logs artifact, which
   `mise run failure-logs` opens. The artifact is named for the job's check
-  run, which is how HQ's controller finds a failed job's own.
-
-outputs:
-  sealed:
-    description: true when there was output to seal.
-    value: ${{ steps.seal.outputs.sealed }}
+  run, which is how HQ's controller finds a failed job's own. The job's summary
+  says how to open it.
 
 runs:
   using: composite
@@ -22,7 +18,10 @@ runs:
       shell: bash
       run: |
         tools/pipeline/seal-failure-logs.sh "$WITHHELD_DIR" failure-logs.tar.age
-        if [ -f failure-logs.tar.age ]; then echo "sealed=true" >> "$GITHUB_OUTPUT"; fi
+        if [ -f failure-logs.tar.age ]; then
+          echo "sealed=true" >> "$GITHUB_OUTPUT"
+          echo "Withheld output, for the operator: \`mise run failure-logs $GITHUB_RUN_ID\`" >> "$GITHUB_STEP_SUMMARY"
+        fi
 
     - if: steps.seal.outputs.sealed == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -4,7 +4,7 @@ live. The readings both are taken from are replaced on every read.
 
 What HQ read of itself is taken from readings it already holds, never from the
 host: the ``host.rehearsal`` record of the image it runs, once that rehearsal
-ended, which the next deploy's rehearsal replaces, so it is kept at the
+ended, which the host holds until another release runs, so it is kept at the
 release's end (``settles_at``); then, once the container has run ``SETTLE``
 and its and the units' readings are newer than the release, its own
 container's ``portainer.runtime`` record, its machine's ``host.unit`` records
@@ -308,7 +308,7 @@ def settle() -> ReleaseSnapshot | None:
     """Keep each deployment that ended, before GitHub's page drops it, then
     what HQ holds of production's newest release, live and run here:
     its rehearsal's figures once HQ holds its rehearsal's record, which the
-    next deploy's rehearsal replaces, and production's beside them once its
+    host holds until another release runs, and production's beside them once its
     container has run ``SETTLE``; the snapshot kept, or None."""
 
     _keep_ended()

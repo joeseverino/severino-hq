@@ -537,9 +537,8 @@ extend-include = ["deploy/targets/severino-hq-cpanel-controller"]
 # The python3 of the hosted runner (the ubuntu label every workflow names), stdlib
 # only: the jobs and the action that run them set up no toolchain first.
 "tools/pipeline/compose_plugins.py" = "py312"
-"tools/pipeline/composition_set.py" = "py312"
+"tools/pipeline/pinned_extensions.py" = "py312"
 "tools/pipeline/plugin_identity.py" = "py312"
-"tools/pipeline/verify_admissions.py" = "py312"
 # Its shell suite runs it, and the verdict it imports, on that same python3.
 "tools/gate/check.py" = "py312"
 "tools/gate/host.py" = "py312"

@@ -207,7 +207,7 @@ def failing(name: str) -> dict:
         "failures": {
             "Build HQ": {
                 "step": "Run the composed suite",
-                "error": "The admitted set does not compose. The reason is in this run's sealed failure logs.",
+                "error": "The pinned extensions do not compose. The reason is in this run's sealed failure logs.",
                 "withheld": [
                     {
                         "name": "composed-suite.log",

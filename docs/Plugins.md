@@ -32,7 +32,6 @@ plugin = PluginManifest(
     version="1.0.0",
     distribution="example-notes",
     source_repository="example/example-notes",
-    source_workflow=".github/workflows/admit-plugin.yml",
     api_version=...,  # the host's PLUGIN_API_VERSION, written as a number
     integration_provider="example_notes.plugin:integration",
     django_apps=("example_notes",),
@@ -67,9 +66,8 @@ A manifest must pass these checks:
 
 - Every field is declared by the class, and every value has its declared type,
   which mypy over the extension holds. Nothing is converted.
-- `id`, `distribution`, `source_repository`, `source_workflow`,
-  `integration_provider` (`module:attribute`), each Django app and each
-  capability name match their patterns in `hq/platform/application/plugins.py`.
+- `id`, `distribution`, `source_repository`, `integration_provider`
+  (`module:attribute`), each Django app and each capability name match their patterns in `hq/platform/application/plugins.py`.
   `name` and `version` are not blank.
 - `api_version` is the host's `PLUGIN_API_VERSION`.
 - `url_prefix` (`segment/`, never `/segment`) and `urlconf` are both set or
@@ -205,80 +203,15 @@ is declared `editable=False`, and what moves in it is no change the log records.
 export, a refusal. It takes no created, updated or deleted, which `record_operation`
 records for many rows at once, and no end of work, which the runner records.
 
-Every extension's workflows are the same, because they name nothing about
-the extension. A pull request asks the host to check it, and spends only the
-seconds the dispatch takes:
-
-```yaml
-# .github/workflows/pull-request.yml
-on:
-  pull_request:
-jobs:
-  host:
-    runs-on: ubuntu-26.04
-    environment:
-      name: host-checks
-      deployment: false
-    permissions: {}
-    steps:
-      - uses: joeseverino/severino-hq/.github/actions/check-on-host@main
-        with:
-          app-client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
-          app-private-key: ${{ secrets.HQ_APP_KEY }}
-```
-
-A push to `main` admits, running the checks itself only where the host did
-not already pass the merged tree:
-
-```yaml
-# .github/workflows/admit-plugin.yml
-on:
-  push:
-    branches: [main]
-jobs:
-  proof:
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      gates: ${{ steps.proof.outputs.gates }}
-    steps:
-      - id: proof
-        uses: joeseverino/severino-hq/.github/actions/proven-on-pr@main
-  checks:
-    needs: proof
-    if: needs.proof.outputs.gates != 'passed'
-    uses: joeseverino/severino-hq/.github/workflows/plugin-checks.yml@main
-  admit:
-    name: Admit
-    needs: [proof, checks]
-    if: >-
-      !cancelled() && needs.proof.result == 'success' &&
-      (needs.checks.result == 'success' || needs.checks.result == 'skipped')
-    runs-on: ubuntu-26.04
-    environment: admission
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: joeseverino/severino-hq/.github/actions/admit-plugin@main
-        with:
-          app-client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
-          app-private-key: ${{ secrets.HQ_APP_KEY }}
-```
-
-The app's key sits on two environments: `admission`, limited to `main`, for
-the job that signs, and `host-checks`, for the job that dispatches, which
-checks out no code. An extension repository's ruleset requires the check
-`Severino HQ · Checks` from HQ's app.
+An extension's repository needs no workflow for the host: the host's pull
+request that pins its commit checks, builds and composes it
+([Composition](#composition)).
 
 The extension's identity is declared once, by the package:
 `tools/pipeline/plugin_identity.py` reads the distribution from `pyproject.toml` and
 the extension id and Django app from the `plugin = PluginManifest(...)` in
 `src/<package>/plugin.py`, where `<package>` is the distribution with
-underscores. It fails when the two disagree, before anything is built or
-signed.
+underscores. It fails when the two disagree, before anything is built.
 
 The same checks run from an extension's checkout with nothing to pass:
 `../severino-hq/tools/pipeline/check-plugin.sh`, or `mise run plugin:check -- --plugin-root PATH`
@@ -311,9 +244,8 @@ host's typed `hq_sdk`, with django-stubs pointed at
 `hq.config.settings_typecheck`, the host's settings with that package
 installed.
 
-In CI it runs in the host's **Check extensions** (`extensions.yml`), against
-host `main`, or the host branch named like the extension's branch when one
-exists ([Coordinated changes](#coordinated-changes)).
+In CI, Compose's Extensions job runs it on every package at the pinned commit
+(`tools/pipeline/check-extensions.sh`), against the pull request's own host.
 
 ### Renaming a capability
 
@@ -338,279 +270,116 @@ class Migration(migrations.Migration):
 the migration names no host app. A settled decision and the audit log keep
 the name they were written under.
 
-### Several extensions in one repository
+### The extensions' repository
 
-One repository may hold several extensions, each still its own package (its
-own `pyproject.toml`, `uv.lock` and `src/<package>/`), extension and signed wheel.
-One repository is one trust domain. Its extensions share one signer, that
-repository and its admission workflow, so whoever can sign for one can sign for
-all of them. The composition set names the same `workflow` for every entry of
-one `repository`, with each entry's `path` (its package directory, `.` when
-omitted).
+One repository holds every extension a deployment composes, each its own
+package (its own `pyproject.toml`, `uv.lock` and `src/<package>/`): the
+repository itself when its root holds a `pyproject.toml`, and each
+`packages/<name>/` that holds one. The packages at the pinned commit are the
+set, with no list beside them. So whoever merges the host's pull request, whose
+pin carries a package, and approves its deploy is who adds it to production.
 
-`plugin-checks.yml` takes the package's `package-dir`, called once per package
-with `secret-scan: false` on all but one call.
+`retired.json` at its root, a JSON list, names the ids of extensions taken out
+on purpose ([Composition](#composition)).
 
-One run admits them all. The admission job is a matrix over the package
-directories, each leg passing `dispatch: "false"`. The host's
-`extension-packages` action lists them from the checkout: the repository
-itself when its root holds a `pyproject.toml`, and each `packages/<name>/`
-that holds one (`tools/pipeline/extension-packages.sh`). The host's check of
-the repository's pull requests checks that same list, so a package admitted
-before the composition set names it is checked before it is admitted. A final job that needs every
-leg starts the composition once, after every leg has ended, unless the run was
-cancelled (`if: ${{ !cancelled() }}`), so a release waiting on the run composes
-whether it passed or failed.
-
-That job dispatches **Compose** as the action does, with `admission-run` set to
-`$GITHUB_RUN_ID`. The run is still finishing. Compose takes that repository's
-extensions from it once it has checked that the run is that repository's
-admission workflow on `main` and that none of its jobs or steps failed. One
-that failed it passes over as it does any failed admission.
-
-```yaml
-  proof:
-    # as above, plus:
-    outputs:
-      packages: ${{ steps.packages.outputs.list }}
-    steps:
-      - uses: actions/checkout@<sha>
-        with:
-          persist-credentials: false
-      - id: packages
-        uses: joeseverino/severino-hq/.github/actions/extension-packages@main
-  admit:
-    # as above, plus:
-    strategy:
-      matrix:
-        package: ${{ fromJSON(needs.proof.outputs.packages) }}
-    steps:
-      - uses: joeseverino/severino-hq/.github/actions/admit-plugin@main
-        with:
-          package-dir: ${{ matrix.package }}
-          dispatch: "false"
-          app-client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
-          app-private-key: ${{ secrets.HQ_APP_KEY }}
-```
-
-Each leg retains its own artifact, `admission-<plugin id>`. Compose resolves
-each repository's admission run once and reads every listed extension's
-artifact from it by id (`tools/pipeline/admissions.sh`); a listed id with no artifact
-in that run fails the composition. A coordinated branch builds each listed
-extension from its `path`, which must declare that id, and nothing else in the
-repository.
-
-## Cordon admission
+## Admission
 
 Production loading fails closed. With extensions enabled and `DJANGO_DEBUG` off,
-HQ requires `SEVERINO_HQ_PLUGIN_LOCK` and `SEVERINO_HQ_PLUGIN_POLICY_SHA256`.
-The lock's inventory must equal the enabled manifests exactly. Every entry
-binds the extension ID, distribution, installed version, host API version,
-immutable source commit, wheel SHA-256 and Cordon policy SHA-256.
+HQ requires `SEVERINO_HQ_PLUGIN_LOCK`, the lock the composition wrote inside the
+image. Its inventory must equal the enabled manifests exactly, and every entry
+binds the extension's id, distribution, installed version, host API version,
+repository, commit and wheel SHA-256. `SEVERINO_HQ_PLUGINS` is derived from the
+same packages, so the enabled and locked sets cannot drift apart.
 
-The policy is `policy/plugin-admission-v1.json`, written from
-`tools/pipeline/admission_policy.py` with the host's `PLUGIN_API_VERSION` by
-`mise run fix`. Admission requires:
-
-| Evidence | Produced by |
-| --- | --- |
-| The extension contract and package tests, and a secret scan | the host's **Check extensions** on the pull request, or `plugin-checks.yml` at admission when that is unproven |
-| A dependency lock that matches `pyproject.toml` | the admission action |
-| An audit of every locked dependency with no known vulnerability | the admission action |
-| A CycloneDX SBOM of the wheel and its locked runtime dependencies, exported from its lock by uv, dev groups left out | the admission action |
-
-Each id the policy lists is produced by one step or job, named beside it in
-`AdmissionEvidenceTests`, since Cordon's evidence step marks every listed id as
-passed.
-
-An admission stands on its pull request's checks the way a host merge does
-(`tools/pipeline/checked-on-host.sh`, through the `proven-on-pr`
-action). The merged pull request's head must be the pushed commit's exact
-tree, and the host's last **Check extensions** run of that head, dispatched on
-host `main`, must have passed. Anything less runs `plugin-checks.yml` in full,
-and a run by hand always does. So a merge spends only the admission itself:
-the lock check, the audit, the SBOM and the OIDC signature.
-
-What that proof rests on:
-
-- Extension code runs only in the job that holds a token that can read the
-  extensions and nothing else, in containers with none of the job's
-  credentials. Its output is sealed as Compose's is: every name the set holds
-  is masked, and what a check, build or suite prints is age-sealed for the
-  operator.
-- The workflow holds no identity token and no registry write. The one write
-  is a checks token for the extension's repository, minted in a job that runs
-  no extension code, to report the result on the commit.
-- A dispatch names only a commit, so a forged one can at most check that
-  commit and say so on it. It cannot admit or sign. A run on a host branch,
-  whose workflow anyone who can push there could edit, never stands for a
-  merge: only a run on `main` does, and its title names the head it checked.
-- The proof is bound to the tree: a merge whose tree differs from the head the
-  host passed, as when `main` moved underneath it, checks in full.
-- The proof covers what the admission admits. The run checks every package
-  `tools/pipeline/extension-packages.sh` lists in the head's tree, the set's
-  or not, and its title (`Check every package at <head>`) is the one the
-  proof reads; the admission's matrix is that list over the same tree. A
-  package the set does not list yet is masked nowhere, so the public log
-  only counts it, and its output is sealed with the rest. A host pull
-  request checks only the set it composes.
-
-The extension's admission signs its statement with GitHub OIDC through
-Sigstore. Cordon verifies the bundle against the exact repository and workflow
-identity before installation, then emits the lock entry embedded in the
-composed image.
-
-The lock is evidence about one artifact under one policy, not a claim that
-arbitrary extension code or future versions are safe. A changed wheel, version,
-workflow, policy, host API or enabled inventory needs a new admission and
-image build.
-
-Compose refuses an admission signed under another policy. So once a policy
-change lands on `main`, each extension repository runs its admission workflow
-again (`gh workflow run admit-plugin.yml --repo OWNER/NAME`), which admits
-every package and starts the composition.
-
-Admission tests one extension against the host it checks out. Composition then
-runs Django's checks and the whole suite in the assembled image, with every
-admitted wheel installed together. Admission proves an artifact is acceptable
-on its own; composition proves the accepted set is one application.
-
-Duplicate routes or capabilities, missing host-owned runtime dependencies,
-migration conflicts and tests that assume no sibling exists fail before
-publication.
+The lock says what the image carries. Who made it is the image's signature,
+which root verifies before it runs one
+([Deployment](Deployment.md#a-deploy)).
 
 ## Composition
 
-![How the host and its extensions become one application: extensions import only hq_sdk and release signed wheels; Compose assembles them with the scanned host image and a runtime-supplied extension list](diagrams/host-and-extensions.png)
+![How the host and its extensions become one application: extensions import only hq_sdk; the host's tree pins their repository's commit, and Compose builds each from it onto the scanned host image](diagrams/host-and-extensions.png)
 
 <sup>Source: [`docs/diagrams/host-and-extensions.mmd`](diagrams/host-and-extensions.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
 
-Production runs one image carrying every admitted extension. Extensions build no
-images: each admits itself and publishes its signed bundle, and the host
-composes them, so deploying one never replaces the others. The pipeline around
-it is in [Deployment](Deployment.md#the-pipeline).
+Production runs one image carrying every extension, so deploying one never
+replaces the others. The host's tree pins them all, by one commit of their
+repository in `composition/extensions.json`: its full 40-character hash, or an
+empty one for the host alone. Which repository it is, and the read-only deploy
+key that reads it, are the secrets `EXTENSIONS_REPOSITORY` and
+`EXTENSIONS_DEPLOY_KEY`, since this repository is public and the extensions are
+not.
 
-Compose takes each extension's newest successful admission, so an extension whose
-latest admission failed ships its last good wheel and holds back neither the
-host nor the others. A cancelled run is no failure: a newer push cancels the
-one before it. The composed suite runs every installed extension's tests
-against the host it is composed with, so whatever wheel is chosen is proven
-together before it is published.
+A change ships by the host's pull request that moves the pin, whether or not
+the host changes with it. That pull request opens in one of two ways.
 
-A composition is made of a settled set: each repository's admission is for its
-main head and under the host's admission policy, with none newer in flight. A
-release of an unsettled set defers, green, and its summary names the admission
-it waits on, whose end starts the composition again. One in flight already
-does; for a head with no admission run, or an admission under another policy
-(a raised `PLUGIN_API_VERSION`), the release starts that repository's admission
-itself, once. A host and an extension merged together therefore compose once
-both have landed. A pull request composes past an admission in flight and
-refuses one under another policy (`tools/pipeline/admissions.sh`).
+- **A merge to the extensions' `main` opens it by itself**, the next time
+  Renovate runs here: every six hours, or at once with
+  `gh workflow run renovate.yml`. It moves the pin's one line, and moves again
+  in place when that `main` does.
+  `tools/pipeline/pinned_extensions.py newer` reads `main` and gives Renovate
+  its commit only when it holds the one pinned now, so a pin of a branch not
+  merged yet is never turned back. The pull request says the commit and
+  nothing else of the extensions.
+- **A change that the host changes with**, or one to prove before it merges, is
+  pinned by hand from its branch, as step 1 says.
 
-An extension's admission starts the composition, and nothing polls. The last step
-of the host's `admit-plugin` action mints a token as HQ's GitHub App, asking
-only for Actions write on this repository. It dispatches **Compose** with an
-input that names no extension.
+1. For a pin by hand, push the extensions' branch, and run
+   `mise run extensions:pin <checkout>` on the host's. It pins the checkout's
+   HEAD, once a remote branch holds it and it holds both their `main`, fetched
+   then, and the commit pinned before, whose changes it would otherwise take
+   back.
+2. The host's pull request proves that commit against that host:
 
-The token lasts an hour and can only start a workflow here. The app's key is
-the only credential an extension repository holds, as a secret on an `admission`
-environment limited to `main`, and on a `host-checks` environment for the
-pull request job that starts its checks here. A deploy still waits for a person's approval in
-the `production` environment, which no app can give.
+   | Compose's job | Does |
+   | --- | --- |
+   | Extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
+   | Build HQ | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks and the whole suite in the assembled image, boots it and scans it |
+   | Sign | once both passed, signs the image as this pull request's and attests its SBOM. It alone holds the signing identity, and it runs no extension code |
 
-The action dispatches after an earlier step failed too, so a release waiting
-on the admission still composes. A dispatch that fails fails the admission,
-where it happened. So nothing is
-missed silently, and no schedule backs it up.
+3. Merge it. The merge promotes the image it verified
+   ([Checked once](Deployment.md#checked-once)), and its deploy waits for
+   approval.
+4. For a pin by hand, merge the extensions' branch, before or after, with a
+   merge commit, so the pinned commit stays on its `main`. A squash or a rebase
+   leaves it off, and Renovate then keeps the pin and says so in its run.
 
-```
-an extension pull request → the host's Check extensions checks and composes it
-                          → HQ's check on its head says the result
-merge it → its admission reuses that proof, then signs the wheel and publishes the bundle
-               → the admission dispatches the host's composition
-               → build → verify → scan → publish → approve → deploy
-               → HQ marks the extension's commit live and comments on its pull request
-```
+A `PLUGIN_API_VERSION` bump is the same pull request: it raises the version and
+pins the commit that targets it. Another open pull request keeps its own pin
+and still composes. To go back to an earlier set, revert the commit that moved
+the pin.
 
-What a composition is made of (the host image digest, the automation worker's
-image digest it pins, the extension wheel digests and the admission policy) is
-hashed into a fingerprint, published as a
-`composition:fp-…` tag beside the image. An admission's dispatch whose
-fingerprint is already published (the same commit admitted twice) stops before
-building. Every other trigger rebuilds: a host build, a pull request, and a
-hand-run **Compose** (`workflow_dispatch`), which is how to rebuild the current
-set on purpose. A host merge whose commit, images and every staged wheel equal
-what its pull request's composition verified promotes that composition instead
-([Checked once](Deployment.md#checked-once)); an admission since then changes
-the wheels, so the merge builds and verifies in full.
+An extension's checks prove it on its own; the composed suite proves the set is
+one application. Duplicate routes or capabilities, missing host-owned runtime
+dependencies, migration conflicts and tests that assume no sibling exists fail
+before publication. The host's Test job also runs the check on
+`examples/extension`, a synthetic package of its own (`test:plugin-check`), so
+a host change that breaks the check itself fails on a fork's pull request too.
 
-Compose reads the extensions' admissions as the same app, through a token minted
-per run with only Actions and Contents read; there is no personal token to
-renew. It is the only path to production.
+What keeps the extensions private and the pipeline whole:
 
-It verifies each signature itself, against the identity built from the
-declared repository and workflow. So an extension cannot widen who may sign for it
-by editing its own repository.
-
-Cordon's lock tool merges the entries into one lock; the host does not
-reimplement it. `SEVERINO_HQ_PLUGINS` is derived from the merged lock, because
-the enabled and approved inventories must be identical or the host refuses to
-start.
-
-The declared set is the `COMPOSITION_EXTENSIONS` repository secret rather than
-a committed file, because this repository is public and the extensions are not.
-`composition/extensions.json` documents its shape. An empty `extensions` list
-composes the host with none; a missing secret or list fails Compose.
+- Git names every object by its hash, so the commit fetched is the commit
+  pinned, and the wheels, the lock and the composition are functions of the
+  tree.
+- Extension code runs only in containers, with none of the job's credentials,
+  in jobs that hold no identity token.
+- Every name an extension goes by is masked in each job that fetches them,
+  before anything else prints, and what a check, build or suite prints is
+  age-sealed for the operator ([Deployment](Deployment.md#when-a-run-fails)).
+- A repository secret is any branch's to read, so the two secrets grant no more
+  than reading the extensions.
 
 An extension leaves production only by being named. `hq-host deploy` reads the
 lock in the running image and in the one being deployed, both covered by the
 signature over their digests. It refuses an image that drops an extension the
-running release carries, unless the image's composition lists its id under
-`retired` (shipped in the image as `/opt/severino/plugin-retired.json`).
+running release carries, unless `retired.json` at the pinned commit lists its
+id (shipped in the image as `/opt/severino/plugin-retired.json`). So to take one
+out, delete its package, name its id there and pin that commit. Once production
+runs without it, the entry may go.
 
-To remove one, move its id from `extensions` to `retired`, run Compose and
-deploy. Once production runs without it, the `retired` entry may go.
-
-### Coordinated changes
-
-A change that needs both the host and an extension (a `PLUGIN_API_VERSION` bump, say)
-lands as branches with the same name in each repository, verified together
-before either merges:
-
-- An extension pull request's `check-on-host` action dispatches the host's
-  **Check extensions** on the host branch of the same name when one exists, and
-  on `main` otherwise. Only a run on `main` stands for the merge, so an
-  extension merged before its host half checks in full at admission.
-- Both kinds of pull request check and compose the same way
-  (`extensions.yml`): each extension on the change's branch at that commit,
-  every other at its default branch, each checked against the host, then every
-  one built from source into a candidate image on the host's image, where the
-  composed suite runs and the image boots. The candidate is verify-only:
-  unadmitted wheels, no lock, a local tag, never published, signed or
-  deployed. The app's Contents and Pull requests read cover finding and
-  reading the branches.
-- A host pull request into an integration branch (`pass/...`), which is how
-  one worker's change runs CI before it lands, meets an extension without
-  its branch on the integration branch's instead, so the two halves the
-  integration branch already holds are composed together.
-- A host pull request with such a branch composes nothing from the admitted
-  set in Build HQ: the candidate stands for it.
-- On a checkout, every step that composes the set picks an extension's local
-  branch of the same name the same way
-  ([The extension set](Development.md#the-extension-set)).
-- Every host pull request runs its own `plugin:check` against every extension
-  in the set, from its branch as the composition picks it, in that
-  job beside Build HQ. So a host change that breaks an extension fails the pull
-  request rather than the next admission. Which extension failed is only in the
-  sealed failure logs.
-- The host's Test job runs the same check, `test:plugin-check`, on
-  `examples/extension`, a synthetic package of its own. So a host change that
-  breaks the check itself (a test it runs that reads a host dev dependency)
-  fails there, before anything is composed, and on a fork's pull request too.
-
-Merge the host first; each extension's pull request then checks against
-`main` (a new push, or a re-run of its **Check on the host** job), and its
-merge admits on that proof.
+HQ reads its own image's lock against the commit `main` pins, and reports each
+stage on the extensions' commit as the check **Severino HQ · Production**, with
+one comment on the pull request that merged it once it is live
+(`controller/providers/github_delivery.go`).
 
 ## Contract boundary
 

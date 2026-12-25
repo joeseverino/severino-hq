@@ -1,4 +1,9 @@
-"""Fail-closed runtime enforcement for Cordon-verified plugin compositions."""
+"""The image runs exactly the extensions its lock names, or it does not start.
+
+The composition writes the lock from the packages at the commit its tree pins
+(tools/pipeline/compose_plugins.py), inside the image, whose signature root
+verifies before it runs it (controller/host/deploy.go).
+"""
 
 import json
 import os
@@ -34,30 +39,18 @@ class AdmittedPlugin(Protocol):
     def source_repository(self) -> str:
         """The repository the wheel was built from."""
 
-    @property
-    def source_workflow(self) -> str:
-        """The workflow that built and signed it."""
-
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
-SIGNER_ISSUER = "https://token.actions.githubusercontent.com"
 HOST = "severino-hq"
 LOCK_KEYS = {
-    "ok",
-    "schema_version",
     "plugin",
     "version",
     "distribution",
-    "host",
     "plugin_api_version",
     "source_repository",
-    "source_workflow",
     "source_commit",
-    "signer_identity",
-    "oidc_issuer",
     "artifact_sha256",
-    "policy_sha256",
 }
 
 
@@ -98,7 +91,7 @@ def _load_lock() -> list[dict[str, Any]]:
         "plugins",
     }:
         _fail("lock envelope is not canonical")
-    if document["schema_version"] != 1 or document["host"] != "severino-hq":
+    if document["schema_version"] != 1 or document["host"] != HOST:
         _fail("lock schema or host is incompatible")
     plugins = document["plugins"]
     if not isinstance(plugins, list) or not all(isinstance(item, dict) for item in plugins):
@@ -106,45 +99,18 @@ def _load_lock() -> list[dict[str, Any]]:
     return plugins
 
 
-def _expected_policy() -> str:
-    """The Cordon policy digest every approval must have been signed under."""
+def _admitted_id(approval: dict[str, Any], *, seen: set) -> str:
+    """Check one entry on its own terms; return the plugin it names.
 
-    digest = os.environ.get("SEVERINO_HQ_PLUGIN_POLICY_SHA256", "").strip()
-    _require(digest, SHA256, "SEVERINO_HQ_PLUGIN_POLICY_SHA256 must be a lowercase SHA-256")
-    return digest
-
-
-def _admitted_id(approval: dict[str, Any], *, expected_policy: str, seen: set) -> str:
-    """Check one approval on its own terms; return the plugin it admits.
-
-    Order is load-bearing: the shape check runs first because every later line
-    indexes fields it guarantees are present. Checks are written out rather than
-    driven from a table so the requirements can be read in order.
+    Its shape first: every later line indexes fields that guarantees are present.
     """
 
     if set(approval) != LOCK_KEYS:
         _fail("approval fields are not canonical")
-    if approval["ok"] is not True or approval["schema_version"] != 1:
-        _fail("approval verdict or schema is incompatible")
     plugin_id = approval["plugin"]
     if not isinstance(plugin_id, str) or plugin_id in seen:
         _fail("approval plugin IDs must be unique strings")
-    if approval["host"] != HOST:
-        _fail(f"{plugin_id!r} targets another host")
-    # Built from the approval's own claimed source, then compared. An extension
-    # cannot widen who may sign for it by editing its own repository, because
-    # the identity it must match is derived from the fields being checked.
-    expected_identity = (
-        f"https://github.com/{approval['source_repository']}/{approval['source_workflow']}@refs/heads/main"
-    )
-    if approval["signer_identity"] != expected_identity:
-        _fail(f"{plugin_id!r} used an unexpected signer identity")
-    if approval["oidc_issuer"] != SIGNER_ISSUER:
-        _fail(f"{plugin_id!r} used an unexpected OIDC issuer")
-    if approval["policy_sha256"] != expected_policy:
-        _fail(f"{plugin_id!r} used an unexpected Cordon policy")
-    for field in ("artifact_sha256", "policy_sha256"):
-        _require(approval[field], SHA256, f"{plugin_id!r} has an invalid {field}")
+    _require(approval["artifact_sha256"], SHA256, f"{plugin_id!r} has an invalid artifact_sha256")
     _require(approval["source_commit"], COMMIT, f"{plugin_id!r} has an invalid source commit")
     return plugin_id
 
@@ -157,7 +123,6 @@ def _agrees_with_approval(manifest: AdmittedPlugin, approval: dict[str, Any]) ->
         "distribution": manifest.distribution,
         "plugin_api_version": manifest.api_version,
         "source_repository": manifest.source_repository,
-        "source_workflow": manifest.source_workflow,
     }
     for field, value in approved.items():
         if approval[field] != value:
@@ -175,11 +140,9 @@ def _agrees_with_approval(manifest: AdmittedPlugin, approval: dict[str, Any]) ->
 def enforce_plugin_admission(manifests: tuple[AdmittedPlugin, ...]) -> None:
     if not manifests or not admission_required():
         return
-    expected_policy = _expected_policy()
-
     by_id: dict[str, dict[str, Any]] = {}
     for approval in _load_lock():
-        plugin_id = _admitted_id(approval, expected_policy=expected_policy, seen=set(by_id))
+        plugin_id = _admitted_id(approval, seen=set(by_id))
         by_id[plugin_id] = approval
 
     # Exactly, in both directions. An approval without a plugin is a stale lock;
@@ -191,7 +154,7 @@ def enforce_plugin_admission(manifests: tuple[AdmittedPlugin, ...]) -> None:
 
 
 def admitted_sources() -> tuple[dict[str, str], ...]:
-    """Each admitted extension's plugin, repository, workflow and commit.
+    """Each extension's plugin, repository and commit.
 
     Read from the lock this image carries, already verified at startup; empty
     where the image carries none.
@@ -199,5 +162,5 @@ def admitted_sources() -> tuple[dict[str, str], ...]:
 
     if not os.environ.get("SEVERINO_HQ_PLUGIN_LOCK", "").strip():
         return ()
-    fields = ("plugin", "source_repository", "source_workflow", "source_commit")
+    fields = ("plugin", "source_repository", "source_commit")
     return tuple({field: str(approval.get(field, "")) for field in fields} for approval in _load_lock())

@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// lockOf is a merged lock carrying ids, as Cordon writes one.
+// lockOf is a lock carrying ids, as a composition writes one.
 func lockOf(ids ...string) string {
 	plugins := []map[string]string{}
 	for _, id := range ids {

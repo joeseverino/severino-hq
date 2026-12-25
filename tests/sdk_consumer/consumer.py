@@ -335,7 +335,6 @@ def a_manifest() -> None:
         version="1.0.0",
         distribution="example-notes",
         source_repository="example/example-notes",
-        source_workflow=".github/workflows/admit-plugin.yml",
         api_version=plugin.PLUGIN_API_VERSION,
         integration_provider="example_notes.plugin:integration",
         navigation=(item,),

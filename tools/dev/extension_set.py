@@ -2,8 +2,8 @@
 extension checkouts themselves, and picked from there for each host tree a
 step composes.
 
-Each package is read the way admission reads it, so the set named is the one
-Compose builds. ``pick`` is the one place a step learns which trees to load, so
+Each package is read the way Compose reads one, so the set named is one it
+builds. ``pick`` is the one place a step learns which trees to load, so
 no step composes a set its host refuses.
 """
 
@@ -107,7 +107,7 @@ class Pick:
 
     @property
     def composed(self) -> dict[str, str]:
-        """What HQ loads the set from; admission off, since a checkout has no admitted wheels."""
+        """What HQ loads the set from; admission off, since a checkout has no lock."""
 
         return {
             "SEVERINO_HQ_PLUGINS": ",".join(self.plugins),
@@ -301,16 +301,15 @@ class _Coordinated:
 
 def _coordinated(host: Path, top: Path, mine: list[_Package], api: int) -> _Coordinated | None:
     """``mine``, the packages of ``top``'s repository, from its branch named as the one the host tree at
-    ``host`` lands on, as CI's composition builds an extension's branch of the host branch's name
-    (tools/pipeline/coordinated-branches.sh); None where the repository carries no such branch, or where
+    ``host`` lands on: the other half of the work in hand, whose commit the host tree pins once it is pushed
+    (extensions:pin); None where the repository carries no such branch, or where
     ``top`` is a linked worktree, which whoever named it chose over the main checkout's default."""
 
     common = (git(top, "rev-parse", "--path-format=absolute", "--git-common-dir") or "").strip()
     if common and Path(common).parent.resolve() != top.resolve():
         return None
     known = branches(top)
-    # A tree landing on the default, or on a name the repository lacks, composes the set as named, as CI
-    # composes the default's.
+    # A tree landing on the default, or on a name the repository lacks, composes the set as named.
     lands = landing(host, known)
     if lands is None or lands.branch == default_branch(top) or lands.branch not in known:
         return None
@@ -334,7 +333,7 @@ def _coordinated(host: Path, top: Path, mine: list[_Package], api: int) -> _Coor
             package.source: str(base / path / Path(package.source).name)
             for package, path in zip(mine, relative, strict=True)
         },
-        f"{whence}, the branch named as the one HQ lands on, as CI composes it{refused}",
+        f"{whence}, the branch named as the one HQ lands on{refused}",
         composed,
         (str(top), commit) if tree is None else None,
         (str(top), str(tree)) if tree is not None and tree != top else None,
@@ -361,7 +360,7 @@ def pick(
     """The set ``environ`` names, as the host at ``where``, which ``speaks`` the plugin API it returns, can load it.
 
     A package whose repository carries the host tree's landing branch is
-    composed at that branch, as CI composes a coordinated change. Where every
+    composed at that branch. Where every
     package requires ``api`` and ``as_they_stand``, the trees are composed as
     they stand; otherwise each repository's newest commit requiring ``api``
     (before ``before``, and for a ``released`` host on the line it releases

@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -633,7 +634,11 @@ PROVIDERS: Mapping[str, Provider] = {"cloudflare": CLOUDFLARE, "tailscale": TAIL
 
 # ------------------------------------------------------------- the GitHub App
 
-ENVIRONMENT = "admission"
+# Where the App's key is kept: environments main's workflows alone can name.
+# The first is made here; production is the operator's, with its reviewer.
+APP_ENVIRONMENTS = ("hq-app", "production")
+# The read-only key CI fetches the extensions with, by its title in their repository.
+DEPLOY_KEY = "Severino HQ composes these"
 
 
 def private_key(programs: Programs, vault: str, item: str) -> str:
@@ -646,26 +651,53 @@ def private_key(programs: Programs, vault: str, item: str) -> str:
     return key
 
 
-def admission_environment(programs: Programs, repository: str) -> None:
-    """``admission``, deployable from main alone, so no branch reads its secret."""
+def main_only(programs: Programs, repository: str, environment: str, *, make: bool) -> None:
+    """``environment`` deploys from main alone, so no other branch reads its secrets; made so first with ``make``."""
 
-    path = f"repos/{repository}/environments/{ENVIRONMENT}"
-    programs.output(
-        [
-            "gh", "api", "-X", "PUT", path,
-            "-F", "deployment_branch_policy[protected_branches]=false",
-            "-F", "deployment_branch_policy[custom_branch_policies]=true",
-        ]
-    )  # fmt: skip
-    policies = json.loads(programs.output(["gh", "api", f"{path}/deployment-branch-policies"]))
-    if not any(policy.get("name") == "main" for policy in policies.get("branch_policies") or ()):
+    path = f"repos/{repository}/environments/{environment}"
+    if make:
         programs.output(
-            ["gh", "api", "-X", "POST", f"{path}/deployment-branch-policies", "-f", "name=main", "-f", "type=branch"]
+            [
+                "gh", "api", "-X", "PUT", path,
+                "-F", "deployment_branch_policy[protected_branches]=false",
+                "-F", "deployment_branch_policy[custom_branch_policies]=true",
+            ]
+        )  # fmt: skip
+
+    def branches() -> list[str]:
+        return [
+            each["name"] for each in json.loads(programs.output(["gh", "api", policies])).get("branch_policies", ())
+        ]
+
+    policies = f"{path}/deployment-branch-policies"
+    if make and not branches():
+        programs.output(["gh", "api", "-X", "POST", policies, "-f", "name=main", "-f", "type=branch"])
+    if branches() != ["main"]:
+        raise Refused(
+            f"{repository}'s {environment} environment is not limited to main: every branch it names reads its secrets."
         )
 
 
+def extensions_key(programs: Programs, host: str, repository: str) -> None:
+    """A new read-only deploy key on ``repository``, kept as ``host``'s secret; the one before it goes."""
+
+    listed = json.loads(
+        programs.output(["gh", "repo", "deploy-key", "list", "--repo", repository, "--json", "id,title"])
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        key = Path(directory, "key")
+        programs.output(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", DEPLOY_KEY, "-f", str(key)])
+        added = ["gh", "repo", "deploy-key", "add", f"{key}.pub", "--repo", repository, "--title", DEPLOY_KEY]
+        programs.output(added)
+        programs.output(["gh", "secret", "set", "EXTENSIONS_DEPLOY_KEY", "--repo", host], stdin=key.read_text())
+    programs.output(["gh", "secret", "set", "EXTENSIONS_REPOSITORY", "--repo", host], stdin=repository)
+    for each in listed:
+        if each["title"] == DEPLOY_KEY:
+            programs.output(["gh", "repo", "deploy-key", "delete", str(each["id"]), "--repo", repository])
+
+
 def wire_github_app(usage: Usage, programs: Programs, out: IO[str], send: Send = https) -> None:
-    """The host's HQ_APP_KEY and HQ_APP_CLIENT_ID secrets; on each extension, the key in ``admission`` and the ID.
+    """HQ_APP_KEY and HQ_APP_CLIENT_ID on the host's main-only environments, and the key its CI reads the extensions with.
 
     The client ID is a secret too. A variable is state outside the repository
     that changes what a build does, which the posture standard rejects, and a
@@ -677,14 +709,17 @@ def wire_github_app(usage: Usage, programs: Programs, out: IO[str], send: Send =
         raise UsageError("--vault, --item and --client-id are required.")
     key = private_key(programs, vault, item)
     host = programs.output(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).strip()
-    programs.output(["gh", "secret", "set", APP_KEY, "--repo", host], stdin=key)
-    programs.output(["gh", "secret", "set", APP_CLIENT_ID, "--repo", host], stdin=client_id)
-    print(f"{host}: {APP_KEY} and {APP_CLIENT_ID} set.", file=out)
-    for repository in usage.repeated("extension"):
-        admission_environment(programs, repository)
-        programs.output(["gh", "secret", "set", APP_KEY, "--repo", repository, "--env", ENVIRONMENT], stdin=key)
-        programs.output(["gh", "secret", "set", APP_CLIENT_ID, "--repo", repository], stdin=client_id)
-        print(f"{repository}: {ENVIRONMENT} environment (main only) with {APP_KEY}; {APP_CLIENT_ID} set.", file=out)
+    for environment in APP_ENVIRONMENTS:
+        main_only(programs, host, environment, make=environment != "production")
+    for environment in APP_ENVIRONMENTS:
+        for name, value in ((APP_KEY, key), (APP_CLIENT_ID, client_id)):
+            programs.output(["gh", "secret", "set", name, "--repo", host, "--env", environment], stdin=value)
+    print(f"{host}: {APP_KEY} and {APP_CLIENT_ID} set on {' and '.join(APP_ENVIRONMENTS)}, main only.", file=out)
+    if repository := usage.text("extensions"):
+        extensions_key(programs, host, repository)
+        print(
+            f"{host}: EXTENSIONS_REPOSITORY and EXTENSIONS_DEPLOY_KEY set, a read-only key on {repository}.", file=out
+        )
     if usage.text("webhook_secret"):
         app_webhook(usage, programs, key, client_id, out, send)
 
@@ -750,4 +785,9 @@ def main(argv: Sequence[str], environ: Mapping[str, str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # What a credential needs, and what its secrets are called, are HQ's own declarations.
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "hq.config.settings")
+    import django
+
+    django.setup()
     sys.exit(main(sys.argv[1:]))

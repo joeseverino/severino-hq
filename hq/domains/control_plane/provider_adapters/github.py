@@ -1,8 +1,8 @@
 """GitHub as HQ declares it: continuous delivery and the pull requests it merges.
 
 Delivery: the controller (controller/providers/github_delivery.go) compares
-the running image's lock with each extension's latest admission on GitHub and
-reports each stage there; HQ starts nothing. A pull request is merged at the
+the running image's lock with the commit of the extensions its repository's
+main pins, and reports each stage on that commit; HQ starts nothing. A pull request is merged at the
 head commit a person approved (controller/providers/github_merge.go).
 """
 
@@ -30,9 +30,8 @@ from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, Readout
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
 # same defaults, which is what lets `adopts` recognize it.
-type GitHubDeliveryProduction = Literal["Every extension's latest admission, confirmed on GitHub"]
+type GitHubDeliveryProduction = Literal["Every extension at the commit main pins, confirmed on GitHub"]
 (CURRENT,) = get_args(GitHubDeliveryProduction.__value__)
-COMPOSE_WORKFLOW = ".github/workflows/compose.yml"
 MAIN_BRANCH = "main"
 # A repository as owner/name, and a commit by its whole sha, as GitHub names each.
 REPOSITORY = r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
@@ -42,23 +41,22 @@ COMMIT = r"^[0-9a-f]{40}$"
 def _from_record(record: readings.DeliveryRecord) -> dict[str, Any]:
     return {
         "repository": record.repository,
-        "workflow": record.workflow,
         "branch": record.branch,
         "production": record.production,
     }
 
 
-GOAL = "Production runs the latest approved commit of each plugin."
+GOAL = "Production runs each plugin at the commit main pins."
 
 
 def _plugin_state(item: Mapping[str, Any]) -> str:
     """One plugin's line: what runs, and what stands between it and the latest."""
 
-    running, approved = short_commit(item.get("running")), short_commit(item.get("admitted"))
-    if not approved or approved == running:
+    running, pinned = short_commit(item.get("running")), short_commit(item.get("pinned"))
+    if not pinned or pinned == running:
         return f"Live at {running}" if running else "Live"
     stage = str(item.get("stage", "")).strip()
-    return prose(ended(f"Runs {running}, latest approved is {approved}"), ended(stage))
+    return prose(ended(f"Runs {running}, main pins {pinned}"), ended(stage))
 
 
 def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
@@ -82,19 +80,14 @@ def _console(record: dict[str, Any]) -> str:
 
 
 class GitHubDeliverySpec(ProviderModel):
-    """The repository and workflow that deploy HQ, which HQ checks production against."""
+    """The repository that deploys HQ, which HQ checks production against."""
 
     repository: str = Field(
         pattern=REPOSITORY,
         title="Repository",
         description="The repository whose deploy workflow deploys HQ.",
     )
-    workflow: Annotated[str, Describe(api="The workflow file, in the repository, that deploys HQ.")] = Field(
-        default=COMPOSE_WORKFLOW,
-        pattern=r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$",
-        title="Deploy workflow",
-    )
-    branch: Annotated[str, Describe(api="The branch the workflow deploys from.")] = Field(
+    branch: Annotated[str, Describe(api="The branch HQ is deployed from.")] = Field(
         default=MAIN_BRANCH, pattern=r"^[A-Za-z0-9_./-]+$", title="Branch"
     )
     production: Annotated[GitHubDeliveryProduction, Describe(api="What production must match.")] = Field(
@@ -104,7 +97,7 @@ class GitHubDeliverySpec(ProviderModel):
 
 DEFINITION = ProviderSpec(
     KIND,
-    "Checks that production runs each plugin's latest approved commit, and reports it on its pull request.",
+    "Checks that production runs each plugin at the commit main pins, and reports it on its pull request.",
     GitHubDeliverySpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": readings.DeliveryRecord},
@@ -123,7 +116,7 @@ DEFINITION = ProviderSpec(
     adopts=lambda record: record.production == CURRENT,
     record=readings.DeliveryRecord,
     readout=_readout,
-    advanced_fields=("workflow", "branch", "production"),
+    advanced_fields=("branch", "production"),
     declaration_only=True,
     removal_note=lambda spec: (
         "HQ stops reporting on plugin commits. Their approvals still "
@@ -321,8 +314,8 @@ SHARED = (
     SharedValue(
         "GitHubDeliveryProduction",
         (CURRENT,),
-        "What a github.delivery record says of production once every extension's "
-        "latest admission runs there. Until then it says what stands between.",
+        "What a github.delivery record says of production once it runs the commit "
+        "main pins. Until then it says what stands between.",
         varnames=("GitHubDeliveryProductionCurrent",),
     ),
     SharedValue(

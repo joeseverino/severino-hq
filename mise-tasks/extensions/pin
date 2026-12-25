@@ -1,0 +1,24 @@
+#!/bin/sh
+#MISE description="After an extension's change is pushed: pin the commit of the extensions' repository this tree builds and releases, a checkout's HEAD"
+#USAGE arg "<checkout>" help="A checkout of the extensions' repository, at the commit to pin"
+set -eu
+pin=composition/extensions.json
+git -C "${usage_checkout:?}" fetch --quiet origin main
+main="$(git -C "${usage_checkout}" rev-parse FETCH_HEAD)"
+commit="$(git -C "${usage_checkout}" rev-parse HEAD)"
+pinned="$(jq -r .commit "${pin}")"
+if [ -z "$(git -C "${usage_checkout}" branch --remotes --contains "${commit}")" ]; then
+    echo "extensions:pin: no remote branch holds ${commit}, so CI could not fetch it: push it first" >&2
+    exit 1
+fi
+# A release carries what its pin holds and nothing else, so one that lacks the
+# extensions' main, or what is pinned now, would take back what shipped. Going
+# back on purpose is a revert of the commit that moved the pin.
+for held in "${main}" ${pinned:+"${pinned}"}; do
+    if ! git -C "${usage_checkout}" merge-base --is-ancestor "${held}" "${commit}"; then
+        echo "extensions:pin: ${commit} does not hold ${held}, $([ "${held}" = "${main}" ] && echo "the extensions' main" || echo "the commit pinned now"), so what that one brought would be dropped: rebase onto it first" >&2
+        exit 1
+    fi
+done
+printf '{\n  "commit": "%s"\n}\n' "${commit}" >"${pin}"
+echo "${pin} pins ${commit}"

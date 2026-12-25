@@ -221,7 +221,7 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, er
 	defer log.Discard()
 	r := &rehearsing{Deployer: d, image: image, tree: tree, data: volumeAt("/data").Name, log: log,
 		scratch: filepath.Join(d.Runtime, rehearsalName)}
-	r.record = runtime.HostRehearsalRecord{Revision: r.revision(ctx), Image: image, Result: runtime.Running}
+	r.record = runtime.HostRehearsalRecord{Revision: r.revision(ctx), Image: image, Result: runtime.Running, Whole: tree != ""}
 	r.keep()
 	checks := r.run(ctx)
 	r.record.Checks, r.record.Result = checks, checks.result()
@@ -384,12 +384,21 @@ func (r *rehearsing) revision(ctx context.Context) string {
 	return strings.TrimSpace(label)
 }
 
-// keep writes the record to RehearsalPagesPath for the controller to read. A
+// keep writes the record to RehearsalPagesPath for the controller to read,
+// beside the running release's own, whose figures HQ may not have read yet. A
 // record it cannot write is removed, so no pass reads an earlier one, or this
 // one as still under way, in its place.
 func (r *rehearsing) keep() {
 	kept := r.RehearsalPagesPath()
-	data, err := jsonv2.Marshal(held[runtime.HostRehearsalRecord]{Records: []runtime.HostRehearsalRecord{r.record}})
+	records := []runtime.HostRehearsalRecord{r.record}
+	live, _ := os.ReadFile(r.ReleasePath())
+	before, _ := readDocument[runtime.HostRehearsalRecord]("the last rehearsal", kept)
+	for _, each := range before {
+		if each.Image == strings.TrimSpace(string(live)) && each.Image != r.image {
+			records = append(records, each)
+		}
+	}
+	data, err := jsonv2.Marshal(held[runtime.HostRehearsalRecord]{Records: records})
 	if err == nil {
 		err = os.MkdirAll(r.State, 0o755)
 	}
@@ -452,8 +461,8 @@ func (r *rehearsing) walked(found walk) {
 	}
 }
 
-// lastRehearsal is root's record of the last release's rehearsal, once there
-// is one. A check whose outcome the contract does not admit is left out alone.
+// lastRehearsal is root's record of the last rehearsal and of the running
+// release's, once there is one. A check whose outcome the contract does not admit is left out alone.
 func (c *Controller) lastRehearsal(context.Context) ([]runtime.HostRehearsalRecord, error) {
 	records, err := kept[runtime.HostRehearsalRecord](c, "the last rehearsal", c.RehearsalPagesPath())
 	for i, record := range records {

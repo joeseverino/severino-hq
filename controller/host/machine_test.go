@@ -24,10 +24,12 @@ const imageID = "sha256:11111111111111111111111111111111111111111111111111111111
 // running is the image a host runs before a deploy.
 const running = "ghcr.io/joeseverino/severino-hq/composition@" + digest
 
-// signedBy is the command root's cosign is asked with: GitHub's issuer, and
-// the one workflow that may sign what this host runs.
+// signedBy is the command root's cosign is asked with: GitHub's issuer, the
+// one workflow that may sign what this host runs, and the one repository and
+// ref a run that calls it may be of.
 const signedBy = "/verifier/cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp " +
-	`^https://github\.com/joeseverino/severino-hq/\.github/workflows/compose\.yml@refs/heads/main$ `
+	`^https://github\.com/joeseverino/severino-hq/\.github/workflows/compose\.yml@refs/heads/main$ ` +
+	"--certificate-github-workflow-repository joeseverino/severino-hq --certificate-github-workflow-ref refs/heads/main "
 
 // handover is the release's own hq-host, run in the deploy's place.
 const handover = "/hq-host release --stage "

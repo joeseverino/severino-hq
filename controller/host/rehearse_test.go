@@ -333,7 +333,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	if err := d.Release(context.Background(), next); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
-	if unread != nil || during.Result != runtime.Running || during.Image != next {
+	if unread != nil || during.Result != runtime.Running || during.Image != next || !during.Whole {
 		t.Errorf("a pass during the rehearsal does not read it as under way: %+v (%v)", during, unread)
 	}
 
@@ -604,6 +604,28 @@ func TestAnUnapprovedReleaseIsRehearsedConfined(t *testing.T) {
 				t.Errorf("the record does not name the release: %+v (%v)", kept, err)
 			}
 		})
+	}
+}
+
+// A release rehearsed and never approved leaves the running one's record as it
+// was, whose figures HQ may not have read yet; that of any other goes.
+func TestARehearsalKeepsTheRunningReleasesRecord(t *testing.T) {
+	f := released(t)
+	if err := f.machine.Record(running); err != nil {
+		t.Fatal(err)
+	}
+	older := strings.Replace(running, "@sha256:", "@sha256:0", 1)
+	put(t, f.machine.RehearsalPagesPath(), `{"records":[{"revision":"","image":"`+older+`","result":"pass"},`+
+		`{"revision":"","image":"`+running+`","result":"pass","whole":true,"memory_peak":7}],"refused":""}`)
+
+	if err := newDeployer(f).Rehearse(t.Context(), next, nil, io.Discard); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+
+	records, err := readDocument[runtime.HostRehearsalRecord]("the rehearsal", f.machine.RehearsalPagesPath())
+	if err != nil || len(records) != 2 || records[0].Image != next || records[0].Whole ||
+		records[1].Image != running || !records[1].Whole || records[1].MemoryPeak == nil {
+		t.Errorf("the host keeps %+v (%v)", records, err)
 	}
 }
 

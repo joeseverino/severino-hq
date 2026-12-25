@@ -254,13 +254,6 @@ class DependabotAlert(TypedDict, total=False):
     url: str
 
 
-class RunArtifact(TypedDict, total=False):
-    """The last to lapse of the artifacts a repository's runs uploaded under one name."""
-
-    name: str
-    expires_at: Instant
-
-
 class BranchRules(TypedDict, total=False):
     pull_request: bool
     reviews: int
@@ -337,7 +330,6 @@ class RepositoryRecord(ObservationRecord):
     alerts: dict[AlertPart, AlertCounts] = {}
     # Each open Dependabot alert, None when that part was refused.
     dependabot_alerts: list[DependabotAlert] | None = None
-    artifacts: list[RunArtifact] = []
     rules: BranchRules | None = None
     environments: list[DeployEnvironment] = []
     runners: list[ActionsRunner] = []
@@ -552,23 +544,22 @@ DELIVERIES_READ = 100
 
 
 class DeliveredExtension(ObservationRecord):
-    """One extension's running and latest admitted commits, and where its
-    delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None
+    """The commit of one extension production runs and the one main pins, and
+    where its delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None
     for one production already runs."""
 
     plugin: str
     running: str = ""
-    admitted: str = ""
+    pinned: str = ""
     stage: str = ""
     stage_state: str | None = None
     run_url: str = ""
 
 
 class DeliveryRecord(ObservationRecord):
-    """What production runs of each extension, against its latest admission."""
+    """What production runs of each extension, against the commit main pins."""
 
     repository: str
-    workflow: str
     branch: str
     production: str
     extensions: tuple[DeliveredExtension, ...] = ()

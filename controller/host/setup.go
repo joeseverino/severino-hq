@@ -62,7 +62,7 @@ type setupVars struct {
 	Verified       []string `json:"verified"`
 	Wanted         []string `json:"wanted"`
 	PassStarters   []string `json:"pass_starters"`
-	RunOnce        []string `json:"run_once"`
+	RunOnce        []string `json:"one_shots"`
 	UnitPatterns   []string `json:"unit_patterns"`
 	PrefixDropIns  []string `json:"prefix_drop_ins"`
 	Background     []string `json:"background"`
