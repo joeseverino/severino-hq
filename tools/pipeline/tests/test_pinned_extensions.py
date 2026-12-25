@@ -80,9 +80,9 @@ class PinnedExtensionsTests(SimpleTestCase):
             if line.startswith("::add-mask::"):
                 hidden.add(line.removeprefix("::add-mask::"))
             else:
-                shown.append(
-                    re.sub("|".join(map(re.escape, sorted(hidden, key=len, reverse=True))) or "$^", "***", line)
-                )
+                for name in sorted(hidden, key=len, reverse=True):
+                    line = line.replace(name, "***")
+                shown.append(line)
         return [line for line in shown if re.search("example|alpha|beta|delta|gamma", line)]
 
     def test_the_pinned_commit_is_what_is_built_whatever_came_after_it(self):
