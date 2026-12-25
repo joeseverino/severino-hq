@@ -20,7 +20,16 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application import cadence, error_reads, passes, release_snapshots, release_verdicts, releases
+from hq.platform.application import (
+    cadence,
+    error_reads,
+    hq_context,
+    hq_self,
+    passes,
+    release_snapshots,
+    release_verdicts,
+    releases,
+)
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.release_measures import ANONYMOUS, PASS_CPU, PASSES, SETTLE, UNIT_RUN, Testbed
@@ -172,6 +181,20 @@ class ReleaseTests(TestCase):
                 taken = self.settle()
                 self.assertEqual(taken and list(taken.pages), pages)
                 self.assertEqual(bool(taken and taken.pages_unread), pages == [])
+
+    def test_a_release_whose_container_is_not_read_keeps_its_rehearsal_and_waits_for_no_pass(self):
+        store(REHEARSAL_KIND, rehearsal())
+        # The last read of the containers holds the one this process replaced, on the image before.
+        self.up(timezone.now() - UP_FOR * 2, timezone.now() - UP_FOR * 2)
+        recreated("hq", f"ghcr.io/example/hq:2.3.0@{digest('hq', 'tiles')}")
+        self.enterContext(mock.patch("hq.platform.application.request.path.own_container_id", return_value="f" * 12))
+
+        self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL})
+
+        self.assertIsNone(release_snapshots.settles_at())
+        self.assertIsNone(self.settle())
+        found = hq_context.release(hq_self.own_container())
+        self.assertEqual((found.commit, found.runs_deployed), (RUNNING, True))
 
     def test_a_release_its_event_alone_told_is_kept_once_a_read_holds_it(self):
         from ..inbound_testing import told

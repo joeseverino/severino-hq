@@ -35,7 +35,7 @@ from ..github_estate import (
 )
 from ..github_posture import COMMANDS, STANDARD, calls_workflows, left_out, postures
 from ..github_public import repository_key
-from ..labels import short_commit
+from ..labels import prose, short_commit
 from ..moments import Span, length, moment
 from ..tone import Tone
 from ..ui import counted, ended
@@ -44,7 +44,7 @@ from .model import Finding, FindingEstate, FindingRule, Follows, Level, Notice, 
 from .standard import Help, Measured, Per, Standard
 from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
-lazy from ..deploy_flow import failed_on
+lazy from ..deploy_flow import failed_on, refusal_expected
 
 PROJECTS = "hq.projects"
 FAILING = "github-failing"
@@ -113,7 +113,7 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
             str(run.get("id")),
             claim=f"Deploy to {where} needs your approval",
             crossed=WAITED_LONG if started and reached(started + WAITING_SERIOUS_AFTER.value) else WAITS,
-            gist=ended(f"Commit {short_commit(run.get('sha'))} of {repo.short}"),
+            gist=prose(ended(f"Commit {short_commit(run.get('sha'))} of {repo.short}"), refusal_expected(run)),
             evidence=(
                 *((("Run", name),) if (name := run.get("name")) else ()),
                 ("Waiting", length(started) if started else Span(timedelta(0))),

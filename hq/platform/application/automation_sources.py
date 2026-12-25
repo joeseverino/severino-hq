@@ -401,17 +401,14 @@ def adopted_revision() -> str:
 def entry_url(proposal: SourceProposal) -> str:
     """The audit entry that records what a scan read, which says what it
     changes and offers a person's decision on it; the scan's run page for
-    one read before its rows were kept."""
+    one read before its rows were kept. Read once for every row that links it."""
 
-    entry = (
-        AuditLog.objects.filter(
-            object_type=audited_labels()[playbook_models.SourceProposal],
-            object_id=str(proposal.pk),
-            action=AuditLog.Action.CREATED,
-        )
-        .values_list("pk", flat=True)
-        .first()
+    entries = AuditLog.objects.filter(
+        object_type=audited_labels()[playbook_models.SourceProposal],
+        object_id=str(proposal.pk),
+        action=AuditLog.Action.CREATED,
     )
+    entry = read_once(f"automation_sources.entry:{proposal.pk}", entries.values_list("pk", flat=True).first)
     return reverse("core:audit_detail", args=[entry]) if entry else run_url(str(proposal.operation_id))
 
 

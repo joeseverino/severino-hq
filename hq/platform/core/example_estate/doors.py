@@ -51,6 +51,14 @@ def page(route: str, /, **kwargs: Any) -> AbstractContextManager[None]:
     return request(reverse(route, kwargs=kwargs or None))
 
 
+def arrival() -> AbstractContextManager[None]:
+    """The sign-in of whoever opens the built estate. Its id is its door's
+    alone: the clock moves with each read of it, so an id made from the moment
+    would change whenever the build reads the clock once more or less."""
+
+    return request_operation(reverse(SIGN_IN), operation_id=uuid5(_REQUESTS, SIGN_IN).hex)
+
+
 def mcp() -> AbstractContextManager[None]:
     """A request to the MCP server, as its mount binds one."""
 

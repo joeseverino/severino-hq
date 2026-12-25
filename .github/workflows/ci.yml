@@ -786,13 +786,22 @@ jobs:
       # Skipped passes: a gate skips itself only where it does not apply. A
       # same-repository pull request is built, verified and composed, and the
       # last two run only on a build that passed, so those two must pass.
-      - name: Every gate passed
+      - name: Refuse a gate that did not pass
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
           (github.event.pull_request.head.repo.full_name == github.repository &&
            (needs.build-verify.result != 'success' || needs.compose.result != 'success'))
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "::error title=Not passing::A job this check needs failed, was cancelled, or did not run."
+          set -euo pipefail
+          named=$(jq -r '[to_entries[]
+            | select((.value.result | IN("failure", "cancelled")) or
+                (.value.result == "skipped" and (.key | IN("build-verify", "compose"))))
+            | "\(.key) (\(if .value.result == "skipped" then "did not run" else .value.result end))"]
+            | join(", ")' <<<"$NEEDS")
+          echo "::error title=Not passing::$named"
+          echo "Did not pass: $named. Each failed job's error is among this run's annotations and in its log." >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
   # On main, HQ is composed from the images this run built or promoted, once

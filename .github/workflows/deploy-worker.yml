@@ -73,7 +73,6 @@ jobs:
           set -euo pipefail
           commit=$(python3 -m tools.pipeline.production running)
           git switch --quiet --detach "$commit"
-          echo "Deploys the Worker from ${commit:0:12}, the commit production runs." >> "$GITHUB_STEP_SUMMARY"
       - name: Install the pinned node
         uses: ./.github/actions/host-tool
         with:
@@ -84,4 +83,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           HQ_INBOUND_HOSTNAME: ${{ secrets.HQ_INBOUND_HOSTNAME }}
-        run: mise run worker:deploy --if-changed
+        run: |
+          set -euo pipefail
+          mise run worker:deploy --if-changed
+          echo "Cloudflare serves the Worker of the commit production runs, deployed now or by an earlier release with the same Worker files." >> "$GITHUB_STEP_SUMMARY"

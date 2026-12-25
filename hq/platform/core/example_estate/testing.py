@@ -68,5 +68,5 @@ def sign_in(client, owner):
     """``owner`` signed in to ``client`` through the identity provider, so the
     sign-in is recorded as the callback records a person's."""
 
-    with doors.page(doors.SIGN_IN):
+    with doors.arrival():
         client.force_login(owner, backend=SSO)

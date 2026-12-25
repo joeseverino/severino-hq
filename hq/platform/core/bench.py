@@ -50,7 +50,7 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.core.example_estate import automation, doors, rehearsals
-from hq.platform.core.example_estate.names import UPDATER
+from hq.platform.core.example_estate.names import UPDATER, hexed
 from hq.platform.core.models import AuditLog, ServerError
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
@@ -613,6 +613,28 @@ def _hosts(scale: float) -> list[ManagedResource]:
     return resources
 
 
+def _playbooks_read() -> dict[str, Any]:
+    """The playbooks' repository, its waiting commit further past the adopted
+    one than a playbook's row names commits, so each row links the scan's entry."""
+
+    commits = (
+        automation.WIDENED_REVISION,
+        *(hexed("playbooks", at, length=40) for at in range(4)),
+        automation.REVISION,
+    )
+    return {
+        "connection_ref": "example-github",
+        "repository": automation.SOURCE_REPOSITORY,
+        "url": f"https://github.com/{automation.SOURCE_REPOSITORY}",
+        "default_branch": "main",
+        "head": {"sha": commits[0]},
+        "history": [
+            {"sha": sha, "subject": f"Change a playbook (#{at})", "parents": list(commits[at + 1 : at + 2])}
+            for at, sha in enumerate(commits)
+        ],
+    }
+
+
 def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedResource]:
     """Every declaration but the runs' own, ``hosts`` among them, in the
     model's order."""
@@ -778,7 +800,8 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
                 "history": [{"sha": f"{each['ports'][0]:040x}", "apps": [each["name"]]} for each in apps],
             }
             for repository, apps in repositories
-        ],
+        ]
+        + [_playbooks_read()],
     )
     _store(
         "github.open_pull_request",
