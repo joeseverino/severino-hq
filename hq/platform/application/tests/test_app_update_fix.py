@@ -125,7 +125,8 @@ class ProposedFixTests(TestCase):
     def test_its_approval_names_each_commit_its_apply_brings_and_one_landing_since_ends_it(self):
         from ..approval_review import preview
 
-        last_pull(declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]}), "app")
+        declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
+        last_pull("app")
         on_branch("1" * 40)
         with transaction.atomic():
             payload = {"address": f"{APP}:app", "check": "not-root"}

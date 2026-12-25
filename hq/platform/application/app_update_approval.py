@@ -12,7 +12,6 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
-from itertools import count
 from typing import Annotated, Any, Final
 
 from django.db import transaction
@@ -838,8 +837,8 @@ REFUSED = {
 }
 
 
-# How many runs are read at a time: a machine's newest pull names every app
-# it releases, so the first few answer for each app but one that keeps failing.
+# How many runs are taken from the database at a time: a machine's newest pull names every
+# app it releases, so the first few answer for each app but one that keeps failing.
 _READ: Final = 10
 
 
@@ -888,11 +887,7 @@ def _stated(keys: list[str]) -> Iterator[tuple[str, Mapping[str, Mapping[str, An
         .order_by("-created_at", "-id")
         .values_list(f"input__parameters__{REVISION}", "result__stated__readings")
     )
-    for start in count(step=_READ):
-        page = list(runs[start : start + _READ])
-        yield from ((str(revision or ""), readings or {}) for revision, readings in page)
-        if len(page) < _READ:
-            return
+    return ((str(revision or ""), readings or {}) for revision, readings in runs.iterator(chunk_size=_READ))
 
 
 def applied_at(machine: str, app: str) -> str:
