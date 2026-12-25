@@ -769,9 +769,8 @@ class Group:
     label: str
     rows: tuple[Row, ...]
     _: KW_ONLY
-    # Its heading says how many things its rows show (``things``), or counts
-    # the things themselves where its rows are not what is counted.
-    counted: bool | tuple[Any, ...] = False
+    # Its heading says how many things its rows show (``things``).
+    counted: bool = False
     # What holds for its rows alike, said once beside its name.
     shares: Listed[Cell] = field(default_factory=Listed)
     folds: str = ""
@@ -795,8 +794,7 @@ class Group:
     def count(self) -> int | None:
         """What its heading counts, when it counts."""
 
-        counted = self.things if self.counted is True else self.counted
-        return None if counted is False else len(counted)
+        return len(self.things) if self.counted else None
 
     @property
     def says_more(self) -> bool:
@@ -804,7 +802,7 @@ class Group:
         a name that is not only their count, where they are dealt with, a
         weight, or the fold it opens."""
 
-        return self.counted is not True or bool(self.href or self.attention or self.folds or self.shares)
+        return not self.counted or bool(self.href or self.attention or self.folds or self.shares)
 
 
 # What would fill an empty table: the connection that reads it, or its page's own lead action.

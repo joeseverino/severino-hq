@@ -128,7 +128,7 @@ def _changes(host: str, lines: tuple[str, ...], *, named: bool) -> Section:
 
 
 def _play(play: Play, *, several: bool) -> Group:
-    """The steps of ``play`` under its name, how many change something beside
+    """The steps of ``play`` under its name, how many beside
     it. Of ``several`` machines, those its steps change alike are said there
     too, and a step's own only where they are others."""
 
@@ -140,7 +140,7 @@ def _play(play: Play, *, several: bool) -> Group:
     return Group(
         play.name,
         tuple(map(row, play.steps)),
-        counted=tuple(step for step in play.steps if step.changes),
+        counted=True,
         shares=names(play.machines) if several else Listed(),
     )
 

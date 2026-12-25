@@ -958,10 +958,9 @@ the name keeps its column's whole line.
 Rows that belong to sections share one table as a `tbody` per group, headed by
 its `Group`'s label and count, which spans every column the headings declare. They are never
 two tables kept aligned by hand. A table's only group is headed only where its heading says more
-than its rows (`Group.says_more`): uncounted, or with a link, a weight or a fold. A group
-whose rows are not what it counts is given the things themselves (`counted=`, a run's steps
-that change something among all it took), and what holds for its rows alike (the machines
-each changed) is said once beside its name (`shares=`), never on each row.
+than its rows (`Group.says_more`): uncounted, or with a link, a weight, a fold or
+what its rows share. What holds for its rows alike (the machines each step of a run changed) is
+said once beside its name (`shares=`), never on each row.
 
 Rows that belong under one row name it (`data-folded`) and show while it is open
 (`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show,
