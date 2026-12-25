@@ -1,73 +1,182 @@
 """What a run's playbook wrote of what it changes on one machine
-(``OperationHost.preview``), folded per task as AWX folds a job's output:
-at each header Ansible's default output prints (a play, a task, a handler,
-the recap), each part named and toned by what its lines say happened."""
+(``OperationHost.preview``), read by the headers Ansible's default output
+prints: its plays, the steps of each (a task, a handler) that changed
+something or failed, with the machines their lines name, and what the run
+wrote around them."""
 
 import re
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 
 from .run_evidence import TaskOutcome
 
 # A header line: what it begins, and its name in the brackets.
 _HEADER = re.compile(r"^(?P<kind>PLAY|TASK|RUNNING HANDLER) \[(?P<name>.*)\]|^(?P<recap>PLAY RECAP)\b")
-# How a task ended on a host, as the line that says it begins.
-_SAID = re.compile(r"^(?P<word>ok|changed|skipping|failed|fatal): \[")
-_OUTCOMES = {
-    "ok": TaskOutcome.OK,
-    "changed": TaskOutcome.CHANGED,
-    "skipping": TaskOutcome.SKIPPED,
-    "failed": TaskOutcome.FAILED,
-    "fatal": TaskOutcome.FAILED,
-}
-# Which outcome a part with several says, the worst first.
-_WORST = (TaskOutcome.UNREACHABLE, TaskOutcome.FAILED, TaskOutcome.CHANGED, TaskOutcome.OK, TaskOutcome.SKIPPED)
+# A role's task, which Ansible names by the role, then its own name.
+_OF_A_ROLE = re.compile(r"^\S+ : (?=\S)")
+# How a task that changed something or failed ended on a host, as the line that
+# says it begins: a delegated task's names the machine it ran on after the one
+# it ran for.
+_SAID = re.compile(r"^(?P<word>changed|failed|fatal): \[(?:(?P<ran_for>[^\]\s]+) -> )?(?P<machine>[^\]\s(]+)")
+# Which outcome a step with several says, the worst first.
+_WORST = (TaskOutcome.UNREACHABLE, TaskOutcome.FAILED, TaskOutcome.CHANGED)
+
+
+def _trimmed(lines: Iterable[str]) -> tuple[str, ...]:
+    """``lines`` without the blank ones at their edges."""
+
+    kept = list(lines)
+    said = [at for at, line in enumerate(kept) if line.strip()]
+    return tuple(kept[said[0] : said[-1] + 1]) if said else ()
 
 
 @dataclass(frozen=True, slots=True)
-class Part:
-    """One header's lines, or the lines before the first (``name`` empty)."""
+class Step:
+    """One task or handler of a play: its header as Ansible wrote it, all it
+    wrote, which machines its lines say it changed or failed on, and those it
+    ran for, which a delegated one is not on."""
 
-    name: str
-    lines: tuple[str, ...]
+    header: str
+    named: str
+    text: str
+    went: dict[TaskOutcome, tuple[str, ...]]
+    ran_for: frozenset[str]
+
+    @classmethod
+    def of(cls, header: str, named: str, lines: Iterable[str]) -> Step:
+        went: dict[TaskOutcome, set[str]] = {}
+        ran_for = set()
+        for line in lines:
+            if (said := _SAID.match(line)) is not None:
+                unreachable = "UNREACHABLE!" in line
+                worst = TaskOutcome.UNREACHABLE if unreachable else TaskOutcome.FAILED
+                went.setdefault(TaskOutcome.CHANGED if said["word"] == "changed" else worst, set()).add(said["machine"])
+                ran_for.add(said["ran_for"] or said["machine"])
+        ended = {outcome: tuple(sorted(machines)) for outcome, machines in went.items()}
+        return cls(header, named, "\n".join((header, *lines)), ended, frozenset(ran_for))
 
     @property
-    def outcome(self) -> TaskOutcome | None:
-        """What its lines say happened, the worst of them; None when they say nothing."""
+    def name(self) -> str:
+        """Its own name, without the role its header names it by."""
 
-        said = set()
-        for line in self.lines:
-            if (found := _SAID.match(line)) is not None:
-                said.add(TaskOutcome.UNREACHABLE if "UNREACHABLE!" in line else _OUTCOMES[found["word"]])
-        return next((outcome for outcome in _WORST if outcome in said), None)
+        return _OF_A_ROLE.sub("", self.named)
+
+    @property
+    def outcome(self) -> TaskOutcome:
+        """How it went, the worst its lines say."""
+
+        return next(outcome for outcome in _WORST if outcome in self.went)
+
+    @property
+    def changes(self) -> bool:
+        return TaskOutcome.CHANGED in self.went
+
+    @property
+    def machines(self) -> tuple[str, ...]:
+        """The machines it went so on (``outcome``)."""
+
+        return self.went[self.outcome]
+
+    def joined(self, other: Step) -> Step:
+        """It and the same task as another machine reached it, as one."""
+
+        went = {
+            outcome: tuple(sorted({*self.went.get(outcome, ()), *other.went.get(outcome, ())}))
+            for outcome in self.went | other.went
+        }
+        return Step(self.header, self.named, f"{self.text}\n\n{other.text}", went, self.ran_for | other.ran_for)
+
+
+@dataclass(frozen=True, slots=True)
+class Play:
+    """One play and its steps, in order; ``name`` is empty for steps under no play's header."""
+
+    name: str
+    steps: tuple[Step, ...]
+
+    @property
+    def machines(self) -> tuple[str, ...]:
+        """The machines every step of it that changes something changes, or none where they differ."""
+
+        changed = {step.went[TaskOutcome.CHANGED] for step in self.steps if step.changes}
+        return changed.pop() if len(changed) == 1 else ()
+
+
+def _together(steps: Iterable[Step]) -> tuple[Step, ...]:
+    """A play's steps, a task its machines reached apart one step at its first
+    place (``strategy: free`` prints its header again for each). Printed again
+    for a machine it ran for already, it ran again, a step of its own."""
+
+    found: list[Step] = []
+    for step in steps:
+        same = (at for at, each in enumerate(found) if each.header == step.header and not each.ran_for & step.ran_for)
+        if (at := next(same, None)) is None:
+            found.append(step)
+        else:
+            found[at] = found[at].joined(step)
+    return tuple(found)
 
 
 @dataclass(frozen=True, slots=True)
 class MachinePreview:
-    """One machine's preview, as the ``runs`` read says it, and its parts."""
+    """One machine's preview, as the ``runs`` read says it: its plays that
+    changed something or failed, the rest it wrote, whole and in order, each
+    play's under its header, and its recap."""
 
-    host: str
     lines: tuple[str, ...]
+    plays: tuple[Play, ...] = field(init=False)
+    around: str = field(init=False)
+    recap: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        plays: list[tuple[str, list[Step]]] = [("", [])]
+        around: list[str] = []
+        recap = ""
+        # The header of the play being read, until something else of it is kept around.
+        under = ""
+
+        def keep(*wrote: str) -> None:
+            nonlocal under
+            around.append("\n".join((under, *wrote) if under else wrote))
+            under = ""
+
+        for header, held in self._cut():
+            found, lines = _HEADER.match(header), _trimmed(held)
+            if found is not None and found["recap"]:
+                recap = "\n".join(lines)
+            elif found is not None and found["kind"] != "PLAY":
+                step = Step.of(found[0], found["name"].strip() or found["kind"], lines)
+                if step.went:
+                    plays[-1][1].append(step)
+                else:
+                    keep(step.text)
+            else:
+                if found is not None:
+                    plays.append((found["name"].strip(), []))
+                    under = found[0]
+                if lines:
+                    keep(*lines)
+        object.__setattr__(self, "plays", tuple(Play(name, _together(steps)) for name, steps in plays if steps))
+        object.__setattr__(self, "around", "\n\n".join(around))
+        object.__setattr__(self, "recap", recap)
+
+    def _cut(self) -> list[tuple[str, list[str]]]:
+        """Each header with the lines after it, the lines before the first under none."""
+
+        cut: list[tuple[str, list[str]]] = [("", [])]
+        for line in self.lines:
+            if _HEADER.match(line):
+                cut.append((line, []))
+            else:
+                cut[-1][1].append(line)
+        return cut
 
     @property
-    def parts(self) -> tuple[Part, ...]:
-        """Its lines cut at each header, each part without the blank lines at its edges."""
+    def steps(self) -> tuple[Step, ...]:
+        return tuple(step for play in self.plays for step in play.steps)
 
-        found: list[Part] = []
-        name = ""
-        lines: list[str] = []
+    @property
+    def machines(self) -> frozenset[str]:
+        """Every machine a step of it changed or failed on."""
 
-        def close() -> None:
-            while lines and not lines[-1].strip():
-                lines.pop()
-            first = next((index for index, line in enumerate(lines) if line.strip()), len(lines))
-            if name or first < len(lines):
-                found.append(Part(name, tuple(lines[first:])))
-
-        for line in self.lines:
-            if (header := _HEADER.match(line)) is None:
-                lines.append(line)
-                continue
-            close()
-            name, lines = "Recap" if header["recap"] else header["name"].strip() or header["kind"], []
-        close()
-        return tuple(found)
+        return frozenset(machine for step in self.steps for went in step.went.values() for machine in went)

@@ -158,7 +158,9 @@
     });
   };
   document.addEventListener("click", (event) => {
-    const button = event.target.closest(".row-expand");
+    // A row with nothing else to press (`data-whole`) opens from anywhere on it.
+    const whole = event.target.closest("a, button") ? null : event.target.closest("tr[data-whole]");
+    const button = event.target.closest(".row-expand") ?? whole?.querySelector(".row-expand");
     if (!button) return;
     const row = button.closest("tr");
     setExpanded(row, !row.classList.contains("is-expanded"), button);

@@ -9,9 +9,11 @@ Kept with the tests, so no image ships them and loading HQ never loads them.
 """
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest import mock
 
 from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.domains.control_plane.providers import PROVIDERS
@@ -57,6 +59,17 @@ class Stored:
 
 def stored(*records: Mapping[str, Any], **fields: Any) -> Stored:
     return Stored(records, fields)
+
+
+def answering(answers: Mapping[str, Any]) -> ExitStack:
+    """Each function of the application ``answers`` names (``module.function``)
+    answering its value until the stack is left: none of them where one is
+    refused, so an example that cannot be built leaves nothing to the next test."""
+
+    with ExitStack() as stack:
+        for name, value in answers.items():
+            stack.enter_context(mock.patch(f"hq.platform.application.{name}", return_value=value))
+        return stack.pop_all()
 
 
 def visited(*hosts: str) -> None:

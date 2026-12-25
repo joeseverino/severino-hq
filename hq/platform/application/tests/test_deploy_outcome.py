@@ -8,7 +8,6 @@ means is deploy/outcomes.json's, which hq-host's statuses are generated from.
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -20,8 +19,6 @@ SERVER = "https://github.example.com"
 REPOSITORY = "example/hq"
 IMAGE = f"ghcr.example.com/{REPOSITORY}/composition@sha256:{'7c1b' * 16}"
 RELEASE = "e" * 40
-BEFORE = "c" * 40
-NEWER = "f" * 40
 
 FAKE_SUDO = """#!/bin/sh
 cat >/dev/null
@@ -35,7 +32,6 @@ if [ "$3" = --input ]; then
   exit 0
 fi
 case "$2" in
-  graphql) cat "$FAKE/deployments.json" ;;
   */jobs*) [ "$GH_TOKEN" = example-actions-token ] && [ "$4" = --slurp ] && { printf "["; cat "$FAKE/jobs.json" && printf "]"; } ;;
   *) exit 1 ;;
 esac
@@ -45,11 +41,6 @@ esac
 def declared():
     """deploy/outcomes.json's outcomes, by name."""
     return json.loads((ROOT / "deploy" / "outcomes.json").read_text())["outcomes"]
-
-
-def deployment(sha, *states):
-    """One node of GraphQL's ``Repository.deployments``, its statuses newest first."""
-    return {"commitOid": sha, "statuses": {"nodes": [{"state": state, "description": ""} for state in states]}}
 
 
 def step(name, number, conclusion):
@@ -79,17 +70,7 @@ class DeployOutcomeTests(SimpleTestCase):
         for name, body in (("sudo", FAKE_SUDO), ("gh", FAKE_GH)):
             (bin_dir / name).write_text(body)
             (bin_dir / name).chmod(0o755)
-        (bin_dir / "python3").symlink_to(sys.executable)
         self.path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
-        self.history(
-            deployment(RELEASE, "IN_PROGRESS", "QUEUED"),
-            deployment(BEFORE, "INACTIVE", "SUCCESS"),
-        )
-
-    def history(self, *deployments):
-        """GitHub's production deployments, newest first, as its one query answers them."""
-        answer = {"data": {"repository": {"deployments": {"nodes": deployments}}}}
-        (self.fake / "deployments.json").write_text(json.dumps(answer))
 
     def run_step(self, step, **env):
         body = self.fake / "step.sh"
@@ -125,7 +106,7 @@ class DeployOutcomeTests(SimpleTestCase):
         outputs = dict(line.split("=", 1) for line in (self.fake / "output").read_text().splitlines())
         return done.returncode, outputs
 
-    def reported(self, outputs, result, commit=RELEASE, **more):
+    def reported(self, outputs, result, **more):
         """The Report step for a deploy that ended so, with ``more`` set: the
         status it posted, and its summary."""
         # Report reads the deploy job's outputs as its env names them, through the job's outputs.
@@ -140,7 +121,7 @@ class DeployOutcomeTests(SimpleTestCase):
         done = self.run_step(
             self.report,
             DEPLOYMENT="5",
-            COMMIT=commit,
+            COMMIT=RELEASE,
             RESULT=result,
             RUN_URL=f"{SERVER}/{REPOSITORY}/actions/runs/1",
             GH_TOKEN="example-token",
@@ -181,7 +162,7 @@ class DeployOutcomeTests(SimpleTestCase):
         )
 
     def test_each_exit_status_is_reported_as_its_outcome_declares(self):
-        """A live release also links its changes and how to verify its image,
+        """A live release also says how to verify its image,
         and any other says where to look."""
 
         exits = {name: outcome["exit"] for name, outcome in self.outcomes.items() if outcome["exit"] is not None}
@@ -198,7 +179,6 @@ class DeployOutcomeTests(SimpleTestCase):
                     self.assertEqual(verify, [])
                     self.assertIn("/var/log/severino-hq", summary)
                     continue
-                self.assertIn(f"{SERVER}/{REPOSITORY}/compare/{BEFORE}...{RELEASE}", summary)
                 signer = f"{SERVER}/{REPOSITORY}/.github/workflows/compose.yml@refs/heads/main"
                 self.assertIn(f"--certificate-identity {signer}", verify[0])
                 self.assertIn("--certificate-oidc-issuer https://token.actions.githubusercontent.com", verify[0])
@@ -237,19 +217,11 @@ class DeployOutcomeTests(SimpleTestCase):
         never_answered = {name for name, outcome in self.outcomes.items() if outcome["exit"] is None}
         self.assertLessEqual(never_answered, {name for _, _, name in cases})
 
-    def test_a_release_links_its_page_in_hq_and_its_changes_since_the_last_one_live(self):
-        """The last one live is it whether or not a check failed there."""
+    def test_a_release_links_its_page_in_hq_where_the_repository_names_hqs_address(self):
+        _, (unnamed, _) = self.ended(self.outcomes["live-check-failed"]["exit"])
+        self.assertNotIn("environment_url", unnamed)
 
-        _, (failed, _) = self.ended(self.outcomes["live-check-failed"]["exit"])
-        self.assertNotIn("environment_url", failed)
-        self.history(
-            deployment(NEWER, "IN_PROGRESS"),
-            deployment(RELEASE, failed["state"].upper()),
-            deployment(BEFORE, "INACTIVE", "SUCCESS"),
-        )
+        posted, _ = self.reported({"status": "0"}, "success", HQ_URL="https://hq.example.com/")
 
-        posted, summary = self.reported({"status": "0"}, "success", commit=NEWER, HQ_URL="https://hq.example.com/")
-
-        self.assertIn(f"/compare/{RELEASE}...{NEWER}", summary)
-        self.assertEqual(posted["environment_url"], f"https://hq.example.com/hq/releases/{NEWER}/")
+        self.assertEqual(posted["environment_url"], f"https://hq.example.com/hq/releases/{RELEASE}/")
         self.assertEqual(posted["log_url"], f"{SERVER}/{REPOSITORY}/actions/runs/1")

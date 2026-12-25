@@ -2,8 +2,8 @@
 
 Applying a queued operation should happen the moment it is asked for, and
 sweeping records that change monthly should not, so the two run on different
-clocks. HQ records when each provider was last swept and answers "is one
-due?"; the controller pulls and executes, so the web process holds no provider
+clocks. HQ stores when each thing is next read (``reading_due``) and answers
+"is a pass due?"; the controller pulls and executes, so the web process holds no provider
 credential and a compromise of it reaches no provider and opens no shell.
 """
 
@@ -30,16 +30,12 @@ from pydantic_core import CoreSchema
 
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
-    DashboardRefreshRequest,
     ManagedResource,
     OperationRequest,
-    ProviderConnection,
-    ReadRequest,
 )
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.platform.core.duties import Duty, earliest
 lazy from hq.domains.control_plane.bridge_contract import declared_names
-lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import KIND as GITHUB_KIND
@@ -52,8 +48,9 @@ lazy from hq.domains.control_plane.providers import (
     registry_label,
 )
 lazy from hq.platform.core.attribution import queued_in
-lazy from hq.platform.core.audit import say_on_save
+lazy from hq.platform.core.audit import READ_REQUEST_AUDIT_TYPE, record_event
 lazy from hq.platform.core.database import newest
+lazy from hq.platform.core.models import AuditLog
 
 from . import readings, unit_timers
 from .absence import NOT_SET_UP
@@ -74,13 +71,13 @@ from .record_errors import Sentence, worded
 from .refusal_codes import Code
 from .security import Capability
 from .tone import Tone, Toned
-lazy from . import derived_inputs, outbound_work, reading_due, release_snapshots
+lazy from . import derived_inputs, outbound_work, reading_due
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
 lazy from .inbound_events import SILENT_AFTER as CHANNEL_SILENT_AFTER, covers, falls_silent
 lazy from .page_reads import here
-lazy from .sweep_verdict import asked as rows_asked, oldest_sweep, sweep_due
+lazy from .sweep_verdict import NOTHING_DUE, asked as rows_asked, reach, why_due
 
 # A kind HQ stores readings of. Read as a schema is first built, so declaring
 # the command loads no registry.
@@ -447,11 +444,10 @@ def automation_standing(profile: str) -> WorkerStanding:
 def sweep_interval() -> timedelta:
     """How stale a sweep may be before another is worth the calls.
 
-    Adaptive, because the answer depends on whether anybody is looking. In use,
-    a view of the estate a few minutes old is the point of having one, and the
-    interval stays longer than a sweep takes so the controller is idle, and
-    answers its doorbell, between them. Idle, twelve hours of staleness costs
-    nothing and saves the calls.
+    Adaptive, because the answer depends on whether anybody is looking. In
+    use, an event reads what it changed and an opened page what it shows, and
+    a sweep finds within the hour what neither tells of. Idle, twelve hours of
+    staleness costs nothing and saves the calls.
     """
 
     return quickest_sweep_interval() if recently_used() else slowest_sweep_interval()
@@ -487,30 +483,6 @@ def ssh_probe_interval() -> timedelta:
     return timedelta(seconds=_seconds("SEVERINO_SSH_PROBE_INTERVAL_SECONDS"))
 
 
-def carried_connections(controller_id: str, *, failing: bool = False) -> list[str]:
-    """Connections that log in to a machine (``ConnectionKind.logs_in``)
-    this controller should report without probing again.
-
-    Only ones whose last probe succeeded within ``ssh_probe_interval``, so a
-    recovery shows as soon as it happens. ``failing`` carries the failing ones
-    too, for a sweep run only because somebody asked for a reading: a host
-    refusing a login counts every further attempt, and opening pages must not
-    become a login every few minutes against it.
-    """
-
-    fresh_since = timezone.now() - ssh_probe_interval()
-    probes = ProviderConnection.objects.filter(
-        controller_id=controller_id,
-        provider__in=LOGS_IN,
-        probed=True,
-        unreported_at=None,
-        observed_at__gte=fresh_since,
-    )
-    if not failing:
-        probes = probes.filter(reachable=True)
-    return sorted(probes.values_list("connection_ref", flat=True))
-
-
 def swept(kind: str) -> bool:
     """Whether the controller's sweep is what reads ``kind``.
 
@@ -526,23 +498,18 @@ def swept(kind: str) -> bool:
 
 
 def own_clock(kind: str) -> timedelta | None:
-    """How often ``kind`` is read on a clock of its own, slower than the
-    sweep's, or None for a kind every sweep reads: its declaration's, else the
-    idle sweep's while events keep it current (``inbound_events.covers``),
-    which returns to every sweep on its own once their channel goes silent."""
+    """How often ``kind`` is read by its declaration, slower than the sweep, or None."""
 
     reading = OBSERVATIONS.get(kind)
-    if reading is not None and reading.every is not None:
-        return reading.every
-    return slowest_sweep_interval() if swept(kind) and covers(kind) else None
+    return reading.every if reading is not None else None
 
 
 def every_sweep(kind: str) -> bool:
-    """Whether every sweep reads ``kind``: swept, and on no slower clock of its
-    own. A kind on its own clock is carried by the sweeps between its reads, so
-    its age says nothing about whether a sweep is due or has happened."""
+    """Whether every sweep reads ``kind``: swept, on no slower clock of its
+    own, and not kept current by events, whose channel going silent returns
+    it to every sweep."""
 
-    return swept(kind) and own_clock(kind) is None
+    return swept(kind) and own_clock(kind) is None and not covers(kind)
 
 
 def _read_refs(command: ControllerSweepCommand) -> tuple[str, ...]:
@@ -571,35 +538,26 @@ def pass_due() -> str:
     no pass here.
     """
 
-    now, verdict = timezone.now(), sweep_due()
-    reading_due.TOLD.send_robust(None, asked="pass-due", verdict=verdict)
     # What a controller's claim would take: a playbook's run, work an agent
     # held back, or an apply waiting on a read is no controller's to start.
     if claimable(enabled_controller_actions()).exists():
         return "Work is queued."
-    if OperationRequest.objects.filter(OPERATION_LAPSE.q(now)).exists():
+    if OperationRequest.objects.filter(OPERATION_LAPSE.q(timezone.now())).exists():
         return "Work a controller took did not finish in time."
     if schedules():
         return "The controller has work of its own to queue."
-    return str(verdict["reason"]) if verdict["due"] else ""
+    return why_due()
 
 
 def next_due() -> datetime | None:
     """The earliest moment a pass comes due with time alone, None when none
-    can: the next sweep, a controller's lease running out, a channel going
-    silent, which returns what it kept current to every sweep, or a release
-    settling (``release_snapshots.settles_at``). What the
+    can: the next read (``reading_due``), a controller's lease running out, or
+    a channel going silent, which returns what it kept current to every sweep. What the
     schedule comes due for with time (a renewal window opening, a recheck)
     is queued by the pass the next sweep starts."""
 
-    oldest, now = oldest_sweep(), timezone.now()
-    settles = release_snapshots.settles_at()
-    return earliest(
-        None if oldest is None else oldest + sweep_interval(),
-        OPERATION_LAPSE.next(OperationRequest.objects.all(), now),
-        falls_silent(),
-        settles if settles is not None and settles > now else None,
-    )
+    lapses = OPERATION_LAPSE.next(OperationRequest.objects.all(), timezone.now())
+    return earliest(reach().next(), lapses, falls_silent())
 
 
 def ring_when_due() -> datetime | None:
@@ -651,7 +609,7 @@ class _Rung:
         self.rung = True
         if self.doorbell == "controller":
             ask_soon()
-        elif self.doorbell != "glance" or not PANELS.ask():
+        else:
             _ring(self.doorbell)
 
 
@@ -754,10 +712,11 @@ def ask(
     reads: Iterable[str] = (),
     connection: str = "",
     every: bool = False,
-    panels: Mapping[str, str] | None = None,
+    panels: Mapping[tuple[str, str], str] | None = None,
     doorbell: Doorbell = "controller",
     activity: bool = False,
     subject: str = "",
+    told: bool = False,
 ) -> datetime:
     """Ask a worker outside this process for work, the one way HQ does: store
     what is asked, in the caller's transaction, and ring ``doorbell`` once
@@ -766,11 +725,11 @@ def ask(
     ``activity`` notes that a person asked, so the active cadence decides the
     sweep and a panel says its reading is under way. ``subject`` narrows a
     read of ``reads`` to what of them the provider names so, as an event
-    asks for its own repository. A kind HQ reads itself starts the
+    asks for its own repository, and ``told`` is an event's ask, which waits
+    where its read keeps failing. A kind HQ reads itself starts the
     host job that declares it (``OutboundWork.reads``) once this commits
     instead, which reads what of it is due. Any other kind HQ stores no
-    reading of is refused, since nothing would answer it and it
-    would force sweeps until it expired.
+    reading of is refused, since nothing would answer it.
     """
 
     now = timezone.now()
@@ -786,34 +745,32 @@ def ask(
             transaction.on_commit(partial(outbound_work.start_reading, work), robust=True)
     if activity:
         note_activity()
-    latest, by_hq = {"requested_at": now, "traceparent": queued_in()}, hq_asks()
-    for kind in kinds or (("",) if connection or every else ()):
-        ReadRequest.objects.update_or_create(
-            connection_ref=connection,
-            kind=kind,
-            subject=subject if kind else "",
-            # Asked again by HQ, a person's or an agent's ask is still theirs.
-            defaults=latest if by_hq else {**latest, "by_hq": False},
-            create_defaults={**latest, "by_hq": by_hq},
+    rows_asked(kinds, now, connection=connection, every=every, subject=subject, told=told)
+    if (kinds or connection or every or panels) and not hq_asks():
+        # What HQ asks of itself is no event: what an event made due it says itself.
+        names = panels.values() if panels else map(registry_label, kinds)
+        named = connection or get_text_list([*names], "and") or "every connection"
+        record_event(
+            action=AuditLog.Action.OBSERVED,
+            type_label=READ_REQUEST_AUDIT_TYPE,
+            name=f"Read {named} now",
+            message=" ".join(filter(None, (f"Asked to read {named}", subject))),
+            connection=connection,
         )
-    rows_asked(kinds, now, connection=connection, every=every, subject=subject)
-    if panels:
-        asked = DashboardRefreshRequest.objects.select_for_update().in_bulk(list(panels), field_name="panel_id")
-        for panel_id, said in panels.items():
-            request = asked.get(panel_id) or DashboardRefreshRequest(panel_id=panel_id)
-            request.requested_at, request.completed_at, request.awaited = now, None, activity
-            say_on_save(request, said)
-            request.save()
+    for kind, subject_of in panels or {}:
+        reading_due.ask_once(kind, subject_of, now, queued_in(), awaited=activity)
     if kinds or connection or every or panels or not read_here:
         _ring_on_commit(doorbell)
     return now
 
 
 class ControllerSweepRequested(AskedAnswer):
-    """The controller, woken to read the estate, and why a full read is due or not."""
+    """The controller, woken to read the estate, and what it has to read."""
 
-    due: Annotated[bool, Describe("Whether a read of every connection was due.")]
-    reason: Annotated[str, Describe("Why a full read is due or not, in a sentence.")]
+    due: Annotated[
+        bool, Describe("Whether the controller has anything to read now, what this call asked for included.")
+    ]
+    reason: Annotated[str, Describe("What it has to read now, in a sentence.")]
     read_now: Annotated[
         str,
         Describe("What the controller reads at once, by its connection or kind; empty when the call named nothing."),
@@ -833,8 +790,8 @@ def request_controller_sweep(command: ControllerSweepCommand) -> ControllerSweep
         [ask(connection=ref, activity=True) for ref in refs]
         + ([ask(reads=kinds, every=every, activity=True)] if kinds or every or not refs else [])
     )
-    verdict = sweep_due()
-    said = _sweep_message(refs, kinds, current=bare and not verdict["due"])
+    why = why_due()
+    said = _sweep_message(refs, kinds, current=bare and not why)
     # A bare wake-up names nothing to wait for; every connection waits on every kind.
     forced = (*kinds, *(kind for ref in refs for kind in forced_kinds(ref, "") or ()))
     asked = (
@@ -846,8 +803,8 @@ def request_controller_sweep(command: ControllerSweepCommand) -> ControllerSweep
     )
     return {
         **asked.answer(),
-        "due": bool(verdict["due"]),
-        "reason": str(verdict["reason"]),
+        "due": bool(why),
+        "reason": why or NOTHING_DUE,
         "read_now": "" if bare else ", ".join((*refs, *kinds)) or "every connection",
     }
 
@@ -896,22 +853,14 @@ def _touch(path: Path) -> None:
 
 # Rings the controller when a pass is due, settled on the keeper's turn. A
 # write that can make a pass due before ``next_due``: work queued or taken, a
-# record the schedule would act on, a reading asked for. A sweep's readings,
+# record the schedule would act on, a reading asked for or its next moment
+# moved. A sweep's readings,
 # which make held work claimable, are stored by the pass that then takes it;
 # every other write ``pass_due`` reads (a channel heard) makes the next pass
 # later.
 RINGS = Duty(
-    ("control_plane.OperationRequest", "control_plane.ManagedResource", "control_plane.ReadRequest"), ring_when_due
+    ("control_plane.OperationRequest", "control_plane.ManagedResource", "control_plane.ReadingDue"), ring_when_due
 )
-
-
-def _ring_glance() -> None:
-    if DashboardRefreshRequest.objects.filter(completed_at__isnull=True).exists():
-        _ring("glance")
-
-
-# Rings the glance pass as a panel is asked for, whoever wrote the ask.
-PANELS = Duty(("control_plane.DashboardRefreshRequest",), _ring_glance)
 
 
 def ask_soon() -> None:

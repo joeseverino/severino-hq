@@ -9,6 +9,8 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs.runner import SCHEDULER
 from hq.domains.projects.models import Project
+from hq.platform.application import sweep_verdict
+from hq.platform.application.inventory_testing import nothing_asked
 from hq.platform.core import bindings
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import managing_everything
@@ -17,8 +19,9 @@ from .. import dependency_updates
 from ..cadence import ask
 from ..capabilities import execute_capability
 from ..derivation_testing import frozen
-from ..freshness import RETRY_AFTER, cadence
-from ..read_requests import forced_reads
+from ..freshness import cadence
+from ..read_requests import asked_reads
+from ..reading_due import LEASE, RETRY_SOONEST
 from ..report_testing import bridged, refused_part
 from ..security import cli_principal, internal_principal
 from .test_app_updates import arranged
@@ -85,16 +88,19 @@ class PlanTests(TestCase):
 
     def test_a_run_is_due_a_day_after_the_last_and_a_failed_hand_off_after_its_rest(self):
         opted_in("app", "https://github.com/example/app")
+        nothing_asked()
         self.assertTrue(dependency_updates.plan()["due"], "a repository never run")
         now = timezone.now()
         every = cadence(KIND).every
         for case, run, held, due_at in (
             ("run", {}, {}, now + every),
             ("handed off, not finished", {"outcome": "handed_off"}, {}, None),
-            ("a hand-off that failed", {"started": now - 2 * every}, {"reachable": False}, now + RETRY_AFTER),
+            ("a hand-off that failed", {"started": now - 2 * every}, {"reachable": False}, now + RETRY_SOONEST),
         ):
             with self.subTest(case):
-                reading(run_of("example/app", **{"started": now, **run}), tried=now, **held)
+                ran = run_of("example/app", **{"started": now, **run})
+                reading(ran, tried=now, **held)
+                sweep_verdict.rows_reported({KIND: {"ok": not held, "records": [ran]}}, now)
                 self.assertFalse(dependency_updates.plan()["due"])
                 if due_at is not None:
                     with frozen(due_at):
@@ -190,6 +196,10 @@ class ReadingTests(TestCase):
                 self.assertEqual(run.outcome if run else None, outcome)
 
 
+def held() -> list[dict]:
+    return ProviderInventory.objects.get(kind=KIND).records
+
+
 class RingTests(TestCase):
     """A tag the registry reading lists anew asks the run of the repository that manages its image."""
 
@@ -202,7 +212,7 @@ class RingTests(TestCase):
             return dependency_updates.ring_runs(before)
 
     def asks(self):
-        return [read.subject for read in forced_reads() if read.kind == KIND]
+        return [read.subject for read in asked_reads() if read.kind == KIND]
 
     def test_a_new_tag_asks_one_run_of_its_repository_and_none_more_while_that_one_is_asked(self):
         before = {"ghcr.io/example/app": frozenset({"v1.2.0"}), "docker.io/example/kuma": frozenset({"1"})}
@@ -214,9 +224,37 @@ class RingTests(TestCase):
         self.assertEqual(row.metadata["actor"], SCHEDULER)
         self.assertEqual(row.metadata["released"], {"ghcr.io/example/app": ["v1.2.1"]})
 
-    def test_a_run_under_way_or_an_image_read_for_the_first_time_asks_nothing(self):
-        self.assertEqual(self.ring({}), ())
-        reading(run_of("example/alpha", outcome="handed_off"))
+    def test_each_repository_asked_gets_its_run_once_its_owner_s_has_ended(self):
+        """Its owner's run under way, or asked first, holds an ask back and never answers it."""
 
-        self.assertEqual(self.ring({"ghcr.io/example/app": frozenset({"v1.2.0"})}), ())
+        self.assertEqual(self.ring({}), (), "an image read for the first time is no news")
+        opted_in("beta", "https://github.com/example/beta")
+        ask(reads=(KIND,), subject="example/beta")
+        self.ring({"ghcr.io/example/app": frozenset({"v1.2.0"})})
+
+        with frozen(timezone.now()) as clock:
+
+            def a_pass(*, ended=False):
+                """The run it hands off, or the end it reports of the one before."""
+
+                clock.shift(LEASE)
+                bridged("sweep-due", None)
+                plan = dependency_updates.plan()
+                handed = [name for run in plan["owners"] for name in run["repositories"]] if plan["due"] else []
+                clock.shift(timedelta(seconds=1))
+                ran = [run_of(*handed, outcome="handed_off")] if handed else []
+                if ended:
+                    (last,) = (record for record in held() if record["outcome"] == "handed_off")
+                    ran = [{**last, "outcome": "ok", "exit_code": 0, "finished_at": timezone.now().isoformat()}]
+                bridged("inventory", {KIND: {"ok": True, "records": ran, "carried": not ran}})
+                return handed
+
+            self.assertEqual(a_pass(), ["example/beta"])
+            self.assertEqual(a_pass(), [], "its owner's run is under way")
+            self.assertEqual(a_pass(ended=True), [])
+            self.assertEqual(a_pass(), ["example/alpha"])
+            # News that comes as its own run is under way is not lost.
+            self.assertEqual(self.ring({"ghcr.io/example/app": frozenset({"v1.2.0"})}), ("example/alpha",))
+            self.assertEqual(a_pass(ended=True), [])
+            self.assertEqual(a_pass(), ["example/alpha"])
         self.assertEqual(self.asks(), [])

@@ -29,7 +29,7 @@ type Unit struct {
 	ID, Description                    string
 	LoadState, ActiveState, SubState   string
 	UnitFileState, Result, StatusText  string
-	User                               string
+	FragmentPath, User                 string
 	Requires, RequiresMountsFor        []string
 	ConditionResult                    bool
 	ExecMainCode, ExecMainStatus       int
@@ -48,6 +48,20 @@ type Unit struct {
 // (systemctl-is-active.c).
 func (u Unit) up() bool {
 	return slices.Contains([]string{"active", "reloading", "refreshing"}, u.ActiveState)
+}
+
+// operators is whether the machine's operator put the unit's file there: it is
+// loaded, from the directory systemd.unit(5) keeps for the administrator's
+// own units. FragmentPath is the file systemd settled on, so each way a name
+// can stand in that directory reads as whose file it is:
+//   - an instance reads as its template's file;
+//   - a link to a file outside systemd's load path (systemctl link) reads as
+//     the link, the operator's;
+//   - an alias of a package's unit reads as the package's file, and so does a
+//     package's unit with a drop-in, whose program is still the package's;
+//   - a mask reads as the link that masks it, but is not loaded.
+func (u Unit) operators() bool {
+	return u.LoadState == "loaded" && filepath.Dir(u.FragmentPath) == SystemdDir
 }
 
 var (
@@ -103,7 +117,7 @@ func (c *Controller) units(ctx context.Context) ([]runtime.HostUnitRecord, error
 		if unit.NRestarts == 0 && unit.ActiveState != "failed" {
 			continue
 		}
-		// Its names and words are another package's, so one the contract does
+		// Its names and words are not HQ's, so one the contract does
 		// not admit is passed over, never a refusal of the units HQ ships.
 		record, ok := unitRecord(unit, readAt)
 		if !ok || seen[record.Unit] {
@@ -111,8 +125,13 @@ func (c *Controller) units(ctx context.Context) ([]runtime.HostUnitRecord, error
 		}
 		seen[record.Unit] = true
 		record.Foreign = true
-		// What it says of itself is its own, never HQ's to keep.
-		record.Status = ""
+		// A status is shown on pages, in the API and to agents. The operator
+		// who wrote the unit chose the program that speaks for it and reads
+		// what it says there; what a package's program puts in its own (a
+		// client's address, a file it serves) nobody here chose to show.
+		if !unit.operators() {
+			record.Status = ""
+		}
 		records = append(records, record)
 	}
 	return records, nil

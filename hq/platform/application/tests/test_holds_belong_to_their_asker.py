@@ -10,8 +10,9 @@ from unittest.mock import patch
 
 from django.db import transaction
 from django.test import TestCase
+from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, WorkflowInstance
+from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors
@@ -25,6 +26,8 @@ from ..approvals import lapse_expired
 from ..automation_runs import capability_name
 from ..capabilities import IDEMPOTENCY_FIELD, enveloped, run_capability
 from ..dashboard import readable_queue
+from ..inventory_testing import asked_kinds, nothing_asked
+from ..resource_operations import follow
 from ..resources import list_resource
 from ..security import DEVICE_INTERFACE, MCP_INTERFACE, Capability, Principal, web_principal
 from ..tokens import token_principal
@@ -104,6 +107,15 @@ class HoldsBelongToTheirAskerTests(TestCase):
 
 class AFindingsAskTests(TestCase):
     """An ask from a finding waits for as long as the finding does."""
+
+    def test_the_end_of_a_fix_asks_for_what_its_finding_rests_on(self):
+        with throwaway_media(), seeds.built("fix-from-finding"):
+            run = OperationRequest.objects.filter(instance__workflow="finding_run").latest("created_at")
+            nothing_asked()
+            for ended, reads in ((None, []), (timezone.now(), ["host.filesystem"])):
+                run.completed_at = ended
+                follow(run)
+                self.assertEqual(asked_kinds(), reads)
 
     def test_only_a_reading_that_says_it_cleared_settles_it_and_only_its_reader_is_told_where_it_stands(self):
         cleared = (

@@ -6,12 +6,13 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, BUILT_IN_POLICY, ROLE_CLAIMS
+from hq.domains.control_plane.reading_parts import WHOLE
 from hq.platform.core.testing import claimed, connection, declare
 
 from ....controller import schedule_automatic_operations
 from ....findings.steps import ByHand, Do, Why
 from ....refused_reports import note
-from ....report_testing import certificate_served
+from ....report_testing import bridged, certificate_served, refused_part
 from ...inventory_records import kind_read
 from ...test_findings import observed
 from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, managed, on, stored
@@ -103,6 +104,21 @@ def machine(
             if read
             else stored(reachable=False, error="unreachable"),
         },
+    )
+
+
+def one_silent(since: Ago, *, reachable: bool = True, raises: tuple[Says, ...] = ()) -> Example:
+    """A container listed through a connection whose reading has failed since
+    ``since``, while another connection's answers now."""
+
+    listed = {"connection_ref": "example-portainer", "host": "example-host", "name": "web"}
+    refused = refused_part(WHOLE, connection_ref="example-portainer", reason="unreachable")
+    return estate(
+        box("web", since),
+        lambda: connection("portainer", "example-portainer", reachable=reachable),
+        lambda: bridged("inventory", {CONTAINER: {"ok": True, "records": [], "refused_parts": [refused]}}),
+        raises=raises,
+        **{CONTAINER: stored(listed, age=since.age)},
     )
 
 
@@ -400,6 +416,13 @@ EXAMPLES = (
                     beneath=("never.example.com at 10.0.0.10: Could not be checked",),
                 ),
             ),
+            # The one connection that reads it does not answer, which is what it follows from.
+            estate(
+                held("cut-off", seen=STALE),
+                lambda: connection("adguard", reachable=False),
+                raises=offering("Internal DNS records have not been read for 3\xa0days", REFRESH),
+                **{REWRITE: stored(reachable=False, error="unreachable", age=STALE.age)},
+            ),
             # Its first read failed, which holds no moment.
             Example(
                 readings={REWRITE: stored(reachable=False, error="unreachable", observed_at=None)},
@@ -585,8 +608,16 @@ EXAMPLES = (
                 raises=offering(on("half.example.com at 10.0.0.10")),
             ),
             replace(RENEWING, raises=offering(on(NAMED))),
+            # One connection of two does not answer, and the other keeps the kind current.
+            one_silent(STALE, reachable=False, raises=offering(on("web"))),
+            # It answers, and only its reading fails: nothing else says so.
+            one_silent(STALE, raises=offering(on("web"))),
         ),
-        quiet=(HEALTHY,),
+        quiet=(
+            HEALTHY,
+            # A try failed, and the reading before it is still current.
+            one_silent(ago(minutes=20)),
+        ),
     ),
     Examples(
         "pocket-id-drifted",

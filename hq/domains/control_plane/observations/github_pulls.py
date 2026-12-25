@@ -176,7 +176,8 @@ class PullRequestRecord(ObservationRecord):
     file it changes, one page of them, and ``changed_files`` how many GitHub
     says it changes; they are None and 0 for any other, or where
     ``pull_states`` is refused. ``apps`` is each app whose directory it changes, in a
-    repository opted in to updates, and None otherwise (``github_compose.go``).
+    repository opted in to updates, and None otherwise (``github_compose.go``):
+    none for one whose every file the default branch already holds as it leaves it.
     """
 
     connection_ref: str

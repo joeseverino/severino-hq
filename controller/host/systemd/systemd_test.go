@@ -22,6 +22,7 @@ func execCommand(argv ...string) []any {
 func TestAUnitIsReadInSystemdsTypes(t *testing.T) {
 	unit, err := unitOf(map[string]dbus.Variant{
 		"Id":                            dbus.MakeVariant("example.service"),
+		"FragmentPath":                  dbus.MakeVariant("/etc/systemd/system/example.service"),
 		"LoadState":                     dbus.MakeVariant("loaded"),
 		"Requires":                      dbus.MakeVariant([]string{"sysinit.target"}),
 		"RequiresMountsFor":             dbus.MakeVariant([]string{"/srv/example disk"}),
@@ -37,7 +38,7 @@ func TestAUnitIsReadInSystemdsTypes(t *testing.T) {
 		"Environment":                   dbus.MakeVariant([]string{"EXAMPLE_TOKEN=sentinel-value"}),
 	})
 	want := host.Unit{
-		ID: "example.service", LoadState: "loaded", Requires: []string{"sysinit.target"}, RequiresMountsFor: []string{"/srv/example disk"},
+		ID: "example.service", FragmentPath: "/etc/systemd/system/example.service", LoadState: "loaded", Requires: []string{"sysinit.target"}, RequiresMountsFor: []string{"/srv/example disk"},
 		ConditionResult: true, ExecMainStatus: 4, NRestarts: 12, ExecStart: [][]string{{"/usr/bin/docker", "start", "example one"}},
 		ActiveEnter: time.Unix(1767323000, 0).UTC(), ActiveEnterSinceBoot: time.Minute,
 	}

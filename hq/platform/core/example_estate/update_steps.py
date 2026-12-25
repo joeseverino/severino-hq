@@ -19,13 +19,14 @@ from hq.domains.control_plane.observations.github import (
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application import inbound_testing
+from hq.platform.application import inbound_testing, reading_due, sweep_verdict
 from hq.platform.application.app_update_approval import APPROVE
 from hq.platform.application.app_update_open import OPEN
 from hq.platform.application.app_updates import head_of
 from hq.platform.application.derivation_testing import TICK, frozen
 from hq.platform.application.images import ImageRef
 from hq.platform.application.instance_rows import close_ended
+from hq.platform.application.reading_due import Reach
 from hq.platform.application.run_outcome import Ending
 from hq.platform.application.security import web_principal
 
@@ -272,6 +273,8 @@ def opening(owner, at: str) -> None:
     automation.pressed(OPEN, payload, person=web_principal(owner), key="example-open")
     if at == ASKED:
         return
+    began = timezone.now()
+    reading_due.take_pass(Reach(frozenset({DEPENDENCY_RUN_KIND})), began)
     opened = {**held_branch(), "result": "pr-created", "pull_request": 61}
     # The run after the morning's, beside it: its branch stands until a run ends ok.
     store(
@@ -287,6 +290,9 @@ def opening(owner, at: str) -> None:
             "branches": [opened] if at == OPENED else [],
         },
     )
+    # The pass that took the ask handed its run off, so the ask is owed no more.
+    records = ProviderInventory.objects.get(kind=DEPENDENCY_RUN_KIND).records
+    sweep_verdict.rows_reported({DEPENDENCY_RUN_KIND: {"ok": True, "records": records}}, began)
 
 
 def checks_running() -> None:

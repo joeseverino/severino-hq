@@ -22,7 +22,7 @@ lazy from . import tailnet
 lazy from .certificates import served
 lazy from .conditions import DRIFTED, held_since
 lazy from .connections.credential_findings import ENDPOINT, FAILURE, UNREPORTED
-lazy from .connections.credential_sight import credential_refusals
+lazy from .connections.credential_sight import sight_by_connection
 lazy from .connections.lifecycle import connection_standing
 lazy from .connections.reachable import unfinished_work
 lazy from .connections.rows import connection_rows
@@ -282,8 +282,12 @@ def add_connection_facts(nodes: dict[str, TopologyNode]) -> None:
         found += unanswered.get((node.controller_id, node.connection_ref), ())
         # A connection refused for a playbook's login has no provider refusal:
         # its machine's login-refused finding says it.
-        if connection_standing(node) == Lifecycle.REVOKED and node.provider in (refusals := credential_refusals()):
-            found += tuple(zip(("credential-refused", "credential-refused-said"), refusals[node.provider], strict=True))
+        sight = sight_by_connection().get(node.connection_ref)
+        if sight is not None and sight.credential_refusal and connection_standing(node) == Lifecycle.REVOKED:
+            found += (
+                ("credential-refused", sight.credential_refusal),
+                ("credential-refused-said", sight.credential_refusal_detail),
+            )
         steps = unfinished.get((node.controller_id, node.connection_ref), ())
         found += tuple(("work-unfinished", step) for step in steps)
         if node.provider in tailnet_providers:

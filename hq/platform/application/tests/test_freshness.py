@@ -9,9 +9,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderConnection
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.providers import STORED_KINDS
 from hq.platform.application.markup_testing import links, text
 from hq.platform.core.testing import connection, operator
 
+from ..cadence import slowest_sweep_interval
 from ..connections.lifecycle import last_seen
 from ..entity_links import entity_link
 from ..freshness import (
@@ -71,6 +74,23 @@ class FreshnessTests(TestCase):
     def test_a_swept_kind_is_stale_once_it_misses_a_whole_sweep(self):
         self.assertEqual(stale_after("host.perimeter"), timedelta(hours=2))
         self.assertEqual(stale_after(), timedelta(hours=2))
+
+    def test_what_an_idle_hq_holds_still_speaks_of_now_until_a_whole_sweep_is_missed(self):
+        from ..facts import speaks_now
+
+        now, idle = timezone.now(), slowest_sweep_interval()
+        for kind in STORED_KINDS:
+            read = cadence(kind)
+            # A kind on a slower clock is read by the first idle sweep after it falls due.
+            longest = read.every + idle if read.every > idle else idle
+            with self.subTest(kind=kind):
+                held = ProviderInventory(kind=kind, observed_at=now - longest, read_at=now - longest)
+                self.assertTrue(speaks_now(held, "example"))
+                held.observed_at = now - max(read.stale_after, timedelta(days=30))
+                # One read only when asked ages while nobody asks, which is no fault.
+                self.assertEqual(speaks_now(held, "example"), read.on_open)
+                held.reachable = False
+                self.assertFalse(speaks_now(held, "example"))
 
     def test_a_record_is_left_behind_once_its_kind_is_read_over_an_hour_after_it(self):
         from ..freshness import behind

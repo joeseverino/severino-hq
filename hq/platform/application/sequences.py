@@ -122,6 +122,8 @@ class Finds:
     clears: str
     under_way: str
     failed: str
+    # How it is settled once the step failed or stalled, by that step; ``remedy`` where none is given.
+    mends: Callable[[Step], Remedy] | None = None
     notice: Callable[[Any], str] | None = None
     # What raises it, where its subjects are no records.
     detects: Callable[[FindingEstate], tuple[Finding, ...]] | None = None
@@ -684,6 +686,7 @@ class SequenceSpec[Subject]:
             else (),
             since=since,
             instance=f"{self.name}:{self.instance(key, subject)}",
+            remedy=finds.mends(at) if finds.mends and lines.failed else None,
             notice=finding_model.Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,
         )
 

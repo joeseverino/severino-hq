@@ -99,6 +99,8 @@ code {
 pre code { margin: 0; padding: 0; background: transparent; color: inherit; }
 /* A moment (`when`, one `<time>`) is one phrase, read whole: what stands beside it on its line moves rather than split it. The narrowest table box alone lets one wrap (tables.css). */
 time { white-space: nowrap; }
+/* A name among others (`Cell.whole`) is read whole: its line breaks before it, and inside it only where it alone is wider than the line. */
+.whole { display: inline-block; max-inline-size: 100%; }
 /* A chip that is a link reads as one: the link color, underlined on hover. */
 a:where([href]) code { color: var(--accent-2); }
 a:where([href]):hover code { color: var(--accent); text-decoration: underline; }

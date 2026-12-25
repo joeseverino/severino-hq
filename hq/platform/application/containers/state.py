@@ -29,9 +29,9 @@ class ContainerState(Toned):
     DEAD = "dead", Tone.SERIOUS
     # A record that names no state Docker has.
     UNKNOWN = "unknown", Tone.SERIOUS
-    # One its machine's listing left out while it listed none there
-    # (``emptied``): what it last was is unknown since.
-    UNLISTED = "not listed", Tone.SERIOUS
+    # One its connection has not answered for since it was read
+    # (``Running.as_last_read``): what it does now is unknown, and no fault of its own.
+    NOT_READ = "not read", Tone.NEUTRAL
 
     @classmethod
     def read(cls, word: str) -> ContainerState:
@@ -51,9 +51,9 @@ class ContainerCount:
 
     running: int
     total: int
-    # Those its machine's last listing left out (``ContainerState.UNLISTED``),
-    # neither running nor stopped as far as HQ knows.
-    unlisted: int = 0
+    # Those known only as last read (``ContainerState.NOT_READ``), neither
+    # running nor stopped as far as HQ knows.
+    unread: int = 0
 
     @classmethod
     def of(cls, states: Iterable[ContainerState]) -> ContainerCount:
@@ -61,20 +61,26 @@ class ContainerCount:
         return cls(
             running=sum(1 for state in found if state.running),
             total=len(found),
-            unlisted=sum(1 for state in found if state is ContainerState.UNLISTED),
+            unread=sum(1 for state in found if state is ContainerState.NOT_READ),
         )
 
     @property
+    def read(self) -> bool:
+        """Whether how many run is known, of any of them or of none there."""
+
+        return self.unread < self.total or not self.total
+
+    @property
     def stopped(self) -> int:
-        return self.total - self.running - self.unlisted
+        return self.total - self.running - self.unread
 
     @property
     def said(self) -> str:
         """The count as every page says it."""
 
-        listed = f"{self.running} of {measured(self.total - self.unlisted, 'running')}"
-        unlisted = measured(self.unlisted, "not listed")
-        return unlisted if self.unlisted == self.total else f"{listed}, {unlisted}" if self.unlisted else listed
+        read = f"{self.running} of {measured(self.total - self.unread, 'running')}"
+        unread = measured(self.unread, "not read")
+        return read if not self.unread else unread if not self.read else f"{read}, {unread}"
 
 
 class HealthCheck(Toned):
@@ -89,7 +95,7 @@ class HealthCheck(Toned):
     def of(cls, status: str) -> HealthCheck | None:
         """The verdict Docker's status ends with, or None for a container with no check."""
 
-        found = _CHECK.search(str(status or ""))
+        found = _CHECK.search(status)
         word = found.group(1).removeprefix("health: ") if found else ""
         return cls(word) if word in cls else None
 
@@ -108,6 +114,8 @@ _SAID = {
 
 
 def uptime_of(status: str) -> str:
-    """Docker's status without its health check: ``Up 11 hours``."""
+    """Docker's status without its health check: ``Up 11 hours``. A status
+    with none is itself, so a moment it quotes stays one (``moments.Reworded``)."""
 
-    return _CHECK.sub("", str(status or "")).strip()
+    found = _CHECK.search(status)
+    return status[: found.start()] if found else status

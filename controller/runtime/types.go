@@ -211,9 +211,8 @@ type Providers interface {
 	NeedsMaterial(ResourceKind) bool
 	Execute(context.Context, Resource, string) (Result, error)
 	Connections(context.Context, []string) ([]ConnectionRecord, error)
-	// Inventory reads the kinds HQ named, each of its subjects only in part,
-	// and reports each of its carry kinds as carried, asking nothing of its
-	// provider.
+	// Inventory reads the kinds HQ named, and each of its subjects whether or
+	// not it moved.
 	Inventory(ctx context.Context, read SweepRead) (Inventory, error)
 	AnalyticsSites(context.Context) ([]AnalyticsSiteIdentity, error)
 	Analytics(context.Context, []AnalyticsSiteIdentity, []AnalyticsWindow) (AnalyticsReadings, error)

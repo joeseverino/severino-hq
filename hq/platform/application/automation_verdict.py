@@ -27,7 +27,8 @@ from .projection import projected
 from .record_errors import PolicyError, worded
 from .security import asker_now
 lazy from . import automation_runs
-lazy from .automation_adoption import AdoptedProcedure
+lazy from .automation_heads import replaced
+lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     AGAIN,
     CHECK,
@@ -37,7 +38,6 @@ lazy from .automation_runs import (
     pinned,
     resource_key,
 )
-lazy from .automation_sources import replaced
 lazy from .cadence import automation_standing
 lazy from .capabilities import command_spec
 lazy from .capability_policy import standing

@@ -4,11 +4,10 @@ record was read under, and which repositories are due a full read."""
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.github import (
-    FULL_READ_EVERY,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
@@ -16,7 +15,7 @@ from hq.domains.control_plane.observations.github import (
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..deploy_outcomes import AWAITING, standings
-from ..github_repositories import due, plan
+from ..github_repositories import plan
 from ..inventory import record_inventory
 from ..report_testing import refused_part
 
@@ -93,7 +92,7 @@ class PlanTests(TestCase):
             }
         )
 
-        (held,) = plan(READ_AT + timedelta(minutes=1))["held"]
+        (held,) = plan()["held"]
 
         self.assertEqual(held["fingerprint"], "f1")
         self.assertEqual([failure["job"] for failure in held["failures"]], [61])
@@ -200,26 +199,4 @@ class PlanTests(TestCase):
             observed_at=READ_AT,
         )
 
-        held = {entry["repository"]: entry["due"] for entry in plan(READ_AT + timedelta(seconds=1))["held"]}
-
-        self.assertEqual(held, {"example/beta": False})
-
-
-class FullReadClockTests(SimpleTestCase):
-    def test_one_never_read_is_due_and_those_read_together_fall_due_within_the_clock_in_different_sweeps(self):
-        self.assertTrue(due("example/alpha", None, READ_AT))
-        self.assertFalse(due("example/alpha", READ_AT, READ_AT))
-        self.assertTrue(due("example/alpha", READ_AT, READ_AT + 30 * FULL_READ_EVERY))
-        names = [f"example/repo-{index}" for index in range(12)]
-        sweep_every = timedelta(minutes=5)
-
-        def first_due(name):
-            moment = READ_AT
-            while not due(name, READ_AT, moment):
-                moment += sweep_every
-            return moment
-
-        moments = {first_due(name) for name in names}
-
-        self.assertGreater(len(moments), len(names) // 2)
-        self.assertTrue(all(moment - READ_AT <= FULL_READ_EVERY for moment in moments))
+        self.assertEqual([entry["repository"] for entry in plan()["held"]], ["example/beta"])

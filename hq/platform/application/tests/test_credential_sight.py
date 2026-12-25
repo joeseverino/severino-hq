@@ -18,7 +18,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, ObservationSpec, ReadingPart
 from hq.domains.control_plane.observations.contract import registry
 from hq.domains.control_plane.permissions import Cloudflare
-from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL, PERMISSION_REFUSAL
+from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL, PERMISSION_REFUSAL, REFUSALS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, provider_reads
 from hq.domains.control_plane.reading_parts import RefusedPart
@@ -41,6 +41,7 @@ from ..connections.credential_sight import (
     sight as kind_sight,
     sight_by_connection,
 )
+from ..connections.lifecycle import Lifecycle, connection_standings
 from ..inventory import record_inventory
 from ..report_testing import report_connections
 from .commands import commands_on
@@ -129,11 +130,45 @@ class CredentialSightTests(TestCase):
         }
         self.assertEqual(counted, {"edge": {"host.perimeter": 1, "caddy.route": 3}, "shared-host": {}})
 
-        # A failed read is said on every connection it could be.
-        ProviderInventory.objects.filter(kind="host.perimeter").update(reachable=False, error="exit 255")
-        connected = sight_by_connection()
-        states = {ref: {each.kind: each.state for each in found.sights} for ref, found in connected.items()}
-        self.assertEqual([states[ref]["host.perimeter"] for ref in ("edge", "shared-host")], [UNREADABLE] * 2)
+    def test_a_failed_read_is_laid_only_on_the_connection_that_refused_it(self):
+        for provider, ref in (("ssh", "edge"), ("ssh", "shared-host"), ("portainer", "containers")):
+            connection(provider, ref)
+        kinds = ("host.perimeter", "caddy.route", "host.edge_reboot")
+
+        def states(kinds, *refused):
+            parts = [
+                {"part": "", "scope": "", "connection_ref": ref, "refusal": refusal, "reason": reason}
+                for ref, refusal, reason in refused
+            ]
+            (_ref, refusal, reason), *_others = refused
+            report = {
+                "ok": False,
+                "records": [],
+                "error": reason,
+                "refusal": refusal if refusal in REFUSALS else "",
+                "refused_parts": parts,
+            }
+            record_inventory(dict.fromkeys(kinds, report))
+            return {ref: state for (_controller, ref), state in connection_standings().items()}
+
+        good = Lifecycle.REACHABLE
+        for kind in kinds:
+            store(kind)
+        # The port test failed because the containers could not be listed.
+        self.assertEqual(
+            states(kinds[:1], ("containers", "network", "unreachable")),
+            {"edge": good, "shared-host": good, "containers": good},
+        )
+        # A host that refuses its login refuses no other host's.
+        self.assertEqual(
+            states(kinds, ("edge", CREDENTIAL_REFUSAL, "refused")),
+            {"edge": Lifecycle.REVOKED, "shared-host": good, "containers": good},
+        )
+        # Two that fail for reasons of their own each say theirs.
+        self.assertEqual(
+            states(kinds, ("edge", CREDENTIAL_REFUSAL, "refused"), ("shared-host", "network", "unreachable")),
+            {"edge": Lifecycle.REVOKED, "shared-host": Lifecycle.READ_FAILED, "containers": good},
+        )
 
     def test_more_connections_cost_no_more_queries(self):
         connections = (("ssh", "edge"), ("ssh", "shared-host"), ("cloudflare_api", "dns"))

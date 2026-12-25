@@ -11,12 +11,14 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.test import TestCase
 from django.utils import timezone
 
+from hq.platform.application import cadence
 from hq.platform.application.agent_access import agents_paused
 from hq.platform.application.controller import claim_next_operation
+from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
 from hq.platform.application.resource_operations import enqueue
 from hq.platform.core.testing import claimed, declare, managing_everything
 
-from ..models import OperationRequest, ReadRequest
+from ..models import OperationRequest
 from ..providers import enabled_controller_actions
 
 ASKED = {"requested_actor": "operator@example.com", "requested_interface": "web", "input": {"generation": 1}}
@@ -36,7 +38,8 @@ class RestoredTests(TestCase):
         lapsed = timezone.now() - timedelta(days=3)
         self.asked("queued")
         self.asked("claimed", **claimed(until=lapsed), attempt_count=1)
-        ReadRequest.objects.create()
+        nothing_asked()
+        cadence.ask(every=True)
         Session.objects.create(session_key="example", session_data="", expire_date=timezone.now() + timedelta(days=1))
         said = StringIO()
 
@@ -47,7 +50,7 @@ class RestoredTests(TestCase):
         for operation in OperationRequest.objects.all():
             self.assertEqual(operation.state, OperationRequest.State.CANCELLED)
             self.assertIn("restored from a backup", str(operation.result))
-        self.assertEqual((ReadRequest.objects.count(), Session.objects.count(), agents_paused()), (0, 0, True))
+        self.assertEqual((asked_kinds(), Session.objects.count(), agents_paused()), ([], 0, True))
 
     def test_an_archive_a_later_release_migrated_is_refused_by_the_migration_this_one_lacks(self):
         MigrationRecorder(connection).record_applied("control_plane", "9999_later")

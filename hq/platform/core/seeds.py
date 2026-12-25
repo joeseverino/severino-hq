@@ -580,6 +580,10 @@ SEEDS: dict[str, Seed] = {
     "reading": _on_estate(_reading),
     # The machine's reading failed, as the dashboard draws it.
     "glance-failed": _on_estate(lambda _owner: example_estate.infra.glance_failed()),
+    # The containers' connection does not answer, so each is said as last read.
+    "containers-unread": _on_estate(lambda _owner: example_estate.infra.unread(example_estate.names.PORTAINER)),
+    # The tailnet's does not, so no device is said to be online or off.
+    "tailnet-unread": _on_estate(lambda _owner: example_estate.infra.unread(example_estate.names.TAILSCALE)),
     "advised": _on_estate(_advised),
     "shell-free": _on_estate(_shell_free),
     "hq-as-run": _on_estate(_hq_as_run),
@@ -687,6 +691,8 @@ SEEDS: dict[str, Seed] = {
             "released",
             "release-failed",
             "release-settled",
+            "release-reapplied",
+            "release-replaced",
             "release-readopted",
             "release-unnamed",
         )
@@ -726,6 +732,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-scan-refused": _on_estate(seeded_updates.checks_failed(refused=True)),
     # The open app update in conflict with its base, which GitHub would refuse to merge.
     "app-update-conflicted": _on_estate(seeded_updates.conflicted),
+    # An app update whose release applies a commit its machine's setup has not applied.
+    "app-update-ahead-of-setup": _on_estate(seeded_updates.ahead_of_setup),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # An open update of the sources the built app's image is built from, checks passing.

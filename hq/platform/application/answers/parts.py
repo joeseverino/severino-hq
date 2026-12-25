@@ -19,6 +19,20 @@ from ..ui import ended
 
 # What a container row and a machine's list of its containers say alike.
 type ComposeProject = Annotated[str, Describe("The compose project it belongs to; empty for one started on its own.")]
+type ContainerStateWord = Annotated[
+    str,
+    Describe(
+        "Docker's state for it, such as `running` or `exited`; `not read` while its connection has not answered "
+        "since `observed_at`, when whether it runs is not known."
+    ),
+]
+type ContainerStatusLine = Annotated[
+    str,
+    Describe(
+        "Docker's status line for it, such as `Up 12 days (healthy)`; while it is `not read`, the state it was last "
+        "read in and when."
+    ),
+]
 
 
 # The state a line of a list or a summary may carry, as its pill is toned.

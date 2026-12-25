@@ -2422,9 +2422,8 @@ type CalendarFeedRecord struct {
 	URL string `json:"url"`
 }
 
-// CalendarFeedsPlan The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.
+// CalendarFeedsPlan The calendars the controller reads.
 type CalendarFeedsPlan struct {
-	Due   bool           `json:"due"`
 	Feeds []CalendarFeed `json:"feeds"`
 }
 
@@ -2829,7 +2828,7 @@ type Contract struct {
 
 // ControllerRegistry What the controller may do and where each kind is read, from HQ's provider declarations.
 type ControllerRegistry struct {
-	// CalendarFeeds The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.
+	// CalendarFeeds The calendars the controller reads.
 	CalendarFeeds CalendarFeedsPlan `json:"calendar_feeds"`
 
 	// Capabilities Actions the controller may apply.
@@ -2844,7 +2843,7 @@ type ControllerRegistry struct {
 	// ControllerMachine Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between.
 	ControllerMachine []ResourceKind `json:"controller_machine"`
 
-	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
+	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the repository run longest ago is due again or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
 
 	// Enrolled Kinds that act through a key the controller holds, registered at the provider by hand, with no connection between.
@@ -2853,7 +2852,7 @@ type ControllerRegistry struct {
 	// Extensions Each extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
 
-	// GithubProfiles Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.
+	// GithubProfiles Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.
 	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
 
 	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
@@ -2950,7 +2949,7 @@ type DependencyUpdatesOwner struct {
 	Repositories []string `json:"repositories"`
 }
 
-// DependencyUpdatesPlan Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
+// DependencyUpdatesPlan Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the repository run longest ago is due again or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 type DependencyUpdatesPlan struct {
 	Due           bool                     `json:"due"`
 	LastStartedAt string                   `json:"last_started_at"`
@@ -3103,7 +3102,7 @@ type GitHubInstallationRecordSelection string
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string
 
-// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, none where “pull_states“ is refused, “failures“ why the failing ones failed, by name, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “alerts“ is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other, or where “pull_states“ is refused. “apps“ is each app whose directory it changes, in a repository opted in to updates, and None otherwise (“github_compose.go“).
+// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, none where “pull_states“ is refused, “failures“ why the failing ones failed, by name, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “alerts“ is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other, or where “pull_states“ is refused. “apps“ is each app whose directory it changes, in a repository opted in to updates, and None otherwise (“github_compose.go“): none for one whose every file the default branch already holds as it leaves it.
 type GitHubOpenPullRequestRecord struct {
 	Alerts          map[string]map[string]int `json:"alerts"`
 	Apps            *[]AppChange              `json:"apps,omitempty"`
@@ -3132,11 +3131,10 @@ type GitHubOpenPullRequestRecord struct {
 	URL             string                    `json:"url"`
 }
 
-// GitHubProfilePlan Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.
+// GitHubProfilePlan Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.
 type GitHubProfilePlan struct {
 	// Accounts GitHub logins.
 	Accounts []string `json:"accounts"`
-	Due      bool     `json:"due"`
 }
 
 // GitHubProfileRecord One github.profile record: GitHub profile.
@@ -3607,7 +3605,7 @@ type HostTailnetLockRecord struct {
 	Signers       []TailnetLockSigner `json:"signers"`
 }
 
-// HostUnitRecord One systemd unit on the controller's machine, as `systemctl show` states it: the host.unit reading's record. The launcher asks systemd for exactly these properties of the units the repository ships and of each other service systemd has restarted, and the controller reports no other. Each string is a unit name, one of systemd's state words, an instant in UTC, the unit file's own title for a person to read, or what HQ's own program said of a shipped unit as it failed; none is a command line or an environment, and only that last may name a path.
+// HostUnitRecord One systemd unit on the controller's machine, as `systemctl show` states it: the host.unit reading's record. The launcher asks systemd for exactly these properties of the units the repository ships and of each other service systemd has restarted, and the controller reports no other. Each string is a unit name, one of systemd's state words, an instant in UTC, the unit file's own title for a person to read, or what the program of a unit HQ ships or the operator wrote said of it; none is a command line or an environment, and only that last may name a path.
 type HostUnitRecord struct {
 	// Activates Unit: the unit a timer or path starts.
 	Activates string `json:"activates"`
@@ -3663,7 +3661,7 @@ type HostUnitRecord struct {
 	// StartedAt InactiveExitTimestamp: when the last start began, on this boot.
 	StartedAt string `json:"started_at"`
 
-	// Status StatusText: what a unit the repository ships last told systemd of itself, such as why its run failed. systemd keeps it until the unit next starts.
+	// Status StatusText: what a unit the repository ships, or one the machine's operator wrote, last told systemd of itself, such as why its run failed. Left out for any other. systemd keeps it until the unit next starts.
 	Status string `json:"status"`
 
 	// Sub SubState: the unit type's own word for the same state, such as waiting or elapsed for a timer.
@@ -4916,17 +4914,20 @@ type ScannedFile struct {
 	Path   string `json:"path"`
 }
 
-// ScannedProcedure One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, and what could not be read.
+// ScannedProcedure One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, the files the play pulls in, and what could not be read.
 type ScannedProcedure struct {
 	// Declaration The sidecar as YAML read it, unjudged; null when it could not be read.
-	Declaration   *any          `json:"declaration"`
-	Playbook      string        `json:"playbook"`
-	Preconditions []string      `json:"preconditions"`
-	Problems      []string      `json:"problems"`
-	Roles         []ScannedRole `json:"roles"`
-	Sidecar       string        `json:"sidecar"`
-	Title         string        `json:"title"`
-	Verification  []string      `json:"verification"`
+	Declaration   *any     `json:"declaration"`
+	Playbook      string   `json:"playbook"`
+	Preconditions []string `json:"preconditions"`
+	Problems      []string `json:"problems"`
+
+	// PulledIn Each file an import, an include, vars_files or a role written out by name brings into its plays, and each file of those roles.
+	PulledIn     []string      `json:"pulled_in"`
+	Roles        []ScannedRole `json:"roles"`
+	Sidecar      string        `json:"sidecar"`
+	Title        string        `json:"title"`
+	Verification []string      `json:"verification"`
 }
 
 // ScannedRole A role a playbook's plays list, and its main entry point's argument spec as ansible-doc read it.
@@ -5086,13 +5087,10 @@ type StepFailure struct {
 
 // SweepRead What a pass reads of the kinds.
 type SweepRead struct {
-	// EveryKind The pass reads every kind it has a reader for; when false, it reads kinds.
-	EveryKind bool `json:"every_kind"`
-
-	// Kinds The kinds a pass that does not read every kind reads, and none beside them.
+	// Kinds The kinds the pass reads, and none beside them.
 	Kinds []ResourceKind `json:"kinds"`
 
-	// Subjects Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a repository; a kind not named is read in full.
+	// Subjects What of a kind was asked for by itself, as its provider names it, such as a repository: read whether or not it moved.
 	Subjects map[string][]string `json:"subjects"`
 }
 
@@ -5101,12 +5099,9 @@ type SweepStep string
 
 // SweepVerdict defines model for SweepVerdict.
 type SweepVerdict struct {
-	// AgeSeconds Absent before anything has been swept.
-	AgeSeconds      int      `json:"age_seconds,omitempty"`
-	Carry           []string `json:"carry"`
-	Due             bool     `json:"due"`
-	IntervalSeconds int      `json:"interval_seconds"`
-	OK              bool     `json:"ok"`
+	Carry []string `json:"carry"`
+	Due   bool     `json:"due"`
+	OK    bool     `json:"ok"`
 
 	// Read What a pass reads of the kinds.
 	Read   SweepRead `json:"read"`

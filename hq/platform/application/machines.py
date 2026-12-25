@@ -38,7 +38,7 @@ lazy from .answers.machine import MachineRecord, MachineRow
 lazy from .connections.lifecycle import WORKING, Lifecycle, connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import entity_link
-lazy from .facts import Subject, emptied_through, kept_by, last_held
+lazy from .facts import Subject, emptied_through, kept_by, sightings
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
 lazy from .reach import network_of
@@ -57,6 +57,8 @@ class MachineState(Toned):
     # A connection reaches it and did not answer: the credential may be what broke.
     NOT_ANSWERING = "not answering", Tone.SERIOUS
     UNMONITORED = "not monitored", Tone.NEUTRAL
+    # The tailnet knows it, and has not answered since it was read.
+    NOT_READ = "not read", Tone.NEUTRAL
 
 
 def in_states(states: Iterable[str]) -> str:
@@ -183,20 +185,24 @@ class Machine:
     def state(self) -> MachineState:
         """The one state pill a machine shows.
 
-        Presence decides when the tailnet reports the machine: a device that is
-        offline reads as offline whatever a credential says. Without presence, a
+        Presence decides while the tailnet reports the machine: a device that is
+        offline reads as offline whatever a credential says. Without it, a
         connection that answered means the machine is up; one that did not is
-        said as that, since the credential may be what broke. Which connection
+        said as that, since the credential may be what broke, and a device the
+        tailnet stopped answering for is not read. Which connection
         sees it is the "Reached through" column's to say.
         """
 
-        if self.presence is not None:
-            if self.presence.online:
+        presence = self.presence
+        if presence is not None and presence.online is not None:
+            if presence.online:
                 return MachineState.ONLINE
-            return MachineState.AWAY if self.presence.personal else MachineState.OFFLINE
-        if self.reached_by:
-            return MachineState.ONLINE if self.reachable else MachineState.NOT_ANSWERING
-        return MachineState.UNMONITORED
+            return MachineState.AWAY if presence.personal else MachineState.OFFLINE
+        if self.reachable:
+            return MachineState.ONLINE
+        if presence is not None:
+            return MachineState.NOT_READ
+        return MachineState.NOT_ANSWERING if self.reached_by else MachineState.UNMONITORED
 
 
 def _own(address: str) -> bool:
@@ -213,7 +219,7 @@ def machine_catalog() -> tuple[Machine, ...]:
     """Every machine anything has reported, with what ties to it."""
 
     connections = connection_rows()
-    containers = _containers()
+    containers = containers_by_host()
     opened = _reached(connections)
     declared = _declarations()
     present = devices()
@@ -372,18 +378,25 @@ def machine(name: str) -> Machine | None:
     return machine_index().named(name)
 
 
-def _containers() -> dict[str, list[Running]]:
-    """Each machine's containers as its last listing found them, and those
-    of a machine it listed none on as last seen (``emptied``), never dropped."""
+@projected
+def containers_by_host() -> dict[str, list[Running]]:
+    """Each machine's containers, by the name its listing files them under:
+    as they are where their connection answers, and as last read
+    (``Running.as_last_read``) where it has not since, or where the listing
+    came back empty (``emptied``). Every reader of a container's state reads it here."""
 
     watchers = container_watchers()
     found: dict[str, list[Running]] = {}
-    for read_at, record in last_held(ContainerRecord, connected=True):
-        if record.host:
-            found.setdefault(record.host, []).append(Running.of(record, read_at, watchers))
+    for held in sightings(ContainerRecord):
+        if held.record.host:
+            running = Running.of(held.record, held.read_at, watchers)
+            found.setdefault(held.record.host, []).append(running if held.now else running.as_last_read())
     for part in emptied_through(CONTAINER_KIND, ""):
         found.setdefault(part.part, []).extend(
-            Running.unlisted(resource.spec, resource.last_observed_at, watchers) for resource in part.resources
+            Running.of(
+                ContainerRecord.model_validate(resource.spec), resource.last_observed_at, watchers
+            ).as_last_read()
+            for resource in part.resources
         )
     return found
 

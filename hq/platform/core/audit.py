@@ -69,6 +69,10 @@ _stamp_context: ContextVar[Stamp | None] = ContextVar("hq_audit_stamp", default=
 # recorded counts in every one open (``tallied``).
 _tallies: ContextVar[tuple[list[AuditLog], ...]] = ContextVar("hq_audit_tallies", default=())
 
+# What the log calls an ask for a fresh reading, recorded as it is asked. It
+# changes nothing HQ manages, so the log leaves it out until asked. What HQ
+# asks of itself leaves no row.
+READ_REQUEST_AUDIT_TYPE = "Read request"
 # The object type of an event about one connection.
 CONNECTION_AUDIT_TYPE = "Connection"
 # That of an event about work the controller does.

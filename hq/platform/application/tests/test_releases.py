@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from unittest import mock
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.bridge_actions import ACTIONS
@@ -20,12 +20,22 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application import cadence, error_reads, passes, release_snapshots, release_verdicts, releases
+from hq.platform.application import (
+    cadence,
+    error_reads,
+    hq_context,
+    hq_self,
+    passes,
+    release_snapshots,
+    release_verdicts,
+    releases,
+    sweep_verdict,
+)
 from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.inventory_testing import rows_swept
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.release_measures import ANONYMOUS, PASS_CPU, PASSES, SETTLE, UNIT_RUN, Testbed
 from hq.platform.application.security import internal_principal
-from hq.platform.application.sweep_verdict import sweep_due
 from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
 from hq.platform.core.example_estate.docker import UP_FOR, recreated
@@ -107,18 +117,16 @@ class ReleaseTests(TestCase):
         started = timezone.now() - SETTLE + timedelta(minutes=1)
         self.up(started, timezone.now())
         # Everything a sweep reads was read just now, so no sweep is due.
-        ProviderInventory.objects.update(read_at=timezone.now(), observed_at=timezone.now())
+        rows_swept()
         self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL})
+        sweep_verdict.ask_for_release()
         settles = started + SETTLE
         self.assertEqual(cadence.next_due(), settles)
-        self.assertFalse(sweep_due()["due"])
+        self.assertEqual(sweep_verdict.why_due(), "")
         self.assertIsNone(self.settle())
 
         with frozen(settles + timedelta(seconds=1)):
-            verdict = sweep_due()
-            self.assertTrue(verdict["due"])
-            read = verdict["read"]
-            self.assertFalse(read["every_kind"])
+            read = sweep_verdict.begin(CONTROLLER)["read"]
             self.assertLessEqual({UNIT_KIND, RUNTIME_KIND, REHEARSAL_KIND}, set(read["kinds"]))
 
         # The pass it starts reads them, and keeps production's figures at that uptime.
@@ -133,27 +141,20 @@ class ReleaseTests(TestCase):
             # What keeping its answers current cost over that hour, so two releases compare on it.
             cost = [settled.totals[Testbed.PRODUCTION, each.name, ""] for each in (PASSES, PASS_CPU)]
             self.assertEqual(cost, [200, 0.05])
-            self.assertFalse(sweep_due()["due"])
+            sweep_verdict.rows_reported({kind: {"ok": True, "records": []} for kind in read["kinds"]}, now)
+            sweep_verdict.ask_for_release()
+            self.assertEqual(sweep_verdict.why_due(), "")
 
-    # The estate's release went live days ago: the sweep's clocks and the
-    # life of a read asked then are stretched past it.
-    @override_settings(
-        SEVERINO_READ_REQUEST_SECONDS=UP_FOR.total_seconds(),
-        SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=UP_FOR.total_seconds(),
-        SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=UP_FOR.total_seconds(),
-    )
     def test_a_container_read_older_than_the_release_is_read_again_once_it_is_live(self):
         # Read before the release, it still names the image before it.
         self.up(timezone.now() - UP_FOR, timezone.now() - UP_FOR)
         live = timezone.now() - rehearsals.ended(rehearsals.RUNNING)
         # Every other kind read just now, so no sweep is due.
-        ProviderInventory.objects.update(read_at=timezone.now())
-        ProviderInventory.objects.filter(kind=RUNTIME_KIND).update(read_at=live - timedelta(minutes=1))
+        rows_swept(portainer_runtime=timezone.now() - live + timedelta(minutes=1))
 
-        verdict = sweep_due()
+        sweep_verdict.ask_for_release()
 
-        self.assertTrue(verdict["due"])
-        self.assertIn(RUNTIME_KIND, verdict["read"]["kinds"])
+        self.assertIn(RUNTIME_KIND, sweep_verdict.begin(CONTROLLER)["read"]["kinds"])
 
     def test_a_rehearsal_unread_or_under_way_is_waited_for_and_one_that_walked_no_page_is_kept_saying_so(self):
         self.up(timezone.now() - timedelta(minutes=61), timezone.now())
@@ -172,6 +173,20 @@ class ReleaseTests(TestCase):
                 taken = self.settle()
                 self.assertEqual(taken and list(taken.pages), pages)
                 self.assertEqual(bool(taken and taken.pages_unread), pages == [])
+
+    def test_a_release_whose_container_is_not_read_keeps_its_rehearsal_and_waits_for_no_pass(self):
+        store(REHEARSAL_KIND, rehearsal())
+        # The last read of the containers holds the one this process replaced, on the image before.
+        self.up(timezone.now() - UP_FOR * 2, timezone.now() - UP_FOR * 2)
+        recreated("hq", f"ghcr.io/example/hq:2.3.0@{digest('hq', 'tiles')}")
+        self.enterContext(mock.patch("hq.platform.application.request.path.own_container_id", return_value="f" * 12))
+
+        self.assertEqual(self.measured_on(self.settle()), {Testbed.REHEARSAL})
+
+        self.assertIsNone(release_snapshots.settles_at())
+        self.assertIsNone(self.settle())
+        found = hq_context.release(hq_self.own_container())
+        self.assertEqual((found.commit, found.runs_deployed), (RUNNING, True))
 
     def test_a_release_its_event_alone_told_is_kept_once_a_read_holds_it(self):
         from ..inbound_testing import told

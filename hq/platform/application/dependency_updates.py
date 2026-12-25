@@ -4,7 +4,8 @@ HQ holds no credential, so it only plans: ``plan`` tells the controller each
 repository a project opts in to (``project.dependency_updates.set``), by owner, and
 whether a run is due, once a day and on ``request_run``. Create PR asks a run of
 one repository instead, with the branch Renovate is to open in it
-(``request_open``). The controller runs it
+(``request_open``), and HQ asks one itself where an image has a new tag or the
+default branch moved (``_ring``). The controller runs it
 (``controller/providers/github_dependency_run.go``), and the hand-off and the
 reading each run comes back as, with each branch its report names, are
 docs/Derived-Facts.md#dependency-updates.
@@ -28,22 +29,24 @@ from hq.domains.control_plane.observations.github import (
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 from hq.platform.application.json_schemas import MESSAGE
+lazy from hq.domains.control_plane.provider_adapters.github import UPDATE_BRANCH
 lazy from hq.platform.core.audit import record_operation
 
-from .answer_clock import reached
 from .asks import AskedAnswer, asked_read
 from .checks import Need
-from .freshness import RETRY_AFTER, freshness
 from .github_public import RepositoryKey, repository_key
+from .labels import short_commit
 from .projection import iso, read_once
 from .tone import Tone
-lazy from . import derived_inputs
+lazy from . import derived_inputs, reading_due
 lazy from .app_updates import managed_by
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
 lazy from .containers.running import containers
 lazy from .facts import loaded, stored_snapshot
+lazy from .github_estate import repositories
 lazy from .public_registry import listed_tags
+lazy from .sweep_verdict import reach
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -272,33 +275,26 @@ def asked_at(repository: str = "") -> datetime | None:
 def plan() -> dict[str, Any]:
     """Which repositories the run covers, by owner, and whether to run now.
 
-    Due when somebody asked, or when the oldest repository's latest run is a
-    day old. A hand-off that failed was an attempt, so it is not made again on
-    every sweep. Create PR's ask is a run of its one repository, with the
+    Due when somebody asked for a run, or by its row's interval
+    (``sweep_verdict.counted_from``): an ask that names no run reads the
+    outcome of the last one. Create PR's ask is a run of its one repository, with the
     branches asked of it, one repository an owner (``_scoped``).
     ``last_started_at`` is the latest run: a result the controller reads is
     news only when it started after it.
     """
 
     covered = owners()
-    snapshot = _snapshot()
     found = {
         "owners": [{"owner": owner, "repositories": names, "branches": []} for owner, names in covered.items()],
         "due": False,
-        "last_started_at": iso(last_started(snapshot)) or "",
+        "last_started_at": iso(last_started(_snapshot())) or "",
     }
     if not covered:
         return found
     asked = [subject for subject, _at in _asked()]
     if scoped := _scoped(covered, asked):
         return {**found, "owners": scoped, "due": True}
-    if EVERY_REPOSITORY in asked:
-        due = True
-    elif snapshot is not None and not snapshot.reachable and not reached(snapshot.read_at + RETRY_AFTER):
-        due = False
-    else:
-        due = freshness(KIND, oldest_started()).due
-    return {**found, "due": due}
+    return {**found, "due": EVERY_REPOSITORY in asked or "" in reading_due.clocked(reach(), KIND)}
 
 
 def oldest_started() -> datetime | None:
@@ -311,20 +307,32 @@ def oldest_started() -> datetime | None:
 
 
 def _scoped(covered: dict[str, list[RepositoryKey]], asked: list[str]) -> list[dict[str, Any]]:
-    """Each owner's run Create PR asked, oldest ask first: one opted-in
-    repository and the branches asked of it, since Renovate checks a branch
-    by name in every repository it is given."""
+    """Each owner's run asked of one repository, oldest ask first: an opted-in
+    one and the branches asked of it, since Renovate checks a branch by name
+    in every repository it is given. An owner whose run is under way has none:
+    root keeps one result, so the next would lose what that one found."""
 
     found: dict[str, dict[str, Any]] = {}
+    under_way = {name.partition("/")[0] for name, run in _last_runs().items() if run.seen == JobState.RUNNING}
     for subject in asked:
         repository, branch = _subject(subject)
         owner = repository.partition("/")[0]
-        if repository not in covered.get(owner, ()):
+        if repository not in covered.get(owner, ()) or owner in under_way:
             continue
         run = found.setdefault(owner, {"owner": owner, "repositories": [repository], "branches": []})
         if run["repositories"] == [repository] and branch and branch not in run["branches"]:
             run["branches"].append(branch)
     return list(found.values())
+
+
+def waiting() -> tuple[str, ...]:
+    """The subject of each ask of an opted-in repository that ``plan`` runs
+    nothing for now, since a run of its owner is under way or another of the
+    owner's repositories was asked first."""
+
+    asked = [subject for subject, _at in _asked()]
+    first = {name for run in _scoped(owners(), asked) for name in run["repositories"]}
+    return tuple(each for each in asked if opted_in(name := _subject(each)[0]) and name not in first)
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +371,35 @@ def request_open(repository: str, branch: str, *, message: str) -> AskedAnswer:
     return asked_read((KIND,), at, message=message).answer()
 
 
+def _ring(repository: RepositoryKey, news: str, **metadata: Any) -> bool:
+    """Ask a run of ``repository`` for ``news`` of it that HQ learned itself;
+    whether it did. None while one is asked, which sees the news too. A run
+    under way may have looked before it, so the ask then waits for that run to
+    end (``waiting``). It is no person's ask, so HQ is no more in use for it."""
+
+    if asked_at(repository) is not None:
+        return False
+    ask(reads=(KIND,), subject=repository)
+    record_operation(RUN_NOW, f"Asked Renovate in {repository} to look at {news}", metadata=metadata)
+    return True
+
+
+def ring_pushed(repository: str, commit: str) -> None:
+    """Ask a run of ``repository``, whose default branch moved to ``commit``,
+    so Renovate closes or rebases what the push already holds. Only one that
+    is opted in and holds an open pull request of Renovate's has any.
+
+    Its security properties: it is asked for a push whose signature the
+    Worker verified, the run's token holds that one repository, and several
+    pushes ask one run. A run pushes to Renovate's own branches alone, so it
+    asks none itself; where a repository has Renovate merge, each merge closes
+    a pull request, so its runs end with them."""
+
+    held = repositories().get(repository) if opted_in(repository) else None
+    if held and any(pull.branch.startswith(UPDATE_BRANCH) for pull in held.pull_requests):
+        _ring(repository_key(repository), f"the push of {short_commit(commit)}", pushed=commit)
+
+
 def ring_runs(before: Mapping[str, frozenset[str]]) -> tuple[str, ...]:
     """Ask a run of each opted-in repository that manages a container of an
     image the registry reading lists a tag of it did not list ``before``, so
@@ -371,7 +408,7 @@ def ring_runs(before: Mapping[str, frozenset[str]]) -> tuple[str, ...]:
 
     Its security properties: a change of tags asks at most one run of each
     repository, however many of its images changed, and none of one whose run
-    is asked (``asked_at``) or running. Each is ``request_open``'s ask of one
+    is asked (``_ring``). Each is ``request_open``'s ask of one
     repository, the read ``project.dependency_updates.run`` asks, so the run's
     token holds that one repository. It is written in the audit log as the
     refresh's own operation, the scheduler's for the scheduled one, with the
@@ -393,13 +430,9 @@ def ring_runs(before: Mapping[str, frozenset[str]]) -> tuple[str, ...]:
             found.setdefault(key, {})[image] = released[image]
     asked = []
     for repository, images in sorted(found.items()):
-        run = last_run(repository)
-        if asked_at(repository) is not None or (run is not None and run.seen == JobState.RUNNING):
-            continue
-        request_open(repository, "", message=command_spec(RUN_NOW).requested())
         said = ", ".join(f"{image} {', '.join(tags)}" for image, tags in images.items())
-        record_operation(RUN_NOW, f"Asked Renovate in {repository} to look at {said}", metadata={"released": images})
-        asked.append(repository)
+        if _ring(repository, said, released=images):
+            asked.append(repository)
     return tuple(asked)
 
 
@@ -421,8 +454,8 @@ class DependencyUpdatesOwner(TypedDict):
 @MESSAGE
 class DependencyUpdatesPlan(TypedDict):
     """Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ
-    holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run
-    HQ holds started or was handed off, or empty: a result is news only when it started after it.
+    holds the clock: due says the repository run longest ago is due again or an operator asked. last_started_at is when
+    the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
     """
 
     owners: list[DependencyUpdatesOwner]

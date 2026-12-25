@@ -36,7 +36,6 @@ from django.utils import timezone
 
 from hq.config.urls import urlpatterns as root_urlpatterns
 from hq.domains.control_plane.bridge_actions import ACTIONS
-from hq.domains.control_plane.models import ReadRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import HEARTBEAT_GRACE, Job
@@ -44,14 +43,15 @@ from hq.platform.application import host_work, outbound_work
 from hq.platform.application.capabilities import capability_spec, execute_capability
 from hq.platform.application.connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionSpec
 from hq.platform.application.entity_links import connection_anchor
+from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
 from hq.platform.application.markup_testing import elements, followed, within
 from hq.platform.application.outbound_work import OutboundWork, capability_for, validate
 from hq.platform.application.plugin_testing import form_keyed, installed, offering, sibling
-from hq.platform.application.security import JOB_INTERFACE, Principal, cli_principal
+from hq.platform.application.security import Principal, cli_principal
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.attribution import outside_every_door
-from hq.platform.core.audit_words import title_of, who
+from hq.platform.core.audit import READ_REQUEST_AUDIT_TYPE
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import serving
 from hq.platform.core.testing import operator
@@ -513,26 +513,18 @@ class LeftByTheStartTests(TransactionTestCase):
         self.assertEqual(set(Job.objects.values_list("state", flat=True)), {Job.State.LOST, Job.State.QUEUED})
 
     def test_the_reads_a_release_moved_are_asked_once_as_hq(self):
-        """A person's read asked before is asked again, its row the job's in
-        words, and one only HQ asks for is on no record but its own."""
-
-        for kind in ("github.delivery", "github.repository"):
+        kinds = ["github.delivery", "github.repository"]
+        for kind in kinds:
             ProviderInventory.objects.create(kind=kind, records=[], reachable=True, observed_at=timezone.now())
-        before = timezone.now() - timedelta(hours=1)
-        asked = ReadRequest.objects.create(kind="github.delivery", requested_at=before)
+        nothing_asked()
         with outside_every_door(), held_jobs() as jobs:
             outbound_work.start_due_at_start()
             jobs.run()
             outbound_work.start_due_at_start()
 
         self.assertEqual(Job.objects.get(kind="hq.start").state, Job.State.SUCCEEDED)
-        asked.refresh_from_db()
-        self.assertGreater(asked.requested_at, before)
-        row = AuditLog.objects.filter(object_id=str(asked.pk), action=AuditLog.Action.UPDATED).get()
-        self.assertEqual(who(row).interface, JOB_INTERFACE)
-        self.assertIsNotNone(title_of(row.metadata["operation"]))
-        hqs = ReadRequest.objects.get(kind="github.repository")
-        self.assertFalse(AuditLog.objects.filter(object_type=row.object_type, object_id=str(hqs.pk)).exists())
+        self.assertLessEqual(set(kinds), set(asked_kinds()))
+        self.assertFalse(AuditLog.objects.filter(object_type=READ_REQUEST_AUDIT_TYPE).exists())
 
 
 class HostWorkStartsTests(TestCase):

@@ -9,30 +9,19 @@ from unittest import mock
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.calendars import feeds
-from hq.domains.control_plane.observations import read_together
 from hq.domains.control_plane.observations.calendar import FEED_KIND
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PROFILE_KIND, REPOSITORY_KIND
+from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.names import GITHUB
 from hq.platform.core.example_estate.testing import throwaway_media
 
-from .. import (
-    cadence,
-    dependency_updates,
-    github_profile,
-    github_repositories,
-    read_requests,
-    reading_due,
-    sweep,
-    sweep_compare,
-    sweep_verdict,
-)
+from .. import cadence, github_repositories, read_requests, reading_due, sweep, sweep_verdict
 from ..derivation_testing import frozen
-from ..freshness import RETRY_AFTER
 from ..host_work import declare_readings, read_here
-from ..reading_due import LEASE, Clock, own
+from ..reading_due import LEASE, RETRY_LATEST, RETRY_SOONEST, Clock, own
 from ..report_testing import bridged, connection_record
 from ..sweep_verdict import SweepStep
 
@@ -80,13 +69,13 @@ class VirtualWeekTests(TestCase):
                 if died is None and began > BEGAN + DAY and taken:
                     died = runs.pop(0).subjects
                 for run in runs:
-                    refused = {REFUSED: None, NAMED: began + 3 * RETRY_AFTER} if began < BEGAN + DAY else {}
+                    refused = {REFUSED: None, NAMED: began + 3 * RETRY_LATEST} if began < BEGAN + DAY else {}
                     refused = {subject: at for subject, at in refused.items() if subject in run.subjects}
                     for subject in run.subjects:
                         read[subject].append(began)
                     answered = set(run.subjects) - refused.keys() - {UNCHANGING}
                     reading_due.stored(run, answered, {UNCHANGING} & set(run.subjects))
-                    reading_due.failed(run, refused, RETRY_AFTER)
+                    reading_due.refused(run, refused)
                 if len(read[asked]) == 1:
                     self.assertLessEqual(reading_due.next_due((kind,)), timezone.now(), "the ask is still owed")
                 if moved is None and began > BEGAN + 2 * DAY:
@@ -105,8 +94,11 @@ class VirtualWeekTests(TestCase):
                 again = [after - before for before, after in pairwise(read[subject])]
                 self.assertGreaterEqual(min(again), every, f"{subject} was read before it was due")
             self.assertLessEqual(read[asked][1] - read[asked][0], LEASE)
-            self.assertEqual(read[REFUSED][1] - read[REFUSED][0], RUN + RETRY_AFTER)
-            self.assertEqual(read[NAMED][1] - read[NAMED][0], 3 * RETRY_AFTER)
+            tries = [after - before for before, after in pairwise(at for at in read[REFUSED] if at < BEGAN + DAY)]
+            self.assertEqual(tries[0], RETRY_SOONEST)
+            self.assertLessEqual(max(tries), RETRY_LATEST + RUN)
+            self.assertLess(len(tries), DAY / RETRY_LATEST + 5, "each wait is as long as all before it")
+            self.assertEqual(read[NAMED][1] - read[NAMED][0], 3 * RETRY_LATEST)
             self.assertEqual(len(read[UNCHANGING]), 1)
             self.assertLess(read[GONE][-1], moved)
             self.assertTrue(died)
@@ -122,33 +114,55 @@ HOURLY = 5000 - 1000
 MANY = tuple(f"example/many-{number}" for number in range(8))
 DOWN, LIMITED = "adguard.rewrite", "npm.proxy_host"
 SSH_UP, SSH_DOWN = "docker-host-01", "edge-01"
+CONTROLLER = "example-controller"
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
+# When the container that serves the connection containers are read through
+# begins to die and start each minute, how long that connection does not
+# answer, when somebody asks for a read meanwhile, and how long it goes on.
+CRASHES, UNANSWERED, PRESSED = {"day": 5, "hours": 9}, 150 * MINUTE, 40 * MINUTE
+CRASHED = UNANSWERED + 10 * MINUTE
+# When it restarts once, and how long the connection is away.
+RESTARTS, AWAY = {"day": 5, "hours": 15}, MINUTE / 2
 # How long each day begins with somebody using HQ, and how long the one day
 # does on which the channel is silent, past the hour a repository is read in.
 USED, USED_UNHEARD, UNHEARD = 15 * MINUTE, 90 * MINUTE, 3
 
-# What the controller reads by a plan of HQ's that says when.
-PLANNED = {FEED_KIND: feeds, PROFILE_KIND: github_profile, DEPENDENCY_RUN_KIND: dependency_updates}
+# What keeps a clock of its own.
+SLOWER = (FEED_KIND, PROFILE_KIND, DEPENDENCY_RUN_KIND)
 
 
 class _Estate:
     """The example estate's controller: a pass at a time, as HQ says each is
     due, its GitHub reads held to the fuses, over a week in which a service
     is down, another names when to ask again, the events' channel falls
-    silent, a pass dies, and people and events ask."""
+    silent, a pass dies, a container dies and starts each minute, and people
+    and events ask."""
 
-    def __init__(self, clock, began, *, by_rows):
-        self.clock, self.began, self.by_rows = clock, began, by_rows
+    def __init__(self, clock, began):
+        self.clock, self.began = clock, began
         self.held = {row.kind: row.records for row in ProviderInventory.objects.all()}
         known = self.held[REPOSITORY_KIND]
         self.held[REPOSITORY_KIND] = [*known, *({**known[0], "repository": name} for name in MANY)]
         # When each kind, repository and login was read, and what each pass spent.
         self.read: dict[tuple[str, str], list[datetime]] = {}
+        # When a pass tried to read the containers while their connection did not answer.
+        self.refused: list[datetime] = []
         self.spent: list[tuple[datetime, int]] = []
         self.moved: set[str] = set()
+        # What the last pass to ask GitHub left unread for its allowance.
+        self.left: list[str] = []
         # How many passes each day ran with nobody there.
         self.idle: Counter[int] = Counter()
         self.dies = False
+        self.events = self.happens()
+
+    def deliver(self):
+        """What has happened by now, each told as it did."""
+
+        while self.events and self.events[0][0] <= timezone.now():
+            self.events.pop(0)[1]()
+            # The pass it rings for begins after it.
+            self.clock.shift(timedelta(seconds=1))
 
     def at(self, *, day=0, **after):
         return self.began + timedelta(days=day, **after)
@@ -166,10 +180,7 @@ class _Estate:
         return self.during(self.at(day=UNHEARD, minutes=5), 20 * HOUR)
 
     def next(self):
-        if self.by_rows:
-            return sweep_verdict.reach().next()
-        # An ask still standing rings the controller again at once.
-        return timezone.now() if sweep_verdict.sweep_due()["due"] else cadence.next_due()
+        return sweep_verdict.reach().next()
 
     def settle(self):
         """One moment of it: whoever is there uses HQ, the channel beats, and a pass runs if one is due."""
@@ -178,78 +189,37 @@ class _Estate:
             cadence.note_activity()
         if not self.silent:
             bridged("events", {"source": "worker", "events": []})
-        if self.by_rows:
-            began = timezone.now()
-            if (at := self.next()) is not None and at <= began:
-                self.run(began, self.taken(began))
-        elif bridged("pass-due", None)["due"]:
-            began = timezone.now()
-            verdict = bridged("sweep-due", None)
-            if verdict["due"]:
-                self.run(began, self.told(verdict))
+        began, owed = timezone.now(), self.next() <= timezone.now()
+        plan = github_repositories.plan()["held"]
+        assert bool(sweep_verdict.why_due()) == owed
+        verdict = bridged("sweep-due", None, controller_id=CONTROLLER)
+        assert verdict["due"] == owed, "a pass is due exactly when a row is"
+        if owed:
+            again = bridged("sweep-due", None, controller_id="another")
+            assert not again["due"], f"a second pass took what the first had: {again}"
+            # One HQ holds no record of is read as one that moved.
+            self.moved |= {name for name in MANY if name not in {held["repository"] for held in plan}}
+            self.run(began, verdict, {held["repository"] for held in plan if held["due"]})
 
-    def taken(self, began):
-        """What the rows have a pass read: its kinds, repositories, steps and logins."""
-
-        due = {(row.kind, row.subject) for row in reading_due.standing(sweep_verdict.reach(), began) if row.due}
-        taken = reading_due.take_pass(sweep_verdict.reach(), began)
-        assert taken == due and not reading_due.take_pass(sweep_verdict.reach(), began + timedelta(microseconds=1))
-        kinds = {kind for kind, _subject in taken}
-        steps = kinds & set(SweepStep)
-        sweep_verdict.settle_steps(began, steps)
-        return (
-            kinds - steps,
-            {name for kind, name in taken if kind == REPOSITORY_KIND and name},
-            steps,
-            {ref for kind, ref in taken if kind == SweepStep.CONNECTIONS and ref},
-        )
-
-    def told(self, verdict):
-        """What the rules have it read."""
-
-        read = verdict["read"]
-        kinds = set(sweep_verdict.clocks()) - set(SweepStep) if read["every_kind"] else set(read["kinds"])
-        # Of what events keep current, only what GitHub is asked about each time is read when nothing of it was asked.
-        kinds -= {kind for kind, asked in read["subjects"].items() if not asked} - read_together((REPOSITORY_KIND,))
-        repositories = read["subjects"].get(REPOSITORY_KIND)
-        if repositories is None:
-            plan = github_repositories.plan()["held"]
-            repositories = [held["repository"] for held in plan if held["due"]]
-        return kinds, set(repositories), set(verdict["steps"]), {SSH_UP, SSH_DOWN} - set(verdict["carry"])
-
-    def run(self, began, reads):
-        kinds, repositories, steps, logins = reads
+    def run(self, began, verdict, due):
+        read, steps = verdict["read"], set(verdict["steps"])
         self.idle[(began - self.began) // DAY] += not self.used
         if self.dies:
             self.dies = False
             return
         self.clock.shift(RUN)
+        self.deliver()
         if SweepStep.CONNECTIONS in steps:
-            self.connections(began, logins)
-        payload = {kind: self.report(kind, began) for kind in kinds & self.held.keys()}
-        if not self.by_rows:
-            self.follow_plans(payload, began)
+            self.connections(began, {SSH_UP, SSH_DOWN} - set(verdict["carry"]))
+        payload = {kind: self.report(kind, began) for kind in self.held.keys() & read["kinds"]}
         if REPOSITORY_KIND in payload:
-            payload[REPOSITORY_KIND] = self.repositories(repositories, began)
-        if self.by_rows:
-            sweep_verdict.rows_reported(payload, began)
-        else:
-            # What a report stores of when it read, without the adoption and the findings it leads to.
-            sweep._store(payload, "")
-            sweep_verdict.reported(payload, "")
-            read_requests.settle_read_requests()
-            standing = [read.label for read in read_requests.forced_reads() if read.requested_at < began]
-            assert not standing, f"a pass that dealt with every kind asked for left an ask standing: {standing}"
-
-    def follow_plans(self, payload, began):
-        """What HQ's plans have the controller leave as stored, and the run it starts when one is due."""
-
-        for kind in payload.keys() & PLANNED.keys():
-            if not PLANNED[kind].plan()["due"]:
-                payload[kind] = {"ok": True, "records": [], "carried": True}
-            elif kind == DEPENDENCY_RUN_KIND:
-                ran = {"started_at": began.isoformat(), "finished_at": timezone.now().isoformat()}
-                self.held[kind] = payload[kind]["records"] = [{**run, **ran} for run in self.held[kind]]
+            payload[REPOSITORY_KIND] = self.repositories(due | set(read["subjects"].get(REPOSITORY_KIND, ())), began)
+        # What a report stores of when it read, without the adoption and the findings it leads to.
+        sweep._store(payload, CONTROLLER)
+        self.left = payload.get(REPOSITORY_KIND, {}).get("left_unread", self.left)
+        asked = [each for each in read_requests.asked_reads() if each.requested_at < began]
+        standing = [each.label for each in asked if each.subject not in self.left]
+        assert not standing, f"a pass that dealt with every kind asked for left an ask standing: {standing}"
 
     def report(self, kind, began):
         if kind == DOWN and self.during(self.at(day=1), 15 * HOUR):
@@ -257,6 +227,11 @@ class _Estate:
         if kind == LIMITED and self.during(self.at(day=2), HOUR):
             named = (self.at(day=2) + 3 * HOUR).isoformat()
             return {"ok": False, "records": [], "error": "It asked to wait.", "retry_at": named}
+        away = ((self.at(**CRASHES), UNANSWERED), (self.at(**RESTARTS), AWAY))
+        if kind in CONTAINER_CHANGED and any(since <= began < since + lasts for since, lasts in away):
+            if kind == CONTAINER_KIND:
+                self.refused.append(began)
+            return {"ok": False, "records": [], "error": "It did not answer."}
         self.read.setdefault((kind, ""), []).append(began)
         return {"ok": True, "records": self.held[kind]}
 
@@ -297,7 +272,7 @@ class _Estate:
                 connection_record(connection_ref=ref, provider="ssh", ok=ref == SSH_UP, probed=ref in logins)
                 | ({} if ref in logins else {"carried": True})
             )
-        bridged("connections", report)
+        bridged("connections", report, controller_id=CONTROLLER)
 
     def happens(self):
         """What the week holds beside its hours of use, in order."""
@@ -313,7 +288,21 @@ class _Estate:
         def die():
             self.dies = True
 
-        return [
+        def crash():
+            arrived = timezone.now()
+            event = {"provider": "host", "subject": "example-app", "received_at": arrived.isoformat()}
+            told = [
+                {**event, "event": f"docker.container.{action}", "delivery_id": f"{arrived.timestamp()}-{action}"}
+                for action in ("die", "start")
+            ]
+            bridged("events", {"source": "host", "events": told})
+
+        crashes, restarts = self.at(**CRASHES), self.at(**RESTARTS)
+        happens = [
+            *((crashes + minute * MINUTE, crash) for minute in range(CRASHED // MINUTE)),
+            (crashes + PRESSED + MINUTE / 2, lambda: cadence.ask(reads=CONTAINER_CHANGED)),
+            # It answers again as its next event is told.
+            *((restarts + minute * 2 * MINUTE, crash) for minute in range(2)),
             (self.at(day=0, hours=6), lambda: push(MANY[0])),
             (self.at(day=1, minutes=20), die),
             (self.at(day=2, hours=9), lambda: cadence.ask(reads=(DOWN,))),
@@ -324,6 +313,7 @@ class _Estate:
             (self.at(day=5, hours=5), lambda: cadence.ask(connection=SSH_DOWN)),
             (self.at(day=6, hours=4), lambda: cadence.ask(every=True)),
         ]
+        return sorted(happens, key=lambda each: each[0])
 
 
 class PassWeekTests(TestCase):
@@ -334,43 +324,55 @@ class PassWeekTests(TestCase):
         cls.enterClassContext(throwaway_media())
         cls.enterClassContext(seeds.built("showcase"))
 
-    def week(self, **decided):
-        """A week by the rows or the rules."""
-
-        # The estate's readings were stored as the suite's clock stood. A repository's turn in
-        # the hour is its name's, so the week begins on one.
+    def week(self):
+        # The estate's readings were stored as the suite's clock stood.
         first = (timezone.now() + 2 * HOUR).replace(minute=0, second=0, microsecond=0)
         began = first + DAY
         with ExitStack() as held, frozen(first) as clock:
             held.enter_context(mock.patch.object(cadence, "_used", None))
             held.enter_context(mock.patch.object(cadence, "_ring", return_value=True))
-            estate = _Estate(clock, began, **decided)
+            estate = _Estate(clock, began)
             # The channel is heard between two moments as at them.
             held.enter_context(mock.patch.object(cadence, "falls_silent", return_value=None))
             declare_readings()
             reading_due.sync(REPOSITORY_KIND, [each["repository"] for each in estate.held[REPOSITORY_KIND]])
-            # What its own plan has read was read as the estate was built.
-            reading_due.settle(own(PLANNED), first - HOUR, began)
+            reading_due.settle(own(SLOWER), first - HOUR, began)
             cadence.ask(every=True)
             estate.settle()
             clock.shift(began - timezone.now())
-            events = estate.happens()
             ends = estate.at(day=7)
             while timezone.now() < ends:
-                while events and events[0][0] <= timezone.now():
-                    events.pop(0)[1]()
-                    # The pass it rings for begins after it.
-                    clock.shift(timedelta(seconds=1))
+                estate.deliver()
                 estate.settle()
                 now = timezone.now()
                 starts = began + ((now - began) // DAY + 1) * DAY
                 due = estate.next() or ends
-                at = min(starts, ends, *(at for at, _what in events[:1]), max(due, now + MINUTE))
+                at = min(starts, ends, *(at for at, _what in estate.events[:1]), max(due, now + timedelta(seconds=1)))
                 clock.shift(at - now)
         return estate
 
-    def test_by_the_rows_everything_is_read_on_time_within_githubs_hour(self):
-        estate = self.week(by_rows=True)
+    def test_everything_is_read_on_time_within_githubs_hour(self):
+        """An event of what keeps failing is read once it has waited as long
+        as the failing had lasted, a person's ask at once, and one that
+        answers again with the next event."""
+
+        estate = self.week()
+
+        crashes, restarts = estate.at(**CRASHES), estate.at(**RESTARTS)
+        pressed = crashes + PRESSED + MINUTE / 2
+        *tries, restarted = estate.refused
+        first, *_ = tries
+        # One pass is under way at a time, and starts with what comes due.
+        slack = 2 * (RUN + MINUTE)
+        for before, after in pairwise(tries):
+            waited = min(before - first, RETRY_LATEST)
+            if not before < pressed <= after:
+                self.assertGreaterEqual(after - before, waited)
+            self.assertLessEqual(after - before, max(waited, MINUTE) + slack)
+        self.assertLessEqual(min(at for at in tries if at >= pressed) - pressed, RUN + MINUTE)
+        read = estate.read[CONTAINER_KIND, ""]
+        self.assertLessEqual(min(at for at in read if at > first) - crashes, UNANSWERED + RETRY_LATEST + slack)
+        self.assertLessEqual(min(at for at in read if at > restarted) - restarts, 2 * MINUTE + slack)
 
         clocks, apart = sweep_verdict.clocks(), sweep_verdict.subject_clocks()
         repositories = {each["repository"] for each in estate.held[REPOSITORY_KIND]}
@@ -386,17 +388,10 @@ class PassWeekTests(TestCase):
                 gaps = [after - before for before, after in pairwise(within)]
                 passes = held_back if subject in repositories else 1
                 self.assertLessEqual(max(gaps), every + passes * (LEASE + RUN) + RUN)
-        # Nobody there: an hourly retry of what is down, and what each whole read leaves.
-        self.assertLess(max(estate.idle.values()), DAY / RETRY_AFTER + 2 * held_back)
+        # Nobody there: a retry of each thing that is down, hourly in the end, and what each whole read leaves.
+        self.assertLess(max(estate.idle.values()), len((DOWN, SSH_DOWN)) * DAY / RETRY_LATEST + 5 + 2 * held_back)
         hours = Counter()
         for began, spent in estate.spent:
             hours[(began - estate.began) // HOUR] += spent
             self.assertLessEqual(spent, CEILING + COST)
         self.assertLessEqual(max(hours.values()), HOURLY)
-
-    def test_the_rules_and_the_rows_part_only_where_they_mean_to(self):
-        with self.assertNoLogs("django.dispatch", "ERROR"), self.assertLogs("severino.sweep", "INFO") as logged:
-            self.week(by_rows=False)
-        journal = [(line.event, line.sweep) for line in logged.records]
-        parted = [said for event, said in journal if event == "sweep.difference"]
-        self.assertEqual([said for said in parted if said["why"] == sweep_compare.Why.UNEXPLAINED], [])

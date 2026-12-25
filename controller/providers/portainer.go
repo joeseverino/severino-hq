@@ -416,38 +416,43 @@ func supervisor(container dockerContainer) string {
 // machine it reaches. Containers, not stacks: Portainer lists only the stacks it
 // created, and Docker will cycle any container.
 func (r *Registry) portainerContainerRecords(ctx context.Context) ([]runtime.PortainerContainerRecord, error) {
-	local := r.controllerID()
 	return eachConnection(ctx, r.Supplied.Refs(runtime.ConnectionProviderPortainer), func(ref string) ([]runtime.PortainerContainerRecord, error) {
-		records := []runtime.PortainerContainerRecord{}
-		environments, err := r.portainerEnvironments(ctx, ref)
+		return r.containersThrough(ctx, ref)
+	})
+}
+
+// containersThrough is every container one Portainer lists.
+func (r *Registry) containersThrough(ctx context.Context, ref string) ([]runtime.PortainerContainerRecord, error) {
+	local := r.controllerID()
+	records := []runtime.PortainerContainerRecord{}
+	environments, err := r.portainerEnvironments(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	for _, environment := range environments {
+		if !environment.Reachable {
+			continue
+		}
+		host := machineName(environment, local)
+		stacks, err := r.portainerStacksOn(ctx, ref, environment.ID)
 		if err != nil {
 			return nil, err
 		}
-		for _, environment := range environments {
-			if !environment.Reachable {
-				continue
-			}
-			host := machineName(environment, local)
-			stacks, err := r.portainerStacksOn(ctx, ref, environment.ID)
-			if err != nil {
-				return nil, err
-			}
-			createdHere := map[string]bool{}
-			for _, stack := range stacks {
-				if stack.Name != "" {
-					createdHere[stack.Name] = true
-				}
-			}
-			containers, err := r.portainerContainers(ctx, ref, environment.ID)
-			if err != nil {
-				return nil, err
-			}
-			for _, container := range r.strangers(ctx, ref, environment.ID, containers) {
-				records = append(records, containerRecord(container, host, ref, createdHere, environment.Address))
+		createdHere := map[string]bool{}
+		for _, stack := range stacks {
+			if stack.Name != "" {
+				createdHere[stack.Name] = true
 			}
 		}
-		return records, nil
-	})
+		containers, err := r.portainerContainers(ctx, ref, environment.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, container := range r.strangers(ctx, ref, environment.ID, containers) {
+			records = append(records, containerRecord(container, host, ref, createdHere, environment.Address))
+		}
+	}
+	return records, nil
 }
 
 // portainerContainer is a declared container as Docker lists it, looked up by

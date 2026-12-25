@@ -87,7 +87,7 @@ class ConditionTests(TestCase):
     def test_a_reconcile_is_keyed_on_the_problems_that_hold(self):
         def keyed(*conditions):
             resource = ManagedResource(kind="example", generation=1, observed_generation=1, conditions=list(conditions))
-            return _automatic_reconcile(resource)[2]
+            return _automatic_reconcile(resource, {})[2]
 
         drifted = {"type": "Drifted", "status": True, "message": "Port is 8080."}
         stopped = {"type": "Degraded", "status": False, "message": "It answered 503."}

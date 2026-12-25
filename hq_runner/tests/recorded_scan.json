@@ -85,6 +85,10 @@
         "The service to check is named"
       ],
       "problems": [],
+      "pulled_in": [
+        "roles/health/meta/argument_specs.yml",
+        "roles/health/tasks/main.yml"
+      ],
       "roles": [
         {
           "argument_spec": {
@@ -139,6 +143,11 @@
       "playbook": "playbooks/service_restart.yml",
       "preconditions": [],
       "problems": [],
+      "pulled_in": [
+        "roles/service/library/example_probe.py",
+        "roles/service/meta/argument_specs.yml",
+        "roles/service/tasks/main.yml"
+      ],
       "roles": [
         {
           "argument_spec": {
@@ -177,6 +186,7 @@
       "problems": [
         "No playbook playbooks/unfinished.yml sits beside it."
       ],
+      "pulled_in": [],
       "roles": [],
       "sidecar": "playbooks/unfinished.hq.yml",
       "title": "",

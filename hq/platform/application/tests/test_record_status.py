@@ -110,20 +110,22 @@ class RecordPageTests(TestCase):
         fault = [{"type": "Degraded", "status": True, "reason": "Unreachable", "message": "AdGuard answered 502."}]
         # Its kind was last read two days ago, longer than a reading stays current.
         kind_read("adguard.rewrite", now - timedelta(days=2))
-        for state, fields in {
-            "stale": {"conditions": READY, "last_observed_at": now - timedelta(days=2)},
-            "drifted": {"conditions": drift, "last_observed_at": now},
-            "degraded": {"conditions": fault, "last_observed_at": now},
-            "pending": {"generation": 2, "conditions": READY, "last_observed_at": now},
-            "off": {"enabled": False, "conditions": READY, "last_observed_at": now},
-            "unseen": {"conditions": READY, "last_observed_at": now - timedelta(days=14)},
-            "unread": {"conditions": []},
-        }.items():
-            with self.subTest(state):
+        for index, (state, fields) in enumerate(
+            (
+                ("unread", {"conditions": READY, "last_observed_at": now - timedelta(days=2)}),
+                ("drifted", {"conditions": drift, "last_observed_at": now}),
+                ("degraded", {"conditions": fault, "last_observed_at": now}),
+                ("pending", {"generation": 2, "conditions": READY, "last_observed_at": now}),
+                ("off", {"enabled": False, "conditions": READY, "last_observed_at": now}),
+                ("unseen", {"conditions": READY, "last_observed_at": now - timedelta(days=14)}),
+                ("unread", {"conditions": []}),
+            )
+        ):
+            with self.subTest(state, index=index):
                 record = ManagedResource.objects.create(
-                    key=f"app-{state}",
+                    key=f"app-{state}-{index}",
                     kind="adguard.rewrite",
-                    spec={"domain": f"{state}.example.com", "answer": "192.0.2.10"},
+                    spec={"domain": f"{state}-{index}.example.com", "answer": "192.0.2.10"},
                     **{"generation": 1, "observed_generation": 1, **fields},
                 )
                 status = record_status(record)

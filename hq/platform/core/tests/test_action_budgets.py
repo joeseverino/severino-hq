@@ -7,9 +7,9 @@ follow the work, and nothing read, run or changed by the time it has answered.
 
 from django.test import Client, TestCase
 
-from hq.domains.control_plane.models import ReadRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.cadence_testing import controller_arrived
+from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs
@@ -67,12 +67,12 @@ class AnswersBeforeTheWorkTests(TestCase):
 
     def test_a_read_is_asked_for_and_not_taken(self):
         before = self.stored()
-        asked = ReadRequest.objects.count()
+        nothing_asked()
 
         response = self.post("control_plane:read_now")
 
         # Answered with the page, which draws the read as under way.
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(ReadRequest.objects.count(), asked + 1)
+        self.assertTrue(asked_kinds())
         # No reading moved: the controller has not been here.
         self.assertEqual(self.stored(), before)

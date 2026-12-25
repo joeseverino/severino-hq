@@ -126,11 +126,13 @@ def _mark(*parts: Any, data: Mapping[str, str] = frozendict(), **options: Any) -
 @dataclass(frozen=True, slots=True)
 class Below:
     """A block its row shows only on its open line: under its label, or,
-    with none, whole before the labeled ones. Each line one value."""
+    with none, whole before the labeled ones. Each line one value, then text
+    shown as it was read, each space kept (a diff, a log)."""
 
     label: str
-    lines: tuple[Cell, ...]
+    lines: tuple[Cell, ...] = ()
     _: KW_ONLY
+    readout: str = field(default="", metadata=QUOTED)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -166,6 +168,8 @@ class Cell:
     # linked page cannot reach back through window.opener.
     external: bool = False
     muted: bool = False
+    # A name its line moves whole to the next rather than break inside.
+    whole: bool = False
     # An entity mention, rendered through the link builder's answer.
     link: EntityLink | None = None
     # In bold: a word its row stresses. The column that names each row draws
@@ -384,15 +388,17 @@ class Cell:
         reading: Freshness | None = None,
         at: datetime | None = None,
         unread: Absent | None = None,
+        tried: datetime | None = None,
         muted: bool = False,
         lines: tuple[Cell, ...] = (),
     ) -> Cell:
         """A reading's age as every page words it (``partials/_reading_age.html``):
-        of its ``Freshness``, of the moment ``at`` it was taken, else why there is none."""
+        of its ``Freshness``, with when a try that failed was made (``tried``), of
+        the moment ``at`` it was taken, else why there is none."""
 
         taken = at or (reading.observed_at if reading else None)
         return cls(
-            piece=reading_age(reading, at=at, unread=unread),
+            piece=reading_age(reading, at=at, unread=unread, tried=tried),
             muted=muted,
             sort=str(epoch(taken)) if taken else "",
             lines=lines,
@@ -529,6 +535,14 @@ def codes(names: Iterable[str | EntityLink]) -> Cell:
         Cell.saying(Code(each)) if isinstance(each, str) else replace(Cell.of(each), readout=True) for each in names
     )
     return Cell(parts=Listed(*said, join="spaced"))
+
+
+def names(each: Iterable[str]) -> Listed[Cell]:
+    """Names in the muted voice, a comma between them, their line breaking only between two."""
+
+    *first, last = each or ("",)
+    said = (*(Cell(name, muted=True, whole=True, after=",") for name in first), Cell(last, muted=True, whole=True))
+    return Listed(*(cell for cell in said if cell.text), join="spaced")
 
 
 def quiet(text: str) -> tuple[Cell, ...]:
@@ -757,6 +771,8 @@ class Group:
     _: KW_ONLY
     # Its heading says how many things its rows show (``things``).
     counted: bool = False
+    # What holds for its rows alike, said once beside its name.
+    shares: Listed[Cell] = field(default_factory=Listed)
     folds: str = ""
     href: str = ""
     attention: bool = False
@@ -786,7 +802,7 @@ class Group:
         a name that is not only their count, where they are dealt with, a
         weight, or the fold it opens."""
 
-        return not self.counted or bool(self.href or self.attention or self.folds)
+        return not self.counted or bool(self.href or self.attention or self.folds or self.shares)
 
 
 # What would fill an empty table: the connection that reads it, or its page's own lead action.

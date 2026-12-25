@@ -38,7 +38,7 @@ from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
 
-from .. import automation_adoption, automation_sources
+from .. import automation_adoption, automation_heads
 from ..action_links import READ_NOW_CAPABILITY
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, capability_name, resource_key
@@ -359,7 +359,7 @@ if HYPOTHESIS:
             self.merged = False
             # The head of the playbooks' branch as HQ last read it, and each head the worker scanned.
             self.head, self.scanned = "", set()
-            self._head = mock.patch(f"{automation_sources.__name__}.source_head", lambda: self.head)
+            self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
             self._head.start()
             # Each reader's Needs you as the last step left it, by reader.
             self.queues: dict[str, list] = {}
@@ -728,8 +728,10 @@ if HYPOTHESIS:
                 self._acting(lambda: queue_scan(principal=hq, once=self.head))
             claimed = self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.source", "scan"),)))
             assert claimed, f"no scan of {self.head} to claim"
-            files = [{"path": HOST_APPLY.playbook, "object": self.head}]
-            found = catalog(*map(reported, self.test.supply.procedures), revision=self.head, files=files)
+            # The app's folder is among what the setup's paths take, so its release follows the setup.
+            files = [{"path": path, "object": self.head} for path in (HOST_APPLY.playbook, "compose/app/compose.yaml")]
+            supplied = map(reported, self.test.supply.procedures)
+            found = catalog(*supplied, revision=self.head, files=files, repository="example/alpha")
             generation = claimed["resource"]["generation"]
             report = ControllerReport(success=True, observed_generation=generation, catalog=found)
             self._acting(lambda: report_operation(claimed["operation"]["id"], report, controller_id=WORKER))
@@ -1097,7 +1099,7 @@ if HYPOTHESIS:
             return list(runs.order_by("created_at"))
 
         def _preview_heads(self):
-            from ..automation_sources import preview_heads
+            from ..automation_heads import preview_heads
 
             self._acting(preview_heads)
 

@@ -26,8 +26,14 @@ class ReadingDue(models.Model):
     soon_at = models.DateTimeField(null=True, blank=True)
     # When the read that last took it began.
     tried_at = models.DateTimeField(null=True, blank=True)
+    # When the first of the reads that failed since the last good one began.
+    failing_since = models.DateTimeField(null=True, blank=True)
     # A read that begins at or after this moment is owed.
     asked_at = models.DateTimeField(null=True, blank=True)
+    # The chain of its latest ask, which what the read stores continues.
+    traceparent = models.CharField(max_length=55, blank=True, editable=False)
+    # A person pressed for it and waits on it, so a page says it is under way.
+    awaited = models.BooleanField(default=False)
 
     class Meta:
         verbose_name_plural = "readings due"

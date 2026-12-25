@@ -41,9 +41,18 @@ func (r *Registry) admitHostReadings() {
 
 // hostPerimeter asks each Caddy host for its firewall unit and public addresses,
 // then connects to those addresses from here on the ports its containers
-// publish and on SSH, which must answer only on the tailnet.
+// publish and on SSH, which must answer only on the tailnet. The containers are
+// listed first, so a Portainer that refuses is the one named, never the host.
 func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRecord, error) {
-	return eachConnection(ctx, r.Supplied.RoleRefs(caddyRole), oneRecord(ctx, func(ctx context.Context, ref string) (runtime.HostPerimeterRecord, error) {
+	refs := r.Supplied.RoleRefs(caddyRole)
+	if len(refs) == 0 {
+		return []runtime.HostPerimeterRecord{}, nil
+	}
+	containers, err := r.everyContainer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return eachConnection(ctx, refs, oneRecord(ctx, func(ctx context.Context, ref string) (runtime.HostPerimeterRecord, error) {
 		var none runtime.HostPerimeterRecord
 		output, err := r.Commands.SSH(ctx, ref, "perimeter", nil)
 		if err != nil {
@@ -69,10 +78,7 @@ func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRe
 		for _, address := range addresses {
 			at[address] = true
 		}
-		ports, err := r.publishedPortsAt(ctx, ref, at)
-		if err != nil {
-			return none, err
-		}
+		ports := publishedPortsAt(containers, ref, at)
 		ports[standardSSHPort], ports[target.Port] = true, true
 		checked := append([]int{}, slices.Sorted(maps.Keys(ports))...)
 		return runtime.HostPerimeterRecord{
@@ -89,15 +95,9 @@ func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRe
 
 // publishedPortsAt is the ports containers on one machine publish. A container
 // is on it when its environment carries the connection's name or answers at
-// one of the machine's addresses. Nothing to check where nothing describes it;
-// containers that could not be listed are an error, since a port left out of
-// the check would read as shut.
-func (r *Registry) publishedPortsAt(ctx context.Context, ref string, addresses map[string]bool) (map[int]bool, error) {
+// one of the machine's addresses. Nothing to check where nothing describes it.
+func publishedPortsAt(containers []runtime.PortainerContainerRecord, ref string, addresses map[string]bool) map[int]bool {
 	ports := map[int]bool{}
-	containers, err := r.portainerContainerRecords(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("published ports of %s: %w", ref, err)
-	}
 	at := map[string]bool{ref: true}
 	for address := range addresses {
 		at[address] = true
@@ -113,7 +113,22 @@ func (r *Registry) publishedPortsAt(ctx context.Context, ref string, addresses m
 			}
 		}
 	}
-	return ports, nil
+	return ports
+}
+
+// everyContainer is what every Portainer lists. One that does not answer is an
+// error naming it, since a port left out of the check would read as shut.
+func (r *Registry) everyContainer(ctx context.Context) ([]runtime.PortainerContainerRecord, error) {
+	found := []runtime.PortainerContainerRecord{}
+	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderPortainer) {
+		listed, err := r.containersThrough(ctx, ref)
+		if err != nil {
+			refuse(ctx, runtime.PartWhole, ref, "", err)
+			return nil, fmt.Errorf("published ports: %w", err)
+		}
+		found = append(found, listed...)
+	}
+	return found, nil
 }
 
 // answered is which ports accepted a TCP connection on any of the addresses.

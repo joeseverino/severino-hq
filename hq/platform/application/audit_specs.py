@@ -10,7 +10,13 @@ from pydantic import Field
 
 from hq.platform.core.models import AuditLog, object_type_label
 lazy from hq.domains.docs_index.models import DocumentationRecord
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, derived_fields, private_fields
+lazy from hq.platform.core.audit import (
+    READ_REQUEST_AUDIT_TYPE,
+    ROUTINE_EVENTS,
+    audited_labels,
+    derived_fields,
+    private_fields,
+)
 lazy from hq.platform.core.audit_words import called, message_of, titled, who, withheld
 
 from . import history
@@ -317,7 +323,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                         "Read requests",
                         "True for the asks for a fresh reading too; absent, they are left out.",
                         Q(),
-                        lambda: _recorded(history.read_request_type()),
+                        lambda: _recorded(READ_REQUEST_AUDIT_TYPE),
                         unasked=~history.read_requests(),
                     ),
                     ListToggle(

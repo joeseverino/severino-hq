@@ -9,14 +9,14 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.utils.html import strip_tags
 
-from hq.platform.application import cadence
+from hq.platform.application import cadence, sweep_verdict
 from hq.platform.application.asks import QUEUED
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.capabilities import command_spec, execute_capability
 from hq.platform.application.contracts import Effect
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.history import chains_made
-from hq.platform.application.inventory_testing import store
+from hq.platform.application.inventory_testing import asked_kinds, nothing_asked, store
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.resource_capabilities import LIFECYCLE_VERBS, channels_inside, resource_capabilities
@@ -27,7 +27,7 @@ from hq.platform.application.work_runs import asked_operation
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
-from ..models import ManagedResource, OperationRequest, ReadRequest
+from ..models import ManagedResource, OperationRequest
 from ..observations.portainer import CONTAINER_KIND
 from ..provider_inventory import ProviderInventory
 
@@ -38,10 +38,6 @@ ADDRESSES = {HOST: "192.0.2.10", EDGE: "192.0.2.20"}
 
 def container(name: str, host: str = HOST) -> ManagedResource:
     return declare(name, CONTAINER_KIND, {"connection_ref": "example-portainer", "host": host, "name": name})
-
-
-def asked() -> set[str]:
-    return set(ReadRequest.objects.values_list("kind", flat=True))
 
 
 class Estate(TestCase):
@@ -94,16 +90,16 @@ class PressTests(Estate):
     def test_each_verb_asks_for_the_containers_to_be_read_and_a_refused_one_for_nothing(self):
         for action in (Action.RESTART, Action.START, Action.STOP):
             with self.subTest(action=action):
-                ReadRequest.objects.all().delete()
+                nothing_asked()
                 self.press(action)
                 self.assertTrue(OperationRequest.objects.filter(action=action).exists())
-                self.assertEqual(asked(), {CONTAINER_KIND})
+                self.assertEqual(asked_kinds(), [CONTAINER_KIND])
 
         ManagedResource.objects.filter(pk=self.web.pk).update(enabled=False)
-        for made in (OperationRequest, ReadRequest):
-            made.objects.all().delete()
+        OperationRequest.objects.all().delete()
+        nothing_asked()
         self.press(Action.STOP)
-        self.assertEqual((OperationRequest.objects.count(), asked()), (0, set()))
+        self.assertEqual((OperationRequest.objects.count(), asked_kinds()), (0, []))
 
     def test_every_followed_operation_asks_for_its_kind_again_once_reported(self):
         """A sweep already running when it was queued may answer its ask with what it read before it acted."""
@@ -119,11 +115,11 @@ class PressTests(Estate):
                     input={"generation": web.generation},
                     **claimed(),
                 )
-                ReadRequest.objects.all().delete()
+                nothing_asked()
                 report = ControllerReport(success=success, observed_generation=web.generation, status={})
                 with self.subTest(action=action, success=success), self.captureOnCommitCallbacks(execute=True):
                     report_operation(str(operation.id), report, controller_id="example-controller")
-                self.assertEqual(asked(), {CONTAINER_KIND})
+                self.assertEqual(asked_kinds(), [CONTAINER_KIND])
 
     def test_a_press_no_claim_takes_says_why(self):
         self.press(Action.STOP)
@@ -186,12 +182,15 @@ class PressTests(Estate):
             html = self.client.get(page).content.decode()
             return {verb for verb in (Action.START, Action.STOP) if self.verb(verb, "example-web") in html}
 
+        nothing_asked()
         self.assertEqual(offered(), {Action.STOP})
         self.press(Action.STOP)
         self.assertEqual(visited(), ["estate"])
 
         self.running({"name": "example-web", "ports": [8080]}, state="exited")
-        ProviderInventory.objects.filter(kind=CONTAINER_KIND).update(read_at=timezone.now())
+        now = timezone.now()
+        ProviderInventory.objects.filter(kind=CONTAINER_KIND).update(read_at=now)
+        sweep_verdict.rows_reported({kind: {"ok": True, "records": []} for kind in sweep_verdict.clocks()}, now)
         self.assertEqual((visited(), offered()), ([], {Action.START}))
 
 

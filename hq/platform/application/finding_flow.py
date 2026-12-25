@@ -26,7 +26,8 @@ from .projection import projected
 from .readings import stored
 from .security import Principal, cli_principal
 from .sequence_steps import INSTANCE, PERSON
-from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, named
+from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then, named
+lazy from . import cadence
 lazy from .action_links import Press
 lazy from .capabilities import command_spec
 lazy from .facts import kinds_read
@@ -36,7 +37,7 @@ lazy from .findings.rules import COULD_NOT_RUN, rule_for
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
-    from .automation_adoption import AdoptedProcedure
+    from .automation_procedures import AdoptedProcedure
     from .findings.model import Finding, LookInto
 
 
@@ -130,11 +131,25 @@ def _asks_still(way: FindingRun, _capability: str) -> bool:
     return False
 
 
+def _read_again(run: OperationRequest) -> dict[str, Any]:
+    """Ask, once a run that may have cleared its finding ended, for what the
+    finding rests on, which no event may tell and the settling waits on."""
+
+    key = run.instance.key if run.instance is not None else ""
+    if run.completed_at is None or not FindingRun(key, run).fixes:
+        return {}
+    if (found := _found(key)) is not None and (read := found.read_now) is not None:
+        cadence.ask(reads=read.kinds, every=read.every_connection)
+        for ref in read.connection_refs:
+            cadence.ask(connection=ref)
+    return {}
+
+
 # How work that ended stands until what it was to settle is read again.
 UNREAD = "Waiting on a reading"
 # The workflow's name, which a press's link names its instances by.
 NAME = "finding_run"
-RUN = StepSpec("Run", _run, HOST, asked=PERSON)
+RUN = StepSpec("Run", _run, HOST, asked=PERSON, then=Then(OperationRequest.Action.RUN, _read_again))
 # A look a day after it ran that cannot say has stalled.
 SETTLED = StepSpec("Settled", _settled, HOST, stalls_after=timedelta(days=1))
 

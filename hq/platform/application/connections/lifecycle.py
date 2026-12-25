@@ -26,7 +26,7 @@ lazy from ..cadence import heard
 lazy from ..certificates import served
 lazy from ..inbound_events import channel
 lazy from ..locate import machines_index
-lazy from .credential_sight import credential_refusals, sight_by_connection, stale_readings, unread
+lazy from .credential_sight import sight_by_connection, stale_readings, unread
 lazy from .rows import connection_rows
 
 
@@ -175,8 +175,7 @@ def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
     since the credential still reads the rest, and one no probe reads is as
     HQ's last use of it proves (``Use``)."""
 
-    refused, logins = credential_refusals(), _refusing_logins()
-    sights, uses = sight_by_connection(), connection_uses()
+    logins, sights, uses = _refusing_logins(), sight_by_connection(), connection_uses()
     return {
         (row.controller_id, row.connection_ref): standing(
             used.proves
@@ -184,7 +183,7 @@ def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
             else probed(reachable=row.reachable, was_probed=row.probed),
             stale=freshness(row.provider, last_seen(row)).stale or bool(stale_readings(found)),
             unreported=row.unreported_at is not None,
-            refused=row.provider in refused or row.connection_ref in logins,
+            refused=bool(found and found.credential_refusal) or row.connection_ref in logins,
             unread=bool(unread(found)),
         )
         for row in connection_rows()

@@ -3,6 +3,7 @@ package providers
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -49,7 +50,7 @@ const githubPullStatesQuery = `query($owner: String!, $name: String!, $pulls: In
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: $pulls, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
-        number mergeStateStatus reviewDecision changedFiles files(first: $files) { nodes { path } }
+        number mergeStateStatus reviewDecision changedFiles files(first: $files) { nodes { path changeType } }
         ` + githubRollup + `
       }
     }
@@ -62,11 +63,15 @@ type githubPullState struct {
 	ReviewDecision   string `json:"reviewDecision"`
 	ChangedFiles     int    `json:"changedFiles"`
 	Files            *struct {
-		Nodes []struct {
-			Path string `json:"path"`
-		} `json:"nodes"`
+		Nodes []githubPullFile `json:"nodes"`
 	} `json:"files"`
 	StatusCheckRollup githubRollupPage `json:"statusCheckRollup"`
+}
+
+// githubPullFile is one file a pull request changes, and how (PatchStatus).
+type githubPullFile struct {
+	Path       string `json:"path"`
+	ChangeType string `json:"changeType"`
 }
 
 // githubRollupPage is what githubRollup answers, empty for a head with no checks.
@@ -133,6 +138,11 @@ func (g *githubRepository) pullStates(ctx context.Context, pulls []runtime.GitHu
 			pulls[i].Files, pulls[i].ChangedFiles = &files, state.ChangedFiles
 		}
 		pulls[i].CheckRuns, heads[i] = state.StatusCheckRollup.checks(pulls[i].Head)
+		if pulls[i].Files != nil && len(state.Files.Nodes) == state.ChangedFiles {
+			head := heads[i]
+			head.files = state.Files.Nodes
+			heads[i] = head
+		}
 	}
 	return heads
 }
@@ -142,14 +152,73 @@ func (g *githubRepository) pullStates(ctx context.Context, pulls []runtime.GitHu
 func (p githubRollupPage) checks(head string) ([]runtime.CheckRun, githubHeadRuns) {
 	runs, said, workflows := rollupRuns(p.Contexts.Nodes, head)
 	latest := latestChecks(runs, nil)
-	return mapped(latest, func(run githubapi.CheckRun) runtime.CheckRun { return said[run.ID] }), githubHeadRuns{latest, workflows}
+	return mapped(latest, func(run githubapi.CheckRun) runtime.CheckRun { return said[run.ID] }), githubHeadRuns{runs: latest, workflows: workflows}
 }
 
 // githubHeadRuns is one head's check runs and which of their suites are
-// workflow runs, whose check runs are their jobs.
+// workflow runs, whose check runs are their jobs, and an update's files, none
+// where GitHub listed fewer than it changes.
 type githubHeadRuns struct {
 	runs      []githubapi.CheckRun
 	workflows map[int]bool
+	files     []githubPullFile
+}
+
+// landed is which updates of an app change nothing against main, the default
+// branch's head: every file they change is there as they leave it. GitHub
+// compares a pull request with the commit it branched from, so it counts a
+// change the default branch holds already. One query a repository, by each
+// file's blob on both sides, which costs one point of GraphQL's hour however
+// many files it names; a query refused leaves every update as it stands.
+func (g *githubRepository) landed(ctx context.Context, main string, pulls []runtime.GitHubOpenPullRequestRecord, heads map[int]githubHeadRuns) map[int]bool {
+	var declares, asks strings.Builder
+	variables, found := map[string]any{}, map[int]bool{}
+	for _, i := range slices.Sorted(maps.Keys(heads)) {
+		if !slices.ContainsFunc(heads[i].files, func(file githubPullFile) bool { _, ok := appDirectory(file.Path); return ok }) {
+			continue
+		}
+		found[i] = true
+		for j, file := range heads[i].files {
+			for side, commit := range map[string]string{"main": main, "head": pulls[i].Head} {
+				name := fmt.Sprintf("%s_%d_%d", side, i, j)
+				fmt.Fprintf(&declares, ", $%s: String!", name)
+				fmt.Fprintf(&asks, " %s: object(expression: $%s) { oid }", name, name)
+				variables[name] = commit + ":" + file.Path
+			}
+		}
+	}
+	if len(found) == 0 {
+		return found
+	}
+	query := `query($owner: String!, $name: String!` + declares.String() + `) { repository(owner: $owner, name: $name) {` + asks.String() + ` } }`
+	blobs, ok := part(ctx, g, runtime.PartPullStates, func() (map[string]struct {
+		Oid string `json:"oid"`
+	}, error) {
+		return queried[map[string]struct {
+			Oid string `json:"oid"`
+		}](ctx, g, githubPullStatesRead, query, variables, "changed files")
+	})
+	for i := range found {
+		for j, file := range heads[i].files {
+			onMain, onHead := blobs[fmt.Sprintf("main_%d_%d", i, j)].Oid, blobs[fmt.Sprintf("head_%d_%d", i, j)].Oid
+			found[i] = found[i] && ok && file.sameAs(onMain, onHead)
+		}
+	}
+	return found
+}
+
+// sameAs is whether the default branch holds the file as the pull request
+// leaves it, by its blob on each side, "" for none there: a file it deletes is
+// on neither, and one it writes was read on both. A rename also takes away a
+// file GitHub does not name, so one is never the same.
+func (f githubPullFile) sameAs(main, head string) bool {
+	switch f.ChangeType {
+	case "ADDED", "MODIFIED":
+		return head != "" && main == head
+	case "DELETED":
+		return main == "" && head == ""
+	}
+	return false
 }
 
 // pullFailures says why each pull request's failing checks failed, read last

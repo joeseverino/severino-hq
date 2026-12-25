@@ -18,7 +18,11 @@ func TestASweepAsksForEachThingOnce(t *testing.T) {
 	c := e.controller()
 	sweep, done := c.BeginSnapshot(t.Context())
 	defer done()
-	found, err := c.Inventory(sweep, runtime.SweepRead{EveryKind: true})
+	read := runtime.SweepRead{}
+	for kind := range c.readers {
+		read.Kinds = append(read.Kinds, runtime.ResourceKind(kind))
+	}
+	found, err := c.Inventory(sweep, read)
 	if err != nil {
 		t.Fatal(err)
 	}

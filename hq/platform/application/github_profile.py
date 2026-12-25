@@ -16,12 +16,10 @@ from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND, P
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.models import LinkedAccount
 
-from .answer_clock import reached
-from .freshness import RETRY_AFTER, freshness
+from .freshness import freshness
 from .quoted import Quoted
 lazy from .facts import loaded, stored_snapshot
 lazy from .moments import moment
-lazy from .read_requests import asked_at
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -98,33 +96,15 @@ def accounts() -> tuple[str, ...]:
     )
 
 
-def plan() -> dict[str, Any]:
-    """Whose profile the controller reads, and whether to read now.
+def plan() -> GitHubProfilePlan:
+    """Whose profile the controller reads."""
 
-    Due when somebody asked, or when the reading is older than its clock allows
-    or lacks an account and the last attempt is an allowance window old. A read
-    that failed or was refused was an attempt, so it is not made again on every
-    sweep. Otherwise the controller carries the kind and spends no call.
-    """
-
-    wanted = accounts()
-    if not wanted:
-        return {"accounts": [], "due": False}
-    snapshot = _snapshot()
-    if snapshot is None or asked_at(KIND) is not None:
-        return {"accounts": list(wanted), "due": True}
-    held = {login.lower() for login in profiles()}
-    behind = freshness(KIND, snapshot.observed_at).due or any(login.lower() not in held for login in wanted)
-    return {"accounts": list(wanted), "due": behind and reached(snapshot.read_at + RETRY_AFTER)}
+    return {"accounts": list(accounts())}
 
 
 @MESSAGE
 class GitHubProfilePlan(TypedDict):
-    """Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's
-    sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old
-    enough or an operator asked.
-    """
+    """Whose public GitHub profile the controller reads: the accounts an operator's sign-in names."""
 
     accounts: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,39}$")]]
     """GitHub logins."""
-    due: bool

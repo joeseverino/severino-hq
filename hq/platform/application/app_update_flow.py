@@ -375,7 +375,8 @@ def _health(state: UpdateState) -> Read | None:
     if not released:
         return WAITING
     read_at = max(item.running.observed_at for item in read)
-    said = [(item, item.running.check if item.running.state.running else item.running.state) for item in released]
+    seen = [(item, item.running.seen) for item in released]
+    said = [(item, each.check if each.state.running else each.state) for item, each in seen]
     said = [(item, word) for item, word in said if word is not None]
     if not said:
         return Read(replace(NO_CHECK, ended=read_at))
@@ -627,6 +628,10 @@ UPDATE = SequenceSpec(
         # Its branch conflicts with its base, so GitHub would refuse the merge its approval asks.
         "conflicted": Example("app-update-conflicted", _UPDATED, APPROVE, IDLE, APPROVE, row="yours"),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
+        # Its release applies a commit whose setup its machine has not applied, which it says and waits for nothing on.
+        "ahead-of-setup": Example(
+            "app-update-ahead-of-setup", "example/playbooks#58", APPROVE, IDLE, APPROVE, row="approve"
+        ),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),
         # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.

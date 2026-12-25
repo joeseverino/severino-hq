@@ -14,6 +14,7 @@ from .contract import ObservationRecord, ObservationSpec, Stamp
 
 MACHINE_KIND = "machine.telemetry"
 WEATHER_KIND = "nws.forecast"
+PANEL_KINDS = (MACHINE_KIND, WEATHER_KIND)
 
 # The keyless National Weather Service API the forecast comes from.
 NWS = "nws"

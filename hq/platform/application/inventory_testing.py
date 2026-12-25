@@ -46,13 +46,46 @@ def store(kind: str, *records: Any, age: timedelta = timedelta(0), **fields: Any
     )
 
 
-def whole_sweep(age: timedelta = timedelta(0)) -> None:
-    """Every kind every sweep reads, as a pass that read them all left them
-    ``age`` ago: a sweep is due again only with time or a request."""
+def nothing_asked() -> None:
+    """The row of every kind, as a first start leaves it: due, and asked for by nobody."""
+
+    from hq.platform.application import reading_due
+    from hq.platform.application.host_work import declare_readings
+
+    reading_due.declare({})
+    declare_readings()
+
+
+def asked_kinds() -> list[str]:
+    """Each kind a read of was asked for and is not in yet."""
+
+    from hq.platform.application import reading_due
+
+    return sorted({row.kind for row in reading_due.asked()})
+
+
+def rows_swept(age: timedelta = timedelta(0), **ages: timedelta) -> None:
+    """The row of every kind a sweep reads, and of each step, as a pass that
+    read them all left them ``age`` ago, but for each of ``ages``, by its name
+    with ``_`` for the dot, left as long ago as it says: a sweep is due again
+    only with time or a request."""
+
+    from hq.platform.application import sweep_verdict
+
+    nothing_asked()
+    now = timezone.now()
+    sweep_verdict.settle_steps(now - age, (*sweep_verdict.SweepStep,))
+    for kind in sweep_verdict.clocks():
+        read_at = now - ages.get(kind.replace(".", "_"), age)
+        sweep_verdict.rows_reported({kind: {"ok": True, "records": []}}, read_at)
+
+
+def whole_sweep(age: timedelta = timedelta(0), **ages: timedelta) -> None:
+    """Every kind every sweep reads, stored empty, and its row (``rows_swept``)."""
 
     from hq.domains.control_plane.providers import STORED_KINDS
     from hq.platform.application.cadence import every_sweep
 
-    for kind in STORED_KINDS:
-        if every_sweep(kind):
-            store(kind, age=age)
+    rows_swept(age, **ages)
+    for kind in filter(every_sweep, STORED_KINDS):
+        store(kind, age=ages.get(kind.replace(".", "_"), age))

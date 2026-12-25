@@ -13,7 +13,8 @@ from django.utils.text import get_text_list
 
 from hq.platform.application.labels import Listed, capfirst, dotted, prose
 
-from .freshness import OUT_OF_DATE
+from .containers.state import ContainerState
+from .freshness import NOT_READ, OUT_OF_DATE
 from .labels import say
 from .projection import projected
 from .tone import Phrase, Tone
@@ -102,7 +103,7 @@ def _in_place(service: Any) -> Health:
     parts = [
         _PART_NOUNS.get(facet.id, facet.label.lower())
         for facet in service.facets
-        if any(claim in service.declared_claims for claim in facet.claims)
+        if facet.state and any(claim in service.declared_claims for claim in facet.claims)
     ]
     checked = f"{get_text_list(parts, 'and')} {agreed(len(parts), 'is', 'are')} in place" if parts else ""
     checked = capfirst(checked)
@@ -133,6 +134,8 @@ def _running(running: Any, detail: str) -> Health:
     """What the container behind the proxy was last read doing: its own health
     check where it has one, else whether it runs."""
 
+    if running is not None and running.state is ContainerState.NOT_READ:
+        return Health(None, NOT_READ, ended(running.status))
     check = running.check if running is not None else None
     if check is not None:
         return Health(check.tone, capfirst(check.said), detail)

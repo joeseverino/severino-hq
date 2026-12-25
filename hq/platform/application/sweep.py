@@ -31,7 +31,7 @@ from .inventory import (
     record_inventory,
     retire_departed,
 )
-from .read_requests import askers, settle_read_requests
+from .read_requests import askers
 from .zones import RECORD_KIND, adopt_discovered_records
 lazy from . import (
     agent_access,
@@ -42,7 +42,8 @@ lazy from . import (
     release_snapshots,
     sweep_verdict,
 )
-lazy from .automation_sources import SCAN, preview_heads, scan_when_due
+lazy from .automation_heads import preview_heads
+lazy from .automation_sources import SCAN, scan_when_due
 lazy from .first_seen import look_due
 lazy from .instance_rows import close_ended
 lazy from .public_registry import list_subjects
@@ -64,7 +65,6 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     report = admission(admitted)
     principal = report.principal
     result = serialized(partial(_store, payload, report.controller_id))
-    serialized(partial(sweep_verdict.reported, payload, report.controller_id))
     # After the sweep is stored: adoption reads each spec back out of the
     # records just recorded, so every declaration it writes starts equal to
     # what the controller found and the first reconcile is a no-op.
@@ -110,13 +110,13 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     confirmed = serialized(partial(confirm_observed, payload))
     # And the containers the sweep no longer lists at all, which were deleted.
     retired = serialized(partial(retire_departed, payload))
-    serialized(settle_read_requests)
     # Each release's deployment once it ended, and what HQ reads of itself,
     # kept onto the release production just went live with, once the readings
     # are newer than it.
     if {REPOSITORY_KIND, UNIT_KIND, RUNTIME_KIND} & payload.keys():
         with bindings.audit_operation(operation=release_snapshots.TAKE, principal=principal):
             serialized(release_snapshots.settle)
+        serialized(sweep_verdict.ask_for_release)
     # What the readings just stored name and HQ has not looked up is due now.
     list_subjects()
     _settle("The open problems could not be recorded after a report.", _note_open_problems)

@@ -105,10 +105,13 @@ Rules:
   (`hq.domains.control_plane.reading_parts`). A refused part is never a record
   or a field, so no count includes it. The whole kind on one zone or one
   machine (`scope` its name, `address` its address) is the part `""`. With no
-  scope it is the whole kind refused to one connection while another answered:
-  HQ keeps that connection's last records, and none is taken as gone or
-  skipped. A reader goes over its connections with `eachConnection`, which
-  refuses the reading only when every one refused. A refused
+  scope it is the whole kind refused to one connection: HQ keeps that
+  connection's last records, and none is taken as gone or skipped. A reader
+  goes over its connections with `eachConnection`, which refuses the reading
+  only when every one refused, and names each that did. The failure is laid on
+  those connections alone, so a reading that needs another service's answer
+  first (the open-port test, which lists the containers) names that service's
+  connection and no machine's. A refused
   part reads **Partly read** in credential sight, and its permissions join the
   missing-permissions finding and the mint. It is an unreadable fact on every
   subject it could hide something about, and a path hop that depends on it says
@@ -288,7 +291,11 @@ A loaded service outside the shipped set is read when its `NRestarts` is above
 zero or it stands failed, so a loop in a unit HQ does not ship is seen. systemd
 counts only its own restarts since the unit was
 last started deliberately, and a start or `systemctl reset-failed` sets the
-count back to zero. Its record carries `foreign`. One whose name or words the
+count back to zero. Its record carries `foreign`. What it told systemd of
+itself (`STATUS=`, sd_notify(3)) is kept only where the operator wrote the
+unit: systemd loaded it from `/etc/systemd/system`, by its `FragmentPath`, never
+by its name. A package's unit keeps none, a drop-in or an alias in `/etc`
+included, nor does a generated or transient one. One whose name or words the
 contract does not admit is passed over, never a refusal of the shipped units.
 
 `HostUnitRecord` in
@@ -303,10 +310,21 @@ was read and, while the bridge refuses the controller's sweep, why
 
 A read of any kind that fails leaves what HQ held of it said, and judged,
 until that is out of date (`facts.stands`); what it does not list is never
-taken as gone meanwhile (`paths.reads_whole`). Past that nothing judges by it,
-and one finding says so: `connection-not-answering` for the readings through
-one connection, `unit-state-unread` for one of HQ's own machine, and
-`kind-never-swept` for a kind HQ declares records of.
+taken as gone meanwhile (`paths.reads_whole`). It says nothing of the present
+from the first try that fails: whether a container runs, what it uses, whether
+a device is online. A reader of such a fact asks `facts.speaks_now`, or reads
+its records with `facts.sightings`, which carry when each was read. A container
+it cannot speak for is **Not read** (`Running.as_last_read`): its page gives the
+state it was last read in and when, a list gives the moment once for each
+connection, and no count takes it as running or stopped. With none read, the
+API's count of running is null, never zero, and `not_read` counts the rest.
+
+Once a reading is out of date nothing judges by it, and one finding says so:
+`connection-not-answering` for the readings through one connection,
+`unit-state-unread` for one of HQ's own machine, and `kind-never-swept` for a
+kind HQ declares records of, beneath the first where one connection alone reads
+the kind. Each record of it is `resource-unchecked` beneath that cause, and
+stands by itself only where no cause does.
 
 `hq/platform/application/findings/unit.py` raises its rules on the same
 node; the Checks page (`/infrastructure/findings/checks/`) lists each with
@@ -321,9 +339,9 @@ reading of its own for what systemd cannot know: why a render failed, when the
 installed files were last confirmed, and whether Connect is syncing.
 
 A unit that fails does not wait for the next sweep: `severino-hq-events.service`
-tells HQ its job ended failed ([Deployment](Deployment.md#units)), which stores
-a read request for `host.unit` and rings the doorbell, so the next sweep reads
-that one kind.
+tells HQ its job ended failed ([Deployment](Deployment.md#units)), which makes
+`host.unit` due at once and rings the doorbell, so the next pass reads that
+one kind.
 
 `host.filesystem` is the space on each real filesystem of the machine, one record per filesystem: where it is mounted,
 its free bytes (what a process other than root can still write, as `df` counts
@@ -767,7 +785,7 @@ as a sweep, so a run with nothing due makes no request. What moves a row:
 | --- | --- |
 | a read takes it | in 5 minutes, so one that dies without a word is tried again |
 | its answer is stored | its reading's `every` after that run began, so what one run reads comes due together |
-| its read is refused, or answers only in part | in an hour, or when the service said to ask again, where that is later and within its `every` |
+| its read is refused, or answers only in part | once it has waited as long as it has been failing, as [a pass's read does](#a-read-that-failed) |
 | somebody asks for it, or a container runs its image by another tag | now, and still so if a read that began before the ask ends |
 
 After each report the controller stores, a subject its readings newly name (an
@@ -801,8 +819,8 @@ What a controller's pass reads has rows of the same table
 (`hq.platform.application.sweep_verdict`): one for each kind and for each step
 that reads no kind, and one for each thing read apart from its kind, which is
 each repository, each connection that logs in to a machine, and each
-repository or branch a dependency run was asked for. The rules beside
-them there still decide what a pass reads.
+repository or branch a dependency run was asked for. Whether a pass is due is
+one query of them, and when the next one is another.
 
 Each of these rows holds two moments, since how often it is read depends on
 whether somebody is there. `due_at` always counts. `soon_at` counts while HQ is
@@ -813,17 +831,48 @@ a person arriving writes nothing.
 | When | The rows |
 | --- | --- |
 | a pass begins | each due is due again in 5 minutes, all of them in one statement, so no two passes take one |
-| its report is stored | each kind it read is due its interval after the pass began: 5 minutes in use and 12 hours idle, or its own `every` |
-| a read is refused | an hour after, or its interval where that is shorter, or when the service said to ask again (`retry_at`) |
+| its report is stored | each kind it read is due its interval after the pass began: an hour in use and 12 hours idle, or its own `every` |
+| a read is refused | once it has waited as long as it has been failing ([below](#a-read-that-failed)) |
 | a repository was left unread for the allowance (`left_unread`) | due in 5 minutes |
-| somebody asks, or an outside service sends an event | now, a kind with its own `every` only when the ask names it |
+| somebody asks | now, a kind with its own `every` only when the ask names it |
+| an event says it changed | now, or, where its last read failed, once it has waited; a reading only some of its events change (`InboundSpec.where`) by those alone |
 
-As a pass is considered and as one begins, `sweep_compare` writes to the
-journal what the rows would have had it read beside what the rules do: a
-`sweep.pass-due` or `sweep.sweep-due` line with the counts, and a
-`sweep.difference` line for each thing only one of them reads, with the reason
-the two part (`sweep_compare.Why`). One marked `unexplained` is a defect in the
-rows.
+An ask is the row it moved. What waits, since when and for what is read back
+from the rows a read is owed of (`read_requests`), and an ask ends as a read
+that began after it does, whether it was stored or failed. An ask of a
+connection, or of every one, has a row of its own beside those, which goes
+once each read it asked for has ended.
+
+What a release makes due comes with a moment of its own: what its snapshot is
+taken from, once its container has settled, and the events Worker, once the
+run that deploys it ended. Both are asked for as the reading that says so is
+stored (`sweep_verdict.ask_for_release`).
+
+### A read that failed
+
+A read that failed is tried again once as long has passed since that try as it
+had been failing by then (`reading_due.failed`), so each wait is as long as
+all before it:
+
+- the row's own clock tries again after 5 minutes at least;
+- an event has it read with no such floor, so the first ones after a failure
+  read at once;
+- neither waits longer than an hour, except for a moment its service named
+  (`retry_at`), and the clock waits no longer than the row's interval;
+- a person's or an agent's ask reads at once.
+
+The row holds when the failing began (`failing_since`), and the first read
+that answers clears it. A container that dies and starts each minute is then
+read each minute while the connection it is read through answers, and in the
+end hourly while it does not.
+
+### Rows of a panel or a record
+
+Two things no pass reads have rows as well. A dashboard panel's reading is due
+again 5 minutes after it was read, and only the dashboard's opening asks for
+it. A record that only its reconcile reads again (`ProviderSpec.rechecked_every`)
+is due that long after, or as an event says it changed, and the controller's
+schedule then queues its reconcile.
 
 ### Containers and images
 
@@ -1057,7 +1106,12 @@ query a repository, reads GitHub's merge state and review decision, which every 
 row says as what it waits for (`PullRequestRecord.waits_beside`), each check and
 an update's files; a token without Contents, Pull requests, Checks, Commit statuses
 or Actions read refuses that part alone, and HQ then lists no update of the
-repository. Whether a commit's checks passed is worked out once
+repository. In a repository opted in to updates, a second query of that part
+asks each update's files by blob, on the default branch's head and on its own, and
+an update whose every file is the same on both moves no app, so HQ offers no
+approval of it: GitHub compares a pull request with the commit it branched from,
+and still counts a change the branch has since taken. A file read on neither side,
+a renamed one, or a list GitHub cut short leaves the update standing. Whether a commit's checks passed is worked out once
 (`github_estate.CommitChecks`), over each check as it was read and as GitHub's
 events told of it since. The three kinds are asked for, read and carried together
 (`ObservationSpec.read_with`), so a repository and its runs and pull requests
@@ -1148,7 +1202,11 @@ A project opted in by `project.dependency_updates.set` has its repository
 updated by Renovate once a day and when somebody asks
 (`project.dependency_updates.run`), and Create PR asks a run of one
 repository (`dependency_updates.request_open`), its ask's subject naming the
-repository and the branch Renovate is to open.
+repository and the branch Renovate is to open. HQ asks one of a repository
+itself when the registry lists a new tag of an image it manages, and when its
+default branch moves while it holds an open pull request of Renovate's, since
+that push may already hold what they offer. An owner has one run at a time: an
+ask that comes meanwhile stands, and is run once that one's result is read.
 `hq.platform.application.dependency_updates.plan` hands the controller the
 opted-in repositories, grouped by owner, whether a run is due, and
 `last_started_at`, the latest run HQ holds; for Create PR's ask, the one
@@ -1305,7 +1363,9 @@ a page opens (`providers.keyless_reads`, `connections.credential_sight.read_thro
 its cadence the slowest of theirs read on a clock.
 
 A readable kind older than its cadence allows reads **Out of date**
-(`hq.platform.application.freshness`). The services page's provider readings
+(`hq.platform.application.freshness`): two of its cadence, or of the slowest
+sweeps an idle HQ makes where those are further apart, so quiet hours alone
+never put a reading out of date. The services page's provider readings
 use the same words, through `connections.credential_sight.standing`.
 
 A kind no sweep reads is read by the controller applying it. One whose

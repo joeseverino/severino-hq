@@ -14,11 +14,17 @@ from hq.domains.control_plane.glance_shapes import Hour, Machine, Weather
 from hq.domains.control_plane.models import (
     DashboardConfiguration,
     DashboardMachine,
-    DashboardRefreshRequest,
     ManagedResource,
     ProviderConnection,
 )
-from hq.domains.control_plane.observations.glance import MACHINE_KIND, NWS, WEATHER_KIND, MachineReading, WeatherReading
+from hq.domains.control_plane.observations.glance import (
+    MACHINE_KIND,
+    NWS,
+    PANEL_KINDS,
+    WEATHER_KIND,
+    MachineReading,
+    WeatherReading,
+)
 from hq.platform.application.url_query import with_query
 from hq.platform.core.demo_mode import stored_values
 lazy from hq.platform.application.routes import reverse
@@ -44,11 +50,14 @@ from .security import Capability
 from .tables import Below, Cell, Fact, Piece, Said
 from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
+lazy from . import reading_due
+lazy from .answer_clock import reached
 lazy from .answers.machine import MetricPart
 lazy from .entity_links import record_name
 lazy from .facts import kept_by
 lazy from .glance_refresh import refresh_ask
 lazy from .machines import machine as machine_named
+lazy from .reading_due import Row
 
 # The National Weather Service API. The connection shows it and the glance plan
 # hands it to the controller, which states no address of its own.
@@ -365,27 +374,34 @@ def _panel(
     *,
     payload: dict[str, Any],
     observed_at: Any,
-    pending: tuple[bool, Any] | None,
+    subject: str,
+    named: str,
+    row: Row | None,
     refreshable: bool,
-    subject: str = "",
+    head: str = "",
 ) -> dict[str, Any]:
     """One panel as the glance template reads it, from its spec and its reading
-    as words (``machine_words``, ``weather_words``). ``subject`` is what its
-    head names, where panels alike stand side by side.
+    as words (``machine_words``, ``weather_words``). It is the reading of
+    ``subject``, which a person calls ``named`` and its ``head`` says where
+    panels alike stand side by side.
 
-    ``pending`` is None while no reading is on its way, else whether a person
-    waits on it and when it was asked. Only that one is said to be refreshing:
-    a refresh HQ asked for itself keeps the last reading, or the empty state,
-    until it lands. Due asks for a refresh when the dashboard opens; only an
-    ask unanswered or failed says the reading is out of date."""
+    ``row`` says when it is next read and who asked, None where it never was.
+    Only one a person waits on is said to be refreshing: a refresh HQ asked
+    for itself keeps the last reading, or the empty state, until it lands. Due
+    asks for a refresh when the dashboard opens; only an ask unanswered or
+    failed says the reading is out of date."""
 
     shown = tuple(_glance_reading(metric, spec) for metric in payload.get("metrics", []))
-    awaited, asked_at = pending or (False, None)
+    # A request nothing can answer is not a refresh in progress.
+    asked_at = row.asked_at if row and refreshable else None
+    awaited = bool(row and asked_at and row.awaited)
     found = freshness(kind, observed_at, asked_at=asked_at, failed=bool(payload.get("refresh_failed")))
     return {
         "id": spec.id,
         "label": spec.label,
-        "subject": subject,
+        "reading": (kind, subject),
+        "named": named,
+        "subject": head,
         "empty": spec.empty,
         "icon": condition_icon(next((str(r["value"]) for r in shown if r["label"] == spec.icon_from), ""), spec.icon)
         if spec.icon_from
@@ -393,11 +409,11 @@ def _panel(
         "link": {"label": spec.link[0], "url": spec.link[1]} if spec.link else None,
         "payload": payload,
         "observed_at": observed_at,
-        "pending": pending is not None,
+        "pending": asked_at is not None,
         "refreshing": awaited,
         "refreshable": refreshable,
         "standing": _standing(payload, refreshing=awaited),
-        "due": found.due,
+        "due": row is None or (row.due_at is not None and reached(row.due_at)),
         "outdated": found.stale,
         "unanswered": found.unanswered,
         "freshness": found,
@@ -431,10 +447,10 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
     where the panel says them."""
 
     failed = {"refresh_failed": machine.refresh_failed} if machine.refresh_failed else {}
-    # A machine whose listing came back empty has no count to lead with.
+    # A machine whose containers are known only as last read has no count to lead with.
     counted_here = (
         [_metric("Containers", measured(containers.running, ""), "running")]
-        if containers is not None and not containers.unlisted
+        if containers is not None and not containers.unread
         else []
     )
     if (host := machine.host) is not MISSING:
@@ -585,19 +601,14 @@ def dashboard_panels(
         point = configuration.weather_point
     telemetry = kept_by(MachineReading, "key")
     weather = kept_by(WeatherReading, "point").get(point) if point else None
-    # Each panel a reading is on its way for: whether a person waits on it, and when it was asked.
-    pending = {
-        panel_id: (awaited, asked_at)
-        for panel_id, awaited, asked_at in DashboardRefreshRequest.objects.filter(
-            completed_at__isnull=True
-        ).values_list("panel_id", "awaited", "requested_at")
-    }
+    rows = reading_due.held(PANEL_KINDS)
     panels = []
     for resource in machine_resources:
         panel_id = f"machine-{resource.pk}"
         reading = telemetry.get(resource.key)
         # Several machines' readings read alike, so each head names its own.
-        name = str(resource.spec.get("name") or resource.key) if len(machine_resources) > 1 else ""
+        named = str(resource.spec.get("name") or resource.key)
+        name = named if len(machine_resources) > 1 else ""
         spec = replace(
             specs["infrastructure"],
             id=panel_id,
@@ -618,10 +629,11 @@ def dashboard_panels(
                 if machine
                 else {},
                 observed_at=reading.read_at if reading else None,
-                # A request nothing can answer is not a refresh in progress.
-                pending=pending.get(panel_id) if resource.pk in routes else None,
+                subject=resource.key,
+                named=named,
+                row=rows.get((MACHINE_KIND, resource.key)),
                 refreshable=resource.pk in routes,
-                subject=name,
+                head=name,
             )
         )
     # Nothing empty takes space: with no machine chosen there is no machine
@@ -634,7 +646,9 @@ def dashboard_panels(
                 WEATHER_KIND,
                 payload=weather_words(forecast) if forecast else {},
                 observed_at=weather.read_at if weather else None,
-                pending=pending.get("weather") if routes else None,
+                subject=point,
+                named=configuration.weather_label or "Weather",
+                row=rows.get((WEATHER_KIND, point)),
                 # Weather rides with a machine's refresh, so it can be asked
                 # for only when a controller reaches one of them.
                 refreshable=bool(routes),

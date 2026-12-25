@@ -273,6 +273,11 @@ EXAMPLES = (
                     ),
                 ),
             ),
+            # A unit the machine's operator wrote says why in its own words too.
+            raising(
+                failed(FOREIGN, foreign=True, status="the upload to example.com was refused"),
+                raises=(Raised(on_host(f"{FOREIGN} failed"), gist="The upload to example.com was refused."),),
+            ),
             # One that failed before it could say so is its unit's to report.
             Example(readings={KIND: (failed(SECRETS),), RENDERED: (read(),)}, raises=(on_host(f"{SECRETS} failed"),)),
             # A service another package installs that failed is started again

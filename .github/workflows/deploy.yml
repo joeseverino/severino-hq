@@ -7,8 +7,10 @@ name: Deploy
 #   Resolve  finds the signed image for the commit, and records a deployment
 #            of that commit to the production environment
 #   Rehearse on the self-hosted runner, before anyone is asked: the installed
-#            hq-host starts the image on a copy of production's data, and its
-#            verdict is this run's summary. A failed one still asks
+#            hq-host starts the image on a copy of production's data. A failed
+#            one still asks
+#   Verdict  says on this run's page what the rehearsal found and what
+#            approving does, below what Resolve says the release changes
 #   Approve  waits for a person. A newer release takes its place in the wait
 #   Deploy   on the self-hosted runner, once approved: hands the image to
 #            root's hq-host, which verifies its signature, refuses one that
@@ -59,6 +61,8 @@ jobs:
       deployment: false
     permissions:
       contents: read
+      # To read which release production runs, for what this one changes.
+      deployments: read
       packages: read
     outputs:
       image: ${{ steps.find.outputs.image }}
@@ -105,12 +109,17 @@ jobs:
           client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
           private-key: ${{ secrets.HQ_APP_KEY }}
           permission-deployments: write
-      # The standings the deployment's statuses take before its deploy ends.
+      # The standings the deployment's statuses take before its deploy ends,
+      # and the module that says what the release changes, with those it imports.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: /deploy/outcomes.json
+          sparse-checkout: &production-module |
+            /deploy/
+            /tools/pipeline/
+            /hq/platform/application/release_timeline.py
+            /hq/platform/application/rehearsal_words.py
       - name: Record the deployment
         id: record
         env:
@@ -118,7 +127,6 @@ jobs:
           COMMIT: ${{ steps.find.outputs.commit }}
           IMAGE: ${{ steps.find.outputs.image }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          CI_RUN: ${{ inputs.ci_run }}
         # No required contexts: CI passed before it published this
         # image, and this run's own jobs are checks on the commit still
         # running. A commit is deployed as it is, never merged with main.
@@ -136,13 +144,15 @@ jobs:
           jq -n --arg log "$RUN_URL" --argjson standing "$awaiting" '$standing + {log_url: $log}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" --input - --silent
           echo "deploying=$deploying" >> "$GITHUB_OUTPUT"
-          {
-            echo "Deploys \`$IMAGE\`, composed from ${COMMIT:0:12}. Its approval is asked for once the self-hosted runner has rehearsed it, so a Rehearse job that stays queued is that runner offline."
-            if [[ "$CI_RUN" =~ ^[0-9]+$ ]]; then
-              echo
-              echo "Published by [CI run $CI_RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CI_RUN)."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+      # A reading that failed says so and holds nothing back.
+      - name: Say what the release changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ steps.find.outputs.commit }}
+        run: |
+          python3 -m tools.pipeline.production changes "$COMMIT" >> "$GITHUB_STEP_SUMMARY" \
+            || echo "What this release changes was not read: the Resolve job's log says why." >> "$GITHUB_STEP_SUMMARY"
 
   # The half of a release's rehearsal that needs no approval (Rehearse,
   # controller/host/rehearse.go): root's installed hq-host verifies the
@@ -162,10 +172,14 @@ jobs:
     permissions:
       # To pull the image, as Deploy does.
       packages: read
+    outputs:
+      verdict: ${{ steps.rehearse.outputs.verdict }}
+      failed: ${{ steps.rehearse.outputs.failed }}
     steps:
       - name: Rehearse the image on a copy of production's data
-        # Its standard output is the verdict, and the run's summary as it
-        # stands. One refused before it rehearsed says why in this log.
+        id: rehearse
+        # Verdict words its verdict's lines, since this runner keeps no
+        # checkout. One refused before it rehearsed says why in this log.
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
@@ -174,13 +188,46 @@ jobs:
           set -euo pipefail
           status=0
           printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" \
-            | sudo /usr/local/lib/severino-hq/deploy/bin/hq-host rehearse "$IMAGE" | tee "$GITHUB_STEP_SUMMARY" || status=$?
-          [ -s "$GITHUB_STEP_SUMMARY" ] || echo "Not rehearsed: this job's log says why." > "$GITHUB_STEP_SUMMARY"
+            | sudo /usr/local/lib/severino-hq/deploy/bin/hq-host rehearse "$IMAGE" | tee "$RUNNER_TEMP/verdict" || status=$?
+          {
+            echo "verdict=$(grep -m 1 '^Rehearsal: ' "$RUNNER_TEMP/verdict" || true)"
+            echo "failed=$(grep -m 1 '^Failed: ' "$RUNNER_TEMP/verdict" || true)"
+          } >> "$GITHUB_OUTPUT"
           exit "$status"
+
+  verdict:
+    name: Verdict
+    needs: [resolve, rehearse]
+    # Whatever the rehearsal did, for whoever is asked to approve.
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: *production-module
+      - name: Say what the rehearsal found and what approving does
+        env:
+          VERDICT: ${{ needs.rehearse.outputs.verdict }}
+          FAILED: ${{ needs.rehearse.outputs.failed }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          CI_RUN: ${{ inputs.ci_run }}
+        run: |
+          set -euo pipefail
+          {
+            python3 -m tools.pipeline.production rehearsed
+            printf '\n%s\n' "<details><summary>Image and CI run</summary>" "\`$IMAGE\`"
+            if [[ "$CI_RUN" =~ ^[0-9]+$ ]]; then
+              printf '\n%s\n' "Published by [CI run $CI_RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CI_RUN)."
+            fi
+            printf '\n%s\n' "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   approve:
     name: Approve
-    needs: [resolve, rehearse]
+    needs: [resolve, rehearse, verdict]
     # Resolve's success, never one of its outputs, which a failed one leaves too:
     # nobody is asked to approve a release with no deployment to move.
     if: ${{ !cancelled() && needs.resolve.result == 'success' }}
@@ -302,21 +349,16 @@ jobs:
       production: ${{ steps.status.outputs.production }}
     steps:
       - *deployments-token
-      # The deploy outcomes, and the module that reads which release
-      # production ran before with the one it imports, and nothing else.
+      # The deploy outcomes, and nothing else.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /deploy/
-            /tools/pipeline/
-            /hq/platform/application/release_timeline.py
+          sparse-checkout: /deploy/outcomes.json
       - name: Set the deployment's status
         id: status
         env:
           GH_TOKEN: ${{ steps.deployments.outputs.token }}
-          GH_REPO: ${{ github.repository }}
           DEPLOYMENT: ${{ needs.resolve.outputs.deployment }}
           COMMIT: ${{ needs.resolve.outputs.commit }}
           IMAGE: ${{ needs.resolve.outputs.image }}
@@ -379,16 +421,6 @@ jobs:
             echo "### $description"
             if [ "$production" = release ]; then
               echo
-              if previous=$(python3 -m tools.pipeline.production previous "$COMMIT"); then
-                if [ -n "$previous" ]; then
-                  echo "Changes since the release production ran before: [${previous:0:12}...${COMMIT:0:12}]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$previous...$COMMIT)"
-                else
-                  echo "No earlier release was live, so there is nothing to compare."
-                fi
-              else
-                echo "The release production ran before was not read; this step's log says why."
-              fi
-              echo
               echo "To verify the image production runs was signed by the identity a deploy requires:"
               echo
               echo '```sh'
@@ -403,7 +435,7 @@ jobs:
             fi
             if [ "$production" != release ] && { [ "$check_failed" = true ] || [ "$production" = unknown ]; }; then
               echo
-              echo "What the deploy, sync and installer printed is in /var/log/severino-hq on the deploy host."
+              echo "The Deploy job's log says where it stopped. What the deploy, sync and installer printed is in /var/log/severino-hq on the deploy host."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 

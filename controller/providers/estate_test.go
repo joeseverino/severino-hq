@@ -216,8 +216,8 @@ func newEstate(t *testing.T, over ...replies) *estate {
 	e.declared = runtime.ControllerRegistry{
 		LoggingIn:         []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
 		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
-		CalendarFeeds:     runtime.CalendarFeedsPlan{Due: true, Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
-		GithubProfiles:    runtime.GitHubProfilePlan{Due: true, Accounts: []string{"example"}},
+		CalendarFeeds:     runtime.CalendarFeedsPlan{Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
+		GithubProfiles:    runtime.GitHubProfilePlan{Accounts: []string{"example"}},
 		DependencyUpdates: runtime.DependencyUpdatesPlan{Due: true, Owners: []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/app"}}}},
 	}
 	// The certificate an earlier renewal saved, where the estate says one.
@@ -526,6 +526,8 @@ func requestName(req *http.Request, sent []byte) string {
 			return named(name + "?pins=" + repository)
 		case query.Variables["pulls"] != nil:
 			return named(name + "?pulls=" + repository)
+		case query.Variables["main_0_0"] != nil:
+			return named(name + "?files=" + repository)
 		case query.Variables["kept"] != nil:
 			return named(name + "?history=" + repository)
 		}

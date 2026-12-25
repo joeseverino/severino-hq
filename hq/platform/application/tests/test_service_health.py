@@ -119,9 +119,9 @@ class ServiceHealthTests(TestCase):
             health = service.health
             steps = {row.label: row.health for row in part_rows(service, service.path.primary) if row.hop}
 
-        self.assertEqual((health.state, health.label), ("attention", "Out of date"))
-        self.assertTrue(health.detail.startswith("Health check passing when last read"), health.detail)
-        self.assertEqual(steps["Container"], ("Running when last read", "neutral"))
+        self.assertEqual((health.state, health.label), (None, "Not read"))
+        self.assertTrue(health.detail.startswith("Running when last read"), health.detail)
+        self.assertEqual(steps["Container"], ("Not read", "neutral"))
 
 
 class NameTests(SimpleTestCase):

@@ -75,7 +75,8 @@ lazy from .app_updates import (
 )
 lazy from .approval_review import ChangePreview, asked_with
 lazy from .approval_subjects import Change, every_call
-lazy from .automation_adoption import AdoptedProcedure
+lazy from .automation_heads import ahead_of_setup
+lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     queue_run,
 )
@@ -213,19 +214,27 @@ def releases_of(items: tuple[Container, ...]) -> dict[str, str]:
     }
 
 
-def carried_said(carried: Mapping[str, Mapping[str, Any]]) -> tuple[tuple[str, Answer], ...]:
+def carried_said(
+    carried: Mapping[str, Mapping[str, Any]], items: Iterable[Container] = ()
+) -> tuple[tuple[str, Answer], ...]:
     """What ``carried_by`` found, as facts say it: each commit by its subject,
-    linked, beside its app, and each app HQ cannot tell of, with why."""
+    linked, beside its app, said where a release of ``items`` applies it
+    ``ahead_of_setup``, and each app HQ cannot tell of, with why."""
 
+    ahead = set[str]().union(*(ahead_of_setup(normalized_hostname(item.machine.name)) for item in items))
     said = []
     for label in (APPLIES, UNDOES):
         each = tuple(
-            replace(declared_link(subject, page), detail=app)
+            replace(declared_link(subject, page), detail=str(dotted(app, "setup not applied" if page in ahead else "")))
             for app, commits in carried.get(label, {}).items()
             for page, subject in commits.items()
         )
         if each:
-            said.append((label, Answer(counted(len({commit.url for commit in each}), "commit"), each=each)))
+            pages = {commit.url for commit in each}
+            short = counted(len(pages), "commit")
+            if waits := len(pages.intersection(ahead)):
+                short = f"{short}, {counted(waits, 'setup not applied', 'setups not applied')}"
+            said.append((label, Answer(short, each=each)))
     if untold := carried.get(UNKNOWN):
         apps, why = tuple(map(Quoted, untold)), dotted(*dict.fromkeys(untold.values()))
         short = apps[0] if len(apps) == 1 else counted(len(apps), "app")
@@ -252,12 +261,14 @@ def releasing(items: tuple[Container, ...]) -> dict[str, Any]:
     return {"also": releases_of(also_released(items)), "commits": commits}
 
 
-def beside_said(bound: Mapping[str, Any]) -> str:
-    """What a press moves beside its app, as it is ``bound`` (``releasing``), in its one line; "" for nothing."""
+def beside_said(items: tuple[Container, ...], bound: Mapping[str, Any]) -> str:
+    """What a press that moves ``items`` moves beside them, as it is ``bound``
+    (``releasing``), in its one line; "" for nothing."""
 
     also = f"also releases {get_text_list(list(bound['also']), 'and')}" if bound.get("also") else ""
     carried = bound.get("commits") or {}
-    commits = (lower_first(f"{label} {answer.short}") for label, answer in carried_said(carried) if label != UNKNOWN)
+    said = carried_said(carried, items)
+    commits = (lower_first(f"{label} {answer.short}") for label, answer in said if label != UNKNOWN)
     return str(dotted(also, *commits, "some commits unknown" if carried.get(UNKNOWN) else ""))
 
 
@@ -277,7 +288,7 @@ def reached(items: tuple[Container, ...], bound: Mapping[str, Any] | None = None
     ]
     return (
         *(((ALSO, Answer(Quoted(get_text_list(released, "and")))),) if released else ()),
-        *carried_said(bound.get("commits") or {}),
+        *carried_said(bound.get("commits") or {}, items),
         *interrupts((*items, *others)),
     )
 
@@ -329,7 +340,7 @@ def reaching(shown: ChangePreview, held: Any, items: tuple[Container, ...]) -> C
     """``shown`` with what the run ``held`` ends in reaches, by what it bound."""
 
     facts = tuple(reach_fact(*said) for said in reached(items, held.baseline))
-    return replace(shown, facts=facts, beside=beside_said(held.baseline))
+    return replace(shown, facts=facts, beside=beside_said(items, held.baseline))
 
 
 def _shown(held: Any) -> ChangePreview:

@@ -123,10 +123,11 @@ same address:
 | Who asks | For what |
 |---|---|
 | The refresh button | every panel |
-| The dashboard, opening on a reading older than five minutes (`observations.glance.GLANCE_EVERY`), or on an ask that went unanswered | the due panels only (`scope=stale`) |
+| The dashboard, opening on a reading that is due again (`observations.glance.GLANCE_EVERY`), or on an ask that went unanswered | the due panels only (`scope=stale`) |
 
-Either way HQ records a credential-free `DashboardRefreshRequest` and rings the
-glance doorbell. That starts a glance pass, the only reader of a dashboard
+Either way the ask is stored on the panel's own row
+([Rows of a panel or a record](Derived-Facts.md#rows-of-a-panel-or-a-record)),
+which holds no credential, and the glance doorbell rings. That starts a glance pass, the only reader of a dashboard
 panel ([Units](Deployment.md#units)), and the controller derives target and
 connection from the machine graph. The browser follows that one request for a
 bounded interval and keeps no page-lifetime polling loop.
@@ -264,8 +265,8 @@ screen.
 A stale-controller finding derives the registered controller-refresh
 capability from its node. Running it rings the credential-free doorbell, and
 the controller still pulls and decides what is due. "Refresh" is that
-capability with a subject: a stored `ReadRequest` that HQ's `sweep-due` answer
-turns into the kinds read next ([API](API.md#refresh)).
+capability with a subject: what it names is due at once, and HQ's `sweep-due`
+answer turns that into the kinds read next ([API](API.md#refresh)).
 
 Analytics freshness has the same shape. A read site-day is a fact, HQ derives
 the missing windows, and the controller backfills them without a backfill
@@ -584,9 +585,9 @@ written. Whatever asks a derivation stands no
 longer than it does. The rules an extension keeps are in
 [Extensions](Plugins.md#derived-reads).
 
-**Asked again when the change lands.** The controller reports every few
-minutes while HQ is in use, and every report moves a revision the estate reads.
-The first request after each would otherwise derive while a person waits.
+**Asked again when the change lands.** The controller reports what each event
+and each opened page asks for, and every report moves a revision the estate
+reads. The first request after each would otherwise derive while a person waits.
 
 So every top-level question a page asks is remembered, with its arguments,
 context and seeded projection. What an agent, a job or the controller asks is
@@ -617,7 +618,7 @@ them up once its process answers for HQ
 ([Handing over](Deployment.md#handing-over)), so no pass is rung for before the
 bridge it asks is there. Whether a controller pass is due is one
 (`cadence.ring_when_due`): asked when a write to queued work, a managed record
-or a read request commits, when the moment the last ask named comes
+or a reading's next moment commits, when the moment the last ask named comes
 (`cadence.next_due`), and when a capability's write asks for it
 (`cadence.ask_soon`), so the request that wrote pays for none of it. Where no
 keeper runs (a management command, a test) the caller asks itself. The work
@@ -742,12 +743,12 @@ costs nobody:
 - **A reading of the outside world is the controller's.** It holds the
   credentials and the egress, and reads concurrently. The web side asks
   through `hq.platform.application.cadence.ask`, the one way HQ asks a worker
-  outside its process: it stores the read request and rings the doorbell
+  outside its process: it stores the ask on the reading's row and rings the doorbell
   once the write commits, and the capability runner rings each doorbell its
   handler asked for once (`cadence.ringing`). The reading arrives through the
   sweep's ingest. A
   reading whose provider rations calls keeps its own clock
-  (`ObservationSpec.every`): HQ tells the controller when it is due.
+  (`ObservationSpec.every`), and a pass reads it when its row is due.
   `github.profile` is the example (`hq/domains/control_plane/observations/github.py`); a reading's
   procedure is in [Derived Facts](Derived-Facts.md#readings).
 - **Long local work is a job** (`hq/domains/jobs/`): its own thread, progress
@@ -1204,15 +1205,12 @@ follow, each held by `controller/providers/github_spend_test.go`:
   whether each repository changed
   (`controller/providers/github_probe.go`). The controller reads in full only
   a repository whose answer moved from the fingerprint its held record was
-  read under, or one HQ's clock makes due. The clock is
-  `observations.github.FULL_READ_EVERY`, at a point in the hour of its own for
-  each repository (`hq/platform/application/github_repositories.py`). Every
+  read under, or one whose row is due, `observations.github.FULL_READ_EVERY`
+  after it was last read. Every
   pass asks the query, so a repository whose event never arrived is read at
   the next one, as an informer relists. A pass read only in part (an event
-  read of a repository, `ReadRequest.subject`, or any pass while events keep
-  the repositories current and their idle-interval clock has not run out)
-  reads in full what it names and what moved, and leaves the rest to the
-  pass that reads the kind in full. Any other repository is sent carried,
+  read of a repository, or any pass while events keep the repositories
+  current) reads in full what it names, what is due and what moved. Any other repository is sent carried,
   and HQ keeps its record
   (`ObservationSpec.from_last`). A conditional request would not do this job:
   GitHub's ETag follows the token's text, and every sweep mints a new token.
@@ -1820,7 +1818,7 @@ declared beside its playbook, in the repository the worker reads
 ([Declaring a playbook](#declaring-a-playbook)). HQ learns a repository's
 procedures by a scan, which proposes them as that repository's tip declares
 them, and runs one only once a person has adopted the proposal. Each procedure of the adopted commit is then an `AdoptedProcedure`
-(`hq/platform/application/automation_adoption.py`), stored as it is read, and
+(`hq/platform/application/automation_procedures.py`), stored as it is read, and
 `operation_registry` holds them by id. No extension supplies one, and the
 host's source names no procedure.
 
@@ -1846,7 +1844,7 @@ out of range is refused when it is built. What it holds, and why:
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
 | `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. A read that asks for no input and names a reading only a run takes (`read_by` `run`) is run by HQ itself on that reading's clock, on every machine it reaches, as the scheduled `automation.reads` job: the playbook keeps no schedule of its own. |
 | `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
-| `paths` | The files of its repository beyond its playbook and roles that its run reads, as GitHub Actions' `on.push.paths` writes them: globs of relative paths, `**` crossing directories, a leading `!` leaving out what an earlier one took, the last that matches deciding; `["**"]` by default | A commit that changes none of them, nor its playbook and roles, changes nothing it runs: it leaves the playbook as adopted, and one that changes none of them is no head for it to preview. It is left out of what a run binds to. |
+| `paths` | Files of its repository, as GitHub Actions' `on.push.paths` writes them: globs of relative paths, `**` crossing directories, a leading `!` leaving out what an earlier one took, the last that matches deciding; `["**"]` by default. With `previews_head`, the files whose change makes a commit a head to preview. Without it, what its run reads that HQ cannot tell by itself ([Adopting the playbooks](#adopting-the-playbooks)) | With `previews_head`, a commit that changes none of them is no head for it to preview, and they never ask for an adoption. A playbook whose paths take a file in the folder of an app its repository holds sets up what the apps stand on, so its apply goes on to release them; the default `**` takes every folder, so a playbook that sets up something else names its own paths. Without `previews_head`, a commit that changes none of them, nor what HQ binds by itself, leaves the playbook as adopted. It is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the playbook names.
 
@@ -1896,12 +1894,15 @@ reading of the repositories or a scan is stored, and as a playbook change is
 adopted or rejected, HQ queues a preview of it, as itself, at the head of the
 source's default branch, on the hosts it names, once for each head that changes one of its `paths` since the
 head it was last previewed at, as the scans of the two list their files
-(`automation_sources.preview_heads`). A head not yet scanned waits for its
+(`automation_heads.preview_heads`). A head not yet scanned waits for its
 scan, and the way stands on the head last previewed. The preview is the run in check mode,
-so it applies nothing. Every run of the playbook, however asked, is filed on
-its way at the revision it runs (`automation_sources.head_flow`), so the
+so it applies nothing. A commit that changes only what the playbook's host sets
+up takes that one press; one that changes what HQ's worker itself runs waits for
+an adoption first, and is previewed once that is decided ([Adopting the
+playbooks](#adopting-the-playbooks)). Every run of the playbook, however asked, is filed on
+its way at the revision it runs (`automation_heads.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
-after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
+after a failed one replaces it. Its way (`automation_heads.HEAD`, on the playbook's record)
 stands at Approve while that preview's `host.recap` says a task would change,
 or tells nothing of a machine the preview ran on (`host_recap.would_change`),
 and it is still a preview of the playbook as adopted now
@@ -1914,10 +1915,11 @@ that found nothing to change, that a newer one replaced, or whose playbook was
 adopted anew since is refused, wherever it is drawn or asked; one that could
 not tell is offered. The preview's page draws what each machine would change,
 and so does a held apply's, beside the commits it brings since the playbook
-last succeeded there (`automation_sources.commits_applied`).
+last succeeded there (`automation_heads.commits_applied`).
 
-The press approves the release of the commit's apps too, where the commit is of
-a repository that holds apps and some machine has one to release, or one HQ
+The press approves the release of the commit's apps too, where the playbook sets
+up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file
+in the folder of an app its repository holds) and the commit is of a repository that holds apps and some machine has one to release, or one HQ
 cannot tell of (`app_release_runs.release_of`). The release is a second run,
 of the one adopted playbook that applies app updates, and it is the way's last
 step, Release; a commit with nothing to release has no such step. What it
@@ -1930,7 +1932,7 @@ machines of each, and each commit the release applies, by app and machine.
 Any of them moving before the press stales the request. After it, the run
 hands the release on as approved (`Flow.hands`), and `APPLY.then` queues it
 once that run succeeds (`app_release_runs.after_setup`), as its requester and
-approver. The way ends there, its reason on the Release step and nothing
+approver. The way stops there, its reason on the Release step and nothing
 released, where:
 
 - the setup did not succeed, which its own step shows;
@@ -1939,7 +1941,10 @@ released, where:
 - whoever asked or approved may no longer run the release.
 
 A release that failed or was refused raises the way's finding until a later
-run leaves none of its commits to apply (`released_since`).
+run leaves none of its commits to apply (`released_since`), and an apply that
+failed until a later run of the playbook at that head succeeds. The way stays
+open for that run (`StepSpec.retried`), and ends as it was last said once a
+preview of another head replaces it (`automation_heads.previewing`).
 
 A request that would apply a head is held in that head's workflow, whichever
 command asks (`Change.flow`): the preview's apply, or a run of the playbook at
@@ -1948,8 +1953,10 @@ head needs none (`SequenceSpec.needs`), and each other request is settled
 stale (`approvals.overtake`). Its security properties: HQ asks by itself
 only for previews; an apply is a person's press, or an agent's held for one,
 and it runs only the playbook that was previewed, and after it only the release
-that press named; the revision a preview names is judged on the host, by whatever the
-playbook runs there.
+that press named; what HQ's worker runs is the playbook as adopted, whatever the
+head changes, so a change to it runs nowhere before an adoption; the revision a
+preview names is judged on the host, by whatever the playbook runs there, so a
+playbook that previews each head must refuse there a commit it does not trust.
 
 ### Checking a repository of playbooks
 
@@ -2291,7 +2298,8 @@ else is an update: a release Renovate's rules hold back has no state, raises
 nothing and counts nowhere. Where Renovate offers more than one, the card
 takes the lowest version (`app_updates.first_step`). The registry's reading
 vets that target, and a change of its tags asks the managing repository's run
-(`dependency_updates.ring_runs`). A repository that holds the app's directory but
+(`dependency_updates.ring_runs`), as a push to its default branch does while
+such a pull request is open (`dependency_updates.ring_pushed`). A repository that holds the app's directory but
 not the file the container runs from says so, and a container no repository
 holds keeps the upgrade plan's steps by hand. While something holds the press
 back, the card draws it unusable with that reason and the finding names the
@@ -2365,6 +2373,14 @@ branch's `history`, the newest `HISTORY_KEPT` commits HQ reads with the Compose
 part. The card links each by its subject. The hardening Fix's approval is bound to them
 too, and one landing before its checks pass ends the press unmerged. Where HQ has no released revision, or
 one older than that history, the card says the app's commits are unknown.
+
+A commit released before its machine was set up for it says "setup not
+applied" beside its app, on the card, the update's page and its row
+(`automation_heads.ahead_of_setup`): it changed the `paths` of a playbook that
+sets up what the apps stand on (`app_release_runs.sets_up_apps`), as the scans of it and its parent read them, and that
+playbook has neither succeeded there with it since nor previewed nothing to
+change. It is read as each is drawn and refuses nothing, and where a scan or an
+apply is missing, nothing is said.
 
 An image built on its host is classified once, where its standing is decided
 (`containers._built_here`): the machine's copy holds no registry digest, and
@@ -2669,8 +2685,10 @@ every machine's text of one run together is at most `PreviewText`'s
 `maxLength` bytes, each kept whole or left out whole and said. HQ keeps each
 on its machine's row of the run (`OperationHost.preview`), never in the
 result, so a list of runs never reads it; the `runs` read carries it whole,
-line by line, and the run's page draws it under Changes, folded at each
-header Ansible prints (`run_preview.MachinePreview`).
+line by line, and the run's page draws it under Changes as a list: each play
+that took a step a group, each step (a task, a handler) a row that opens onto
+what it wrote, and what the run wrote around them folded beneath
+(`run_preview.MachinePreview`).
 
 Their security property: a run
 states nothing about a machine it was not asked on. The worker drops what a
@@ -2713,7 +2731,7 @@ names of the `ansible.builtin.assert` tasks in `pre_tasks` and `post_tasks`.
 Its inputs are each listed role's argument spec, read through ansible-runner's
 `get_role_argspec` with the pinned configuration ([Declaring a
 playbook](#declaring-a-playbook)). The report (`SourceCatalog` in the bridge
-contract) also lists every file with its git object id, and each configuration,
+contract) also names each file the plays pull in, lists every file with its git object id, and each configuration,
 plugin, collection or variables directory Ansible would read past a playbook
 and its roles. It lists the commit's signature as GitHub verifies it, and each
 machine and privilege profile the worker has a login for ([The automation
@@ -2739,7 +2757,7 @@ reach only by a name a template computes is not read; a module in it that no
 shipped collection provides stops the run before its first task.
 
 HQ stores the report as it arrived, as a `SourceProposal` of the scan, and
-judges it each time it is read (`automation_adoption._procedures`), so the
+judges it each time it is read (`automation_procedures.judged_procedures`), so the
 verdict is always the running release's: each sidecar held to
 `ProcedureDeclaration` (`automation_inputs`), a second sidecar with the same
 id or one the API would name the same, and every other way a playbook falls
@@ -2758,10 +2776,27 @@ commands anew at its next request once another process adopts, with no
 restart.
 
 Each playbook of a catalog pins its own commit (`AdoptedProcedure.revision`),
-with the files it runs and the files of that commit no playbook runs that its
-`paths` take, each by its object id, so a commit that changes no file a
-playbook reads leaves it adopted, as Argo CD syncs nothing for a commit whose
-rendered manifests are unchanged. A run is handed its playbook's commit, and the worker checks
+with the files HQ's worker reads to run it, each by its object id, so a commit
+that changes none of them leaves it adopted, as Argo CD syncs nothing for a
+commit whose rendered manifests are unchanged. They are:
+
+- its sidecar, its playbook and every file of the roles its plays list;
+- each file its plays pull in that is written out by name (an import, an
+  include, `vars_files`), and every file of a role they pull in or depend on
+  (`ScannedProcedure.pulled_in`);
+- the files no playbook runs that its `paths` take or, for one that previews
+  each head, whose `paths` say which heads instead, `group_vars/` and
+  `host_vars/` beside the playbook, which Ansible loads by itself
+  (`automation_procedures._read_beyond`).
+
+A scan cannot see a file only a lookup names, a `src` outside the role, or a
+name a template computes: for a playbook that previews each head, put such a
+file in a role it lists, since a change to it elsewhere asks for no adoption
+and the worker goes on reading the one it was adopted with. A file HQ comes to
+know a playbook reads is adopted already where the commit it runs from holds it
+unchanged (`automation_adoption._bound_as`).
+
+A run is handed its playbook's commit, and the worker checks
 out that commit alone (`hq_runner.claim.bind`), so a file a newer commit
 changes, a role two playbooks share included, reaches only a playbook adopted
 from that commit. Adopting one playbook leaves every other as it was adopted,

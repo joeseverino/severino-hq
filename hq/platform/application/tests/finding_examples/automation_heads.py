@@ -1,5 +1,4 @@
 from contextlib import ExitStack
-from unittest import mock
 
 from django.utils import timezone
 
@@ -8,7 +7,7 @@ from hq.platform.core.testing import declare
 
 from ...automation_runs import APPLY
 from ..procedures import APP, AT_REVISION, manifest
-from . import Example, Examples, Raised, on
+from . import Example, Examples, Raised, answering, on
 
 PLAYBOOK = "example.host_apply"
 HEAD = "a" * 40
@@ -20,8 +19,8 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False) -> Ex
     adopted now unless ``outdated``. It runs on ``APP`` alone."""
 
     def given() -> ExitStack:
+        from ...automation_heads import head_flow
         from ...automation_runs import resource_key
-        from ...automation_sources import head_flow
         from ...instances import file_in
 
         adopted = manifest(id=PLAYBOOK, inputs=AT_REVISION, hosts=(APP,), previews_head=True)
@@ -52,14 +51,13 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False) -> Ex
             },
         )
         file_in(preview, head_flow(adopted, preview.input))
-        stack = ExitStack()
-        for name, value in (
-            ("automation_sources.operation_registry", {PLAYBOOK: adopted}),
-            ("automation_runs.operation_registry", {PLAYBOOK: adopted}),
-            ("automation_sources.source_head", HEAD),
-        ):
-            stack.enter_context(mock.patch(f"hq.platform.application.{name}", return_value=value))
-        return stack
+        return answering(
+            {
+                "automation_heads.operation_registry": {PLAYBOOK: adopted},
+                "automation_runs.operation_registry": {PLAYBOOK: adopted},
+                "automation_heads.source_head": HEAD,
+            }
+        )
 
     return Example(
         given=given,

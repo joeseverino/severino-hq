@@ -7,6 +7,8 @@ from typing import Annotated, Any, TypedDict
 
 from django.conf import settings
 
+from hq.domains.control_plane.observations.host import HostRehearsalRecord
+
 from .. import deploy_outcomes
 from ..absence import Absent, NotRead, Unreadable
 from ..card_items import Answer
@@ -17,6 +19,8 @@ from ..linked import Linked
 from ..quoted import Quoted
 from ..tables import Cell, Fact
 from ..tone import Phrase, Tone
+lazy from .. import hq_self
+lazy from ..facts import kept_by
 lazy from ..github_estate import repository_for
 lazy from ..plugins import installed_plugins
 lazy from ..routes import reverse
@@ -76,13 +80,17 @@ class Release:
     @property
     def runs_deployed(self) -> bool | None:
         """Whether this process runs the image of the release production runs,
-        by digest; None where the reading cannot tell: one read before this
-        release started, or while a deploy of this image has not ended."""
+        by digest, or, while its own container is not read, by the commit that
+        image was rehearsed as; None where the readings cannot tell: one read
+        before this release started, or while a deploy of this image has not ended."""
 
         repository = self.repository
         running = repository.running if repository is not None else None
-        if not self.digest or running is None or not (deployed := deploy_outcomes.digest(running)):
+        if running is None or not (deployed := deploy_outcomes.digest(running)):
             return None
+        if not self.digest:
+            rehearsal = kept_by(HostRehearsalRecord, "image").get(running.image)
+            return True if rehearsal is not None and rehearsal.revision == self.revision else None
         if self.digest == deployed:
             return True
         deploying = any(deploy_outcomes.digest(item) == self.digest and not item.ended for item in repository.releases)
@@ -182,6 +190,12 @@ def _vulnerabilities_read(standing: Any) -> bool:
 
 
 def release(container: Any) -> Release:
+    """What HQ runs, its image as ``container``, HQ's as read, says it: nothing
+    of the image where that is the container this process replaced."""
+
+    held = repository(container)
+    if container is not None and not hq_self.runs_in(container):
+        container = None
     standing = container.standing if container is not None else None
     read = _vulnerabilities_read(standing)
     return Release(
@@ -194,7 +208,7 @@ def release(container: Any) -> Release:
         vulnerabilities=standing.vulnerabilities if standing is not None and read else "",
         vulnerabilities_note=standing.vulnerabilities_note if standing is not None and read else "",
         vulnerabilities_unread=None if read else _unread(standing),
-        repository=repository(container),
+        repository=held,
         extensions=tuple((plugin.name, plugin.version) for plugin in installed_plugins()),
     )
 

@@ -99,7 +99,7 @@ class RecordingTests(TestCase):
         self.assertEqual(sweep("a/one", "b/three", refused=two), {"one": 2, "two": 1, "three": 2})
         self.assertEqual(sweep("a/one", "b/three", refused=two), {"one": 3, "two": 1, "three": 3})
         failed = {"ok": False, "error": "unreachable"}
-        self.assertEqual(sweep(**failed), {"one": 3, "two": 1, "three": 3})
+        self.assertEqual(sweep(refused=[("a", ""), ("b", "")], **failed), {"one": 3, "two": 1, "three": 3})
         self.assertEqual(sweep("b/three", refused=[("a", "")]), {"one": 3, "two": 1, "three": 5})
         self.assertEqual(sweep("b/three", refused=[("a", "")]), {"one": 3, "two": 1, "three": 6})
         self.assertEqual(sweep("a/one", "b/three", refused=two), {"one": 7, "two": 1, "three": 7})

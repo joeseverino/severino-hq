@@ -17,6 +17,7 @@ from typing import Any, override
 
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
+    RUNTIME_KIND,
     ContainerRecord,
     ImageRecord,
     RuntimeMount,
@@ -52,8 +53,8 @@ lazy from .. import domains, machines
 lazy from ..app_updates import builds, update_aim
 lazy from ..attestations import github_source, module_repository
 lazy from ..entity_links import EntityLink, container_link, entity_link
-lazy from ..facts import records_of
-lazy from ..freshness import Freshness, freshness
+lazy from ..facts import loaded, records_of, snapshots_of, speaks_now, stands
+lazy from ..freshness import Freshness, freshness, last_read
 lazy from ..github_estate import repository_for
 lazy from ..infrastructure import enabled_resources
 lazy from ..inventory import record_token
@@ -62,7 +63,7 @@ lazy from ..osv import grouped
 lazy from ..supply_chain import supply_chain_of
 lazy from ..web_addresses import web_url
 lazy from .hardening import hardening_of, help_for
-lazy from .usage import usage_of
+lazy from .usage import NO_SAMPLE, usage_of
 
 VULNERABLE = "vulnerable"
 BEHIND = "behind"
@@ -120,6 +121,8 @@ class Running(ContainerRecord):
     # Folded away on the machine's page. Still watched, still controllable,
     # this is about where it sits, not about whether HQ can act on it.
     hidden: bool = False
+    # It as last read, where it is not read now (``as_last_read``).
+    was: Running | None = None
 
     @classmethod
     def of(
@@ -136,21 +139,19 @@ class Running(ContainerRecord):
             }
         )
 
-    @classmethod
-    def unlisted(
-        cls,
-        spec: Mapping[str, Any],
-        observed_at: datetime | None,
-        watchers: Mapping[tuple[str, str], tuple[str, bool]],
-    ) -> Running:
-        """A declared container its machine's listing left out with every
-        other: what HQ knows of it is its name and when it was last listed."""
+    def as_last_read(self) -> Running:
+        """It once its connection stops answering for it: the state it was
+        read in and when, or the moment alone where HQ holds no state."""
 
-        said = say(t"Last listed {when(observed_at)}")
-        record = ContainerRecord.model_validate(spec)
-        return cls.of(record, observed_at, watchers).model_copy(
-            update={"state": ContainerState.UNLISTED, "status": said}
-        )
+        known = self.state is not ContainerState.UNKNOWN
+        read = say(t"{self.state} when last read, {when(self.observed_at)}") if known else last_read(self.observed_at)
+        return self.model_copy(update={"state": ContainerState.NOT_READ, "was": self, "status": read})
+
+    @property
+    def seen(self) -> Running:
+        """It as last read, now or before."""
+
+        return self.was or self
 
     @property
     def token(self) -> str:
@@ -165,10 +166,10 @@ class Running(ContainerRecord):
         Offering all three always means offering Start to something already
         running, whose only outcome is Docker answering "already started" a
         minute later in a job result. The state is right here; the buttons
-        should read it.
+        should read it: the last one read, where it is not read now.
         """
 
-        return ("stop", "restart") if self.state.running else ("start",)
+        return ("stop", "restart") if self.seen.state.running else ("start",)
 
 
 def container_watchers() -> dict[tuple[str, str], tuple[str, bool]]:
@@ -687,9 +688,17 @@ def _pulled() -> dict[tuple[str, str], ImageRecord]:
 
 @projected
 def _runtimes() -> dict[tuple[str, str], RuntimeRecord]:
-    """How each container is run, by ``(machine, container)``."""
+    """How each container is run, by ``(machine, container)``: what it uses
+    only while that is read now, since a sample is of its moment."""
 
-    return {(_machine_name(record.host), record.container): record for record in records_of(RuntimeRecord)}
+    return {
+        (_machine_name(record.host), record.container): record
+        if speaks_now(snapshot, record.through, record.part)
+        else record.model_copy(update=NO_SAMPLE)
+        for snapshot in snapshots_of(RUNTIME_KIND)
+        if stands(snapshot)
+        for record in loaded(snapshot, RuntimeRecord)
+    }
 
 
 @projected

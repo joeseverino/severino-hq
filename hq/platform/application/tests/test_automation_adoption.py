@@ -19,7 +19,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.core.models import AuditLog
 
-from ..automation_adoption import REJECT, refusals
+from ..automation_adoption import REJECT, judged, refusals
 from ..automation_sources import queue_scan
 from ..capabilities import capability_spec, enveloped, run_capability
 from ..machines import Machine
@@ -277,6 +277,22 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         )
         self.assertEqual(self.waiting(newer), {"example.other": "changed"})
 
+    def test_a_role_a_play_pulls_in_is_adopted_with_it_and_waits_only_once_a_commit_changes_it(self):
+        """Even one another playbook lists, and one its scan first names after
+        it was adopted with it."""
+
+        lists, pulls = sharing("lists"), procedure("pulls", paths=["playbooks/group_vars/**"])
+        self.adopt(self.proposed(catalog(lists, pulls)))
+        pulls = {**pulls, "pulled_in": [self.ROLE]}
+
+        def waiting(revision: str, **found: Any) -> list[str]:
+            return [
+                each.key for each in judged(self.proposed(catalog(lists, pulls, revision=revision, **found))).changes
+            ]
+
+        self.assertEqual(waiting(SECOND), [])
+        self.assertEqual(waiting("3" * 40, moved={self.ROLE: MOVED}), ["example.lists", "example.pulls"])
+
     def test_a_rejected_playbook_stays_as_adopted_and_adopting_all_leaves_it(self):
         from ..automation_sources import standing
 
@@ -348,9 +364,32 @@ class ReadAgainTests(AdoptionTestCase):
         self.assertTrue(answer["adopted"], answer)
         self.assertFalse(self.runs.exists())
 
+    def test_a_playbook_previewed_at_each_head_waits_for_an_adopt_only_where_the_worker_reads_a_change(self):
+        """Its commits are judged and played on the host, so one that changes
+        nothing the worker runs or loads waits for its preview's approval alone."""
+
+        previewed = taking("revision", previews_head=True)
+        head = patch("hq.platform.application.automation_heads.source_head", return_value=FIRST)
+        with self.machines, head as at:
+            self.adopt(self.proposed(catalog(previewed)))
+            for revision, path, waits in (
+                ("2" * 40, "roles/journal/tasks/main.yml", False),
+                ("3" * 40, "group_vars/all.yml", False),
+                ("4" * 40, "playbooks/group_vars/all.yml", True),
+                ("5" * 40, "roles/check/tasks/main.yml", True),
+                ("6" * 40, "playbooks/check.yml", True),
+            ):
+                with self.subTest(path):
+                    at.return_value = revision
+                    proposal = self.proposed(catalog(previewed, revision=revision, moved={path: MOVED}))
+                    changed = [change.key for change in judged(proposal).changes]
+                    self.assertEqual(changed, ["example.check"] if waits else [])
+                    self.assertEqual(self.runs.filter(input__parameters__revision=revision).exists(), not waits)
+        self.assertEqual(self.adopted(), [FIRST])
+
     def test_deciding_a_playbooks_change_previews_its_head_as_hq(self):
         previewed = taking("revision", previews_head=True)
-        with self.machines, patch("hq.platform.application.automation_sources.source_head", return_value=SECOND):
+        with self.machines, patch("hq.platform.application.automation_heads.source_head", return_value=SECOND):
             self.adopt(self.proposed(catalog(previewed)))
             newer = taking("revision", previews_head=True, timeout_seconds=90)
             waiting = self.proposed(catalog(newer, revision=SECOND))

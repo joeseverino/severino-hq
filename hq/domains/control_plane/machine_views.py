@@ -10,7 +10,7 @@ from django.utils.text import get_text_list
 from django.views.generic import TemplateView
 
 from hq.platform.application.action_links import Press
-from hq.platform.application.containers.state import ContainerCount
+from hq.platform.application.containers.state import ContainerCount, ContainerState
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
@@ -64,7 +64,7 @@ lazy from hq.platform.application.tailnet import declaration, may_reach, ports, 
 lazy from hq.platform.application.tailnet_device_findings import approval_of
 lazy from hq.platform.application.tone import Phrase, Tone
 
-from .container_tables import machine_containers
+from .container_tables import last_reads, machine_containers
 from .models import ManagedResource, OperationRequest
 from .names import normalized_hostname
 from .provider_adapters.declarations import MACHINE_KIND
@@ -93,8 +93,7 @@ class MachineListView(RecordListMixin, TemplateView):
         "tone",
         "reached_by",
         "troubled",
-        "containers.name",
-        "running",
+        "containers.state",
         "containers_visible",
         "hostnames",
         "presence.online",
@@ -130,10 +129,11 @@ def _machine_cells(item: Mapping[str, Any]) -> tuple[Cell, ...]:
     roles = Listed(*(Cell.chip(role["label"], role["detail"]) for role in item["roles"]), join="spaced")
     name = Cell.of(entity_link("machine", item["name"]))
     troubled = item["troubled"]
-    containers = Cell(ContainerCount(item["running"], len(item["containers"])).said) if item["containers"] else Cell()
+    counted_here = ContainerCount.of(ContainerState(each["state"]) for each in item["containers"])
+    containers = Cell(counted_here.said) if item["containers"] else Cell()
     serves = Listed(*(Cell.of(entity_link("service", hostname)) for hostname in item["hostnames"]))
     presence = item.get("presence") or {}
-    since = moment(presence.get("last_seen")) if presence and not presence.get("online") else None
+    since = moment(presence.get("last_seen")) if presence and presence.get("online") is False else None
     return (
         replace(name, parts=roles, lines=quiet(item["role"])),
         Cell(
@@ -492,7 +492,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         "Read through"), then where it answers and what else it is called."""
 
         record, presence = self.record, self.record["presence"]
-        last = presence["last_seen"] if presence and not presence["online"] else None
+        last = presence["last_seen"] if presence and presence["online"] is False else None
         unread = say(t"no connection reads it{'' if record['declaration'] else Phrase('; another record names it')}")
         shown = record["header_addresses"]
         return (
@@ -567,7 +567,9 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         return Section(
             "Containers",
             (shown, Section("Hidden", folded, folded=True)),
-            aside=docker,
+            aside=Listed(
+                docker, *(age for _through, age in last_reads(each.running for each in held["items"].values()))
+            ),
             problems=self.by_part.get(CONTAINERS_CARD, ()),
         )
 

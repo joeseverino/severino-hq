@@ -42,7 +42,7 @@ def _offline(_estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for machine in estate_reading().machines:
         presence = machine.presence
-        if presence is None or presence.online or presence.personal or not _holds_something(machine):
+        if presence is None or presence.online is not False or presence.personal or not _holds_something(machine):
             continue
         seen = moment(presence.last_seen)
         if seen is None or seen.year < 2000 or not reached(seen + OFFLINE_AFTER):

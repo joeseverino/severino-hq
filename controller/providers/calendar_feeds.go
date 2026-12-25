@@ -75,12 +75,11 @@ func (r *Registry) admitCalendarFeeds() {
 	r.readsOnlyHeld(runtime.ResourceKindCalendarFeed, func() bool { return len(r.Feeds.Feeds) > 0 })
 }
 
-// calendarFeeds reads every feed the plan names, when the plan says they are
-// due. A feed that cannot be read is refused on its own, by its record's key,
+// calendarFeeds reads every feed the plan names. A feed that cannot be read is refused on its own, by its record's key,
 // and HQ keeps its last events; the rest are read.
 func (r *Registry) calendarFeeds(ctx context.Context) ([]runtime.CalendarFeedRecord, error) {
 	plan := r.Feeds
-	if !plan.Due || len(plan.Feeds) == 0 {
+	if len(plan.Feeds) == 0 {
 		return nil, errCarried
 	}
 	now := r.Now()

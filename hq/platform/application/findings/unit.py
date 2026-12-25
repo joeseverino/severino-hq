@@ -119,8 +119,8 @@ class UnitState(ReadingRow):
     # "yes" for a service HQ does not ship, read because systemd restarted it
     # or holds it as failed.
     foreign: str = ""
-    # The units it cannot start without, and what HQ's own program last told
-    # systemd of it, such as why its run failed.
+    # The units it cannot start without, and what the program of a unit HQ
+    # ships or the operator wrote last told systemd, such as why its run failed.
     requires: tuple[SystemdName, ...] = ()
     status: str = ""
 
@@ -356,7 +356,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=UNIT_KIND,
                 claim=f"{unit.named} failed",
                 crossed=_RUNS_AGAIN if unit.unit in scheduled or not again else _STAYS_DOWN,
-                # What HQ's own program said as the run failed, where it said it.
+                # What the unit's program said as the run failed, where the reading keeps it.
                 gist=_why(unit) if unit.status else _not_run_since(node.label, unit),
                 evidence=(
                     ("Job", unit.unit.said),
@@ -410,7 +410,7 @@ def _any_failed(estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 def _why(unit: UnitState) -> Quoted:
-    """Why the unit's last run failed, as HQ's own program told systemd."""
+    """Why the unit's last run failed, as its program told systemd."""
 
     return Quoted(ended(capfirst(unit.status)))
 

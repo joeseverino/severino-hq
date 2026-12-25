@@ -13,11 +13,13 @@ from typing import Any
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from jsonschema import Draft202012Validator, FormatChecker
 
 from hq.domains.control_plane.bridge_actions import DECLARED
 from hq.domains.control_plane.bridge_contract import contract
-from hq.domains.control_plane.models import DashboardConfiguration, DashboardRefreshRequest, OperationRequest
+from hq.domains.control_plane.models import DashboardConfiguration, OperationRequest
+from hq.platform.application import reading_due
 from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
 from hq.platform.application.glance import panel_specs
 from hq.platform.application.infrastructure import managed
@@ -103,8 +105,9 @@ class AnswerTests(TestCase):
 
     def test_every_action_answers_as_its_contract_says(self):
         managing_everything()
-        DashboardConfiguration.objects.create(weather_point=EXAMPLES["glance"][0]["weather"]["point"])
-        DashboardRefreshRequest.objects.create(panel_id="weather")
+        point = EXAMPLES["glance"][0]["weather"]["point"]
+        DashboardConfiguration.objects.create(weather_point=point)
+        reading_due.ask_once("nws.forecast", point, timezone.now())
         declare_targets()
         certificate = declare("example-wildcard", "tls.certificate", certificate_spec())
         declare("example-uploaded", "tls.uploaded_certificate", {"certificate_name": "example", "install_on": ["edge"]})
@@ -145,7 +148,6 @@ class AnswerTests(TestCase):
             with self.subTest(action=action):
                 answers[action] = bridge_client.call(action, payloads.get(action), **query)
         self.assertIn("verification", answers["claim"], "a certificate's work carries how it is verified")
-        self.assertIn("age_seconds", answers["sweep-due"], "the sweep above it is the last")
 
     def test_the_contract_names_every_glance_panel(self):
         # The weather panel is declared only once a point is configured.

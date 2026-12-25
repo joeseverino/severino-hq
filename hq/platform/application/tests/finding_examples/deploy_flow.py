@@ -121,7 +121,14 @@ EXAMPLES = (
                 deploy("Compose stalled", severity=Tone.SERIOUS),
             ),
             # A rehearsal that refused the release, which leaves the deploy behind it waiting.
-            raising(rehearsed("fail"), deploy("Rehearsal failed", severity=Tone.SERIOUS)),
+            raising(
+                rehearsed("fail"),
+                replace(
+                    deploy("Rehearsal failed", severity=Tone.SERIOUS),
+                    gist="Database migration: failed after 4 seconds.",
+                    reason="The deploy refused the release and left production as it was.",
+                ),
+            ),
             # Its run failing main is what follows from it, said beneath it.
             raising(
                 rehearsed("fail", failing=True),

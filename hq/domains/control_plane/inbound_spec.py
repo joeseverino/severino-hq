@@ -284,6 +284,12 @@ class InboundSpec:
     # event can change, by the event as ``events`` names it: one that does is
     # stored and makes nothing due.
     settled: Mapping[str, Callable[[str], bool]] = field(default_factory=dict)
+    # What an event's fact starts beside its reads, by the event as ``events``
+    # names it: handed its subject, what the fact is about and the fact.
+    starts: Mapping[str, Callable[[str, str, Mapping[str, str]], None]] = field(default_factory=dict)
+    # A reading only some of its events change, by its kind: whether one with
+    # this name, subject and fact does, whatever else its fact asks.
+    where: Mapping[str, Callable[[str, str, Mapping[str, str]], bool]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.events or not all(self.events.values()):
@@ -292,8 +298,10 @@ class InboundSpec:
             raise ValueError("An inbound declaration words each event it takes, and only those.")
         if not set(self.facts) <= set(self.events) or (self.facts and not self.path):
             raise ValueError("A fact is a declared event's, read from a body the Worker receives.")
-        if not set(self.complete) <= {kind for kinds in self.events.values() for kind in kinds}:
-            raise ValueError("An inbound declaration is complete only for readings its events name.")
+        if not set(self.starts) <= set(self.facts):
+            raise ValueError("An inbound declaration starts work on a fact it reads.")
+        if not {*self.complete, *self.where} <= {kind for kinds in self.events.values() for kind in kinds}:
+            raise ValueError("An inbound declaration says more only of readings its events name.")
         named = (self.event_header, self.event_pointer)
         route = (self.path, self.scheme, self.secret_binding, self.max_body_bytes)
         if any((*route, *named)) and not (all(route) and sum(map(bool, named)) == 1):
@@ -324,13 +332,21 @@ class InboundSpec:
         action = event.removeprefix(entry).removeprefix(".").replace("_", " ")
         return Phrase(f"{words} {action}" if action else words, tone)
 
-    def reads(self, event: str, fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:
-        """The readings ``event`` makes due; none for one HQ does not take,
-        or one with a fact, which only draws unless what ``fact`` says asks.
-        One whose body told no fact draws nothing, so it asks."""
+    def reads(self, event: str, subject: str = "", fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+        """The readings ``event`` of ``subject`` makes due; none for one HQ
+        does not take, or one with a fact, which only draws unless what
+        ``fact`` says asks. One whose body told no fact draws nothing, so it
+        asks. A reading ``where`` holds is due by that alone."""
 
-        told = self.facts.get(entry := self.declared(event))
-        return self.events[entry] if entry and (told is None or not fact or told.asks(fact)) else ()
+        if not (entry := self.declared(event)):
+            return ()
+        told, said = self.facts.get(entry), fact or {}
+        asks = told is None or not said or told.asks(said)
+        return tuple(
+            kind
+            for kind in self.events[entry]
+            if (self.where[kind](entry, subject, said) if kind in self.where else asks)
+        )
 
     def settles(self, event: str, subject: str) -> bool:
         """Whether what HQ last read of ``subject`` already holds all ``event`` can change."""

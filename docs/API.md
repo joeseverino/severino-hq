@@ -394,27 +394,23 @@ or every connection alone:
 An unknown ref is `not_found`, an unknown kind `invalid_input`. It needs
 `manage_infrastructure`.
 
-The request is stored as a `ReadRequest` and audited against its connection.
-It makes the controller's `sweep-due` answer due, whatever the cadence says.
-Its `read` says what the pass reads of the kinds: `every_kind`, or else only
-`kinds`, such as the kinds requests force when only they make it due, and in
-`subjects` each kind read only for what of it was asked (a repository).
-`steps` names what the pass does beside reading kinds (probing the
-connections, reading analytics), each due on the sweep's clock whatever kinds
-the pass reads, and the connections whenever a request names one.
+The request makes the rows of what it names due at once
+([Rows of a controller's pass](Derived-Facts.md#rows-of-a-controllers-pass)),
+and is audited once, against its connection. The controller's `sweep-due`
+answer says what the rows due then have it read: in `kinds` each kind, in
+`subjects` what of a kind was asked for by itself (a repository), and in
+`steps` what the pass does beside reading kinds (probing the connections,
+reading analytics).
 A kind an inbound declaration keeps current (`InboundSpec.complete`) while
-its channel is heard is read only in part, for nothing asked, until the idle
-interval has passed since a pass reported it read in full: its provider reads
-what its change probe says moved (a repository's), so a delivery that never
-arrived is read at the next pass, and a page opened asks nothing for it. A
-read an event asked for, of one repository, or a whole read that failed,
-leaves that clock running.
+its channel is heard is due only after the idle interval, and a page opened
+asks nothing for it. Of the repositories every pass still asks which moved, so
+one whose delivery never arrived is read at the next pass.
 
-A request is answered once a pass that began after it has read each forced
-reading, failed to, or found nothing newer than HQ holds, and the reading's
+A request is answered once a pass that began after it has read each reading it
+made due, failed to, or found nothing newer than HQ holds, and the reading's
 age moves only where it was read. One whose read an operation overtook, or
-that had nowhere to hand a due run off to, still waits
-(`read_requests.ReadMoments`). It stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
+that had nowhere to hand a due run off to, still waits. A page says it went
+unanswered after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
 `POST /infrastructure/connections/read/`, a `connection_ref` or `kind`
 parameter for each subject; a GET is refused.
 

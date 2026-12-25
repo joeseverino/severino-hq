@@ -1,6 +1,9 @@
 """What changing or losing each hop on a service's path would mean."""
 
-from .path_model import Hop
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .path_model import Hop
 
 # What changing or losing a hop does to the name, by step.
 _CONSEQUENCES = {

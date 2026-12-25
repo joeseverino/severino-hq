@@ -224,7 +224,8 @@ class ServiceFacet:
 
     @property
     def state(self) -> str:
-        """``good``, ``attention`` or ``serious``: blank when nothing supplies it.
+        """``good``, ``attention`` or ``serious``: blank when nothing supplies
+        it, or when what does is not read now.
 
         Blank rather than a state, because an absence is not a health reading.
         Coloring "no certificate declared" as a failure would claim HQ had
@@ -237,7 +238,9 @@ class ServiceFacet:
         states = {claim.health["state"] for claim in self.claims}
         if "degraded" in states:
             return Tone.SERIOUS
-        return Tone.ATTENTION if states - {"healthy"} else Tone.GOOD
+        if states - {"healthy", "unread"}:
+            return Tone.ATTENTION
+        return "" if "unread" in states else Tone.GOOD
 
 
 def zone_holding(hostname: str, zones) -> str:

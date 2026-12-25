@@ -71,7 +71,7 @@ class ProviderInventory(TimestampedModel):
     observed_at = models.DateTimeField(null=True, blank=True)
     # When its provider was last asked, answered or not, never later than
     # the read itself, so nothing asked after a read takes it for an answer
-    # (``application.read_requests.ReadMoments``). ``observed_at`` is this
+    # (``application.read_requests``). ``observed_at`` is this
     # moment of the last read that answered.
     read_at = models.DateTimeField(default=timezone.now)
     controller_id = models.CharField("controller ID", max_length=160, blank=True)
@@ -117,7 +117,15 @@ class ProviderInventory(TimestampedModel):
         ``observed_at`` is the kind's, which a refusal of the record's own
         connection, or of its part of it, moves on without it."""
 
-        return record.read or self.read_through(record.through, str(getattr(record, record.WITHIN, "") or ""))
+        return record.read or self.read_through(record.through, record.part)
+
+    def answered(self, connection_ref: str, within: str = "") -> bool:
+        """Whether the last try answered for a connection, or one part of it.
+        What is held of one it did not answer for is as of ``read_through``,
+        and says nothing of now."""
+
+        held = self._held_since
+        return self.reachable and not {(connection_ref, within.lower()), (connection_ref, "")} & held.keys()
 
     def read_through(self, connection_ref: str, within: str = "") -> datetime | None:
         """When what is held of a connection, or of one part of it, was read."""

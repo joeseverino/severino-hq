@@ -16,7 +16,15 @@ lazy from hq.platform.application.ui import counted
 from ..provider_spec import SharedValue
 from .contract import ObservationRecord, ObservationSpec, Stamp
 from .join_keys import Address, MachineName, PublicKey
-from .portainer import CONTAINER_KIND, ENVIRONMENT_KIND, IMAGE_KIND, RUNTIME_KIND
+from .portainer import (
+    CONTAINER_KIND,
+    ENVIRONMENT_KIND,
+    IMAGE_KIND,
+    NETWORK_KIND,
+    RUNTIME_KIND,
+    STACK_KIND,
+    VOLUME_KIND,
+)
 
 
 class HostFirewallRecord(ObservationRecord):
@@ -186,8 +194,8 @@ class HostRenderStatusRecord(ObservationRecord):
 # the repository for a unit it ships and by another package for a service read
 # because it restarts, so it is admitted only as printable ASCII on one line,
 # without a slash or an equals sign, so no path or assignment can stand in it.
-# A status is the other: what HQ's own program says as it fails, kept for the
-# units the repository ships alone.
+# A status is the other: what a unit's program says as it fails, kept for the
+# units the repository ships and those the machine's operator wrote.
 # The controller reads each pattern from this record's schema in the bridge
 # contract and checks it first. A name may carry systemd's \xNN escape, which
 # a unit named for a path uses for a dash in it (run-a\x2db.mount).
@@ -197,10 +205,11 @@ UNIT_INSTANT = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
 UNIT_NAME_LENGTH = 255
 UNIT_TEXT = r"^[ -.0-<>-~]+$"
 UNIT_TEXT_LENGTH = 120
-# What HQ's own program said as it failed (sd_notify STATUS=): one line of
+# What a unit's program said as it failed (sd_notify STATUS=): one line of
 # printable ASCII, which may name the image or directory it found missing
 # and never assigns a value. The controller keeps it only for a unit the
-# repository ships.
+# repository ships or one whose file is the operator's own (``operators`` in
+# controller/host/unitstate.go).
 UNIT_STATUS = r"^[ -<>-~]+$"
 UNIT_STATUS_LENGTH = 400
 # The most units one unit can require that HQ keeps.
@@ -253,7 +262,7 @@ class HostUnitRecord(ObservationRecord):
     these properties of the units the repository ships and of each other
     service systemd has restarted, and the controller reports no other. Each string is a unit name, one of systemd's state words,
     an instant in UTC, the unit file's own title for a person to read, or
-    what HQ's own program said of a shipped unit as it failed; none is a
+    what the program of a unit HQ ships or the operator wrote said of it; none is a
     command line or an environment, and only that last may name a path.
     """
 
@@ -332,7 +341,8 @@ class HostUnitRecord(ObservationRecord):
     status: OptionalUnitStatus = Field(
         default="",
         description=(
-            "StatusText: what a unit the repository ships last told systemd of itself, such as why its run failed. "
+            "StatusText: what a unit the repository ships, or one the machine's operator wrote, last told systemd "
+            "of itself, such as why its run failed. Left out for any other. "
             "systemd keeps it until the unit next starts."
         ),
     )
@@ -747,10 +757,11 @@ OBSERVATIONS = (
 # with its result after a dot, and a container that changed, with Docker's
 # action after a dot.
 UNIT_JOB = "unit.job"
-# What a container's change on a machine makes due: the list, each one's
-# inspect and the images pulled, since a sweep of only the environments reads
-# none of them again.
-CONTAINER_CHANGED = (ENVIRONMENT_KIND, CONTAINER_KIND, RUNTIME_KIND, IMAGE_KIND)
+# What a container's change on a machine makes due: every reading of what a
+# machine's Docker holds, since a container comes with its networks, its
+# volumes and its project. Beside the list and each one's inspect the last
+# three cost two requests a machine and one for the projects.
+CONTAINER_CHANGED = (ENVIRONMENT_KIND, CONTAINER_KIND, RUNTIME_KIND, IMAGE_KIND, NETWORK_KIND, VOLUME_KIND, STACK_KIND)
 DOCKER_CONTAINER = "docker.container"
 # A job of the dependency run's unit that ended, told apart from any other so
 # its end reads the run's outcome at once (``controller/host/renovate.go``).

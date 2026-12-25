@@ -6,7 +6,7 @@ from unittest.mock import patch
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import CapabilityRule, DashboardRefreshRequest
+from hq.domains.control_plane.models import CapabilityRule
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence
 from hq.platform.application.action_items import set_aside
@@ -18,6 +18,7 @@ from hq.platform.application.dashboard import offered_rows, work_queue
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.findings.model import Finding, Level, opens
 from hq.platform.application.findings.steps import Do, OfferedPress
+from hq.platform.application.inventory_testing import asked_kinds
 from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.application.plugins import gather_attention
 from hq.platform.application.security import Capability, Principal, cli_principal
@@ -84,7 +85,7 @@ class DashboardQueueTests(SignedInTestCase):
         (refresh,) = [each for each in select(queue, "formaction") if each.attrs["formaction"].startswith(read)]
         self.assertIn("kind=github.repository", refresh.attrs["formaction"])
         self.assertFalse([href for href in hrefs(queue) if href.startswith(read)])
-        self.assertFalse(DashboardRefreshRequest.objects.exists())
+        self.assertEqual(asked_kinds(), [])
         # What it recommends finds it.
         found = self.client.get("/action-items/", {"q": "Reconcile the bill"})
         self.assertContains(found, "Check the reading")
