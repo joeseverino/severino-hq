@@ -531,6 +531,8 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
     published = _published().get(image.name)
     digest = image.digest or _pulled_as(image, pulled.digests if pulled else (), "digest")
     attested = _digests().get(f"{image.name}@{digest}") if digest else None
+    base = _bases().get((host, container)) if attested and not attested.packages else None
+    listed = f"{base.name}@{base.digest}" if base else f"{image.name}@{digest}"
     upstream_name, source_from = source_of(image, published, attested, _declared_sources().get((host, container), ""))
     upstream = _upstreams().get(upstream_name) if upstream_name else None
     matched, unmatched = _advisories(tag, upstream)
@@ -548,7 +550,9 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
         source=f"https://github.com/{upstream_name}" if upstream_name else "",
         source_from=source_from,
         attested=attested,
-        checked=_checked().get(f"{image.name}@{digest}") if digest else None,
+        checked=_checked().get(listed),
+        base=base,
+        base_attested=_digests().get(listed) if base else None,
         unread=published.unread if published else "",
         read_at=published.read_at if published else None,
         upstream_read_at=upstream.read_at if upstream else None,
@@ -574,6 +578,17 @@ def stacks() -> dict[tuple[str, str], str]:
 
     return {
         (_machine_name(record.host), record.name): record.stack for record in records_of(ContainerRecord) if record.name
+    }
+
+
+@projected
+def _bases() -> dict[tuple[str, str], ImageRef]:
+    """The image each container's image says it was built on, by ``(machine, container)``."""
+
+    return {
+        (_machine_name(record.host), record.name): base
+        for record in records_of(ContainerRecord)
+        if record.name and (base := ImageRef.parse(record.base)) is not None and base.digest
     }
 
 

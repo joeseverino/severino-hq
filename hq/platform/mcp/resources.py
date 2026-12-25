@@ -100,7 +100,7 @@ VIEWS = {
             "HQ",
             (
                 "HQ itself: its release, where it runs, its jobs and its open problems. "
-                "The `health` resource says whether it answers, and the `status-brief` prompt sums up both."
+                "The `health` resource says whether it answers, and the `status-brief` prompt asks for both."
             ),
             hq_itself,
             READS,

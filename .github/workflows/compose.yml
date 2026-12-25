@@ -185,13 +185,53 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/$GITHUB_REPOSITORY/composition:pr-$HEAD_SHA"
+          # Read apart: a read that fails inside an argument would compose no extension.
+          references=$(cat build/composition/references)
           docker build -f composition/Dockerfile \
-            --build-arg HQ_IMAGE="$HQ_IMAGE" \
-            --build-arg RUNNER_IMAGE="$RUNNER_IMAGE" \
-            --build-arg SEVERINO_HQ_PLUGIN_REFERENCES="$(cat build/composition/references)" \
+            --build-arg HQ_IMAGE="${HQ_IMAGE:?}" \
+            --build-arg RUNNER_IMAGE="${RUNNER_IMAGE:?}" \
+            --build-arg SEVERINO_HQ_PLUGIN_REFERENCES="$references" \
             --build-arg HQ_REVISION="$HEAD_SHA" \
+            --label "org.opencontainers.image.base.name=${HQ_IMAGE%@*}" \
+            --label "org.opencontainers.image.base.digest=${HQ_IMAGE#*@}" \
             -t "$image" .
           echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      # The scan's vulnerability database, which CI's Caches job keeps by the day.
+      - name: Restore the vulnerability database
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/trivy
+          key: cache-trivy-${{ github.run_id }}
+          restore-keys: cache-trivy-
+      - uses: ./.github/actions/host-tool
+        with:
+          host: .
+          tool: trivy
+      # The boot and the scan run beside the suite, which takes minutes. Each is
+      # a background step rather than part of one `parallel` group, so it stays a
+      # step of its own to the tests that read this file.
+      - name: The composed image comes up healthy
+        background: true
+        # As production boots it, before anything is published: the suite
+        # runs the code, this runs the container.
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: tools/pipeline/image-health.sh "$IMAGE"
+
+      - name: Scan the composed image and the worker's
+        background: true
+        # A finding is named by its ID, never by the package table
+        # (mise-tasks/image/trivy).
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+          RUNNER_IMAGE: ${{ inputs.runner-image }}
+          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+          # Trivy is the one tool this task runs, installed above.
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: |
+          set -euo pipefail
+          for image in "$IMAGE" "$RUNNER_IMAGE"; do mise run image:trivy "$image"; done
 
       - name: Verify the composition as one application
         # Each extension's own checks prove it against the host in isolation.
@@ -205,36 +245,9 @@ jobs:
           IMAGE: ${{ steps.build.outputs.image }}
         run: tools/pipeline/composed-suite.sh "$IMAGE"
 
-      - name: The composed image comes up healthy
-        # As production boots it, before anything is published: the suite above
-        # runs the code, this runs the container.
-        env:
-          IMAGE: ${{ steps.build.outputs.image }}
-        run: tools/pipeline/image-health.sh "$IMAGE"
-
-      # The scan's vulnerability database, which CI's Caches job keeps by the day.
-      - name: Restore the vulnerability database
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.cache/trivy
-          key: cache-trivy-${{ github.run_id }}
-          restore-keys: cache-trivy-
-      - uses: ./.github/actions/host-tool
-        with:
-          host: .
-          tool: trivy
-      - name: Scan the composed image and the worker's
-        # A finding is named by its ID, never by the package table
-        # (mise-tasks/image/trivy).
-        env:
-          IMAGE: ${{ steps.build.outputs.image }}
-          RUNNER_IMAGE: ${{ inputs.runner-image }}
-          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
-          # Trivy is the one tool this task runs, installed above.
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
-        run: |
-          set -euo pipefail
-          for image in "$IMAGE" "$RUNNER_IMAGE"; do mise run image:trivy "$image"; done
+      # Before the push, and before a failure's logs are sealed.
+      - name: The boot and the scan passed
+        wait-all:
 
       # Under a tag no release is named by, and unsigned: Sign makes it what
       # its run may make it, once the extensions' checks passed too.
@@ -287,16 +300,21 @@ jobs:
           set -euo pipefail
           tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:$HEAD_SHA"
           echo "Composed \`$IMAGE\`." >> "$GITHUB_STEP_SUMMARY"
-      - name: Sign each image and attest its SBOM
+      - name: Sign each image
+        # The worker's first, so a signed composition never pins an unsigned one.
+        run: |
+          set -euo pipefail
+          for image in "${RUNNER_IMAGE:?}" "$IMAGE"; do cosign sign --yes "$image"; done
+      - name: Attest each image's SBOM
         # What each holds, as Trivy reads it (Debian packages, Python
         # distributions, extensions included, each Go binary's modules), in
         # CycloneDX, signed by the same identity as the image and stored beside
-        # it. Trivy needs no vulnerability database for it. The worker's image
-        # first, so a signed composition never pins an unsigned one.
+        # it. Trivy needs no vulnerability database for it. On main alone, whose
+        # images are the ones released.
+        if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           for image in "$RUNNER_IMAGE" "$IMAGE"; do
             trivy image --quiet --format cyclonedx --output sbom.cdx.json "$image"
-            cosign sign --yes "$image"
             cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$image"
           done

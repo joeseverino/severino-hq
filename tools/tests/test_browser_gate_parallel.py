@@ -17,6 +17,7 @@ from django.test import SimpleTestCase
 from hq.platform.core import verdicts
 from hq.platform.core.run_report import CompositionRemoteResult, CompositionTextResult
 from hq.platform.core.stylesheets import SHEETS
+from hq.platform.core.tests import shards
 from hq.platform.core.tests.browser.serving import static_file
 from tools.browser.gate import BrowserGate
 from tools.browser.probes import axe, settle
@@ -90,6 +91,29 @@ class ParallelBrowserGateTests(SimpleTestCase):
                     share.stopTestRun()
                 self.assertEqual(verdicts.main([folder]), fails)
             self.assertEqual("rule unseen columns" in said.getvalue(), bool(fails))
+
+
+class SpreadWalk(BrowserGate):
+    spread = True
+
+    @shards.sweep
+    def reads(self):
+        return self.mine(range(23))
+
+
+class SpreadSweepTests(SimpleTestCase):
+    def test_a_walk_dealt_across_workers_and_jobs_reads_each_page_once_under_its_own_name(self):
+        walk = SpreadWalk("reads")
+        read = []
+        for share in ("1/2", "2/2"):
+            with mock.patch.dict(os.environ, {shards.VARIABLE: share}):
+                # As a worker started afresh is handed it.
+                dealt = [pickle.loads(pickle.dumps(part)) for part in shards.parts(walk, 3)]
+                # Django gives a worker a class, so parts of one class would share a core.
+                self.assertEqual(len({type(part) for part in dealt}), 3)
+                self.assertEqual({part.id() for part in dealt}, {walk.id()})
+                read += [page for part in dealt for page in part.reads()]
+        self.assertCountEqual(read, range(23))
 
 
 class SettledReadTests(SimpleTestCase):

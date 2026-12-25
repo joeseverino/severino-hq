@@ -22,7 +22,7 @@ func layout(t *testing.T) Layout {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := Layout{SecretDir: filepath.Join(root, "secrets"), RuntimeDir: filepath.Join(root, "runtime"),
+	found := Layout{RuntimeDir: filepath.Join(root, "runtime"),
 		RootUID: os.Getuid(), RootGID: os.Getgid(), WebUID: os.Getuid(), WebGID: os.Getgid()}
 	found.WebDir = filepath.Join(found.RuntimeDir, "web")
 	if err := os.Mkdir(found.RuntimeDir, 0o700); err != nil {
@@ -85,7 +85,6 @@ func TestAnUnsafeDirectoryIsRefusedAsItIsFound(t *testing.T) {
 	}
 	runtime := func(l *Layout) *string { return &l.RuntimeDir }
 	web := func(l *Layout) *string { return &l.WebDir }
-	secrets := func(l *Layout) *string { return &l.SecretDir }
 	mode := func(mode os.FileMode) func(*testing.T, *Layout, string) {
 		return func(t *testing.T, l *Layout, _ string) { must(t, os.Chmod(l.RuntimeDir, mode)) }
 	}
@@ -112,9 +111,8 @@ func TestAnUnsafeDirectoryIsRefusedAsItIsFound(t *testing.T) {
 			l.RuntimeDir = filepath.Join(parent+"-link", "runtime")
 			l.WebDir = filepath.Join(l.RuntimeDir, "web")
 		}},
-		"a web directory that is a link":    {change: linked(web), asked: []func(*Layout) *string{runtime}},
-		"a secret directory that is a link": {change: linked(secrets)},
-		"a runtime directory on a disk":     {disk: runtime, asked: []func(*Layout) *string{runtime}},
+		"a web directory that is a link": {change: linked(web), asked: []func(*Layout) *string{runtime}},
+		"a runtime directory on a disk":  {disk: runtime, asked: []func(*Layout) *string{runtime}},
 		"a web directory on a disk": {
 			change: func(_ *testing.T, l *Layout, _ string) {
 				l.WebDir = filepath.Join(filepath.Dir(l.RuntimeDir), "web-on-disk")
@@ -339,7 +337,7 @@ func TestPruneDropsEverythingNotWanted(t *testing.T) {
 		}
 	}
 	// A link in place of the directory is refused, not followed.
-	must(t, os.RemoveAll(dir), os.Symlink(tree.Layout.SecretDir, dir))
+	must(t, os.RemoveAll(dir), os.Symlink(tree.Layout.WebDir, dir))
 	if err := tree.EnsureSSHDir(); !errors.Is(err, ErrHost) {
 		t.Fatalf("a linked identity directory was accepted: %v", err)
 	}

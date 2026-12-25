@@ -6,8 +6,8 @@ Where every pin lives, and how to move one.
 
 | What | Pinned in | Held by |
 | :--- | :--- | :--- |
-| Tools: Go, uv, CodeQL, Scorecard and the rest | [`mise.toml`](../mise.toml), checksums in [`mise.lock`](../mise.lock). The images install Go and uv from the same lock, with mise copied from its image at `min_version`, by digest | `lint:toolchain`; CodeQL also `lint:codeql-bundle`, the bundle the pinned action runs |
-| Python packages | `pyproject.toml`, resolved with hashes in `uv.lock` | `lint:lockfile`, `lint:audit` |
+| Tools: Go, uv, Scorecard and the rest | [`mise.toml`](../mise.toml), checksums in [`mise.lock`](../mise.lock). The images install Go and uv from the same lock, with mise copied from its image at `min_version`, by digest | `lint:toolchain` |
+| Python packages | `pyproject.toml`, resolved with hashes in `uv.lock` | every gate, whose `uv run` refuses a lock `pyproject.toml` has moved past (`UV_LOCKED`); `lint:audit` |
 | npm tools: Redocly, the browser and stylesheet lints, and browser-compat-data, which the stylesheet lint's browser floor and `audit:bcd` read | `tools/lint/package.json`, exact, resolved with hashes in its `package-lock.json` | `npm ci`, which refuses a lock its `package.json` has moved past; `lint:audit` |
 | Go and its modules | the release `go.mod`'s `toolchain` line names, which `mise.toml` reads; modules in `go.sum` | `lint:toolchain`, `lint:controller`, `test:controller`, `lint:audit` |
 | The Python base image, every stage's start | `Dockerfile` and `composition/Dockerfile`, by digest | `image:build`; `lint:toolchain` refuses any other image |

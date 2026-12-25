@@ -188,9 +188,9 @@ func TestTheShippedFilesNameWhatTheLaunchersDo(t *testing.T) {
 	// What holds a stream holds it while HQ runs, and starts again with it.
 	// The listener with nothing to hold stops, and starts when a render
 	// changes the connections.
-	holds(listenerUnit, map[string]string{"ExecStart": HostProgram + " controller --events", "Restart": "on-failure", "PartOf": hostcore.WebUnit})
+	holds(listenerUnit, map[string]string{"ExecStart": HostProgram + " controller --events", "Restart": "on-failure", "PartOf": hostcore.WebUnit, "Requires": ""})
 	holds("severino-hq-listener.path", map[string]string{"PathChanged": filepath.Join(hostcore.SecretDir, "controller-connections.json")})
-	holds(eventsUnit, map[string]string{"ExecStart": HostProgram + " events", "Restart": "always", "PartOf": hostcore.WebUnit})
+	holds(eventsUnit, map[string]string{"ExecStart": HostProgram + " events", "Restart": "always", "PartOf": hostcore.WebUnit, "Requires": ""})
 	holds("severino-hq-unit.socket", map[string]string{"ListenStream": UnitSocket})
 	// hq-host's own errors go to the journal, never into the answer.
 	holds("severino-hq-unit@.service", map[string]string{"ExecStart": HostProgram + " unit --serve", "StandardError": "journal"})

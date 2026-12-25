@@ -1,6 +1,6 @@
 """Machines and the tailnet: the list, one machine's page, and what a change to either would reach."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from functools import cached_property
 from operator import itemgetter
@@ -60,8 +60,8 @@ lazy from hq.platform.application.record_ways import way_here
 lazy from hq.platform.application.references import referenced_by
 lazy from hq.platform.application.related import related
 lazy from hq.platform.application.request.channel import forwarding_of
-lazy from hq.platform.application.resource_operations import ACTION_CAPABILITY
 lazy from hq.platform.application.tailnet import declaration, may_reach, ports, proposed_grant
+lazy from hq.platform.application.tailnet_device_findings import approval_of
 lazy from hq.platform.application.tone import Phrase, Tone
 
 from .container_tables import machine_containers
@@ -164,16 +164,16 @@ def policy_edit(key: str) -> PageAction | None:
     return offered_changes([resource])[key].edit(key) if resource is not None else None
 
 
-def _route_approval(device: ManagedResource | None) -> PageAction | None:
-    """The press that approves the routes a machine advertises, through its
-    tailnet device, where its kind takes it."""
+def _route_approval(device: ManagedResource | None, routes: Iterable[str]) -> PageAction | None:
+    """The press that approves ``routes``, those the page shows waiting,
+    through the machine's tailnet device, where its kind takes it."""
 
     if (
         device is None
         or OperationRequest.Action.APPROVE_ROUTES not in resource_capabilities(device, running=()).actions
     ):
         return None
-    return PageAction.of(Press(ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key))
+    return PageAction.of(approval_of(device.key, routes))
 
 
 # The rules that decided a policy test, each by its line, whom it admits and to what.
@@ -576,7 +576,9 @@ class MachineDetailView(RecordPageMixin, TemplateView):
 
         if self.record["presence"] is None:
             return None
-        approve = _route_approval(self.declarations.get(self.record["tailnet_device"]))
+        approve = _route_approval(
+            self.declarations.get(self.record["tailnet_device"]), self.record["presence"]["unapproved_routes"]
+        )
         asked = self.policy["asked"]
         ends = {"source": asked["source"], "target": asked["target"]}
         dialog = policy_dialog(self.policy)

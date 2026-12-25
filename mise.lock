@@ -240,50 +240,6 @@ url = "https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.13.0
 url_api = "https://api.github.com/repos/DeusData/codebase-memory-mcp/releases/assets/857078948"
 provenance = "github-attestations"
 
-[[tools."github:github/codeql-action"]]
-version = "2.27.7"
-backend = "github:github/codeql-action"
-specifiers = ["2.27.7"]
-
-[tools."github:github/codeql-action".options]
-version_prefix = "codeql-bundle-v"
-
-[tools."github:github/codeql-action"."platforms.linux-arm64"]
-checksum = "sha256:ddcd762cd3ca62255e8ebfe5e24e085e002c390642ea435df9e8d0bc9734e037"
-url = "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.7/codeql-bundle-linux-arm64.tar.zst"
-url_api = "https://api.github.com/repos/github/codeql-action/releases/assets/833153388"
-provenance = "github-attestations"
-
-[[tools."github:github/codeql-action"]]
-version = "2.27.7"
-backend = "github:github/codeql-action"
-specifiers = ["2.27.7"]
-
-[tools."github:github/codeql-action".options]
-asset_pattern = "codeql-bundle-linux64.tar.zst"
-version_prefix = "codeql-bundle-v"
-
-[tools."github:github/codeql-action"."platforms.linux-x64"]
-checksum = "sha256:929faa2683c903257ba137f4433611ba7780993fa323286173211949cf6cf29e"
-url = "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.7/codeql-bundle-linux64.tar.zst"
-url_api = "https://api.github.com/repos/github/codeql-action/releases/assets/833152057"
-provenance = "github-attestations"
-
-[[tools."github:github/codeql-action"]]
-version = "2.27.7"
-backend = "github:github/codeql-action"
-specifiers = ["2.27.7"]
-
-[tools."github:github/codeql-action".options]
-asset_pattern = "codeql-bundle-osx64.tar.zst"
-version_prefix = "codeql-bundle-v"
-
-[tools."github:github/codeql-action"."platforms.macos-arm64"]
-checksum = "sha256:677e4202b73c68033e41a082757ece04de17be016910847b2e36a34725ab53b8"
-url = "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.7/codeql-bundle-osx64.tar.zst"
-url_api = "https://api.github.com/repos/github/codeql-action/releases/assets/833155595"
-provenance = "github-attestations"
-
 [[tools."github:pocket-id/pocket-id"]]
 version = "3.4.0"
 backend = "github:pocket-id/pocket-id"

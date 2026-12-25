@@ -4,7 +4,7 @@ Facts with no symptom until somebody needs them: a node key that runs out on a
 date set months earlier, a route advertised but never approved.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import cmp_to_key
@@ -31,7 +31,7 @@ from .topology_model import TopologyNode
 from .ui import counted, ended
 lazy from . import playbook_reach
 lazy from .infrastructure import enabled_resources
-lazy from .tailnet import TAILNET_KIND, Device, devices, policy
+lazy from .tailnet import TAILNET_KIND, Device, devices, policy, route_words
 lazy from .tailnet_signers import signers
 lazy from .topology_estate import machine_node, stood_for
 
@@ -85,6 +85,12 @@ def declared_device(machine: str) -> str:
         ),
         "",
     )
+
+
+def approval_of(device: str, routes: Iterable[str]) -> Press:
+    """The press that approves ``routes``, which its page names, on the device declared as ``device``."""
+
+    return Press("tailnet.routes.approve", device, {"routes": tuple(routes)})
 
 
 def _release(reported: str) -> str:
@@ -369,16 +375,17 @@ def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:
         unapproved = row.unapproved
         if not unapproved:
             return None
+        said = [route_words(route) for route in unapproved]
         return Finding(
             subject=node.id,
             claim=f"Offers {counted(len(unapproved), 'unapproved route', 'unapproved routes')}",
-            gist=ended(get_text_list(list(unapproved), "and")),
+            gist=ended(get_text_list(said, "and")),
             evidence=(
-                ("Not approved", ", ".join(unapproved)),
+                ("Not approved", ", ".join(said)),
                 *((("Exit node", "not usable until its route is approved"),) if row.exit_unapproved else ()),
             ),
             # The approval the machine's own page offers.
-            steps=(Press("tailnet.routes.approve", declared),)
+            steps=(approval_of(declared, unapproved),)
             if node.url and (declared := declared_device(node.label))
             else (),
         )

@@ -320,7 +320,8 @@ func (w *Worker) execute(ctx context.Context, pending Pending, resource *Resourc
 		}
 		resource.Spec["material"] = opened
 	}
-	return w.Providers.Execute(WithVerification(ctx, pending.Verification), *resource, pending.Operation.Action)
+	ctx = WithInput(WithVerification(ctx, pending.Verification), pending.Input)
+	return w.Providers.Execute(ctx, *resource, pending.Operation.Action)
 }
 
 // open is material with every sealed slot opened for resourceKey.

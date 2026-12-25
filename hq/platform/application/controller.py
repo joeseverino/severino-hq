@@ -87,6 +87,7 @@ lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .inbound_events import told_since
 lazy from .moments import today
+lazy from .resource_operations import RoutesInput
 lazy from .run_evidence import RUN_EVENTS, RunEvent
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
 
@@ -234,8 +235,12 @@ def _pending(operation: OperationRequest) -> dict[str, Any]:
     # A worker learns what to do from its claim alone: its declared input
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
-    # logins the machines it was asked to try.
-    inputs: dict[str, Any] = {OperationRequest.Action.RUN: RunInput, OperationRequest.Action.TRY_LOGINS: LoginsInput}
+    # logins the machines it was asked to try, an approval of routes the routes.
+    inputs: dict[str, Any] = {
+        OperationRequest.Action.RUN: RunInput,
+        OperationRequest.Action.TRY_LOGINS: LoginsInput,
+        OperationRequest.Action.APPROVE_ROUTES: RoutesInput,
+    }
     if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}

@@ -104,16 +104,21 @@ def newer(commit: str, repository: str, key: str) -> str:
     """The head of ``repository``'s main where the pin may move to it, "" where it may not.
 
     A release carries what its pin holds and nothing else, so main must hold
-    the commit pinned now: one pinned from a branch not merged yet stays.
-    Nothing read is left behind for the steps after this one.
+    the commit pinned now: one pinned from a branch not merged yet stays. So
+    does one whose tree is main's, as the merge that brings it leaves it, since
+    moving would build the same files. Nothing read is left behind for the
+    steps after this one.
     """
     with tempfile.TemporaryDirectory() as at, tempfile.TemporaryFile("w") as said:
         read(Path(at), "refs/heads/main", repository, key, said)
-        head, *before = git(Path(at), "rev-list", "FETCH_HEAD", said=said).split()
-    if commit != head and commit not in before:
+        held = git(Path(at), "rev-list", "--no-commit-header", "--format=%H %T", "FETCH_HEAD", said=said)
+    trees = dict(line.split() for line in held.splitlines())
+    head = next(iter(trees))
+    if commit not in trees:
         print("::notice title=Extensions pin kept::The extensions' main does not hold the pinned commit."
               " Merge the pinned branch there with a merge commit.")  # fmt: skip
-    return head if commit in before else ""
+        return ""
+    return head if trees[head] != trees[commit] else ""
 
 
 def tell_newer(commit: str) -> int:

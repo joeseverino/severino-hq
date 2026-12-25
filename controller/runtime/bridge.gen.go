@@ -4075,7 +4075,7 @@ type PassPhases struct {
 
 // Pending The operation a claim leased, with the contract version and resource it is of. verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run or try of the logins binds to; a claim of any other work carries none.
+	// Input What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.
 	Input         *Pending_Input `json:"input,omitempty"`
 	OK            bool           `json:"ok"`
 	Operation     *Operation     `json:"operation"`
@@ -4086,7 +4086,7 @@ type Pending struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run or try of the logins binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -4411,6 +4411,7 @@ type PortainerComposeProjectRecord struct {
 
 // PortainerContainerRecord One container, as Docker lists it.
 type PortainerContainerRecord struct {
+	Base             string  `json:"base"`
 	ConnectionRef    string  `json:"connection_ref"`
 	Host             string  `json:"host"`
 	HostAddress      string  `json:"host_address"`
@@ -4804,6 +4805,12 @@ type ResourceAction string
 
 // ResourceKind Every kind of resource or reading HQ's provider registry declares.
 type ResourceKind string
+
+// RoutesInput What a claimed approval of a tailnet device's routes binds to, as it was asked for.
+type RoutesInput struct {
+	// Routes The routes to approve, beside those approved already, and no other.
+	Routes []string `json:"routes"`
+}
 
 // RunEvent One task on one machine: started while it is under way, else how it ended.
 type RunEvent struct {
@@ -5847,6 +5854,32 @@ func (t *Pending_Input) FromLoginsInput(v LoginsInput) error {
 
 // MergeLoginsInput performs a merge with any union data inside the Pending_Input, using the provided LoginsInput
 func (t *Pending_Input) MergeLoginsInput(v LoginsInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsRoutesInput returns the union data inside the Pending_Input as a RoutesInput
+func (t Pending_Input) AsRoutesInput() (RoutesInput, error) {
+	var body RoutesInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRoutesInput overwrites any union data inside the Pending_Input as the provided RoutesInput
+func (t *Pending_Input) FromRoutesInput(v RoutesInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRoutesInput performs a merge with any union data inside the Pending_Input, using the provided RoutesInput
+func (t *Pending_Input) MergeRoutesInput(v RoutesInput) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err

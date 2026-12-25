@@ -71,6 +71,10 @@ runs:
           echo "oldest-python=${PYTHON_VERSIONS%% *}"
           echo "mise=$mise"
         } >> "$GITHUB_OUTPUT"
+        # A gate a step runs prints its annotations, which GitHub reads only at
+        # the start of a line, where mise.toml's output would put the task's
+        # label. The gate gives what it runs its labels back (tools/gate/verdict.py).
+        echo "MISE_TASK_OUTPUT=interleave" >> "$GITHUB_ENV"
 
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
@@ -116,8 +120,9 @@ runs:
           echo "grammars-key=vale-grammars-$MISE_LOCK"
           echo "grammars-fallback=$(fallback "vale-grammars-$MISE_LOCK")"
           if [ "$GO" = true ]; then
-            echo "go-key=go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM"
-            echo "go-fallback=$(fallback "go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM")"
+            go_key="go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM"
+            echo "go-key=$go_key"
+            echo "go-fallback=$(fallback "$go_key")"
             echo "go-path<<EOF"
             go env GOMODCACHE GOCACHE
             echo "EOF"

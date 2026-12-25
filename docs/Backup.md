@@ -150,6 +150,9 @@ database. It says when the archive's last act was and asks you to type
 HQ. If HQ does not serve it, what was there before goes back. A playbook
 that is running is never cut off: the restore refuses until it ends.
 
+A restore cut off part way, as by a power cut, is put right by running it
+again: it asks, puts back what HQ held before the cut restore, then restores.
+
 What the archive held waiting or under way ends on Runs as "HQ was restored
 from a backup". Every agent is paused and everyone signed out, since HQ may
 have shut one out after the archive was made: read the Agents page, then

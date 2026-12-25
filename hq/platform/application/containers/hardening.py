@@ -17,6 +17,7 @@ from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
     UNNAMED_VOLUME,
     PortBinding,
+    RuntimeMount,
     RuntimeRecord,
 )
 
@@ -241,20 +242,29 @@ def _system_paths(container, _runtime, unmet):
         return
     mounts = container.mounts or ()
     offending = writable_system_binds(mounts, docker_held=holds_socket(container))
-    lines = [
-        # Docker makes up an unnamed volume's name again, so Compose is given only where it mounts.
-        ("" if mount.called == UNNAMED_VOLUME else f"{mount.source}:")
-        + mount.destination
-        + (":ro" if mount.read_only or mount in offending else "")
-        for mount in mounts
-    ]
     yield Change(
         ("no-system-path-writable",),
         "volumes",
-        _listed("volumes", lines),
+        "volumes:\n" + "\n".join(_mount(mount, mount.read_only or mount in offending) for mount in mounts),
         "Writes there fail, docker cp included, so a deploy that copies a file into that path breaks. "
         "This list replaces its volumes; every other mount is kept as it is.",
     )
+
+
+def _mount(mount: RuntimeMount, read_only: bool) -> str:
+    """One mount in Compose's long form, since a missing source of a bind in
+    the short form is made as an empty folder."""
+
+    lines = [f"type: {mount.type}"]
+    # Docker makes up an unnamed volume's name again, so Compose is given only where it mounts.
+    if mount.source and mount.called != UNNAMED_VOLUME:
+        lines.append(f'source: "{mount.source}"')
+    lines.append(f'target: "{mount.destination}"')
+    if read_only:
+        lines.append("read_only: true")
+    if mount.type == "bind":
+        lines += ["bind:", "  create_host_path: false"]
+    return "  - " + _indent("\n".join(lines), 4).lstrip()
 
 
 def _capabilities(container, runtime, unmet):

@@ -25,6 +25,44 @@ from .. import Example, Examples, Raised, on
 PROXY = "example/socket-proxy"
 DIGEST, OTHER = "sha256:" + "e" * 64, "sha256:" + "f" * 64
 SOCKET = {"type": "bind", "source": "/var/run/docker.sock", "destination": "/var/run/docker.sock", "read_only": True}
+# A system path it can write, beside each other kind of mount.
+MOUNTED = [
+    {"type": "bind", "source": "/etc", "destination": "/host/etc", "read_only": False},
+    {"type": "bind", "source": "/srv/web/site", "destination": "/site", "read_only": False},
+    {"type": "volume", "source": "0a1b2c3d" * 8, "destination": "/cache", "read_only": False},
+    {"type": "volume", "source": "web_data", "destination": "/data", "read_only": True},
+]
+READ_ONLY = Do(
+    "Set in its compose file",
+    value="""services:
+  web:
+    volumes:
+      - type: bind
+        source: "/etc"
+        target: "/host/etc"
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "/srv/web/site"
+        target: "/site"
+        bind:
+          create_host_path: false
+      - type: volume
+        target: "/cache"
+      - type: volume
+        source: "web_data"
+        target: "/data"
+        read_only: true""",
+    notes=(
+        (
+            "Writes there fail, docker cp included, so a deploy that copies a file into that path breaks. "
+            "This list replaces its volumes; every other mount is kept as it is."
+        ),
+        "Then run docker compose up -d web in its directory.",
+    ),
+    label="Mount read-only",
+)
 # Nothing routes to it, and HQ read everything that could.
 ADOPT = "infrastructure.resource.adopt"
 UNROUTED = mock.patch("hq.platform.application.paths.reads_every_route", return_value=True)
@@ -685,6 +723,18 @@ EXAMPLES = (
                         on("web", "Runs privileged, holds the Docker socket"),
                         presses=("Open container",),
                         reason="",
+                    ),
+                ),
+            ),
+            # Its other mounts are kept, and no bind makes the folder it is missing.
+            box(
+                runtimes=(runtime("web", **{**KEPT, "mounts": MOUNTED}),),
+                declared={"web": {}},
+                raises=(
+                    Raised(
+                        on("web", "Can write a system path"),
+                        presses=("infrastructure.resource.update",),
+                        steps=(READ_ONLY,),
                     ),
                 ),
             ),

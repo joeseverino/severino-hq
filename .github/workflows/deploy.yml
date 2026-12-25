@@ -124,16 +124,18 @@ jobs:
         # running. A commit is deployed as it is, never merged with main.
         run: |
           set -euo pipefail
-          awaiting="$(jq -c .standings.awaiting deploy/outcomes.json)"
+          awaiting="$(jq -ce .standings.awaiting deploy/outcomes.json)"
+          deploying="$(jq -ce .standings.deploying deploy/outcomes.json)"
           deployment="$(jq -n --arg ref "$COMMIT" --arg image "$IMAGE" --argjson standing "$awaiting" '{
               ref: $ref, environment: "production", production_environment: true,
               auto_merge: false, required_contexts: [], payload: {image: $image},
               description: $standing.description}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
+          # Said before anything else can fail, so Report always ends what this began.
+          echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
           jq -n --arg log "$RUN_URL" --argjson standing "$awaiting" '$standing + {log_url: $log}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" --input - --silent
-          echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
-          echo "deploying=$(jq -c .standings.deploying deploy/outcomes.json)" >> "$GITHUB_OUTPUT"
+          echo "deploying=$deploying" >> "$GITHUB_OUTPUT"
           {
             echo "Deploys \`$IMAGE\`, composed from ${COMMIT:0:12}. Its approval is asked for once the self-hosted runner has rehearsed it, so a Rehearse job that stays queued is that runner offline."
             if [[ "$CI_RUN" =~ ^[0-9]+$ ]]; then
@@ -151,7 +153,6 @@ jobs:
   rehearse:
     name: Rehearse
     needs: resolve
-    if: success() && needs.resolve.outputs.image != ''
     # A failure is shown, and the approval is still asked for: the installed
     # hq-host may not start a release that changes how it is started, and the
     # deploy rehearses again in the release's own code.
@@ -180,7 +181,9 @@ jobs:
   approve:
     name: Approve
     needs: [resolve, rehearse]
-    if: ${{ !cancelled() && needs.resolve.outputs.image != '' }}
+    # Resolve's success, never one of its outputs, which a failed one leaves too:
+    # nobody is asked to approve a release with no deployment to move.
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     # The approval, apart from the deploy it allows. One release waits at a
     # time and it is the newest: a later run takes this group and the older
     # wait is cancelled, so the queue holds the build that includes everything

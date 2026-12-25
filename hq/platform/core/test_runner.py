@@ -492,7 +492,8 @@ class SeverinoTestRunner(DiscoverRunner):
         # across the workers, and a suite rebuilt after that runs in one process.
         tests = super().load_tests_for_label(label, discover_kwargs)
         if self.named:
-            return self.test_suite([test for test in tests_in(tests) if in_this_share(test)])
+            here = filter(in_this_share, tests_in(tests))
+            return self.test_suite([part for test in here for part in shards.parts(test, self.parallel)])
         found = [test for test in tests_in(tests) if not drives_a_browser(test)]
         if self.composed and label == HOST_TESTS:
             # Tagged as the run is first, so the line counts what would run.

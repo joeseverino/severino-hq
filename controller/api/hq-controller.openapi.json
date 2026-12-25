@@ -8017,9 +8017,12 @@
               },
               {
                 "$ref": "#/components/schemas/LoginsInput"
+              },
+              {
+                "$ref": "#/components/schemas/RoutesInput"
               }
             ],
-            "description": "What a claimed run or try of the logins binds to; a claim of any other work carries none.",
+            "description": "What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           }
         },
@@ -9096,6 +9099,10 @@
             "default": "",
             "type": "string"
           },
+          "base": {
+            "default": "",
+            "type": "string"
+          },
           "network_mode": {
             "default": "",
             "type": "string"
@@ -9148,6 +9155,7 @@
           "image",
           "source",
           "revision",
+          "base",
           "network_mode",
           "state",
           "status",
@@ -10748,6 +10756,23 @@
           "ResourceKindTLSDeliveryTarget",
           "ResourceKindTLSUploadedCertificate"
         ]
+      },
+      "RoutesInput": {
+        "additionalProperties": false,
+        "description": "What a claimed approval of a tailnet device's routes binds to, as it was asked for.",
+        "properties": {
+          "routes": {
+            "description": "The routes to approve, beside those approved already, and no other.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "routes"
+        ],
+        "type": "object"
       },
       "RunEvent": {
         "additionalProperties": false,

@@ -173,8 +173,6 @@ jobs:
         env:
           CHECK_BASE: ${{ needs.legs.outputs.base || 'HEAD^1' }}
         run: mise run lint
-      - if: failure()
-        uses: ./.github/actions/gate-verdict
       - name: Dependency review
         if: github.ref != 'refs/heads/main'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
@@ -219,8 +217,6 @@ jobs:
       - name: Test
         # Every gate named test:* (mise-tasks/test.toml, mise-tasks/test/).
         run: mise run test
-      - if: failure()
-        uses: ./.github/actions/gate-verdict
 
   # Real-browser layout invariants over synthetic example.* pages
   # (tools/browser/). Every request the page makes is answered in
@@ -277,8 +273,6 @@ jobs:
           HQ_SHARD: ${{ matrix.shard }}
           HQ_BROWSER_FINDINGS: var/browser-findings
         run: mise run "$GATE"
-      - if: failure()
-        uses: ./.github/actions/gate-verdict
       - name: Findings
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -387,8 +381,6 @@ jobs:
           HQ_SHARD: ${{ matrix.shard }}
           HQ_BROWSER_FINDINGS: var/browser-findings
         run: mise run "$GATE"
-      - if: failure()
-        uses: ./.github/actions/gate-verdict
       - name: Findings
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -527,8 +519,8 @@ jobs:
   # CodeQL's own action uploads what it finds, which the ruleset and the
   # review comments read; scan:secrets then holds the commits the run brings
   # to gitleaks, and scan:alerts fails the job on any alert GitHub holds open
-  # on the analyzed ref. `mise run scan` runs the same checks on a developer's
-  # machine, the secret scan over the whole history.
+  # on the analyzed ref. `mise run scan` runs the secret scan on a
+  # developer's machine, over the whole history.
   scan:
     name: Scan
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
@@ -560,12 +552,9 @@ jobs:
         # The alerts on the ref the analysis was uploaded for, GITHUB_REF.
         run: mise run scan
         env:
-          MISE_TASK_SKIP: scan:codeql
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           CODEQL_SARIF_ID: ${{ steps.analyze.outputs.sarif-id }}
-      - if: failure()
-        uses: ./.github/actions/gate-verdict
 
   build:
     name: Build
@@ -652,8 +641,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: mise run build
-      - if: failure()
-        uses: ./.github/actions/gate-verdict
       - name: Publish
         # The images this job built, or the ones its pull request proved: the
         # same manifest under this commit's tag, so the tag names the digest
@@ -669,7 +656,7 @@ jobs:
           set -euo pipefail
           if [ -n "$PROVEN" ]; then
             tag="sha-${HEAD_SHA::12}"
-            runner=$(tools/pipeline/docker-image.sh promote "$PROVEN_RUNNER" "${PROVEN_RUNNER%@*}:$tag")
+            runner=$(tools/pipeline/docker-image.sh promote "${PROVEN_RUNNER:?}" "${PROVEN_RUNNER%@*}:$tag")
             digest=$(tools/pipeline/docker-image.sh promote "$PROVEN" "${PROVEN%@*}:$tag" "${PROVEN%@*}:latest")
           else
             runner=$(tools/pipeline/docker-image.sh push "$RUNNER_IMAGE")
@@ -696,8 +683,10 @@ jobs:
       # same workflow identity as the image and stored beside it in the
       # registry. Rekor's entry keeps only the envelope's hashes, so the list
       # is exactly as visible as the image. Trivy needs no vulnerability
-      # database for an SBOM.
+      # database for an SBOM. A pull request's images attest none: main
+      # attests them as it promotes them.
       - name: Attest the SBOMs
+        if: github.event_name == 'push'
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
           RUNNER: ${{ steps.publish.outputs.runner }}
@@ -755,45 +744,6 @@ jobs:
         run: |
           if [ "$PLAYBOOK_HOST" = fresh ]; then mise run build; exit; fi
           uv run python -m tools.gate.verdict image:verify:playbook mise run image:verify:playbook
-      - if: failure()
-        uses: ./.github/actions/gate-verdict
-
-  # The one writer of the seeded databases the upgrade drill restores
-  # (image:verify:upgrade): each main commit's host image seeds its own at
-  # the drill's scale once, kept beside it in the registry, so the drill of
-  # every pull request while it runs in production takes that copy. As with
-  # the layer cache, a copy is kept on its writer's word, so no pull request
-  # writes one. Release does not wait for it.
-  upgrade-estate:
-    name: Upgrade estate
-    needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Log in to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Pull the image by its tag
-        # The tag the drill pulls a release by, which Build pushed or promoted.
-        id: image
-        run: |
-          set -euo pipefail
-          image="ghcr.io/$GITHUB_REPOSITORY:sha-${GITHUB_SHA::12}"
-          docker pull --quiet "$image"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/toolchain
-      - name: Seed and keep its database
-        env:
-          IMAGE: ${{ steps.image.outputs.image }}
-        run: mise run image:verify:upgrade --publish
 
   # A pull request's composition: this image plus every extension its tree
   # pins, each extension's tests run inside it (compose.yml), the one run of the
@@ -841,31 +791,17 @@ jobs:
           message="A fork's pull request cannot read the extensions, so it is not built or composed here; main composes it before anything is published."
           echo "::notice title=Not composed::$message"
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
+      # Skipped passes: a gate skips itself only where it does not apply. A
+      # same-repository pull request is built, verified and composed, and the
+      # last two run only on a build that passed, so those two must pass.
       - name: Every gate passed
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-          # A same-repository pull request is composed, so these must pass,
-          # not be skipped.
-          REQUIRED: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'build build-verify compose' || '' }}
-        # Each job's result, in this run's summary; a job that did not pass
-        # fails this one. Skipped passes, unless the job is required: a gate
-        # skips itself only where it does not apply.
+        if: >-
+          contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
+          (github.event.pull_request.head.repo.full_name == github.repository &&
+           (needs.build-verify.result != 'success' || needs.compose.result != 'success'))
         run: |
-          set -euo pipefail
-          {
-            echo "| Job | Result |"
-            echo "| --- | --- |"
-            jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<<"$RESULTS"
-          } >> "$GITHUB_STEP_SUMMARY"
-          unmet="$(jq -r --arg required "$REQUIRED" '
-            ($required | split(" ")) as $must | to_entries[]
-            | select(.value.result != "success" and (.value.result != "skipped" or (.key | IN($must[]))))
-            | "\(.key): \(.value.result)"' <<<"$RESULTS")"
-          if [ -n "$unmet" ]; then
-            echo "$unmet"
-            echo "::error title=Not passing::$(echo "$unmet" | paste -sd, -)"
-            exit 1
-          fi
+          echo "::error title=Not passing::A job this check needs failed, was cancelled, or did not run."
+          exit 1
 
   # On main, HQ is composed from the images this run built or promoted, once
   # every gate has passed or was proven, so what is released is exactly what CI

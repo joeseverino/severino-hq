@@ -14,6 +14,8 @@ from itertools import batched
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote
 
+lazy from cvss import CVSS3, CVSS4, CVSSError
+
 from hq.platform.core.errors import UpstreamUnavailable
 lazy from hq.domains.control_plane.observations.public_registry import VulnerabilityFinding
 
@@ -64,7 +66,20 @@ def _parsed(purl: str) -> tuple[str, str, str, str, dict[str, str]] | None:
     kind, _, rest = path.partition("/")
     namespace, _, name = rest.rpartition("/")
     qualifiers = {key: values[0] for key, values in parse_qs(query).items() if values}
-    return kind.lower(), unquote(namespace), unquote(name), unquote(version), qualifiers
+    # Trivy names a distribution package's epoch in a qualifier, Syft in the
+    # version, where an advisory's versions have it.
+    epoch = qualifiers.get("epoch")
+    version = f"{epoch}:{unquote(version)}" if epoch else unquote(version)
+    return kind.lower(), unquote(namespace), unquote(name), version, qualifiers
+
+
+def _of_release(ecosystem: str, name: str, version: str, qualifiers: Mapping[str, str]) -> dict[str, Any]:
+    """The query for a distribution's package: by the source package it was
+    built from, at that package's own version where the two differ, as the
+    ``upstream`` qualifier (``util-linux@2.38.1-5``) names both."""
+
+    built_from, _, built_at = qualifiers.get("upstream", "").partition("@")
+    return {"package": {"ecosystem": ecosystem, "name": built_from or name}, "version": built_at or version}
 
 
 def _distro(qualifiers: Mapping[str, str], prefix: str) -> str:
@@ -80,9 +95,8 @@ def query_of(purl: str) -> dict[str, Any] | None:
     """The OSV query for one package, or None for an ecosystem OSV cannot match.
 
     OSV keys distribution packages by release (``Alpine:v3.21``, ``Debian:12``)
-    and Debian ones by source package, which a package URL keeps in a
-    qualifier; everything else it matches by the package URL itself, without
-    qualifiers.
+    and source package; everything else it matches by the package URL itself,
+    without qualifiers.
     """
 
     parsed = _parsed(purl)
@@ -91,11 +105,10 @@ def query_of(purl: str) -> dict[str, Any] | None:
     kind, namespace, name, version, qualifiers = parsed
     if kind == "apk" and namespace == "alpine":
         release = ".".join(_distro(qualifiers, "alpine").split(".")[:2])
-        return {"package": {"ecosystem": f"Alpine:v{release}", "name": name}, "version": version} if release else None
+        return _of_release(f"Alpine:v{release}", name, version, qualifiers) if release else None
     if kind == "deb" and namespace == "debian":
         release = _distro(qualifiers, "debian").split(".")[0]
-        source = qualifiers.get("upstream", "").partition("@")[0] or name
-        return {"package": {"ecosystem": f"Debian:{release}", "name": source}, "version": version} if release else None
+        return _of_release(f"Debian:{release}", name, version, qualifiers) if release else None
     if kind in ("apk", "deb", "rpm", "generic", "docker", "oci"):
         return None
     head = f"pkg:{kind}/{quote(namespace, safe='/')}/{quote(name)}" if namespace else f"pkg:{kind}/{quote(name)}"
@@ -199,6 +212,47 @@ def _names(entry: Mapping[str, Any], wanted: tuple[str, str]) -> bool:
     return (str(package.get("ecosystem", "")), name) == wanted
 
 
+# The urgencies Debian's security team gives a vulnerability in its package.
+# "Unimportant" is one it judges no risk as Debian ships it; "not yet
+# assigned" and "end-of-life" judge nothing.
+_URGENCIES = frozenset({"high", "medium", "low", "unimportant"})
+
+
+def severity(vulnerability: Mapping[str, Any], affected: Iterable[Mapping[str, Any]]) -> str:
+    """How bad one vulnerability is for the package ``affected`` is about, ""
+    where nobody says.
+
+    The distribution's word leads, since it judges the package as it builds
+    and ships it; then the word the database gives; then the worst of the
+    CVSS vectors, which judge the project's code wherever it runs.
+    """
+
+    stated = [entry.get("ecosystem_specific") or {} for entry in affected]
+    urgency = next((word for each in stated if (word := str(each.get("urgency"))) in _URGENCIES), "")
+    database = str((vulnerability.get("database_specific") or {}).get("severity") or "")
+    named = urgency or database or next((str(each["severity"]) for each in stated if each.get("severity")), "")
+    if named:
+        return named.lower()
+    vectors = (*(vulnerability.get("severity") or ()), *(each for at in affected for each in at.get("severity") or ()))
+    scored = [score for each in vectors if (score := _scored(str(each.get("type")), str(each.get("score"))))]
+    return max(scored)[1] if scored else ""
+
+
+def _scored(kind: str, vector: str) -> tuple[Any, str] | None:
+    """The base score of a CVSS 3 or 4 vector, and its severity in words."""
+
+    try:
+        if kind == "CVSS_V4":
+            four = CVSS4(vector)
+            return four.base_score, four.severity.lower()
+        if kind == "CVSS_V3":
+            three = CVSS3(vector)
+            return three.base_score, three.severities()[0].lower()
+    except CVSSError:
+        return None
+    return None
+
+
 def finding(vulnerability: Mapping[str, Any], purl: str, modified: str = "") -> dict[str, Any]:
     """One vulnerability as it bears on one package: what fixes it, how bad,
     read from the affected entries about that package alone."""
@@ -207,27 +261,26 @@ def finding(vulnerability: Mapping[str, Any], purl: str, modified: str = "") -> 
     kind, _namespace, name, installed, _qualifiers = parsed or ("", "", purl, "", {})
     _namespace = unquote(_namespace)
     wanted = _package(purl)
-    fixed: list[str] = []
-    severity = str((vulnerability.get("database_specific") or {}).get("severity") or "")
-    for entry in vulnerability.get("affected") or ():
-        if wanted is None or not _names(entry, wanted):
-            continue
-        severity = severity or str((entry.get("ecosystem_specific") or {}).get("severity") or "")
-        fixed.extend(
-            str(event["fixed"])
-            for bounds in entry.get("ranges") or ()
-            for event in bounds.get("events") or ()
-            if event.get("fixed")
-        )
+    about = [each for each in vulnerability.get("affected") or () if wanted is not None and _names(each, wanted)]
+    fixed = (
+        str(event["fixed"])
+        for entry in about
+        for bounds in entry.get("ranges") or ()
+        for event in bounds.get("events") or ()
+        if event.get("fixed")
+    )
     identifier = str(vulnerability.get("id", ""))
     return {
         "id": identifier,
         "package": f"{_namespace}/{name}" if _namespace and kind not in ("apk", "deb") else name,
         "installed": installed,
         "fixed": tuple(dict.fromkeys(fixed)),
-        "severity": severity.lower(),
+        "severity": severity(vulnerability, about),
         "summary": str(vulnerability.get("summary") or "")[:300],
-        "aliases": tuple(str(alias) for alias in vulnerability.get("aliases") or ())[:8],
+        # A distribution's record names the vulnerabilities it is about as its upstream.
+        "aliases": tuple(
+            str(alias) for alias in (*(vulnerability.get("aliases") or ()), *(vulnerability.get("upstream") or ()))
+        )[:8],
         "url": f"https://osv.dev/vulnerability/{quote(identifier, safe='')}",
         "modified": modified or str(vulnerability.get("modified", "")),
     }
@@ -239,13 +292,19 @@ def grouped(findings: Iterable[VulnerabilityFinding]) -> tuple[VulnerabilityFind
     OSV's aliases name the same vulnerability in other databases, symmetric
     and transitive by its schema, so a GHSA record and the GO record of one
     vulnerability are one finding: under the id of the one that rates it,
-    with every fixed version either names.
+    with every fixed version either names. A Debian advisory (``DSA-``)
+    names every vulnerability one upload fixes, unrated, so it is left out
+    where the record of any of them is here to say it.
     """
 
     # (where, names, members), each the package and version it is found in.
     groups: list[tuple[tuple[str, str], set[str], list[VulnerabilityFinding]]] = []
-    for item in findings:
+    found = tuple(findings)
+    told = {((item.package, item.installed), alias) for item in found if not _bundle(item) for alias in item.aliases}
+    for item in found:
         where = (item.package, item.installed)
+        if _bundle(item) and any((where, alias) in told for alias in item.aliases):
+            continue
         names = {item.id, *item.aliases} - {""}
         joined = [group for group in groups if group[0] == where and group[1] & names]
         members = [member for group in joined for member in group[2]]
@@ -257,6 +316,10 @@ def grouped(findings: Iterable[VulnerabilityFinding]) -> tuple[VulnerabilityFind
         else:
             groups.append((where, names, [item]))
     return tuple(_merged(names, members) for _where, names, members in groups)
+
+
+def _bundle(item: VulnerabilityFinding) -> bool:
+    return item.id.startswith(("DSA-", "DLA-"))
 
 
 def _merged(names: set[str], members: list[VulnerabilityFinding]) -> VulnerabilityFinding:

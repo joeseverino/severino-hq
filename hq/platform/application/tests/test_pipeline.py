@@ -335,7 +335,7 @@ class ReleaseTests(SimpleTestCase):
                 self.assertIn(job["environment"]["name"], {"hq-app", "production"})
                 self.assertIs(job["environment"]["deployment"], False)
 
-    def test_each_signed_image_is_attested_at_its_reference_by_the_sbom_its_scan_read(self):
+    def test_each_image_main_signs_is_attested_at_its_reference_by_the_sbom_its_scan_read(self):
         """image:trivy scans the SBOM it writes and the image's secrets, and fails on either."""
 
         signers = set()
@@ -349,7 +349,7 @@ class ReleaseTests(SimpleTestCase):
                     for step in found
                     if re.search(r"\bcosign attest\b.*--type cyclonedx", script(step))
                     and step.get("env") == sign.get("env")
-                    and condition(step) == condition(sign)
+                    and runs_on(step, MAIN)
                 ]
                 with self.subTest(workflow=name, job=job_id, step=label(sign)):
                     self.assertTrue(attests)
@@ -362,11 +362,10 @@ class ReleaseTests(SimpleTestCase):
         self.assertRegex(scan, r"--scanners secret .*--exit-code 1 .*\|\| failed=1")
 
 
-# The jobs in ci.yml that gate nothing: the three cache writers, the layout report, the verdict and the release.
+# The jobs in ci.yml that gate nothing: the two cache writers, the layout report, the verdict and the release.
 NOT_GATES = {
     "build-cache",
     "caches",
-    "upgrade-estate",
     "browser-changes",
     "ready",
     "release",

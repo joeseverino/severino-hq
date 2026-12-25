@@ -31,7 +31,7 @@ from hq.platform.core.test_runner import browser_engine, browser_failures
 from hq.platform.core.tests.browser.answers import Sent, SentFile
 from hq.platform.core.tests.browser.selectors import SELECTORS, css
 from hq.platform.core.tests.browser.serving import ORIGIN, static_file
-from hq.platform.core.tests.shards import share, sweeps
+from hq.platform.core.tests.shards import share, sweeps, within
 from tools.browser.probes.axe import rules_read
 from tools.browser.probes.palette import PAINT_IN
 from tools.browser.probes.settle import (
@@ -244,6 +244,10 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
 
     databases = {"default"}  # noqa: RUF012 - SimpleTestCase declares it a plain attribute
     scripted = False
+    # Whether a parallel run deals the class's sweeps across its workers, and
+    # the part of them this class then keeps (``shards.parts``).
+    spread = False
+    part = (1, 1)
     # A failure says its findings whole: a reader acts on all of them.
     maxDiff = None
     # Whether a test keeps Playwright's trace of what it did (``start``).
@@ -303,13 +307,14 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         self.addCleanup(self.kept_the_policy)
 
     def mine(self, items):
-        """This job's share of the pages a sweep reads (``shards.share``):
-        all of them unless CI split the gate."""
+        """This job's share of the pages a sweep reads (``shards.share``),
+        and this class's part of it: all of them unless CI split the gate or
+        the run dealt the class across its workers."""
 
         if not sweeps(self):
             raise AssertionError(f"{self.id()} reads its pages through mine: mark it @sweep, so every share runs it")
         self.swept = True
-        return share(items, self.id())
+        return share(items, self.id(), within(self.part))
 
     def read_its_share(self):
         """A test marked ``@sweep`` that read no pages through ``mine`` would

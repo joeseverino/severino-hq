@@ -1,35 +1,19 @@
 #!/bin/sh
-#MISE description="It upgrades the release production runs (UPGRADE_FROM, else the host image of the commit GitHub's production deployment runs) on that release's database: its release phase migrates it, it comes up healthy and every stored value loads; on the one main's Upgrade estate job kept for that release, larger than production's, it says how long the migration and the start took"
+#MISE description="It upgrades the release production runs (UPGRADE_FROM, else the host image of the commit GitHub's production deployment runs) on that release's databases: its release phase migrates each, it comes up healthy and every stored value loads"
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build"]
 #MISE depends_post=["image:docker stop"]
-#USAGE flag "--publish" help="Seed IMAGE's own database at the drill's scale and push it beside HQ's images, where the drill of each release that follows IMAGE takes it instead of seeding; main's Upgrade estate job"
 set -eu
 # shellcheck source=tools/lib/production-images.sh
 . ./tools/lib/production-images.sh
 
 # As GitLab's migration pipeline runs each migration on a production-like
 # clone before merge: CI cannot read production's data, so the release before
-# this one writes the bench's synthetic estate (`manage.py seed scale`) at a
-# fixed scale, whose search index, production's largest table, is about twice
-# production's. That database depends on nothing but the release and the
-# scale, so main's Upgrade estate job seeds each main commit's once and keeps
-# it beside its images (--publish), as the layer cache is kept, and the drill
-# restores it. Where none was kept, the release seeds the estate at the bench
-# tests' small scale, which proves the migration, the start and the stored
-# values in seconds and times nothing. A seconds figure is reported, never
-# held to a bound: what grows with rows in a migration's receivers is held by
-# its own test.
-scale=11
-
-repository="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
-if [ "${usage_publish:-}" = true ]; then
-    previous="${IMAGE:?--publish seeds the database of the image IMAGE names}"
-    export UPGRADE_ESTATE_PUBLISH=1
-else
-    previous="${UPGRADE_FROM:-}"
-fi
+# this one writes synthetic databases of its own. How long a migration takes on
+# real data is the deploy's rehearsal to say, on a copy of production's
+# (controller/host/rehearse.go).
+previous="${UPGRADE_FROM:-}"
 if [ -z "${previous}" ]; then
     previous="$(production_images '')"
 fi
@@ -37,5 +21,4 @@ if [ -z "${previous}" ]; then
     echo "No release of HQ is live, so there is no upgrade to drill."
     exit 0
 fi
-UPGRADE_FROM="${previous}" UPGRADE_SCALE="${scale}" UPGRADE_ESTATE="ghcr.io/${repository}/upgrade-estate" \
-    exec tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"
+UPGRADE_FROM="${previous}" exec tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"

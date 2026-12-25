@@ -196,6 +196,9 @@ const (
 	// before its own to its end: every rehearsal uses the same names, and one
 	// reads whether the live web restarted.
 	RehearsalLock = DeployLockDir + "/rehearsal.lock"
+	// RestoreLock is held exclusively by a restore, which puts back what it finds
+	// one before it left.
+	RestoreLock = DeployLockDir + "/restore.lock"
 	// ACMEDir is the controller's certificate state on the host.
 	ACMEDir = "/opt/apps/severino-hq/secrets/acme"
 	// SealDir holds the private keys HQ's web seals secrets to: the

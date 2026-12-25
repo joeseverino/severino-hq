@@ -18,8 +18,8 @@ repository starts nothing here.
 
 | Workflow | Started by | Does |
 | :--- | :--- | :--- |
-| **CI** (`ci.yml`) | every pull request, a draft included, and push to `main` ([What a pull request runs](Development.md#what-a-pull-request-runs)) | Lint, Test, Browser, Scan and Build (build, boot healthy, publish and sign the host image and the automation worker's image built beside it, and attest their SBOMs), each running the task of its name. On a pull request, Build verify and the composition run beside them, then **Ready**, which passes only when every job did. On `main`, **Release** composes HQ once they passed, and **Start Deploy** hands Deploy the commit |
-| **Compose** (`compose.yml`) | CI, as a job of its run: on a pull request, and on `main` as Release | the host image plus every extension its tree pins, verified as one application, pinning the worker image CI built beside the host image, and signed with that worker image, both SBOMs attested: as the pull request's, which no deploy accepts, or as `main`'s ([Composition](Plugins.md#composition)) |
+| **CI** (`ci.yml`) | every pull request, a draft included, and push to `main` ([What a pull request runs](Development.md#what-a-pull-request-runs)) | Lint, Test, Browser, Scan and Build (build, boot healthy, publish and sign the host image and the automation worker's image built beside it, and on `main` attest their SBOMs), each running the task of its name. On a pull request, Build verify and the composition run beside them, then **Ready**, which passes only when every job did. On `main`, **Release** composes HQ once they passed, and **Start Deploy** hands Deploy the commit |
+| **Compose** (`compose.yml`) | CI, as a job of its run: on a pull request, and on `main` as Release | the host image plus every extension its tree pins, verified as one application, pinning the worker image CI built beside the host image, and signed with that worker image: as the pull request's, which no deploy accepts, or as `main`'s, both SBOMs attested ([Composition](Plugins.md#composition)) |
 | **Deploy** (`deploy.yml`) | CI's Start Deploy; a person, to redeploy or roll back | rehearses the release on the self-hosted runner ([A rehearsal before approval](#a-rehearsal-before-approval)), waits for approval in the `production` environment, then deploys it there |
 | **Deploy Worker** (`deploy-worker.yml`) | Deploy, once a release or a rollback is live; a person | deploys the inbound-events Worker from the commit production runs, in the `inbound-worker` environment, or nothing when the Worker Cloudflare serves came from a commit with the same Worker files |
 
@@ -42,13 +42,13 @@ Each release also pins the automation worker's image, the Dockerfile's
 (`ghcr.io/OWNER/REPO/runner`). Compose writes its digest to
 `/app/deploy/automation/image` and refuses to build a release without one.
 Both images are of the CI run that calls it. It scans the
-worker's image with `mise run image:trivy`, signs it and
+worker's image with `mise run image:trivy`, signs it and, on `main`,
 attests its SBOM under the composition's identity, the worker image first. The
 release's `hq-host release` checks that signature before it pulls the worker
 image, and refuses a pin that is not the source's signed runner image by
 digest (`release IMAGE`, below).
 
-Each image CI or Compose signs also carries a signed CycloneDX SBOM, Trivy's
+Each image CI or Compose signs on `main` also carries a signed CycloneDX SBOM, Trivy's
 list of its Debian packages, Python distributions (the composition's include
 the extensions) and Go binaries' modules. The SBOM is attested by the same
 workflow identity and stored beside the image. To read the host image's:
@@ -121,22 +121,14 @@ pipeline runs them on a production-like clone. `image:verify:upgrade`, one of
 the checks `mise run build` runs (Build verify on a pull request), pulls the
 host image of the commit production runs (`tools/pipeline/production.py
 running`). That release migrates a new volume and seeds it with the bench's
-synthetic estate at a scale whose search index is about twice production's
-(`manage.py seed scale --scale`, `hq/platform/core/bench.py`). That database
-depends only on the release's image and the scale, so main's Upgrade estate job
-seeds each main commit's once (`image:verify:upgrade --publish`) and keeps it
-in the registry as `upgrade-estate:<image ID>-x<scale>`. `seed` loads what it
-wrote through its own release's shapes before it commits, so an estate that
-release refuses fails the job and is never kept. The drill
-restores that copy. The candidate's release phase then migrates it, its web
-must come up healthy, and every stored value must load through its shapes
-(`manage.py stored_json`). The job's summary says how long the release phase
-and the start took; neither is held to a bound. Where no copy was kept for
-production's release, that release seeds the estate at the bench tests' small
-scale, which proves the same in seconds, and the summary says no timing was
-taken. `UPGRADE_FROM` names
-another image to upgrade from. With no release live, or one whose seed takes
-no scale, there is nothing to drill.
+synthetic estate at the bench tests' small scale (`manage.py seed scale
+--scale`, `hq/platform/core/bench.py`). The candidate's release phase then
+migrates it, its web must come up healthy, and every stored value must load
+through its shapes (`manage.py stored_json`). How long a migration takes is
+the rehearsal's to say, on a copy of production's own data
+([A rehearsal before approval](#a-rehearsal-before-approval)). `UPGRADE_FROM`
+names another image to upgrade from. With no release live, there is nothing to
+drill.
 
 ### Checked once
 
@@ -231,7 +223,7 @@ production as it was, and HQ raises nothing about it.
 `gh run view RUN_ID` prints the annotations of each failed job, which GitHub
 also shows on its check: one for each gate that failed in CI, with the command
 that reruns it and its failed tests or last lines
-(`tools/gate/verdict.py`, printed by `.github/actions/gate-verdict`). They
+(`tools/gate/verdict.py`). They
 appear as soon as the step ends, before its log can be read. A step shows ten,
 so past that the last one names the rest. `mise run audit:ci-timings RUN_ID` prints where a run's
 time went: each job's and step's seconds, the jobs on its critical path, and
@@ -423,7 +415,7 @@ The security properties:
 | `/run/severino-hq-secrets/automation.*/` | one automation worker's lent connections, identities and token, the web account's, removed when it ends | `hq-host automation` |
 | `/var/lib/severino-hq/automation/` | the automation worker's journal, the web account's alone, mode 0700, a `noexec` mount of its own | `deploy/tmpfiles/severino-hq.conf`, `var-lib-severino\x2dhq-automation.mount`, the worker |
 | `/var/lib/severino-hq/renovate/dependency-run.json` | the last dependency run's outcome, given read-only to the next controller pass | `hq-host renovate` |
-| `/opt/apps/severino-hq/secrets/` | made by `deploy/tmpfiles/severino-hq.conf`: the renderer's lock, the controller's ACME state, and in `seal/` the controller's sealing seed, its account's, mode 0400, lent to a pass read-only ([Secrets](Secrets.md#sealing-to-the-controller)) | `hq-secrets`, the controller, `hq-host controller` and `hq-host release` |
+| `/opt/apps/severino-hq/secrets/` | made by `deploy/tmpfiles/severino-hq.conf`: the controller's ACME state, and in `seal/` the controller's sealing seed, its account's, mode 0400, lent to a pass read-only ([Secrets](Secrets.md#sealing-to-the-controller)) | the controller, `hq-host controller` and `hq-host release` |
 | `/srv/severino-hq/backups/` | the encrypted archives, root's, mode 0700; each archive mode 0640 with the web group, the newest lent read-only to an applying pass for its off-site copy ([Backup](Backup.md#the-off-site-copy)) | `deploy/tmpfiles/severino-hq.conf`, `hq-host backup` |
 | `/var/lib/severino-hq/seal/public.key` | root's copy of the sealing key's public half, bound read-only into the web container | `hq-host controller` and `hq-host release` |
 | docker volumes `severino-hq_severino_{data,media,exports,bridge}` | the database, uploads, exports and the bridge socket | HQ |
@@ -1085,6 +1077,12 @@ a deploy cannot rewrite its own remote authorization.
   prints the version the controller's messages name (`edge.Version`), and
   `edge.Operations` is every operation it answers. `reboot` says whether the
   edge waits on a restart; when an edge refuses it, HQ says to redeploy it.
+  The certificate's private key belongs to root, which alone reads it (0600). A
+  Caddy that does not run as root reads it once its group is given the
+  certificate directory (`chgrp <group> /opt/apps/caddy/certs`), root still its
+  owner and the only account that may write there: the next deploy gives the
+  key that group, 0640. Where another account may write there, or the group is
+  one every account is in (`users`, `nogroup`, `nobody`), the key stays root's.
 - A cPanel account runs
   [`deploy/targets/severino-hq-cpanel-controller`](../deploy/targets/severino-hq-cpanel-controller),
   installed as that account, with its key forced to the script.

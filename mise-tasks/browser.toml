@@ -27,6 +27,8 @@ vars.labels = "tools.browser --pattern '[!_]*.py' --exclude-tag catalog"
 # and a laptop (`estate.SECOND_OPINION_AT`), every check's own examples
 # (`plants.py`), and the layout shifts only Chromium records (`probes/shifts.py`).
 # `mise run browser` leaves this leg to CI.
+# The estate is first: it is one class, so it takes one worker the longest,
+# while the catalog is dealt across those left.
 ["browser:chromium"]
 description = "The second-engine set in Chromium: a CI leg, which mise run browser leaves out"
 hide = true
@@ -34,8 +36,8 @@ extends = "django-browser"
 env = { HQ_BROWSER_ENGINE = "chromium" }
 depends = [{ task = "setup:browser", args = ["chromium"] }, "setup:lint-tools"]
 vars.labels = """\
-  tools.browser.catalog_layout.CatalogLayoutTests \
   tools.browser.estate.ExampleEstateBrowserTests \
+  tools.browser.catalog_layout.CatalogLayoutTests \
   tools.browser.plants.CheckExampleTests \
   tools.browser.components.ComponentLayoutTests.test_the_face_arriving_late_is_the_gates_move_under_a_fixed_clock"""
 

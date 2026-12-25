@@ -39,6 +39,7 @@ from .infrastructure import (
     save_managed_resource,
     suggest_key,
 )
+from .json_schemas import MESSAGE
 from .record_errors import HostRefusal, PolicyError
 from .records.saves import Created, held
 from .run_outcome import OUTCOME, Ending, ended_as
@@ -64,11 +65,13 @@ lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 
+type AskReason = Annotated[str, Field(title="Why"), Describe(api="Why it is done, kept with the operation it queues.")]
+
 
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
-    reason: Annotated[str, Field(title="Why"), Describe(api="Why it is done, kept with the operation it queues.")] = ""
+    reason: AskReason = ""
 
 
 # The reconcile a save queues, which every answer built on a save carries.
@@ -229,6 +232,14 @@ REPLACES = "replaces"
 THEN = "then"
 # The key of what an operation's step said once HQ refused to queue it (``refusal``).
 REFUSED = "refused"
+
+
+@MESSAGE
+class RoutesInput(TypedDict):
+    """What a claimed approval of a tailnet device's routes binds to, as it was asked for."""
+
+    routes: list[str]
+    """The routes to approve, beside those approved already, and no other."""
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
@@ -741,14 +752,16 @@ def request_lifecycle(
     consented: Consented,
     current: ManagedResource,
     action: OperationRequest.Action,
+    carries: dict[str, Any] | None = None,
 ) -> OperationAsked:
-    """Ask the controller for ``action``, one of the verbs a person presses on a declaration."""
+    """Ask the controller for ``action``, one of the verbs a person presses
+    on a declaration, with what its worker reads beside it in ``carries``."""
 
     resource = held(current)
     # Which verbs exist is the capability registry's to say, so a verb the
     # controller does not implement is refused here rather than queued for
     # work nothing will claim.
-    result = _queue_operation(resource, command, consented=consented, action=action)
+    result = _queue_operation(resource, command, consented=consented, action=action, carries=carries)
     # The page that asked for a lifecycle verb shows the state the sweep last
     # read, so the run that applies it reads the kind again after it, rather
     # than leaving the old state up until the cadence comes round. Only a kind
@@ -787,7 +800,7 @@ ALLOW_UPLOADS = "infrastructure.resource.uploads.allow"
 # The capability that asks for each verb, so a page asks for one by its verb
 # and runs it through the capability runner like every other caller. A run is
 # asked through its procedure's own command (``automation_runs.capability_name``).
-ACTION_CAPABILITY = {
+ACTION_CAPABILITY: dict[OperationRequest.Action, str] = {
     OperationRequest.Action.RECONCILE: "infrastructure.resource.reconcile",
     OperationRequest.Action.RENEW: "certificate.renew",
     OperationRequest.Action.DELETE: "infrastructure.resource.remove",

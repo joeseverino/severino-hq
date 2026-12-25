@@ -13,6 +13,8 @@ dependencies = [
     # collected asset when it is installed.
     "brotli==1.2.1",
     "cryptography==51.0.1",
+    # The severity of a CVSS 3 or 4 vector, which an advisory with no word for it carries.
+    "cvss==3.6",
     "django==6.1.4",
     "httpx2==2.18.2",
     # Imported directly: the bridge and MCP hold payloads to their schemas.

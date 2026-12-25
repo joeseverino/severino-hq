@@ -884,25 +884,39 @@ again on the next run.
 `registry.digest` is what the publisher attached to each of those digests,
 read once (`hq.platform.application.oci_registry.attestations`,
 `hq.platform.application.attestations`). It is the in-toto statements BuildKit
-puts beside a platform's manifest, from which HQ keeps the SBOM's package URLs,
+puts beside a platform's manifest, and where those hold no SBOM, the one
+`cosign attest` put beside the image, from which HQ keeps the SBOM's package URLs,
 which of them are the main modules its Go binaries were built as (the Go
 packages the others are dependencies of), and the SLSA provenance's source,
 commit, builder and base images.
 
 They are metadata beside the image, never a layer of it: nothing is pulled and
-nothing runs. The statements are the publisher's unsigned word, and the page
-says "states", not "proves".
+nothing runs. HQ checks no signature on the statements, cosign's included, so
+they are the publisher's word, and the page says "states", not "proves".
+
+An image whose own list is not to be had, since its registry keeps it private
+or its publisher attached none, is checked by the list of the image it was
+built on, where its labels name one and its digest
+(`org.opencontainers.image.base.name` and `.base.digest`), and says so. The
+label is the publisher's claim, a base named by its tag alone is not read, and
+what the image adds to its base is not checked. HQ's own is one: Compose names
+the public host image, to which a composition adds only its extensions' wheels.
 
 `registry.vulnerabilities` is those packages checked against OSV
 (`hq.platform.application.osv`), keyless, one batch per thousand packages.
-OSV decides which records affect each version. A main module versioned by a
+OSV decides which records affect each version. A Debian or Alpine package is
+asked about as the source package it was built from, at that package's version
+with its epoch, since that is what their advisories name. A main module versioned by a
 Go pseudo-version is not asked: OSV orders Go versions by SemVer, where
 `v0.0.0-<time>-<commit>` precedes every release, so a build from an untagged
 commit would match each advisory its project ever fixed. Grype declines the
 same comparison by default. Its project's own advisories are matched against
 the image's release instead. Each vulnerability's detail is read once and
 kept until OSV modifies it: the id, its aliases, the package and installed
-version, the fixing versions, and a severity where the database gives one. A
+version, the fixing versions, and its severity (`osv.severity`): the
+distribution's own word for its package (Debian's urgency, "unimportant" for
+one that is no risk as Debian ships it), else the database's, else the worst
+of its CVSS 3 and 4 vectors, which judge the project's code wherever it runs. A
 page reads one vulnerability once per package: records naming each other as
 aliases (a GHSA id and its GO id) are one finding, under the rated one's id.
 
@@ -919,7 +933,13 @@ vulnerability in its packages gone from that release's packages
 release, and an image no update moves claims no fix. One no release is known to fix,
 whichever told HQ of it, is shown as such, with no warning tone, not counted
 among the vulnerable, and raised once a release fixes it; an unrated one is
-shown, never raised.
+shown, never raised. Where nothing serious in its packages has a fix, the
+count says "none fixable", and the list opens from it.
+
+HQ's own image has no such release to name, and raises nothing: each build
+applies what Debian has published, so a fix comes with the next release
+whatever it changes, and `lint:audit` reads the advisories against the
+locked Python and Go packages daily.
 
 `portainer.runtime` is how each container is run, from Docker's inspect
 through Portainer: user, privilege, capabilities, host namespaces, security

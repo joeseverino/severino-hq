@@ -45,6 +45,8 @@ RUN_REPORT = "MISE_TASK_REPORT_FILE"
 # mise keeps each task's last output (`mise tasks log`), where a failed task's
 # last lines are read.
 TASK_LOGS = "MISE_TASK_LOGS"
+# How mise prints a run's tasks, over mise.toml's setting.
+TASK_OUTPUT = "MISE_TASK_OUTPUT"
 
 
 # The runner's heading over a failed test's traceback, under the task whose
@@ -326,6 +328,9 @@ def run(label: str, cmd: list[str], cwd: Path = ROOT) -> Step:
         # Only a command that runs mise is handed the report's path: mise keeps it from its
         # tasks, where any other program (a test run) hands it to each mise its tests start.
         env.pop(RUN_REPORT, None)
+        # CI's toolchain has mise print a gate's lines bare (its annotations); the
+        # tasks under it keep the labels mise.toml gives, which FAILED_UNDER reads.
+        env.pop(TASK_OUTPUT, None)
         if "mise" in cmd:
             env[RUN_REPORT] = str(report)
         with subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
@@ -542,7 +547,7 @@ class Gate:
         self.keep(steps, line, named, tails)
         # A gate under another leaves them to it, which names what failed in both.
         if named and os.environ.get("GITHUB_ACTIONS") and not os.environ.get(REPORTS):
-            path.with_suffix(".annotations").write_text("\n".join(error_lines(name, steps, tests)) + "\n")
+            print(*error_lines(name, steps, tests), sep="\n")
         for task, said in tails.items():
             print(f"[{name}] {task} ended on:", *(f"[{name}]   {said_line}" for said_line in said), sep="\n")
         if not self.shows_all:

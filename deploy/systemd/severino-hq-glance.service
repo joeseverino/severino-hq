@@ -2,6 +2,7 @@
 Description=Severino HQ dashboard glance
 After=network-online.target docker.service severino-hq-secrets.service
 Wants=network-online.target
+# Required as severino-hq-controller.service requires it.
 Requires=docker.service
 
 [Service]

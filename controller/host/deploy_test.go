@@ -37,12 +37,12 @@ func newDeployer(f *fakeHost) *Deployer {
 		Cosign:  "/verifier/cosign",
 		Drain:   50 * time.Millisecond, Poll: 10 * time.Millisecond, FreeOn: f.root,
 		Rehearsal: Rehearsal{
-			SecretDir: secrets, ACME: filepath.Join(f.root, "acme"),
+			SecretDir: secrets, ACME: filepath.Join(f.root, "kept", "acme"),
 			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
 			Poll:     time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
 			Lock: filepath.Join(f.root, "rehearsal.lock"),
 		},
-		Lock: filepath.Join(f.root, "deploy.lock"), WebLock: filepath.Join(f.root, "web.lock"),
+		Lock: filepath.Join(f.root, "deploy.lock"), WebLock: filepath.Join(f.root, "web.lock"), RestoreLock: filepath.Join(f.root, "restore.lock"),
 		Asks: Asks(filepath.Join(f.root, "asks")), GitHub: published(f.t),
 	}
 }

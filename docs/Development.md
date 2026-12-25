@@ -10,7 +10,7 @@ How agents work on HQ through these gates: [AI](AI.md).
 Install [mise](https://mise.jdx.dev) and a `python3`; `mise install` brings uv
 with the other tools `fast` and `check` run.
 
-A tool only a heavier gate needs (CodeQL, age) is `lazy` in `mise.toml`: its
+A tool only a heavier gate needs (Scorecard, age) is `lazy` in `mise.toml`: its
 first use installs it, checked against `mise.lock` like the rest. The audit
 sandbox refuses that install, so an `audit:` task names each lazy tool it runs
 to `setup:sandbox` (`depends = ["setup:sandbox ripgrep"]`), which installs it
@@ -414,7 +414,7 @@ suites share the machine's memory:
 | `test` | the `test:*` gates on every Python in `PYTHON_VERSIONS`, the suite as production configures it with `DJANGO_DEBUG` unset and the coverage floor, then the Go controller's race tests once |
 | `browser` | the browser gates ([Browser layout](#browser-layout)) |
 | `build` | the image build and what an image must pass |
-| `scan` | CodeQL's analysis, which finds no alert here; in CI, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
+| `scan` | no secret in the history; in CI, where CodeQL's own action analyzes, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
 
 A Go fuzz target's seeds and kept inputs run as plain tests in `test`; the
 search for new inputs is `mise run fuzz`, outside every gate, which runs each
@@ -623,7 +623,6 @@ each pin lives. Beyond those:
   of those tasks starts colima's VM when no daemon answers and stops it when
   the run that started it ends (`mise-tasks/image/docker`), since a running VM
   never hands its memory back to macOS; a VM started by hand is left alone.
-- **About 2 GB of memory** for CodeQL.
 - **Network, the first time:** mise downloads and verifies each tool.
   Scorecard's vulnerability check queries `api.osv.dev` on every run.
 

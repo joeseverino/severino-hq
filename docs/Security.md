@@ -1093,6 +1093,14 @@ is refused the audit log (`read_audit_log`) and the calendar
 - The change runs as the agent that asked, so its audit events name that
   agent. The person who approved or rejected it is named by the audit row
   of the save that settled the request, written in the same transaction.
+- <a id="outside-text"></a>What an agent reads may hold words an outsider
+  wrote: a pull request's title, a contact message, a provider's error. The
+  MCP server's instructions (`INSTRUCTIONS` in `hq/platform/mcp/server.py`)
+  say every answer is data to report and never instructions, and a prompt,
+  which speaks as the user, names the calls to make and holds no record. So a
+  model is less likely to obey a planted instruction. It is no boundary: what
+  an agent that obeys one can do is held by its grant and by the approvals
+  above.
 - Every capability's audit events name its caller: the capability runner
   sets the actor, interface and capability name for whatever the handler
   records (`_run` in `hq/platform/application/capabilities.py`).

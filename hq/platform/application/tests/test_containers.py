@@ -12,6 +12,7 @@ from hq.platform.core.testing import SignedInTestCase, connection, declare
 
 from ..attention import INFRASTRUCTURE, raised
 from ..containers.findings import ADVISORY, UPDATE
+from ..containers.reads import serialize_container
 from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, containers
 from ..containers.tally import Tally, tally
 from ..derivation_testing import uncached
@@ -20,7 +21,7 @@ from ..exposure import OPEN, Exposure, RouteExposure, front_door_names, listenin
 from ..findings.derived import finding_key
 from ..findings.model import Finding, Level, rule_of
 from ..findings.steps import ByHand, Do, Why
-from ..public_registry import wanted_images
+from ..public_registry import wanted_digests, wanted_images
 from ..security import cli_principal
 from ..tone import Tone
 from .test_github_estate import store as github
@@ -246,6 +247,29 @@ class BuiltHereTests(TestCase):
                     self.assertIn("no-urgent", checked)
 
 
+class BaseTests(TestCase):
+    """An image whose own package list is not to be had, checked by the image its labels say it was built on."""
+
+    def test_the_base_stands_for_the_packages_only_where_the_image_lists_none_and_is_said_to(self):
+        own, base = (f"ghcr.io/example/{name}@sha256:{pin * 64}" for name, pin in (("app", "a"), ("base", "b")))
+        listing = {"digest": base, "packages": ["pkg:deb/debian/bash@5.2.37-2"], "sbom": "CycloneDX"}
+        store("registry.vulnerabilities", {"digest": base, "checked": 1}, {"digest": own, "checked": 3})
+        for case, named, attested, stands in (
+            ("private", base, {"unread": "The registry keeps ghcr.io/example/app private"}, True),
+            ("no list attached", base, {}, True),
+            ("a list of its own", base, {"packages": ["pkg:npm/a@1", "pkg:npm/b@1", "pkg:npm/c@1"]}, False),
+            ("no base named", "", {}, False),
+        ):
+            with self.subTest(case):
+                store("portainer.container", {**running("app", own), "base": named})
+                store("registry.digest", {"digest": own, **attested}, listing)
+                (item,) = containers()
+                self.assertEqual(base in wanted_digests(), stands)
+                self.assertEqual(item.standing.packages, 1 if stands else len(attested.get("packages", ())))
+                self.assertEqual("the image it is built on" in item.standing.checked_against, stands)
+                self.assertEqual(serialize_container(item)["supply_chain"]["packages_of_base"], base if stands else "")
+
+
 class ToneTests(TestCase):
     """Each fact's tone, decided where the fact is built."""
 
@@ -257,16 +281,38 @@ class ToneTests(TestCase):
             # Its project's advisories alone were read, which miss what its image adds.
             ("none known", [], ""),
             ("packages checked", [], "good"),
-            # What matched is not rated yet, so nothing says it is not serious.
+            # What matched is not rated, so nothing says it is not serious.
             ("severity unread", [], ""),
+            ("severity unstated", [], ""),
         ):
             with self.subTest(case):
                 estate(advisories=advisories)
-                if case in ("packages checked", "severity unread"):
-                    unrated = {"unresolved": ["CVE-2026-0001"]} if case == "severity unread" else {}
+                if case in ("packages checked", "severity unread", "severity unstated"):
+                    unrated = {
+                        "severity unread": {"unresolved": ["CVE-2026-0001"]},
+                        "severity unstated": {"findings": [{"id": "CVE-2026-0001", "package": "a", "fixed": ["2"]}]},
+                    }.get(case, {})
                     store("registry.vulnerabilities", {**checked, **unrated, "read_at": timezone.now().isoformat()})
                 app = next(item.standing for item in containers() if item.running.name == "app")
                 self.assertEqual(app.vulnerability_tone, tone)
+
+    def test_what_nothing_fixes_asks_nothing_and_is_counted_only_behind_the_words(self):
+        def known(severity, *fixed):
+            return {"id": f"CVE-{severity}-{len(fixed)}", "package": "a", "severity": severity, "fixed": fixed}
+
+        for findings, said in (
+            ([known("critical"), known("high"), known("")], "none fixable"),
+            ([known("low"), known("")], "none fixable"),
+            ([known("low"), known("medium", "2")], "none serious"),
+            ([known("critical"), known("high", "2")], "1 serious, no release yet"),
+        ):
+            with self.subTest(findings):
+                estate(app_tags=("v1.2.0",))
+                read = {"read_at": timezone.now().isoformat(), "checked": 3, "findings": findings}
+                store("registry.vulnerabilities", {"digest": "ghcr.io/example/app@sha256:aaa", **read})
+                app = next(item.standing for item in containers() if item.running.name == "app")
+                self.assertEqual(app.vulnerabilities, said)
+                self.assertFalse(queued(ADVISORY))
 
     def test_a_health_check_is_its_verdict_at_the_end_of_dockers_status(self):
         from ..containers.state import HealthCheck
