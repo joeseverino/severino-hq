@@ -65,13 +65,13 @@ lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 
-type AskReason = Annotated[str, Field(title="Why"), Describe(api="Why it is done, kept with the operation it queues.")]
+type AskReason = Annotated[str, Describe(api="Why it is done, kept with the operation it queues.")]
 
 
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
-    reason: AskReason = ""
+    reason: Annotated[AskReason, Field(title="Why")] = ""
 
 
 # The reconcile a save queues, which every answer built on a save carries.

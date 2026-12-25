@@ -23,16 +23,17 @@ SUMMARY = "summary.md"
 
 @dataclass(frozen=True)
 class Changed:
-    """One page at one width drawn differently, with its height on each side."""
+    """One page at one width drawn differently, with its height on each side,
+    or with no ``before``, a page the base does not draw."""
 
     name: str
     width: int
-    before: Path
+    before: Path | None
     after: Path
 
     @property
-    def heights(self) -> tuple[int, int]:
-        return _height(self.before), _height(self.after)
+    def heights(self) -> tuple[int | None, int]:
+        return _height(self.before) if self.before else None, _height(self.after)
 
     @property
     def stem(self) -> str:
@@ -49,13 +50,12 @@ def _height(png: Path) -> int:
 
 def changed(looked: list[tuple[str, int, Path]], base: Path) -> list[Changed]:
     """Each of ``looked`` (a page, its width and its shot) whose shot differs
-    from the one of the same name in ``base``; one the base has no shot of is
-    left out, since the look says those apart (``DRAWN_ONLY_HERE``)."""
+    from the one of the same name in ``base``, or has none there."""
 
     found = []
     for name, width, shot in looked:
-        before = base / shot.name
-        if shot.is_file() and before.is_file() and shot.read_bytes() != before.read_bytes():
+        before = base / shot.name if (base / shot.name).is_file() else None
+        if shot.is_file() and (before is None or shot.read_bytes() != before.read_bytes()):
             found.append(Changed(name, width, before, shot))
     return found
 
@@ -65,6 +65,8 @@ def line(each: Changed) -> str:
 
     was, now = each.heights
     tall = f"{was} px tall, as before" if was == now else f"{was} px tall before, {now} now"
+    if was is None:
+        tall = f"{now} px tall, not drawn before"
     return f"drew differently: {each.name} at {each.width}, {tall}"
 
 
@@ -77,10 +79,11 @@ def write(found: list[Changed], looked: int, into: Path, said: str) -> Path:
     folder.mkdir(parents=True)
     rows = []
     for each in found:
-        shutil.copyfile(each.before, folder / f"{each.stem}.before.png")
+        if each.before:
+            shutil.copyfile(each.before, folder / f"{each.stem}.before.png")
         shutil.copyfile(each.after, folder / f"{each.stem}.after.png")
         was, now = each.heights
-        rows.append(f"| `{each.name}` | {each.width} | {was} | {now} | `{each.stem}` |")
+        rows.append(f"| `{each.name}` | {each.width} | {was or 'new'} | {now} | `{each.stem}` |")
     head = f"{len(found)} of {looked} shots drew differently: {said}"
     table = ["| Page | Width | Height before | Height after | Shots |", "| --- | --- | --- | --- | --- |", *rows]
     summary = ["## Layout changes", "", head, "", *(table if rows else [])]

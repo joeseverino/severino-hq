@@ -81,9 +81,6 @@ _CLOCK = "clock_at"
 _SHOTS = "shots_into"
 
 
-# The flag that names the folder a base's shots are kept in between looks.
-
-
 def _asked() -> Usage:
     """What the task was given. Without the task's environment every flag would read as unset."""
 
