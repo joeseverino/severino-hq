@@ -768,7 +768,7 @@ def repositories() -> dict[str, Repository]:
                 name = record.repository
                 # A record carried across sweeps holds what it held when it
                 # was read, so its age is that read's, never the sweep's.
-                read_at = record.read_at or snapshot.observed_at
+                read_at = snapshot.read_of(record)
                 off = frozenset(part for scope, part in unoffered if scope == repository_key(name))
                 found[name] = Repository(name, record, read_at, off)
     return found

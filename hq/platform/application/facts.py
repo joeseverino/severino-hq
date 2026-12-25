@@ -214,7 +214,7 @@ class _Entry:
             spec=spec,
             record=self.record,
             connection_ref=self.record.through,
-            observed_at=self.record.read or self.snapshot.observed_at,
+            observed_at=self.snapshot.read_of(self.record),
             controller_id=self.snapshot.controller_id,
             on=on,
             keys=self.keys,
@@ -468,19 +468,20 @@ def loaded[R](snapshot: ProviderInventory | None, shape: type[R]) -> tuple[R, ..
 def records_of[R: ObservationRecord](shape: type[R]) -> tuple[R, ...]:
     """Every record of ``shape`` its kind's snapshot holds while that ``stands``."""
 
-    return tuple([record for snapshot, record in last_held(shape) if stands(snapshot)])
+    held = _stored().get(KIND_OF_RECORD[shape], ())
+    return tuple([record for snapshot in held if stands(snapshot) for record in loaded(snapshot, shape)])
 
 
 def last_held[R: ObservationRecord](
     shape: type[R], *, connected: bool = False
-) -> tuple[tuple[ProviderInventory, R], ...]:
-    """Every record of ``shape`` with the snapshot that holds it, whether or
+) -> tuple[tuple[datetime | None, R], ...]:
+    """Every record of ``shape`` with when it was read, whether or
     not its last read answered; ``connected`` leaves out a kind nothing reads
     any more."""
 
     return tuple(
         [
-            (snapshot, record)
+            (snapshot.read_of(record), record)
             for snapshot in _stored().get(KIND_OF_RECORD[shape], ())
             if snapshot.connected or not connected
             for record in loaded(snapshot, shape)

@@ -34,6 +34,15 @@ from .work_runs import shown_result, worked_for
 lazy from .instances import workflow_of
 
 
+def _weighed(work: OperationRequest, record: Mapping[str, Any]) -> tuple[Fact, ...]:
+    """What a preview's reader weighs before they apply it, as its open workflow says it now."""
+
+    row = work.instance if record["check"] else None
+    spec = named(row.workflow) if row is not None else None
+    now = spec.carried_now(spec.being(row)) if spec is not None and row is not None and row.ended_at is None else None
+    return tuple(Fact(each.label, each.answer) for each in now.weighed) if now is not None else ()
+
+
 def run_sections(
     work: OperationRequest, record: Mapping[str, Any], *, workflow: EntityLink | None, user: Any
 ) -> tuple[Section, ...]:
@@ -70,6 +79,7 @@ def run_sections(
         Fact("Duration", worked_for(record["duration_seconds"])),
         Fact("Result", Quoted(record["headline"])),
         _declared_reading(record),
+        *_weighed(work, record),
         *(Fact(piece.words, Cell(piece=piece)) for piece in pieces(evidence)),
     )
     return (

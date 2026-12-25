@@ -384,9 +384,9 @@ def _containers_running() -> dict[tuple[str, str], tuple[ContainerRecord, dateti
     """The container sweep, by the machine and name each runs under."""
 
     found: dict[tuple[str, str], tuple[ContainerRecord, datetime | None]] = {}
-    for snapshot, record in last_held(ContainerRecord):
+    for read_at, record in last_held(ContainerRecord):
         # The first record wins, as a scan of the sweep would find it.
-        found.setdefault((record.host, record.name), (record, snapshot.observed_at))
+        found.setdefault((record.host, record.name), (record, read_at))
     return found
 
 

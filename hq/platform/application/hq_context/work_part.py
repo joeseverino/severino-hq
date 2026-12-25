@@ -365,7 +365,7 @@ def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
         return (), unread
     found = []
     for record in loaded(snapshot, HostRenderStatusRecord):
-        run = rendering(record, snapshot.observed_at)
+        run = rendering(record, snapshot.read_of(record))
         if run.reason:
             result, tone = UNREAD_REASONS.get(run.reason, run.reason), Tone.ATTENTION
         elif run.failed:

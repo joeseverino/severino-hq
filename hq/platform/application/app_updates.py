@@ -35,8 +35,9 @@ from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .action_links import Press
+lazy from .app_release_runs import applied_at
 lazy from .app_releases import commits_since
-lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, merged_in, moves_in, opened_in
+lazy from .app_update_approval import APPLY, APPROVE, apply_of, approval_of, merged_in, moves_in, opened_in
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
 lazy from .containers.findings import BY_HAND
@@ -297,6 +298,12 @@ def managed_by(item: Container) -> Managed | None:
     with projection_scope():
         held = _managed()
     return next((held[end] for end in map(_tail, item.compose_files) if end in held), None)
+
+
+def managed_containers() -> list[tuple[Container, Managed]]:
+    """Each running container whose app a repository holds, with that app (``managed_by``)."""
+
+    return [(item, managed) for item in running_containers() if (managed := managed_by(item)) is not None]
 
 
 @projected
@@ -891,9 +898,7 @@ def of_app(repository: str, app: str) -> tuple[Container, ...]:
     """The containers of ``app``, whose Compose files ``repository`` holds."""
 
     return tuple(
-        item
-        for item in running_containers()
-        if (managed := managed_by(item)) is not None and (managed.repository, managed.app) == (repository, app)
+        item for item, managed in managed_containers() if (managed.repository, managed.app) == (repository, app)
     )
 
 
@@ -908,9 +913,8 @@ def merged_apps(repository: str) -> dict[str, tuple[Container, ...]]:
     """The containers that run a pin before the one ``repository``'s default branch holds, by their app."""
 
     found: dict[str, tuple[Container, ...]] = {}
-    for item in running_containers():
-        managed = managed_by(item)
-        if managed and managed.repository == repository and behind(item):
+    for item, managed in managed_containers():
+        if managed.repository == repository and behind(item):
             found[managed.app] = (*found.get(managed.app, ()), item)
     return found
 

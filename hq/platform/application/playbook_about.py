@@ -24,14 +24,14 @@ from .automation_runs import (
 )
 from .contracts import Effect
 from .integration_specs import CommandAbout
-from .labels import Listed, prose, short_commit
+from .labels import Listed, dotted, prose, short_commit
 from .quoted import Quoted
 from .security import Principal
 from .tables import Fact
 from .tone import Tone
 lazy from . import automation_adoption, held_answer
 lazy from .absence import Unreadable
-lazy from .app_update_approval import carried_said, reach_fact
+lazy from .app_update_approval import carried_said, reach_fact, release_said
 lazy from .approval_review import ChangePreview
 lazy from .automation_verdict import preview_of, told
 lazy from .doors import NOBODY
@@ -165,8 +165,8 @@ def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
 def run_preview(held: ApprovalRequest) -> ChangePreview:
     """What a held run would do, as its card shows it: its machines and its
     inputs, each by its form's label, then what it does, its access and the
-    commit adopted, under the commits it applies and what the preview it was
-    asked from found. Read from what the run was measured against
+    commit adopted, under the commits it applies, the apps released after it
+    and what the preview it was asked from found. Read from what the run was measured against
     (``running``), so it shows what approving it applies; only the inputs'
     labels come from the catalog adopted now."""
 
@@ -191,14 +191,16 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
         *leads,
         *changed_words({}, pins),
     )
-    facts = tuple(reach_fact(*said) for said in carried_said(held.baseline.get("commits") or {}))
+    then = release_said(held.baseline.get("release") or {})
+    facts = tuple(reach_fact(*said) for said in (*carried_said(held.baseline.get("commits") or {}), *then))
     if (previewed := preview_of({"operation_id": held.baseline.get(PREVIEWED)})) is not None:
         found = told(previewed)
         facts = (
             Fact("Preview", "" if isinstance(found, InSync) else found.said, url=run_url(str(previewed.pk))),
             *facts,
         )
-    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads, facts=facts)
+    beside = str(dotted(*(f"{label} {answer.short}" for label, answer in then)))
+    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
 
 
 def held_title(held: ApprovalRequest) -> str:

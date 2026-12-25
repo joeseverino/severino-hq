@@ -1916,14 +1916,39 @@ not tell is offered. The preview's page draws what each machine would change,
 and so does a held apply's, beside the commits it brings since the playbook
 last succeeded there (`automation_sources.commits_applied`).
 
+The press approves the release of the commit's apps too, where the commit is of
+a repository that holds apps and some machine has one to release, or one HQ
+cannot tell of (`app_release_runs.release_of`). The release is a second run,
+of the one adopted playbook that applies app updates, and it is the way's last
+step, Release; a commit with nothing to release has no such step. What it
+releases, on which machines, and what that interrupts is said beside the press
+(`app_update_approval.release_said`): on the way's page, the preview's, the
+held request's card and the row on Needs you.
+
+The approval binds the preview and its commit, both playbooks as adopted, the
+machines of each, and each commit the release applies, by app and machine.
+Any of them moving before the press stales the request. After it, the run
+hands the release on as approved (`Flow.hands`), and `APPLY.then` queues it
+once that run succeeds (`app_release_runs.after_setup`), as its requester and
+approver. The way ends there, its reason on the Release step and nothing
+released, where:
+
+- the setup did not succeed, which its own step shows;
+- either playbook was adopted anew;
+- the release would apply a commit the approval did not name;
+- whoever asked or approved may no longer run the release.
+
+A release that failed or was refused raises the way's finding until a later
+run leaves none of its commits to apply (`released_since`).
+
 A request that would apply a head is held in that head's workflow, whichever
 command asks (`Change.flow`): the preview's apply, or a run of the playbook at
 that revision. Once one of them runs, or a person's own run there does, the
 head needs none (`SequenceSpec.needs`), and each other request is settled
 stale (`approvals.overtake`). Its security properties: HQ asks by itself
 only for previews; an apply is a person's press, or an agent's held for one,
-and it runs only the playbook that was previewed, refused once another is
-adopted; the revision a preview names is judged on the host, by whatever the
+and it runs only the playbook that was previewed, and after it only the release
+that press named; the revision a preview names is judged on the host, by whatever the
 playbook runs there.
 
 ### Checking a repository of playbooks
@@ -2214,7 +2239,7 @@ its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
 containers as, a failed apply's among them.
 An apply is a GitHub deployment on each machine it runs on
-(`app_update_deployments`). As its run is claimed, the apply step asks for
+(`app_release_runs`). As its run is claimed, the apply step asks for
 one, and as it ends, for how it ended: each
 writes the `github.deployment` record of the repository and the machine (the
 commit, the run, the state `in_progress`, `success` or `failure`, and the
@@ -2356,7 +2381,7 @@ directory was changed by a commit of the record's `history` since the revision i
 machine last released it at (`app_releases.commits_since`). That revision is
 the `revision` of the newest run on the machine, however it ended, whose
 `apps.pull` reading has every service of the app with `result` "ok"
-(`app_update_approval.applied_at`).
+(`app_release_runs.applied_at`).
 
 Its security properties:
 

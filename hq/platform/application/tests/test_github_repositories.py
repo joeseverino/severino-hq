@@ -179,6 +179,12 @@ class PlanTests(TestCase):
         sweep(alpha, refused_parts=[refused_part("code_scanning", scope="example/alpha", refusal="unoffered")])
         sweep({**alpha, "carried": True})
         self.assertEqual(off(), "code_scanning")
+        # A read that got to the part again before it failed holds it once.
+        sweep(
+            {**alpha, "carried": True},
+            refused_parts=[refused_part("code_scanning", scope="example/alpha", refusal="unoffered")],
+        )
+        self.assertEqual(off(), "code_scanning")
         sweep(alpha)
         self.assertIsNone(off(), "a read that asked again says what it was answered")
 

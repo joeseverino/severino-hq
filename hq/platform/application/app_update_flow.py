@@ -18,8 +18,8 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
-from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, after_apply, apply_merged
-from .app_update_deployments import deployed
+from .app_release_runs import after_apply, deployed
+from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged
 from .app_update_open import OPEN as OPEN_PRESS, fix_in, proposed
 from .app_updates import (
     BRINGS,

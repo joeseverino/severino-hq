@@ -224,17 +224,19 @@ CARRIED: tuple[str, ...] = (APPLIES, UNDOES, UNKNOWN)
 
 
 def carried_by(
-    hosts: Iterable[str], revision: str, among: Iterable[Repository], pulls: Pulls, kept: int
+    hosts: Iterable[str], revision: str, among: Iterable[Repository], pulls: Pulls, kept: int, runs: frozenset[str]
 ) -> dict[str, dict[str, Any]]:
     """What a release on ``hosts`` at ``revision``, a commit of a repository
     ``among`` these, applies and takes back, as an approval binds it: by app,
     each commit that changed its directory since the revision its host last
-    released it at; and by each app HQ cannot tell of, why. HQ reads ``kept``
+    released it at; and by each app HQ cannot tell of, why, an app changed
+    since that no machine releases or ``runs`` yet among them. HQ reads ``kept``
     commits back."""
 
     found: dict[str, dict[str, Any]] = {label: {} for label in CARRIED}
     holding = (each for each in among if any(revision == commit["sha"] for commit in each.history))
     repository = next(holding, None)
+    placed = runs.union(*pulls.releases.values())
     for host in hosts:
         apps = pulls.releases.get(host)
         if repository is None or apps is None:
@@ -242,6 +244,7 @@ def carried_by(
             found[UNKNOWN][f"Every app on {host}"] = why
             continue
         held = {path.split("/")[-2] for path in repository.compose}
+        since: list[set[str]] = []
         for app in sorted(apps):
             applied = pulls.released.get((host, app), "")
             if app not in held:
@@ -251,11 +254,21 @@ def carried_by(
             elif not any(applied == commit["sha"] for commit in repository.history):
                 found[UNKNOWN][app] = f"Its last release is not in the newest {kept} commits"
             else:
-                for label, before, after in ((APPLIES, applied, revision), (UNDOES, revision, applied)):
-                    for commit in commits_since(repository, before, after):
+                brings, undoes = (
+                    commits_since(repository, applied, revision),
+                    commits_since(repository, revision, applied),
+                )
+                since.append({commit["sha"] for commit in brings})
+                for label, commits in ((APPLIES, brings), (UNDOES, undoes)):
+                    for commit in commits:
                         if app in commit.get("apps", ()):
                             page = f"{repository.url}/commit/{commit['sha']}"
                             found[label].setdefault(app, {})[page] = commit.get("subject", "")
+        # What every app there is released before, so an app it changed is one the machine never released.
+        new = set[str].intersection(*since) if since else set[str]()
+        changed = {app for commit in repository.history if commit["sha"] in new for app in commit.get("apps", ())}
+        for app in sorted((changed & held) - placed):
+            found[UNKNOWN][app] = "HQ has read no machine that runs it"
     return {label: each for label, each in found.items() if each}
 
 

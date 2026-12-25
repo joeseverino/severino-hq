@@ -125,6 +125,9 @@ class StoredPart(TypedDict):
     scope: str
     connection_ref: str
     address: NotRequired[str]
+    # When what HQ still holds of it was read, for one refused whole
+    # (``ProviderInventory.read_of``).
+    read_at: NotRequired[str]
 
 
 STORED = TypeAdapter(list[StoredPart])

@@ -378,9 +378,9 @@ def _containers() -> dict[str, list[Running]]:
 
     watchers = container_watchers()
     found: dict[str, list[Running]] = {}
-    for snapshot, record in last_held(ContainerRecord, connected=True):
+    for read_at, record in last_held(ContainerRecord, connected=True):
         if record.host:
-            found.setdefault(record.host, []).append(Running.of(record, snapshot.observed_at, watchers))
+            found.setdefault(record.host, []).append(Running.of(record, read_at, watchers))
     for part in emptied_through(CONTAINER_KIND, ""):
         found.setdefault(part.part, []).extend(
             Running.unlisted(resource.spec, resource.last_observed_at, watchers) for resource in part.resources

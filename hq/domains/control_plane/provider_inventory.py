@@ -7,6 +7,7 @@ once per request.
 
 from collections.abc import Sequence
 from contextlib import suppress
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from django.db import models
@@ -14,6 +15,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 from pydantic import ValidationError
 
+from hq.platform.application.moments import moment
 from hq.platform.core.stored_json import StoredJSONField
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters.contracts import REFUSALS
@@ -101,6 +103,27 @@ class ProviderInventory(TimestampedModel):
         out and ``reading_parts.refused_parts`` names."""
 
         return self._admitted[1]
+
+    @cached_property
+    def _held_since(self) -> dict[tuple[str, str], datetime]:
+        return {
+            (part["connection_ref"], part["scope"]): at
+            for part in self.refused_parts
+            if (at := moment(part.get("read_at"))) is not None
+        }
+
+    def read_of(self, record: ObservationRecord) -> datetime | None:
+        """When ``record`` was read, the moment every reader of one states.
+        ``observed_at`` is the kind's, which a refusal of the record's own
+        connection, or of its part of it, moves on without it."""
+
+        return record.read or self.read_through(record.through, str(getattr(record, record.WITHIN, "") or ""))
+
+    def read_through(self, connection_ref: str, within: str = "") -> datetime | None:
+        """When what is held of a connection, or of one part of it, was read."""
+
+        held = self._held_since
+        return held.get((connection_ref, within.lower())) or held.get((connection_ref, "")) or self.observed_at
 
     class Meta:
         ordering = ("kind",)

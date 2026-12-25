@@ -477,6 +477,15 @@ def _told_again(owner: AbstractBaseUser) -> None:
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
+def _head_applying(stand: str) -> Callable[[Any], None]:
+    """The example estate with a head's apply standing as ``stand`` says (``example_estate.automation.head_applying``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        example_estate.automation.head_applying(web_principal(owner), stand)
+
+    return seed
+
+
 def _restarting(stand: str) -> Callable[[Any], None]:
     """The example estate with the machine's restart waiting and none
     scheduled, the playbooks that check and schedule it adopted, and the
@@ -667,8 +676,25 @@ SEEDS: dict[str, Seed] = {
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
     # HQ's preview of the newest head passed, what it stated left out of its report.
     "head-untold": _on_estate(lambda owner: example_estate.automation.head_untold(web_principal(owner))),
-    # HQ's preview of the newest head ended, and the apply a person pressed from it runs.
-    "head-applying": _on_estate(lambda owner: example_estate.automation.head_applying(web_principal(owner))),
+    # HQ's preview of the newest head ended, and the apply a person pressed from it runs, failed, or is
+    # done and went on to release the apps the head changes, refused where something moved meanwhile.
+    **{
+        f"head-{at}": _on_estate(_head_applying(at))
+        for at in (
+            "applying",
+            "apply-failed",
+            "releasing",
+            "released",
+            "release-failed",
+            "release-settled",
+            "release-readopted",
+            "release-unnamed",
+        )
+    },
+    # An agent's apply approved and done, the agent barred from releasing apps meanwhile.
+    "head-release-barred": _on_estate(lambda owner: example_estate.automation.head_barred(web_principal(owner))),
+    # A passed preview of a head whose release holds an app HQ knows no release of.
+    "head-release-unread": _on_estate(lambda owner: example_estate.automation.head_unread(web_principal(owner))),
     # HQ's preview of the newest head passed with changes, and an agent asks to apply it.
     "head-asked": _on_estate(lambda owner: example_estate.automation.head_asked(web_principal(owner))),
     # A head whose change to its playbook waits for a person, which HQ has not previewed.

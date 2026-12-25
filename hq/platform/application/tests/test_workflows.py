@@ -307,6 +307,18 @@ OPENINGS = {
         ("hq_gives_up_lapsed_work",),
         ("worker_reports_a_run", "succeeded"),
     ),
+    "a head applied, then the apps it changes released": (
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        ("worker_scans_the_head",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("agent_asks_to_apply_the_preview",),
+        ("person_decides", _DECISIONS[0]),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+    ),
     "an approved apply whose worker went quiet, then a newer head": (
         ("github_reads_the_playbooks_head", HEADS[0]),
         ("worker_scans_the_head",),
@@ -938,6 +950,11 @@ if HYPOTHESIS:
                 assert held.instance.workflow == "head_apply", f"{held} is filed on {held.instance}"
                 since = held.instance.operations.filter(created_at__gte=held.created_at).exclude(input__has_key="check")
                 assert not since, f"{held} waits though its head's apply was asked"
+            for release in OperationRequest.objects.filter(instance__workflow="head_apply", input__operation=APPLY):
+                setup = release.instance.operations.filter(input__operation=HOST_APPLY.id).exclude(
+                    input__has_key="check"
+                )
+                assert setup.filter(state=OperationRequest.State.SUCCEEDED).exists(), f"{release} follows no setup"
             for preview in self._previews():
                 since = preview.instance.operations.filter(created_at__gt=preview.created_at).exclude(NEVER_STARTED)
                 acted = since.exclude(input__has_key="check").order_by("created_at")
@@ -1158,7 +1175,8 @@ class WorkflowTests(TestCase):
         super().setUp()
         managing_everything()
         operator(self.client, username=PERSON.actor)
-        arranged(pull(moves=[moved()]))
+        # The apps' repository holds the playbooks' heads, each of which changes the app.
+        arranged(pull(moves=[moved()]), history=[{"sha": sha, "apps": ["app"]} for sha in HEADS])
         self.supply = Supply(self, applies(hosts=(APP, ELSEWHERE)), SCHEDULE, READY, BACK, FREE, HOST_APPLY, manifest())
         self.supply.machines = (*self.supply.machines, Machine(APP))
         self.user = get_user_model().objects.get(username=PERSON.actor)

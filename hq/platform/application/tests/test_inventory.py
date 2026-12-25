@@ -6,10 +6,13 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 
+from hq.domains.control_plane.observations.portainer import ImageRecord
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import validate_spec
 from hq.platform.core.testing import declare
 
+from ..derivation_testing import frozen
+from ..facts import readings
 from ..findings.derived import estate_findings
 from ..inventory import confirm_observed
 from ..report_testing import bridged, refused_part
@@ -53,19 +56,54 @@ class RecordingTests(TestCase):
         missing = estate_findings(principal=cli_principal(), rule="skipped-by-a-sweep")
         self.assertEqual([finding.claim for finding in missing], ["Missing from HQ's last read"])
 
-    def test_a_machine_refused_while_another_answers_keeps_its_records(self):
-        def sweep(*hosts, **report):
-            records = [
-                {"connection_ref": "example", "environment_id": 1, "host": host, "id": f"sha256:{host}"}
-                for host in hosts
-            ]
-            bridged("inventory", {"portainer.image": {"ok": True, "records": records, **report}})
-            return [each["host"] for each in ProviderInventory.objects.get(kind="portainer.image").records]
+    def test_a_part_of_a_connection_refused_while_another_answers_keeps_its_last_records_alone(self):
+        for kind, named in (
+            ("portainer.image", lambda name, read: {"environment_id": 1, "host": name, "id": read}),
+            ("cloudflare.edge_certificate", lambda name, read: {"zone": name, "id": read}),
+            ("cloudflare.worker", lambda name, read: {"name": name, "subdomain": read}),
+        ):
 
-        sweep("Example-a", "Example-b")
-        refused = refused_part("", connection_ref="example", scope="Example-b", reason="unreachable")
-        self.assertEqual(sweep("Example-a", refused_parts=[refused]), ["Example-a", "Example-b"])
-        self.assertEqual(sweep("Example-a"), ["Example-a"])
+            def sweep(*records, kind=kind, **report):
+                bridged("inventory", {kind: {"ok": True, "records": list(records), **report}})
+                return ProviderInventory.objects.get(kind=kind).records
+
+            with self.subTest(kind=kind):
+                one, two, moved, cut_short = (
+                    {"connection_ref": "example", **named(name, read)}
+                    for name, read in (("one", "a"), ("two", "a"), ("one", "b"), ("two", "b"))
+                )
+                before = sweep(one, two)
+                refused = refused_part("", connection_ref="example", scope="Two", reason="unreachable")
+                self.assertEqual(sweep(moved, cut_short, refused_parts=[refused])[1:], before[1:])
+                self.assertEqual(len(sweep(moved)), 1)
+
+    def test_a_record_kept_through_refusals_says_when_it_was_read(self):
+        kind, now = "portainer.image", timezone.now()
+        passes = iter(range(1, 20))
+
+        def sweep(*hosts, refused=(), **report):
+            """One pass an hour after the last; how many hours in each record says it was read."""
+            records = [
+                {"connection_ref": ref, "environment_id": 1, "host": host, "id": host}
+                for ref, host in (host.split("/") for host in hosts)
+            ]
+            parts = [refused_part("", connection_ref=ref, scope=scope) for ref, scope in refused]
+            with frozen(now + timedelta(hours=next(passes))):
+                bridged("inventory", {kind: {"ok": True, "records": records, "refused_parts": parts, **report}})
+                found = readings().of(ImageRecord)
+            return {each.record.host: round((each.observed_at - now) / timedelta(hours=1)) for each in found}
+
+        everything = ("a/one", "a/two", "b/three")
+        self.assertEqual(sweep(*everything), {"one": 1, "two": 1, "three": 1})
+        two = [("a", "Two")]
+        self.assertEqual(sweep("a/one", "b/three", refused=two), {"one": 2, "two": 1, "three": 2})
+        self.assertEqual(sweep("a/one", "b/three", refused=two), {"one": 3, "two": 1, "three": 3})
+        failed = {"ok": False, "error": "unreachable"}
+        self.assertEqual(sweep(**failed), {"one": 3, "two": 1, "three": 3})
+        self.assertEqual(sweep("b/three", refused=[("a", "")]), {"one": 3, "two": 1, "three": 5})
+        self.assertEqual(sweep("b/three", refused=[("a", "")]), {"one": 3, "two": 1, "three": 6})
+        self.assertEqual(sweep("a/one", "b/three", refused=two), {"one": 7, "two": 1, "three": 7})
+        self.assertEqual(sweep(*everything), dict.fromkeys(("one", "two", "three"), 8))
 
 
 class DriftTests(TestCase):

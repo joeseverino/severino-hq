@@ -19,6 +19,7 @@ from ..capabilities import execute_capability
 from ..derivation_testing import frozen
 from ..freshness import RETRY_AFTER, cadence
 from ..read_requests import forced_reads
+from ..report_testing import bridged, refused_part
 from ..security import cli_principal, internal_principal
 from .test_app_updates import arranged
 
@@ -143,6 +144,31 @@ class ReadingTests(TestCase):
         ):
             kept, refused = OBSERVATIONS[KIND].record.clean([bad])
             self.assertEqual((kept, bool(refused)), ([], True), bad)
+
+    def test_a_hand_off_leaves_the_runs_it_does_not_replace(self):
+        now = timezone.now()
+
+        def report(*records, **said):
+            bridged(
+                "inventory",
+                {KIND: {"ok": True, "records": [{"finished_at": None, **each} for each in records], **said}},
+            )
+
+        held = {**HELD, "upgrades": []}
+        report(
+            run_of("example/alpha", started=now - timedelta(days=1), branches=[held]),
+            run_of("example-org/site", started=now - timedelta(days=1), outcome="failed"),
+        )
+        refused = refused_part("", scope="example-org", connection_ref="example", reason="not installed")
+        for minutes in (2, 1):
+            report(
+                run_of("example/alpha", started=now - timedelta(minutes=minutes), outcome="handed_off"),
+                refused_parts=[refused],
+            )
+        run, other = (dependency_updates.last_run(name) for name in ("example/alpha", "example-org/site"))
+        self.assertEqual((run.outcome, [each.branch for each in run.branches]), ("handed_off", [HELD["branch"]]))
+        self.assertEqual(other.outcome if other else None, "failed")
+        self.assertEqual(len(ProviderInventory.objects.get(kind=KIND).records), 3)
 
     def test_a_repository_s_last_run_is_the_latest_that_named_it_whatever_its_case(self):
         now = timezone.now()

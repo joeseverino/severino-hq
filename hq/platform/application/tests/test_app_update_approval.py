@@ -432,7 +432,7 @@ class ApproveUpdateTests(TestCase):
     def test_an_apply_s_deployment_reads_its_own_ask_after_a_later_apply_asks_on_its_machine(self):
         from django.utils import timezone
 
-        from ..app_update_deployments import asked, deployed
+        from ..app_release_runs import ask_deployment, deployed
 
         self.merged()
         first = self.started()
@@ -448,14 +448,14 @@ class ApproveUpdateTests(TestCase):
             idempotency_key="example-later-apply",
             input={**first.input, "parameters": {"revision": "d" * 40}},
         )
-        asked(later, (APP,))
+        ask_deployment(later, (APP,))
 
         self.assertEqual([(part.title, part.standing.state) for part in deployed(first)], [(APP, "done")])
 
     def test_a_deployment_hq_refuses_to_ask_for_as_its_apply_starts_is_said_on_the_apply(self):
         from django.test import override_settings
 
-        from ..app_update_deployments import deployed
+        from ..app_release_runs import deployed
 
         self.merged()
         # A run page no deployment's log may link, so GitHub is asked for none.
@@ -640,7 +640,7 @@ class ApproveUpdateTests(TestCase):
         self.assertIsNotNone(self.act(page.context["view"].container))
 
     def test_an_apply_that_did_not_end_well_never_stands_applied_and_an_app_it_released_stays_released(self):
-        from ..app_update_approval import applied_at
+        from ..app_release_runs import applied_at
 
         for result, unit, success in (
             ("rolled_back", "exit-code", True),
