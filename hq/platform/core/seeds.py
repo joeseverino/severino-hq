@@ -687,6 +687,8 @@ SEEDS: dict[str, Seed] = {
             "released",
             "release-failed",
             "release-settled",
+            "release-reapplied",
+            "release-replaced",
             "release-readopted",
             "release-unnamed",
         )
@@ -726,6 +728,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-scan-refused": _on_estate(seeded_updates.checks_failed(refused=True)),
     # The open app update in conflict with its base, which GitHub would refuse to merge.
     "app-update-conflicted": _on_estate(seeded_updates.conflicted),
+    # An app update whose release applies a commit its machine's setup has not applied.
+    "app-update-ahead-of-setup": _on_estate(seeded_updates.ahead_of_setup),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # An open update of the sources the built app's image is built from, checks passing.

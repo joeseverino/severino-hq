@@ -162,6 +162,19 @@ def conflicted(owner: AbstractBaseUser) -> None:
     update_steps.conflicted()
 
 
+def ahead_of_setup(owner: AbstractBaseUser) -> None:
+    """The updated app's update open in the playbooks' repository, whose newest
+    head changes another app and what sets their machine up (``head_asked``),
+    which no apply brought there yet; the agent's approval of it waits."""
+
+    automation, work = example_estate.automation, example_estate.work
+    automation.head_asked(web_principal(owner))
+    example_estate.docker.update_out()
+    name = automation.SOURCE_REPOSITORY.partition("/")[2]
+    work.update_opened(name)
+    automation.asks_to_approve(work.app_update(name), automation.SOURCE_REPOSITORY)
+
+
 def checks_failed(*, refused: bool = False) -> Callable[[Any], None]:
     def seed(owner: AbstractBaseUser) -> None:
         updates(owner)

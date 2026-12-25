@@ -20,7 +20,7 @@ from ...test_container_standard import KEPT, NO_PLAYBOOK, runtime
 from ...test_containers import HIGH, built, estate, exposed, running
 from ...test_github_estate import store as github
 from ...test_upgrades import TARGET
-from .. import Example, Examples, Raised, on
+from .. import Example, Examples, Raised, answering, on
 
 PROXY = "example/socket-proxy"
 DIGEST, OTHER = "sha256:" + "e" * 64, "sha256:" + "f" * 64
@@ -157,15 +157,12 @@ def applied_on(*hosts: str) -> ExitStack:
     """The one adopted playbook that applies an app update, written for
     ``hosts``, among the machines HQ knows."""
 
-    stack = ExitStack()
-    applier = applies(hosts=hosts)
-    stack.enter_context(mock.patch("hq.platform.application.app_update_approval.applier", return_value=applier))
-    stack.enter_context(
-        mock.patch("hq.platform.application.app_update_approval.operation_registry", return_value={applier.id: applier})
+    return answering(
+        {
+            "app_release_runs.operation_registry": {APPLIER: applies(hosts=hosts)},
+            "playbook_reach.machine_catalog": (Machine(BOX), Machine(EDGE)),
+        }
     )
-    machines = (Machine(BOX), Machine(EDGE))
-    stack.enter_context(mock.patch("hq.platform.application.playbook_reach.machine_catalog", return_value=machines))
-    return stack
 
 
 def update(
@@ -271,13 +268,13 @@ def worker_silent(applied: ExitStack) -> ExitStack:
     from ....derivation_testing import frozen
     from ....playbook_reach import login_profile
 
-    declare(resource_key(APPLIER), OPERATION_KIND, pinned(applies()))
-    profile = login_profile(applies())
-    with frozen(timezone.now() - timedelta(hours=1)):
-        note_automation(profile)
-    reaches = frozenset({(BOX, profile)})
-    applied.enter_context(mock.patch("hq.platform.application.playbook_reach.runner_reaches", return_value=reaches))
-    return applied
+    with applied:
+        declare(resource_key(APPLIER), OPERATION_KIND, pinned(applies()))
+        profile = login_profile(applies())
+        with frozen(timezone.now() - timedelta(hours=1)):
+            note_automation(profile)
+        applied.enter_context(answering({"playbook_reach.runner_reaches": frozenset({(BOX, profile)})}))
+        return applied.pop_all()
 
 
 def pulled_on_box(*apps: str) -> None:

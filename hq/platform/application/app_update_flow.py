@@ -627,6 +627,10 @@ UPDATE = SequenceSpec(
         # Its branch conflicts with its base, so GitHub would refuse the merge its approval asks.
         "conflicted": Example("app-update-conflicted", _UPDATED, APPROVE, IDLE, APPROVE, row="yours"),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
+        # Its release applies a commit whose setup its machine has not applied, which it says and waits for nothing on.
+        "ahead-of-setup": Example(
+            "app-update-ahead-of-setup", "example/playbooks#58", APPROVE, IDLE, APPROVE, row="approve"
+        ),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),
         # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.

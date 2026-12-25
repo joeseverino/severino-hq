@@ -1930,7 +1930,7 @@ machines of each, and each commit the release applies, by app and machine.
 Any of them moving before the press stales the request. After it, the run
 hands the release on as approved (`Flow.hands`), and `APPLY.then` queues it
 once that run succeeds (`app_release_runs.after_setup`), as its requester and
-approver. The way ends there, its reason on the Release step and nothing
+approver. The way stops there, its reason on the Release step and nothing
 released, where:
 
 - the setup did not succeed, which its own step shows;
@@ -1939,7 +1939,10 @@ released, where:
 - whoever asked or approved may no longer run the release.
 
 A release that failed or was refused raises the way's finding until a later
-run leaves none of its commits to apply (`released_since`).
+run leaves none of its commits to apply (`released_since`), and an apply that
+failed until a later run of the playbook at that head succeeds. The way stays
+open for that run (`StepSpec.retried`), and ends as it was last said once a
+preview of another head replaces it (`automation_sources.previewing`).
 
 A request that would apply a head is held in that head's workflow, whichever
 command asks (`Change.flow`): the preview's apply, or a run of the playbook at
@@ -2365,6 +2368,14 @@ branch's `history`, the newest `HISTORY_KEPT` commits HQ reads with the Compose
 part. The card links each by its subject. The hardening Fix's approval is bound to them
 too, and one landing before its checks pass ends the press unmerged. Where HQ has no released revision, or
 one older than that history, the card says the app's commits are unknown.
+
+A commit released before its machine was set up for it says "setup not
+applied" beside its app, on the card, the update's page and its row
+(`automation_sources.ahead_of_setup`): it changed the `paths` of a playbook that
+previews each head, as the scans of it and its parent read them, and that
+playbook has neither succeeded there with it since nor previewed nothing to
+change. It is read as each is drawn and refuses nothing, and where a scan or an
+apply is missing, nothing is said.
 
 An image built on its host is classified once, where its standing is decided
 (`containers._built_here`): the machine's copy holds no registry digest, and

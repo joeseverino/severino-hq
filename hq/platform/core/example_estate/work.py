@@ -581,10 +581,11 @@ def app_update(name, app=UPDATED_APP, number=58, newer=OPENED):
     }
 
 
-def update_opened() -> None:
-    """Renovate's update of ``UPDATED_APP`` open in the apps repository, its checks passing."""
+def update_opened(name: str = APPS) -> None:
+    """Renovate's update of ``UPDATED_APP`` open in the repository ``name``, which holds the apps, its checks passing."""
 
-    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}"} | app_update(APPS))
+    amend(REPOSITORY_KIND, change={"updater": UPDATER}, repository=f"example/{name}")
+    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{name}"} | app_update(name))
 
 
 def check_run(name, conclusion, age, *, seconds=0):

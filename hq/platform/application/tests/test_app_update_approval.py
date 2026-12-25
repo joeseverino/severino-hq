@@ -666,3 +666,48 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual(applied_at(APP, "app"), MERGED if result == "ok" else "")
                 self.assertEqual(ManagedResource.objects.get(kind="github.deployment").spec["state"], "failure")
                 transaction.set_rollback(True)
+
+
+class AheadOfSetupTests(TestCase):
+    """A commit an update releases before its machine's setup applied it is
+    said so, until that setup applied it or found nothing to change, and never
+    where HQ cannot tell."""
+
+    def test_a_commit_is_said_ahead_of_its_setup_only_while_hq_knows_the_machine_lacks_it(self):
+        from hq.domains.control_plane.playbook_models import SourceProposal
+        from hq.platform.core import seeds
+        from hq.platform.core.example_estate.automation import EARLIER_HEAD, NEWEST_HEAD
+        from hq.platform.core.example_estate.names import MACHINE
+        from hq.platform.core.testing import operator
+
+        from ..app_update_approval import reached
+        from ..app_updates import app_updates
+
+        seeds.plant("app-update-ahead-of-setup", operator(username=PERSON.actor))
+        setups = OperationRequest.objects.filter(resource__key__endswith="host_apply")
+        applied, previewed = setups.exclude(input__has_key="check"), setups.filter(input__check=True)
+        in_sync = {"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]}
+        at = {"revision": NEWEST_HEAD}
+
+        def said():
+            return "setup not applied" in str(reached(app_updates()[0].containers))
+
+        self.assertTrue(said())
+        for why, change in {
+            "a later run of the setup applied it, on another machine too": lambda: previewed.update(
+                input={**applied.get().input, "parameters": at, "hosts": [MACHINE, "other.example.com"]}
+            ),
+            "a preview found nothing to change": lambda: previewed.update(
+                result={"stated": {"readings": {MACHINE: in_sync}}}
+            ),
+            "the setup never ran there": applied.delete,
+            "its last apply is older than the history read": lambda: applied.update(
+                input={**applied.get().input, "parameters": {"revision": "0" * 40}}
+            ),
+            "its parent was never scanned": SourceProposal.objects.filter(revision=EARLIER_HEAD).delete,
+        }.items():
+            with self.subTest(why), transaction.atomic():
+                change()
+                self.assertFalse(said())
+                transaction.set_rollback(True)
+        self.assertTrue(said())

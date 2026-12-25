@@ -337,14 +337,25 @@ def under_way(row: WorkflowInstance) -> tuple[OperationRequest, ...]:
     return tuple(each for each in work if not OPERATION_LAPSE.holds(each, now))
 
 
+def _waited_on(row: WorkflowInstance) -> bool:
+    """Whether work of ``row`` has not ended, or a request in it waits."""
+
+    return bool(unended(row)) or any(held.state == held.State.PENDING for held in row.requests)
+
+
 def over(sequence: Sequence) -> bool:
     """Whether nothing is left for anyone to move: every step done, or one
     failed that no press of the person's takes on while no other is under
     way. One that may still move by itself (``Step.retried``) ends nothing."""
 
+    return sequence.at is None or (_stopped(sequence) and not sequence.at.retried)
+
+
+def _stopped(sequence: Sequence) -> bool:
+    """Whether it stands failed at a step no press of the person's takes on, while no other is under way."""
+
     at = sequence.at
-    failed = at is not None and at.standing.state == FAILED and not at.retried
-    return at is None or (failed and sequence.next is None and not sequence.live)
+    return at is not None and at.standing.state == FAILED and sequence.next is None and not sequence.live
 
 
 def work_ended(row: WorkflowInstance, steps: tuple[Step, ...]) -> datetime | None:
@@ -377,6 +388,18 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
         serialized(partial(_end, some))
 
 
+def close_replaced(row: WorkflowInstance) -> None:
+    """End ``row`` where it stands failed, as its subject goes through its
+    workflow again under another key: nothing settles it from then on, and
+    only until then does its subject say its steps."""
+
+    with projection_scope(apart=True):
+        row, spec = rows().get(pk=row.pk), named(row.workflow)
+        said = spec.live(row) if spec is not None and row.ended_at is None and not _waited_on(row) else None
+    if said is not None and _stopped(said):
+        _end([(row, said)])
+
+
 def reopen(work: OperationRequest) -> None:
     """Open the instance ``work`` is filed in again, as ``work`` HQ had given up on
     ends as it really did, unless another under its key is open."""
@@ -401,7 +424,7 @@ def _last_said(row: WorkflowInstance) -> Sequence | None:
     was refused, or taken back, ends at the step that asked it, whatever is unread."""
 
     spec = named(row.workflow)
-    if spec is None or unended(row) or any(held.state == held.State.PENDING for held in row.requests):
+    if spec is None or _waited_on(row):
         return None
     sequence = spec.live(row)
     if not row.runs and row.requests and (held := row.requests[0]).state != ApprovalRequest.State.APPROVED:

@@ -188,5 +188,5 @@ class SeededFixTests(TestCase):
     def test_each_fix_is_live_once_its_applier_is_adopted_and_until_then_held_by_the_step_that_adopts_one(self):
         with seeds.built("app-updates"):
             self.assertEqual(set(self.offered()), {None})
-            with mock.patch("hq.platform.application.app_update_approval.operation_registry", return_value={}):
+            with mock.patch("hq.platform.application.app_release_runs.operation_registry", return_value={}):
                 self.assertEqual(set(self.offered()), {NO_PLAYBOOK})

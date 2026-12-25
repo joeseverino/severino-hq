@@ -736,8 +736,10 @@ def head_applying(person: Principal, stand: str) -> None:
     minutes ago runs on the server while ``stand`` is "applying" or failed
     ("apply-failed"); else it is done, and the release of the apps that head
     changes stands as ``stand`` says: under way, done, failed, failed and
-    then run by hand on each machine ("release-settled"), or refused for what
-    happens while the apply runs."""
+    then run by hand on each machine ("release-settled") or its head applied
+    by hand again ("release-reapplied"), or refused for what happens while the
+    apply runs, and then replaced by the preview of a newer head
+    ("release-replaced")."""
 
     failed = _reported(released("jellyfin", NEWEST_HEAD, failed=CHANGED_APPS[0]))
     releases = {
@@ -745,9 +747,11 @@ def head_applying(person: Principal, stand: str) -> None:
         "released": _reported(released(CHANGED_APPS[0], NEWEST_HEAD)),
         "release-failed": failed,
         "release-settled": failed,
+        "release-reapplied": failed,
     }
     refuses = {
         "release-readopted": lambda: _releaser_moved(person),
+        "release-replaced": lambda: _releaser_moved(person),
         "release-unnamed": lambda: _edge_released(person, HOST_REVISION, timedelta(minutes=3), UNREAD_APP),
     }
     with numbered(_APPLYING_HEAD):
@@ -764,11 +768,28 @@ def head_applying(person: Principal, stand: str) -> None:
         )
         if stand in releases:
             release = OperationRequest.objects.get(instance=run.instance, resource__key=resource_key(APPS_APPLY))
-            _carry_out(release, timezone.now() - timedelta(minutes=1), releases[stand])
+            at = timezone.now() - timedelta(minutes=1)
+            OperationRequest.objects.filter(pk=release.pk).update(created_at=at, updated_at=at)
+            _carry_out(release, at, releases[stand])
         if stand == "release-settled":
             by_hand = _reported(released(CHANGED_APPS[0], NEWEST_HEAD))
             _release_ran(person, MACHINE, NEWEST_HEAD, timedelta(seconds=30), by_hand)
             _edge_released(person, NEWEST_HEAD, timedelta(seconds=20))
+            with doors.controller("sweep"):
+                close_ended()
+        elif stand == "release-reapplied":
+            _head_ran(person, NEWEST_HEAD, began)
+        elif stand == "release-replaced":
+            newer = hexed("playbooks", "after the release", length=40)
+            _head_read(newer, "Keep the journal for 60 days (#46)")
+            _head_ran(person, newer, _reported(HOST_CHANGES), check=True)
+
+
+def _head_ran(person: Principal, head: str, ended: Callable[[OperationRequest], None], *, check: bool = False) -> None:
+    """``person``'s own run of the playbook HQ previews, or preview of it, at ``head``, half a minute ago."""
+
+    manifest, ago = operation_registry()[HOST_APPLY], timedelta(seconds=30)
+    _asked(manifest, MACHINE, person, ago, ended, approver=person, parameters={"revision": head}, check=check)
 
 
 def _applied_from(preview: OperationRequest, person: Principal) -> OperationRequest:

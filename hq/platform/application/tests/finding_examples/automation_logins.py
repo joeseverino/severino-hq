@@ -1,6 +1,5 @@
 from contextlib import ExitStack
 from types import SimpleNamespace
-from unittest import mock
 
 from hq.domains.control_plane.observations.automation import LOGIN_KIND
 from hq.platform.core.testing import connection, declare
@@ -9,7 +8,7 @@ from ...findings.steps import Do
 from ...freshness import stale_after
 from ...machines import Machine
 from ..test_app_update_approval import APPLY, applies
-from . import NOW, Ago, Example, Examples, Raised, on
+from . import NOW, Ago, Example, Examples, Raised, answering, on
 
 BOX = "example-box"
 KEY = "ssh-ed25519 AAAAExampleRefusedLoginKey"
@@ -39,17 +38,16 @@ def logins(*records: dict[str, str], adopted: bool = True, connected: bool = Fal
         declare(BOX, "machine", {"name": BOX, "addresses": ["192.0.2.10"]})
         if connected:
             connection("ssh", "example-ssh", endpoint="192.0.2.10:22")
-        stack = ExitStack()
         registry = {APPLY: applies(hosts=(BOX,))} if adopted else {}
         reaches = SimpleNamespace(reaches=[{"machine": BOX, "profile": "read"}])
-        for target, value in (
-            ("automation_logins.operation_registry", registry),
-            ("automation_logins.playbook_titles", {APPLY: TITLE}),
-            ("playbook_reach.machine_catalog", (Machine(BOX),)),
-            ("playbook_reach.scan_result", reaches),
-        ):
-            stack.enter_context(mock.patch(f"hq.platform.application.{target}", return_value=value))
-        return stack
+        return answering(
+            {
+                "automation_logins.operation_registry": registry,
+                "automation_logins.playbook_titles": {APPLY: TITLE},
+                "playbook_reach.machine_catalog": (Machine(BOX),),
+                "playbook_reach.scan_result": reaches,
+            }
+        )
 
     return Example(readings={LOGIN_KIND: list(records)}, given=given, raises=raises)
 

@@ -44,7 +44,7 @@ lazy from .app_release_runs import applier_for, carries, release_of, releases_ap
 lazy from .approval_subjects import Change, every_call
 lazy from .automation_adoption import AdoptedProcedure, operation_registry
 lazy from .automation_manifest import REVISION_INPUT as REVISION
-lazy from .automation_sources import ADOPTING, PLAYBOOKS, commits_applied, head_flow, waiting_changes
+lazy from .automation_sources import ADOPTING, PLAYBOOKS, commits_applied, head_flow, previewing, waiting_changes
 lazy from .automation_verdict import (
     APPLICABLE,
     adopted_record,
@@ -482,6 +482,8 @@ def _enqueue_run(
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = one_flow(flow, head_flow(manifest, bound))
+    if CHECK in bound:
+        previewing(filed)
     operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flow=filed)
     if queued:
         delegated = delegated_hosts(manifest, bound["hosts"])
