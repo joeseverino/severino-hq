@@ -1884,13 +1884,13 @@ validates every input and a run still goes through the canonical capability.
 ### Applying each head
 
 A playbook whose sidecar says `previews_head` reaches its machines the way
-Argo CD's manual sync does: a diff of each commit, then one press. Each time a
-reading of the repositories is stored, HQ queues a preview of it, as itself, at the head of the source's default branch, on the
-hosts it names, once for each head that changes one of its `paths` since the
+Argo CD's manual sync does: a diff of each commit, then one press. As a
+reading of the repositories or a scan is stored, and as a playbook change is
+adopted or rejected, HQ queues a preview of it, as itself, at the head of the
+source's default branch, on the hosts it names, once for each head that changes one of its `paths` since the
 head it was last previewed at, as the scans of the two list their files
 (`automation_sources.preview_heads`). A head not yet scanned waits for its
-scan, which asks for the repository to be read again once it is stored, and
-the way stands on the head last previewed. The preview is the run in check mode,
+scan, and the way stands on the head last previewed. The preview is the run in check mode,
 so it applies nothing. Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_sources.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
@@ -1898,13 +1898,22 @@ after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playb
 stands at Approve while that preview's `host.recap` says a task would change,
 or tells nothing of a machine the preview ran on (`host_recap.would_change`),
 and it is still a preview of the playbook as adopted now
-(`automation_verdict.outdated`), and raises a finding until the apply queued
-once for that preview runs. A preview of a playbook adopted anew since offers
-no Apply, anywhere it is drawn or asked, and says to preview it again. The preview's page draws what each
-machine would change and the press that applies it,
-`automation.run.apply`, which queues the same playbook as adopted then, on
-the same machines with the same inputs, acting, once for that preview, as
-AWX runs a check job's template. Its security properties: HQ asks by itself
+(`automation_verdict.outdated`), and raises a finding until its head is applied.
+That step takes one press, `automation.run.apply` of the newest preview, which
+its page, its row on Needs you and an agent's held request each are. It queues
+the same playbook as adopted then, on the same machines with the same inputs,
+acting, once for that preview, as AWX runs a check job's template. A preview
+that found nothing to change, that a newer one replaced, or whose playbook was
+adopted anew since is refused, wherever it is drawn or asked; one that could
+not tell is offered. The preview's page draws what each machine would change,
+and so does a held apply's, beside the commits it brings since the playbook
+last succeeded there (`automation_sources.commits_applied`).
+
+A request that would apply a head is held in that head's workflow, whichever
+command asks (`Change.flow`): the preview's apply, or a run of the playbook at
+that revision. Once one of them runs, or a person's own run there does, the
+head needs none (`SequenceSpec.needs`), and each other request is settled
+stale (`approvals.overtake`). Its security properties: HQ asks by itself
 only for previews; an apply is a person's press, or an agent's held for one,
 and it runs only the playbook that was previewed, refused once another is
 adopted; the revision a preview names is judged on the host, by whatever the
@@ -2749,9 +2758,10 @@ whatever its commit. `plan()` refuses with every reason at once, in
 
 Each change is compared file by file, and each way it lets a run do more is
 a widening. A widening is a playbook that may run on more machines or kinds
-of record, a raised effect, a new privilege, or a playbook whose files
-change, or a changed file every playbook may read. So is a new playbook
-that does more than read. A playbook HQ can't adopt is a row of the
+of record, a raised effect or a new privilege. So is a new playbook
+that does more than read. Files that change widen nothing: the comparison
+names each by the commit it runs from, and the page the commits and pull
+requests between the two (`Reviewed.commits`). A playbook HQ can't adopt is a row of the
 comparison of its own, its problems in it, lined up by its id with the
 playbook it would replace.
 

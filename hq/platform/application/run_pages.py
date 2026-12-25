@@ -74,13 +74,17 @@ def run_sections(
     )
     return (
         Section("Run", asked),
-        *(
-            _changes(each["host"], tuple(each["lines"]), named=evidence.names_each_machine)
-            for each in record["preview"]
-        ),
+        *changes(record),
         Section(ENTRIES, History(steps, whole=chain_url(steps[0].events[0].trace) if steps else ""), folded=True),
         Section("Raw data", Readout(json.dumps(result, indent=2, sort_keys=True) if result else ""), folded=True),
     )
+
+
+def changes(record: Mapping[str, Any]) -> tuple[Section, ...]:
+    """What the playbook of the run ``record`` wrote of what it changes, a section for each machine."""
+
+    named = evidence_of(record).names_each_machine
+    return tuple(_changes(each["host"], tuple(each["lines"]), named=named) for each in record["preview"])
 
 
 def _changes(host: str, lines: tuple[str, ...], *, named: bool) -> Section:

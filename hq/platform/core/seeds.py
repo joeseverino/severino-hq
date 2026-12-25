@@ -667,6 +667,8 @@ SEEDS: dict[str, Seed] = {
     "head-untold": _on_estate(lambda owner: example_estate.automation.head_untold(web_principal(owner))),
     # HQ's preview of the newest head ended, and the apply a person pressed from it runs.
     "head-applying": _on_estate(lambda owner: example_estate.automation.head_applying(web_principal(owner))),
+    # HQ's preview of the newest head passed with changes, and an agent asks to apply it.
+    "head-asked": _on_estate(lambda owner: example_estate.automation.head_asked(web_principal(owner))),
     # A head whose change to its playbook waits for a person, which HQ has not previewed.
     "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
     # A person's passed preview of a head whose change to its playbook was adopted since, and HQ's preview after it.

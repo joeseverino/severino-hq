@@ -58,7 +58,7 @@ from ..uploads import proxy_body_mib
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
-from .procedures import RESTART_RUN, catalog, procedure, reported, run_payload
+from .procedures import APP, RESTART_RUN, catalog, procedure, reported, run_payload
 from .test_app_update_approval import APP as UPDATED, HEAD
 from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
 from .test_approvals import POLICY_KEY, declare_policy
@@ -174,6 +174,11 @@ CLAIMED = {
     "lease_expires_at": timezone.now() + timedelta(days=1),
 }
 PASSED = {"state": OperationRequest.State.SUCCEEDED, "completed_at": timezone.now()}
+
+
+in_sync = {
+    "stated": {"readings": {APP: {"host.recap": [{"host": APP, "ok": 9, "changed": 0, "unreachable": 0, "failed": 0}]}}}
+}
 
 
 def passed_preview() -> dict[str, str]:
@@ -599,7 +604,8 @@ EXAMPLES = (
         breaks={
             "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
             "preview-current": previewed_at("1" * 40),
-            "playbook-runs": changed(ManagedResource, enabled=False),
+            "preview-changes": changed(OperationRequest, result=in_sync),
+            "switched off": changed(ManagedResource, enabled=False),
             MISSING: gone(OperationRequest),
         },
     ),

@@ -34,7 +34,6 @@ from hq.platform.application.json_schemas import POINTER, Int64
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
-lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.secret_shapes import struck
 
@@ -76,7 +75,7 @@ from .ui import counted
 lazy from . import host_sections
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
-lazy from .automation_sources import propose
+lazy from .automation_sources import preview_heads, propose
 lazy from .automation_verdict import BEHIND, behind, next_ahead, run_overtaken, waits_its_turn
 lazy from .cadence import WORKER_WORK, ask, swept
 lazy from .certificate_renewal import Certificate
@@ -811,10 +810,8 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
     result: dict[str, Any] = {"message": report.message, "conditions": report.conditions}
     if report.catalog is not MISSING:
         result["proposal"] = propose(operation, dict(report.catalog)).pk
-        # The head's files are known now, so whether it changes what a
-        # playbook previews is too: the repository read again is the sweep
-        # that previews it (``automation_sources.preview_heads``).
-        ask(reads=(REPOSITORY_KIND,), subject=report.catalog["repository"])
+        # The head's files are known now, and so whether it changes what a playbook previews.
+        preview_heads()
     _finish(operation, report, result)
     return {"ok": True, "operation": serialize_operation(operation)}
 

@@ -38,6 +38,7 @@ from hq.domains.control_plane.models import (
 from hq.platform.application import capabilities, instances, sequences
 from hq.platform.application.automation_adoption import operation_registry
 from hq.platform.application.automation_runs import capability_name
+from hq.platform.application.command_forms import CONFIRMATION
 from hq.platform.application.command_routes import command_reach, command_url
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.findings import rules
@@ -332,7 +333,9 @@ def _posted(link: Any, owner: Any, sent: dict[str, Any] | None = None) -> str:
 
     client = Client()
     client.force_login(owner)
-    response = client.post(link.url, {**(sent or {}), RETRY_KEY_FIELD: uuid.uuid4().hex})
+    # The shared form a button posts through sends its confirmation and what the button names.
+    fields = {**link.sends, CONFIRMATION: "on"} if sent is None else sent
+    response = client.post(link.url, {**fields, RETRY_KEY_FIELD: uuid.uuid4().hex})
     refused = [str(each) for each in get_messages(response.wsgi_request) if each.level >= messages.WARNING]
     if response.status_code >= 400:
         form = response.context.get("form") if response.context else None

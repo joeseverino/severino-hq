@@ -7,7 +7,7 @@ docs/Architecture.md, "Running a playbook".
 """
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, make_dataclass
+from dataclasses import dataclass, field, make_dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, NamedTuple, NotRequired, TypedDict
 
@@ -44,7 +44,7 @@ lazy from .app_update_approval import carries, releases_apps
 lazy from .approval_subjects import Change, every_call
 lazy from .automation_adoption import AdoptedProcedure, operation_registry
 lazy from .automation_manifest import REVISION_INPUT as REVISION
-lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flow, waiting_changes
+lazy from .automation_sources import ADOPTING, PLAYBOOKS, commits_applied, head_flow, waiting_changes
 lazy from .automation_verdict import (
     APPLICABLE,
     adopted_record,
@@ -52,11 +52,13 @@ lazy from .automation_verdict import (
     preview_of,
     runnable,
     startable,
+    told,
 )
 lazy from .cadence import ask
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
 lazy from .command_routes import command_url
+lazy from .host_recap import InSync
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
 lazy from .labels import say
@@ -84,6 +86,8 @@ AGAIN = "again"
 # The word of a run's input that makes it a preview, run in Ansible's check
 # mode (the bridge's ``RunInput.check``), written by ``queue_run`` alone.
 CHECK = "check"
+# The preview an apply was asked from, by its run's id, in what the apply is measured against.
+PREVIEWED = "preview"
 HERE = "here"
 RUN_HERE = "Run playbook"
 RUN_START, RUN_END = "automation.", ".run"
@@ -328,15 +332,31 @@ def running(manifest: AdoptedProcedure, command: RunCommand | None, hosts: tuple
     # A preview applies nothing.
     if releases_apps(manifest) and not command.check:
         read["commits"] = carries(read["hosts"], read["parameters"][REVISION])
-    return Change(kind=OPERATION_KIND, key=resource_key(manifest.id), read=read, again=True)
+    elif manifest.previews_head and not command.check:
+        read["commits"] = commits_applied(manifest, read["parameters"][REVISION], read["hosts"])
+    flow = None if command.check else head_flow(manifest, read)
+    return Change(kind=OPERATION_KIND, key=resource_key(manifest.id), read=read, again=True, flow=flow)
 
 
-def run_ends(manifest: AdoptedProcedure, _held: object = None) -> str:
-    """What ends a held run of ``manifest`` before a person decides it:
-    adopting the scan that waits, where it changes the playbook, which
-    stales the run (``running``)."""
+def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> Change | None:
+    """The run that applies ``preview``, as asked by its own command
+    (``running``), and the preview its card shows."""
 
-    return ADOPTING if manifest.id in waiting_changes() else ""
+    asked = preview.input or {}
+    manifest, hosts = operation_registry()[str(asked["operation"])], tuple(asked["hosts"])
+    if command is None:
+        return running(manifest, None, hosts)
+    parameters = manifest.input_type.model_validate(asked["parameters"])
+    run = command_type(manifest)(hosts=hosts, parameters=parameters, correlation=asked.get("correlation", ""))
+    change = running(manifest, run, hosts)
+    return change and replace(change, read={**change.read, PREVIEWED: str(preview.pk)})
+
+
+def run_ends(held: ApprovalRequest) -> str:
+    """What ends a held run before a person decides it: adopting the scan
+    that waits, where it changes its playbook, which stales the run (``running``)."""
+
+    return ADOPTING if held.baseline.get("operation") in waiting_changes() else ""
 
 
 def request_run(manifest: AdoptedProcedure, command: RunCommand, *, consented: Consented, change: Change) -> RunAsked:
@@ -524,11 +544,14 @@ def applying(preview: OperationRequest) -> str:
     return f"apply:{preview.pk}"
 
 
-def apply_action(run: Mapping[str, Any]) -> PageAction | None:
-    """The press on a run's page that applies it, a passed preview of a
-    playbook that changes; None for any other run."""
+def apply_action(run: Mapping[str, Any], work: OperationRequest) -> PageAction | None:
+    """The press on the page of the run ``work``, read as ``run``, that
+    applies it: a passed preview of a playbook that changes, unless it found
+    nothing to change; None for any other run."""
 
     if not (run["check"] and run["state"] == JobState.SUCCEEDED and Effect(run["effect"]).changes):
+        return None
+    if isinstance(told(work), InSync):
         return None
     return pages.PageAction.of(Press(APPLY, sends={"operation_id": str(run["id"])}), primary=True)
 
@@ -543,7 +566,12 @@ def _apply_spec() -> CapabilitySpec:
         apply_preview,
         addressed=Addressed(find=preview_of, missing="No preview has that id.", by=("operation_id",)),
         needs=APPLICABLE,
+        change=_applied,
         waits=every_call,
+        approves=True,
+        shown=run_preview,
+        said=run_said,
+        ends=run_ends,
         execution_notes=(
             "Refuse one whose playbook you may not run.",
             "Queue one run of it as you, once for the preview, a step of whatever the preview was a step of.",
@@ -668,9 +696,9 @@ def _capability(manifest: AdoptedProcedure, titles: Mapping[str, str]) -> Capabi
         # A procedure that changes a machine is a person's to approve each time
         # an agent asks; a person's own click is their consent.
         waits=every_call if manifest.effect.changes else None,
-        shown=partial(run_preview, manifest),
-        said=partial(run_said, manifest),
-        ends=partial(run_ends, manifest),
+        shown=run_preview,
+        said=run_said,
+        ends=run_ends,
         execution_notes=(
             "Find each machine named.",
             "Queue it once, and HQ runs it with Ansible outside this request.",
