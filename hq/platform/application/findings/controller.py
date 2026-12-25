@@ -29,7 +29,7 @@ from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
 from ..connections.rows import FORGET
 from ..entity_links import kind_label, node_link, node_name
-from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
+from ..freshness import LAST_READ, NOT_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import AUTHORED_KINDS, DRIFT_LABEL, enabled_resources
 from ..instances import explained_by
 from ..labels import capfirst, field_label, lower_first, plural, prose, say
@@ -208,6 +208,25 @@ READ_EMPTY = "environment-read-empty"
 # When the sweep itself is the fault, every record of the kind looks missed.
 # Saying it once about the kind beats saying it about each.
 _OF_ITS_KIND = Follows("kind-never-swept", Joined.ITS_KIND, quiet=True)
+
+
+def _its_connection(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
+    """The finding that the connection reading the kind or the record
+    ``finding`` is about does not answer, by its key: the one the record
+    names, else the only one that reads its kind, never one of several."""
+
+    held = estate.things.get((finding.subject, finding.part))
+    provider = PROVIDERS.get(held.kind_key if held else finding.scope)
+    named = next((each.connection_ref for each in enabled_resources() if held and each.key == held.key), "")
+    through = [
+        node.id
+        for node in estate.nodes()
+        if node.kind == "connection"
+        and provider is not None
+        and node.provider in provider.connection_providers
+        and named in ("", node.connection_ref)
+    ]
+    return (matter_key("connection-not-answering", through[0]),) if len(through) == 1 else ()
 
 
 def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -585,20 +604,27 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
 def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
     """A record whose kind HQ reads that reports no state of its own, or whose
     last reading is out of date, so HQ can vouch for it neither way. One the sweep missed, never found, read without
-    the settings HQ set, or of a kind not read lately is those rules' to say,
+    the settings HQ set, or whose kind or connection was not read is those rules' to say,
     which this follows from."""
 
     return tuple(
         Finding(
             **held.placed,
             gist=(say(t"{LAST_READ} {when(node.observed_at)}.") if node.observed_at else "Never read.")
-            if node.status_label == OUT_OF_DATE
+            if node.status_label != NotRead.HEAD
             else "Its reading reports no state of its own.",
             evidence=(_when(LAST_READ, node.observed_at or None),),
         )
         for held in estate.records()
-        if (node := held.record).managed and node.status_label in (NotRead.HEAD, OUT_OF_DATE)
+        if (node := held.record).managed and (node.status_label in (NotRead.HEAD, OUT_OF_DATE) or _lapsed(node))
     )
+
+
+def _lapsed(node: TopologyRecord) -> bool:
+    """Whether a record is not read and its last reading is out of date: a
+    try that failed since one still current leaves that one to judge by."""
+
+    return node.status_label == NOT_READ and freshness(node.kind_key, moment(node.observed_at)).stale
 
 
 def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -1078,7 +1104,10 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ cannot fix a connection that does not answer.",
             ),
         ),
-        follows=(Follows("controller-sweep-stale", Joined.ITS_KIND, quiet=True),),
+        follows=(
+            Follows("controller-sweep-stale", Joined.ITS_KIND, quiet=True),
+            Follows("connection-not-answering", _its_connection),
+        ),
     ),
     FindingRule(
         "reporting-a-fault",
@@ -1170,6 +1199,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         follows=(
             _OF_ITS_KIND,
+            Follows("connection-not-answering", _its_connection, quiet=True),
             *(
                 Follows(rule, Joined.SAME_RECORD, quiet=True)
                 # A renewal says how its certificate stands, however old the reading.

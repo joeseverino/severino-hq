@@ -322,7 +322,9 @@ API's count of running is null, never zero, and `not_read` counts the rest.
 Once a reading is out of date nothing judges by it, and one finding says so:
 `connection-not-answering` for the readings through one connection,
 `unit-state-unread` for one of HQ's own machine, and `kind-never-swept` for a
-kind HQ declares records of.
+kind HQ declares records of, beneath the first where one connection alone reads
+the kind. Each record of it is `resource-unchecked` beneath that cause, and
+stands by itself only where no cause does.
 
 `hq/platform/application/findings/unit.py` raises its rules on the same
 node; the Checks page (`/infrastructure/findings/checks/`) lists each with
