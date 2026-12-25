@@ -569,9 +569,28 @@ class OperationState(models.TextChoices):
 # A claimed operation whose lease has run out is nobody's: the next claim
 # puts it back or ends it (``controller.release_lapsed``), and until then it
 # reads as stopped early.
-OPERATION_LAPSE = Lapse(((OperationState.CLAIMED, "lease_expires_at", timedelta(0)),))
+OPERATION_LAPSE = Lapse(((OperationState.CLAIMED, "lease__expires_at", timedelta(0)),))
 # The states of an operation that has yet to end: waiting its turn or claimed.
 UNENDED = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
+
+
+class OperationLease(models.Model):
+    """What a claimed operation's worker says while it works: until when it
+    holds the operation, and a run's tasks so far (each a ``RunEvent``).
+
+    A row of its own, as Kubernetes keeps a node's heartbeat in a ``Lease``
+    beside the node: a renewal writes this table alone, so an answer drawn
+    from the runs is derived again when one is claimed or ends, never as its
+    worker says it is still there. Made by the claim, written by its renewals
+    and deleted as the claim ends, when a run's tasks go to its ``result``.
+    """
+
+    expires_at = models.DateTimeField()
+    events = models.JSONField(default=list)
+
+    @override
+    def __str__(self) -> str:
+        return f"A claim held until {self.expires_at:%Y-%m-%d %H:%M}"
 
 
 class OperationRequest(TimestampedModel):
@@ -660,7 +679,10 @@ class OperationRequest(TimestampedModel):
     result = models.JSONField(default=dict, blank=True)
     claimed_by = models.CharField(max_length=160, blank=True)
     claimed_at = models.DateTimeField(null=True, blank=True)
-    lease_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # Its claim's lease, held exactly while it is claimed.
+    lease = models.OneToOneField(
+        OperationLease, on_delete=models.PROTECT, null=True, blank=True, editable=False, related_name="operation"
+    )
     # The claimant's name for the claim that leased it, so a claim retried
     # with the same name is answered this operation again
     # (``controller.claim_next_operation``). A run HQ ended as its lease ran
@@ -699,15 +721,15 @@ class OperationRequest(TimestampedModel):
             ),
             one_of("state", OperationState, "operation_state_is_declared"),
             Rule(
-                condition=~models.Q(state="claimed")
-                | (~models.Q(claimed_by="") & models.Q(lease_expires_at__isnull=False)),
-                name="operation_claimed_names_its_claim",
-                violation_error_message="A claimed operation names its controller and when its claim ends.",
+                # Leased exactly while it is claimed.
+                condition=(models.Q(state="claimed", lease__isnull=False) & ~models.Q(claimed_by=""))
+                | (~models.Q(state="claimed") & models.Q(lease__isnull=True)),
+                name="operation_claimed_holds_its_lease",
+                violation_error_message="An operation names its controller and holds a lease exactly while it is claimed.",
                 field="state",
             ),
             Rule(
-                condition=~models.Q(state="queued")
-                | models.Q(claimed_by="", claimed_at__isnull=True, lease_expires_at__isnull=True),
+                condition=~models.Q(state="queued") | models.Q(claimed_by="", claimed_at__isnull=True),
                 name="operation_queued_has_no_claim",
                 violation_error_message="A queued operation has no claim.",
                 field="state",

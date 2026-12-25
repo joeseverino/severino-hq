@@ -52,7 +52,7 @@
         "type": "string"
       },
       "description": "Each value of the fact, by its field.",
-      "maxProperties": 12,
+      "maxProperties": 13,
       "propertyNames": {
         "maxLength": 64
       },

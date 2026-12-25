@@ -22,6 +22,8 @@ from .ui import agreed, counted
 lazy from .labels import dotted, lower_first
 
 if TYPE_CHECKING:
+    from hq.domains.control_plane.models import OperationRequest
+
     from .run_reads import StatedReading
 
 
@@ -94,9 +96,8 @@ class RunProgress(TypedDict, total=False):
     ]
 
 
-# Where a run's result holds its tasks so far, each a ``RunEvent``: written
-# by its worker's renewals alone (``controller.renew_operation``) and read by
-# ``run_events`` alone.
+# Where an ended run's result holds its tasks, each a ``RunEvent``, as its
+# lease held them when its claim ended (``OperationLease.events``).
 RUN_EVENTS = "events"
 # Where it holds what its playbook stated (``RunStated``), read by ``stated`` alone.
 STATED = "stated"
@@ -254,7 +255,7 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
     if not found:
         return ""
     if evidence is None:
-        evidence = RunEvidence(events=run_events(dict(result)), stated=stated(dict(result)))
+        evidence = RunEvidence(events=tuple(result.get(RUN_EVENTS) or ()), stated=stated(dict(result)))
     message = Quoted(found["message"])
     task, host = found["task"], found["host"]
     match Ending(found["ending"]):
@@ -284,10 +285,19 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
     return str(dotted(said, result.get(LEFT_OUT) or ""))
 
 
-def run_events(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
-    """A run's tasks so far from its result, in the order they started."""
+def run_events(operation: OperationRequest) -> tuple[dict[str, Any], ...]:
+    """A run's tasks so far, in the order they started: from its lease while
+    a worker holds it, then from its result."""
 
-    return tuple(result.get(RUN_EVENTS) or ())
+    held = operation.lease.events if operation.lease else (operation.result or {}).get(RUN_EVENTS)
+    return tuple(held or ())
+
+
+def doing(events: Iterable[Mapping[str, Any]]) -> str:
+    """The tasks of ``events`` a run's worker runs now, with what each said; "" between two."""
+
+    started = [event for event in events if event.get("outcome") == TaskOutcome.STARTED]
+    return get_text_list([str(dotted(event.get("task") or "", event.get("message") or "")) for event in started], "and")
 
 
 def stopped_at(events: Iterable[Mapping[str, Any]]) -> tuple[str, Quoted] | None:

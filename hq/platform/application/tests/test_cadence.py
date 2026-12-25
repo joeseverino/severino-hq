@@ -20,7 +20,7 @@ from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.models import AuditLog, UpstreamReading
-from hq.platform.core.testing import channel_heard, connection, declare
+from hq.platform.core.testing import channel_heard, claimed, connection, declare
 
 from .. import asks, cadence, read_requests, reading_due, readings, sweep_verdict
 from ..cadence import (
@@ -393,7 +393,7 @@ class PassDueTests(TestCase):
 
         OperationRequest.objects.all().delete()
         lease = timezone.now() + timedelta(minutes=5)
-        self.operation(state=OperationRequest.State.CLAIMED, claimed_by="example-controller", lease_expires_at=lease)
+        self.operation(**claimed(until=lease))
         self.assertEqual(cadence.pass_due(), "")
         self.assertEqual(cadence.next_due(), lease)
         with frozen(lease):

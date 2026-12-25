@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, BUILT_IN_POLICY, ROLE_CLAIMS
-from hq.platform.core.testing import connection, declare
+from hq.platform.core.testing import claimed, connection, declare
 
 from ....controller import schedule_automatic_operations
 from ....findings.steps import ByHand, Do, Why
@@ -151,10 +151,7 @@ def renewing() -> None:
         resource=ManagedResource.objects.get(kind="tls.certificate"),
         action=OperationRequest.Action.RENEW,
         idempotency_key="example-renewal",
-        state=OperationRequest.State.CLAIMED,
-        claimed_by="example-controller",
-        claimed_at=AT,
-        lease_expires_at=AT + timedelta(minutes=5),
+        **claimed(until=AT + timedelta(minutes=5)),
     )
 
 

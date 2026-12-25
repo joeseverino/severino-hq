@@ -423,12 +423,12 @@ class ExampleEstateTests(TestCase):
 
         runs = self.runs(input__operation=automation.CACHE_FLUSH, input__hosts=[MACHINE])
         OperationRequest.objects.filter(state__in=(State.QUEUED, State.CLAIMED)).update(
-            state=State.CANCELLED, completed_at=timezone.now()
+            state=State.CANCELLED, completed_at=timezone.now(), lease=None
         )
         self.assertEqual([live(url) for url in (self.machine, self.procedure)], [None, None])
 
         runs.filter(pk=runs.latest("created_at").pk).update(
-            state=State.QUEUED, completed_at=None, claimed_by="", claimed_at=None, lease_expires_at=None
+            state=State.QUEUED, completed_at=None, claimed_by="", claimed_at=None
         )
         self.assertEqual([live(url) for url in (self.machine, self.procedure)], ["run", "run"])
 

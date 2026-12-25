@@ -16,7 +16,14 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 lazy from django.conf import settings
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
-from hq.domains.control_plane.models import OPERATION_LAPSE, Applied, ManagedResource, OperationHost, OperationRequest
+from hq.domains.control_plane.models import (
+    OPERATION_LAPSE,
+    Applied,
+    ManagedResource,
+    OperationHost,
+    OperationLease,
+    OperationRequest,
+)
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
 from hq.domains.control_plane.provider_adapters.tls import (
@@ -53,6 +60,7 @@ from .resource_operations import (
     answering,
     asked_fields,
     call_off,
+    drop_leases,
     end,
     enqueue,
     follow,
@@ -88,7 +96,7 @@ lazy from .github_repositories import plan as github_repositories
 lazy from .inbound_events import told_since
 lazy from .moments import today
 lazy from .resource_operations import RoutesInput
-lazy from .run_evidence import RUN_EVENTS, RunEvent
+lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
 
 
@@ -177,21 +185,24 @@ def release_lapsed(now) -> None:
     ending is saved under its own id.
     """
 
-    waits: list[Any] = []
-    lapsed = OperationRequest.objects.select_for_update().select_related("resource").filter(OPERATION_LAPSE.q(now))
-    for operation in lapsed:
+    waits: list[OperationRequest] = []
+    claims = OperationRequest.objects.select_for_update().select_related("resource", "lease")
+    for operation in claims.filter(OPERATION_LAPSE.q(now)):
         run = operation.action == OperationRequest.Action.RUN
         with own_operation(operation):
             if run and not _repeats(operation):
-                _stopped(operation, {RUN_EVENTS: (operation.result or {}).get(RUN_EVENTS) or []}, lapsed=True)
+                _stopped(operation, {RUN_EVENTS: list(run_events(operation))}, lapsed=True)
             elif switched_off(operation):
                 call_off(operation)
             else:
-                waits.append(operation.pk)
+                waits.append(operation)
                 if run:
                     ask(doorbell="automation")
     if waits:
-        OperationRequest.objects.filter(pk__in=waits).update(state=OperationRequest.State.QUEUED, **RELEASED)
+        OperationRequest.objects.filter(pk__in=[each.pk for each in waits]).update(
+            state=OperationRequest.State.QUEUED, **RELEASED
+        )
+        drop_leases(*(each.lease_id for each in waits))
 
 
 def _performs(capabilities: tuple[tuple[str, str], ...]) -> Q:
@@ -531,7 +542,7 @@ def claim_next_operation(
     release_lapsed(now)
     if attempt:
         held = (
-            OperationRequest.objects.select_related("resource")
+            OperationRequest.objects.select_related("resource", "lease")
             .filter(state=OperationRequest.State.CLAIMED, claimed_by=controller_id, claim_attempt=attempt)
             .exclude(OPERATION_LAPSE.q(now))
             .first()
@@ -546,21 +557,16 @@ def claim_next_operation(
     operation.state = OperationRequest.State.CLAIMED
     operation.claimed_by = controller_id
     operation.claimed_at = now
-    operation.lease_expires_at = now + timedelta(seconds=lease_seconds)
+    operation.lease = OperationLease.objects.create(expires_at=now + timedelta(seconds=lease_seconds))
     operation.claim_attempt = attempt
     operation.attempt_count += 1
-    # A run taken up again starts its tasks afresh.
-    afresh = RUN_EVENTS in (operation.result or {})
-    if afresh:
-        operation.result = {name: value for name, value in operation.result.items() if name != RUN_EVENTS}
     with own_operation(operation):
         operation.save(
             update_fields=(
-                *(("result",) if afresh else ()),
                 "state",
                 "claimed_by",
                 "claimed_at",
-                "lease_expires_at",
+                "lease",
                 "claim_attempt",
                 "attempt_count",
             )
@@ -641,7 +647,8 @@ def _leased(operation_id: str, controller_id: str, *, or_cancelled: bool = False
     the claimant's to report (``resource_operations.end``)."""
 
     try:
-        operation = OperationRequest.objects.select_for_update().select_related("resource").get(pk=operation_id)
+        claims = OperationRequest.objects.select_for_update().select_related("resource", "lease")
+        operation = claims.get(pk=operation_id)
     except (OperationRequest.DoesNotExist, ValueError, ValidationError) as exc:
         raise ValueError(f"Operation {operation_id!r} was not found.") from exc
     if operation.claimed_by and operation.claimed_by != controller_id:
@@ -681,11 +688,12 @@ def renew_operation(
     stopping it leaves a machine half changed. No audit row: a row per
     renewal would bury the claim and the outcome.
 
-    ``events``, a run's tasks so far (``RunProgress``), replace what the run's
-    result held of them, so a renewal sent twice holds the same. They are the
+    ``events``, a run's tasks so far (``RunProgress``), replace what the lease
+    held of them, so a renewal sent twice holds the same. They are the
     run's one record of its tasks: only the claimant writes them, while its
     lease holds, within the contract's bounds and struck at the bridge's door,
-    and each carries only the four fields the worker keeps of a task.
+    and each carries only the four fields the worker keeps of a task. A
+    renewal writes the lease alone (``OperationLease``).
     """
 
     _check_lease(lease_seconds)
@@ -696,12 +704,11 @@ def renew_operation(
     if operation.state == OperationRequest.State.CANCELLED:
         return _going() if operation.claim_attempt else _stop("Cancelled")
     expires = now + timedelta(seconds=lease_seconds)
-    progress: dict[str, Any] = {}
-    if events is not None:
-        if operation.action != OperationRequest.Action.RUN:
-            raise ValueError("Only a run reports events.")
-        progress["result"] = {**(operation.result or {}), RUN_EVENTS: events}
-    OperationRequest.objects.filter(pk=operation.pk).update(lease_expires_at=expires, updated_at=now, **progress)
+    if events is not None and operation.action != OperationRequest.Action.RUN:
+        raise ValueError("Only a run reports events.")
+    OperationLease.objects.filter(operation=operation).update(
+        expires_at=expires, **({} if events is None else {"events": events})
+    )
     held = OperationRequest.objects.filter(pk=operation.pk).filter(agent_access.held_askers()).exists()
     if held:
         return _stop("Held", expires)
@@ -782,8 +789,7 @@ def _settle_run(operation: OperationRequest, report: ControllerReport, outcome: 
     outside a request holds no secret either.
     """
 
-    held = operation.result or {}
-    result: dict[str, Any] = {OUTCOME: outcome, RUN_EVENTS: list(held.get(RUN_EVENTS) or ())}
+    result: dict[str, Any] = {OUTCOME: outcome, RUN_EVENTS: list(run_events(operation))}
     if report.message:
         result[LEFT_OUT] = report.message
     if report.stated is not MISSING:

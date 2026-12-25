@@ -39,6 +39,7 @@ from .instance_rows import (
 )
 from .integration_specs import Offer
 from .labels import lower_first, say
+from .moments import rewords
 from .projection import projected, read_once
 from .quoted import Quoted
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
@@ -359,9 +360,14 @@ def _latest(standing: Standing, who: Attribution | None) -> str:
 
     if standing.state == QUEUED and who is not None and who.approved_by:
         return say(t"Approved by {Quoted(who.approved_by)}")
-    note = standing.note.removesuffix(".")
-    told = str(standing.stated).removesuffix(".") if standing.state == FAILED else ""
-    # What failed is said in its host's own words, however a machine wrote them.
+    return _phrase(standing.note, str(standing.stated) if standing.state == FAILED else "")
+
+
+@rewords
+def _phrase(note: str, told: str) -> str:
+    """``note`` and what failed work ``told``, in its host's own words, however a machine wrote them."""
+
+    note, told = note.removesuffix("."), told.removesuffix(".")
     return Quoted(f"{note}: {lower_first(told)}" if note and told else note or told)
 
 

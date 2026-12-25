@@ -8,19 +8,19 @@ much work has run.
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from django.db.models import BooleanField, Case, CharField, F, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.utils import timezone
-from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
     UNENDED,
     ManagedResource,
     OperationHost,
+    OperationLease,
     OperationRequest,
     OperationState,
 )
@@ -32,14 +32,16 @@ from .asks import DONE, FAILED, LIVE, UNSTATED, Standing, read_standing
 from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
 from .conditions import PROBLEMS, READY, held_since, holding
 from .doors import NOBODY, Attribution
+from .moments import Fresh
 from .projection import Combined, projected, read_once
 from .quoted import Quoted
-from .run_evidence import STOPPED_REPORTING, RunEvidence, run_events, run_said, stated, stopped_at
+from .run_evidence import STOPPED_REPORTING, RunEvidence, doing, run_events, run_said, stated, stopped_at
 from .run_outcome import OUTCOME, Ending
 from .security import Capability, Principal
 from .tone import Tone, Toned
 lazy from . import automation_adoption, held_answer, pages
 lazy from .action_links import Press
+lazy from .answer_clock import holding_nothing
 lazy from .automation_runs import run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, automation_standing, controller_standing, swept
 lazy from .capabilities import capability_spec
@@ -286,7 +288,7 @@ def _superseded(now: datetime) -> list[str]:
         ended = OperationRequest.objects.annotate(seen=run_seen_state(now)).filter(_RUNS_LATEST, seen__in=ENDED_BADLY)
         return [
             str(operation.pk)
-            for operation in ended.select_related("resource")
+            for operation in ended.select_related("resource", "lease")
             if operation.resource is not None
             and (ready := held_since(operation.resource.conditions, READY)) is not None
             and ready > (operation.completed_at or operation.updated_at)
@@ -472,14 +474,14 @@ def controllers_waiting() -> list[WorkRun]:
     worker takes. One no claim is offered yet says why (``controller.held``)."""
 
     waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
-    return run_rows(waiting.select_related("resource").order_by("created_at")[:50])
+    return run_rows(waiting.select_related("resource", "lease").order_by("created_at")[:50])
 
 
 def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
     """The operation ``operation_id`` names as its page shows it, with its
     record; None for an id no operation has."""
 
-    found = OperationRequest.objects.filter(pk=operation_id).select_related("resource").first()
+    found = OperationRequest.objects.filter(pk=operation_id).select_related("resource", "lease").first()
     return None if found is None else (run_rows((found,))[0], found)
 
 
@@ -512,7 +514,7 @@ def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
     for source, pk, *_rest in page:
         ids[source].append(pk)
     jobs = Job.objects.in_bulk(ids[JOB]) if ids[JOB] else {}
-    runs = OperationRequest.objects.select_related("resource").in_bulk(ids[RUN]) if ids[RUN] else {}
+    runs = OperationRequest.objects.select_related("resource", "lease").in_bulk(ids[RUN]) if ids[RUN] else {}
     # Who started each, from the audit row each wrote first, both kinds in one read.
     who = dict(
         zip(
@@ -552,6 +554,33 @@ def job_run(job: Job, title: str = "", by: Attribution = NOBODY) -> WorkRun:
     )
 
 
+class Doing(Fresh):
+    """The tasks the worker of the run ``run_id`` runs now, ``said`` or read
+    from its lease: said again each time an answer that keeps them is read
+    back, so a renewal derives none of those answers again
+    (``derived_inputs.leased``)."""
+
+    run_id: str
+
+    def __new__(cls, run_id: str, said: str | None = None) -> Self:
+        if said is None:
+            with holding_nothing():
+                said = _doing().get(run_id, "")
+        words = super().__new__(cls, said)
+        words.run_id = run_id
+        return words
+
+    def __reduce__(self):
+        return (Doing, (self.run_id,))
+
+
+@projected
+def _doing() -> dict[str, str]:
+    """What each claimed run's worker runs now, by the run's id."""
+
+    return {str(run): doing(events) for run, events in OperationLease.objects.values_list("operation", "events")}
+
+
 def standing_of(run: WorkRun) -> Standing:
     """How a job or a run stands, for a control that follows it and every
     card that names it: waiting its turn, its word alone, or why it is held;
@@ -561,10 +590,8 @@ def standing_of(run: WorkRun) -> Standing:
     is there to take waits, under its own word (``NOT_STARTED``)."""
 
     state = JobState(run.state).stands
-    now = get_text_list(
-        [str(dotted(str(event.get("task") or ""), event["message"])) for event in run.evidence.under_way], "and"
-    )
-    note, stated = run.note or now, UNSTATED
+    now = doing(run.evidence.under_way)
+    note, stated = run.note or (now and Doing(run.id, now)), UNSTATED
     if state == FAILED:
         evidence = run.evidence
         task, message = stopped_at(evidence.events) or ("", UNSTATED)
@@ -613,7 +640,7 @@ def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest
     # None once the record it was asked of is gone, which no page draws a control for.
     newest = {
         (record.key, each.action): (each, record.kind)
-        for each in found.select_related("resource").order_by("created_at")
+        for each in found.select_related("resource", "lease").order_by("created_at")
         if (record := each.resource) is not None
     }
     return {key: (_run_row(operation, now, NOBODY), operation, kind) for key, (operation, kind) in newest.items()}
@@ -648,6 +675,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
     # None once the record it was done to is gone, as a merge's pull request is.
     record = operation.resource
     claimed = operation.state == OperationState.CLAIMED
+    until = operation.lease.expires_at if operation.lease else None
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
     word = NOT_STARTED if untaken and operation.action in AUTOMATION_WORK else PROBLEM_FOUND if problem else seen
     procedure = str(asked.get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
@@ -656,9 +684,9 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         profile=run_profile(operation) if operation.action in AUTOMATION_WORK else "",
         correlation=str(asked.get("correlation") or ""),
         worker=operation.claimed_by if claimed else "",
-        lease_until=operation.lease_expires_at if claimed else None,
+        lease_until=until,
         attempts=operation.attempt_count,
-        events=run_events(result),
+        events=run_events(operation),
         stated=stated(result),
         expected=str(status.get("expected_fingerprint_sha256") or ""),
         consumers=tuple(status.get("consumers") or ()),
@@ -678,7 +706,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         started=operation.claimed_at,
         finished=operation.completed_at,
         # A run whose worker stopped was last heard from when its lease ran out.
-        duration=_worked(seen, operation.claimed_at, operation.completed_at, operation.lease_expires_at, now),
+        duration=_worked(seen, operation.claimed_at, operation.completed_at, until, now),
         evidence=evidence,
         effect=str((record.spec or {}).get("effect", "")) if record else "",
         resource=record.key if record else "",

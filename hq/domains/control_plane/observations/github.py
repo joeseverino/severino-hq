@@ -49,6 +49,8 @@ REPOSITORY_KINDS: tuple[str, ...] = (REPOSITORY_KIND, WORKFLOW_RUN_KIND, PULL_RE
 # variables, runners, environments, branch rules, access, artifacts).
 FULL_READ_EVERY = timedelta(hours=1)
 
+# The app whose check suites are workflow runs, as GitHub names it.
+ACTIONS = "github-actions"
 
 # The event GitHub sends as a code scanning alert is raised, fixed, dismissed
 # or reopened, whose ref names the pull request whose merge it was found on.

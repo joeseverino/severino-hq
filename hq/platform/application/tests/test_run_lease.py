@@ -13,7 +13,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.observations.automation import LOGIN_KIND
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND
 from hq.domains.control_plane.tests import bridge_client
@@ -24,7 +24,10 @@ from hq.platform.core.testing import AGENT, declare, managing_everything
 from ..automation_logins import TRY, ask_logins, next_try
 from ..capabilities import execute_capability, run_capability
 from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
+from ..dashboard import work_queue
+from ..derivations import counting
 from ..inventory_testing import store
+from ..projection import projection_scope
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, enqueue, request_lifecycle, request_removal
 from ..run_outcome import Ending, ended_as
@@ -82,9 +85,8 @@ class LeasedRunTestCase(TestCase):
 
     def lapse(self) -> None:
         lapsed = timezone.now() - timedelta(seconds=1)
-        OperationRequest.objects.filter(pk=self.operation_id).update(
-            claimed_at=lapsed - timedelta(minutes=5), lease_expires_at=lapsed
-        )
+        OperationRequest.objects.filter(pk=self.operation_id).update(claimed_at=lapsed - timedelta(minutes=5))
+        OperationLease.objects.update(expires_at=lapsed)
 
     def report(self, *, ending: str = "succeeded", events=None, controller_id: str = WORKER, **fields):
         """The run's report that it ended as ``ending`` (``RunOutcome``, with
@@ -110,33 +112,45 @@ class LeasedRunTestCase(TestCase):
 class RenewTests(LeasedRunTestCase):
     def test_a_renewal_moves_the_lease_and_the_tasks_it_says_replace_those_said_before(self):
         self.claim(lease_seconds=60)
-        before = self.operation().lease_expires_at
+        before = self.operation().lease.expires_at
         started = event("started", message="")
 
         answer = renew(self.operation_id, lease_seconds=3600, events=[started])
 
-        after = self.operation().lease_expires_at
+        after = self.operation().lease.expires_at
         self.assertTrue(answer["continue"], answer)
         self.assertGreater(after, before)
         self.assertEqual(answer["lease_expires_at"], after.isoformat())
-        self.assertEqual(self.operation().result["events"], [started])
+        self.assertEqual(self.operation().lease.events, [started])
         renew(self.operation_id, events=[event()])
         # One that says none keeps them.
         renew(self.operation_id)
-        self.assertEqual(self.operation().result["events"], [event()])
+        self.assertEqual(self.operation().lease.events, [event()])
+
+    def test_a_renewal_derives_no_answer_and_each_one_stored_says_the_task_under_way(self):
+        def said(task: str) -> tuple[str, set[str]]:
+            renew(self.operation_id, events=[event("started", message=task)])
+            with counting() as (ran, _served), projection_scope():
+                (row,) = [each for each in work_queue() if each["instance"]]
+                return row["gist"], set(ran)
+
+        self.claim()
+        said("First")
+        gist, ran = said("Second")
+
+        self.assertIn("Second", gist)
+        self.assertLessEqual(ran, {"runs.leased"})
 
     def test_a_worker_told_to_stop_keeps_time_to_report(self):
         self.claim(lease_seconds=60)
-        before = self.operation().lease_expires_at
+        before = self.operation().lease.expires_at
 
         with patch(PAUSED, return_value=frozenset({"mcp"})):
             held = renew(self.operation_id)
 
         self.assertEqual((held["continue"], held["reason"]), (False, "Held"))
-        self.assertGreater(self.operation().lease_expires_at, before)
-        OperationRequest.objects.update(
-            state=OperationRequest.State.CANCELLED, completed_at=timezone.now(), lease_expires_at=None
-        )
+        self.assertGreater(self.operation().lease.expires_at, before)
+        OperationRequest.objects.update(state=OperationRequest.State.CANCELLED, completed_at=timezone.now(), lease=None)
         cancelled = renew(self.operation_id)
         self.assertEqual((cancelled["continue"], cancelled["reason"]), (False, "Cancelled"))
 
@@ -371,7 +385,7 @@ class SwitchedOffTests(TestCase):
         operation.refresh_from_db()
 
     def lapsed(self, operation):
-        OperationRequest.objects.filter(pk=operation.pk).update(lease_expires_at=timezone.now() - timedelta(seconds=1))
+        OperationLease.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
         self.assertIsNone(claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),))["operation"])
         operation.refresh_from_db()
 
@@ -386,7 +400,7 @@ class SwitchedOffTests(TestCase):
                 self.assertEqual(operation.state, OperationRequest.State.CANCELLED)
                 self.assertEqual(operation.result["reason"], "SwitchedOff")
                 self.assertIsNotNone(operation.completed_at)
-                self.assertIsNone(operation.lease_expires_at)
+                self.assertFalse(OperationLease.objects.exists())
                 self.assertFalse(operation.claim_attempt)
                 self.assertFalse(operation.claimed_by)
                 self.assertIsNone(operation.claimed_at)

@@ -29,9 +29,10 @@ from ..attention import raised
 from ..findings.derived import finding_key
 from ..findings.repository import PROJECTS
 from ..findings.steps import ByHand
-from ..github_estate import Repository, workflow_run
+from ..github_estate import Repository, repositories, workflow_run
 from ..github_estate_testing import check_runs
 from ..github_posture import EXAMPLES, STANDARD
+from ..inbound_testing import told
 from ..report_testing import refused_part
 
 
@@ -66,6 +67,18 @@ def store(pull_requests=(), runs=(), **record):
                 else [],
             },
         )
+
+
+class RunnerTests(TestCase):
+    def test_a_runner_read_busy_is_idle_once_the_job_it_ran_is_told_ended(self):
+        """A run that passed on the default branch asks no read, so only its job's own event can say so."""
+
+        store(runners=[{"name": "example-runner", "status": "online", "busy": True}])
+        self.assertTrue(repositories()["example/alpha"].runners[0]["busy"])
+
+        told("example/alpha", "workflow_job.completed", "abc", {"runner": "example-runner", "conclusion": "success"})
+
+        self.assertFalse(repositories()["example/alpha"].runners[0]["busy"])
 
 
 # A record as the controller writes it: one update, one pull request a person

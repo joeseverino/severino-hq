@@ -17,7 +17,7 @@ from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
-from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
@@ -191,7 +191,7 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
 
     last: dict[tuple[Any, str], tuple[Any, ...]] = {}
     kept: list[OperationRequest] = []
-    for operation in reversed(list(operations.select_related("resource")[:HISTORY_WINDOW])):
+    for operation in reversed(list(operations.select_related("resource", "lease")[:HISTORY_WINDOW])):
         key = (operation.resource_id, operation.action)
         said = signature(operation)
         repeats = (
@@ -349,7 +349,13 @@ CALLED_OFF = {
 
 # Every route back to the queue relinquishes the entire claim, including
 # the attempt id under which its worker can ask for the same lease again.
-RELEASED = {"claimed_by": "", "claimed_at": None, "lease_expires_at": None, "claim_attempt": ""}
+RELEASED = {"claimed_by": "", "claimed_at": None, "lease": None, "claim_attempt": ""}
+
+
+def drop_leases(*let_go: int | None) -> None:
+    """Delete each lease of ``let_go``, by its id, once no claim holds it."""
+
+    OperationLease.objects.filter(pk__in=[each for each in let_go if each is not None]).delete()
 
 
 def end(
@@ -372,7 +378,7 @@ def end(
     """
 
     now = timezone.now()
-    ended_at = min(now, operation.lease_expires_at or now) if lapsed else now
+    ended_at = min(now, operation.lease.expires_at) if lapsed and operation.lease else now
     if operation.completed_at:
         reopen(operation)
     outcome = result.get(OUTCOME) or {}
@@ -390,10 +396,11 @@ def end(
         "routine": routine,
         "completed_at": ended_at,
         "updated_at": now,
-        **(RELEASED if given_back else {"lease_expires_at": None}),
+        **(RELEASED if given_back else {"lease": None}),
         **({} if lapsed else {"claim_attempt": ""}),
     }
     OperationRequest.objects.filter(pk=operation.pk).update(**fields)
+    drop_leases(operation.lease_id)
     for name, value in fields.items():
         setattr(operation, name, value)
     word = operation.get_state_display()
@@ -439,9 +446,11 @@ def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
         call_off(operation)
         return
     fields = {**RELEASED, "state": OperationRequest.State.QUEUED, "result": result}
+    lease = operation.lease_id
     for name, value in fields.items():
         setattr(operation, name, value)
     operation.save(update_fields=tuple(fields))
+    drop_leases(lease)
 
 
 # What queued work an ask for its record as it stands replaced says it ended as.

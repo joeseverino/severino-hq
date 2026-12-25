@@ -54,7 +54,7 @@ from hq.platform.application.tests.writers import keyed, runbook
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.records import SERVER_ASSET
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import channel_heard, declare
+from hq.platform.core.testing import channel_heard, claimed, declare
 from hq.platform.core.tests import crowding_agents, crowding_work
 
 # Hyphenated on purpose: a browser breaks a name at a hyphen, and a name that
@@ -579,15 +579,8 @@ def _operations():
     ):
         asked(operated, "reconcile", state, message, interface="web" if index else "controller", completed_at=now)
     asked(operated, "restart", "queued", "")
-    asked(
-        queued,
-        "reconcile",
-        "claimed",
-        "",
-        claimed_by="example-controller",
-        claimed_at=now,
-        lease_expires_at=now + timedelta(minutes=5),
-    )
+    held = claimed()
+    asked(queued, "reconcile", held.pop("state"), "", **held)
 
 
 def _unmanaged():

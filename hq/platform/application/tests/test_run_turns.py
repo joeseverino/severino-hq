@@ -257,7 +257,7 @@ if HYPOTHESIS:
         @rule(ending=sampled_from(("succeeded", "task_failed")))
         def worker_reports(self, ending):
             run = self._runs(State.CLAIMED)[0]
-            if run.lease_expires_at > self.clock.at:
+            if run.lease.expires_at > self.clock.at:
                 said = {} if ending == "succeeded" else {"task": "Do what it does", "host": APP}
                 self._acting(lambda: run_ended(str(run.pk), WORKER, ending=ending, **said))
 

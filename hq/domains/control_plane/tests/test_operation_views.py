@@ -25,7 +25,7 @@ from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import asked_operation
 from hq.platform.core.models import AgentAccess
-from hq.platform.core.testing import connection, declare, managing_everything, operator
+from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
 from ..models import ManagedResource, OperationRequest, ReadRequest
 from ..observations.portainer import CONTAINER_KIND
@@ -108,8 +108,6 @@ class PressTests(Estate):
     def test_every_followed_operation_asks_for_its_kind_again_once_reported(self):
         """A sweep already running when it was queued may answer its ask with what it read before it acted."""
 
-        now = timezone.now()
-        lease = {"claimed_at": now, "lease_expires_at": now + timedelta(minutes=5)}
         for action in sorted(set(ASKED_ACTION.values())):
             for success in (True, False):
                 # A removal that succeeded took its record with it.
@@ -117,11 +115,9 @@ class PressTests(Estate):
                 operation = OperationRequest.objects.create(
                     resource=web,
                     action=action,
-                    state=OperationRequest.State.CLAIMED,
                     idempotency_key=f"report-{action}-{success}",
                     input={"generation": web.generation},
-                    claimed_by="example-controller",
-                    **lease,
+                    **claimed(),
                 )
                 ReadRequest.objects.all().delete()
                 report = ControllerReport(success=success, observed_generation=web.generation, status={})

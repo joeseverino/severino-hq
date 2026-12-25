@@ -15,13 +15,14 @@ from typing import Any
 
 lazy from django.contrib.auth import get_user_model
 
-lazy from hq.domains.control_plane.models import UNENDED, OperationRequest
+lazy from hq.domains.control_plane.models import UNENDED, OperationLease, OperationRequest
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 
 from .derivations import derivation
 from .projection import iso
 from .readings import HEARD, Heard, judged
 lazy from . import agent_access, first_seen, github_estate, github_findings
+lazy from .answer_clock import reached
 lazy from .cadence import recently_used, silent_after
 lazy from .dependency_updates import updated_by
 lazy from .domains import composition
@@ -29,6 +30,7 @@ lazy from .github_estate import Repository
 lazy from .held_answer import is_no_credential
 lazy from .hq_self import listens_at
 lazy from .read_requests import forced_reads
+lazy from .run_evidence import doing
 lazy from .security import CLI_ACTOR, CLI_INTERFACE, Principal, agent_subject
 lazy from .topology_facts import drifts
 
@@ -159,6 +161,31 @@ def removals_pending() -> tuple[str, ...]:
     return tuple(removals.order_by("resource__key").values_list("resource__key", flat=True).distinct())
 
 
+# A press on a certificate is offered by whether its renewal is under way.
+@derivation(
+    "estate.renewals_pending", reads=("control_plane.OperationRequest", "control_plane.OperationLease"), compared=True
+)
+def renewals_pending() -> tuple[tuple[str, str, bool], ...]:
+    """Each certificate renewal queued or claimed, its state, and whether its claim's lease ran out."""
+
+    renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW, state__in=UNENDED)
+    return tuple(
+        (str(each.pk), each.state, each.lease is not None and reached(each.lease.expires_at))
+        for each in renewals.select_related("lease").order_by("pk")
+    )
+
+
+# A worker's renewal moves its lease's end and its tasks so far, and neither moves an
+# answer: one held to a lease's end reads it again there (``derivations.as_of``),
+# and the tasks under way are said as the answer is read back (``work_runs.Doing``).
+@derivation("runs.leased", reads=("control_plane.OperationLease",), compared=True)
+def leased() -> tuple[tuple[int, bool, bool], ...]:
+    """Each claim's lease, whether it ran out, and whether a task is under way."""
+
+    leases = OperationLease.objects.order_by("pk").values_list("pk", "expires_at", "events")
+    return tuple((pk, reached(ends), bool(doing(events))) for pk, ends, events in leases)
+
+
 # A connection no probe reads stands as its event channel's heartbeat
 # (``connections.lifecycle.Use``), so the estate is keyed on their judgment.
 CATALOG_READS: tuple[str | Any, ...] = (*_CATALOG_TABLES, repositories_told, judgment)
@@ -168,6 +195,7 @@ ESTATE_READS: tuple[str | Any, ...] = (
     drift_near,
     judgment,
     removals_pending,
+    renewals_pending,
 )
 
 
@@ -228,6 +256,7 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     repositories_judged,
     judgment,
     "control_plane.OperationRequest",
+    leased,
     runs_asked,
     first_seen_at,
     delivered,
@@ -336,6 +365,7 @@ def _reads() -> dict[str, tuple[str, ...]]:
         "run": (
             "jobs.Job",
             "control_plane.OperationRequest",
+            "control_plane.OperationLease",
             "control_plane.OperationHost",
             "control_plane.InboundFact",
         ),

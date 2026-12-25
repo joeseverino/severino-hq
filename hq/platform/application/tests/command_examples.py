@@ -41,7 +41,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
 from hq.platform.core.models import AgentIdentity, UpstreamReading
-from hq.platform.core.testing import connection, declare, managing_everything, operator
+from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
 from ..adoption import Unmanaged, unmanaged
 from ..agent_access import AgentAccessCommand, set_agents_paused
@@ -170,12 +170,6 @@ def waiting_run() -> dict[str, str]:
     return {"operation_id": str(operation.pk)}
 
 
-CLAIMED = {
-    "state": OperationRequest.State.CLAIMED,
-    "claimed_by": "example-worker",
-    "claimed_at": timezone.now(),
-    "lease_expires_at": timezone.now() + timedelta(days=1),
-}
 PASSED = {"state": OperationRequest.State.SUCCEEDED, "completed_at": timezone.now()}
 
 
@@ -593,7 +587,7 @@ EXAMPLES = (
         command="automation.run.cancel",
         kept=waiting_run,
         breaks={
-            "run-unclaimed": changed(OperationRequest, **CLAIMED),
+            "run-unclaimed": lambda: OperationRequest.objects.update(**claimed()),
             "run-unended": changed(OperationRequest, **PASSED),
             MISSING: gone(OperationRequest),
         },
