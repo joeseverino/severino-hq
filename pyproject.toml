@@ -711,7 +711,7 @@ module = [
     "hq.platform.application.app_update_flow",
     "hq.platform.application.attention",
     "hq.platform.application.audit_specs",
-    "hq.platform.application.automation_sources",
+    "hq.platform.application.automation_heads",
     "hq.platform.application.capabilities",
     "hq.platform.application.card_items",
     "hq.platform.application.certificate_renewal",

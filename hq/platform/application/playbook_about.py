@@ -11,8 +11,8 @@ from django.utils.text import get_text_list
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.models import ApprovalRequest
 
-from .automation_adoption import AdoptedProcedure
 from .automation_manifest import REVISION_INPUT, ProcedureTerms
+from .automation_procedures import AdoptedProcedure
 from .automation_runs import (
     CHECK,
     MACHINES,

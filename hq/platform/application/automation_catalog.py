@@ -36,7 +36,7 @@ class ScannedRole(TypedDict):
 @MESSAGE
 class ScannedProcedure(TypedDict):
     """One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions,
-    each role's argument spec, and what could not be read.
+    each role's argument spec, the files the play pulls in, and what could not be read.
     """
 
     sidecar: FilePath
@@ -45,6 +45,9 @@ class ScannedProcedure(TypedDict):
     """The sidecar as YAML read it, unjudged; null when it could not be read."""
     title: Named
     roles: Annotated[list[ScannedRole], Field(max_length=20)]
+    pulled_in: Annotated[list[FilePath], Field(max_length=10000)]
+    """Each file an import, an include, vars_files or a role written out by name brings into its plays, and each
+    file of those roles."""
     preconditions: Statements
     verification: Statements
     problems: Annotated[list[Annotated[str, Field(max_length=500)]], Field(max_length=20)]

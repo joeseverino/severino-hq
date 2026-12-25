@@ -37,7 +37,7 @@ lazy from .findings.rules import COULD_NOT_RUN, rule_for
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
-    from .automation_adoption import AdoptedProcedure
+    from .automation_procedures import AdoptedProcedure
     from .findings.model import Finding, LookInto
 
 

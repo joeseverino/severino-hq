@@ -41,8 +41,8 @@ from .sequences import Example, Filed, Finds, Read, SequenceSpec, StepSpec
 from .topology_model import TopologyNode
 from .ui import counted, ended
 lazy from .automation_adoption import operation_registry
+lazy from .automation_heads import HEAD
 lazy from .automation_runs import capability_name, manifest_of, playbook_named, queue_read
-lazy from .automation_sources import HEAD
 lazy from .facts import last_held, snapshots_of
 lazy from .findings.derived import read_gate
 lazy from .playbook_reach import reachable
@@ -53,7 +53,7 @@ lazy from .work_runs import run_url, standing
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
-    from .automation_adoption import AdoptedProcedure
+    from .automation_procedures import AdoptedProcedure
     from .security import Principal
     from .workflow_contracts import ActionLink
 

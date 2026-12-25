@@ -205,13 +205,13 @@ class ProcedureTerms(RunTerms):
     readings: Annotated[tuple[DottedName, ...], Checked(sorted_unique)] = ()
     # Whether HQ previews it on its hosts at each new head of its
     # repository's default branch, which a person then approves to apply
-    # (``automation_sources.HEAD``), as Argo CD diffs each commit before a sync.
+    # (``automation_heads.HEAD``), as Argo CD diffs each commit before a sync.
     previews_head: bool = False
-    # The files of its repository beyond its playbook and roles that its run
-    # reads (``selects``), as GitHub Actions' ``on.push.paths`` filters a
-    # push: a commit that changes none of them, nor its playbook and roles,
-    # leaves it as adopted, and one that changes none of them is no new head
-    # for it to preview.
+    # Files of its repository (``selects``), as GitHub Actions'
+    # ``on.push.paths`` filters a push. For a playbook that previews each head,
+    # the heads it is previewed at: a commit that changes none of them is none.
+    # For any other, what its run reads beyond its playbook and roles: a commit
+    # that changes none of them, nor those, leaves it as adopted.
     paths: Annotated[
         tuple[Annotated[str, StringConstraints(pattern=PATH_PATTERN, max_length=PLAYBOOK_LONGEST)], ...],
         Field(max_length=100),

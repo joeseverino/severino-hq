@@ -82,9 +82,10 @@ from .run_outcome import (
 )
 from .ui import counted
 lazy from . import host_sections, reading_due
+lazy from .automation_heads import preview_heads
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
-lazy from .automation_sources import preview_heads, propose
+lazy from .automation_sources import propose
 lazy from .automation_verdict import BEHIND, behind, next_ahead, run_overtaken, waits_its_turn
 lazy from .cadence import WORKER_WORK, ask, swept
 lazy from .certificate_renewal import Certificate

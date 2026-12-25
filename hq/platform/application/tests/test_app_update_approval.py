@@ -711,3 +711,18 @@ class AheadOfSetupTests(TestCase):
                 self.assertFalse(said())
                 transaction.set_rollback(True)
         self.assertTrue(said())
+
+    def test_only_a_setup_whose_paths_take_a_file_of_the_apps_folders_goes_on_to_release_them(self):
+        from hq.platform.core import seeds
+        from hq.platform.core.example_estate.automation import HOST_APPLY, NEWEST_HEAD, SETUP_ROLE
+        from hq.platform.core.testing import operator
+
+        from ..app_release_runs import release_of
+        from ..automation_adoption import operation_registry
+
+        seeds.plant("app-update-ahead-of-setup", operator(username=PERSON.actor))
+        setup = operation_registry()[HOST_APPLY]
+        for paths, releases in ((setup.paths, True), (("**",), True), ((SETUP_ROLE,), False)):
+            with self.subTest(paths):
+                found = release_of(setup.model_copy(update={"paths": paths}), NEWEST_HEAD)
+                self.assertEqual(bool(found), releases)

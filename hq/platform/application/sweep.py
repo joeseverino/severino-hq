@@ -42,7 +42,8 @@ lazy from . import (
     release_snapshots,
     sweep_verdict,
 )
-lazy from .automation_sources import SCAN, preview_heads, scan_when_due
+lazy from .automation_heads import preview_heads
+lazy from .automation_sources import SCAN, scan_when_due
 lazy from .first_seen import look_due
 lazy from .instance_rows import close_ended
 lazy from .public_registry import list_subjects

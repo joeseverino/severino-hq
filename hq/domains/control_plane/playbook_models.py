@@ -65,8 +65,8 @@ class AdoptedCatalog(TimestampedModel):
     revision = models.CharField(max_length=40)
     author = models.CharField(max_length=39, blank=True)
     # Each procedure as adopted: its sidecar's terms, its inputs, the
-    # commit it runs at, the files it runs and the files of that commit no
-    # playbook runs, which it may read.
+    # commit it runs at, the files it runs and the others of that commit it
+    # reads.
     procedures = StoredJSONField(default=list, load="hq.platform.application.automation_adoption.adopted_procedures")
     # Over the procedures: what every process builds its commands from, and
     # so how it knows its own are current.

@@ -43,8 +43,9 @@ from hq.platform.application import automation_logins
 from hq.platform.application.agent_registry import observe
 from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDATE
 from hq.platform.application.approvals import APPROVE, is_held
-from hq.platform.application.automation_adoption import ADOPT, AdoptedProcedure, catch_up, judged, operation_registry
+from hq.platform.application.automation_adoption import ADOPT, catch_up, judged, operation_registry
 from hq.platform.application.automation_catalog import SourceCatalog
+from hq.platform.application.automation_procedures import AdoptedProcedure
 from hq.platform.application.automation_runs import (
     APPLY as APPLY_PREVIEW,
     asks_nothing,
@@ -124,6 +125,7 @@ def procedure(name: str, role: str, declaration: dict[str, Any], **found: Any) -
         "playbook": f"playbooks/{name}.yml",
         "declaration": {"target_kinds": ["machine"], **declaration},
         "roles": [{"role": role, "argument_spec": found.pop("argument_spec")}],
+        "pulled_in": [],
         "preconditions": [],
         "verification": [],
         "problems": [],
@@ -411,6 +413,8 @@ def _adopt(scan: OperationRequest, person: Principal) -> None:
 
 
 APPS_APPLY = "homelab.apps_apply"
+# What a playbook reads beyond its own files where it says so: the variables beside it.
+_VARIABLES = {"paths": ["playbooks/group_vars/**", "playbooks/host_vars/**"]}
 
 
 def _at_commit(name: str, playbook: str, hosts: tuple[str, ...], **declared: Any) -> dict[str, Any]:
@@ -453,6 +457,7 @@ def _apply(hosts: tuple[str, ...]) -> dict[str, Any]:
         fixes=["container-image-update"],
         readings=["apps.pull", "apps.receipt"],
         delegates_to=[] if EDGE in hosts else [EDGE],
+        **_VARIABLES,
         title="Apply the apps' pins",
         verification=["Each app runs the image its Compose file pins."],
         words="Apply the apps at one commit",
@@ -585,28 +590,33 @@ def _freed(host: str) -> None:
 HOST_APPLY = "homelab.host_apply"
 HOST_REVISION = _commit("Preview host.yml at each head of main.")
 # The head of the example repository before its newest, its newest, which
-# changes the role host.yml plays, and one since that moves only the pin of
+# changes a role the host's own unit plays, and one since that moves only the pin of
 # an app the pull releases.
 EARLIER_HEAD = hexed("playbooks", "earlier head", length=40)
 NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
 PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
-_ROLE_CHANGED = "Rotate the journal by size (#42)"
+_SETUP_CHANGED = "Rotate the journal by size (#42)"
+_ROLE_CHANGED = "Wait longer for the host unit (#42)"
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
 _UNTOLD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/untold-head")
 _APPLYING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/applying-head")
 _ASKED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/asked-head")
 _BARRED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/barred-head")
 _STALE = uuid5(NAMESPACE_URL, "https://example.com/stale-preview")
-# An app's Compose file, which the pull releases and no playbook reads, and
-# the role host.yml plays.
+# An app's Compose file, which the pull releases and no playbook reads, the
+# role of the playbook HQ previews at each head, and one that only the unit
+# it starts on the host plays, from the commit it is handed.
 RELEASED = "compose/photos/compose.yaml"
+# What the setup renders into the folder of another, so it sets up what the apps stand on.
+RENDERED = "compose/forgejo/app.ini.j2"
 HOST_ROLE = "roles/host/tasks/main.yml"
+SETUP_ROLE = "roles/journal/tasks/main.yml"
 APPS_ROLE = "roles/apps/tasks/main.yml"
 # The apps the newest head changes where the playbooks' repository holds them, one on each machine.
 CHANGED_APPS = ("forgejo", EDGE_CONTAINER)
 # One HQ knows no release of.
 UNREAD_APP = "relay"
-_ROLE = {HOST_ROLE: "changed"}
+_SETUP = {SETUP_ROLE: "changed"}
 DISK_ROLE = "roles/disk/tasks/main.yml"
 
 
@@ -621,7 +631,7 @@ def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
         recovery=["Run it again at the same commit; each task converges."],
         readings=["host.recap"],
         previews_head=True,
-        paths=["**", "!compose/photos/**", f"!{APPS_ROLE}"],
+        paths=["**", "!compose/**", "compose/**/*.j2", f"!{APPS_ROLE}"],
         title="Apply host.yml at a commit",
         verification=["host.yml ends with no task failed."],
         words="Apply host.yml at one commit",
@@ -634,11 +644,11 @@ def _host_catalog(revision: str, *also: dict[str, Any], **changed: str) -> dict[
     path's object by its name) moved since the commit it was adopted at."""
 
     procedures = (
-        *(_moved(procedure, declared={"paths": ["**", "!compose/**"]}) for procedure in PROCEDURES),
+        *(_moved(procedure, declared=_VARIABLES) for procedure in PROCEDURES),
         _host_apply((MACHINE,)),
         *also,
     )
-    moved = {RELEASED: "", **changed}
+    moved = {RELEASED: "", RENDERED: "", **changed}
     return catalog(
         procedures, revision, moved={path: hexed("playbooks", path, name, length=40) for path, name in moved.items()}
     )
@@ -702,8 +712,8 @@ def _release_ran(
 def _heads_previewed(person: Principal, ended: Ended, *, releases: bool = False, unread: tuple[str, ...] = ()) -> None:
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, and HQ's own preview ended as ``ended`` at the head before the
-    newest and again at the newest, which changed its role and was adopted;
-    given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``."""
+    newest and again at the newest, which changed what its unit sets up and
+    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``."""
 
     also = (_apply((MACHINE, EDGE)),) if releases else ()
     found = _host_catalog(HOST_REVISION, *also)
@@ -717,14 +727,12 @@ def _heads_previewed(person: Principal, ended: Ended, *, releases: bool = False,
     )
     for head, subject, ago, changed in (
         (EARLIER_HEAD, "Keep the journal for 30 days (#41)", timedelta(hours=6), {}),
-        (NEWEST_HEAD, _ROLE_CHANGED, timedelta(hours=3), _ROLE),
+        (NEWEST_HEAD, _SETUP_CHANGED, timedelta(hours=3), _SETUP),
     ):
         _head_read(head, subject, *(CHANGED_APPS if releases and changed else ()))
         scan = _scanned(f"example-scan-{head}", _host_catalog(head, *also, **changed), "Read the playbooks.", ago)
-        if changed:
-            if [change.key for change in judged(scan.result["proposal"]).changes] != [HOST_APPLY]:
-                raise RuntimeError("A change to the role host.yml plays waits to adopt more than its playbook.")
-            _adopt(scan, person)
+        if judged(scan.result["proposal"]).changes:
+            raise RuntimeError("A commit that changes only what the host's unit plays waits to be adopted.")
         run = previews.get()
         OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
         _carry_out(run, scan.created_at, _reported(ended))
@@ -806,7 +814,7 @@ def _applied_from(preview: OperationRequest, person: Principal) -> OperationRequ
 def _releaser_moved(person: Principal) -> None:
     """The playbook that releases apps adopted anew, at a commit that changes its role alone."""
 
-    procedures, moved = SourceProposal.objects.latest("pk").procedures, {**_ROLE, APPS_ROLE: "changed"}
+    procedures, moved = SourceProposal.objects.latest("pk").procedures, {**_SETUP, APPS_ROLE: "changed"}
     found = _host_catalog(hexed("playbooks", "releaser moved", length=40), *procedures[-1:], **moved)
     _adopt(_scanned("example-scan-releaser", found, "Read the playbooks.", timedelta(minutes=70)), person)
 
@@ -876,7 +884,7 @@ def head_superseded(person: Principal) -> None:
             check=True,
         )
         _head_read(PINNED_HEAD, "Pin the relay to 1.9.1 (#43)")
-        pinned = _host_catalog(PINNED_HEAD, **_ROLE, **{RELEASED: "pinned"})
+        pinned = _host_catalog(PINNED_HEAD, **_SETUP, **{RELEASED: "pinned"})
         scan = _scanned("example-scan-pinned", pinned, "Read the playbooks.", timedelta(minutes=30))
     if _previews().filter(state=OperationRequest.State.QUEUED).exists() or judged(scan.result["proposal"]).changes:
         raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")

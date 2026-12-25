@@ -40,7 +40,7 @@ class HeadApplyTests(TestCase):
         managing_everything()
         self.person = operator(username=PERSON.actor)
         self.supply = Supply(self, previews())
-        patcher = mock.patch("hq.platform.application.automation_sources.source_head", return_value=HEAD)
+        patcher = mock.patch("hq.platform.application.automation_heads.source_head", return_value=HEAD)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.scanned()
@@ -59,7 +59,7 @@ class HeadApplyTests(TestCase):
         return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, **filters).order_by("created_at")
 
     def swept(self):
-        from ..automation_sources import preview_heads
+        from ..automation_heads import preview_heads
 
         preview_heads()
 
@@ -70,8 +70,8 @@ class HeadApplyTests(TestCase):
         return OperationRequest.objects.get(pk=claimed["operation"]["id"])
 
     def way(self):
+        from ..automation_heads import HEAD as WAY
         from ..automation_runs import resource_key
-        from ..automation_sources import HEAD as WAY
 
         key, way = WAY.subject_of(resource_key(PLAYBOOK))
         return WAY.of(way, key)
