@@ -133,11 +133,13 @@ def _load(machine: Any) -> LoadPart | None:
 
 
 def serialize_machine(machine: Any) -> MachineRecord:
+    counted_here = machine.container_count
     return row(
         machine,
         MachineRecord,
         node=Kind.MACHINE.of(machine.name),
-        running=machine.container_count.running,
+        running=counted_here.running if counted_here.read else None,
+        not_read=counted_here.unread,
         state=machine.state.label,
         tone=machine.state.tone,
         tailnet_device=declared_device(machine.name),

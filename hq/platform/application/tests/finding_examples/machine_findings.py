@@ -1,7 +1,7 @@
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import Example, Examples, Raised, ago, on
+from . import Example, Examples, Raised, ago, on, stored
 
 ADDRESS = "100.64.0.5"
 RECORD = {"zone": "example.com", "name": "app.example.com", "record_type": "A", "content": ADDRESS}
@@ -13,8 +13,11 @@ def serving() -> None:
     declare("app-record", "cloudflare.dns_record", RECORD, conditions=[{"type": "Ready", "status": True}])
 
 
-def away(*, tags: tuple[str, ...] | None = ("tag:server",), raises: tuple[Raised, ...] = (), **age: float) -> Example:
-    """example-host, which serves app.example.com, last seen by Tailscale ``age`` ago."""
+def away(
+    *, tags: tuple[str, ...] | None = ("tag:server",), read: bool = True, raises: tuple[Raised, ...] = (), **age: float
+) -> Example:
+    """example-host, which serves app.example.com, last seen by Tailscale
+    ``age`` ago, which answered the last try or, not ``read``, did not."""
 
     host = {
         "name": "example-host",
@@ -23,7 +26,7 @@ def away(*, tags: tuple[str, ...] | None = ("tag:server",), raises: tuple[Raised
         "last_seen": ago(**age),
         **({} if tags is None else {"tags": list(tags)}),
     }
-    return Example(readings={"tailscale.device": (host,)}, given=serving, raises=raises)
+    return Example(readings={"tailscale.device": stored(host, reachable=read)}, given=serving, raises=raises)
 
 
 EXAMPLES = (
@@ -35,7 +38,8 @@ EXAMPLES = (
             away(tags=tags, hours=5, raises=(Raised(on("example-host"), severity=Tone.SERIOUS),))
             for tags in (("tag:server",), None)
         ),
-        # A restart, and a person's own device asleep, which is no outage.
-        quiet=(away(minutes=5), away(tags=(), hours=48)),
+        # A restart, a person's own device asleep, which is no outage, and one
+        # nobody can say is off while Tailscale does not answer.
+        quiet=(away(minutes=5), away(tags=(), hours=48), away(read=False, hours=5)),
     ),
 )

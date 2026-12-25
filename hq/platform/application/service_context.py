@@ -23,6 +23,7 @@ lazy from hq.platform.core.network import split_host_port
 
 from .absence import Unreadable
 from .entity_links import entity_link, kind_label
+from .freshness import NOT_READ
 from .labels import Listed, say
 from .linked import Linked
 from .moments import Span, when
@@ -460,7 +461,7 @@ class PartRow:
             found = (self.claim.health["label"], ResourceState(self.claim.health["state"]).tone)
         else:
             found = self.observed_health
-        if found is not None and self.read_from is not None and self.read_from.stale:
+        if found is not None and found[0] != NOT_READ and self.read_from is not None and self.read_from.stale:
             return (f"{found[0]} when last read", Tone.NEUTRAL)
         return found
 
@@ -566,6 +567,8 @@ def _link_health(hops, index: int) -> tuple[str, Tone] | None:
     found = machines.machine(after.name) if after else None
     if found is None or found.presence is None:
         return None
+    if found.presence.online is None:
+        return NOT_READ, Tone.NEUTRAL
     return ("Connected", Tone.GOOD) if found.presence.online else ("Disconnected", Tone.SERIOUS)
 
 

@@ -37,7 +37,6 @@ lazy from . import machines, services
 lazy from .certificate_expiry import served_by_proxies, serving_of
 lazy from .certificates import certificate_expires, served
 lazy from .containers.running import container_on, container_watchers
-lazy from .containers.state import ContainerState
 lazy from .expiry import days_until
 lazy from .hq_self import hq_service, listens_at
 lazy from .inventory import record_identity
@@ -678,7 +677,7 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, Listed[s
 
     machine = machines.machine(host)
     running = next((item for item in machine.containers if item.name == name), None) if machine else None
-    if running is None or running.state is ContainerState.UNLISTED:
+    if running is None:
         return None, Listed()
     found = container_on(machine, running)
     # The standing says what the deploy verified and more: a newer release

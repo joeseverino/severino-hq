@@ -161,10 +161,9 @@ func TestWordsTheContractRefusesAreLeftOut(t *testing.T) {
 }
 
 // A service outside the shipped set is read when systemd restarted it on its
-// own or holds it as failed, as a oneshot instance whose run failed is. What
-// it says of itself is never kept, a name the contract does not admit is
-// passed over, and a socket's instance for one connection is that
-// connection's.
+// own or holds it as failed, as a oneshot instance whose run failed is. A name
+// the contract does not admit is passed over, and a socket's instance for one
+// connection is that connection's.
 func TestAServiceHQDoesNotShipIsReadOnceItRestartsOrFails(t *testing.T) {
 	steady := Unit{LoadState: "loaded", ActiveState: "active", SubState: "running"}
 	restarted, failed := steady, steady
@@ -183,7 +182,7 @@ func TestAServiceHQDoesNotShipIsReadOnceItRestartsOrFails(t *testing.T) {
 
 	var foreign []string
 	for _, record := range records {
-		if record.Foreign != (record.Unit != "example.service") || (record.Foreign && record.Status != "") {
+		if record.Foreign != (record.Unit != "example.service") {
 			t.Errorf("read %+v", record)
 		}
 		if record.Foreign {
@@ -195,5 +194,31 @@ func TestAServiceHQDoesNotShipIsReadOnceItRestartsOrFails(t *testing.T) {
 	}
 	if last := records[len(records)-1]; last.Restarts != 4127 || last.ActiveAt != "2026-01-02T03:05:01Z" {
 		t.Errorf("restarting %+v", last)
+	}
+}
+
+// A failed service HQ does not ship keeps what it said where its unit file is
+// the operator's own, by the file systemd loaded it from, and no other does.
+func TestOnlyTheOperatorsOwnUnitKeepsWhatItSaid(t *testing.T) {
+	const said = "the upload to example.com was refused"
+	for name, c := range map[string]struct {
+		load, fragment, said, kept string
+	}{
+		"the operator's":          {"loaded", "/etc/systemd/system/example.service", said, said},
+		"an instance of theirs":   {"loaded", "/etc/systemd/system/example@.service", said, said},
+		"past the bound":          {"loaded", "/etc/systemd/system/example.service", strings.Repeat("a", 1000), ""},
+		"a package's":             {"loaded", "/usr/lib/systemd/system/example.service", said, ""},
+		"a package's, masked":     {"masked", "/etc/systemd/system/example.service", said, ""},
+		"a generator's":           {"loaded", "/run/systemd/generator/example.service", said, ""},
+		"a transient one":         {"loaded", "/run/systemd/transient/example.service", said, ""},
+		"an attached image's":     {"loaded", "/etc/systemd/system.attached/example.service", said, ""},
+		"one with no file at all": {"loaded", "", said, ""},
+	} {
+		records, err := unitsRead(t, statedUnits{"example@one.service": {
+			LoadState: c.load, FragmentPath: c.fragment, ActiveState: "failed", SubState: "failed", StatusText: c.said,
+		}})
+		if err != nil || len(records) != 1 || !records[0].Foreign || records[0].Status != c.kept {
+			t.Errorf("%s: read %+v (%v), want its status %q", name, records, err, c.kept)
+		}
 	}
 }

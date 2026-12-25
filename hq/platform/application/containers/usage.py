@@ -7,6 +7,9 @@ from datetime import datetime
 
 from hq.domains.control_plane.observations.portainer import MEMORY_BASES, RuntimeRecord
 
+# What a runtime record its sweep took no sample of says of its use.
+NO_SAMPLE = {"usage_read_at": None, "memory_usage_basis": ""}
+
 
 @dataclass(frozen=True, slots=True)
 class Usage:

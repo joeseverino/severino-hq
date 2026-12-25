@@ -375,7 +375,8 @@ def _health(state: UpdateState) -> Read | None:
     if not released:
         return WAITING
     read_at = max(item.running.observed_at for item in read)
-    said = [(item, item.running.check if item.running.state.running else item.running.state) for item in released]
+    seen = [(item, item.running.seen) for item in released]
+    said = [(item, each.check if each.state.running else each.state) for item, each in seen]
     said = [(item, word) for item, word in said if word is not None]
     if not said:
         return Read(replace(NO_CHECK, ended=read_at))

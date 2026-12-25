@@ -6,11 +6,10 @@ record that names its ``connection_ref`` belongs to that connection alone, so
 two connections of one provider never show each other's readings.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from django.utils.text import get_text_list
 
@@ -19,9 +18,10 @@ from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecor
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
     PERMISSION_REFUSAL,
+    REFUSALS,
 )
 from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads
-from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
+from hq.domains.control_plane.reading_parts import RefusedPart, refused_connections, refused_parts
 
 from ..freshness import STALE, Freshness, freshness
 from ..labels import capfirst, lower_first, say
@@ -308,6 +308,28 @@ def _taken(kind: str) -> bool:
     return spec is None or spec.read_by != "run" or bool(readers(kind))
 
 
+class Failure(NamedTuple):
+    """Why a kind's whole read failed: what was refused (``REFUSALS``, or ""),
+    HQ's words, and the cause's own behind them."""
+
+    refusal: str
+    error: str
+    detail: str
+
+
+def _failure(row: ProviderInventory, connection_ref: str) -> Failure | None:
+    """Why the whole read of ``row``'s kind failed at a connection, or at any
+    for a blank one; None where only others refused it. A read that names no
+    connection is any connection's."""
+
+    named = refused_connections(row.refused_parts)
+    if not connection_ref or not named:
+        return Failure(row.refusal, row.error, row.detail)
+    if (part := named.get(connection_ref)) is None:
+        return None
+    return Failure(part["refusal"] if part["refusal"] in REFUSALS else "", part["reason"], part["detail"])
+
+
 def sight(
     kind: str,
     label: str,
@@ -319,10 +341,12 @@ def sight(
     records: int | None = None,
     parts: tuple[RefusedPart, ...] | None = None,
     emptied: tuple[Emptied, ...] = (),
+    failure: Failure | None = None,
 ) -> Sight:
     """One kind's standing. ``credential_valid`` turns a credential refusal of
     this kind into a permission refusal: the same credential read something.
-    ``parts`` are its refused parts, every stored one when not given."""
+    ``parts`` are its refused parts, every stored one when not given, and
+    ``failure`` why its read failed, the kind's own when not given."""
 
     requires = ", ".join(permissions)
     if row is None:
@@ -340,7 +364,7 @@ def sight(
             permissions=permissions,
         )
     if not row.reachable:
-        refusal = row.refusal
+        refusal, error, detail = failure or Failure(row.refusal, row.error, row.detail)
         if refusal == CREDENTIAL_REFUSAL and credential_valid:
             refusal = PERMISSION_REFUSAL
         return Sight(
@@ -351,8 +375,8 @@ def sight(
             observed_at=row.observed_at,
             tried_at=row.read_at,
             # A refused credential is said once for the provider, not per kind.
-            error="" if refusal == CREDENTIAL_REFUSAL else row.error,
-            detail="" if refusal == CREDENTIAL_REFUSAL else row.detail,
+            error="" if refusal == CREDENTIAL_REFUSAL else error,
+            detail="" if refusal == CREDENTIAL_REFUSAL else detail,
             requires=requires,
             refusal=refusal,
             permissions=permissions,
@@ -441,9 +465,11 @@ def _credential_valid(kind: str) -> bool:
     return any(kind in fed_kinds(provider) and not _refused(provider, inventory) for provider in CONNECTION_CREDENTIALS)
 
 
-def _refused(provider: str, inventory: dict[str, ProviderInventory]) -> tuple[str, str] | None:
+def _refused(
+    provider: str, inventory: dict[str, ProviderInventory], connection_ref: str = ""
+) -> tuple[str, str] | None:
     """HQ's sentence for a credential refused outright, with the provider's
-    own words behind it, or None.
+    own words behind it, or None: one connection's, or any for a blank ref.
 
     Outright only when nothing it feeds was read: a credential that read one
     kind is valid, and its refusals elsewhere are missing permissions.
@@ -454,9 +480,9 @@ def _refused(provider: str, inventory: dict[str, ProviderInventory]) -> tuple[st
         return None
     return next(
         (
-            (row.error or "The service refused the credential.", row.detail)
+            (failure.error or "The service refused the credential.", failure.detail)
             for row in rows
-            if row.refusal == CREDENTIAL_REFUSAL
+            if (failure := _failure(row, connection_ref)) is not None and failure.refusal == CREDENTIAL_REFUSAL
         ),
         None,
     )
@@ -487,8 +513,11 @@ def _attributed(
     said = partial(
         sight, read.kind, read.label, read.source, row, permissions=read.permissions, credential_valid=credential_valid
     )
-    if row is None or not row.connected or not row.reachable:
+    if row is None or not row.connected:
         return None if part else said()
+    if not row.reachable:
+        failure = _failure(row, connection_ref)
+        return None if part or failure is None else said(failure=failure)
     if part:
         return said(parts=parts)
     through = records_through(row, ObservationRecord, connection_ref)
@@ -531,7 +560,7 @@ def credential_sight(
 
 
 def _sight(provider: str, connection_ref: str, inventory: dict[str, ProviderInventory]) -> ProviderSight:
-    refused = _refused(provider, inventory)
+    refused = _refused(provider, inventory, connection_ref)
     sights = (
         _attributed(read, inventory.get(read.kind), connection_ref, credential_valid=not refused, provider=provider)
         for read in _fed(provider)
@@ -586,11 +615,3 @@ def sight_by_connection() -> dict[str, ProviderSight]:
         for row in connection_rows()
         if row.provider in CONNECTION_CREDENTIALS
     }
-
-
-@projected
-def credential_refusals() -> Mapping[str, tuple[str, str]]:
-    """Each provider whose service refused its credential, with HQ's sentence and the service's own words."""
-
-    held = _inventory()
-    return {provider: words for provider in sorted(CONNECTION_CREDENTIALS) if (words := _refused(provider, held))}

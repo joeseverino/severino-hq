@@ -250,8 +250,11 @@ def _record_report(
         parts = _with_standing(last, parts, _carried_with(records, refused_connections(parts)))
         records = _with_held(last, record, _from_last(kind, last, records), parts)
     else:
-        # A refused read refuses every part, and leaves those of what it could not replace.
-        parts = _with_standing(last, [], _held_with)
+        # A refused read refuses every part, and leaves those of what it could
+        # not replace, beside the connections it says refused it.
+        named = [*refused_connections(clean_refused_parts(kind, report.get("refused_parts"))).values()]
+        _with_held(last, record, [], named)
+        parts = _with_standing(last, named, _held_with)
     state = {
         "reachable": reached,
         "connected": not report.get("unconnected", False),
@@ -337,7 +340,7 @@ def _held_with(part: StoredPart) -> bool:
     return part["part"] != WHOLE or "read_at" in part
 
 
-def _carried_with(records: list[Any], refused: frozenset[str]) -> Callable[[StoredPart], bool]:
+def _carried_with(records: list[Any], refused: Mapping[str, StoredPart]) -> Callable[[StoredPart], bool]:
     """Whether a refused part says something of a record this pass carries:
     one of a repository nothing asked for again, or the moment records held
     through a refusal were read, once their whole connection is refused."""

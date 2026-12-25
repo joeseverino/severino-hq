@@ -72,6 +72,12 @@ class ObservationRecord(BaseModel):
         return str(getattr(self, "connection_ref", "") or "")
 
     @property
+    def part(self) -> str:
+        """The part of its connection it is in (``WITHIN``); blank for none."""
+
+        return str(getattr(self, self.WITHIN, "") or "")
+
+    @property
     def in_account(self) -> str:
         """The provider account it is in, for a provider that keeps its records by account."""
 

@@ -526,6 +526,8 @@ func requestName(req *http.Request, sent []byte) string {
 			return named(name + "?pins=" + repository)
 		case query.Variables["pulls"] != nil:
 			return named(name + "?pulls=" + repository)
+		case query.Variables["main_0_0"] != nil:
+			return named(name + "?files=" + repository)
 		case query.Variables["kept"] != nil:
 			return named(name + "?history=" + repository)
 		}

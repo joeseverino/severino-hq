@@ -245,9 +245,10 @@ func TestAKindReadsWhatItsProviderAnswers(t *testing.T) {
 					t.Error(at)
 				}
 				refused := parts.Refused
-				if len(refused) != len(c.Refused) || slices.ContainsFunc(c.Refused, func(want Object) bool {
+				// A read refused whole says why in its error; who refused it is the connections walk's to hold.
+				if (report.OK || c.Refused != nil) && (len(refused) != len(c.Refused) || slices.ContainsFunc(c.Refused, func(want Object) bool {
 					return !slices.ContainsFunc(refused, func(got Object) bool { return lacks("", asJSON(want), asJSON(got)) == "" })
-				}) {
+				})) {
 					t.Errorf("refused %v, want %v", refused, c.Refused)
 				}
 			})

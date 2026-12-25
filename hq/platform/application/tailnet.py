@@ -39,7 +39,7 @@ from .quoted import Quoted
 from .tone import Tone
 from .ui import ended
 lazy from .arrivals import arrivals
-lazy from .facts import last_held, records_of, stored_snapshot, stored_snapshots
+lazy from .facts import last_held, records_of, sightings, stored_snapshot, stored_snapshots
 lazy from .hq_self import own_machine
 lazy from .infrastructure import enabled_resources
 lazy from .locate import container_hosts
@@ -67,6 +67,8 @@ class Device(TailnetDeviceRecord):
     # When it last reached HQ, and how.
     reached_hq: Arrival | None = None
     observed_at: datetime | None = None
+    # None while the tailnet has not answered since it was read.
+    online: bool | None = False  # type: ignore[assignment]  # a device not read now is neither
     # The controller that took the reading.
     controller_id: str = ""
 
@@ -132,7 +134,8 @@ def devices() -> dict[str, Device]:
     arrived = arrivals()
     found: dict[str, Device] = {}
     stored = stored_snapshot(TAILNET_KIND)
-    for read_at, record in last_held(TailnetDeviceRecord):
+    for held in sightings(TailnetDeviceRecord):
+        record = held.record
         if not record.name:
             continue
         aliases = {alias for address in record.addresses for alias in aliases_at.get(address, ())}
@@ -141,7 +144,8 @@ def devices() -> dict[str, Device]:
                 **vars(record),
                 "aliases": tuple(sorted(aliases)),
                 "reached_hq": arrived.get(record.key),
-                "observed_at": read_at,
+                "observed_at": held.read_at,
+                "online": record.online if held.now else None,
                 "controller_id": stored.controller_id if stored else "",
             }
         )

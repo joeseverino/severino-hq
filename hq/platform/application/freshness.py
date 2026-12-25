@@ -49,11 +49,13 @@ LAST_READ: Final = "Last read"
 OUT_OF_DATE: Final = "Out of date"
 # What every page calls a reading whose last try failed.
 COULD_NOT_READ = "Could not be read"
+# What every page calls a thing whose connection has not answered since it was read.
+NOT_READ: Final = "Not read"
 # What every control that asks for a reading again now says.
 READ_AGAIN = "Refresh"
 
 
-def last_read(at: datetime | str) -> Phrase:
+def last_read(at: datetime | str | None) -> Phrase:
     """When a reading was taken, worded as of its reading (``moments.Reworded``)."""
 
     return say(t"{LAST_READ} {when(at)}")
@@ -133,11 +135,17 @@ def age_of(
     return Age(NEVER, absent=unread)
 
 
-def reading_age(reading: Freshness | None = None, *, at: datetime | None = None, unread: Absent | None = None) -> Piece:
+def reading_age(
+    reading: Freshness | None = None,
+    *,
+    at: datetime | None = None,
+    unread: Absent | None = None,
+    tried: datetime | None = None,
+) -> Piece:
     """A reading's age as a table's cell draws it (``age_of``)."""
 
-    age = age_of(reading, at=at, unread=unread)
-    return Piece(Partial.READING_AGE, {"reading": reading, "at": at, "unread": unread}, age.words)
+    age = age_of(reading, at=at, unread=unread, tried=tried)
+    return Piece(Partial.READING_AGE, {"reading": reading, "at": at, "unread": unread, "tried": tried}, age.words)
 
 
 # Cadence names for readings that are not observation kinds.
@@ -277,7 +285,11 @@ def cadence(kind: str = "") -> ReadCadence:
         return named()
     spec = OBSERVATIONS.get(kind)
     if spec is not None and spec.every is not None:
-        return on_open(spec.every) if spec.on_open else missed(spec.every, 2)
+        if spec.on_open:
+            return on_open(spec.every)
+        # A clock the controller keeps waits for its next sweep, however long that is while HQ is idle.
+        slowest = slowest_sweep_interval() if spec.read_by == "controller" else spec.every
+        return ReadCadence(spec.every, max(spec.every, slowest) * 2)
     if spec is None and (read := _read_through().get(kind)):
         # A connection HQ reaches itself is judged by the readings through it:
         # by the slowest it reads on a clock, else by one asked for on open.

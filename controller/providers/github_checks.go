@@ -234,9 +234,14 @@ func latestChecks(runs []githubapi.CheckRun, aside map[int]bool) []githubapi.Che
 
 // pullChecks reads, for an update's open pull request, what its updater's run
 // could not update while its checks fail, and the images its files move where
-// compose holds the repository's Compose files; it answers the check names the newest pull request runs: what a pull request
+// compose holds the repository's Compose files, none for one the default
+// branch's head, main, holds already (landed); it answers the check names the newest pull request runs: what a pull request
 // is checked by, for the rules to require.
-func (g *githubRepository) pullChecks(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord, compose []string) ([]string, error) {
+func (g *githubRepository) pullChecks(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord, heads map[int]githubHeadRuns, main string, compose []string) ([]string, error) {
+	landed := map[int]bool{}
+	if compose != nil {
+		landed = g.landed(ctx, main, pulls, heads)
+	}
 	for i := range pulls {
 		if pulls[i].Head == "" || !isUpdateBranch(pulls[i].Branch) {
 			continue
@@ -247,7 +252,9 @@ func (g *githubRepository) pullChecks(ctx context.Context, pulls []runtime.GitHu
 				return nil, err
 			}
 		}
-		if compose != nil && pulls[i].Files != nil {
+		if landed[i] {
+			pulls[i].Apps = &[]runtime.AppChange{}
+		} else if compose != nil && pulls[i].Files != nil {
 			pulls[i].Apps = new(g.appChanges(ctx, pulls[i], compose))
 		}
 	}

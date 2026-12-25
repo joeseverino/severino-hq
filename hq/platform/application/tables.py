@@ -384,15 +384,17 @@ class Cell:
         reading: Freshness | None = None,
         at: datetime | None = None,
         unread: Absent | None = None,
+        tried: datetime | None = None,
         muted: bool = False,
         lines: tuple[Cell, ...] = (),
     ) -> Cell:
         """A reading's age as every page words it (``partials/_reading_age.html``):
-        of its ``Freshness``, of the moment ``at`` it was taken, else why there is none."""
+        of its ``Freshness``, with when a try that failed was made (``tried``), of
+        the moment ``at`` it was taken, else why there is none."""
 
         taken = at or (reading.observed_at if reading else None)
         return cls(
-            piece=reading_age(reading, at=at, unread=unread),
+            piece=reading_age(reading, at=at, unread=unread, tried=tried),
             muted=muted,
             sort=str(epoch(taken)) if taken else "",
             lines=lines,

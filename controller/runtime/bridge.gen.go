@@ -3103,7 +3103,7 @@ type GitHubInstallationRecordSelection string
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string
 
-// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, none where “pull_states“ is refused, “failures“ why the failing ones failed, by name, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “alerts“ is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other, or where “pull_states“ is refused. “apps“ is each app whose directory it changes, in a repository opted in to updates, and None otherwise (“github_compose.go“).
+// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, none where “pull_states“ is refused, “failures“ why the failing ones failed, by name, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “alerts“ is the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other, or where “pull_states“ is refused. “apps“ is each app whose directory it changes, in a repository opted in to updates, and None otherwise (“github_compose.go“): none for one whose every file the default branch already holds as it leaves it.
 type GitHubOpenPullRequestRecord struct {
 	Alerts          map[string]map[string]int `json:"alerts"`
 	Apps            *[]AppChange              `json:"apps,omitempty"`
@@ -3607,7 +3607,7 @@ type HostTailnetLockRecord struct {
 	Signers       []TailnetLockSigner `json:"signers"`
 }
 
-// HostUnitRecord One systemd unit on the controller's machine, as `systemctl show` states it: the host.unit reading's record. The launcher asks systemd for exactly these properties of the units the repository ships and of each other service systemd has restarted, and the controller reports no other. Each string is a unit name, one of systemd's state words, an instant in UTC, the unit file's own title for a person to read, or what HQ's own program said of a shipped unit as it failed; none is a command line or an environment, and only that last may name a path.
+// HostUnitRecord One systemd unit on the controller's machine, as `systemctl show` states it: the host.unit reading's record. The launcher asks systemd for exactly these properties of the units the repository ships and of each other service systemd has restarted, and the controller reports no other. Each string is a unit name, one of systemd's state words, an instant in UTC, the unit file's own title for a person to read, or what the program of a unit HQ ships or the operator wrote said of it; none is a command line or an environment, and only that last may name a path.
 type HostUnitRecord struct {
 	// Activates Unit: the unit a timer or path starts.
 	Activates string `json:"activates"`
@@ -3663,7 +3663,7 @@ type HostUnitRecord struct {
 	// StartedAt InactiveExitTimestamp: when the last start began, on this boot.
 	StartedAt string `json:"started_at"`
 
-	// Status StatusText: what a unit the repository ships last told systemd of itself, such as why its run failed. systemd keeps it until the unit next starts.
+	// Status StatusText: what a unit the repository ships, or one the machine's operator wrote, last told systemd of itself, such as why its run failed. Left out for any other. systemd keeps it until the unit next starts.
 	Status string `json:"status"`
 
 	// Sub SubState: the unit type's own word for the same state, such as waiting or elapsed for a timer.

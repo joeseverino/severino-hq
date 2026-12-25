@@ -8,22 +8,21 @@ no Service model to disagree with them (docs/Architecture.md#providers).
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
 from functools import cached_property
 from operator import itemgetter
 from typing import Any
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
 from hq.platform.core.network import host_of
 
-from .containers.running import Running, container_watchers
+from .containers.running import Running
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
 from .entity_links import EntityLink, entity_link
-from .facts import Joined, Subject, last_held, readings as stored_readings
+from .facts import Joined, Subject, readings as stored_readings
 from .infrastructure import enabled_resources
 from .labels import lower_first, plural
 from .naming import name_context
@@ -39,6 +38,7 @@ lazy from .certificate_expiry import served_by_proxies
 lazy from .exposure import exposure_of_name
 lazy from .findings import contradiction as contradiction_findings
 lazy from .findings.told import Told
+lazy from .machines import containers_by_host
 lazy from .paths import path_to
 lazy from .security import Principal
 lazy from .service_health import service_health
@@ -380,14 +380,10 @@ def _container_declarations() -> dict[tuple[str, str], Any]:
 
 
 @projected
-def _containers_running() -> dict[tuple[str, str], tuple[ContainerRecord, datetime | None]]:
-    """The container sweep, by the machine and name each runs under."""
+def _containers_running() -> dict[tuple[str, str], Running]:
+    """Every container HQ holds, by the machine and name each runs under."""
 
-    found: dict[tuple[str, str], tuple[ContainerRecord, datetime | None]] = {}
-    for read_at, record in last_held(ContainerRecord):
-        # The first record wins, as a scan of the sweep would find it.
-        found.setdefault((record.host, record.name), (record, read_at))
-    return found
+    return {(item.host, item.name): item for found in containers_by_host().values() for item in found}
 
 
 def _assemble(hostname: str) -> Service:
@@ -460,11 +456,7 @@ def _observed(facet_id: str, origin: Origin | None) -> Running | None:
 
     if facet_id != "runtime" or origin is None or not origin.container:
         return None
-    found = _containers_running().get((origin.host, origin.container))
-    if found is None:
-        return None
-    record, observed_at = found
-    return Running.of(record, observed_at, container_watchers())
+    return _containers_running().get((origin.host, origin.container))
 
 
 def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: str) -> tuple[str, ...]:

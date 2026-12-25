@@ -105,10 +105,13 @@ Rules:
   (`hq.domains.control_plane.reading_parts`). A refused part is never a record
   or a field, so no count includes it. The whole kind on one zone or one
   machine (`scope` its name, `address` its address) is the part `""`. With no
-  scope it is the whole kind refused to one connection while another answered:
-  HQ keeps that connection's last records, and none is taken as gone or
-  skipped. A reader goes over its connections with `eachConnection`, which
-  refuses the reading only when every one refused. A refused
+  scope it is the whole kind refused to one connection: HQ keeps that
+  connection's last records, and none is taken as gone or skipped. A reader
+  goes over its connections with `eachConnection`, which refuses the reading
+  only when every one refused, and names each that did. The failure is laid on
+  those connections alone, so a reading that needs another service's answer
+  first (the open-port test, which lists the containers) names that service's
+  connection and no machine's. A refused
   part reads **Partly read** in credential sight, and its permissions join the
   missing-permissions finding and the mint. It is an unreadable fact on every
   subject it could hide something about, and a path hop that depends on it says
@@ -288,7 +291,11 @@ A loaded service outside the shipped set is read when its `NRestarts` is above
 zero or it stands failed, so a loop in a unit HQ does not ship is seen. systemd
 counts only its own restarts since the unit was
 last started deliberately, and a start or `systemctl reset-failed` sets the
-count back to zero. Its record carries `foreign`. One whose name or words the
+count back to zero. Its record carries `foreign`. What it told systemd of
+itself (`STATUS=`, sd_notify(3)) is kept only where the operator wrote the
+unit: systemd loaded it from `/etc/systemd/system`, by its `FragmentPath`, never
+by its name. A package's unit keeps none, a drop-in or an alias in `/etc`
+included, nor does a generated or transient one. One whose name or words the
 contract does not admit is passed over, never a refusal of the shipped units.
 
 `HostUnitRecord` in
@@ -303,10 +310,19 @@ was read and, while the bridge refuses the controller's sweep, why
 
 A read of any kind that fails leaves what HQ held of it said, and judged,
 until that is out of date (`facts.stands`); what it does not list is never
-taken as gone meanwhile (`paths.reads_whole`). Past that nothing judges by it,
-and one finding says so: `connection-not-answering` for the readings through
-one connection, `unit-state-unread` for one of HQ's own machine, and
-`kind-never-swept` for a kind HQ declares records of.
+taken as gone meanwhile (`paths.reads_whole`). It says nothing of the present
+from the first try that fails: whether a container runs, what it uses, whether
+a device is online. A reader of such a fact asks `facts.speaks_now`, or reads
+its records with `facts.sightings`, which carry when each was read. A container
+it cannot speak for is **Not read** (`Running.as_last_read`): its page gives the
+state it was last read in and when, a list gives the moment once for each
+connection, and no count takes it as running or stopped. With none read, the
+API's count of running is null, never zero, and `not_read` counts the rest.
+
+Once a reading is out of date nothing judges by it, and one finding says so:
+`connection-not-answering` for the readings through one connection,
+`unit-state-unread` for one of HQ's own machine, and `kind-never-swept` for a
+kind HQ declares records of.
 
 `hq/platform/application/findings/unit.py` raises its rules on the same
 node; the Checks page (`/infrastructure/findings/checks/`) lists each with
@@ -1057,7 +1073,12 @@ query a repository, reads GitHub's merge state and review decision, which every 
 row says as what it waits for (`PullRequestRecord.waits_beside`), each check and
 an update's files; a token without Contents, Pull requests, Checks, Commit statuses
 or Actions read refuses that part alone, and HQ then lists no update of the
-repository. Whether a commit's checks passed is worked out once
+repository. In a repository opted in to updates, a second query of that part
+asks each update's files by blob, on the default branch's head and on its own, and
+an update whose every file is the same on both moves no app, so HQ offers no
+approval of it: GitHub compares a pull request with the commit it branched from,
+and still counts a change the branch has since taken. A file read on neither side,
+a renamed one, or a list GitHub cut short leaves the update standing. Whether a commit's checks passed is worked out once
 (`github_estate.CommitChecks`), over each check as it was read and as GitHub's
 events told of it since. The three kinds are asked for, read and carried together
 (`ObservationSpec.read_with`), so a repository and its runs and pull requests
@@ -1305,7 +1326,9 @@ a page opens (`providers.keyless_reads`, `connections.credential_sight.read_thro
 its cadence the slowest of theirs read on a clock.
 
 A readable kind older than its cadence allows reads **Out of date**
-(`hq.platform.application.freshness`). The services page's provider readings
+(`hq.platform.application.freshness`): two of its cadence, or of the slowest
+sweeps an idle HQ makes where those are further apart, so quiet hours alone
+never put a reading out of date. The services page's provider readings
 use the same words, through `connections.credential_sight.standing`.
 
 A kind no sweep reads is read by the controller applying it. One whose

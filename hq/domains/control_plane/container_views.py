@@ -9,7 +9,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.labels import Listed, say
 from hq.platform.application.page_body import Band, Empty, Section
 from hq.platform.application.pages import PageMixin
-from hq.platform.application.tables import Cell
+from hq.platform.application.tables import Cell, Said
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import Answer, CommandPress
 lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
@@ -33,7 +33,7 @@ lazy from hq.platform.application.resource_capabilities import offered_changes
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.sequence_steps import OPEN
 
-from .container_tables import every_container, need_table
+from .container_tables import every_container, last_reads, need_table
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -237,7 +237,11 @@ class ContainerListView(PageMixin, TemplateView):
                 Section(heading, need_table(heading, groups), aside=_running(groups))
                 for heading, groups in self.needs(found).items()
             ),
-            Section("All containers", every_container(found)),
+            Section(
+                "All containers",
+                every_container(found),
+                aside=_read_through(found),
+            ),
         )
 
     def needs(self, found: Iterable[Container]) -> dict[str, list[dict[str, Any]]]:
@@ -272,6 +276,15 @@ class ContainerListView(PageMixin, TemplateView):
             elif standing.state == VULNERABLE and needs_you(running):
                 needs["No update yet"].append(group)
         return needs
+
+
+def _read_through(found: list[Container]) -> Listed[Said]:
+    """Each connection that has not answered since it listed some of ``found``, and how old that listing is."""
+
+    lines: list[Said] = []
+    for link, age in last_reads(item.running for item in found):
+        lines += [Listed[Said]("read through", link, join="spaced"), age]
+    return Listed(*lines)
 
 
 def _running(groups: list[dict[str, Any]]) -> str:

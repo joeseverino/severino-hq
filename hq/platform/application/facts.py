@@ -489,6 +489,51 @@ def last_held[R: ObservationRecord](
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Sighting[R: ObservationRecord]:
+    """One record HQ holds and when it was read, ``now`` while that is said
+    of the present, else only as last read (``speaks_now``)."""
+
+    record: R
+    read_at: datetime | None
+    now: bool
+
+
+def sightings[R: ObservationRecord](shape: type[R]) -> tuple[Sighting[R], ...]:
+    """Every record of ``shape`` a connected kind holds: what any reader of a
+    present state (a container's, a device's) takes it from."""
+
+    return tuple(
+        [
+            Sighting(record, snapshot.read_of(record), speaks_now(snapshot, record.through, record.part))
+            for snapshot in _inventory(KIND_OF_RECORD[shape])
+            for record in loaded(snapshot, shape)
+        ]
+    )
+
+
+def speaks_now(snapshot: ProviderInventory, connection_ref: str, within: str = "") -> bool:
+    """Whether what a snapshot holds of a connection, or of one part of it,
+    is said of the present: the last try answered for it, and that answer is
+    not out of date (``freshness``)."""
+
+    read_at = snapshot.read_through(connection_ref, within)
+    return snapshot.answered(connection_ref, within) and not freshness(snapshot.kind, read_at).stale
+
+
+def read_through(kind: str, connection_ref: str) -> datetime | None:
+    """When ``kind`` was last read through ``connection_ref``, None for never."""
+
+    return max(filter(None, (each.read_through(connection_ref) for each in _inventory(kind))), default=None)
+
+
+def read_now(kind: str, connection_ref: str) -> bool:
+    """Whether what HQ holds of ``kind`` through ``connection_ref`` is said of
+    the present (``speaks_now``), or no sweep reads it."""
+
+    return all(speaks_now(snapshot, connection_ref) for snapshot in _inventory(kind))
+
+
 def kept_by[R: ObservationRecord](shape: type[R], key: str) -> dict[str, R]:
     """Each record of a reading kept per subject (one machine, one address),
     by its ``key`` field (``inventory.keep``)."""

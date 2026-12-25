@@ -476,7 +476,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	}
 	pulls = githubPulls(g.c.ref, g.name, listed)
 	heads := g.pullStates(ctx, pulls)
-	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, layout); err != nil {
+	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, heads, commit.Sha, layout); err != nil {
 		return record, runs, pulls, err
 	}
 	if record.Waiting, err = g.waiting(ctx, page.WorkflowRuns); err != nil {

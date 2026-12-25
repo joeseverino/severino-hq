@@ -580,6 +580,10 @@ SEEDS: dict[str, Seed] = {
     "reading": _on_estate(_reading),
     # The machine's reading failed, as the dashboard draws it.
     "glance-failed": _on_estate(lambda _owner: example_estate.infra.glance_failed()),
+    # The containers' connection does not answer, so each is said as last read.
+    "containers-unread": _on_estate(lambda _owner: example_estate.infra.unread(example_estate.names.PORTAINER)),
+    # The tailnet's does not, so no device is said to be online or off.
+    "tailnet-unread": _on_estate(lambda _owner: example_estate.infra.unread(example_estate.names.TAILSCALE)),
     "advised": _on_estate(_advised),
     "shell-free": _on_estate(_shell_free),
     "hq-as-run": _on_estate(_hq_as_run),

@@ -16,13 +16,16 @@ from hq.domains.control_plane.models import (
     InboundSource,
     ManagedResource,
     OperationRequest,
+    ProviderConnection,
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE_TELEMETRY, WEATHER_KIND
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
+from hq.domains.control_plane.provider_adapters.contracts import NETWORK_FAILURE
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_parts import WHOLE, clean_refused_parts
 from hq.platform.application import cadence, readings
 from hq.platform.application.conditions import READY, Condition
 from hq.platform.application.inbound_events import channel
@@ -31,6 +34,7 @@ from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.report_testing import certificate_served, report_connections
 from hq.platform.core.models import UpstreamReading
 lazy from hq.platform.application.capabilities import run_capability
+lazy from hq.platform.application.connections.credential_sight import fed_kinds
 lazy from hq.platform.application.controller import (
     ControllerReport,
     claim_next_operation,
@@ -83,6 +87,8 @@ from .sweep import amend, store
 
 CERTIFICATE = "wildcard-example-com"
 CERTIFICATE_EXPIRES = timedelta(days=68)
+# How long a silent connection has gone unread, short of every kind's tolerance.
+UNREAD_FOR = timedelta(hours=8)
 
 
 def declare():
@@ -673,6 +679,25 @@ def _weather():
     ]
     hours[0]["name"] = "This Afternoon"
     keep(WEATHER_KIND, "point", {"point": point, "city": "Fairview", "state": "IL", "hours": hours}, read_at=observed)
+
+
+def unread(ref: str):
+    """The connection ``ref`` stopped answering ``UNREAD_FOR`` ago: each kind
+    it reads keeps what it last read, and every other connection answers."""
+
+    read_at, failed = timezone.now() - UNREAD_FOR, "The service is unreachable."
+    silent = ProviderConnection.objects.get(connection_ref=ref)
+    silent.reachable, silent.detail, silent.failure = False, failed, NETWORK_FAILURE
+    silent.save()
+    refused = {"part": WHOLE, "connection_ref": ref, "scope": "", "refusal": NETWORK_FAILURE, "reason": failed}
+    for kind in fed_kinds(silent.provider):
+        ProviderInventory.objects.filter(kind=kind).update(
+            reachable=False,
+            error=failed,
+            observed_at=read_at,
+            refused_parts=clean_refused_parts(kind, [refused]),
+        )
+        ManagedResource.objects.filter(kind=kind).update(last_observed_at=read_at)
 
 
 def glance_failed():

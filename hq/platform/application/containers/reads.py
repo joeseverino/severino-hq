@@ -135,6 +135,7 @@ def serialize_container(item: Container) -> ContainerRecord:
         "url": item.url,
         "state": item.running.state,
         "status": item.running.status,
+        "observed_at": iso(item.running.observed_at),
         "serves": list(item.serves),
         "image": {
             "reference": item.running.image,

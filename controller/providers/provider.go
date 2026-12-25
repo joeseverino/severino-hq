@@ -417,15 +417,17 @@ func gather[P, T any](parts []P, all string, read func(P) ([]T, error), refused 
 }
 
 // eachConnection is one kind read through each connection of refs. A refused
-// connection is the whole kind refused to it, whose last records HQ keeps.
+// connection is the whole kind refused to it, whose last records HQ keeps. Each
+// is named even when all refused, so HQ lays the failure on them alone.
 func eachConnection[T any](ctx context.Context, refs []string, read func(ref string) ([]T, error)) ([]T, error) {
 	return gather(refs, "", func(ref string) ([]T, error) {
 		records, err := read(ref)
 		if err != nil {
+			refuse(ctx, runtime.PartWhole, ref, "", err)
 			return nil, err
 		}
 		return records, nil
-	}, func(ref string, err error) { refuse(ctx, runtime.PartWhole, ref, "", err) })
+	}, func(string, error) {})
 }
 
 // eachItem reads one part, a connection or a piece of one, as what it lists: a

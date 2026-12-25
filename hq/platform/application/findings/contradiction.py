@@ -49,7 +49,6 @@ lazy from ..path_model import Route
 lazy from ..paths import path_to, reads_every_route, reads_routes, reads_whole, routed_names, unanswered
 lazy from ..services import find_service
 lazy from ..topology_estate import machine_node
-lazy from ..whereabouts import reads_containers_on
 
 # A service's wiring fault (``services._faults``), one fact per fault on its node.
 SERVICE_FAULT = "service-fault"
@@ -168,7 +167,7 @@ def _dead_ends(route, states: Mapping[tuple[str, str], str]) -> list[tuple[str, 
         if forward.container and state and state != "running":
             found.append((forward.machine, forward.container, state))
     end = route.forwards[-1] if route.forwards else None
-    if end is not None and end.machine and not end.container and reads_containers_on(end.machine):
+    if end is not None and end.machine and not end.container and any(host == end.machine for host, _name in states):
         found.append((end.machine, "", end.address))
     return found
 

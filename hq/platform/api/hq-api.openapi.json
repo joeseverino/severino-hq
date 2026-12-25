@@ -674,6 +674,7 @@
               "url",
               "state",
               "status",
+              "observed_at",
               "serves",
               "image",
               "image.reference",
@@ -1653,6 +1654,7 @@
               "containers.watcher",
               "containers.observed_at",
               "running",
+              "not_read",
               "load",
               "load.metrics",
               "load.metrics.label",
@@ -11944,6 +11946,9 @@
           "name": {
             "$ref": "#/components/schemas/ContainerRow/properties/name"
           },
+          "observed_at": {
+            "$ref": "#/components/schemas/ContainerRow/properties/observed_at"
+          },
           "posture": {
             "$ref": "#/components/schemas/MeasurementPart"
           },
@@ -12021,6 +12026,7 @@
           "url",
           "state",
           "status",
+          "observed_at",
           "serves",
           "image",
           "standing",
@@ -12114,6 +12120,9 @@
           },
           "name": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/name"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/ContainerRowPartial/properties/observed_at"
           },
           "posture": {
             "$ref": "#/components/schemas/MeasurementPartPartial"
@@ -12213,6 +12222,16 @@
             "description": "The container's name.",
             "type": "string"
           },
+          "observed_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObservedAt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "serves": {
             "description": "The hostnames it serves.",
             "items": {
@@ -12221,12 +12240,10 @@
             "type": "array"
           },
           "state": {
-            "description": "Docker's state for it, such as `running` or `exited`.",
-            "type": "string"
+            "$ref": "#/components/schemas/ContainerStateWord"
           },
           "status": {
-            "description": "Docker's status line for it, such as `Up 12 days (healthy)`.",
-            "type": "string"
+            "$ref": "#/components/schemas/ContainerStatusLine"
           },
           "url": {
             "description": "Its page in HQ: its record's when HQ watches it, else its machine's.",
@@ -12241,6 +12258,7 @@
           "url",
           "state",
           "status",
+          "observed_at",
           "serves"
         ],
         "type": "object"
@@ -12260,20 +12278,38 @@
           "name": {
             "$ref": "#/components/schemas/ContainerRow/properties/name"
           },
+          "observed_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObservedAt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "serves": {
             "$ref": "#/components/schemas/ContainerRow/properties/serves"
           },
           "state": {
-            "$ref": "#/components/schemas/ContainerRow/properties/state"
+            "$ref": "#/components/schemas/ContainerStateWord"
           },
           "status": {
-            "$ref": "#/components/schemas/ContainerRow/properties/status"
+            "$ref": "#/components/schemas/ContainerStatusLine"
           },
           "url": {
             "$ref": "#/components/schemas/ContainerRow/properties/url"
           }
         },
         "type": "object"
+      },
+      "ContainerStateWord": {
+        "description": "Docker's state for it, such as `running` or `exited`; `not read` while its connection has not answered since `observed_at`, when whether it runs is not known.",
+        "type": "string"
+      },
+      "ContainerStatusLine": {
+        "description": "Docker's status line for it, such as `Up 12 days (healthy)`; while it is `not read`, the state it was last read in and when.",
+        "type": "string"
       },
       "ContentCreateRequest": {
         "additionalProperties": false,
@@ -21547,12 +21583,10 @@
             "$ref": "#/components/schemas/ComposeProject"
           },
           "state": {
-            "description": "Docker's state for the container, such as `running`.",
-            "type": "string"
+            "$ref": "#/components/schemas/ContainerStateWord"
           },
           "status": {
-            "description": "Docker's status line for the container.",
-            "type": "string"
+            "$ref": "#/components/schemas/ContainerStatusLine"
           },
           "watcher": {
             "description": "The key of HQ's record that watches it; empty for none.",
@@ -21597,10 +21631,10 @@
             "$ref": "#/components/schemas/ComposeProject"
           },
           "state": {
-            "$ref": "#/components/schemas/MachineContainerPart/properties/state"
+            "$ref": "#/components/schemas/ContainerStateWord"
           },
           "status": {
-            "$ref": "#/components/schemas/MachineContainerPart/properties/status"
+            "$ref": "#/components/schemas/ContainerStatusLine"
           },
           "watcher": {
             "$ref": "#/components/schemas/MachineContainerPart/properties/watcher"
@@ -21707,6 +21741,10 @@
             "description": "The machine's id on the map: `machine:` and its name.",
             "type": "string"
           },
+          "not_read": {
+            "description": "How many of `containers` are known only as last read, so not whether they run.",
+            "type": "integer"
+          },
           "opened_by": {
             "description": "Those of `reached_by` whose credential opens a shell or a Docker environment on it.",
             "items": {
@@ -21747,8 +21785,15 @@
             "$ref": "#/components/schemas/MachineRow/properties/roles"
           },
           "running": {
-            "description": "How many of `containers` are running.",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many of `containers` are running, of those read; null when none of them was."
           },
           "runs_hq": {
             "$ref": "#/components/schemas/MachineRow/properties/runs_hq"
@@ -21798,6 +21843,7 @@
           "resources",
           "containers",
           "running",
+          "not_read",
           "load",
           "presence"
         ],
@@ -21910,6 +21956,9 @@
           "node": {
             "$ref": "#/components/schemas/MachineRecord/properties/node"
           },
+          "not_read": {
+            "$ref": "#/components/schemas/MachineRecord/properties/not_read"
+          },
           "opened_by": {
             "$ref": "#/components/schemas/MachineRecord/properties/opened_by"
           },
@@ -22015,7 +22064,7 @@
             "type": "boolean"
           },
           "state": {
-            "description": "Whether it can be reached now, such as `online`, `away` for a personal device that is off, `offline` or `not monitored`.",
+            "description": "Whether it can be reached now, such as `online`, `away` for a personal device that is off, `offline`, `not monitored`, or `not read` while the tailnet that knows it does not answer.",
             "type": "string"
           },
           "tone": {
@@ -26782,8 +26831,15 @@
             "description": "Whether it offers to be an exit node; null where Tailscale did not say."
           },
           "online": {
-            "description": "Whether the tailnet says it is online now.",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the tailnet says it is online now; null when it has not answered since `observed_at`."
           },
           "openings": {
             "description": "Who the tailnet policy lets in, per port.",

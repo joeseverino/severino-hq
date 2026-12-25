@@ -310,7 +310,7 @@ func (c *Controller) readKind(ctx context.Context, reader Reader) runtime.KindRe
 	if err != nil {
 		_, refusal := runtime.Classify(err)
 		said, detail := runtime.Said(err)
-		return runtime.KindReport{OK: false, Records: []any{}, Error: runtime.ReportText(said), Detail: runtime.ReportText(detail), Refusal: refusal, RetryAt: runtime.RetryAt(err)}
+		return runtime.KindReport{OK: false, Records: []any{}, Error: runtime.ReportText(said), Detail: runtime.ReportText(detail), Refusal: refusal, RefusedParts: ledger.entries, RetryAt: runtime.RetryAt(err)}
 	}
 	if records == nil {
 		records = []any{}

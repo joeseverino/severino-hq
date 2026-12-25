@@ -16,7 +16,7 @@ from .entity_links import EntityLink, entity_link
 from .infrastructure import declared_machines
 from .locate import machines_index
 from .projection import projected
-lazy from .facts import last_held
+lazy from .facts import last_held, sightings
 lazy from .known_hosts import operator
 lazy from .reach import is_documentation, network_of
 
@@ -242,11 +242,10 @@ def _listening(host: str, port: str) -> list[str]:
 
 
 def reads_containers_on(host: str) -> bool:
-    """Whether the last container reading lists ``host``: only then is a port
-    no container publishes there something HQ can say."""
+    """Whether ``host``'s containers are read now: only then is a port no
+    container publishes there something HQ can say."""
 
-    records, _declared = _container_reads()
-    return bool(host) and any(record.host == host for record in records)
+    return bool(host) and any(held.now and held.record.host == host for held in sightings(ContainerRecord))
 
 
 @projected
