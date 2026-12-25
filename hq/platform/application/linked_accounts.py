@@ -18,9 +18,11 @@ lazy from django.contrib.auth.models import User
 
 from hq.platform.core.columns import longest
 from hq.platform.core.models import LinkedAccount
+lazy from hq.domains.control_plane.observations.github import PROFILE_KIND
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from .projection import projected
+lazy from .sweep_verdict import asked
 
 # The claim that carries the tailnet login a person's provider signs as theirs.
 TAILNET_CLAIM = "tailscale_principal"
@@ -114,6 +116,9 @@ def _record(user, provider: LinkedAccount.Provider, login: str) -> None:
         try:
             with transaction.atomic():
                 account.save()
+                if provider == LinkedAccount.Provider.GITHUB:
+                    # The link is what is recorded: the read is HQ's own.
+                    asked((PROFILE_KIND,), account.updated_at)
         except IntegrityError:
             # Another person's sign-in already names it, and one account is one person's.
             logger.warning(

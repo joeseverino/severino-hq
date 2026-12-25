@@ -16,29 +16,26 @@ from django.db import transaction
 from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ReadRequest
-from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.core.testing import channel_heard, connection
+from hq.platform.core.testing import connection
 
-from .. import readings
+from .. import cadence, reading_due, sweep_verdict
 from ..derivation_testing import frozen
 from ..inventory_testing import store, whole_sweep
-from ..sweep_verdict import sweep_due
 
 GOLDEN = Path(settings.BASE_DIR) / "controller/runtime/testdata/golden/verdicts.json"
 CONTROLLER = "example-controller"
 HOUR = timedelta(hours=1)
 SOURCE = "https://github.com/example/hq"
-
-
-def _ask(**subject: str) -> None:
-    ReadRequest.objects.create(requested_at=timezone.now(), **subject)
+PROBED = [
+    {"connection_ref": ref, "ok": ok, "probed": True} for ref, ok in (("example-down", False), ("example-up", True))
+]
 
 
 def _release_ended_since_the_worker_was_read() -> None:
     """HQ's live release, whose run, which deploys the events Worker as its
     last job, ended after the Worker was last read."""
 
+    whole_sweep(cloudflare_worker=timedelta(minutes=5))
     ended = (timezone.now() - timedelta(minutes=2)).isoformat()
     run = {"connection_ref": "github", "repository": "example/hq", "url": f"{SOURCE}/actions/runs/9"}
     release = {"environment": "production", "sha": "a" * 40, "state": "success", "outcome": "live"}
@@ -56,41 +53,25 @@ def _release_ended_since_the_worker_was_read() -> None:
         {**run, "name": "Deploy", "branch": "main", "id": 9, "status": "completed", "updated_at": ended},
     )
     store("cloudflare.worker", {"connection_ref": "example-cloudflare", "name": "hq-events"}, age=timedelta(minutes=5))
+    sweep_verdict.ask_for_release()
 
 
 # Each arrangement on an estate every sweep read a moment ago, with one SSH
 # connection that failed its last probe and one that answered.
-ARRANGEMENTS: dict[str, Callable[[], None]] = {
-    "nothing swept yet": lambda: ProviderInventory.objects.all().delete(),
-    "due on the sweep's clock": lambda: whole_sweep(age=2 * HOUR),
+ARRANGEMENTS: dict[str, Callable[[], object]] = {
+    "nothing swept yet": lambda: (
+        reading_due.declare({}),
+        reading_due.declare(sweep_verdict.clocks()),
+    ),
     "not due": lambda: None,
-    "a kind never read": lambda: ProviderInventory.objects.filter(kind="npm.proxy_host").delete(),
-    "one kind due alone": lambda: store("adguard.rewrite", age=HOUR),
-    "a kind nearly due joins the whole sweep": lambda: (
-        whole_sweep(age=timedelta(minutes=45)),
-        store("adguard.rewrite", age=HOUR),
-    ),
-    "the analytics step due alone": lambda: (
-        readings.record("sweep-step.connections", {}),
-        readings.record("sweep-step.analytics", {}, observed_at=timezone.now() - HOUR),
-    ),
-    "a kind events keep current": lambda: (
-        whole_sweep(age=2 * HOUR),
-        channel_heard(),
-        store("github.repository", age=HOUR / 2),
-        readings.record("sweep-whole.github.repository", {}, observed_at=timezone.now() - HOUR / 2),
-    ),
-    "asked for a kind": lambda: _ask(kind="adguard.rewrite"),
-    "asked for one repository": lambda: _ask(kind="github.repository", subject="example/app"),
-    "asked for a connection": lambda: _ask(connection_ref="example-down"),
-    "asked for everything": _ask,
-    "asked for one repository of a sweep due on its clock": lambda: (
-        whole_sweep(age=2 * HOUR),
-        _ask(kind="github.repository", subject="example/app"),
-    ),
-    "asked for one repository of a kind due alone": lambda: (
-        store("github.repository", age=HOUR),
-        _ask(kind="github.repository", subject="example/app"),
+    "one kind due alone": lambda: whole_sweep(adguard_rewrite=HOUR),
+    "asked for a kind": lambda: cadence.ask(reads=("adguard.rewrite",)),
+    "asked for one repository": lambda: cadence.ask(reads=("github.repository",), subject="example/app"),
+    "asked for a connection": lambda: cadence.ask(connection="example-down"),
+    "one kind due brings each nearly due, beside a repository asked for": lambda: (
+        whole_sweep(age=timedelta(minutes=45), adguard_rewrite=HOUR),
+        reading_due.sync("github.repository", ["example/app"]),
+        cadence.ask(reads=("github.repository",), subject="example/app"),
     ),
     "the release's run ended since the events Worker was read": _release_ended_since_the_worker_was_read,
 }
@@ -106,7 +87,7 @@ ARRANGEMENTS: dict[str, Callable[[], None]] = {
 )
 class SweepVerdictsGoldenTests(TestCase):
     def setUp(self):
-        self.enterContext(frozen())
+        self.clock = self.enterContext(frozen())
 
     def test_the_golden_file_is_the_verdict_hq_derives_for_each_arrangement(self):
         derived = {}
@@ -115,8 +96,12 @@ class SweepVerdictsGoldenTests(TestCase):
                 whole_sweep()
                 for ref, reachable in (("example-down", False), ("example-up", True)):
                     connection("ssh", ref, reachable=reachable, observed_at=timezone.now() - timedelta(minutes=5))
+                sweep_verdict.probed(PROBED, timezone.now())
+                reading_due.sync("github.repository", ["example/app"])
+                reading_due.stored(reading_due.take("github.repository", HOUR, 9, timezone.now()), ["example/app"])
                 arrange()
-                derived[name] = json.loads(json.dumps(sweep_due(CONTROLLER)))
+                self.clock.shift(timedelta(seconds=1))
+                derived[name] = json.loads(json.dumps(sweep_verdict.begin(CONTROLLER)))
                 transaction.set_rollback(True)
         written = json.dumps(derived, indent=2) + "\n"
         self.assertEqual(

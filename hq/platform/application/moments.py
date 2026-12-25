@@ -481,8 +481,18 @@ def in_units(count: int, unit: str) -> str:
 def the_last(length: timedelta) -> str:
     """The stretch of time up to now, one unit of it uncounted: "the last 46 days", "the last year"."""
 
+    return f"the last {_uncounted(length)}"
+
+
+def every(length: timedelta) -> str:
+    """How often something is done, one unit of it uncounted: "every 5 minutes", "every hour"."""
+
+    return f"every {_uncounted(length)}"
+
+
+def _uncounted(length: timedelta) -> str:
     count, unit = _rung(length)
-    return f"the last {unit if count == 1 else in_units(count, unit)}"
+    return unit if count == 1 else in_units(count, unit)
 
 
 def _rung(length: timedelta) -> tuple[int, str]:

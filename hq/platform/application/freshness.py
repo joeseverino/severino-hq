@@ -25,12 +25,17 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, op
 from .absence import Absent, NotRead
 from .answer_clock import reached
 from .labels import as_later, dotted, lower_first, say
-from .moments import Reworded, Span, when
+from .moments import Reworded, every, when
 from .pieces import Partial
 from .process_caches import kept
 from .tone import Phrase, Tone
 lazy from . import plugins
-lazy from .cadence import CONTROLLER_SILENT_AFTER, slowest_sweep_interval, ssh_probe_interval
+lazy from .cadence import (
+    CONTROLLER_SILENT_AFTER,
+    quickest_sweep_interval,
+    slowest_sweep_interval,
+    ssh_probe_interval,
+)
 lazy from .entity_links import provider_label
 lazy from .page_reads import here, readers
 lazy from .tables import Piece
@@ -165,11 +170,6 @@ VISIT_EVERY = timedelta(minutes=2)
 # seconds, so an ask still unanswered after this one never reached a reader.
 ANSWER_WITHIN = timedelta(minutes=1)
 
-# A read or hand-off that failed is asked again after this, not on every
-# pass, whatever the cadence of its kind. GitHub's allowance is by the hour,
-# so an hour also lets a read refused by its rate limit succeed.
-RETRY_AFTER = timedelta(hours=1)
-
 
 @dataclass(frozen=True, slots=True)
 class ReadCadence:
@@ -196,8 +196,7 @@ class ReadCadence:
     def said(self) -> str:
         """How often it is read, in words: "every 5 minutes", "every hour"."""
 
-        # One of a unit is said as the unit alone; the count and its unit hold on a non-breaking space.
-        return f"every {Span(self.every).removeprefix('1\xa0')}"
+        return every(self.every)
 
 
 def missed(every: timedelta, runs: int) -> ReadCadence:
@@ -221,8 +220,9 @@ _NAMED: Mapping[str, Callable[[], ReadCadence]] = {
     SSH_PROBE: lambda: missed(ssh_probe_interval(), 2),
     # A look at what is open derives the whole queue, so a report is followed
     # by one at most this often. A new item is dated by a look only while the
-    # look before it is current; past that it began somewhere in a gap.
-    FIRST_SEEN: lambda: missed(timedelta(minutes=15), 4),
+    # look before it is current, which it is while each read in use comes; past
+    # that it began somewhere in a gap.
+    FIRST_SEEN: lambda: ReadCadence(timedelta(minutes=15), 2 * quickest_sweep_interval()),
     # A session is renewed every few minutes and each renewal is a sign-in, so
     # a picture is asked for again only once it is a day old.
     AVATAR: lambda: missed(timedelta(days=1), 2),

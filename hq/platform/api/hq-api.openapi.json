@@ -13031,10 +13031,10 @@
       },
       "ControllerSweepRequested": {
         "additionalProperties": false,
-        "description": "The controller, woken to read the estate, and why a full read is due or not.",
+        "description": "The controller, woken to read the estate, and what it has to read.",
         "properties": {
           "due": {
-            "description": "Whether a read of every connection was due.",
+            "description": "Whether the controller has anything to read now, what this call asked for included.",
             "type": "boolean"
           },
           "message": {
@@ -13045,7 +13045,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "Why a full read is due or not, in a sentence.",
+            "description": "What it has to read now, in a sentence.",
             "type": "string"
           },
           "standing": {

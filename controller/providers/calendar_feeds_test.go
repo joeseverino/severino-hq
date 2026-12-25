@@ -40,7 +40,7 @@ func TestCalendarFeedYieldsEachEventItLists(t *testing.T) {
 		"sealed-a|feed-school|" + calendarAddressSlot: "https://feeds.example.com/school.ics?token=secret-a",
 		"sealed-b|feed-team|" + calendarAddressSlot:   "https://feeds.example.com/team.ics?token=secret-b",
 	}
-	c = NewController(c.Registry, runtime.ControllerRegistry{CalendarFeeds: runtime.CalendarFeedsPlan{Due: true, Feeds: []runtime.CalendarFeed{
+	c = NewController(c.Registry, runtime.ControllerRegistry{CalendarFeeds: runtime.CalendarFeedsPlan{Feeds: []runtime.CalendarFeed{
 		{Key: "feed-school", Address: "sealed-a"}, {Key: "feed-team", Address: "sealed-b"}, {Key: "feed-moved", Address: "sealed-a"},
 	}}})
 	report := c.readKind(t.Context(), c.readers[string(runtime.ResourceKindCalendarFeed)])
@@ -79,18 +79,6 @@ func TestCalendarFeedYieldsEachEventItLists(t *testing.T) {
 	// A cancelled event, one with no UID and one long past are left out.
 	if !slices.Equal(got, want) {
 		t.Errorf("records\n got %+v\nwant %+v", got, want)
-	}
-}
-
-// A feed is fetched when its plan says it is due, and otherwise carried.
-func TestCalendarFeedIsCarriedUntilDue(t *testing.T) {
-	for _, plan := range []runtime.CalendarFeedsPlan{{Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}}, {Due: true}} {
-		e := newEstate(t)
-		c := NewController(e.controller().Registry, runtime.ControllerRegistry{CalendarFeeds: plan})
-		report := c.readKind(t.Context(), c.readers[string(runtime.ResourceKindCalendarFeed)])
-		if !report.OK || !report.Carried || len(report.Records) != 0 || len(e.requests()) != 0 {
-			t.Errorf("%+v: %+v, asked %v", plan, report, e.requests())
-		}
 	}
 }
 

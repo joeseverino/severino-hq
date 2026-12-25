@@ -17,6 +17,8 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.labels import capfirst, prose, short_commit
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
+lazy from hq.platform.application.dependency_updates import ring_pushed
+lazy from hq.platform.application.deploy_flow import deploys_from
 
 from ..connection_shapes import GITHUB_APP
 from ..credential_spec import Granted, Grants
@@ -183,6 +185,8 @@ PULL_REQUEST = ProviderSpec(
 # The branches HQ's pull requests of an app's Compose files are opened from:
 # Renovate's image updates, and HQ's own proposals of a hardening change.
 PullBranch = Literal["renovate/", "hq/harden/"]
+UPDATE_BRANCH: str
+PROPOSAL_BRANCH: str
 UPDATE_BRANCH, PROPOSAL_BRANCH = get_args(PullBranch)
 PROPOSAL_KIND = "github.proposal"
 # The action that opens one, ``OperationRequest.Action.PROPOSE``.
@@ -504,6 +508,26 @@ def _push_asks(said: Mapping[str, str]) -> bool:
     return not (other and "true" in (said["created"], said["deleted"]))
 
 
+def _pushed(repository: str, commit: str, said: Mapping[str, str]) -> None:
+    """A push that moved the default branch may hold what Renovate offers."""
+
+    if said.get("ref") == f"refs/heads/{said.get('default_branch')}":
+        ring_pushed(repository, commit)
+
+
+def _moves_deploy(event: str, repository: str, said: Mapping[str, str]) -> bool:
+    """Whether an event moves how far HQ's deploy is, which the controller
+    reads from the pin on its repository's default branch and, while that is
+    not live, from CI's and Deploy's runs there (``github_delivery.go``): a push
+    to that branch, a run on it, or a review its deploy waits on."""
+
+    branch = said.get("default_branch", "")
+    if event == "push":
+        return said.get("ref") == f"refs/heads/{branch}" and deploys_from(repository)
+    on_it = not said or (said.get("branch") == branch and said.get("event") != "pull_request")
+    return on_it and deploys_from(repository, under_way=True)
+
+
 # A pull request as GitHub's webhook payload carries it
 # (docs.github.com, webhook events and payloads, pull_request).
 _PULL_REQUEST = {
@@ -543,10 +567,16 @@ INBOUND = {
     PROVIDER: InboundSpec(
         {
             **dict.fromkeys(_REPOSITORY_EVENTS, (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
+            **dict.fromkeys(
+                ("push", "workflow_run", "deployment_review"),
+                (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND, KIND),
+            ),
             "workflow_job": readings.REPOSITORY_KINDS,
             **dict.fromkeys(UNTICKED, (readings.INSTALLATION_KIND, *readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
         },
         named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job", **UNTICKED},
+        starts={"push": _pushed},
+        where={KIND: _moves_deploy},
         path="/github",
         # "sha256=<hex>" over the body alone (docs.github.com, validating
         # webhook deliveries).

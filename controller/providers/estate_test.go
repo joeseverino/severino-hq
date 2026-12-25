@@ -216,8 +216,8 @@ func newEstate(t *testing.T, over ...replies) *estate {
 	e.declared = runtime.ControllerRegistry{
 		LoggingIn:         []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
 		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
-		CalendarFeeds:     runtime.CalendarFeedsPlan{Due: true, Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
-		GithubProfiles:    runtime.GitHubProfilePlan{Due: true, Accounts: []string{"example"}},
+		CalendarFeeds:     runtime.CalendarFeedsPlan{Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
+		GithubProfiles:    runtime.GitHubProfilePlan{Accounts: []string{"example"}},
 		DependencyUpdates: runtime.DependencyUpdatesPlan{Due: true, Owners: []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/app"}}}},
 	}
 	// The certificate an earlier renewal saved, where the estate says one.

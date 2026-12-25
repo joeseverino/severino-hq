@@ -71,7 +71,7 @@ class ProviderInventory(TimestampedModel):
     observed_at = models.DateTimeField(null=True, blank=True)
     # When its provider was last asked, answered or not, never later than
     # the read itself, so nothing asked after a read takes it for an answer
-    # (``application.read_requests.ReadMoments``). ``observed_at`` is this
+    # (``application.read_requests``). ``observed_at`` is this
     # moment of the last read that answered.
     read_at = models.DateTimeField(default=timezone.now)
     controller_id = models.CharField("controller ID", max_length=160, blank=True)

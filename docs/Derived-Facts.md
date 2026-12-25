@@ -339,9 +339,9 @@ reading of its own for what systemd cannot know: why a render failed, when the
 installed files were last confirmed, and whether Connect is syncing.
 
 A unit that fails does not wait for the next sweep: `severino-hq-events.service`
-tells HQ its job ended failed ([Deployment](Deployment.md#units)), which stores
-a read request for `host.unit` and rings the doorbell, so the next sweep reads
-that one kind.
+tells HQ its job ended failed ([Deployment](Deployment.md#units)), which makes
+`host.unit` due at once and rings the doorbell, so the next pass reads that
+one kind.
 
 `host.filesystem` is the space on each real filesystem of the machine, one record per filesystem: where it is mounted,
 its free bytes (what a process other than root can still write, as `df` counts
@@ -785,7 +785,7 @@ as a sweep, so a run with nothing due makes no request. What moves a row:
 | --- | --- |
 | a read takes it | in 5 minutes, so one that dies without a word is tried again |
 | its answer is stored | its reading's `every` after that run began, so what one run reads comes due together |
-| its read is refused, or answers only in part | in an hour, or when the service said to ask again, where that is later and within its `every` |
+| its read is refused, or answers only in part | once it has waited as long as it has been failing, as [a pass's read does](#a-read-that-failed) |
 | somebody asks for it, or a container runs its image by another tag | now, and still so if a read that began before the ask ends |
 
 After each report the controller stores, a subject its readings newly name (an
@@ -819,8 +819,8 @@ What a controller's pass reads has rows of the same table
 (`hq.platform.application.sweep_verdict`): one for each kind and for each step
 that reads no kind, and one for each thing read apart from its kind, which is
 each repository, each connection that logs in to a machine, and each
-repository or branch a dependency run was asked for. The rules beside
-them there still decide what a pass reads.
+repository or branch a dependency run was asked for. Whether a pass is due is
+one query of them, and when the next one is another.
 
 Each of these rows holds two moments, since how often it is read depends on
 whether somebody is there. `due_at` always counts. `soon_at` counts while HQ is
@@ -831,17 +831,48 @@ a person arriving writes nothing.
 | When | The rows |
 | --- | --- |
 | a pass begins | each due is due again in 5 minutes, all of them in one statement, so no two passes take one |
-| its report is stored | each kind it read is due its interval after the pass began: 5 minutes in use and 12 hours idle, or its own `every` |
-| a read is refused | an hour after, or its interval where that is shorter, or when the service said to ask again (`retry_at`) |
+| its report is stored | each kind it read is due its interval after the pass began: an hour in use and 12 hours idle, or its own `every` |
+| a read is refused | once it has waited as long as it has been failing ([below](#a-read-that-failed)) |
 | a repository was left unread for the allowance (`left_unread`) | due in 5 minutes |
-| somebody asks, or an outside service sends an event | now, a kind with its own `every` only when the ask names it |
+| somebody asks | now, a kind with its own `every` only when the ask names it |
+| an event says it changed | now, or, where its last read failed, once it has waited; a reading only some of its events change (`InboundSpec.where`) by those alone |
 
-As a pass is considered and as one begins, `sweep_compare` writes to the
-journal what the rows would have had it read beside what the rules do: a
-`sweep.pass-due` or `sweep.sweep-due` line with the counts, and a
-`sweep.difference` line for each thing only one of them reads, with the reason
-the two part (`sweep_compare.Why`). One marked `unexplained` is a defect in the
-rows.
+An ask is the row it moved. What waits, since when and for what is read back
+from the rows a read is owed of (`read_requests`), and an ask ends as a read
+that began after it does, whether it was stored or failed. An ask of a
+connection, or of every one, has a row of its own beside those, which goes
+once each read it asked for has ended.
+
+What a release makes due comes with a moment of its own: what its snapshot is
+taken from, once its container has settled, and the events Worker, once the
+run that deploys it ended. Both are asked for as the reading that says so is
+stored (`sweep_verdict.ask_for_release`).
+
+### A read that failed
+
+A read that failed is tried again once as long has passed since that try as it
+had been failing by then (`reading_due.failed`), so each wait is as long as
+all before it:
+
+- the row's own clock tries again after 5 minutes at least;
+- an event has it read with no such floor, so the first ones after a failure
+  read at once;
+- neither waits longer than an hour, except for a moment its service named
+  (`retry_at`), and the clock waits no longer than the row's interval;
+- a person's or an agent's ask reads at once.
+
+The row holds when the failing began (`failing_since`), and the first read
+that answers clears it. A container that dies and starts each minute is then
+read each minute while the connection it is read through answers, and in the
+end hourly while it does not.
+
+### Rows of a panel or a record
+
+Two things no pass reads have rows as well. A dashboard panel's reading is due
+again 5 minutes after it was read, and only the dashboard's opening asks for
+it. A record that only its reconcile reads again (`ProviderSpec.rechecked_every`)
+is due that long after, or as an event says it changed, and the controller's
+schedule then queues its reconcile.
 
 ### Containers and images
 
@@ -1171,7 +1202,11 @@ A project opted in by `project.dependency_updates.set` has its repository
 updated by Renovate once a day and when somebody asks
 (`project.dependency_updates.run`), and Create PR asks a run of one
 repository (`dependency_updates.request_open`), its ask's subject naming the
-repository and the branch Renovate is to open.
+repository and the branch Renovate is to open. HQ asks one of a repository
+itself when the registry lists a new tag of an image it manages, and when its
+default branch moves while it holds an open pull request of Renovate's, since
+that push may already hold what they offer. An owner has one run at a time: an
+ask that comes meanwhile stands, and is run once that one's result is read.
 `hq.platform.application.dependency_updates.plan` hands the controller the
 opted-in repositories, grouped by owner, whether a run is due, and
 `last_started_at`, the latest run HQ holds; for Create PR's ask, the one

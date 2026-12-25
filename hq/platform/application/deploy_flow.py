@@ -15,6 +15,8 @@ from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
+from django.utils import timezone
+
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, Deployment
 from hq.domains.control_plane.observations.host import (
@@ -33,6 +35,7 @@ from .deploy_outcomes import NOT_APPROVED, REVIEWED
 from .findings.steps import Do, Yours
 from .freshness import record_age
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repository_for
+from .github_public import repository_key
 from .labels import lower_first, prose, say, short_commit
 from .moments import Span, moment
 from .rehearsal_words import CHECKS, REFUSAL, found
@@ -42,6 +45,7 @@ from .ui import counted, ended
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
 lazy from .paths import reads_whole
+lazy from .read_requests import waits
 
 if TYPE_CHECKING:
     from .workflow_contracts import ActionLink
@@ -411,6 +415,20 @@ def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows HQ's infrastructure declares."""
 
     return (DEPLOYS,)
+
+
+def deploys_from(repository: str, *, under_way: bool = False) -> bool:
+    """Whether HQ is deployed from ``repository``; with ``under_way``, only
+    while an extension's pinned commit is not live yet, or a read that may
+    find one is owed."""
+
+    key = repository_key(repository)
+    found = [
+        Deploy(record, None)
+        for record in ManagedResource.objects.filter(kind=KIND)
+        if repository_key(str((record.spec or {}).get("repository", ""))) == key
+    ]
+    return any(not under_way or deploy.behind or waits((KIND,), timezone.now()) for deploy in found)
 
 
 def deploy_from(repository: str) -> ActionLink | None:

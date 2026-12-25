@@ -102,11 +102,11 @@ func githubPublic[T any](found T, err error) (T, bool, error) {
 	return found, err == nil, err
 }
 
-// githubProfiles reads every account the plan names, when the plan says the
-// reading is due and the hour's allowance covers all of it.
+// githubProfiles reads every account the plan names, when the hour's
+// allowance covers all of it.
 func (r *Registry) githubProfiles(ctx context.Context) ([]runtime.GitHubProfileRecord, error) {
 	plan := r.Profiles
-	if !plan.Due || len(plan.Accounts) == 0 {
+	if len(plan.Accounts) == 0 {
 		return nil, errCarried
 	}
 	for _, login := range plan.Accounts {

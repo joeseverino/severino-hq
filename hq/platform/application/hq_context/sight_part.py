@@ -30,7 +30,7 @@ from ..ui import counted
 lazy from ..action_links import Press
 lazy from ..automation_runs import HERE, READS, capability_name, readers
 lazy from ..automation_sources import adopting_reads, entry_url
-lazy from ..cadence import own_clock
+lazy from ..cadence import own_clock, swept
 lazy from ..connections.rows import connection_rows
 lazy from ..facts import stored_snapshots
 lazy from ..inbound_events import covers
@@ -257,7 +257,7 @@ def _age(row: Standing) -> Cell:
     asked = asked_when(seen.kind) if seen.state != NEVER_SWEPT else ""
     clock = asked or (
         capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}")
-        if own_clock(seen.kind) is not None and seen.state != NOT_CONNECTED
+        if (own_clock(seen.kind) or (swept(seen.kind) and covers(seen.kind))) and seen.state != NOT_CONNECTED
         else ""
     )
     left = _untaken(row)

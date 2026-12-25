@@ -43,7 +43,7 @@ from hq.domains.control_plane.reading_parts import (
 from hq.platform.core.attribution import continuing
 from hq.platform.core.audit import record_event, say_on_delete
 from hq.platform.core.digests import canonical
-from hq.platform.core.models import AuditLog, UpstreamReading
+from hq.platform.core.models import AuditLog
 
 from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
 from .labels import prose
@@ -74,22 +74,15 @@ def record_token(kind: str, identity: tuple[str, ...]) -> str:
     return hashlib.sha256("\x1f".join((kind, *identity)).encode()).hexdigest()[:16]
 
 
-def begin_pass(controller_id: str, began: datetime, *, whole: list[str]) -> None:
+def begin_pass(controller_id: str, began: datetime) -> None:
     """Note that ``controller_id``'s pass ``began`` then, as it asks which
-    readings are due, and the kinds on a clock of their own it was told to
-    read in full: everything it reports before its next pass begins was read
-    no earlier."""
+    readings are due: everything it reports before its next pass begins was
+    read no earlier."""
 
-    readings.record(_BEGUN + controller_id, {"whole": whole}, observed_at=began)
+    readings.record(_BEGUN + controller_id, {}, observed_at=began)
 
 
 _BEGUN = "controller-pass."
-
-
-def pass_began(controller_id: str) -> UpstreamReading | None:
-    """When ``controller_id``'s pass began and what it noted then (``begin_pass``)."""
-
-    return readings.stored(_BEGUN + controller_id)
 
 
 def read_at(controller_id: str) -> datetime:
@@ -97,7 +90,7 @@ def read_at(controller_id: str) -> datetime:
     its pass began, on HQ's clock, so no controller's clock is trusted. A report
     with no pass begun is read now."""
 
-    began = pass_began(controller_id)
+    began = readings.stored(_BEGUN + controller_id)
     return began.observed_at if began is not None else timezone.now()
 
 

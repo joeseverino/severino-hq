@@ -12,21 +12,20 @@ from django.utils.timezone import localtime
 from hq.domains.control_plane.models import (
     DashboardConfiguration,
     DashboardMachine,
-    DashboardRefreshRequest,
     InboundSource,
     ManagedResource,
     OperationRequest,
     ProviderConnection,
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
-from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE_TELEMETRY, WEATHER_KIND
+from hq.domains.control_plane.observations.glance import GLANCE_EVERY, MACHINE_KIND as MACHINE_TELEMETRY, WEATHER_KIND
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.domains.control_plane.provider_adapters.contracts import NETWORK_FAILURE
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import WHOLE, clean_refused_parts
-from hq.platform.application import cadence, readings
+from hq.platform.application import cadence, reading_due, readings
 from hq.platform.application.conditions import READY, Condition
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep, keep_stated
@@ -632,6 +631,21 @@ def _telemetry(read_at):
         },
         read_at=read_at,
     )
+    _panel_read(MACHINE_TELEMETRY, MACHINE, read_at)
+
+
+def _panel_read(kind, subject, read_at):
+    """The row of a dashboard panel's reading, as the read at ``read_at`` left it."""
+
+    for subjects in ((), (subject,)):
+        reading_due.sync(kind, subjects)
+    reading_due.settle(reading_due.of(kind, (subject,)), read_at, read_at + GLANCE_EVERY)
+
+
+def _glance_asked(*panels):
+    """A refresh of each of ``panels``, by its kind and what of it, asked as the dashboard opened."""
+
+    cadence.ask(panels=dict.fromkeys(panels, "Homelab"), doorbell="glance")
 
 
 # The hours ahead, as the weather service lists its periods: a showery
@@ -679,6 +693,7 @@ def _weather():
     ]
     hours[0]["name"] = "This Afternoon"
     keep(WEATHER_KIND, "point", {"point": point, "city": "Fairview", "state": "IL", "hours": hours}, read_at=observed)
+    _panel_read(WEATHER_KIND, point, observed)
 
 
 def unread(ref: str):
@@ -720,8 +735,8 @@ def glance_asked():
 
     _telemetry(now() - timedelta(days=1))
     ProviderInventory.objects.filter(kind=WEATHER_KIND).delete()
-    machine = ManagedResource.objects.get(key=MACHINE)
-    cadence.ask(panels={f"machine-{machine.pk}": "Asked for a due reading", "weather": "Asked for a due reading"})
+    point = DashboardConfiguration.objects.get().weather_point
+    _glance_asked((MACHINE_TELEMETRY, MACHINE), (WEATHER_KIND, point))
 
 
 def refreshes_asked():
@@ -738,9 +753,7 @@ def glance_unanswered():
     asked for five minutes ago still unanswered, so it is out of date."""
 
     glance_aged()
-    machine = ManagedResource.objects.get(key=MACHINE)
-    cadence.ask(panels={f"machine-{machine.pk}": "Asked for a due reading"})
-    DashboardRefreshRequest.objects.update(requested_at=now() - timedelta(minutes=5))
+    reading_due.ask(MACHINE_TELEMETRY, (MACHINE,), now() - timedelta(minutes=5))
 
 
 def started(owner, ended: str) -> None:

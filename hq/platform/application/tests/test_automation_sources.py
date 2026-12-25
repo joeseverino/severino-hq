@@ -15,9 +15,10 @@ from unittest.mock import call, patch
 
 from django.test import TestCase, tag
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, ReadRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.tests import bridge_client
+from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog
 
@@ -108,11 +109,10 @@ class ScanTestCase(TestCase):
 class ScanDueTests(ScanTestCase):
     def test_a_push_to_the_source_makes_its_scan_due_and_hq_asks_for_it_itself(self):
         self.scanned(CATALOG)
+        nothing_asked()
         with patch(DOORBELL, return_value=True), self.captureOnCommitCallbacks(execute=True):
             bridged("events", {"source": "worker", "events": [PUSH]})
-        self.assertEqual(
-            list(ReadRequest.objects.filter(kind=REPOSITORY_KIND).values_list("subject", flat=True)), [SOURCE]
-        )
+        self.assertIn(REPOSITORY_KIND, asked_kinds())
 
         self.read("1" * 40)
 

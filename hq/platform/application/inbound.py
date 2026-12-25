@@ -109,7 +109,7 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
             subject, applied = logout.subject, logout.ended is sessions.Ended.ENDED
             kinds: tuple[str, ...] = ()
         else:
-            declared = spec.reads(arrived["event"], told.get("fact"))
+            declared = spec.reads(arrived["event"], subject, told.get("fact"))
             settled = spec.settles(arrived["event"], subject)
             kinds = () if settled else outbound_work.wanted(declared, subject)
             # One whose every read would find nothing, and that tells nothing, has no reader.
@@ -129,6 +129,8 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
         )
         if told:
             facts[delivery] = told
+            if starts := spec.starts.get(spec.declared(arrived["event"])):
+                starts(subject, told["about"], told["fact"])
         asked.setdefault(new[delivery].subject, {}).update(dict.fromkeys(kinds))
     # One statement for the batch; a delivery stored meanwhile by another
     # batch is the one event, as the constraint says.
@@ -142,7 +144,7 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
     }
     for subject, named in asked.items():
         if named:
-            ask(reads=named, subject=subject)
+            ask(reads=named, subject=subject, told=True)
     return {"ok": True, **counts, "asked": list(dict.fromkeys(kind for kinds in asked.values() for kind in kinds))}
 
 

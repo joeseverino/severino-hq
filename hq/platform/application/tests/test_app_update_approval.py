@@ -553,16 +553,16 @@ class ApproveUpdateTests(TestCase):
                 transaction.set_rollback(True)
 
     def test_a_failed_apply_reads_what_it_left_and_is_applied_at_main_in_one_press(self):
-        from hq.domains.control_plane.models import ReadRequest
-
         from ..app_updates import merged_of, update_state
+        from ..inventory_testing import asked_kinds, nothing_asked
         from ..work_runs import run_url
         from .test_containers import running
 
         self.merged()
+        nothing_asked()
         applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
 
-        self.assertTrue(ReadRequest.objects.filter(kind="portainer.container").exists())
+        self.assertIn("portainer.container", asked_kinds())
         # Merged already, so nothing presses Approve again before HQ reads the merge.
         self.assertIsNone(self.act(self.container_page().context["view"].container))
         # The read that answers finds the release before still running, healthy.

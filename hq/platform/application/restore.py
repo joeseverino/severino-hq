@@ -3,9 +3,10 @@
 from django.contrib.sessions.models import Session
 from django.db import transaction
 
-from hq.domains.control_plane.models import UNENDED, OperationRequest, ReadRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.platform.core.models import AuditLog
 
+from . import reading_due
 from .agent_access import pause_agents
 from .app_update_open import refuse_fixes
 from .moments import when_exact
@@ -34,7 +35,7 @@ def settle() -> str:
         end(operation, OperationRequest.State.CANCELLED, {OUTCOME: ended_as(Ending.CANCELLED, message=RESTORED)})
         ended += 1
     refuse_fixes(RESTORED)
-    ReadRequest.objects.all().delete()
+    reading_due.forget()
     pause_agents(paused=True)
     Session.objects.all().delete()
     return counted(ended, "piece of work", "pieces of work")

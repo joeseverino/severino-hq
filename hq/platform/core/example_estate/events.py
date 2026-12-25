@@ -20,6 +20,7 @@ from hq.platform.application.read_requests import read_request_lifetime
 
 from . import doors
 from .names import hexed, iso
+from .sweep import amend, read_again
 
 # Each as a source sends it: who, what, about what, how long ago, and the readings it made due.
 EVENTS = (
@@ -118,13 +119,13 @@ def github_told() -> None:
 
 def unread() -> None:
     """A push told a moment ago, and a unit's failure told longer ago than
-    its ask forces a read, the push's kind not read since and the unit's only
-    tried, by a read that failed: so an event's way stands waiting on its
-    read, and one stands not read."""
+    its ask forces a read, each repository but the push's read since and the
+    unit's only tried, by a read that failed: so an event's way stands waiting
+    on its read, and one stands not read."""
 
     lapsed = read_request_lifetime() + timedelta(minutes=1)
     with doors.controller("events"):
-        _store(len(EVENTS) + 1, InboundSource.WORKER, GITHUB, "push", "example/site", timedelta(0), (REPOSITORY_KIND,))
+        _store(len(EVENTS) + 1, InboundSource.WORKER, GITHUB, "push", "example/hq", timedelta(0), (REPOSITORY_KIND,))
         _store(
             len(EVENTS) + 2,
             InboundSource.HOST,
@@ -135,6 +136,7 @@ def unread() -> None:
             (UNIT_KIND,),
         )
     before = timezone.now() - lapsed - timedelta(minutes=1)
-    ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(read_at=before, observed_at=before)
+    read_again(kind=REPOSITORY_KIND)
+    amend(REPOSITORY_KIND, change={"read_at": before.isoformat()}, repository="example/hq")
     failed = {"reachable": False, "error": "The machine's report timed out."}
     ProviderInventory.objects.filter(kind=UNIT_KIND).update(observed_at=before, **failed)

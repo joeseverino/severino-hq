@@ -9,7 +9,6 @@ if TYPE_CHECKING:
 
     from .observations import ObservationSpec
 
-READ_REQUEST = "Read request"
 DASHBOARD = "Dashboard"
 
 
@@ -24,9 +23,8 @@ class ControlPlaneConfig(AppConfig):
             AUDIT_LABEL as APPROVAL_AUDIT_LABEL,
             audit_subject as approval_subject,
         )
-        from hq.platform.application.doors import hq_asks, is_hq
+        from hq.platform.application.doors import is_hq
         from hq.platform.application.entity_links import record_name
-        from hq.platform.application.reading_due import TOLD
         from hq.platform.application.references import Kind, Reference
         from hq.platform.application.run_readings import declare
         from hq.platform.core.audit import OPERATION_AUDIT_TYPE, register_audit
@@ -39,11 +37,9 @@ class ControlPlaneConfig(AppConfig):
             CapabilityRule,
             DashboardConfiguration,
             DashboardMachine,
-            DashboardRefreshRequest,
             ManagedResource,
             NotManaged,
             OperationRequest,
-            ReadRequest,
             SealedSecret,
         )
         from .playbook_models import AdoptedCatalog, SourceProposal
@@ -51,7 +47,6 @@ class ControlPlaneConfig(AppConfig):
         # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
         declare(_swept_kinds)
         declare(_stated_kinds)
-        TOLD.connect(_rows_compared, dispatch_uid="sweep_compare")
         register_audit(
             ManagedResource,
             "Managed resource",
@@ -80,23 +75,6 @@ class ControlPlaneConfig(AppConfig):
             ApprovalRequest,
             APPROVAL_AUDIT_LABEL,
             subject=approval_subject,
-        )
-        # Who asked for a connection to be read now, and when. What HQ asks of
-        # itself is no event: what an event made due it says itself, and what
-        # a reading found changed is a row of its own.
-        register_audit(
-            ReadRequest,
-            READ_REQUEST,
-            connection=lambda request: request.connection_ref,
-            unrecorded=lambda request: request.by_hq,
-        )
-        # Who asked for a dashboard panel to be read now, filed with the other
-        # asks for a reading, so the log's one toggle shows or hides them all.
-        register_audit(
-            DashboardRefreshRequest,
-            READ_REQUEST,
-            observation=("completed_at",),
-            unrecorded=lambda _request: hq_asks(),
         )
         # What the dashboard shows, and on which machines, under one label.
         register_audit(DashboardConfiguration, DASHBOARD)
@@ -166,11 +144,3 @@ def _stated_kinds() -> dict[str, StatedKind]:
         app_releases.RECEIPT: app_releases.RECEIPT_KIND,
         host_recap.RECAP: host_recap.RECAP_KIND,
     }
-
-
-def _rows_compared(**told):
-    """Say where the rows of a pass and the verdict it was told part."""
-
-    from hq.platform.application.sweep_compare import compared
-
-    compared(**told)

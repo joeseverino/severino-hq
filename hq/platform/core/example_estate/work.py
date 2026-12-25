@@ -45,6 +45,7 @@ from hq.platform.application import (
     public_registry,
     reading_due,
     release_snapshots,
+    sweep_verdict,
     unit_timers,
 )
 from hq.platform.application.adoption import adopt_discovered
@@ -233,8 +234,8 @@ def repositories():
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",
-            # Read before what its events have told since (``events.github_told``).
-            "read_at": iso(timedelta(minutes=8)),
+            # One is read before what its events have told since (``events.github_told``).
+            "read_at": iso(timedelta(minutes=8 if name == "homelab" else 1)),
             "url": f"https://github.com/example/{name}",
             "default_branch": "main",
             "pushed_at": iso(timedelta(days=REPOSITORIES.index(name) + 1)),
@@ -617,10 +618,16 @@ def _next_in(name: str, every: timedelta) -> timedelta:
 
 
 def looked_up():
-    """What the last registry refresh read, each due again when the next is."""
+    """What the last sweep and the last registry refresh read, each due again when the next is."""
 
     public_registry.list_subjects()
     declare_readings()
+    swept = dict(ProviderInventory.objects.values_list("kind", "records"))
+    now = timezone.now()
+    sweep_verdict.settle_steps(now, (*sweep_verdict.SweepStep,))
+    sweep_verdict.rows_reported(
+        {kind: {"ok": True, "records": swept.get(kind, [])} for kind in sweep_verdict.clocks()}, now
+    )
     for kind, every in read_here().items():
         taken = reading_due.take(
             kind, every, 1000, timezone.now() - timedelta(days=1) + _next_in(kind, timedelta(days=1))

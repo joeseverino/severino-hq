@@ -15,18 +15,16 @@ from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings, tag
 from django.utils import timezone
 
-from hq.domains.control_plane.models import OperationRequest, ProviderConnection, ReadRequest
+from hq.domains.control_plane.models import OperationRequest, ProviderConnection
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
-from hq.platform.core.models import AuditLog, UpstreamReading
-from hq.platform.core.testing import channel_heard, claimed, connection, declare
+from hq.platform.core.testing import claimed, connection, declare
 
-from .. import asks, cadence, read_requests, reading_due, readings, sweep_verdict
+from .. import asks, cadence, read_requests, reading_due, readings
 from ..cadence import (
     RECORD_CONTRACTS,
     ControllerSweepCommand,
-    carried_connections,
     note_activity,
     recently_used,
     request_boot_reads,
@@ -34,112 +32,14 @@ from ..cadence import (
 )
 from ..derivation_testing import frozen
 from ..infrastructure import managed
-from ..inventory_testing import whole_sweep
-from ..report_testing import bridged
+from ..inventory_testing import nothing_asked, whole_sweep
 from ..resource_operations import OperationCommand, request_lifecycle
 from ..security import cli_principal
-from ..sweep_verdict import begin, sweep_due
 
 
 def markers():
     directory = Path(tempfile.mkdtemp())
     return override_settings(SEVERINO_CONTROLLER_DOORBELL=str(directory / "doorbell")), directory
-
-
-def swept(age_seconds, kind="adguard.rewrite", tried_seconds=None):
-    """A kind last read ``age_seconds`` ago, and last tried then or since."""
-
-    at = timezone.now() - timedelta(seconds=age_seconds)
-    ProviderInventory.objects.update_or_create(
-        kind=kind, defaults={"records": [], "reachable": True, "observed_at": at}
-    )
-    tried = at if tried_seconds is None else timezone.now() - timedelta(seconds=tried_seconds)
-    ProviderInventory.objects.filter(kind=kind).update(updated_at=tried, read_at=tried)
-
-
-class SweepPolicyTests(TestCase):
-    def setUp(self):
-        self.settings_override, self.directory = markers()
-        self.settings_override.enable()
-        self.addCleanup(self.settings_override.disable)
-        whole_sweep()
-
-    @override_settings(
-        SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=60,
-        SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200,
-    )
-    def test_a_sweep_is_due_an_interval_after_the_last_try_the_short_one_while_hq_is_used(self):
-        for name, used, reading, due in (
-            ("idle, ten minutes on", False, {"age_seconds": 600}, False),
-            ("in use, ten minutes on", True, {"age_seconds": 600}, True),
-            ("down, and tried since", True, {"age_seconds": 90_000, "tried_seconds": 30}, False),
-            # A public registry's reading is days old by design and is not the sweep's.
-            ("a kind HQ reads itself", True, {"age_seconds": 500_000, "kind": "registry.address"}, False),
-        ):
-            with self.subTest(name):
-                swept(age_seconds=30)
-                swept(**reading)
-                if used:
-                    note_activity()
-                verdict = sweep_due()
-                self.assertIs(verdict["due"], due)
-                self.assertEqual(verdict["interval_seconds"], 60 if used else 43200)
-
-    @override_settings(SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=300, SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200)
-    def test_a_reading_events_keep_current_is_a_backstop_only_while_their_channel_is_heard(self):
-        """The App's webhook keeps the repositories current, so while its
-        listener is heard a sweep only probes them, until the idle interval
-        since a pass reported them read in full; a read an event asked for, of
-        one repository, and a whole read that failed, leave that clock running.
-        Once the channel falls silent they are swept as before. A reading no
-        event keeps current is swept whatever the channel says."""
-
-        def probed() -> bool:
-            return sweep_due()["read"]["subjects"].get("github.repository") == []
-
-        note_activity()
-        channel_heard()
-        self.assertFalse(probed(), "never read in full, it is due")
-
-        self.read_in_full(age=timedelta(hours=1))
-        swept(age_seconds=30)
-        swept(age_seconds=30, kind="github.repository")
-        self.assertTrue(probed())
-
-        self.read_in_full(age=timedelta(seconds=50_000))
-        swept(age_seconds=30, kind="github.repository")
-        self.assertFalse(
-            probed(), "past its own clock it is read again, though an event's read of one repository came since"
-        )
-
-        self.read_in_full(age=timedelta(seconds=10), ok=False)
-        self.assertFalse(probed(), "a whole read that failed read nothing")
-
-        self.read_in_full(age=timedelta(hours=1))
-        channel_heard(silent=True)
-        silent = sweep_due()
-        self.assertTrue(silent["due"])
-        self.assertEqual(silent["read"]["subjects"], {})
-
-        channel_heard()
-        swept(age_seconds=3600, kind="github.repository")
-        swept(age_seconds=3600)
-        self.assertTrue(sweep_due()["due"], "a reading no event keeps current makes the sweep due")
-
-    def read_in_full(self, age, *, ok=True):
-        """A pass ``age`` ago told to read every kind, that reported the
-        repositories read, or ``ok`` false, their read failed, with the channel
-        heard then, and every kind every sweep reads read since."""
-
-        with frozen(timezone.now() - age):
-            ProviderInventory.objects.all().delete()
-            UpstreamReading.objects.exclude(key__startswith="sweep-whole.").delete()
-            channel_heard()
-            self.assertTrue(begin("example-controller")["read"]["every_kind"])
-            read = {"ok": True, "records": []} if ok else {"ok": False, "records": [], "error": "GitHub refused it."}
-            bridged("inventory", {"github.repository": read}, controller_id="example-controller")
-        whole_sweep()
-        channel_heard()
 
 
 class DoorbellTests(TestCase):
@@ -180,7 +80,7 @@ class DoorbellTests(TestCase):
             cadence.ask(reads=("registry.image",))
 
         start.assert_called_once_with("registry.refresh")
-        self.assertFalse(ReadRequest.objects.exists())
+        self.assertEqual(read_requests.asked_reads(), ())
         self.assertFalse((self.directory / "doorbell").exists())
 
     @override_settings(SEVERINO_CONTROLLER_DOORBELL="/proc/nonexistent/doorbell")
@@ -226,28 +126,10 @@ class ProbesAreNotPresenceTests(TestCase):
         self.assertTrue(recently_used())
 
 
-class CarriedConnectionPolicyTests(TestCase):
-    """Which SSH connections a sweep may report without logging in again."""
-
-    @override_settings(SEVERINO_SSH_PROBE_INTERVAL_SECONDS=3600)
-    def test_only_recent_good_ssh_answers_are_carried(self):
-        connection("ssh", "fresh", controller_id="here")
-        connection("ssh", "old", controller_id="here", observed_at=timezone.now() - timedelta(minutes=61))
-        connection("ssh", "failing", controller_id="here", reachable=False)
-        connection("ssh", "never-asked", controller_id="here", probed=False)
-        connection("cloudflare_api", "an-api", controller_id="here")
-        connection("ssh", "fresh", controller_id="elsewhere")
-
-        self.assertEqual(carried_connections("here"), ["fresh"])
-        self.assertEqual(sweep_due("here")["carry"], ["fresh"])
-        self.assertEqual(sweep_due()["carry"], [], "a caller that is no controller carries nothing")
-
-
 class CarriedConnectionRecordTests(TestCase):
     """A carried report keeps the last real answer, and a new one cannot be faked."""
 
     def test_a_carried_connection_keeps_its_last_answer_and_its_time(self):
-        from hq.domains.control_plane.models import ProviderConnection
 
         from ..report_testing import report_connections
 
@@ -295,7 +177,7 @@ class BootTests(TestCase):
         contracts = readings.stored(RECORD_CONTRACTS)
         assert contracts is not None
         readings.record(RECORD_CONTRACTS, {**contracts.value, **dict.fromkeys(moved, "an older contract")})
-        ReadRequest.objects.all().delete()
+        nothing_asked()
         (self.directory / "doorbell").unlink(missing_ok=True)
 
     def test_a_boot_asks_for_what_the_image_moved_and_rings_only_then(self):
@@ -315,7 +197,8 @@ class BootTests(TestCase):
                 with self.captureOnCommitCallbacks(execute=True):
                     self.assertEqual(request_boot_reads(), (held,) if asked else ())
                 self.assertEqual(
-                    list(ReadRequest.objects.values_list("connection_ref", "kind")), [("", held)] if asked else []
+                    [(each.connection_ref, each.kind) for each in read_requests.asked_reads()],
+                    [("", held)] if asked else [],
                 )
                 self.assertIs((self.directory / "doorbell").exists(), asked)
                 # A boot is not a person using HQ: the idle cadence stands.
@@ -370,8 +253,7 @@ class PassDueTests(TestCase):
         self.settings_override.enable()
         self.addCleanup(self.settings_override.disable)
         # Read a minute ago and idle: no sweep is due.
-        whole_sweep()
-        swept(age_seconds=60)
+        whole_sweep(age=timedelta(minutes=1))
         self.resource = declare("a-rewrite", "adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.1"})
 
     def operation(self, **fields):
@@ -403,19 +285,17 @@ class PassDueTests(TestCase):
         sweep = cadence.next_due()
         for moment, due in ((sweep - timedelta(seconds=1), False), (sweep, True)):
             with self.subTest(due=due), frozen(moment):
-                self.assertIs(sweep_due()["due"], due)
+                self.assertIs(bool(cadence.pass_due()), due)
 
     def test_a_dashboard_reading_asked_for_belongs_to_the_glance_pass_alone(self):
-        from hq.domains.control_plane.models import DashboardRefreshRequest
-
         # A controller pass reading it too would read every refresh twice.
-        DashboardRefreshRequest.objects.create(panel_id="weather")
+        reading_due.ask_once("nws.forecast", "39.0,-77.0", timezone.now())
         self.assertEqual(cadence.pass_due(), "")
 
-    @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=30)
     def test_a_sweep_coming_due_rings(self):
-        self.assertIn("due", cadence.pass_due())
-        cadence.ring_when_due()
+        with frozen(cadence.next_due()):
+            self.assertTrue(cadence.pass_due())
+            cadence.ring_when_due()
         self.assertTrue((self.directory / "doorbell").exists())
 
 
@@ -478,40 +358,13 @@ class DefaultCadenceTests(TestCase):
             self.assertTrue(wake.called, "use after a quiet spell wakes the doorbell")
 
 
-@override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=3600, SEVERINO_SSH_PROBE_INTERVAL_SECONDS=3600)
-class AskedReadCarryTests(TestCase):
-    """A sweep due only because somebody asked leaves SSH as it was; a sweep due anyway probes the failing."""
-
-    def setUp(self):
-        self.enterContext(markers()[0])
-        for ref, reachable in (("down", False), ("up", True)):
-            connection(
-                "ssh", ref, controller_id="here", reachable=reachable, observed_at=timezone.now() - timedelta(minutes=5)
-            )
-        ReadRequest.objects.create(kind="adguard.rewrite", requested_at=timezone.now())
-        whole_sweep()
-
-    def test_a_connection_asked_for_is_probed_on_the_sweeps_own_clock_too(self):
-        ReadRequest.objects.create(connection_ref="up", requested_at=timezone.now())
-        whole_sweep(age=timedelta(hours=2))
-
-        self.assertEqual(sweep_due("here")["carry"], [])
-
-
 class AnsweredReadTests(TestCase):
     """A read is answered only by readings read after it was asked."""
 
     def setUp(self):
         self.start = timezone.now()
         self.enterContext(markers()[0])
-
-    def ask(self, **subject):
-        ReadRequest.objects.create(requested_at=self.start, **subject)
-
-    def read(self, kind, seconds):
-        ProviderInventory.objects.update_or_create(
-            kind=kind, defaults={"records": [], "reachable": True, "read_at": self.start + timedelta(seconds=seconds)}
-        )
+        nothing_asked()
 
     def test_an_ask_ends_with_the_first_pass_begun_after_it_that_reads_its_kind_or_finds_nothing_newer(self):
         """A pass that had nowhere to hand a run off to, or whose read an
@@ -525,10 +378,7 @@ class AnsweredReadTests(TestCase):
         unchanged = {**read, "carried": True}
 
         def standing():
-            rows = reading_due.standing(sweep_verdict.reach(), timezone.now())
-            return [each.kind for each in read_requests.forced_reads()], [
-                row.subject for row in rows if row.kind == kind and row.subject
-            ]
+            return [(each.kind, each.subject) for each in read_requests.asked_reads()]
 
         for report, said in ((read, asks.REFRESHED), (unchanged, "Nothing new.")):
             with self.subTest(said), frozen(self.start) as clock:
@@ -540,55 +390,16 @@ class AnsweredReadTests(TestCase):
                 # The pass that began before the ask stores after it.
                 bridge_client.call("inventory", {kind: report}, **controller)
                 for left in ({}, {kind: {**unchanged, "left_unread": ["example/app"]}}):
-                    self.assertEqual(standing(), ([kind], ["example/app"]))
+                    self.assertEqual(standing(), [(kind, "example/app")])
                     self.assertTrue(asks.read_standing((kind,), asked).live)
                     bridge_client.call("sweep-due", **controller)
                     clock.shift(timedelta(seconds=1))
                     bridge_client.call("inventory", left, **controller)
-                self.assertEqual(standing(), ([kind], ["example/app"]))
+                self.assertEqual(standing(), [(kind, "example/app")])
                 bridge_client.call("sweep-due", **controller)
                 clock.shift(timedelta(seconds=1))
                 bridge_client.call("inventory", {kind: report}, **controller)
-                self.assertEqual(standing(), ([], []))
+                self.assertEqual(standing(), [])
                 ended = asks.read_standing((kind,), asked)
                 self.assertEqual((ended.state, ended.note), (asks.DONE, said))
             self.start += timedelta(hours=1)
-
-    def test_a_connection_probed_at_the_moment_it_was_asked_for_is_still_owed(self):
-        connection("tailscale", "example-tailnet", observed_at=self.start)
-        self.ask(connection_ref="example-tailnet")
-        for kind in read_requests.forced_kinds("example-tailnet", ""):
-            self.read(kind, 5)
-
-        self.assertEqual(len(read_requests.forced_reads()), 1)
-
-        ProviderConnection.objects.update(observed_at=self.start + timedelta(seconds=5))
-        self.assertEqual(read_requests.forced_reads(), ())
-
-    def test_everything_is_answered_by_a_sweep_read_after_the_ask(self):
-        self.ask()
-        self.read("adguard.rewrite", 0)
-
-        self.assertEqual(len(read_requests.forced_reads()), 1)
-
-        self.read("adguard.rewrite", 1)
-        self.assertEqual(read_requests.forced_reads(), ())
-
-    def test_settling_an_answered_read_says_what_was_read(self):
-        self.ask(kind="adguard.rewrite")
-        self.read("adguard.rewrite", 1)
-
-        self.assertEqual(read_requests.settle_read_requests(), 1)
-
-        gone = AuditLog.objects.filter(object_type="Read request", action=AuditLog.Action.DELETED).get()
-        self.assertIn("adguard.rewrite", gone.message)
-
-    def test_an_unanswered_read_forces_sweeps_for_its_lifetime_only(self):
-        self.ask(kind="adguard.rewrite")
-        lifetime = read_requests.read_request_lifetime()
-        now = self.start + lifetime
-
-        with frozen(now - timedelta(seconds=1)):
-            self.assertEqual(len(read_requests.forced_reads()), 1)
-        with frozen(now):
-            self.assertEqual(read_requests.forced_reads(), ())

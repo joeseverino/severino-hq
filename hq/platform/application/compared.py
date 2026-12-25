@@ -2,6 +2,7 @@
 it (``derivations.derivation``)."""
 
 import inspect
+from annotationlib import Format
 from collections.abc import Callable
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime, timedelta
@@ -27,7 +28,8 @@ def asked_bare(function: Callable[..., Any]) -> bool:
     """Whether ``function`` answers with no arguments, as a key asks it."""
 
     try:
-        inspect.signature(function).bind()
+        # Its annotations as written: evaluated, one would load what it names.
+        inspect.signature(function, annotation_format=Format.STRING).bind()
     except TypeError:
         return False
     return True

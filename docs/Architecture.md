@@ -123,10 +123,11 @@ same address:
 | Who asks | For what |
 |---|---|
 | The refresh button | every panel |
-| The dashboard, opening on a reading older than five minutes (`observations.glance.GLANCE_EVERY`), or on an ask that went unanswered | the due panels only (`scope=stale`) |
+| The dashboard, opening on a reading that is due again (`observations.glance.GLANCE_EVERY`), or on an ask that went unanswered | the due panels only (`scope=stale`) |
 
-Either way HQ records a credential-free `DashboardRefreshRequest` and rings the
-glance doorbell. That starts a glance pass, the only reader of a dashboard
+Either way the ask is stored on the panel's own row
+([Rows of a panel or a record](Derived-Facts.md#rows-of-a-panel-or-a-record)),
+which holds no credential, and the glance doorbell rings. That starts a glance pass, the only reader of a dashboard
 panel ([Units](Deployment.md#units)), and the controller derives target and
 connection from the machine graph. The browser follows that one request for a
 bounded interval and keeps no page-lifetime polling loop.
@@ -264,8 +265,8 @@ screen.
 A stale-controller finding derives the registered controller-refresh
 capability from its node. Running it rings the credential-free doorbell, and
 the controller still pulls and decides what is due. "Refresh" is that
-capability with a subject: a stored `ReadRequest` that HQ's `sweep-due` answer
-turns into the kinds read next ([API](API.md#refresh)).
+capability with a subject: what it names is due at once, and HQ's `sweep-due`
+answer turns that into the kinds read next ([API](API.md#refresh)).
 
 Analytics freshness has the same shape. A read site-day is a fact, HQ derives
 the missing windows, and the controller backfills them without a backfill
@@ -584,9 +585,9 @@ written. Whatever asks a derivation stands no
 longer than it does. The rules an extension keeps are in
 [Extensions](Plugins.md#derived-reads).
 
-**Asked again when the change lands.** The controller reports every few
-minutes while HQ is in use, and every report moves a revision the estate reads.
-The first request after each would otherwise derive while a person waits.
+**Asked again when the change lands.** The controller reports what each event
+and each opened page asks for, and every report moves a revision the estate
+reads. The first request after each would otherwise derive while a person waits.
 
 So every top-level question a page asks is remembered, with its arguments,
 context and seeded projection. What an agent, a job or the controller asks is
@@ -617,7 +618,7 @@ them up once its process answers for HQ
 ([Handing over](Deployment.md#handing-over)), so no pass is rung for before the
 bridge it asks is there. Whether a controller pass is due is one
 (`cadence.ring_when_due`): asked when a write to queued work, a managed record
-or a read request commits, when the moment the last ask named comes
+or a reading's next moment commits, when the moment the last ask named comes
 (`cadence.next_due`), and when a capability's write asks for it
 (`cadence.ask_soon`), so the request that wrote pays for none of it. Where no
 keeper runs (a management command, a test) the caller asks itself. The work
@@ -742,12 +743,12 @@ costs nobody:
 - **A reading of the outside world is the controller's.** It holds the
   credentials and the egress, and reads concurrently. The web side asks
   through `hq.platform.application.cadence.ask`, the one way HQ asks a worker
-  outside its process: it stores the read request and rings the doorbell
+  outside its process: it stores the ask on the reading's row and rings the doorbell
   once the write commits, and the capability runner rings each doorbell its
   handler asked for once (`cadence.ringing`). The reading arrives through the
   sweep's ingest. A
   reading whose provider rations calls keeps its own clock
-  (`ObservationSpec.every`): HQ tells the controller when it is due.
+  (`ObservationSpec.every`), and a pass reads it when its row is due.
   `github.profile` is the example (`hq/domains/control_plane/observations/github.py`); a reading's
   procedure is in [Derived Facts](Derived-Facts.md#readings).
 - **Long local work is a job** (`hq/domains/jobs/`): its own thread, progress
@@ -1204,15 +1205,12 @@ follow, each held by `controller/providers/github_spend_test.go`:
   whether each repository changed
   (`controller/providers/github_probe.go`). The controller reads in full only
   a repository whose answer moved from the fingerprint its held record was
-  read under, or one HQ's clock makes due. The clock is
-  `observations.github.FULL_READ_EVERY`, at a point in the hour of its own for
-  each repository (`hq/platform/application/github_repositories.py`). Every
+  read under, or one whose row is due, `observations.github.FULL_READ_EVERY`
+  after it was last read. Every
   pass asks the query, so a repository whose event never arrived is read at
   the next one, as an informer relists. A pass read only in part (an event
-  read of a repository, `ReadRequest.subject`, or any pass while events keep
-  the repositories current and their idle-interval clock has not run out)
-  reads in full what it names and what moved, and leaves the rest to the
-  pass that reads the kind in full. Any other repository is sent carried,
+  read of a repository, or any pass while events keep the repositories
+  current) reads in full what it names, what is due and what moved. Any other repository is sent carried,
   and HQ keeps its record
   (`ObservationSpec.from_last`). A conditional request would not do this job:
   GitHub's ETag follows the token's text, and every sweep mints a new token.
@@ -2294,7 +2292,8 @@ else is an update: a release Renovate's rules hold back has no state, raises
 nothing and counts nowhere. Where Renovate offers more than one, the card
 takes the lowest version (`app_updates.first_step`). The registry's reading
 vets that target, and a change of its tags asks the managing repository's run
-(`dependency_updates.ring_runs`). A repository that holds the app's directory but
+(`dependency_updates.ring_runs`), as a push to its default branch does while
+such a pull request is open (`dependency_updates.ring_pushed`). A repository that holds the app's directory but
 not the file the container runs from says so, and a container no repository
 holds keeps the upgrade plan's steps by hand. While something holds the press
 back, the card draws it unusable with that reason and the finding names the

@@ -21,7 +21,7 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
-from hq.platform.application.inventory_testing import whole_sweep
+from hq.platform.application.inventory_testing import nothing_asked, whole_sweep
 from hq.platform.application.report_testing import bridged, certificate_served, report_connections
 from hq.platform.application.resource_operations import REPLACES
 from hq.platform.application.security import cli_principal
@@ -32,9 +32,9 @@ from hq.platform.application.work_runs import controllers_waiting, standing_of
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import declare, managing_everything
 
-from ..models import ManagedResource, OperationRequest, ProviderConnection, ReadRequest
+from ..models import ManagedResource, OperationRequest, ProviderConnection
 from ..observations import OBSERVATIONS
-from ..providers import PROVIDERS, STORED_KINDS, enabled_controller_actions
+from ..providers import PROVIDERS, enabled_controller_actions
 from .certificate_cases import certificate_spec, declare_targets
 
 PROXY = {
@@ -325,7 +325,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         asks = [{"reads": (kind,), "subject": "example-gone"} for kind in kinds]
         for asked in (*asks, {"connection": "example-gone"}, {"every": True}):
             with self.subTest(**asked):
-                ReadRequest.objects.all().delete()
+                nothing_asked()
                 cadence.ask(**asked)
 
                 self.assert_settles()
@@ -389,8 +389,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
     def controller_pass(self):
         """A pass as the controller asks HQ for it (``runtime.Worker.Run``):
         take queued work, read what the verdict names, schedule, and take
-        again. It reads each kind the sweep reads (``cadence.swept``) and finds
-        nothing, reaches every connection HQ holds, and fails what it takes.
+        again. It finds nothing of what it reads, reaches every connection HQ holds, and fails what it takes.
         Whether it took any."""
 
         taken = self.drain()
@@ -399,9 +398,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
             if SweepStep.CONNECTIONS in verdict["steps"]:
                 held = ProviderConnection.objects.values("connection_ref", "provider", "manages")
                 report_connections(list(held), controller_id=CONTROLLER)
-            told = verdict["read"]
-            read = [kind for kind in sorted(STORED_KINDS) if told["every_kind"] or kind in told["kinds"]]
-            report = {kind: {"ok": True, "records": []} for kind in read if cadence.swept(kind)}
+            report = {kind: {"ok": True, "records": []} for kind in verdict["read"]["kinds"]}
             bridged("inventory", report, controller_id=CONTROLLER)
         schedule_automatic_operations(CONTROLLER)
         return self.drain() or taken

@@ -11,10 +11,18 @@ from django.conf import settings
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import InboundEvent, ReadRequest
-from hq.domains.control_plane.observations.portainer import ENVIRONMENT_KIND
-from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
+from hq.domains.control_plane.models import InboundEvent
+from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PULL_REQUEST_KIND, REPOSITORY_KIND
+from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
+from hq.domains.control_plane.provider_adapters.github import INBOUND, KIND as DELIVERY, PROVIDER
 from hq.domains.control_plane.tests import bridge_client
+from hq.platform.core.models import AuditLog
+from hq.platform.core.testing import declare
+
+from .. import reading_due
+from ..dependency_updates import RUN_NOW
+from ..inventory_testing import asked_kinds, nothing_asked, store
+from .test_dependency_updates import opted_in
 
 # As the Worker forwards a GitHub delivery: the X-GitHub-Event header, and the
 # X-GitHub-Delivery GUID GitHub's docs show.
@@ -37,7 +45,8 @@ DIED = {
 }
 
 
-PUSHED = sorted(INBOUND[PROVIDER].events["push"])
+# What a push to a repository HQ is not deployed from makes due.
+PUSHED = sorted(set(INBOUND[PROVIDER].events["push"]) - {DELIVERY})
 LONG_AGO = datetime(1999, 1, 1, tzinfo=UTC)
 
 
@@ -51,11 +60,10 @@ def local(*events: dict) -> dict:
     return {"source": "local", "events": list(events)}
 
 
-def asked() -> list[str]:
-    return sorted(ReadRequest.objects.values_list("kind", flat=True))
-
-
 class ApplyEventsTests(TestCase):
+    def setUp(self):
+        nothing_asked()
+
     def apply(self, batch: dict) -> dict:
         from .. import cadence
         from ..report_testing import bridged
@@ -72,7 +80,7 @@ class ApplyEventsTests(TestCase):
         controller, so a pass that failed would ask the next."""
 
         alert = {**PUSH, "provider": "cloudflare_api", "event": "tunnel_health_event", "subject": "0123abcd"}
-        moved = sorted([ENVIRONMENT_KIND, "portainer.container", "portainer.image", "portainer.runtime"])
+        moved = sorted(CONTAINER_CHANGED)
         died = ("die", "start", "health_status: unhealthy", "oom", "destroy")
         for source, event, reads in (
             ("worker", PUSH, PUSHED),
@@ -87,11 +95,11 @@ class ApplyEventsTests(TestCase):
             ),
         ):
             with self.subTest(event=event["event"]):
-                ReadRequest.objects.all().delete()
+                nothing_asked()
                 InboundEvent.objects.all().delete()
                 answer = self.apply({"source": source, "events": [event]})
                 stored = InboundEvent.objects.get()
-                self.assertEqual((asked(), sorted(answer["asked"])), (reads or [], reads or []))
+                self.assertEqual((asked_kinds(), sorted(answer["asked"])), (reads or [], reads or []))
                 self.assertEqual((stored.source, stored.subject), (source, event["subject"]))
                 self.assertEqual(stored.outcome, "ignored" if reads is None else "applied")
                 self.assertEqual(self.ring.called, bool(reads))
@@ -106,6 +114,8 @@ class ApplyEventsTests(TestCase):
 
         recreated = running("example-app", "ghcr.io/example/app:v2@sha256:" + "c" * 64)
         started = Job.objects.filter(kind="registry.refresh")
+        # With no kind HQ reads itself due by its own clock.
+        reading_due.declare({})
         with held_jobs():
             outbound_work.start_due()
             self.assertFalse(started.exists())
@@ -138,7 +148,7 @@ class ApplyEventsTests(TestCase):
         for subject, state in held.items():
             for turn, result in enumerate(("done", "failed", "timeout", "canceled", "done")):
                 with self.subTest(unit=state, result=result, turn=turn):
-                    ReadRequest.objects.all().delete()
+                    nothing_asked()
 
                     answer = self.apply({"source": "host", "events": [{
                         "provider": "host", "event": f"unit.job.{result}", "subject": subject,
@@ -146,7 +156,7 @@ class ApplyEventsTests(TestCase):
                     }]})  # fmt: skip
 
                     reads = [] if not turn and state != "failed" else ["host.unit"]
-                    self.assertEqual((asked(), answer["asked"], answer["applied"]), (reads, reads, 1))
+                    self.assertEqual((asked_kinds(), answer["asked"], answer["applied"]), (reads, reads, 1))
                     self.assertEqual(
                         InboundEvent.objects.get(delivery_id=f"job-{turn}-{subject}-{result}").reads, reads
                     )
@@ -159,7 +169,7 @@ class ApplyEventsTests(TestCase):
         a signed-out session changes nothing HQ reads, and once read again
         nothing more is due."""
 
-        from hq.domains.control_plane.models import ManagedResource, OperationRequest
+        from hq.domains.control_plane.models import OperationRequest
         from hq.platform.core.testing import declare
 
         from ..controller import schedule_automatic_operations
@@ -181,7 +191,8 @@ class ApplyEventsTests(TestCase):
         self.assertEqual((queued.resource, queued.action), (api, OperationRequest.Action.RECONCILE))
 
         queued.delete()
-        ManagedResource.objects.filter(pk=api.pk).update(last_observed_at=timezone.now() + timedelta(seconds=1))
+        read = timezone.now() + timedelta(seconds=1)
+        reading_due.settle(reading_due.of("pocket_id.api", (api.key,)), read, read + timedelta(hours=12))
         schedule_automatic_operations("example-controller")
         self.assertFalse(OperationRequest.objects.exists())
 
@@ -223,21 +234,17 @@ class ApplyEventsTests(TestCase):
         self.assertEqual(landed(), {"pocket_id": DONE, "host": DONE})
 
     def test_hqs_own_ask_leaves_no_audit_row_and_a_persons_keeps_each_of_its_own(self):
-        """A person who asks for what an event already made due is answered for
-        it by the controller, on the record, and what HQ asked itself is not."""
+        """A person who asks for what an event already made due is on the record, and what HQ asked itself is not."""
 
         from hq.platform.core.bindings import audit_operation
         from hq.platform.core.models import AuditLog
         from hq.platform.core.testing import operator
 
-        from .. import cadence, read_requests
-        from ..report_testing import doors
+        from .. import cadence
         from ..resources import list_resource
         from ..security import cli_principal, web_principal
 
         self.apply(worker(PUSH))
-        theirs, *others = asked()
-        self.assertTrue(others)
         rows = AuditLog.objects.filter(object_type="Read request")
         self.assertEqual(rows.count(), 0)
         # The event's way opens no log that holds nothing of it.
@@ -245,23 +252,19 @@ class ApplyEventsTests(TestCase):
         self.assertEqual((event["audit"], bool(event["reads"])), ("", True))
 
         with audit_operation(operation="example.read", principal=web_principal(operator())):
-            cadence.ask(reads=(theirs,), subject=ReadRequest.objects.get(kind=theirs).subject)
-        ReadRequest.objects.update(requested_at=timezone.now() - 2 * read_requests.read_request_lifetime())
-        with doors.controller("inventory"):
-            self.assertEqual(read_requests.settle_read_requests(), 1 + len(others))
+            cadence.ask(reads=("github.repository",), subject=PUSH["subject"])
 
-        self.assertEqual(sorted(rows.values_list("action", flat=True)), ["deleted", "updated"])
-        self.assertIn(theirs, rows.get(action="deleted").message)
+        self.assertEqual(rows.get().message, "Asked to read GitHub repository example/app")
 
     def test_a_replayed_delivery_asks_nothing(self):
 
         self.apply(worker(PUSH))
-        ReadRequest.objects.all().delete()
+        nothing_asked()
 
         answer = self.apply(worker(PUSH, PUSH))
 
         self.assertEqual(InboundEvent.objects.count(), 1)
-        self.assertEqual(asked(), [])
+        self.assertEqual(asked_kinds(), [])
         self.assertEqual(answer["repeated"], 2)
 
     def test_a_batch_off_the_contract_is_refused_whole(self):
@@ -274,7 +277,7 @@ class ApplyEventsTests(TestCase):
             with self.subTest(batch=batch), self.assertRaises(ValueError):
                 self.apply(batch)
         self.assertFalse(InboundEvent.objects.exists())
-        self.assertEqual(asked(), [])
+        self.assertEqual(asked_kinds(), [])
 
     def test_a_batch_with_no_events_says_its_source_is_listening(self):
         from hq.domains.control_plane.models import InboundSource
@@ -295,38 +298,49 @@ class ApplyEventsTests(TestCase):
 
         answer = self.apply({**worker(), "reconnected": True})
 
-        self.assertIn("github.repository", asked())
-        self.assertNotIn("pocket_id.api", asked())
-        self.assertEqual(sorted(answer["asked"]), asked())
-        ReadRequest.objects.all().delete()
+        self.assertIn("github.repository", asked_kinds())
+        self.assertEqual(sorted(answer["asked"]), asked_kinds())
+        nothing_asked()
 
-        self.apply({**local(), "reconnected": True})
-        self.assertEqual(asked(), ["pocket_id.api"])
-        ReadRequest.objects.all().delete()
+        answer = self.apply({**local(), "reconnected": True})
+        self.assertEqual(
+            (answer["asked"], asked_kinds()), (["pocket_id.api"], []), "a reconcile reads it, and no sweep"
+        )
+        nothing_asked()
 
         self.apply({**worker(), "reconnected": False})
 
-        self.assertEqual(asked(), [])
-
-    def test_two_events_for_one_repository_make_one_read_of_it(self):
-        from ..read_requests import forced_reads
-
-        self.apply(worker(PUSH, {**PUSH, "event": "pull_request.opened", "delivery_id": "second"}))
-
-        reads = forced_reads()
-        self.assertEqual(sorted(read.kind for read in reads), PUSHED)
-        self.assertEqual({read.subject for read in reads}, {"example/app"})
+        self.assertEqual(asked_kinds(), [])
 
     def test_each_declared_fact_is_told_from_its_example_until_its_subject_is_read(self):
         """Walks every fact a declaration gives an event, from its example
         body as the Worker forwards it; a replay of an older body stands
-        where it was said, and the subject's next read ends what was told."""
+        where it was said, and the subject's next read ends what was told. A
+        push to the default branch asks its repository's run too, while HQ
+        holds a pull request of Renovate's there, and what moves HQ's deploy
+        has how far it is read again, whatever else the event asks."""
 
         from hq.domains.control_plane.inbound_spec import pointed
         from hq.domains.control_plane.provider_adapters import INBOUND
 
         from ..inbound_events import told
         from ..moments import moment
+
+        opted_in("app", "https://github.com/example/app")
+        pull = {"repository": "example/app", "number": 9, "branch": "renovate/example", "title": "Update example"}
+        store(REPOSITORY_KIND, {"repository": "example/app", "connection_ref": "example"})
+        store(PULL_REQUEST_KIND, {**pull, "connection_ref": "example"})
+        extensions = [{"plugin": "example", "pinned": "b" * 40, "running": "a" * 40}]
+        declare("delivery", DELIVERY, {"repository": "example/app"}, status={"extensions": extensions})
+        moved = []
+
+        def due(event):
+            """What the event asked for of its declaration's, but how far HQ's deploy is, kept apart."""
+
+            found = asked_kinds()
+            moved.extend([event] * (DELIVERY in found))
+            nothing_asked()
+            return [kind for kind in found if kind != DELIVERY]
 
         walked = 0
         for provider, spec in INBOUND.items():
@@ -344,12 +358,12 @@ class ApplyEventsTests(TestCase):
                         **said,
                     }
                     self.assertEqual(self.apply(worker(arrived))["applied"], 1)
+                    reads = sorted(set(spec.events[event]) - {DELIVERY})
                     self.assertEqual(
-                        asked(),
-                        sorted(spec.events[event]) if not fact.asking and fact.asks_when else [],
+                        due(event),
+                        reads if not fact.asking and fact.asks_when else [],
                         "a fact that only draws asks nothing",
                     )
-                    ReadRequest.objects.all().delete()
                     replayed = {**arrived, "delivery_id": f"replayed-{walked}", "said_at": "2000-01-01T00:00:00Z"}
                     self.apply(worker(replayed))
 
@@ -359,17 +373,29 @@ class ApplyEventsTests(TestCase):
                         self.assertIsInstance(facts[-1].fact, fact.record)
                         self.assertEqual(facts[-1].said, said["fact"])
                     self.assertEqual(told(provider, {subject: moment(said["said_at"])}), {})
-                    ReadRequest.objects.all().delete()
+                    nothing_asked()
                     if asking := fact.asking:
                         action = pointed(asking, spec.action_pointer) if spec.action_pointer else ""
                         ended = {**arrived, "delivery_id": f"asking-{walked}", **fact.read(asking)}
                         self.apply(
                             worker({**ended, "event": f"{event.partition('.')[0]}.{action}" if action else event})
                         )
-                        self.assertEqual(asked(), sorted(spec.events[event]), "a fact that asks makes its readings due")
-                        ReadRequest.objects.all().delete()
+                        self.assertEqual(
+                            due(event),
+                            sorted([*reads, *([DEPENDENCY_RUN_KIND] if event in spec.starts else [])]),
+                            "a fact that asks makes its readings due",
+                        )
                     walked += 1
         self.assertTrue(walked, "a declaration gives an event a fact")
+        for subject in ("example/app", "example/other"):
+            self.apply(
+                worker({**PUSH, "event": "deployment_review.requested", "subject": subject, "delivery_id": subject})
+            )
+            due(f"a deploy of {subject} held for review")
+        # A run on the default branch, a push to it, and a review, of the repository HQ is deployed from.
+        self.assertEqual(sorted(moved), ["a deploy of example/app held for review", "push", "workflow_run"])
+        (rung,) = AuditLog.objects.filter(object_type=RUN_NOW)
+        self.assertEqual(rung.metadata["pushed"], INBOUND[PROVIDER].facts["push"].asking["after"])
 
     def test_what_is_derived_from_what_was_told_stands_until_an_event_tells_something(self):
         from hq.domains.control_plane.inbound_spec import pointed
@@ -427,12 +453,12 @@ class ApplyEventsTests(TestCase):
 
 class BridgeEventsTests(TestCase):
     def test_a_batch_posted_to_the_bridge_makes_its_reading_due(self):
-
+        nothing_asked()
         with self.captureOnCommitCallbacks(execute=True):
             bridge_client.call("events", worker(PUSH), app=bridge_client.events())
 
         self.assertEqual(InboundEvent.objects.get().delivery_id, PUSH["delivery_id"])
-        self.assertEqual(asked(), PUSHED)
+        self.assertEqual(asked_kinds(), PUSHED)
 
 
 # The tag worker:deploy gives the Worker's version, read where it reads it,

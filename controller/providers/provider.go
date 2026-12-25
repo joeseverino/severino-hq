@@ -172,8 +172,8 @@ type Registry struct {
 	// FeedFetch GETs a calendar feed of at most limit bytes; nil reaches
 	// public addresses alone (fetchFeed).
 	FeedFetch func(ctx context.Context, address string, limit int64) ([]byte, error)
-	// subjects is what of each kind a sweep reads only in part was asked
-	// for (runtime.SweepRead), handed to Inventory.
+	// subjects is what of a kind was asked for by itself
+	// (runtime.SweepRead), handed to Inventory.
 	subjects map[string][]string
 	// Picture GETs an image of at most limit bytes: its kind and its bytes. Nil fetches over HTTPS.
 	Picture func(ctx context.Context, address string, limit int) (string, []byte, error)

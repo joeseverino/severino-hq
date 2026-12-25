@@ -22,6 +22,7 @@ lazy from hq.platform.application.url_query import with_query
 
 from ..action_links import offer, read_now
 from ..cadence import ControllerSweepCommand
+from ..derived_inputs import owed
 from ..derived_reads import serialize_check, serialize_measurement, tally
 from ..entity_links import EntityLink, entity_link
 from ..facts import records_for_connection
@@ -30,7 +31,7 @@ from ..json_schemas import as_written
 from ..posture import estate_inputs, posture
 from ..problems import problem_counts
 from ..projection import iso, page_of, projected, projection_scope
-from ..read_requests import forced_reads
+from ..read_requests import ASKED_OF
 from ..record_errors import RecordNotFound
 from ..records import saves as record_saves
 from ..records.saves import Later
@@ -378,14 +379,8 @@ class ConnectionsContext:
 def _pending_reads() -> tuple[dict[str, datetime], datetime | None]:
     """When each connection's read was asked for, and a pending read of everything."""
 
-    by_ref: dict[str, datetime] = {}
-    everything = None
-    for read in forced_reads():
-        if read.connection_ref:
-            by_ref[read.connection_ref] = read.requested_at
-        elif not read.kind:
-            everything = read.requested_at
-    return by_ref, everything
+    by_ref = {row.subject: row.asked_at for row in owed() if row.kind == ASKED_OF and row.asked_at}
+    return by_ref, by_ref.pop("", None)
 
 
 def _rows(

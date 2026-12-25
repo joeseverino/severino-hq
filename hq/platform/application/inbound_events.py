@@ -18,7 +18,7 @@ from pydantic import Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
 from hq.domains.control_plane.inbound_spec import FACT_TEXT, FACT_VALUES
-from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
+from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 from hq.domains.control_plane.observations.contract import ObservationRecord
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND, WORKFLOW_RUN_KIND, WorkflowRunRecord
@@ -201,17 +201,6 @@ def arrives_by(spec: InboundSpec) -> InboundSource:
     if not spec.path:
         return InboundSource.HOST
     return InboundSource.LOCAL if spec.sender == Sender.HOST else InboundSource.WORKER
-
-
-def told_since(kind: str, since: datetime) -> bool:
-    """Whether an event HQ took after ``since`` made ``kind`` due: how a kind
-    its reconcile reads, which no sweep answers an ask of, is read again."""
-
-    providers = [provider for provider, spec in INBOUND.items() if any(kind in kinds for kinds in spec.events.values())]
-    if not providers:
-        return False
-    told = InboundEvent.objects.filter(provider__in=providers, outcome=InboundOutcome.APPLIED, applied_at__gt=since)
-    return any(kind in reads for reads in told.values_list("reads", flat=True))
 
 
 @dataclass(frozen=True, slots=True)

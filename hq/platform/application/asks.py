@@ -21,31 +21,29 @@ from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import redirect
 from django.utils import timezone
 
-lazy from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ReadRequest
+lazy from hq.domains.control_plane.models import ApprovalRequest, ApprovalState
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 lazy from hq.domains.jobs.models import JobState
 
-from .derived_inputs import region
+from .derived_inputs import owed, region
 from .describe import Describe, listed
 from .labels import restates
 from .moments import Elapsed, Span
-from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .tone import Phrase, Tone, Toned
 from .ui import button_classes, ended
 lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
-lazy from .cadence import every_sweep
-lazy from .facts import stored_snapshots
+lazy from .cadence import controller_standing, every_sweep
+lazy from .facts import kinds_tried, stored_snapshots
 lazy from .held_answer import request_url, stands
-lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
+lazy from .read_requests import ASKED_OF, forced_kinds, read_request_lifetime, waits
 lazy from .record_errors import Refused
 lazy from .refusal_codes import Code
 lazy from .refusal_status import refusal_response
 lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
-lazy from .sweep_verdict import kinds_unchanged
 lazy from .web_writes import run_posted, scripted
 lazy from .work_runs import Problem, asked_operation
 
@@ -471,20 +469,15 @@ def asked_read(kinds: Iterable[str], asked: datetime, *, connection_ref: str = "
 
 def read_now_standing(url: str) -> Standing:
     """How the read a Read now control posting to ``url`` asks for stands, from
-    the requests it stores: under way while it is, failed with why until it is
+    the rows it moved: under way while it is, failed with why until it is
     asked again, and idle once it ended well, the page showing what it stored."""
 
     payload = read_now_payload(QueryDict(urlsplit(url).query))
     refs = cast(list[str], payload.get("connection_refs", []))
     kinds = cast(list[str], payload.get("kinds", []))
-    every = bool(payload.get("every_connection"))
-
-    def asks_for(ref: str, kind: str) -> bool:
-        if every:
-            return not ref and not kind
-        return (not kind and ref in refs) or (not ref and kind in kinds)
-
-    asked = max((at for ref, kind, at in _asked() if asks_for(ref, kind)), default=None)
+    whole = ("",) if payload.get("every_connection") else refs
+    named = {(ASKED_OF, ref) for ref in whole} | {(kind, "") for kind in kinds}
+    asked = max((row.asked_at for row in owed() if row.asked_at and (row.kind, row.subject) in named), default=None)
     if asked is None:
         return Standing()
     forced = (*kinds, *(kind for ref in refs for kind in forced_kinds(ref, "") or ()))
@@ -499,22 +492,12 @@ def _drawn(standing: Standing) -> Standing:
     return standing if standing.live or standing.state == FAILED else Standing()
 
 
-@projected
-def _asked() -> list[tuple[str, str, datetime]]:
-    """Every read a person asked for that the controller's sweep has not
-    settled, read once for every control a page draws: one past its wait
-    stands failed until then, or until it is asked again."""
-
-    found = ReadRequest.objects.filter(subject="")
-    return list(found.values_list("connection_ref", "kind", "requested_at"))
-
-
 def _untried(asked: datetime) -> Standing:
     """How a read asked for at ``asked``, and not yet answered, stands: under
     way once the controller has arrived since, waiting while one is due, and
     failed when none is arriving to take it."""
 
-    controller = ReadMoments.now().controller
+    controller = controller_standing()
     until = asked + read_request_lifetime()
     if controller.seen_at is not None and controller.seen_at > asked:
         return Standing(RUNNING, REFRESHING, since=asked, until=until)
@@ -526,14 +509,13 @@ def _untried(asked: datetime) -> Standing:
 def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str = "") -> Standing:
     """How a read the controller was asked for at ``asked`` stands.
 
-    Three stored facts decide it and nothing is asked of anyone: whether what
-    it forces was read since (``ReadMoments.answered``), and when the
-    controller last arrived.
+    Two stored facts decide it and nothing is asked of anyone: whether what
+    it reads is in (``read_requests.waits``), and when the controller last arrived.
     """
 
     # No kinds named is every kind a sweep reads.
     wanted = tuple(sorted(set(kinds))) or None
-    if not ReadMoments.now().answered(asked, wanted, connection_ref):
+    if waits(wanted or (), asked, connection_ref):
         if timezone.now() - asked > read_request_lifetime():
             return Standing(
                 FAILED,
@@ -560,6 +542,7 @@ def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str 
     ]
     if refused:
         return Standing(FAILED, ended(refused[0].phrase), since=asked)
-    unchanged = kinds_unchanged()
-    nothing_new = wanted and all(unchanged.get(kind, asked) > asked for kind in wanted)
+    tried = kinds_tried()
+    # Ended with no reading stored since: the pass had nothing newer.
+    nothing_new = wanted and all(tried.get(kind, asked) <= asked for kind in wanted)
     return Standing(DONE, UNCHANGED if nothing_new else REFRESHED, since=asked)

@@ -36,9 +36,9 @@ from django.db.models.functions import RowNumber
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import RuntimeRecord
-lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, ReadRequest
+lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 lazy from hq.domains.docs_index.models import DocumentationRecord
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_type_plural
+lazy from hq.platform.core.audit import READ_REQUEST_AUDIT_TYPE, ROUTINE_EVENTS, audited_labels, object_type_plural
 lazy from hq.platform.core.audit_words import called, message_of, operation_title, subject_reference, titled, who
 lazy from hq.platform.core.models import AuditLog, object_type_label
 lazy from hq.platform.core.tracing import chain_of
@@ -119,17 +119,6 @@ TOLD_BY: Mapping[str, tuple[str, ...]] = frozendict(
     {DEPLOYS: ("github.repository",), CONTAINERS: ("portainer.container",)}
 )
 EXTERNAL = frozenset(TOLD_BY)
-
-
-def read_request_type() -> str:
-    """What the log calls an ask for a fresh reading.
-
-    A person's or an agent's is recorded as it is asked and as it is
-    answered. Neither is a change to anything HQ manages, so the log leaves
-    them out until asked. What HQ asks of itself leaves no row.
-    """
-
-    return audited_labels()[ReadRequest]
 
 
 def source_of_event():
@@ -795,7 +784,7 @@ def _newest_of_each_kind(within: QuerySet, traces: Iterable[str]) -> QuerySet:
 def read_requests() -> Q:
     """The rows that are an ask for a fresh reading, as a filter."""
 
-    return Q(object_type=read_request_type())
+    return Q(object_type=READ_REQUEST_AUDIT_TYPE)
 
 
 def routine() -> Q:

@@ -16,7 +16,15 @@ lazy from hq.platform.application.ui import counted
 from ..provider_spec import SharedValue
 from .contract import ObservationRecord, ObservationSpec, Stamp
 from .join_keys import Address, MachineName, PublicKey
-from .portainer import CONTAINER_KIND, ENVIRONMENT_KIND, IMAGE_KIND, RUNTIME_KIND
+from .portainer import (
+    CONTAINER_KIND,
+    ENVIRONMENT_KIND,
+    IMAGE_KIND,
+    NETWORK_KIND,
+    RUNTIME_KIND,
+    STACK_KIND,
+    VOLUME_KIND,
+)
 
 
 class HostFirewallRecord(ObservationRecord):
@@ -749,10 +757,11 @@ OBSERVATIONS = (
 # with its result after a dot, and a container that changed, with Docker's
 # action after a dot.
 UNIT_JOB = "unit.job"
-# What a container's change on a machine makes due: the list, each one's
-# inspect and the images pulled, since a sweep of only the environments reads
-# none of them again.
-CONTAINER_CHANGED = (ENVIRONMENT_KIND, CONTAINER_KIND, RUNTIME_KIND, IMAGE_KIND)
+# What a container's change on a machine makes due: every reading of what a
+# machine's Docker holds, since a container comes with its networks, its
+# volumes and its project. Beside the list and each one's inspect the last
+# three cost two requests a machine and one for the projects.
+CONTAINER_CHANGED = (ENVIRONMENT_KIND, CONTAINER_KIND, RUNTIME_KIND, IMAGE_KIND, NETWORK_KIND, VOLUME_KIND, STACK_KIND)
 DOCKER_CONTAINER = "docker.container"
 # A job of the dependency run's unit that ended, told apart from any other so
 # its end reads the run's outcome at once (``controller/host/renovate.go``).

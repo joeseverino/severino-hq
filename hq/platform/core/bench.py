@@ -55,7 +55,7 @@ from hq.platform.core.models import AuditLog, ServerError
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.jobs.runner import SCHEDULER
-lazy from hq.platform.application import history, release_snapshots
+lazy from hq.platform.application import release_snapshots
 lazy from hq.platform.application.approvals import REQUEST
 lazy from hq.platform.application.facts import every_snapshot
 lazy from hq.platform.application.instance_rows import close_ended
@@ -63,7 +63,7 @@ lazy from hq.platform.application.instances import file_in
 lazy from hq.platform.application.inventory import READING_AUDIT_TYPE
 lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.core.attribution import own_operation
-lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE
+lazy from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, READ_REQUEST_AUDIT_TYPE
 lazy from hq.platform.core.database import optimize
 lazy from hq.platform.core.example_estate.work import release_readings
 
@@ -1015,7 +1015,7 @@ def _busy_log(user, cycles: int) -> None:
 
     now, rows, ids = timezone.now(), [], iter(range(10**9))
     step = timedelta(days=365) / cycles
-    reading, read_request = READING_AUDIT_TYPE, history.read_request_type()
+    reading, read_request = READING_AUDIT_TYPE, READ_REQUEST_AUDIT_TYPE
 
     def row(at, action, object_type, operation, trace, *, cause="", actor="controller", by=None, **metadata):
         rows.append(

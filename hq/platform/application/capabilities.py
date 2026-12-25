@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, with_config
 from pydantic_core import to_json
 
 from hq.platform.core import bindings
-from hq.platform.core.audit import Outcome, audit_connection, tallied, work_ended
+from hq.platform.core.audit import READ_REQUEST_AUDIT_TYPE, Outcome, audit_connection, tallied, work_ended
 from hq.platform.core.demo_mode import current_demo, demo_scope, showing_demo, stored_values
 from hq.platform.core.tracing import note, span
 lazy from hq.domains.control_plane.providers import PROVIDERS
@@ -57,7 +57,7 @@ from .security import (
     could_ever_hold,
     is_interactive,
 )
-lazy from . import agent_registry, automation_runs, history
+lazy from . import agent_registry, automation_runs
 lazy from .cadence import ringing
 lazy from .instances import filed_for, taken_by, unoffered
 lazy from .private_fields import NAME, Kind, private_in
@@ -801,7 +801,7 @@ def _run(
             # ran, under the row's operation, and how it ended. An ask for a
             # reading is filed with the other read requests.
             asks = spec.effect is Effect.READ_REQUEST
-            filed_under = history.read_request_type() if asks else CAPABILITY_AUDIT_TYPE
+            filed_under = READ_REQUEST_AUDIT_TYPE if asks else CAPABILITY_AUDIT_TYPE
             message = str(result.get("message") or "")
             work_ended(None, Outcome(message, filed_under=filed_under))
         # A press that ran settles every other request held for it in the

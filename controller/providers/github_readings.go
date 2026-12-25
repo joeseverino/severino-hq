@@ -122,7 +122,7 @@ func githubShare[T any](r *Registry, kind runtime.ResourceKind, records func(git
 
 // githubRepositories reads every repository the installations cover, a few at
 // once, each in full only when GitHub's change query says it moved since the
-// record HQ holds, or HQ's clock says its full read is due; the rest are
+// record HQ holds, or HQ says its full read is due or asked for; the rest are
 // carried, as one record of each kind that names only it. A repository that
 // cannot be read is refused alone, and carried where HQ holds it; every
 // repository refused is a refused read.
@@ -149,12 +149,10 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 		held[repository.Repository], order[repository.Repository] = repository, i
 	}
 	// Every pass probes every repository, so one whose event never arrived
-	// is read at the next. A pass told what to read, which is every pass of
-	// a kind events keep current that HQ's clock has not made due, reads in
-	// full what it names and what moved, and leaves the rest to that clock.
-	// A query that failed leaves every repository unknown, so each is read
+	// is read at the next. It reads in full what HQ was asked for, what moved,
+	// and what HQ's plan says is due. A query that failed leaves every repository unknown, so each is read
 	// in full, as far as the fuse allows.
-	asked, told := r.subjects[string(runtime.ResourceKindGitHubRepository)]
+	asked := r.subjects[string(runtime.ResourceKindGitHubRepository)]
 	fingerprints, _ := r.githubFingerprints(ctx, c, names)
 	records := make([]*githubRepositoryRead, len(names))
 	failures := make([]error, len(names))
@@ -180,7 +178,7 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 			moved = append(moved, i)
 			continue
 		}
-		if standing.Due && !told {
+		if standing.Due {
 			due = append(due, i)
 		}
 	}
