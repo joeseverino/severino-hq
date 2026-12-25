@@ -655,43 +655,39 @@ jobs:
       - if: failure()
         uses: ./.github/actions/gate-verdict
       - name: Publish
+        # The images this job built, or the ones its pull request proved: the
+        # same manifest under this commit's tag, so the tag names the digest
+        # that is signed. Only the host image carries `latest`, which follows
+        # main and nothing else. A pull request publishes an image so it can be
+        # checked and composed; it does not get to move the tag that says what
+        # the host currently is.
         id: publish
-        if: env.PROVEN == ''
         env:
           IMAGE: ${{ steps.build.outputs.image }}
           RUNNER_IMAGE: ${{ steps.build.outputs.runner }}
         run: |
           set -euo pipefail
-          runner=$(tools/pipeline/docker-image.sh push "$RUNNER_IMAGE")
-          echo "runner=$runner" >> "$GITHUB_OUTPUT"
-          digest=$(tools/pipeline/docker-image.sh push "$IMAGE")
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          # `latest` follows main and nothing else. A pull request publishes
-          # an image so it can be checked and composed; it does not get to move
-          # the tag that says what the host currently is.
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            docker tag "$IMAGE" "${IMAGE%:*}:latest"
-            tools/pipeline/docker-image.sh push "${IMAGE%:*}:latest"
+          if [ -n "$PROVEN" ]; then
+            tag="sha-${HEAD_SHA::12}"
+            runner=$(tools/pipeline/docker-image.sh promote "$PROVEN_RUNNER" "${PROVEN_RUNNER%@*}:$tag")
+            digest=$(tools/pipeline/docker-image.sh promote "$PROVEN" "${PROVEN%@*}:$tag" "${PROVEN%@*}:latest")
+          else
+            runner=$(tools/pipeline/docker-image.sh push "$RUNNER_IMAGE")
+            digest=$(tools/pipeline/docker-image.sh push "$IMAGE")
+            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+              docker tag "$IMAGE" "${IMAGE%:*}:latest"
+              tools/pipeline/docker-image.sh push "${IMAGE%:*}:latest"
+            fi
           fi
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       # Signed by digest, not by tag: a tag is a pointer somebody can move, and
       # a signature over a pointer proves nothing about what it points at now.
-      - name: Promote the images its pull request proved
-        # The same manifest under this commit's tag, so the tag names the
-        # digest that is signed. Only the host image carries `latest`.
-        id: promote
-        if: env.PROVEN != ''
-        run: |
-          set -euo pipefail
-          tag="sha-${HEAD_SHA::12}"
-          runner=$(tools/pipeline/docker-image.sh promote "$PROVEN_RUNNER" "${PROVEN_RUNNER%@*}:$tag")
-          digest=$(tools/pipeline/docker-image.sh promote "$PROVEN" "${PROVEN%@*}:$tag" "${PROVEN%@*}:latest")
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "runner=$runner" >> "$GITHUB_OUTPUT"
       - name: Sign
         # On a promotion too, since the pull request's signature is not main's.
         env:
-          DIGEST: ${{ steps.publish.outputs.digest || steps.promote.outputs.digest }}
-          RUNNER: ${{ steps.publish.outputs.runner || steps.promote.outputs.runner }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+          RUNNER: ${{ steps.publish.outputs.runner }}
         run: |
           set -euo pipefail
           for image in "$RUNNER" "$DIGEST"; do cosign sign --yes "$image"; done
@@ -703,8 +699,8 @@ jobs:
       # database for an SBOM.
       - name: Attest the SBOMs
         env:
-          DIGEST: ${{ steps.publish.outputs.digest || steps.promote.outputs.digest }}
-          RUNNER: ${{ steps.publish.outputs.runner || steps.promote.outputs.runner }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+          RUNNER: ${{ steps.publish.outputs.runner }}
         run: |
           set -euo pipefail
           for image in "$RUNNER" "$DIGEST"; do
