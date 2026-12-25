@@ -4,6 +4,8 @@
 #MISE hide=true
 #MISE depends=["image:build --runner-tag severino-hq-runner:ci-local"]
 #MISE depends_post=["image:docker stop"]
+# PLAYBOOK_HOST names the one host to run, fresh or upgraded, as CI gives each a
+# runner; both, one after the other, by default.
 set -eu
 # shellcheck source=tools/lib/local-registry.sh
 . ./tools/lib/local-registry.sh
@@ -50,12 +52,13 @@ HQ_RUNNER="$(local_registry_pin "${runner}" severino-hq-runner:molecule)"
 export HQ_IMAGE HQ_RUNNER
 
 # The upgrade starts from the release production runs.
-previous="$(production_images '' /runner)"
+previous=""
+[ "${PLAYBOOK_HOST:-upgraded}" != upgraded ] || previous="$(production_images '' /runner)"
 if [ -n "${previous}" ]; then
     # The two references, one a line.
     previous_image="$(local_registry_pin "${previous%%[[:space:]]*}" severino-hq-previous:molecule)"
     previous_runner="$(local_registry_pin "${previous##*[[:space:]]}" severino-hq-runner-previous:molecule)"
-else
+elif [ "${PLAYBOOK_HOST:-upgraded}" = upgraded ]; then
     echo "No release of HQ is live, so there is no upgrade to set up."
 fi
 
@@ -65,7 +68,9 @@ fi
 cd deploy/ansible
 failed=""
 [ -z "${left}" ] || uv run --group molecule molecule destroy
-if uv run --group molecule molecule test --destroy never; then
+if [ "${PLAYBOOK_HOST:-fresh}" != fresh ]; then
+    :
+elif uv run --group molecule molecule test --destroy never; then
     ../../tools/pipeline/host-boot-drill.sh || failed=" boot"
 else
     failed=" fresh"

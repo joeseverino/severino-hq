@@ -1,5 +1,5 @@
 flowchart TB
-    subgraph private["Extensions: separate repositories, each releasing itself"]
+    subgraph private["Extensions: a repository of their own, one package each"]
         direction LR
         a["extension A"]
         b["extension B"]
@@ -19,15 +19,15 @@ flowchart TB
     example -->|imports| sdk
     sdk -.->|re-exports host primitives| host
 
-    var["COMPOSITION_EXTENSIONS<br/>the installed set, supplied at composition<br/>time, never committed here"]
+    pin["composition/extensions.json<br/>one commit of their repository,<br/>which names none of them"]
     compose["compose.yml<br/>assembles and verifies one application"]
-    image[("Composed image<br/>host plus admitted extensions")]
+    image[("Composed image<br/>host plus the pinned extensions")]
 
-    a -->|signed wheel| compose
-    b -->|signed wheel| compose
-    c -->|signed wheel| compose
+    a -->|source| compose
+    b -->|source| compose
+    c -->|source| compose
     host -->|scanned image| compose
-    var --> compose
+    pin -->|by its hash| compose
     compose --> image
 
     classDef anchor stroke-width:2px;

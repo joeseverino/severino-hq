@@ -145,7 +145,7 @@ class RunView(RecordPageMixin, TemplateView):
         # playbook is adopted.
         adopted = not self.live and playbook in operation_registry()
         again = PageAction.of(Press(run["kind"], given={AGAIN: str(run["id"])}, variant=AGAIN)) if adopted else None
-        return tuple(action for action in (apply_action(run), again, cancel) if action is not None)
+        return tuple(action for action in (apply_action(run, self.work), again, cancel) if action is not None)
 
     @cached_property
     def work(self):

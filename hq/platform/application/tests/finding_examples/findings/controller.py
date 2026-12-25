@@ -29,9 +29,8 @@ FORGET = "infrastructure.connection.remove"
 DELIVERY = "github.delivery"
 DELIVERED = {
     "repository": "example/host",
-    "workflow": ".github/workflows/compose.yml",
     "branch": "main",
-    "production": "Every extension's latest admission, confirmed on GitHub",
+    "production": "Every extension at the commit main pins, confirmed on GitHub",
 }
 UNCONFIRMED = "example.alpha: aaaaaaa is live, not yet confirmed on GitHub"
 DRIFTED = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "It answers 10.0.0.99."}]
@@ -455,7 +454,7 @@ EXAMPLES = (
             replace(
                 delivery_findings.FAILED,
                 given=lambda: (delivery_findings.FAILED.given(), reconciled()),
-                raises=(on("HQ deploys", "example.alpha: bbbbbbb is approved, production still runs aaaaaaa"),),
+                raises=(on("HQ deploys", "example.alpha: bbbbbbb is pinned, production still runs aaaaaaa"),),
             ),
             # Beneath the finding of the place that could not be reached, or of the unit that failed.
             replace(

@@ -42,7 +42,6 @@ class CodeIdentityTests(SimpleTestCase):
             version="1.2.3",
             distribution="example-notes",
             source_repository="example/example-notes",
-            source_workflow=".github/workflows/admit-plugin.yml",
             api_version=PLUGIN_API_VERSION,
             integration_provider=f"{PACKAGE}.plugin:integration",
         )

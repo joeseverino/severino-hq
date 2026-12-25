@@ -53,6 +53,11 @@ fi
 if ! grep -qE '^Ran [0-9]+ tests? in' "$output"; then
   # Only the exception's type: its message can name an extension's app or model.
   raised="$(grep -E '^[A-Za-z_.]+(Error|Exception|Configured)\b' "$output" | tail -1 | cut -d: -f1 || true)"
-  echo "::error title=Composed suite did not run::The composed suite did not run: ${raised:-the image did not start it}; ${full}."
+  # Django says how many tests it found before it runs the first.
+  if grep -qE '^Found [0-9]+ test' "$output"; then
+    echo "::error title=Composed suite stopped::The composed suite stopped before its result: ${raised:-no error was printed}; ${full}."
+  else
+    echo "::error title=Composed suite did not run::The composed suite did not run: ${raised:-the image did not start it}; ${full}."
+  fi
 fi
 exit "$status"

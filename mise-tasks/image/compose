@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Compose a built host image with this checkout's extension set, as Compose builds a pull request's candidate"
+#MISE description="Compose a built host image with this checkout's extension set, for a run here"
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends_post=["image:docker stop"]
@@ -8,10 +8,9 @@
 #USAGE flag "--context <tree>" help="The tree whose composition/Dockerfile and compose_plugins compose it, this checkout by default; a base's worktree composes as that commit's release did"
 #USAGE example "mise run image:build --tag severino-hq:here && mise run image:compose --host severino-hq:here --tag severino-hq:here-composed" header="Build and compose this checkout"
 
-# Compose's "Stage the candidate" and "Build the candidate image" steps
-# (.github/workflows/compose.yml), run on the extension set this checkout
-# composes: each package HQ_LOCAL_PYTHONPATH imports from is built into a
-# wheel, as extension-branches.sh builds a branch's, and the context tree's
+# What Compose (.github/workflows/compose.yml) builds of the pinned extensions,
+# run on the extension set this checkout composes: each package
+# HQ_LOCAL_PYTHONPATH imports from is built into a wheel, and the context tree's
 # own compose_plugins stages them. The build context is a directory of its
 # own holding only what composition/Dockerfile copies, so no checkout gains
 # a build/ it does not ignore.

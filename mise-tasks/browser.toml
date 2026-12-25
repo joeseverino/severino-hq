@@ -58,12 +58,11 @@ vars.labels = "tools.browser.catalog_layout.ScriptedCatalogLayoutTests"
 # left main): every catalog entry and
 # estate page shot there and here at a phone's, a laptop's and a wide
 # window's width, each shot that differs listed with both sides
-# (tools/look/changed.py). The base is drawn once and kept in var/look-base
-# (tools/look/kept.py), which CI carries from main to every pull request.
+# (tools/look/changed.py).
 # A report, read before layout work is called done: it fails nothing, since a
 # change may mean to move a layout, and a page the look could not draw is said
 # in its log and judged by the other legs.
 ["browser:changes"]
 description = "Every catalog entry and estate page shot here and at CHECK_BASE, listing each shot that draws differently: the Browser changes job's report"
 hide = true
-run = 'base=${CHECK_BASE:-$(uv run python -m tools.gate.forks)} && mise run dev:look --base "$base" --keep-base var/look-base --only-shots --widths 390,1000,1435 catalog/all estate/all'
+run = 'base=${CHECK_BASE:-$(uv run python -m tools.gate.forks)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'

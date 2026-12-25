@@ -304,7 +304,7 @@ func (e FailureClass) Valid() bool {
 
 // Defines values for GitHubDeliveryProduction.
 const (
-	GitHubDeliveryProductionCurrent GitHubDeliveryProduction = "Every extension's latest admission, confirmed on GitHub"
+	GitHubDeliveryProductionCurrent GitHubDeliveryProduction = "Every extension at the commit main pins, confirmed on GitHub"
 )
 
 // Valid indicates whether the value is a known member of the GitHubDeliveryProduction enum.
@@ -2197,7 +2197,7 @@ type AdGuardRewriteStatus struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// AdmittedExtension One admitted extension's source, from the plugin lock the image carries.
+// AdmittedExtension One extension's source, from the plugin lock the image carries.
 type AdmittedExtension struct {
 	Plugin string `json:"plugin"`
 
@@ -2206,9 +2206,6 @@ type AdmittedExtension struct {
 
 	// SourceRepository owner/name of the repository the extension is built from.
 	SourceRepository string `json:"source_repository"`
-
-	// SourceWorkflow The workflow whose successful run on main admits it.
-	SourceWorkflow string `json:"source_workflow"`
 }
 
 // AnalyticsPlan defines model for AnalyticsPlan.
@@ -2853,7 +2850,7 @@ type ControllerRegistry struct {
 	// Enrolled Kinds that act through a key the controller holds, registered at the provider by hand, with no connection between.
 	Enrolled []ResourceKind `json:"enrolled"`
 
-	// Extensions Each admitted extension the running image composes, which delivery follows.
+	// Extensions Each extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
 
 	// GithubProfiles Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.
@@ -2910,9 +2907,9 @@ type ControllerReport struct {
 	Success bool `json:"success"`
 }
 
-// DeliveredExtension One extension's running and latest admitted commits, and where its delivery stands: “stage“ in words, “stage_state“ as HQ reads it, None for one production already runs.
+// DeliveredExtension The commit of one extension production runs and the one main pins, and where its delivery stands: “stage“ in words, “stage_state“ as HQ reads it, None for one production already runs.
 type DeliveredExtension struct {
-	Admitted   string  `json:"admitted"`
+	Pinned     string  `json:"pinned"`
 	Plugin     string  `json:"plugin"`
 	RunURL     string  `json:"run_url"`
 	Running    string  `json:"running"`
@@ -3027,21 +3024,20 @@ type GitHubAppsHeld struct {
 	History       []MainCommit   `json:"history"`
 }
 
-// GitHubDeliveryProduction What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.
+// GitHubDeliveryProduction What a github.delivery record says of production once it runs the commit main pins. Until then it says what stands between.
 type GitHubDeliveryProduction string
 
-// GitHubDeliveryRecord What production runs of each extension, against its latest admission.
+// GitHubDeliveryRecord What production runs of each extension, against the commit main pins.
 type GitHubDeliveryRecord struct {
 	Branch     string               `json:"branch"`
 	Extensions []DeliveredExtension `json:"extensions"`
 	Production string               `json:"production"`
 	Repository string               `json:"repository"`
-	Workflow   string               `json:"workflow"`
 }
 
-// GitHubDeliverySpec The repository and workflow that deploy HQ, which HQ checks production against.
+// GitHubDeliverySpec The repository that deploys HQ, which HQ checks production against.
 type GitHubDeliverySpec struct {
-	// Branch The branch the workflow deploys from.
+	// Branch The branch HQ is deployed from.
 	Branch string `json:"branch"`
 
 	// Production What production must match.
@@ -3049,9 +3045,6 @@ type GitHubDeliverySpec struct {
 
 	// Repository The repository whose deploy workflow deploys HQ.
 	Repository string `json:"repository"`
-
-	// Workflow The workflow file, in the repository, that deploys HQ.
-	Workflow string `json:"workflow"`
 }
 
 // GitHubDependencyRunRecord One account's update run: what root reported of it, never its log.
@@ -3269,7 +3262,6 @@ type GitHubRepositoryRecord struct {
 	Access            *RepositoryAccess         `json:"access,omitempty"`
 	Alerts            map[string]map[string]int `json:"alerts"`
 	Archived          bool                      `json:"archived"`
-	Artifacts         []RunArtifact             `json:"artifacts"`
 	CalledWorkflows   *[]string                 `json:"called_workflows,omitempty"`
 	Carried           bool                      `json:"carried"`
 	CheckRuns         []CheckRun                `json:"check_runs"`
@@ -3544,7 +3536,7 @@ type HostRebootRecord struct {
 	Since string `json:"since"`
 }
 
-// HostRehearsalRecord The last release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost, the host.rehearsal reading's one record. Root keeps it for itself (“controller/host/rehearse.go“) and prints the Deploy job's verdict line from it, and the launcher gives the controller a copy.
+// HostRehearsalRecord A release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost. Root keeps the last one's for itself (“controller/host/rehearse.go“), beside that of the release production runs, which one that is never approved leaves as it was, and prints the job's verdict line from it. The launcher gives the controller a copy.
 type HostRehearsalRecord struct {
 	// Checks Each check it ran, in the order it ran them.
 	Checks []RehearsedCheck `json:"checks"`
@@ -3581,6 +3573,9 @@ type HostRehearsalRecord struct {
 
 	// Revision The release's commit.
 	Revision string `json:"revision"`
+
+	// Whole Whether it is the approved deploy's, every check of it, which alone refuses the release; otherwise it is the half run before anyone is asked.
+	Whole bool `json:"whole"`
 }
 
 // HostRehearsalRecordResult Whether it is under way, passed or failed.
@@ -4810,12 +4805,6 @@ type ResourceAction string
 // ResourceKind Every kind of resource or reading HQ's provider registry declares.
 type ResourceKind string
 
-// RunArtifact The last to lapse of the artifacts a repository's runs uploaded under one name.
-type RunArtifact struct {
-	ExpiresAt string `json:"expires_at"`
-	Name      string `json:"name"`
-}
-
 // RunEvent One task on one machine: started while it is under way, else how it ended.
 type RunEvent struct {
 	// Data The task's message as JSON when it said data rather than words, with message empty; empty when it said words or nothing.
@@ -4825,7 +4814,10 @@ type RunEvent struct {
 
 	// Outcome How the task ended on its machine, or started while it is under way: refused where the machine answered and refused the login's key, unreachable where it could not be reached at all.
 	Outcome RunEventOutcome `json:"outcome"`
-	Task    string          `json:"task"`
+
+	// RanFor The machine the task ran for, where it was delegated to host; left out of any other, and of one under way, which Ansible starts under the machine it runs for.
+	RanFor string `json:"ran_for,omitempty"`
+	Task   string `json:"task"`
 
 	// Warnings Each warning Ansible gave of the task, each in one line; empty when it gave none.
 	Warnings []string `json:"warnings"`

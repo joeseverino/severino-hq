@@ -16,13 +16,11 @@ repository must change. Three kinds exist:
 | :--- | :--- | :--- |
 | The repository `hq-host deploy` accepts: its composition `ghcr.io/<owner>/<repo>/composition`, signed by its Compose workflow on `main` | nowhere by hand: CI builds `hq-host` with `HQ_SOURCE` from `github.repository` (`BuildSource` in [`controller/host/deploy.go`](../controller/host/deploy.go)) | `hq-host deploy`, which refuses any other image; a build without a source deploys nothing |
 | The Go module path, `github.com/<owner>/<repo>` | [`go.mod`](../go.mod) and every import under `controller/` | the Go build |
-| The Cordon repository and commit | `repository:` in `.github/actions/admit-plugin/action.yml` and `.github/workflows/compose.yml`; `CORDON_COMMIT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | extension admission and Compose |
-| The host repository extensions are checked against | `HOST_REPOSITORY` in `.github/workflows/plugin-checks.yml` | an extension's checks |
 | The failure-log recipient (an age public key) | `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `tools/pipeline/seal-failure-logs.sh` ([Deployment](Deployment.md#when-a-run-fails)) |
 | The controller's failure-log recipient (an age public key), optional | the repository variable `FAILURE_LOG_CONTROLLER_RECIPIENT`, its identity the GitHub App connection's `failure_log_identity` | `tools/pipeline/seal-failure-logs.sh`, and the controller's read of why a job failed |
-| The runner label, `severino-hq` | `runs-on` of the Deploy job in `.github/workflows/deploy.yml` | Deploy |
+| The runner label, `severino-hq` | `runs-on` of the Rehearse and Deploy jobs in `.github/workflows/deploy.yml` | Deploy |
 | The required check, **Ready** | the `ready` job's name in `.github/workflows/ci.yml` | the ruleset's required check |
-| The extension check, **Severino HQ · Production** | the admission action and the controller (`controller/providers/github_delivery.go`) | an extension's commit |
+| The extension check, **Severino HQ · Production** | the controller (`controller/providers/github_delivery.go`) | the extensions' pinned commit |
 | The site name | `SEVERINO_SITE_NAME` (default in `hq/config/settings.py`) | page titles and the header |
 | The repository and the public demo addresses | `REPOSITORY` and `DEMO` in [`hq/platform/core/source.py`](../hq/platform/core/source.py) | the outbound `User-Agent` (`USER_AGENT` in `hq/platform/application/http_read.py`), the demo's About panel, the inbound Worker's pages and the links to the source |
 
@@ -44,10 +42,10 @@ fork changes them in every place listed.
 
 | Value | Where | Read by |
 | :--- | :--- | :--- |
-| `HQ_APP_KEY`, `HQ_APP_CLIENT_ID` | repository secrets, set by `mise run wire-github-app` | CI's Release and Compose: reading admissions and starting the next workflow |
-| `COMPOSITION_EXTENSIONS` | repository secret: JSON in the shape of [`composition/extensions.json`](../composition/extensions.json) | Compose: which extensions to compose, and whose signatures to trust |
-| The `production` environment, with required reviewers | repository environments | Deploy's approval |
-| The `admission` environment on each extension, `main` only, holding `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` | each extension's settings, set by `mise run wire-github-app` | an admission starting Compose |
+| The `hq-app` environment, `main` only, holding `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` | set by `mise run wire-github-app` | CI starting Deploy, Deploy recording where a release stands, Renovate |
+| `EXTENSIONS_REPOSITORY`, `EXTENSIONS_DEPLOY_KEY` | repository secrets, set by `mise run wire-github-app --extensions` | Compose, and Renovate's workflow for the commit to pin next: the repository of the extensions, and a deploy key that only reads it |
+| The extensions' commit, or `""` for the host alone | [`composition/extensions.json`](../composition/extensions.json), moved by Renovate, or by `mise run extensions:pin` | Compose |
+| The `production` environment, `main` only, with required reviewers, holding the same two | repository environments; the secrets set by `mise run wire-github-app` | Deploy's approval |
 | HQ's GitHub App: the permissions in [`deploy/github-apps.json`](../deploy/github-apps.json), installed on the host and every extension, its webhook the inbound-events Worker's github route | the account's app settings; the webhook set by `mise run wire-github-app --webhook-secret` ([Install](Install.md#12-hear-providers-events)) | everything above, and the controller |
 | The `inbound-worker` environment, deploying from `main` alone, holding `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `HQ_INBOUND_HOSTNAME` | the repository's settings ([Install](Install.md#12-hear-providers-events)) | Deploy Worker |
 | A `main` ruleset requiring **Ready** from GitHub Actions, with code scanning holding a merge on a CodeQL alert | repository rules | merges |
@@ -89,6 +87,4 @@ the connections can see.
 - `Documentation=` in `deploy/systemd/*`: the repository URL.
 - The controller's outbound `User-Agent`, `nwsUserAgent` in
   `controller/providers/glance.go`, which `github_profile.go` reuses.
-- [`tools/pipeline/admission_policy.py`](../tools/pipeline/admission_policy.py):
-  `host`, then `mise run fix`, which writes `policy/plugin-admission-v1.json`.
 - [`LICENSE`](../LICENSE): the copyright holder.

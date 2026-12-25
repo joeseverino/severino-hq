@@ -4,10 +4,10 @@ from datetime import timedelta
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.host import REHEARSAL_KIND
-from hq.domains.control_plane.provider_adapters.github import COMPOSE_WORKFLOW, CURRENT, KIND
+from hq.domains.control_plane.provider_adapters.github import CURRENT, KIND
 from hq.platform.core.testing import declare
 
-from ...deploy_outcomes import DEPLOYING, declared, standings
+from ...deploy_outcomes import AWAITING, DEPLOYING, NOT_APPROVED, declared, standings
 from ...github_estate_testing import check_runs
 from ...tone import Tone
 from . import Example, Examples, Raised, Says, ago
@@ -20,13 +20,13 @@ STALLED = timedelta(hours=2)
 
 
 def delivered(stage: str, state: str, behind_for: timedelta = timedelta(minutes=1)) -> None:
-    """A delivery whose approved commit production does not run yet, at ``stage`` as the controller words
+    """A delivery whose pinned commit production does not run yet, at ``stage`` as the controller words
     it and ``state`` as it decides it."""
 
     declare(
         "delivery",
         KIND,
-        {"repository": "example/host", "workflow": COMPOSE_WORKFLOW, "branch": "main", "production": CURRENT},
+        {"repository": "example/host", "branch": "main", "production": CURRENT},
         generation=1,
         observed_generation=1,
         last_observed_at=timezone.now(),
@@ -35,7 +35,7 @@ def delivered(stage: str, state: str, behind_for: timedelta = timedelta(minutes=
                 {
                     "plugin": "example.alpha",
                     "running": ("b" if stage == LIVE_STAGE else "a") * 40,
-                    "admitted": "b" * 40,
+                    "pinned": "b" * 40,
                     "stage": stage,
                     "stage_state": state,
                     "run_url": RUN,
@@ -47,7 +47,7 @@ def delivered(stage: str, state: str, behind_for: timedelta = timedelta(minutes=
                 "type": "Degraded",
                 "status": True,
                 "reason": "NotDelivered",
-                "message": f"example.alpha: bbbbbbb is approved, production still runs aaaaaaa. {stage}.",
+                "message": f"example.alpha: bbbbbbb is pinned, production still runs aaaaaaa. {stage}.",
                 "since": (timezone.now() - behind_for).isoformat(),
             }
         ],
@@ -58,15 +58,18 @@ def delivery(stage: str, state: str, **said) -> Example:
     return Example(readings={KIND: ()}, given=lambda: delivered(stage, state, **said))
 
 
-def rehearsed(result: str, *, failing: bool = False, outcome: str = "") -> Example:
-    """Production's deploy of a host image under way, nothing behind on the
-    delivery, its rehearsal standing as ``result`` says; ``failing``, its
-    run failing the repository's main, as GitHub reads the run on its head;
-    ``outcome``, the end it reported (deploy/outcomes.json)."""
+def rehearsed(
+    result: str, *, failing: bool = False, outcome: str = "", standing: str = DEPLOYING, stage: str = LIVE_STAGE
+) -> Example:
+    """Production's deploy of a host image at ``standing``, its rehearsal
+    standing as ``result`` says; ``failing``, its run failing the repository's
+    main, as GitHub reads the run on its head; ``outcome``, the end it
+    reported (deploy/outcomes.json); ``stage``, what the delivery says of an
+    extension behind, where one is."""
 
     image = f"ghcr.io/example/host@sha256:{'c' * 64}"
-    # Approved: its run marked the deploy begun, as the Deploy workflow does.
-    began = {**standings()[DEPLOYING], "state_at": ago(minutes=4)}
+    # As the Deploy workflow marks it: waiting, then approved and begun.
+    began = {**standings()[standing], "state_at": ago(minutes=4)}
     deploy = {"environment": "production", "sha": "c" * 40, "image": image, "created_at": ago(minutes=5), "url": RUN}
     deploy |= began
     if outcome:
@@ -82,9 +85,10 @@ def rehearsed(result: str, *, failing: bool = False, outcome: str = "") -> Examp
         record["check_runs"] = check_runs(Deploy="failure")
     checks = [{"name": "migrate", "outcome": "failed,4", "held": False}] if result == "fail" else []
     rehearsal = {"revision": "c" * 40, "image": image, "result": result, "checks": checks}
+    rehearsal["whole"] = standing == DEPLOYING
     return Example(
         readings={KIND: (), "github.repository": (record,), REHEARSAL_KIND: (rehearsal,)},
-        given=lambda: delivered(LIVE_STAGE, ""),
+        given=lambda: delivered(stage, "" if stage == LIVE_STAGE else "ended"),
     )
 
 
@@ -99,10 +103,10 @@ def deploy(claim: str, *, severity: Tone | None = None) -> Raised:
     return Raised((f"HQ deploys: {claim}", claim), severity=severity, notice=None if severity else "b" * 40)
 
 
-RUNNING = delivery("Compose run 9 is running", "running")
+RUNNING = delivery("CI run 9 is running", "running")
 WAITING = delivery("Deploy run 9 is waiting for approval", "waiting")
 LIVE = delivery(LIVE_STAGE, "")
-FAILED = delivery("Compose run 9 failed", "failed")
+FAILED = delivery("CI run 9 failed", "failed")
 
 EXAMPLES = (
     Examples(
@@ -113,7 +117,7 @@ EXAMPLES = (
             # A run that failed, and one on its way for longer than a deploy takes, are problems rather than news.
             raising(FAILED, deploy("Compose failed", severity=Tone.SERIOUS)),
             raising(
-                delivery("Compose run 9 is running", "running", behind_for=STALLED),
+                delivery("CI run 9 is running", "running", behind_for=STALLED),
                 deploy("Compose stalled", severity=Tone.SERIOUS),
             ),
             # A rehearsal that refused the release, which leaves the deploy behind it waiting.
@@ -126,7 +130,15 @@ EXAMPLES = (
             # A deploy that ended without going live is its step failing, said once.
             raising(rehearsed("pass", outcome="not-deployed"), deploy("Deploy failed", severity=Tone.SERIOUS)),
         ),
-        quiet=(WAITING, LIVE),
+        quiet=(
+            WAITING,
+            LIVE,
+            # A failure before anyone is asked refuses nothing: the approval is still theirs, and the deploy rehearses again.
+            rehearsed("fail", standing=AWAITING),
+            # A release turned down, or superseded, is no failed deploy, whatever its run's end reads as.
+            rehearsed("pass", standing=AWAITING, outcome=NOT_APPROVED),
+            rehearsed("pass", standing=AWAITING, outcome=NOT_APPROVED, stage="Deploy run 9 ended without deploying it"),
+        ),
         # GitHub says the deploy runs whatever its rehearsal found.
         unread=frozenset({"host.rehearsal"}),
     ),

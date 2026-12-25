@@ -59,11 +59,9 @@ class HeadApplyTests(TestCase):
         return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, **filters).order_by("created_at")
 
     def swept(self):
-        from ..automation_sources import PREVIEW_HEAD, preview_heads
+        from ..automation_sources import preview_heads
 
-        hq = internal_principal("controller")
-        with bindings.audit_operation(operation=PREVIEW_HEAD, principal=hq):
-            preview_heads(principal=hq)
+        preview_heads()
 
     def worked(self, *, stated, success=True):
         claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
@@ -116,7 +114,7 @@ class HeadApplyTests(TestCase):
         preview = self.worked(stated=recap(1))
 
         self.apply(preview)
-        self.apply(preview, key="example-apply-again")
+        self.assertFalse(self.apply(preview, key="example-apply-again")["ok"], "its head is applied once")
 
         applied = self.runs().exclude(input__has_key="check").get()
         self.assertEqual((applied.input["parameters"], applied.input["hosts"]), ({"revision": HEAD}, [APP]))

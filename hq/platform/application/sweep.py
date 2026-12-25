@@ -42,7 +42,7 @@ lazy from . import (
     release_snapshots,
     sweep_verdict,
 )
-lazy from .automation_sources import PREVIEW_HEAD, SCAN, preview_heads, scan_when_due
+lazy from .automation_sources import SCAN, preview_heads, scan_when_due
 lazy from .first_seen import look_due
 lazy from .instance_rows import close_ended
 lazy from .public_registry import list_subjects
@@ -100,8 +100,7 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
         with bindings.audit_operation(operation=SCAN, principal=principal):
             serialized(partial(scan_when_due, principal=principal))
         # And a playbook that previews each head is previewed at a new one.
-        with bindings.audit_operation(operation=PREVIEW_HEAD, principal=principal):
-            serialized(partial(preview_heads, principal=principal))
+        serialized(preview_heads)
     # A fix whose checks a read of its pull request holds passed is previewed,
     # as the person who pressed it.
     if PULL_REQUEST_KIND in payload:

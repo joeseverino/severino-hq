@@ -15,6 +15,7 @@ def _event(
     outcome: str,
     *,
     host: str = "example-01",
+    ran_for: str = "",
     message: str = "",
     warnings: tuple[str, ...] = (),
     data: str = "",
@@ -23,6 +24,7 @@ def _event(
 
     return {
         "host": host,
+        "ran_for": ran_for,
         "task": task,
         "outcome": outcome,
         "message": message,
@@ -54,6 +56,7 @@ def _example_runs() -> tuple[tuple[str, JobState, str, RunEvidence], ...]:
                         data='{"listen": 8080, "names": ["cache.example.com", "www.example.com"]}',
                     ),
                     _event("Check the example cache", "ok", host="example-02"),
+                    _event("Drain the example service", "ok", host="example-03", ran_for="example-02"),
                     _event(
                         "Find the example cache's files",
                         "ok",

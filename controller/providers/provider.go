@@ -154,7 +154,7 @@ type Registry struct {
 	TailnetURL string
 	// ControllerID names this installation; empty uses HQ_CONTROLLER_ID or the host name.
 	ControllerID string
-	// Extensions is each admitted extension the running image composes, from HQ's registry.
+	// Extensions is each extension the running image composes, from HQ's registry.
 	Extensions []runtime.AdmittedExtension
 	// Profiles is whose public GitHub profile to read and whether it is due, from HQ's registry.
 	Profiles runtime.GitHubProfilePlan

@@ -19,7 +19,7 @@ from django.utils import timezone
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import to_jsonable_python
 
-from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ManagedResource
+from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ManagedResource, OperationRequest
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.demo_mode import stored_values
 lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
@@ -63,12 +63,13 @@ lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .instance_rows import close_ended, newest
-lazy from .instances import file_in, flow_of, unoffered, workflow_of
+lazy from .instances import file_in, flow_of, one_flow, unoffered, workflow_of
 lazy from .integration_specs import capability_fields
 lazy from .labels import dotted
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
 lazy from .role_choices import Role
+lazy from .sequences import named
 lazy from .ui import counted, ended
 
 if TYPE_CHECKING:
@@ -170,9 +171,10 @@ def hold_for_approval(
     caller that may not do this at all is told so, and a malformed request is
     still malformed, rather than either becoming a decision for somebody to read.
     What it is about is read from ``command``; ``payload`` is kept to replay.
-    It is a step of the instance ``filed`` answers as it is held, never
-    later, and that is asked only of a new request: a repeat is the request
-    already waiting, whose instance may offer no second one.
+    It is a step of the instance ``filed`` or its own change
+    (``Change.flow``) answers as it is held, never later, and that is asked
+    only of a new request: a repeat is the request already waiting, whose
+    instance may offer no second one.
     """
 
     # Every non-interactive adapter runs a capability through the one runner,
@@ -200,7 +202,7 @@ def hold_for_approval(
         # and creates nothing new but the key its retry may come under.
         ApprovalRequest.objects.filter(pk=existing.pk).update(asked_under={**existing.asked_under, **asked_under})
         return _awaiting(existing, repeated=True)
-    flow = filed()
+    flow = one_flow(filed(), subject.flow)
     if (refused := unoffered(spec.name, named, principal)) is not None:
         raise HostRefusal(refused)
     outstanding = ApprovalRequest.objects.filter(
@@ -803,22 +805,32 @@ def change_asked(spec, command: Any, target: Any, *, drawn: bool = False) -> Cha
 
 
 def overtake(capability: str, command: Any, filed: Flow | None, result: Mapping[str, Any], *, by: Principal) -> None:
-    """Settle stale every other request held for ``capability`` in the
-    workflow instance ``filed`` names, now that a call of it ran there (a
-    person's own press, or another request approved, ``by``): what each asks
-    is under way without it, so nobody is asked to decide it. Its note names
-    the work that overtook it, and its asker hears ``stale``. A preview
-    (``CHECK``) does nothing a request asked for, so it overtakes none."""
+    """Settle stale every other request whose step a call of ``capability``
+    took (a person's own press, or another request approved, ``by``): each
+    held for it in the workflow instance the call's work is in, else the one
+    ``filed`` names, and each that instance no longer needs, whichever
+    command it asks (``SequenceSpec.awaits``). What each asks is under way
+    without it, so nobody is asked to decide it. Its note names the work that
+    overtook it, and its asker hears ``stale``. A preview (``CHECK``) does
+    nothing a request asked for, so it overtakes none."""
 
-    if filed is None or getattr(command, CHECK, False):
+    if getattr(command, CHECK, False):
         return
-    row = newest(filed.sequence, filed.key)
-    waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, capability=capability)
-    overtaken = waiting.filter(instance=row).exclude(pk__in=[by.approval] if by.approval else []) if row else ()
-    work = (result.get("operation") or {}).get("url") or ""
-    note = ended(dotted("Its step's work started without it", work))
-    for held in overtaken:
-        _settle(held, ApprovalRequest.State.STALE, note, operation=OVERTAKE, principal=internal_principal("approvals"))
+    asked = result.get("operation") or {}
+    work = OperationRequest.objects.filter(pk=asked["id"]).select_related("instance").first() if asked else None
+    row = work.instance if work is not None else None
+    if row is None and filed is not None:
+        row = newest(filed.sequence, filed.key)
+    spec = named(row.workflow) if row is not None else None
+    if row is None or spec is None:
+        return
+    note = ended(dotted("Its step's work started without it", asked.get("url") or ""))
+    waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, instance=row)
+    for held in waiting.exclude(pk__in=[by.approval] if by.approval else []):
+        if held.capability == capability or not spec.awaits(row, held):
+            _settle(
+                held, ApprovalRequest.State.STALE, note, operation=OVERTAKE, principal=internal_principal("approvals")
+            )
 
 
 def moved(held: ApprovalRequest, spec, command: Any, *, drawn: bool = False) -> bool:

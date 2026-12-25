@@ -158,6 +158,13 @@ _REVIEW_WAITS = {
 }
 
 
+# What GitHub would refuse a merge for, whatever its checks: MergeStateStatus's
+# dirty, "The merge commit cannot be cleanly created", and blocked and draft,
+# "The merge is blocked". Its behind is a refusal only where a rule requires
+# the branch up to date, which HQ does not read.
+type Unmergeable = Literal["", "conflicts", "draft", "review", "blocked"]
+
+
 class PullRequestRecord(ObservationRecord):
     """One open pull request. ``check_runs`` is every check on its head, none
     where ``pull_states`` is refused, ``failures`` why the failing ones
@@ -218,3 +225,17 @@ class PullRequestRecord(ObservationRecord):
         if self.mergeable_state == "blocked" and (review or self.draft or checks in ("failure", "pending")):
             merge = ""
         return tuple(filter(None, (merge.format(base=self.base_branch or "its base branch"), review)))
+
+    def unmergeable(self, checks: str) -> Unmergeable:
+        """What GitHub would refuse to merge it for as it stands, "" where it
+        would merge it, or where its ``checks`` as they stand say why not."""
+
+        if self.mergeable_state == "dirty":
+            return "conflicts"
+        if checks in ("failure", "pending"):
+            return ""
+        if self.draft or self.mergeable_state == "draft":
+            return "draft"
+        if self.mergeable_state != "blocked":
+            return ""
+        return "review" if self.review_state in ("review_required", "changes_requested") else "blocked"

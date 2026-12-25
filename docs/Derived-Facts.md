@@ -1017,7 +1017,7 @@ by compose-go, the loader Docker Compose uses, from those files alone. An
 image that needs a variable only the host sets leaves its app unread, never
 blank. It also holds branch rules,
 environments, runners,
-alert counts by severity, admission artifacts, who has access (collaborators,
+alert counts by severity, who has access (collaborators,
 deploy keys, the default workflow token, Actions settings), and the names of
 its Actions variables. Each part is refused on its own where the repository's
 plan offers none, and says so.
@@ -1075,8 +1075,7 @@ carries (`run`), say how it stands.
 
 `hq.platform.application.github_estate` joins a project to its repository by
 URL and queues what waits on a person: a deploy held for approval, a failing
-default branch, a deploy that refused an unsigned image, serious alerts, an
-admission about to lapse. A leaked credential counts as serious whatever its
+default branch, a deploy that refused an unsigned image, serious alerts. A leaked credential counts as serious whatever its
 scanner calls it, since anyone who reads the code can use it. An alert item
 links to GitHub's list for each part holding alerts (code scanning,
 Dependabot, secret scanning; `ALERT_PAGES`), the worst first.

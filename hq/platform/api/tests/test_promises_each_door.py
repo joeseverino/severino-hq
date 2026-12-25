@@ -376,9 +376,10 @@ class AutomationLoopTests(TestCase):
                 self.assertTrue(settled["done"])
                 runs = _named(" ".join(command["execution_notes"]), resources)
                 run = door("get_resource", name=runs, identifier=settled["operation"])
-                self.assertEqual(
-                    (run["playbook"], run["state"], run["events"]), (RESTART, "succeeded", [{**TASK, "tone": "good"}])
-                )
+                task = {**TASK, "ran_for": "", "tone": "good"}
+                self.assertEqual((run["playbook"], run["state"], run["events"]), (RESTART, "succeeded", [task]))
+                # What the worker reported beside its tasks says none of them again.
+                self.assertEqual(set(run["result"]), {"outcome"})
 
     def test_a_caller_that_only_reads_runs_a_read_unheld_from_what_each_answer_says(self):
         # The worker reaches one machine, which the read offers as the one to name.

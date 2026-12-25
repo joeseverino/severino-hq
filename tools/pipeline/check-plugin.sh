@@ -1,7 +1,7 @@
 #!/bin/sh
-# One extension package's contract check against this host, as its CI runs
-# it. Run by path where there is no mise (the installer image, the reusable
-# workflow); `mise run plugin:check` is the same program.
+# One extension package's contract check against this host, as Compose runs
+# it. Run by path where there is no mise (the installer image); `mise run
+# plugin:check` is the same program.
 #   tools/pipeline/check-plugin.sh [--plugin-root PATH] [--own]
 # With --own it ends at the package's own lint, types and tests: what a landing
 # asks, where CI also walks the host's checks over it and installs its wheel.
@@ -136,7 +136,7 @@ fi
     hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \
     hq.platform.core.tests.test_indexes
 
-# Production installs admitted wheels with --no-deps. Recreate that exact
+# Production installs the wheels with --no-deps. Recreate that exact
 # dependency boundary in an isolated environment so an undeclared host pin
 # fails here instead of after composition. Installing the package directory
 # builds and installs its wheel, as `uv build` would.

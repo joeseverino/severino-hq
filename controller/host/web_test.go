@@ -23,6 +23,9 @@ func TestTheHealthcheckAsksTheProbeTheWebIsGivenRoomFor(t *testing.T) {
 		t.Fatalf("hq/config/serve.py declares its PROBE_SOCKET as %q, not %s", found, ProbeSocket)
 	}
 	check := regexp.MustCompile(`(?m)^HEALTHCHECK [^\n]*\\\n\s+CMD (\[[^\n]+\])$`).FindString(text(filepath.Join("..", "..", "Dockerfile")))
+	if !strings.Contains(check, " --interval="+HealthEvery.String()+" ") {
+		t.Errorf("the HEALTHCHECK %q does not run every %s, as often as its answer is read", check, HealthEvery)
+	}
 	if !strings.Contains(check, `"unix:`+found[1]+`"`) {
 		t.Errorf("the HEALTHCHECK %q does not ask the probe at %s", check, found[1])
 	}

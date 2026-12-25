@@ -49,7 +49,8 @@ def doing(item: Mapping[str, Any]) -> Doing:
     """What ``item`` asks of its reader, from its own fields, never its
     rule's remedy: what settles on its own (work under way, a set time, or
     every press it has refused only for what ends by itself, ``settles``)
-    waits, whatever it offers meanwhile; a request held for a decision, or
+    waits, whatever it offers meanwhile but the decision on a held request; a
+    request held for a decision, or
     a press that approves a change, is approved; any other press HQ carries
     out runs; and the rest (a link to where it is done, a step in words, a
     press refused for what a person clears) is theirs."""
@@ -57,7 +58,8 @@ def doing(item: Mapping[str, Any]) -> Doing:
     buttons = _buttons(item)
     usable = [action for action in buttons if not action.refusal]
     settling = bool(buttons) and not usable and all(action.settles for action in buttons)
-    if item.get("under_way") or item.get("until") or settling:
+    decided = item.get("held") and usable
+    if not decided and (item.get("under_way") or item.get("until") or settling):
         return Doing.WAITING
     if item.get("held") or any(_approves(action) for action in usable):
         return Doing.APPROVE

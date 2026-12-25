@@ -40,6 +40,7 @@ lazy from .integration_specs import TARGET, capability_fields, capability_schema
 lazy from .labels import capfirst, lower_first, one, say
 lazy from .moments import when
 lazy from .pages import PageAction
+lazy from .playbook_about import held_title
 lazy from .resource_operations import serialize_operation
 lazy from .resources import resource_registry
 lazy from .sensitivity import readable_records, reads_whole
@@ -568,13 +569,22 @@ def title(held: ApprovalRequest) -> str:
     subject (``_about``). The key HQ files it under links the record and is
     never its title."""
 
-    command = capabilities.capability_title(held.capability)
+    command = _command(held)
     what = _of_kind(command, held)
     if (made := _made(held)) or what != command:
         return say(t"{Phrase(what)}: {Quoted(made or _named(held))}")
     hosts = held.baseline.get("hosts")
     on = Quoted(_named(held)) if held.target else hosts if isinstance(hosts, list) else ()
     return titled(what, on or _about(held))
+
+
+def _command(held: ApprovalRequest) -> str:
+    """What ``held`` runs, by name: the playbook a run or the apply of a
+    preview is of, else its command's title."""
+
+    if held.resource_kind == OPERATION_KIND and held.baseline.get("operation"):
+        return held_title(held)
+    return capabilities.capability_title(held.capability)
 
 
 def _of_kind(words: str, held: ApprovalRequest) -> str:
@@ -783,7 +793,7 @@ def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
     if record is None:
         return ""
     if held.resource_kind == OPERATION_KIND:
-        return capabilities.capability_title(held.capability)
+        return _command(held)
     return sentence.target or (record.label if record.title else kind_label(held.resource_kind))
 
 

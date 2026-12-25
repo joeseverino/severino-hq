@@ -100,7 +100,7 @@ func TestAnInstallSetsUpInTheVerifiedRunner(t *testing.T) {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
 
-	verify := "/verifier/cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp " + source.Signer() + " " + runnerImage
+	verify := signedBy + runnerImage
 	apply := f.setups()
 	if len(apply) != 1 || !strings.Contains(apply[0], " "+runnerImage+" ") {
 		t.Fatalf("the install did not set the host up in its runner: %q", apply)

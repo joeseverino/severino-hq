@@ -1,9 +1,9 @@
-"""Assemble the build context for an image carrying several admitted plugins.
+"""Assemble the build context for an image carrying the pinned extensions.
 
-Each wheel is paired with its admitted entry and checked against the digest that
-entry admitted, and the enabled plugin list is derived from the merged lock, so
-the enabled and approved sets cannot drift apart. ``--candidate`` stages
-unadmitted wheels for a verify-only image instead.
+Each package at the pinned commit is paired with the wheel built from it, and
+the lock names both: the enabled plugin list is derived from it, so the image
+runs exactly what the commit holds. ``--candidate`` stages wheels of a local
+checkout, which no commit names, for an image that is only run here.
 """
 
 from __future__ import annotations
@@ -12,13 +12,14 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
-import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
-CORDON_LOCK = os.environ.get("CORDON_LOCK", "cordon-admission-lock")
+from tools.pipeline.pinned_extensions import CHECKOUT, packages, pinned, retired
+from tools.pipeline.plugin_identity import identity, manifest_file, required_api
+
 HOST = "severino-hq"
 
 
@@ -46,7 +47,7 @@ def stage(wheels: list[Path], out: Path) -> list[str]:
     return [f"{sha256(wheel)}  {wheel.name}" for wheel in wheels]
 
 
-def emit(out: Path, references: str, digests: list[str], policy_sha256: str | None = None) -> None:
+def emit(out: Path, references: str, digests: list[str]) -> None:
     """Write the build arguments beside the wheels, not to step outputs.
 
     A step's env block is printed in its public log, and these name every
@@ -54,73 +55,33 @@ def emit(out: Path, references: str, digests: list[str], policy_sha256: str | No
     """
     (out / "references").write_text(references + "\n")
     (out / "digests").write_text("\n".join(digests) + "\n")
-    policy = out / "policy-sha256"
-    if policy_sha256:
-        policy.write_text(policy_sha256 + "\n")
-    else:
-        policy.unlink(missing_ok=True)
 
 
-def compose_none(out: Path, policy_sha256: str) -> int:
-    """The host with no extensions: an empty lock the runtime accepts as one, written
-    here because there is nothing for Cordon to merge."""
-    stage([], out)
-    (out / "plugin-lock.json").write_text(json.dumps({"schema_version": 1, "host": HOST, "plugins": []}) + "\n")
-    emit(out, "", [], policy_sha256)
-    print("composition staged: no extensions")
-    return 0
-
-
-def compose_admitted(entries: list[Path], wheels: list[Path], out: Path, policy_sha256: str | None = None) -> int:
-    if not entries:
-        if policy_sha256 is None or not re.fullmatch(r"[0-9a-f]{64}", policy_sha256):
-            print("a composition of no extensions must state its policy", file=sys.stderr)
-            return 1
-        return compose_none(out, policy_sha256)
-    # Merging the entries into one lock is Cordon's (its lock tool sorts by plugin id
-    # and rejects duplicates): a second implementation of the lock format could
-    # disagree with the one the runtime validates against.
-    command = [CORDON_LOCK, "--host", HOST]
-    for entry in entries:
-        command += ["--entry", str(entry)]
-    merged = subprocess.run(command, capture_output=True, text=True, check=False)
-    if merged.returncode != 0:
-        print(merged.stderr.strip() or "cordon refused the composition", file=sys.stderr)
+def compose(checkout: Path, repository: str, commit: str, wheels: Path, out: Path) -> int:
+    """Stage every package of ``checkout`` by its wheel in ``wheels``, locked to ``commit``."""
+    built = {distribution_of(wheel): wheel for wheel in wheels.glob("*.whl")}
+    declared = {package: identity(package, repository) for package in packages(checkout)}
+    if sorted(built) != sorted(each["distribution"] for each in declared.values()):
+        print(f"the wheels built are not one per package: {sorted(built)}", file=sys.stderr)
         return 1
-    lock = json.loads(merged.stdout)
-
-    by_distribution = {entry["distribution"]: entry for entry in lock["plugins"]}
-    for wheel in wheels:
-        approved = by_distribution.get(distribution_of(wheel))
-        if approved is None:
-            print(f"{wheel.name} has no entry in this composition", file=sys.stderr)
-            return 1
-        actual = sha256(wheel)
-        if actual != approved["artifact_sha256"]:
-            print(
-                f"{wheel.name} does not match its admitted digest "
-                f"(admitted {approved['artifact_sha256'][:12]}, built {actual[:12]})",
-                file=sys.stderr,
-            )
-            return 1
-
-    policies = {entry["policy_sha256"] for entry in lock["plugins"]}
-    if len(policies) > 1:
-        # The runtime compares every approval against one expected policy, so a
-        # mixed set can never satisfy it. Fail here, with the reason.
-        print(f"plugins were admitted under {len(policies)} policies", file=sys.stderr)
-        return 1
-    if policy_sha256 and policies != {policy_sha256}:
-        print("plugins were admitted under another policy than this composition's", file=sys.stderr)
-        return 1
-
-    digests = stage(wheels, out)
-    (out / "plugin-lock.json").write_text(json.dumps(lock) + "\n")
-
-    # Derived from the lock, never configured separately.
-    references = ",".join(reference_of(entry["distribution"]) for entry in lock["plugins"])
-    emit(out, references, digests, policies.pop())
-    print("composition staged")
+    plugins = [
+        {
+            "plugin": each["plugin-id"],
+            "version": tomllib.loads((package / "pyproject.toml").read_text())["project"]["version"],
+            "distribution": each["distribution"],
+            "plugin_api_version": required_api(manifest_file(package).read_text()),
+            "source_repository": repository,
+            "source_commit": commit,
+            "artifact_sha256": sha256(built[each["distribution"]]),
+        }
+        for package, each in sorted(declared.items(), key=lambda found: found[1]["plugin-id"])
+    ]
+    digests = stage([built[plugin["distribution"]] for plugin in plugins], out)
+    (out / "plugin-lock.json").write_text(json.dumps({"schema_version": 1, "host": HOST, "plugins": plugins}) + "\n")
+    # Shipped in the image, under its signature: what a deploy may drop from the release it replaces.
+    (out / "plugin-retired.json").write_text(json.dumps(sorted(set(retired(checkout)))) + "\n")
+    emit(out, ",".join(reference_of(plugin["distribution"]) for plugin in plugins), digests)
+    print(f"composition staged: {len(plugins)} extensions")
     return 0
 
 
@@ -140,26 +101,20 @@ def compose_candidate(wheels: list[Path], out: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--entry", action="append", default=[], type=Path)
+    parser.add_argument("--wheels", type=Path, help="the wheels built from the pinned packages, a directory")
     parser.add_argument("--wheel", action="append", default=[], type=Path)
-    parser.add_argument("--policy-sha256", help="the admission policy this composition is checked against")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument(
         "--candidate",
         action="store_true",
-        help="stage unadmitted wheels for a verify-only image; writes no lock",
+        help="stage each --wheel for an image only run here; writes no lock",
     )
     args = parser.parse_args(argv)
-
+    if args.candidate != bool(args.wheel) or args.candidate == bool(args.wheels):
+        parser.error("give --wheels DIR, or --candidate with each --wheel")
     if args.candidate:
-        if args.entry or args.policy_sha256:
-            parser.error("--candidate takes wheels only")
-        if not args.wheel:
-            parser.error("--candidate needs at least one --wheel")
         return compose_candidate(args.wheel, args.out)
-    if len(args.entry) != len(args.wheel):
-        parser.error("each --entry needs exactly one matching --wheel")
-    return compose_admitted(args.entry, args.wheel, args.out, args.policy_sha256)
+    return compose(CHECKOUT, os.environ.get("EXTENSIONS_REPOSITORY", ""), pinned(), args.wheels, args.out)
 
 
 if __name__ == "__main__":

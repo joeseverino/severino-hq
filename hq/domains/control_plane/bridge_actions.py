@@ -377,13 +377,11 @@ class Acknowledgement(TypedDict):
 
 @MESSAGE
 class AdmittedExtension(TypedDict):
-    """One admitted extension's source, from the plugin lock the image carries."""
+    """One extension's source, from the plugin lock the image carries."""
 
     plugin: str
     source_repository: str
     """owner/name of the repository the extension is built from."""
-    source_workflow: str
-    """The workflow whose successful run on main admits it."""
     source_commit: str
     """The commit the image runs."""
 
@@ -486,7 +484,7 @@ class ControllerRegistry(TypedDict):
     logging_in: list[ResourceKind]
     """Kinds read by logging in to a machine: the only readers the controller lets open a shell."""
     extensions: list[AdmittedExtension]
-    """Each admitted extension the running image composes, which delivery follows."""
+    """Each extension the running image composes, which delivery follows."""
     github_profiles: GitHubProfilePlan
     github_repositories: GitHubRepositoriesPlan
     dependency_updates: DependencyUpdatesPlan

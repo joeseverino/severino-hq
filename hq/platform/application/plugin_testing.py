@@ -73,7 +73,6 @@ def sibling(
         version="0.0.0",
         distribution=identifier.replace(".", "-"),
         source_repository=f"example/{identifier.replace('.', '-')}",
-        source_workflow=".github/workflows/admit-plugin.yml",
         api_version=PLUGIN_API_VERSION,
         integration_provider=f"{identifier}:integration",
         **manifest_fields,

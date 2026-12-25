@@ -21,12 +21,13 @@ lazy from hq.domains.control_plane.models import (
 )
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
-from .checks import Need, asks
+from .checks import Need
+from .host_recap import Changes, InSync, NotTold, would_change
 from .projection import projected
 from .record_errors import PolicyError, worded
 from .security import asker_now
 lazy from . import automation_runs
-lazy from .automation_adoption import AdoptedProcedure, operation_registry
+lazy from .automation_adoption import AdoptedProcedure
 lazy from .automation_runs import (
     AGAIN,
     CHECK,
@@ -36,6 +37,7 @@ lazy from .automation_runs import (
     pinned,
     resource_key,
 )
+lazy from .automation_sources import replaced
 lazy from .cadence import automation_standing
 lazy from .capabilities import command_spec
 lazy from .capability_policy import standing
@@ -44,6 +46,7 @@ lazy from .labels import say
 lazy from .playbook_reach import reached, resolved_hosts
 lazy from .quoted import Quoted
 lazy from .resource_operations import acting_for
+lazy from .run_evidence import stated
 
 # Said where a playbook's record no longer pins the playbook adopted now.
 CHANGED = worded("The playbook changed since this was asked for. Ask again.")
@@ -181,12 +184,14 @@ def outdated(asked: Mapping[str, Any]) -> bool:
     return manifest is None or manifest.revision != asked.get("revision")
 
 
-def _applies(preview: OperationRequest) -> None:
-    asked = preview.input or {}
-    runnable(operation_registry()[str(asked["operation"])], asked.get("hosts") or ())
+def told(preview: OperationRequest) -> InSync | Changes | NotTold:
+    """What ``preview``, which passed, says would change."""
+
+    return would_change((preview.input or {}).get("hosts") or (), stated(preview.result or {}))
 
 
-# What a preview must be to be applied, in the order it is refused.
+# What a preview must be to be applied, in the order it is refused; whether
+# its run could run now is that run's own answer (``automation_runs.running``).
 APPLICABLE: Final = (
     Need(
         "preview-passed",
@@ -194,7 +199,16 @@ APPLICABLE: Final = (
         "Only a preview that passed is applied",
     ),
     Need("preview-current", lambda preview: not outdated(preview.input or {}), OUTDATED),
-    Need("playbook-runs", asks(_applies), "Its playbook cannot run now"),
+    Need(
+        "preview-newest",
+        lambda preview: not replaced(preview),
+        "Only the newest preview of a playbook's head is applied",
+    ),
+    Need(
+        "preview-changes",
+        lambda preview: not isinstance(told(preview), InSync),
+        "This preview found nothing to change, so there is nothing to apply",
+    ),
 )
 
 

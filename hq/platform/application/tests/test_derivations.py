@@ -624,6 +624,7 @@ SAMPLES = {
     "estate.first_seen": lambda s: _of("derived_inputs", "first_seen_at")(),
     "estate.delivered": lambda s: _of("derived_inputs", "delivered")(),
     "estate.repositories_told": lambda s: _of("derived_inputs", "repositories_told")(),
+    "estate.repositories_judged": lambda s: _of("derived_inputs", "repositories_judged")(),
     "estate.drift_near": lambda s: _of("derived_inputs", "drift_near")(),
     "agents.blocked": lambda s: _of("derived_inputs", "blocked")(),
     "people.accounts": lambda s: _of("derived_inputs", "accounts")(),

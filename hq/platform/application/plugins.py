@@ -51,12 +51,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 57
+PLUGIN_API_VERSION = 58
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 PLUGIN_REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-PLUGIN_WORKFLOW = re.compile(r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$")
 CAPABILITY_NAME = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
 PYTHON_PATH = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$")
 PYTHON_REFERENCE = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*$")
@@ -205,7 +204,6 @@ class PluginManifest:
     version: str
     distribution: str
     source_repository: str
-    source_workflow: str
     api_version: int
     integration_provider: str
     _: KW_ONLY
@@ -236,7 +234,6 @@ MANIFEST_CHECKS: tuple[Check, ...] = (
     ("version", _filled, "is blank"),
     ("distribution", _matches(PLUGIN_DISTRIBUTION), "is not a distribution name: {value!r}"),
     ("source_repository", _matches(PLUGIN_REPOSITORY), "is not an owner/name repository: {value!r}"),
-    ("source_workflow", _matches(PLUGIN_WORKFLOW), "is not a workflow under .github/workflows: {value!r}"),
     (
         "api_version",
         lambda version, _: version == PLUGIN_API_VERSION,
@@ -382,7 +379,7 @@ def _read_from() -> tuple[object, ...]:
 
 @dataclass(frozen=True, eq=False)
 class Composition:
-    """The admitted set and what it was read from: what is derived from the set
+    """The enabled set and what it was read from: what is derived from the set
     is cached by it, so a change of its inputs is a new key, never a stale answer."""
 
     read_from: tuple[object, ...]

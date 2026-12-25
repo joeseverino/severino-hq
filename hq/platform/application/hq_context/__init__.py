@@ -24,7 +24,17 @@ from ..tone import Phrase, Tone
 from ..ui import counted, urgencies
 from .release_part import Release, RunningRelease, release, release_tile, repository as repository_of, running_release
 from .sight_part import KEYLESS, HqSight, ReadingCounts, reading_counts, sight, sight_tile
-from .work_part import OwnWork, Renderer, Work, WorkUnit, own_work, work
+from .work_part import (
+    OwnWork,
+    PassCosts,
+    Renderer,
+    Work,
+    WorkUnit,
+    own_work,
+    pass_costs,
+    passes_drawn,
+    work,
+)
 lazy from .. import automation_findings, hq_self, releases
 lazy from ..attention import queue_findings
 lazy from ..controller_page import controller_keys
@@ -52,6 +62,7 @@ class HQContext:
     container: Any = None
     work: Work = field(default_factory=Work)
     sight: HqSight = field(default_factory=HqSight)
+    passes: PassCosts = field(default_factory=pass_costs)
     problems: tuple[Told, ...] = ()
     # The part of the page each problem is about, beside it in ``problems``.
     parts: tuple[str, ...] = ()
@@ -292,6 +303,7 @@ class HQPage(ResourceCollection):
     release: RunningRelease
     where: RunsOn
     work: OwnWork
+    passes: PassCosts
     sees: ReadingCounts
 
 
@@ -309,6 +321,7 @@ def serialize_hq(found: HQContext) -> HQPage:
             "container": container.address if container is not None else None,
         },
         "work": own_work(found.work),
+        "passes": found.passes,
         "sees": reading_counts(found.sight),
     }
 
@@ -342,6 +355,7 @@ __all__ = [
     "Work",
     "WorkUnit",
     "hq_context",
+    "passes_drawn",
     "read_hq",
     "serialize_hq",
 ]

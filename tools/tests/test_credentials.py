@@ -8,6 +8,7 @@ import io
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -123,6 +124,8 @@ class Commands:
         if command[:3] == ["op", "item", "edit"]:
             self.edited = json.loads(input)
             return subprocess.CompletedProcess(command, 0, "", "")
+        if command[0] == "ssh-keygen":
+            Path(command[-1]).write_text("example private key\n")
         for prefix, answer in self.answers.items():
             if tuple(command[: len(prefix)]) == prefix:
                 return subprocess.CompletedProcess(command, 0, answer, "")
@@ -379,14 +382,20 @@ class WireGithubAppTests(SimpleTestCase):
     def setUp(self):
         self.calls: list[Call] = []
 
-    def wire(self, key: str = KEY, **flags: str) -> tuple[Commands, str]:
+    def wire(self, key: str = KEY, branches: dict[str, str] | None = None, **flags: str) -> tuple[Commands, str]:
         self.commands = Commands(
             {
                 ("op", "document", "get"): key,
                 ("op", "read", self.REFERENCE): self.SECRET,
                 ("op", "read"): key,
                 ("gh", "repo", "view"): "example/host\n",
-                ("gh", "api", "repos/example/ext/environments/admission/deployment-branch-policies"): "{}",
+                ("gh", "repo", "deploy-key", "list"): f'[{{"id": 7, "title": "{credentials.DEPLOY_KEY}"}}]',
+                **{
+                    ("gh", "api", f"repos/example/host/environments/{name}/deployment-branch-policies"): json.dumps(
+                        {"branch_policies": [{"name": branch}]}
+                    )
+                    for name, branch in {"hq-app": "main", "production": "main", **(branches or {})}.items()
+                },
             }
         )
 
@@ -409,25 +418,52 @@ class WireGithubAppTests(SimpleTestCase):
             if argv[:3] == ["gh", "secret", "set"]
         }
 
-    def test_the_key_reaches_the_host_and_an_extensions_main_only_environment(self):
-        commands, _ = self.wire(extension="example/ext")
-
+    def test_the_key_reaches_main_only_environments_and_no_repository_secret(self):
+        self.wire()
+        environments = [("--repo", "example/host", "--env", name) for name in ("hq-app", "production")]
         self.assertEqual(
             self.secrets_set(),
-            {
-                ("HQ_APP_KEY", "--repo", "example/host"): self.KEY,
-                ("HQ_APP_CLIENT_ID", "--repo", "example/host"): "Iv1.example",
-                ("HQ_APP_KEY", "--repo", "example/ext", "--env", "admission"): self.KEY,
-                ("HQ_APP_CLIENT_ID", "--repo", "example/ext"): "Iv1.example",
-            },
+            {("HQ_APP_KEY", *each): self.KEY for each in environments}
+            | {("HQ_APP_CLIENT_ID", *each): "Iv1.example" for each in environments},
         )
-        branches = [argv for argv in commands.argv if "POST" in argv and "deployment-branch-policies" in argv[4]]
-        self.assertEqual([argv[5:] for argv in branches], [["-f", "name=main", "-f", "type=branch"]])
+
+    def test_the_command_runs_as_a_program_of_its_own(self):
+        """In a process that has not started Django, unlike every other case here, with what its task sets alone."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            for name, answer in (("op", self.KEY), ("gh", '{"branch_policies": [{"name": "main"}]}')):
+                stand_in = Path(directory, name)
+                stand_in.write_text(f"#!/bin/sh\n[ -t 0 ] || cat >/dev/null\ncat <<'END'\n{answer}\nEND\n")
+                stand_in.chmod(0o755)
+            named = {"usage_vault": "Example Vault", "usage_item": "example app", "usage_client_id": "Iv1.example"}
+            told = dict(each.split("=", 1) for each in mise_tasks()["wire-github-app"]["env"] if "=" in each)
+            ran = subprocess.run(
+                [sys.executable, "-m", "tools.credentials", "wire-github-app"],
+                cwd=ROOT,
+                env=told | named | {"PATH": f"{directory}:/usr/bin:/bin"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("HQ_APP_KEY and HQ_APP_CLIENT_ID set on hq-app and production", ran.stdout)
+
+    def test_a_new_read_only_key_reads_the_extensions_and_the_last_one_goes(self):
+        commands, said = self.wire(extensions="example/ext")
+        private = self.secrets_set()[("EXTENSIONS_DEPLOY_KEY", "--repo", "example/host")]
+        self.assertEqual(private, "example private key\n")
+        self.assertNotIn(private.strip(), said + str(commands.argv))
+        self.assertEqual(self.secrets_set()[("EXTENSIONS_REPOSITORY", "--repo", "example/host")], "example/ext")
+        keys = [argv[3:] for argv in commands.argv if argv[:3] == ["gh", "repo", "deploy-key"]]
+        self.assertEqual([argv[0] for argv in keys], ["list", "add", "delete"])
+        self.assertNotIn("--allow-write", keys[1])
+        self.assertEqual(keys[2][1], "7")
 
     def test_what_cannot_be_wired_is_refused_with_nothing_set(self):
-        with self.assertRaises(Refused):
-            self.wire(key="not a key")
-        self.assertEqual(self.secrets_set(), {})
+        for refused in ({"key": "not a key"}, {"branches": {"production": "*"}}, {"branches": {"hq-app": "example/*"}}):
+            with self.subTest(refused), self.assertRaises(Refused):
+                self.wire(**refused)
+            self.assertEqual(self.secrets_set(), {})
         for host in ({}, {"webhook_host": "events.example.com/elsewhere"}):
             with self.subTest(host=host), self.assertRaises(Refused):
                 self.wire(webhook_secret=self.REFERENCE, **host)

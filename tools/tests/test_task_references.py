@@ -7,7 +7,7 @@ import re
 
 from django.test import SimpleTestCase, tag
 
-from hq.platform.application.tests.test_pipeline import ROOT, jobs, load, step_tasks, steps, workflow, workflows
+from hq.platform.application.tests.test_pipeline import jobs, load, step_tasks, steps, workflow, workflows
 from tests.mise_tasks import mise_tasks
 from tools.gate.check import GATES
 from tools.source_scans import tracked_texts
@@ -81,20 +81,20 @@ def a_task(name: str, tasks: set[str]) -> bool:
 
 # The jobs that run no gate of their own: the proof a push stands on, the legs
 # a pull request runs, the cache writer, the composition and the two verdicts.
-NOT_TASK_JOBS = {"proven", "legs", "caches", "compose", "ready", "release"}
+NOT_TASK_JOBS = {"proven", "legs", "caches", "compose", "ready", "release", "start-deploy"}
 # A second job of a task: a pull request's image, verified from the registry
 # beside its composition, main's build that writes the layer cache, main's
 # seed of the upgrade drill's database for each image, the browser legs on
-# macOS, the report of what a pull request draws differently, main's drawing of
-# the base it compares with and the verdict over every browser leg's findings.
+# macOS, the report of what a pull request draws differently, the verdict over every browser leg's findings, and
+# Compose's checks of the extensions, whose history the scan reads.
 SECOND_JOBS = {
     "build-verify": "build",
     "build-cache": "build",
     "upgrade-estate": "build",
     "browser-macos": "browser",
-    "browser-base": "browser",
     "browser-changes": "browser",
     "browser-verdict": "browser",
+    "extensions": "scan",
 }
 # The tasks CI's gate jobs are named for: the gates `mise run check` runs.
 GATE_JOBS = set(tasks_named(GATES[2:]))
@@ -154,10 +154,3 @@ class GateJobNameTests(SimpleTestCase):
         self.assertGreater(checked, 5)
         ci = jobs(workflow("ci.yml"))
         self.assertEqual(set(ci) - NOT_TASK_JOBS - set(SECOND_JOBS), GATE_JOBS)
-
-    def test_compose_waits_on_the_job_that_builds_the_host_image_by_its_name(self):
-        """GitHub's API names a job by its display name, so a renamed build job
-        would leave Compose waiting on a job that never runs."""
-        reader = (ROOT / "tools" / "pipeline" / "host-image.sh").read_text()
-        (named,) = re.findall(r'select\(\.name == "([^"]+)"\) \| \(\.conclusion', reader)
-        self.assertEqual(named, jobs(workflow("ci.yml"))["build"]["name"])

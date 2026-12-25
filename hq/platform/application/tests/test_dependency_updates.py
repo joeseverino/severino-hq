@@ -102,8 +102,10 @@ class PlanTests(TestCase):
     def test_asking_makes_it_due_whatever_its_age_and_reading_a_run_s_end_does_not(self):
         opted_in("app", "https://github.com/example/app")
         reading(run_of("example/app"))
-        ask(reads=(KIND,), subject="example-renovate.service")
-        self.assertFalse(dependency_updates.plan()["due"])
+        # As the run's unit tells it ended, and as the host's listener asks each time it reconnects.
+        for subject in ("example-renovate.service", ""):
+            ask(reads=(KIND,), subject=subject)
+            self.assertEqual((dependency_updates.plan()["due"], dependency_updates.asked_at()), (False, None))
 
         result = execute_capability(dependency_updates.RUN_NOW, {}, principal=cli_principal())
 

@@ -39,7 +39,7 @@ from time import monotonic
 from django.db import connection
 from django.utils import timezone
 
-from hq.platform.application import derivations, derived_flight
+from hq.platform.application import derivations, derived_flight, passes
 from hq.platform.core import live, page_costs, revisions
 from hq.platform.core.duties import Duty
 from hq.platform.core.outside_requests import connections_of_its_own
@@ -217,7 +217,8 @@ class Keeper:
                             derived_flight.moved_on()
                             self._settle(writes)
                             now = _version()
-                        self.turn()
+                        with passes.PASSES.counted():
+                            self.turn()
                         self.interrupted(written=_version() != now)
                         version, due = now, self._due()
                 except Exception:  # the next pass tries again

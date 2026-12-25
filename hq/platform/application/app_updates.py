@@ -16,7 +16,7 @@ from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.observations.github_pulls import PullRequestRecord
+from hq.domains.control_plane.observations.github_pulls import PullRequestRecord, Unmergeable
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH
 
 from .asks import IDLE, Standing
@@ -118,6 +118,8 @@ class AppUpdate:
     # Its head's checks, as read and as GitHub told HQ since.
     checks: CommitChecks
     checks_said: PullChecks
+    # What GitHub would refuse to merge it for as it stands, "" where it would not.
+    unmergeable: Unmergeable
     # Whether its Compose files loaded at base and head with every image
     # resolved: otherwise its pins are read on GitHub alone.
     readable: bool
@@ -381,7 +383,7 @@ def _update(
             fixes.setdefault(each.id, each)
         for each in brought:
             brings.setdefault((each.id, each.package), each)
-    changed = pull.files
+    changed, checks = pull.files, CommitChecks.of(pull)
     named = {str(each.get("app") or "") for each in pull.apps or ()}
     return AppUpdate(
         repository=repository.name,
@@ -395,8 +397,9 @@ def _update(
         containers=moved,
         fixes=ranked(fixes.values()),
         brings=ranked(brings.values()),
-        checks=CommitChecks.of(pull),
+        checks=checks,
         checks_said=pull_checks(pull),
+        unmergeable=pull.unmergeable(checks.state),
         opened_at=pull.created_at,
         readable=bool(change.get("read")),
         renovates=bool(repository.updater)

@@ -62,6 +62,8 @@ APPLY_QUEUED = "apply-queued"
 APPLIED_UNREAD = "applied-unread"
 # Every app released and running its release, and the pull's unit failed at a step after them.
 UNIT_FAILED = "unit-failed"
+# Released and running its release, and another app of the same pull failed.
+PARTLY = "partly-released"
 _UNDER_WAY = (APPLYING, BESIDE_STALE)
 # The release the older pull request moves the updated app to.
 _STALE_RELEASE = "2024.11.4"
@@ -228,8 +230,9 @@ def approval(owner, ended: str, *, paired: bool = False, built: bool = False) ->
             automation.pressed(APPROVE, asked, person=person, key="example-approve")
             run = merge_made(merged, clock.shift) if ended != MERGING else None
             if run is not None and ended != APPLY_QUEUED:
-                unit = "exit-code" if ended == UNIT_FAILED else "success"
-                finished = REFUSED if failed else automation.released(app, merged, image, unit=unit)
+                unit = "exit-code" if ended in (UNIT_FAILED, PARTLY) else "success"
+                beside = HELD_APP if ended == PARTLY else ""
+                finished = REFUSED if failed else automation.released(app, merged, image, unit=unit, failed=beside)
                 site = "" if ended == MERGED_SINCE else HQ
                 applied(run, None if ended in _UNDER_WAY else finished, clock.shift, site=site)
         if ended != APPLIED_UNREAD:
@@ -310,6 +313,12 @@ def checks_running() -> None:
             "url": queued["url"],
         },
     )
+
+
+def conflicted() -> None:
+    """The open app update's branch in conflict with its base, as GitHub answers it."""
+
+    amend(PULL_REQUEST_KIND, change={"mergeable_state": "dirty"}, number=app_update(APPS)["number"])
 
 
 def checks_failed(*, refused: bool = False) -> None:

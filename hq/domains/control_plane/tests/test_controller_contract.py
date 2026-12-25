@@ -159,7 +159,6 @@ class AnswerTests(TestCase):
         source = {
             "plugin": "example",
             "source_repository": "example/ext",
-            "source_workflow": ".github/workflows/admit.yml",
             "source_commit": "0" * 40,
         }
         with patch("hq.platform.application.controller.admitted_sources", return_value=(source,)):

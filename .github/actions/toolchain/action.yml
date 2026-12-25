@@ -10,8 +10,9 @@ description: >-
 #
 # The caches are restored here and written by one job, CI's Caches on main,
 # which every branch can read: a job that only restores leaves no entry of its
-# own behind. That job saves each cache this action missed: mise's downloads
-# here, the rest from the keys and paths below.
+# own behind. That job saves each cache this action missed, by the keys and
+# paths below. A cache is found only at the path it was saved from, the hosted
+# Linux runner's home, so a job in a container or on macOS looks for none.
 
 inputs:
   python:
@@ -27,7 +28,7 @@ inputs:
     required: false
     default: "false"
   save:
-    description: Save mise's downloads once it has installed them, when they were not cached. Only the Caches job does.
+    description: Start from nothing rather than an older lock's cache, for the Caches job, which saves what it leaves.
     required: false
     default: "false"
 
@@ -74,18 +75,6 @@ runs:
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python || steps.read.outputs.oldest-python }}
-    # mise's downloads, never its installed tools: mise checks each download
-    # against mise.lock before it installs it, so a cache cannot change what
-    # runs. The key is the lock, the one list of what is downloaded. A job that
-    # reads the caches falls back to the newest one of an older lock, since
-    # every tool verifies what it takes; the job that writes them starts from
-    # nothing, so a saved cache never carries what no lock names.
-    - id: mise-downloads
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/mise/downloads-cas
-        key: mise-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock') }}
-        restore-keys: ${{ inputs.save != 'true' && format('mise-downloads-{0}-{1}-', runner.os, runner.arch) || '' }}
     # Each tool is checked against the attestation or signature its mise.lock
     # entry names, not only the entry's checksum, so an entry edited to an
     # artifact its publisher did not attest is refused. Every mise-action step
@@ -96,12 +85,6 @@ runs:
       with:
         version: ${{ steps.read.outputs.mise }}
         cache: false
-    - if: inputs.save == 'true' && steps.mise-downloads.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/mise/downloads-cas
-        key: ${{ steps.mise-downloads.outputs.cache-primary-key }}
-
     # What decides each cache: uv's downloads by the Python and uv.lock (uv
     # verifies every artifact against the lock), Go's modules and compiled
     # packages by its release (mise's, from mise.lock) and go.sum, npm's
@@ -122,6 +105,7 @@ runs:
         # The key a reading job falls back to: the key without its lock's hash.
         fallback() { if [ "$FALLBACK" = true ]; then echo "${1%-*}-"; fi; }
         {
+          if [ "$HOME" = /home/runner ]; then echo "kept=true"; fi
           echo "uv-path=$HOME/.cache/uv"
           echo "uv-key=uv-$RUNNER_OS-$PYTHON-$UV_LOCK"
           echo "uv-fallback=$(fallback "uv-$RUNNER_OS-$PYTHON-$UV_LOCK")"
@@ -140,20 +124,21 @@ runs:
           fi
         } >> "$GITHUB_OUTPUT"
     - id: uv
+      if: steps.caches.outputs.kept == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.caches.outputs.uv-path }}
         key: ${{ steps.caches.outputs.uv-key }}
         restore-keys: ${{ steps.caches.outputs.uv-fallback }}
     - id: go
-      if: inputs.go == 'true'
+      if: inputs.go == 'true' && steps.caches.outputs.kept == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.caches.outputs.go-path }}
         key: ${{ steps.caches.outputs.go-key }}
         restore-keys: ${{ steps.caches.outputs.go-fallback }}
     - id: npm
-      if: inputs.npm == 'true'
+      if: inputs.npm == 'true' && steps.caches.outputs.kept == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.caches.outputs.npm-path }}
@@ -162,7 +147,7 @@ runs:
     # A folder per Vale release, so one restored from an older lock only lacks
     # the newer release's, which setup:lint-tools fetches.
     - id: grammars
-      if: inputs.npm == 'true'
+      if: inputs.npm == 'true' && steps.caches.outputs.kept == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.caches.outputs.grammars-path }}

@@ -100,9 +100,6 @@ REFUSED: Final = "This can't be adopted; details.refused lists why. Fix it in th
 # Where a role's own files sit, beside a playbook or at the project's root.
 ROLES = "roles"
 
-# The most characters of an object id a comparison shows: enough to tell two apart.
-SHOWN_OBJECT = 12
-
 
 _CHANGE_CHECKED = Reason(
     "change_checked", "is a change, which needs preconditions and verification: its play's pre_tasks and post_tasks"
@@ -464,12 +461,10 @@ def _gains(before: AdoptedProcedure, after: AdoptedProcedure, named: str) -> lis
         gained.append(ended(f"{named} gains {access_words(after.privilege)}"))
     if after.previews_head and not before.previews_head:
         gained.append(f"HQ previews {named} by itself at each new head of its branch.")
-    # A read's files too: a read held only by its declaration could be made to
-    # read anything its login can by a change no person looked at.
-    if after.files != before.files:
+    # A change to a machine is previewed and approved each time. A read runs with nobody asked again, so a
+    # change to its files that no person looked at could make it read anything its login can.
+    if not after.effect.changes and (before.files, before.shared) != (after.files, after.shared):
         gained.append(f"{named} runs different files.")
-    if before.shared != after.shared:
-        gained.append(f"{named} can read changed files beyond its playbook and roles.")
     return gained
 
 
@@ -500,19 +495,19 @@ def _summary(procedure: AdoptedProcedure) -> str:
     return str(dotted(said["effect"], ", ".join(reachable(procedure)), said["access"]))
 
 
-def _shown(procedure: AdoptedProcedure, named: str) -> dict[str, Any]:
+def _shown(procedure: AdoptedProcedure, named: str, other: AdoptedProcedure | None = None) -> dict[str, Any]:
     """A playbook as you compare it: ``named``, the name its group is headed
     by, and what it is at a glance, then each term in the words its command's
-    page uses, each file by the start of its object id. Its playbook is among
-    its files, so it is not said again."""
+    page uses, and each file it reads that ``other``, what it is compared
+    with, does not read as it is, by the commit it runs from."""
 
+    files, others = ({**each.files, **each.shared} if each else {} for each in (procedure, other))
     return {
         SUMMARY: {"label": named, "value": _summary(procedure)},
         "runs_on": list(reachable(procedure)),
         **terms(procedure),
         "inputs": [field_words(name) for name in procedure.inputs],
-        "files": {path: name[:SHOWN_OBJECT] for path, name in procedure.files.items()},
-        "shared_files": {path: name[:SHOWN_OBJECT] for path, name in procedure.shared.items()},
+        "files": {path: short_commit(procedure.revision) for path, name in files.items() if others.get(path) != name},
     }
 
 
@@ -671,8 +666,12 @@ def _judged(proposal_id: int) -> AdoptionPlan:
         if change.key not in rejected
     )
     # What is compared leaves out a rejected playbook, on both sides.
-    shown_before = {key: _shown(row, called_before[key]) for key, row in before.items() if key not in rejected}
-    shown_after = {key: _shown(row, called_after[key]) for key, row in procedures.items() if key not in rejected}
+    shown_before = {
+        key: _shown(row, called_before[key], procedures.get(key)) for key, row in before.items() if key not in rejected
+    }
+    shown_after = {
+        key: _shown(row, called_after[key], before.get(key)) for key, row in procedures.items() if key not in rejected
+    }
     for sidecar, found in unadoptable.items():
         key = placed[sidecar]
         if key in rejected:
@@ -872,7 +871,7 @@ def adopt(_command: AdoptProposal, *, principal: Principal, current: Decided) ->
     )
     derive_records(principal=principal)
     held = _read_again(chosen, row.digest, principal=principal)
-    automation_sources.preview_decided(proposal)
+    automation_sources.preview_heads()
     # Every caller's commands moved: this process builds its own anew once
     # the row commits, every other at its next request (``generation``), and
     # a stream is told.
@@ -972,7 +971,7 @@ def reject(command: RejectProposal, *, principal: Principal, current: Decided) -
     else:
         proposal.rejected_at = timezone.now()
         proposal.save(update_fields=("rejected_at",))
-    automation_sources.preview_decided(proposal)
+    automation_sources.preview_heads()
     return {"ok": True, "rejected": True, "message": "Rejected."}
 
 

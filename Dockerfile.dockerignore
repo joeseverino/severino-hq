@@ -17,7 +17,6 @@
 !manage.py
 !mise.lock
 !mise.toml
-!policy/
 !pyproject.toml
 !static/
 !templates/

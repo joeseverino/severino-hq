@@ -13,8 +13,6 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-lazy from django.conf import settings
-
 from hq.domains.control_plane.observations import stored_record
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND, RepositoryRecord
 from hq.domains.control_plane.observations.github_access import FEATURES, DeployKey, RepositoryAccess
@@ -24,7 +22,6 @@ from .answer_clock import reached
 from .checks import Check as _Check, Examples, Reading
 from .findings.steps import Do
 from .github_estate import Repository, repositories
-from .github_public import RepositoryKey, repository_key
 from .labels import Listed, prose
 from .moments import Span
 from .quoted import Quoted
@@ -551,35 +548,11 @@ def left_out(check: _Check, missing: list[Repository]) -> str:
     return prose(*parts)
 
 
-# Why a repository whose only unpinned lines call HQ's own workflows is left
-# unpinned: requiring pinning would refuse them.
-FOLLOWS_HOST = "It calls HQ's own workflows at their main branch, which requiring pinning would refuse."
-
-
-def _host() -> RepositoryKey:
-    """``owner/name`` of the repository HQ is built from; "" when it says none."""
-
-    return repository_key(settings.SEVERINO_HQ_SOURCE)
-
-
-def _intended(repo: Repository) -> dict[str, str]:
-    """Checks a repository misses on purpose: pinning, when every line left
-    unpinned names a workflow or action of the host's own repository."""
-
-    host = _host()
-    pins = repo.record.pins or ()
-    if not host or repo.name.lower() == host or not pins:
-        return {}
-    if all(str(pin.get("uses", "")).lower().startswith(f"{host}/") for pin in pins):
-        return {"actions-pinned": FOLLOWS_HOST}
-    return {}
-
-
 def posture_of(repo: Repository) -> Measurement | None:
     """How ``repo`` meets the standard; None for an archived one, which is
     read-only and so has nothing more to protect."""
 
-    return None if repo.archived else measure(repo, STANDARD, intended=_intended(repo))
+    return None if repo.archived else measure(repo, STANDARD)
 
 
 def _offered(repo: Repository, check: _Check) -> bool:

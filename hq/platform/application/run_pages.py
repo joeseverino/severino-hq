@@ -30,7 +30,7 @@ from .run_reads import evidence_of
 from .security import web_principal
 from .sequences import named
 from .tables import Cell, Fact, Piece
-from .work_runs import worked_for
+from .work_runs import shown_result, worked_for
 lazy from .instances import workflow_of
 
 
@@ -44,7 +44,7 @@ def run_sections(
 
     capability = record["kind"]
     who = asked_by(OperationRequest, (work,)).get(str(work.pk), NOBODY)
-    evidence, result = evidence_of(record), record["result"]
+    evidence, result = evidence_of(record), shown_result(work.result or {})
     steps = chains_made(work) if offered(user, reverse("core:audit_list")) else ()
     asked = (
         Fact("Workflow", workflow),
@@ -74,13 +74,17 @@ def run_sections(
     )
     return (
         Section("Run", asked),
-        *(
-            _changes(each["host"], tuple(each["lines"]), named=evidence.names_each_machine)
-            for each in record["preview"]
-        ),
+        *changes(record),
         Section(ENTRIES, History(steps, whole=chain_url(steps[0].events[0].trace) if steps else ""), folded=True),
         Section("Raw data", Readout(json.dumps(result, indent=2, sort_keys=True) if result else ""), folded=True),
     )
+
+
+def changes(record: Mapping[str, Any]) -> tuple[Section, ...]:
+    """What the playbook of the run ``record`` wrote of what it changes, a section for each machine."""
+
+    named = evidence_of(record).names_each_machine
+    return tuple(_changes(each["host"], tuple(each["lines"]), named=named) for each in record["preview"])
 
 
 def _changes(host: str, lines: tuple[str, ...], *, named: bool) -> Section:

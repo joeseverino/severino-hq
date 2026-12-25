@@ -1,5 +1,6 @@
 #!/bin/sh
 #MISE description="Mint a Tailscale OAuth client holding the scopes the tailscale connection reads and writes with (docs/Secrets.md)"
+#MISE extends="django"
 #MISE hide=true
 #USAGE flag "--tailnet <name>" default="-" help="Tailnet (default: -, the credential's own)"
 #USAGE flag "--description <text>" default="hq-observer" help="Client description"

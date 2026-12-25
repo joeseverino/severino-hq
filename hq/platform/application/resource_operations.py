@@ -59,7 +59,7 @@ lazy from .labels import dotted
 lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
-lazy from .run_evidence import run_said
+lazy from .run_evidence import RUN_EVENTS, STATED, run_said
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
@@ -153,7 +153,8 @@ def serialize_operation(operation: OperationRequest, run: WorkRun | None = None)
         "requested_interface": run.by.interface,
         # A condition the controller reported is the part's shape.
         "condition": cast(ConditionPart | None, next(iter(holding(result.get("conditions"))), None)),
-        "result": shown_result(result),
+        # Its tasks and readings are the row's own ``events`` and ``stated``.
+        "result": {key: said for key, said in shown_result(result).items() if key not in (RUN_EVENTS, STATED)},
     }
 
 

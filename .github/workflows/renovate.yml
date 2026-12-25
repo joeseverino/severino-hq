@@ -3,8 +3,9 @@ name: Renovate
 # Proposes updates to every pin the repository keeps, as .github/renovate.json
 # says. It runs here, under HQ's GitHub App narrowed to this repository, so no
 # outside service holds a write to it, and its pull requests run CI as any
-# other does. Every six hours so a security fix opens within the day; the
-# configuration's schedule keeps everything else to Monday.
+# other does. Every six hours so a security fix or the extensions'
+# next pin opens within the day; the configuration's schedule keeps everything
+# else to Monday.
 on:
   schedule:
     - cron: "41 */6 * * *"
@@ -21,13 +22,31 @@ jobs:
     name: Update dependencies
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    # HQ's app key, on an environment only main's workflows can name.
+    environment:
+      name: hq-app
+      deployment: false
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: deploy/renovate
+          sparse-checkout: |
+            composition
+            deploy/renovate
+            tools/pipeline
+      # The one step that reads the extensions' repository, which is private.
+      # Renovate prints and publishes what it is configured with, so it is
+      # told the commit alone, and only one that holds the commit pinned now.
+      - name: Read the commit the extensions' pin may move to
+        id: extensions
+        env:
+          EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
+          EXTENSIONS_DEPLOY_KEY: ${{ secrets.EXTENSIONS_DEPLOY_KEY }}
+          # Reads GitHub's own host keys.
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m tools.pipeline.pinned_extensions newer
       # The host runs the same image, so the one declaration is read here.
       - name: Read the Renovate image
         id: image
@@ -61,3 +80,7 @@ jobs:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           # The configuration is committed, so there is nothing to onboard.
           RENOVATE_REQUIRE_CONFIG: required
+          # Both empty where the pin stays (.github/renovate.json, customDatasources).
+          RENOVATE_CUSTOM_ENV_VARIABLES: >-
+            {"EXTENSIONS_PINNED": "${{ steps.extensions.outputs.pinned }}",
+            "EXTENSIONS_NEWER": "${{ steps.extensions.outputs.newer }}"}

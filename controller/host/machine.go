@@ -64,8 +64,8 @@ func (m *Machine) UnitDir() string { return filepath.Join(m.Lib, "deploy", "syst
 // ReleasePath is the release record's path.
 func (m *Machine) ReleasePath() string { return filepath.Join(m.State, "release") }
 
-// RehearsalPagesPath is root's copy of what each page cost in the last
-// rehearsal's walk, on a copy of production's data, keyed by the release's
+// RehearsalPagesPath is root's copy of what each page cost in the walk of the
+// last rehearsal, and of the running release's, on a copy of production's data, keyed by the release's
 // revision inside it.
 func (m *Machine) RehearsalPagesPath() string { return filepath.Join(m.State, "rehearsal-pages.json") }
 

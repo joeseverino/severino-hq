@@ -6,6 +6,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.platform.core.testing import declare
 
+from ...automation_runs import APPLY
 from ..procedures import APP, AT_REVISION, manifest
 from . import Example, Examples, Raised, on
 
@@ -54,7 +55,6 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False) -> Ex
         stack = ExitStack()
         for name, value in (
             ("automation_sources.operation_registry", {PLAYBOOK: adopted}),
-            ("automation_verdict.operation_registry", {PLAYBOOK: adopted}),
             ("automation_runs.operation_registry", {PLAYBOOK: adopted}),
             ("automation_sources.source_head", HEAD),
         ):
@@ -63,7 +63,9 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False) -> Ex
 
     return Example(
         given=given,
-        raises=(Raised(on(PLAYBOOK, "Approve")),) if (changed or machine != APP) and not outdated else (),
+        raises=(Raised(on(PLAYBOOK, "Approve"), presses=(APPLY,)),)
+        if (changed or machine != APP) and not outdated
+        else (),
     )
 
 

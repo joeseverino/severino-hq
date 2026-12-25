@@ -9,11 +9,10 @@ extends = "django"
 env = { SEVERINO_HQ_PLUGINS = "tests.fixtures.example_hq_plugin.plugin:plugin" }
 run = ["uv run python manage.py check", "uv run python manage.py plugins"]
 
-# The check every extension's CI runs (plugin-checks.yml), on a package of the
-# host's own, so a host change that breaks it fails here rather than in each
-# extension once it reaches main.
+# The check Compose runs on every pinned extension (check-extensions.sh), on a package of the
+# host's own, so a host change that breaks it fails here whatever the pin holds.
 ["test:plugin-check"]
-description = "The extension check on a packaged example extension, as an extension's CI runs it"
+description = "The extension check on a packaged example extension, as Compose runs it"
 hide = true
 run = "tools/pipeline/check-plugin.sh --plugin-root examples/extension"
 
@@ -48,6 +47,7 @@ tags = ["fast"]
 # controller, the units and host files under deploy/ its host checks hold to,
 # and the directories of elsewhere its tests open a file in.
 sources = [
+  "composition/**/*",
   "controller/**/*",
   "go.mod",
   "go.sum",

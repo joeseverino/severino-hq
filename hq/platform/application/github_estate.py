@@ -6,7 +6,7 @@ and ``github.open_pull_request`` readings taken in the same pass; nothing here
 calls GitHub. A
 project joins to its repository by its URL, and the action queue takes the
 few things on GitHub that wait on a person: a deploy held for approval, a
-default branch failing, a serious alert, an admission about to lapse.
+default branch failing, a serious alert.
 """
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -48,13 +48,12 @@ from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
 from .check_refusals import Refused
 from .containers.image_findings import SERIOUS
-from .expiry import days_until
 from .failure_causes import NO_CAUSE, failing_said, refused_by, stated
 from .freshness import Freshness, freshness
 from .github_public import RepositoryKey, repository_key
 from .inbound_events import Told, told
 from .labels import say
-from .moments import Span, moment, when
+from .moments import Span, when
 from .projection import iso, projected, read_once
 from .sequence_steps import Step
 from .tables import Cell, Said
@@ -66,10 +65,6 @@ from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
 lazy from .facts import last_held, loaded, snapshots_of
 
-# An admission artifact that lapses stops the composition admitting its
-# extension, and nothing else says so until a deploy fails.
-ARTIFACT_ATTENTION_DAYS = Threshold(14, "days")
-ARTIFACT_SERIOUS_DAYS = Threshold(3, "days")
 # A deploy held for approval is fine for a while; hours later it is a
 # scheduled run about to be cancelled.
 WAITING_SERIOUS_AFTER = Threshold(timedelta(hours=1), "time")
@@ -750,21 +745,6 @@ class Repository:
             return None
         return head != deployed
 
-    def expiring(self, names: Collection[str]) -> list[dict[str, Any]]:
-        """The artifacts called one of ``names`` that lapse within ``ARTIFACT_ATTENTION_DAYS``, soonest first.
-
-        Compose reads the newest admission run's, the one the reading holds under its name.
-        """
-
-        found = []
-        for item in self.record.artifacts:
-            lapses = moment(item.get("expires_at", ""))
-            if lapses is None or item.get("name", "") not in names:
-                continue
-            if (days := days_until(lapses)) <= ARTIFACT_ATTENTION_DAYS.value:
-                found.append({**item, "days": max(days, 0)})
-        return found
-
 
 @projected
 def repositories() -> dict[str, Repository]:
@@ -809,7 +789,7 @@ def _pulls() -> dict[str, tuple[PullRequestRecord, ...]]:
 
 @projected
 def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
-    return told(PROVIDER, {name: repository.record.read_at for name, repository in repositories().items()})
+    return told(PROVIDER, {name: at for name, held in repositories().items() if (at := held.observed_at) is not None})
 
 
 # What GitHub's events told of a repository since its read, laid over what was

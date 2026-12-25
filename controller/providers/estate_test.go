@@ -215,7 +215,7 @@ func newEstate(t *testing.T, over ...replies) *estate {
 	e.held = e.connections()
 	e.declared = runtime.ControllerRegistry{
 		LoggingIn:         []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
-		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceWorkflow: ".github/workflows/admit.yml", SourceCommit: composedCommit}},
+		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
 		CalendarFeeds:     runtime.CalendarFeedsPlan{Due: true, Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
 		GithubProfiles:    runtime.GitHubProfilePlan{Due: true, Accounts: []string{"example"}},
 		DependencyUpdates: runtime.DependencyUpdatesPlan{Due: true, Owners: []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/app"}}}},

@@ -1294,17 +1294,13 @@
       },
       "AdmittedExtension": {
         "additionalProperties": false,
-        "description": "One admitted extension's source, from the plugin lock the image carries.",
+        "description": "One extension's source, from the plugin lock the image carries.",
         "properties": {
           "plugin": {
             "type": "string"
           },
           "source_repository": {
             "description": "owner/name of the repository the extension is built from.",
-            "type": "string"
-          },
-          "source_workflow": {
-            "description": "The workflow whose successful run on main admits it.",
             "type": "string"
           },
           "source_commit": {
@@ -1315,7 +1311,6 @@
         "required": [
           "plugin",
           "source_repository",
-          "source_workflow",
           "source_commit"
         ],
         "type": "object"
@@ -3610,7 +3605,7 @@
             "type": "array"
           },
           "extensions": {
-            "description": "Each admitted extension the running image composes, which delivery follows.",
+            "description": "Each extension the running image composes, which delivery follows.",
             "items": {
               "$ref": "#/components/schemas/AdmittedExtension"
             },
@@ -3725,7 +3720,7 @@
         "type": "object"
       },
       "DeliveredExtension": {
-        "description": "One extension's running and latest admitted commits, and where its delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None for one production already runs.",
+        "description": "The commit of one extension production runs and the one main pins, and where its delivery stands: ``stage`` in words, ``stage_state`` as HQ reads it, None for one production already runs.",
         "properties": {
           "plugin": {
             "type": "string"
@@ -3734,7 +3729,7 @@
             "default": "",
             "type": "string"
           },
-          "admitted": {
+          "pinned": {
             "default": "",
             "type": "string"
           },
@@ -3758,7 +3753,7 @@
         "required": [
           "plugin",
           "running",
-          "admitted",
+          "pinned",
           "stage",
           "run_url"
         ],
@@ -4194,21 +4189,18 @@
       },
       "GitHubDeliveryProduction": {
         "type": "string",
-        "description": "What a github.delivery record says of production once every extension's latest admission runs there. Until then it says what stands between.",
+        "description": "What a github.delivery record says of production once it runs the commit main pins. Until then it says what stands between.",
         "enum": [
-          "Every extension's latest admission, confirmed on GitHub"
+          "Every extension at the commit main pins, confirmed on GitHub"
         ],
         "x-enum-varnames": [
           "GitHubDeliveryProductionCurrent"
         ]
       },
       "GitHubDeliveryRecord": {
-        "description": "What production runs of each extension, against its latest admission.",
+        "description": "What production runs of each extension, against the commit main pins.",
         "properties": {
           "repository": {
-            "type": "string"
-          },
-          "workflow": {
             "type": "string"
           },
           "branch": {
@@ -4227,7 +4219,6 @@
         },
         "required": [
           "repository",
-          "workflow",
           "branch",
           "production",
           "extensions"
@@ -4236,34 +4227,27 @@
       },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
-        "description": "The repository and workflow that deploy HQ, which HQ checks production against.",
+        "description": "The repository that deploys HQ, which HQ checks production against.",
         "properties": {
           "repository": {
             "description": "The repository whose deploy workflow deploys HQ.",
             "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
             "type": "string"
           },
-          "workflow": {
-            "default": ".github/workflows/compose.yml",
-            "description": "The workflow file, in the repository, that deploys HQ.",
-            "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml$",
-            "type": "string"
-          },
           "branch": {
             "default": "main",
-            "description": "The branch the workflow deploys from.",
+            "description": "The branch HQ is deployed from.",
             "pattern": "^[A-Za-z0-9_./-]+$",
             "type": "string"
           },
           "production": {
             "$ref": "#/components/schemas/GitHubDeliveryProduction",
-            "default": "Every extension's latest admission, confirmed on GitHub",
+            "default": "Every extension at the commit main pins, confirmed on GitHub",
             "description": "What production must match."
           }
         },
         "required": [
           "repository",
-          "workflow",
           "branch",
           "production"
         ],
@@ -5393,13 +5377,6 @@
             "x-go-type-skip-optional-pointer": false,
             "default": null
           },
-          "artifacts": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/RunArtifact"
-            },
-            "type": "array"
-          },
           "rules": {
             "anyOf": [
               {
@@ -5529,7 +5506,6 @@
           "waiting",
           "deployments",
           "alerts",
-          "artifacts",
           "environments",
           "runners",
           "compose",
@@ -6337,7 +6313,7 @@
       },
       "HostRehearsalRecord": {
         "additionalProperties": false,
-        "description": "The last release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost, the host.rehearsal reading's one record. Root keeps it for itself (``controller/host/rehearse.go``) and prints the Deploy job's verdict line from it, and the launcher gives the controller a copy.",
+        "description": "A release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost. Root keeps the last one's for itself (``controller/host/rehearse.go``), beside that of the release production runs, which one that is never approved leaves as it was, and prints the job's verdict line from it. The launcher gives the controller a copy.",
         "properties": {
           "revision": {
             "description": "The release's commit.",
@@ -6358,6 +6334,11 @@
               "fail"
             ],
             "type": "string"
+          },
+          "whole": {
+            "default": false,
+            "description": "Whether it is the approved deploy's, every check of it, which alone refuses the release; otherwise it is the half run before anyone is asked.",
+            "type": "boolean"
           },
           "checks": {
             "default": [],
@@ -6448,6 +6429,7 @@
           "revision",
           "image",
           "result",
+          "whole",
           "checks",
           "reason",
           "pages",
@@ -10767,28 +10749,16 @@
           "ResourceKindTLSUploadedCertificate"
         ]
       },
-      "RunArtifact": {
-        "additionalProperties": false,
-        "description": "The last to lapse of the artifacts a repository's runs uploaded under one name.",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "expires_at"
-        ]
-      },
       "RunEvent": {
         "additionalProperties": false,
         "description": "One task on one machine: started while it is under way, else how it ended.",
         "properties": {
           "host": {
+            "maxLength": 253,
+            "type": "string"
+          },
+          "ran_for": {
+            "description": "The machine the task ran for, where it was delegated to host; left out of any other, and of one under way, which Ansible starts under the machine it runs for.",
             "maxLength": 253,
             "type": "string"
           },

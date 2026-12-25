@@ -3,13 +3,14 @@
 Which logins are tried is derived from the adopted playbooks alone: each plays
 as its privilege's profile (``playbook_reach.login_profile``) on every machine
 it is written for and every one it delegates tasks to, where the worker has a
-login (``playbook_reach.logins``). HQ asks each profile's worker to try them on
-the reading's own clock, as a try asked on one of that profile's playbook
-records, so the claim reaches the worker lent that profile's keys and no other. The
-worker offers each login's key alone, opens no session and closes the
-connection (hq_runner/logins.py), so nothing runs on the machine, it holds no
-key beyond the ones its runs use, and a refused key is tried once a clock's
-turn, never in a loop that would trip a host's ban on failed logins.
+login (``playbook_reach.logins``). HQ asks each profile's worker to try them as
+they come due (``next_try``) and as a run that changes a machine ends, as a try
+asked on one of that profile's playbook records, so the claim reaches the
+worker lent that profile's keys and no other. The worker offers each login's
+key alone, opens no session and closes the connection (hq_runner/logins.py), so
+nothing runs on the machine, it holds no key beyond the ones its runs use, and
+a refused key is tried once a clock's turn, never in a loop that would trip a
+host's ban on failed logins.
 
 The probe lives in the worker because the worker alone holds these keys: no
 controller pass is lent a runner transport's identity (``Pass.lends`` in
@@ -23,15 +24,20 @@ machine refused (``connections.lifecycle``).
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, TypedDict
 
+from django.db.models import Max
 from django.utils import timezone
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.automation import LOGIN_KIND, REACHED, REFUSED, AutomationLoginRecord
+from hq.domains.control_plane.observations.host import HostRenderStatusRecord
+from hq.domains.jobs.models import Job, JobState
 from hq.platform.application.json_schemas import MESSAGE, Int64
+lazy from hq.domains.control_plane.observations import OBSERVATIONS
 
 from .findings.model import Finding, FindingEstate, FindingRule, Level, matter_key
 from .findings.steps import Do, Yours
@@ -43,7 +49,7 @@ from .security import Principal
 from .tone import Tone
 from .ui import ended
 lazy from .automation_adoption import operation_registry, playbook_titles
-lazy from .automation_runs import run_profile
+lazy from .automation_runs import CHECK, manifest_of, run_profile
 lazy from .automation_verdict import adopted_record
 lazy from .cadence import ask, automation_standing
 lazy from .facts import records_of
@@ -57,6 +63,12 @@ if TYPE_CHECKING:
 # HQ's own work that asks each profile's worker to try its logins.
 TRY = "automation.logins"
 RULE = "login-refused"
+# How long after a try the next is while a login is yet to be let in: a key
+# authorized since shows within the hour, and one refused try an hour never
+# trips a host's ban on failed logins.
+UNTIL_LET_IN = timedelta(hours=1)
+# The longest a run asked before a try waits its turn and still ends since it.
+WAITED = timedelta(days=1)
 # Why a run is refused before it starts while a machine it logs in to refuses its login.
 LOGIN_REFUSED = worded("A machine this runs on refuses the login it plays as. Authorize its key there first.")
 
@@ -85,6 +97,39 @@ def plays() -> dict[str, dict[str, tuple[str, ...]]]:
         profile: {machine: tuple(sorted(ids)) for machine, ids in sorted(machines.items())}
         for profile, machines in sorted(found.items())
     }
+
+
+def next_try() -> datetime:
+    """When the logins are next tried: on the reading's own clock while every
+    machine lets each in, ``UNTIL_LET_IN`` after the last try until then, and
+    at once where the connections that lend them were rendered, or a run that
+    changes a machine ended, since it."""
+
+    now = timezone.now()
+    tried = Job.objects.filter(kind=TRY, state=JobState.SUCCEEDED).aggregate(at=Max("created_at"))["at"]
+    if tried is None:
+        return now
+    successes = (each.status.last_success for each in records_of(HostRenderStatusRecord) if each.status)
+    if any(each and each.rendered_at and each.rendered_at > tried for each in successes):
+        return now
+    # By when each was asked, as the table is indexed: one that waited longer than that for its turn is met by
+    # the reading's own clock.
+    ran = OperationRequest.objects.filter(
+        action=OperationRequest.Action.RUN,
+        created_at__gt=tried - WAITED,
+        claimed_at__isnull=False,
+        completed_at__gt=tried,
+    )
+    if any(
+        (playbook := manifest_of(asked)) is not None and playbook.effect.changes and not asked.get(CHECK)
+        for asked in ran.values_list("input", flat=True)
+    ):
+        return now
+    if (soon := tried + UNTIL_LET_IN) > now:
+        return soon
+    let_in = {(each.profile, each.machine) for each in records_of(AutomationLoginRecord) if each.outcome == REACHED}
+    needed = {(profile, machine) for profile, machines in plays().items() for machine in machines}
+    return tried + (OBSERVATIONS[LOGIN_KIND].every or UNTIL_LET_IN) if needed <= let_in else soon
 
 
 def ask_logins(principal: Principal, *, asked_in: str) -> dict[str, Any]:

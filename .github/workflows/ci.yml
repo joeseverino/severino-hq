@@ -5,10 +5,10 @@ name: CI
 # passes only when every job did: the one check the ruleset requires. Lint,
 # Test and Browser run on a pull request only where its change reaches them
 # (Legs, below); a push to main runs them all, less the advisories a daily
-# run reads (advisories.yml). A push to a trial/ branch runs those a pull
-# request into main would, before there is one. On main, Release starts
-# Compose once the gates pass; Deploy (deploy.yml) is never reached from a
-# pull request.
+# run reads (advisories.yml). A draft pull request runs what a ready one does, so
+# it is opened at a branch's first push. On main, Release composes and
+# signs HQ once the gates pass, then Start Deploy hands the commit to Deploy
+# (deploy.yml), which is never reached from a pull request.
 #
 # The gates themselves are declared once, as mise tasks in their job's file
 # under mise-tasks/: each gate job below is named for the task it runs
@@ -16,19 +16,16 @@ name: CI
 # on a developer's machine. A gate is added there, never here.
 #
 # The file keeps its name: the host and worker images are signed by it, and
-# what verifies that signature (Compose, and the deploy script on the host)
-# pins this path.
+# what verifies that signature (tools/pipeline/proven-on-pr.sh, and an operator
+# who composes on it) pins this path.
 #
-# A trial run can write nothing: its jobs hold the read-only token below, read
-# no secret and restore caches without saving one, so all it leaves is its own
-# artifacts. Each job that builds, signs, publishes or saves names main or a
-# pull request in its `if`. A branch that edits this file still gives no image
-# production takes: a signature names the ref that ran, and
-# tools/pipeline/host-signature.sh and proven-on-pr.sh accept main's or a pull
-# request's.
+# Each job that builds, signs, publishes or saves names main or a pull request
+# in its `if`. A branch that edits this file still gives no image
+# production takes: a signature names the ref that ran, and a deploy accepts
+# main's alone (Source.Signer, controller/host/deploy.go).
 on:
   push:
-    branches: [main, "trial/**"]
+    branches: [main]
   # A pull request into an integration branch (pass/...) runs the same
   # graph over the one worker's change it carries, so a worker's browser
   # suite runs here, never on the Mac.
@@ -49,8 +46,8 @@ concurrency:
 
 jobs:
   # A push to main whose pull request already passed with this exact tree is
-  # not checked twice: Build promotes the pull request's image instead of
-  # building another, and Lint, Test and Browser stand on that run. Anything
+  # not checked twice: Build and Release promote the pull request's images
+  # instead of building others, and Lint, Test and Browser stand on that run. Anything
   # less than proof (tools/pipeline/proven-on-pr.sh) and every gate runs.
   proven:
     name: Proven on its pull request
@@ -69,6 +66,7 @@ jobs:
       pr: ${{ steps.proof.outputs.pr }}
       digest: ${{ steps.proof.outputs.digest }}
       runner: ${{ steps.proof.outputs.runner }}
+      composition: ${{ steps.proof.outputs.composition }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,11 +90,11 @@ jobs:
           tools/pipeline/proven-on-pr.sh | tee -a "$GITHUB_OUTPUT"
           pr="$(sed -n 's/^pr=//p' "$GITHUB_OUTPUT" | tail -1)"
           if [ -n "$pr" ]; then
-            echo "Proven on #$pr: its checks passed on this exact tree, and its image is promoted." >> "$GITHUB_STEP_SUMMARY"
+            echo "Proven on #$pr: its checks passed on this exact tree, and its images are promoted." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   # Which of Lint, Lint's audit, Test, Test's Go tests and Browser a pull
-  # request's change, or a trial's, can affect, and the commit it is read from.
+  # request's change can affect, and the commit it is read from.
   # Each declares what it reads as the `sources` of the task it runs, and
   # tools/pipeline/legs.py asks mise's --affected which of those the change
   # touches; a changed path none declares runs every leg. A leg left out is
@@ -120,9 +118,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # A pull request's merge commit and its first parent, the base it
-          # merges into; a trial's whole history, down to where it left main.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          # The merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
       # mise alone: --affected reads the task definitions and installs nothing.
       - name: Install the pinned mise
         uses: ./.github/actions/host-tool
@@ -130,10 +127,8 @@ jobs:
           host: .
       - name: The legs this change reaches
         id: legs
-        env:
-          INTO: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
         run: |
-          base=$(git merge-base HEAD "$INTO")
+          base=$(git rev-parse HEAD^1)
           echo "base=$base" >> "$GITHUB_OUTPUT"
           python3 -m tools.pipeline.legs "$base" HEAD
 
@@ -157,7 +152,7 @@ jobs:
           # merge commit merges into, on main the commit before the squash.
           # lint:sdk-breaking compares hq_sdk with that one.
           fetch-depth: 2
-      # On a trial and into an integration branch, lint:sdk-breaking also reads
+      # Into an integration branch, lint:sdk-breaking also reads
       # the PLUGIN_API_VERSION main spoke where the branch left it
       # (tools/gate/forks.py, released_fork), which takes main and the history
       # down to their fork. Whole objects: a partial clone would fetch a
@@ -184,11 +179,8 @@ jobs:
         if: github.ref != 'refs/heads/main'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         # The review is read in the job summary, so the job needs no write.
-        # A pull request's event names its two commits, and a push's does not.
         with:
           fail-on-severity: high
-          base-ref: ${{ github.event_name == 'push' && needs.legs.outputs.base || '' }}
-          head-ref: ${{ github.event_name == 'push' && github.sha || '' }}
 
   test:
     name: Test
@@ -251,7 +243,7 @@ jobs:
     # guide runs it: the runner's user, which owns the workspace, and the
     # host's IPC namespace, without which Chromium runs out of shared memory.
     container: &playwright
-      image: &playwright-image mcr.microsoft.com/playwright/python:v1.66.1-resolute@sha256:ac14e069cc879c3cbefb2036ca24d44168cb3b260f06e2c7bb3a3e7ddc32e36c
+      image: mcr.microsoft.com/playwright/python:v1.66.1-resolute@sha256:ac14e069cc879c3cbefb2036ca24d44168cb3b260f06e2c7bb3a3e7ddc32e36c
       options: --user 1001 --ipc=host
     strategy:
       fail-fast: false
@@ -304,7 +296,7 @@ jobs:
           path: var/browser-failures/
           if-no-files-found: ignore
 
-  # What a pull request, or a trial, draws differently from the branch it
+  # What a pull request draws differently from the branch it
   # merges into (browser:changes). A report read before layout work is called done, never
   # a gate: nothing waits for it, and its own failure leaves the run passing,
   # which the push's proof reads (tools/pipeline/proven-on-pr.sh).
@@ -314,33 +306,21 @@ jobs:
     if: ${{ !cancelled() && github.ref != 'refs/heads/main' && needs.legs.outputs.browser != 'false' }}
     continue-on-error: true
     runs-on: ubuntu-26.04
-    # Every entry and page is shot here, and at the base where main kept none.
+    # Every entry and page is shot here and at the base.
     timeout-minutes: 40
     # The Browser job's image, as it runs it.
     container: *playwright
     permissions:
       contents: read
-    env:
-      # What draws both sides beside HQ's own code: the browser, its libraries and its fonts.
-      IMAGE: *playwright-image
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # A pull request's merge commit and its first parent, the base it
-          # merges into; a trial's whole history, down to where it left main.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          # The merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
       - uses: ./.github/actions/toolchain
         with:
           npm: true
-      # The base as Browser base drew it on main. Only main's runs write what
-      # a pull request reads here: GitHub gives a pull request's run its own
-      # scope, which no other run restores, and this one may write none. A miss
-      # (main has not drawn it yet, or the base is another branch) draws it here.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: var/look-base
-          key: look-base-${{ env.IMAGE }}-${{ needs.legs.outputs.base }}
       - name: Browser changes
         env:
           GATE: browser:changes
@@ -369,44 +349,6 @@ jobs:
               printf '## Layout changes\n\nThe look compared nothing: its log in this job says why.\n'
             fi
           done >> "$GITHUB_STEP_SUMMARY"
-
-  # Each commit of main drawn once, as the base every pull request into it is
-  # held against (Browser changes). It is held against itself, so a shot its
-  # summary lists is one that draws two ways, and noise in every report until
-  # it holds still. Nothing waits for it, and its failure leaves the push passing.
-  browser-base:
-    name: Browser base
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    continue-on-error: true
-    # Above the run's read, so a push saves here.
-    cache-mode: write
-    runs-on: ubuntu-26.04
-    timeout-minutes: 40
-    container: *playwright
-    permissions:
-      contents: read
-    env:
-      IMAGE: *playwright-image
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/toolchain
-        with:
-          npm: true
-      - name: Browser changes
-        env:
-          GATE: browser:changes
-          CHECK_BASE: HEAD
-        run: mise run "$GATE"
-      # A key is written once, so only a whole base takes it (tools/look/kept.py, FOUND).
-      - if: hashFiles('var/look-base/*/found.json') != ''
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: var/look-base
-          key: look-base-${{ env.IMAGE }}-${{ github.sha }}
-      - name: Shots that draw two ways
-        run: cat var/look/*/changed/summary.md >> "$GITHUB_STEP_SUMMARY"
 
   # The catalog in macOS's own fonts, in WebKit, as Safari draws it: its
   # monospace face is wider than Linux's, so a part that fits in the Browser
@@ -533,6 +475,23 @@ jobs:
         with:
           path: ${{ steps.toolchain.outputs.grammars-path }}
           key: ${{ steps.toolchain.outputs.grammars-key }}
+      # Compose's scan restores the newest: one a day, by the day in its key.
+      - name: Read the day
+        id: day
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - id: trivy-db
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/trivy
+          key: cache-trivy-${{ steps.day.outputs.date }}
+          lookup-only: true
+      - if: steps.trivy-db.outputs.cache-hit != 'true'
+        run: mise x trivy -- trivy image --download-db-only --cache-dir .cache/trivy
+      - if: steps.trivy-db.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/trivy
+          key: ${{ steps.trivy-db.outputs.cache-primary-key }}
 
   # The one writer of the registry layer caches Build reads (the host image's
   # and, at the same ref with -runner, the worker's), on every push to
@@ -703,8 +662,6 @@ jobs:
           RUNNER_IMAGE: ${{ steps.build.outputs.runner }}
         run: |
           set -euo pipefail
-          # The worker's image first: Compose looks it up once the host
-          # image is there (tools/pipeline/host-image.sh).
           runner=$(tools/pipeline/docker-image.sh push "$RUNNER_IMAGE")
           echo "runner=$runner" >> "$GITHUB_OUTPUT"
           digest=$(tools/pipeline/docker-image.sh push "$IMAGE")
@@ -716,11 +673,6 @@ jobs:
             docker tag "$IMAGE" "${IMAGE%:*}:latest"
             tools/pipeline/docker-image.sh push "${IMAGE%:*}:latest"
           fi
-      # An admitted extension wheel carries a signature naming the workflow
-      # that produced it, and the composition refuses to install one that does
-      # not. This signs the image those wheels are installed into, the other
-      # half of that check.
-      #
       # Signed by digest, not by tag: a tag is a pointer somebody can move, and
       # a signature over a pointer proves nothing about what it points at now.
       - name: Promote the images its pull request proved
@@ -736,8 +688,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "runner=$runner" >> "$GITHUB_OUTPUT"
       - name: Sign
-        # On a promotion too: Compose composes only images signed by this
-        # workflow on main, and the pull request's signature is not that.
+        # On a promotion too, since the pull request's signature is not main's.
         env:
           DIGEST: ${{ steps.publish.outputs.digest || steps.promote.outputs.digest }}
           RUNNER: ${{ steps.publish.outputs.runner || steps.promote.outputs.runner }}
@@ -764,19 +715,25 @@ jobs:
   # A pull request's images, checked from the registry while its composition
   # runs: the same gates main runs inside Build before it publishes. IMAGE
   # and RUNNER_IMAGE name them, so `mise run build` checks them without
-  # building others.
+  # building others. The host playbook's upgraded host has a runner of its own:
+  # it takes minutes, and two hosts cannot stand on one machine.
   build-verify:
     name: Build verify
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [fresh, upgraded]
     permissions:
       contents: read
       packages: read
       # The upgrade drill reads which commit production runs (image:verify:upgrade).
       deployments: read
     env:
+      PLAYBOOK_HOST: ${{ matrix.host }}
       IMAGE: ${{ needs.build.outputs.image }}
       RUNNER_IMAGE: ${{ needs.build.outputs.runner }}
       GH_TOKEN: ${{ github.token }}
@@ -797,8 +754,11 @@ jobs:
           docker pull --quiet "$RUNNER_IMAGE"
       - uses: ./.github/actions/toolchain
       - name: Every check an image must pass
-        # Every gate named image:verify:* (mise-tasks/image.toml).
-        run: mise run build
+        # Every gate named image:verify:* (mise-tasks/image.toml), the
+        # playbook's on the fresh host; the other leg runs its upgraded one.
+        run: |
+          if [ "$PLAYBOOK_HOST" = fresh ]; then mise run build; exit; fi
+          uv run python -m tools.gate.verdict image:verify:playbook mise run image:verify:playbook
       - if: failure()
         uses: ./.github/actions/gate-verdict
 
@@ -839,8 +799,8 @@ jobs:
           IMAGE: ${{ steps.image.outputs.image }}
         run: mise run image:verify:upgrade --publish
 
-  # A pull request's composition: this image plus every admitted extension,
-  # each extension's tests run inside it (compose.yml), the one run of the
+  # A pull request's composition: this image plus every extension its tree
+  # pins, each extension's tests run inside it (compose.yml), the one run of the
   # composed suite a release gets. What it verified it pushes under a pr- tag
   # and signs as this pull request's, which no deploy accepts; the release of
   # the commit it merges as promotes that digest. A fork's pull request has no
@@ -854,21 +814,19 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/compose.yml
-    # What compose.yml's job declares, which a caller must grant: the
-    # deployable signature is a dispatch on main's alone.
-    permissions:
+    # What compose.yml's jobs declare, which a caller must grant.
+    permissions: &composing
       contents: read
       packages: write
-      actions: read
-      pull-requests: read
       id-token: write
     with:
       host-image: ${{ needs.build.outputs.image }}
       runner-image: ${{ needs.build.outputs.runner }}
-    secrets:
-      HQ_APP_CLIENT_ID: ${{ secrets.HQ_APP_CLIENT_ID }}
-      HQ_APP_KEY: ${{ secrets.HQ_APP_KEY }}
-      COMPOSITION_EXTENSIONS: ${{ secrets.COMPOSITION_EXTENSIONS }}
+    # The extensions' repository and a deploy key that only reads it: the one
+    # credential a branch's workflow can read.
+    secrets: &extensions
+      EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
+      EXTENSIONS_DEPLOY_KEY: ${{ secrets.EXTENSIONS_DEPLOY_KEY }}
 
   ready:
     name: Ready
@@ -896,7 +854,7 @@ jobs:
         # Each job's result, in this run's summary; a job that did not pass
         # fails this one. Skipped passes, unless the job is required: a gate
         # skips itself only where it does not apply.
-        run: &verdict |
+        run: |
           set -euo pipefail
           {
             echo "| Job | Result |"
@@ -913,39 +871,43 @@ jobs:
             exit 1
           fi
 
-  # On main, CI starts the build of HQ for this commit once every gate has
-  # passed, and names the commit, so what Compose builds is exactly what CI
-  # checked. Nothing else about a push starts it. Scan is not waited for:
-  # code scanning holds a merge, not a release. Build verify and Composition
-  # run only for a pull request: on a push, Build checks what it builds or
-  # promotes the image its pull request checked, and Compose follows this job.
+  # On main, HQ is composed from the images this run built or promoted, once
+  # every gate has passed or was proven, so what is released is exactly what CI
+  # checked. Nothing else starts it. Scan is not waited for: code scanning
+  # holds a merge, not a release.
   release:
     name: Release
     needs: [proven, lint, test, browser, browser-macos, browser-verdict, build]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/compose.yml
+    permissions: *composing
+    with:
+      host-image: ${{ needs.build.outputs.image }}
+      runner-image: ${{ needs.build.outputs.runner }}
+      proven: ${{ needs.proven.outputs.composition }}
+    secrets: *extensions
+
+  # Deploy is a run of its own, so its approval holds up nothing here.
+  start-deploy:
+    name: Start Deploy
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    # HQ's app key, on an environment only main's workflows can name.
+    environment:
+      name: hq-app
+      deployment: false
     permissions: {}
     steps:
-      - name: Every gate passed
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-          REQUIRED: build
-        run: *verdict
-      - name: Mint a token to start Compose
-        id: compose
+      - name: Mint a token to start Deploy
+        id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
           private-key: ${{ secrets.HQ_APP_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
           permission-actions: write
-      - name: Start Compose for this commit
+      - name: Start Deploy for this commit
         env:
-          GH_TOKEN: ${{ steps.compose.outputs.token }}
-          COMMIT: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          gh workflow run compose.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f commit="$COMMIT" -f reason="CI passed on main" -f force=true
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f commit="$GITHUB_SHA" -f ci_run="$GITHUB_RUN_ID"

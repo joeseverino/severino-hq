@@ -14,7 +14,15 @@ from django.db.models import QuerySet
 from django.test import Client, TestCase, override_settings, tag
 
 from hq.domains.analytics.models import RumDaily
-from hq.domains.control_plane.models import InboundEvent, OperationRequest, ProviderConnection, WorkflowInstance
+from hq.domains.control_plane.models import (
+    InboundEvent,
+    InboundFact,
+    InboundOutcome,
+    InboundSource,
+    OperationRequest,
+    ProviderConnection,
+    WorkflowInstance,
+)
 from hq.domains.jobs.models import Job
 from hq.platform.application import inbound_testing, readings
 from hq.platform.application.cadence import ask
@@ -41,6 +49,21 @@ from .estate_sizes import SMALL, at_both_sizes, long_ago, steps_by
 HISTORY_ROWS = 2000
 HISTORY: tuple[tuple[Callable[[], QuerySet], Callable[[Any, str], dict[str, Any]]], ...] = (
     (InboundEvent.objects.all, lambda _row, name: {"delivery_id": name}),
+    # What events told of the estate's repositories, whose records name no moment they were read.
+    (
+        InboundFact.objects.all,
+        lambda row, name: {
+            "inbound_event": InboundEvent.objects.create(
+                provider=row.provider,
+                event=row.event,
+                delivery_id=name,
+                source=InboundSource.WORKER,
+                outcome=InboundOutcome.APPLIED,
+                received_at=row.said_at,
+                applied_at=row.said_at,
+            )
+        },
+    ),
     (
         AuditLog.objects.all,
         lambda row, name: {
@@ -63,9 +86,6 @@ HISTORY: tuple[tuple[Callable[[], QuerySet], Callable[[Any, str], dict[str, Any]
         },
     ),
 )
-
-# ``app_update_approval._pulls`` reads what every run stated, the one statement here that still grows.
-STILL_GROWS = 'JSON_TYPE("control_plane_operationrequest"."result", %s) IS NOT NULL'
 
 
 class _Numbered(RuntimeError):
@@ -217,6 +237,8 @@ class DerivedOnceTests(TestCase):
                 for name, spec in resource_registry().items()
                 if spec.listing is not None
             }
+            for number in range(20):
+                inbound_testing.told(next(iter(repositories())), "workflow_job.completed", f"{number:040x}")
         # A page of jobs and runs is full before and after, so what grows is what reads past it.
         for kept, anew in HISTORY[-2:]:
             long_ago(kept(), HISTORY_ROWS, anew)
@@ -233,7 +255,7 @@ class DerivedOnceTests(TestCase):
                 (name, sql): taken - before[name][sql]
                 for name, read in reads.items()
                 for sql, taken in steps_by(read).items()
-                if taken - before[name][sql] > HISTORY_ROWS and STILL_GROWS not in sql
+                if taken - before[name][sql] > HISTORY_ROWS
             }
         self.assertEqual(grown, {})
 
@@ -254,23 +276,6 @@ class DerivedOnceTests(TestCase):
                     self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
 
         self.assertEqual(sorted(name for name in ESTATE_CHAIN if ran[name]), [])
-
-    def test_a_run_told_of_a_repository_leaves_the_map_as_it_was_and_a_push_or_a_pull_request_draws_it_again(self):
-        urls = pages(self.seeded)
-        repository, commit = next(iter(repositories())), "a" * 40
-        told = (
-            ("workflow_run.in_progress", {"event": "push"}, False),
-            ("push", {"ref": "refs/heads/main"}, True),
-            ("pull_request.opened", {"action": "opened", "number": "4242"}, True),
-        )
-        with host_only(), frozen() as clock:
-            self.client.get(urls["dashboard"])
-            for event, says, drawn in told:
-                clock.shift(timedelta(seconds=1))
-                inbound_testing.told(repository, event, commit, says)
-                with self.subTest(event), counting() as (ran, _served):
-                    self.assertEqual(self.client.get(urls["dashboard"]).status_code, 200)
-                self.assertEqual((ran["estate.findings"], ran["estate.topology"] > 0), (1, drawn))
 
     # A check that raises is logged, not raised, as on a served page.
     @override_settings(SEVERINO_STRICT_PRINT=False)

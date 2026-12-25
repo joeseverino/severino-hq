@@ -211,10 +211,11 @@ def walked() -> None:
     store(REHEARSAL_KIND, rehearsal(RUNNING))
 
 
-def passed_next() -> None:
-    """The rehearsal of ``APPROVED``, passed as its deploy goes on."""
+def passed_next(*, whole: bool = True) -> None:
+    """The rehearsal of ``APPROVED``, passed as its deploy goes on, or, not
+    ``whole``, before anyone was asked: the running release's record beside it."""
 
-    store(REHEARSAL_KIND, rehearsal(APPROVED))
+    store(REHEARSAL_KIND, rehearsal(APPROVED) | {"whole": whole}, rehearsal(RUNNING))
 
 
 def rehearsal(release: Release) -> dict:
@@ -224,6 +225,7 @@ def rehearsal(release: Release) -> dict:
         "revision": release.sha,
         "image": release.image,
         "result": REHEARSAL_PASSED,
+        "whole": True,
         "checks": checked(),
         "pages": [page.model_dump() for page in pages(release)],
         **held(release),
@@ -235,7 +237,13 @@ def refused() -> None:
 
     store(
         REHEARSAL_KIND,
-        {"revision": REFUSED.sha, "image": REFUSED.image, "result": REHEARSAL_FAILED, "checks": checked("migrate")},
+        {
+            "revision": REFUSED.sha,
+            "image": REFUSED.image,
+            "result": REHEARSAL_FAILED,
+            "whole": True,
+            "checks": checked("migrate"),
+        },
     )
 
 

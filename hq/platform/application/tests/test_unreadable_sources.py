@@ -44,7 +44,6 @@ def manifest(name, **fields):
         version="1.0.0",
         distribution=f"example-{name}",
         source_repository="example/example-extensions",
-        source_workflow=".github/workflows/admit-plugin.yml",
         api_version=PLUGIN_API_VERSION,
         integration_provider=f"example.{name}:integration",
         **fields,

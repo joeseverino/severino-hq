@@ -1,19 +1,19 @@
 flowchart TB
-    pr["Host pull request"]
-    ext["Extension merge<br/>its CI admits a signed wheel"]
-    ci["CI<br/>checks · tests · browser · controller · image"]
+    pr["Pull request<br/>its tree pins the extensions' commit"]
+    ci["CI<br/>checks · tests · browser · controller · images"]
+    compose["Compose<br/>host image + pinned extensions<br/>verified as one application"]
     ready{"Ready<br/>the required check"}
-    compose["Compose<br/>host image + admitted extensions<br/>verified as one application"]
+    release["Release<br/>the verified composition, promoted by digest"]
     registry[("Signed composition<br/>ghcr.io/…/composition")]
+    rehearse["Rehearse<br/>on a copy of production's data"]
     approve{"Deploy<br/>approval in production"}
     runner["Self-hosted runner<br/>no Docker, one sudo rule"]
-    host["hq-host deploy → release<br/>verify · sync · restart · install"]
+    host["hq-host deploy → release<br/>verify · rehearse · sync · restart · install"]
     web["severino-hq-web.service<br/>HQ, healthy on the new image"]
 
-    pr --> ci --> ready
-    ready -->|"merge to main"| compose
-    ext -->|"dispatch"| compose
-    compose --> registry --> approve --> runner --> host --> web
+    pr --> ci --> compose --> ready
+    ready -->|"merge to main"| release
+    release --> registry --> rehearse --> approve --> runner --> host --> web
 
     classDef anchor stroke-width:2px;
     class compose,host,web anchor;

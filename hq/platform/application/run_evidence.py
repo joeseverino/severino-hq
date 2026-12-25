@@ -6,7 +6,7 @@ these."""
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Any, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, NotRequired, TypedDict
 
 from django.utils.text import get_text_list
 from pydantic import Field, with_config
@@ -44,6 +44,16 @@ class RunEvent(TypedDict):
     """One task on one machine: started while it is under way, else how it ended."""
 
     host: Annotated[str, Field(max_length=253)]
+    ran_for: NotRequired[
+        Annotated[
+            str,
+            Field(
+                max_length=253,
+                description="The machine the task ran for, where it was delegated to host; left out of any other, "
+                "and of one under way, which Ansible starts under the machine it runs for.",
+            ),
+        ]
+    ]
     task: Annotated[str, Field(max_length=200)]
     outcome: Annotated[
         TaskOutcome,
@@ -88,6 +98,8 @@ class RunProgress(TypedDict, total=False):
 # by its worker's renewals alone (``controller.renew_operation``) and read by
 # ``run_events`` alone.
 RUN_EVENTS = "events"
+# Where it holds what its playbook stated (``RunStated``), read by ``stated`` alone.
+STATED = "stated"
 # What a run says whose worker stopped reporting before it ended, so what it
 # changed is unknown: while its lease has run out, and once HQ ends it
 # (``Ending.UNKNOWN``).
@@ -310,7 +322,7 @@ def stated(result: dict[str, Any]) -> tuple[StatedReading, ...]:
     """Each reading a run's playbook stated, as ``RunEvidence``'s ``stated``:
     by machine then kind, each A to Z, with its records."""
 
-    readings = (result.get("stated") or {}).get("readings") or {}
+    readings = (result.get(STATED) or {}).get("readings") or {}
     return tuple(
         {"host": host, "kind": kind, "records": list(records)}
         for host, kinds in sorted(readings.items())

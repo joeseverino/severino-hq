@@ -16,8 +16,7 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, ReadRequest
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.core.models import AuditLog
 
 from ..automation_adoption import REJECT, refusals
@@ -123,6 +122,10 @@ class AdoptionTestCase(ScanTestCase):
                 run_capability(ADOPT, {"proposal": proposal, **named}, principal=principal, idempotency_key=key)
             )
 
+    def reject(self, proposal: int, playbook: str = "", key: str = "example-reject") -> dict[str, Any]:
+        payload = {"proposal": proposal, **({"playbook": playbook} if playbook else {})}
+        return enveloped(run_capability(REJECT, payload, principal=OPERATOR, idempotency_key=key))
+
     def adopted(self) -> list[str]:
         from hq.domains.control_plane.playbook_models import AdoptedCatalog
 
@@ -198,7 +201,7 @@ class ReviewTests(AdoptionTestCase):
         widenings = {
             "a new write": catalog(procedure("check"), procedure("wipe", effect="destructive"), revision=SECOND),
             "a privilege": catalog(procedure("check", effect="infrastructure_change", privilege="example.root")),
-            "a file every procedure may read": catalog(
+            "a file every read may read": catalog(
                 procedure("check"),
                 moved={"group_vars/all.yml": MOVED},
                 unpinned=[{"path": "group_vars", "kind": "variables"}],
@@ -206,7 +209,7 @@ class ReviewTests(AdoptionTestCase):
             "a read's files": catalog(procedure("check"), moved={"roles/check/tasks/main.yml": MOVED}),
         }
 
-        # Each at a commit of its own, as a change to any file is.
+        # Each at a commit of its own.
         for index, (widening, found) in enumerate(widenings.items(), start=2):
             with self.subTest(widening=widening):
                 shown = self.review(self.proposed({**found, "revision": str(index) * 40}))
@@ -229,10 +232,6 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
     rest stay as adopted."""
 
     ROLE = "roles/common/tasks/main.yml"
-
-    def reject(self, proposal: int, playbook: str, key: str = "example-reject") -> dict[str, Any]:
-        payload = {"proposal": proposal, "playbook": playbook}
-        return enveloped(run_capability(REJECT, payload, principal=OPERATOR, idempotency_key=key))
 
     def pinned(self) -> dict[str, Any]:
         from ..automation_adoption import operation_registry
@@ -269,8 +268,7 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         answer = self.adopt(newer, key="example-adopt-check", playbook="example.check")
 
         self.assertTrue(answer["adopted"], answer)
-        self.assertTrue(answer["widened"], "its new role files are said")
-        self.assertFalse([said for said in answer["widened"] if not said.startswith("The check procedure ")])
+        self.assertEqual(answer["widened"], ["The check procedure runs different files."])
         pinned = self.pinned()
         self.assertEqual((pinned["example.check"].revision, pinned["example.check"].files[self.ROLE]), (SECOND, MOVED))
         self.assertEqual(pinned["example.other"], other)
@@ -285,10 +283,7 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
         self.adopt(self.proposed(catalog(sharing("check"), sharing("other"))))
         newer = self.proposed(catalog(sharing("check"), sharing("other"), revision=SECOND, moved={self.ROLE: MOVED}))
 
-        ReadRequest.objects.all().delete()
-
         self.assertTrue(self.reject(newer, "example.other")["rejected"])
-        self.assertTrue(ReadRequest.objects.filter(kind=REPOSITORY_KIND).exists(), "its sweep previews the head")
         self.assertFalse(self.reject(newer, "example.other", key="example-reject-again")["rejected"])
         for playbook in ("example.other", "example.missing"):
             refused = self.adopt(newer, key=f"adopt-{playbook}", playbook=playbook)
@@ -352,6 +347,19 @@ class ReadAgainTests(AdoptionTestCase):
 
         self.assertTrue(answer["adopted"], answer)
         self.assertFalse(self.runs.exists())
+
+    def test_deciding_a_playbooks_change_previews_its_head_as_hq(self):
+        previewed = taking("revision", previews_head=True)
+        with self.machines, patch("hq.platform.application.automation_sources.source_head", return_value=SECOND):
+            self.adopt(self.proposed(catalog(previewed)))
+            newer = taking("revision", previews_head=True, timeout_seconds=90)
+            waiting = self.proposed(catalog(newer, revision=SECOND))
+            self.assertFalse(self.runs.exists())
+            self.assertTrue(self.reject(waiting)["rejected"])
+
+        preview = self.runs.get()
+        self.assertEqual((preview.requested_actor, preview.input["check"]), ("controller", True))
+        self.assertEqual(preview.input["parameters"], {"revision": SECOND})
 
     health = procedure("health", readings=["host.health"])
     other = procedure("other", readings=["host.health"])

@@ -4,7 +4,7 @@
 #   tools/pipeline/audit.sh [PROJECT_DIR]
 #
 # With a PROJECT_DIR, an extension package's uv.lock, through the host's
-# pinned uv: its admission has no mise. With none, the host (`mise run
+# pinned uv: Compose runs it where the pin moves. With none, the host (`mise run
 # lint:audit`): uv's audit of uv.lock, which alone reads a package's adverse
 # status (deprecated, quarantined), then osv-scanner over every lockfile git
 # tracks. osv-scanner reads each lock's osv-scanner.toml beside it, and judges

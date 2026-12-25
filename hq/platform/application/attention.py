@@ -295,6 +295,8 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
     if item.get("held"):
         return cast(Item, {**item, "presses": presses, "evidence": evidence})
     entry = EntityLink(str(asked(row, who=asker)), url=request_url(row.id))
+    # Held in the instance the finding is of, it is the step that waits, whichever command it asks.
+    own = item["finding"].instance == instances.filed_in(row)
     return cast(
         Item,
         {
@@ -307,7 +309,7 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
                 steps=tuple(
                     step
                     for step in finding.steps
-                    if not (isinstance(step, Press) and step.capability == row.capability)
+                    if not (isinstance(step, Press) and (own or step.capability == row.capability))
                 ),
             ),
             "evidence": [*evidence, written_fact("Asked", entry)],

@@ -287,20 +287,12 @@ To see what a change would run, against the base it merges into:
 python3 -m tools.pipeline.legs origin/main HEAD
 ```
 
-A push to a branch named `trial/...` runs the same Legs, Lint, Test and
-Browser jobs over its difference from `main`, with no pull request:
-
-```sh
-git push origin HEAD:trial/<name>
-mise run check --remote
-```
-
-A newer push to the branch cancels its older run. The change is read from the
-commit where the branch left `main`, which Legs finds once and hands to the
-jobs that compare with it. A trial builds, scans and composes nothing and holds
-no permission to write, as `ci.yml` says at its top, so it never answers for
-Ready: `check --remote` reads it only where no pull request ran the commit,
-and `check --release` never does.
+Open a pull request as a draft at the branch's first push, and read its runs
+with `mise run check --remote`. A draft runs everything a ready one does, so it
+finds what only the composed image or the host playbook shows, and once the
+work is done its last run is the proof the merge promotes
+([Checked once](Deployment.md#checked-once)). No push but `main`'s runs CI
+without one. A newer push cancels the older run.
 
 A push to `main` whose pull request proved its tree promotes that image and
 runs no leg; any other runs every leg but `lint:audit`
@@ -514,7 +506,7 @@ A rebase conflict in one is settled by
 
 `mise run setup:extensions <checkout>...`, run once per machine in the main
 checkout, names the set in the gitignored `mise.local.toml`. It reads each
-package of each checkout as admission reads it: `HQ_LOCAL_PYTHONPATH` lists
+package of each checkout as Compose reads it: `HQ_LOCAL_PYTHONPATH` lists
 their `src` directories and `HQ_LOCAL_PLUGINS` the manifests they declare.
 mise writes the file and keeps every other value in it, and
 `mise doctor project` then checks that the set imports.
@@ -540,7 +532,7 @@ it, picked in one place, `pick` in `tools/dev/extension_set.py`. A file task rea
 `tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
 `fast` runs), asked about the branches a named checkout's repository carries
 and its default. Where it lands on one of them other than the default, that
-branch is composed, as CI composes a coordinated change:
+branch is composed, the other half of the work in hand:
 the worktree checked out on it as it stands, else the branch's commit,
 unpacked under `var/extensions/`. So a worktree of a host branch composes the
 extensions' branch of the same name whatever `mise.local.toml` names. Each
@@ -601,13 +593,9 @@ The same file holds this machine's other values, each written with
 | `SEVERINO_HQ_DEPLOY_HOST` | the SSH destination `mise run check --release` checks read-only before a release |
 | `SEVERINO_FAILURE_LOG_IDENTITY` | the age identity that opens a failed run's sealed logs (`mise run failure-logs`): a password-manager reference read at use, or a file path |
 
-Compose builds each extension from its branch named like the host branch, or
-from its admitted main when it has none, so a host branch pushed ahead of its
-extension work is verified without it.
-
-`mise-tasks/git/pre-push` refuses that push: with a set named, every extension
-checkout with work off main must carry the host branch's name and be pushed
-first. The global pre-push hook runs it with git's refs on stdin.
+CI composes the commit the tree pins, whatever this machine composes. So an
+extension's change reaches a pull request once it is pushed and pinned
+(`mise run extensions:pin <checkout>`, [Composition](Plugins.md#composition)).
 
 ### What runs at once
 
@@ -997,18 +985,12 @@ however small. The run copies each changed pair into its `changed/` folder,
 as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
 `--only-shots` drops the survey and the bands a tall shot is cut into,
 so that list is the whole report. Both sides start their clock when the base was
-committed, so one base draws the same pictures in every look. `--keep-base <dir>`
-keeps them there, and the next look at the same base for the same pages reads
-them and draws only this checkout.
+committed, so one base draws the same pictures in every look.
 
 The Browser changes job (`browser:changes`) runs it on every pull request:
 every catalog entry and estate page at 390, 1000 and 1435, here and at the
 branch it merges into. The table lands in the job summary, and the pairs in
-the `layout-changes` artifact the summary links. The base is drawn once: the
-Browser base job draws each commit of main and caches it, and a pull request's
-run that finds no copy (its base is minutes old, or another branch) draws it
-itself. That job holds the commit against itself, so any shot its summary lists
-draws two ways and is fixed there. Nothing waits for either, and a
+the `layout-changes` artifact the summary links. Nothing waits for it, and a
 shot that differs fails nothing, since a change may mean to move a layout. A
 page it could not draw fails the job and leaves the run passing. Before
 layout work is called done, read that summary: each entry or page it lists
@@ -1196,7 +1178,6 @@ controller/               Go: the controller, hq-host, hq-secrets, hq-edge and t
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape
 composition/              the composed image
-policy/                   the extension admission policy
 demo/                     the static demo site built from HQ's own pages
 worker/                   TypeScript: the Cloudflare Worker that verifies providers' webhooks and sends their names to the host's listener (lint:worker, test:worker; worker:deploy deploys it, [Security](Security.md#the-inbound-events-worker))
 tools/                    development and CI programs, never in the image (tools/README.md)

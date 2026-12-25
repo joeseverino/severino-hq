@@ -1874,6 +1874,7 @@
               "operations.lease_until",
               "operations.events",
               "operations.events.host",
+              "operations.events.ran_for",
               "operations.events.task",
               "operations.events.outcome",
               "operations.events.message",
@@ -2781,6 +2782,7 @@
               "lease_until",
               "events",
               "events.host",
+              "events.ran_for",
               "events.task",
               "events.outcome",
               "events.message",
@@ -3528,6 +3530,7 @@
               "lease_until",
               "events",
               "events.host",
+              "events.ran_for",
               "events.task",
               "events.outcome",
               "events.message",
@@ -6261,6 +6264,34 @@
             "$ref": "#/components/schemas/AnnotationRow/properties/path"
           }
         },
+        "type": "object"
+      },
+      "AnswerCost": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_ms": {
+            "description": "The CPU it took, in milliseconds, less that of the answers it is made from.",
+            "type": "integer"
+          },
+          "derived": {
+            "description": "How many times the passes derived it.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The kept answer, such as `estate.findings`.",
+            "type": "string"
+          },
+          "unchanged": {
+            "description": "How many of those came out as the answer kept before.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "derived",
+          "unchanged",
+          "cpu_ms"
+        ],
         "type": "object"
       },
       "AnyCallBadRequestRefusal": {
@@ -17616,23 +17647,23 @@
         "type": "object"
       },
       "GitHubDeliveryProduction": {
-        "const": "Every extension's latest admission, confirmed on GitHub",
+        "const": "Every extension at the commit main pins, confirmed on GitHub",
         "type": "string"
       },
       "GitHubDeliverySpec": {
         "additionalProperties": false,
-        "description": "The repository and workflow that deploy HQ, which HQ checks production against.",
+        "description": "The repository that deploys HQ, which HQ checks production against.",
         "properties": {
           "branch": {
             "default": "main",
-            "description": "The branch the workflow deploys from.",
+            "description": "The branch HQ is deployed from.",
             "pattern": "^[A-Za-z0-9_./-]+$",
             "title": "Branch",
             "type": "string"
           },
           "production": {
             "$ref": "#/components/schemas/GitHubDeliveryProduction",
-            "default": "Every extension's latest admission, confirmed on GitHub",
+            "default": "Every extension at the commit main pins, confirmed on GitHub",
             "description": "What production must match.",
             "title": "Production"
           },
@@ -17640,13 +17671,6 @@
             "description": "The repository whose deploy workflow deploys HQ.",
             "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
             "title": "Repository",
-            "type": "string"
-          },
-          "workflow": {
-            "default": ".github/workflows/compose.yml",
-            "description": "The workflow file, in the repository, that deploys HQ.",
-            "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml$",
-            "title": "Deploy workflow",
             "type": "string"
           }
         },
@@ -17902,6 +17926,9 @@
               "next": {
                 "$ref": "#/components/schemas/AnyPage/properties/next"
               },
+              "passes": {
+                "$ref": "#/components/schemas/PassCosts"
+              },
               "previous": {
                 "$ref": "#/components/schemas/AnyPage/properties/previous"
               },
@@ -17940,6 +17967,7 @@
               "release",
               "where",
               "work",
+              "passes",
               "sees"
             ],
             "type": "object"
@@ -24653,7 +24681,7 @@
             "$ref": "#/components/schemas/WorkItem/properties/resource"
           },
           "result": {
-            "description": "What its worker reported of its run, leaving out a certificate's file; empty until then.",
+            "description": "What its worker reported of its run beside its `events` and `stated`, leaving out a certificate's file; empty until then.",
             "type": "object"
           },
           "source": {
@@ -25376,6 +25404,38 @@
             "$ref": "#/components/schemas/PartAnswer/properties/title"
           }
         },
+        "type": "object"
+      },
+      "PassCosts": {
+        "additionalProperties": false,
+        "description": "What HQ's background passes, which keep its answers current as its records change, cost it.",
+        "properties": {
+          "answers": {
+            "description": "The answers that took the most CPU, costliest first.",
+            "items": {
+              "$ref": "#/components/schemas/AnswerCost"
+            },
+            "type": "array"
+          },
+          "count": {
+            "description": "How many ran in the last hour, or since HQ started where that is less.",
+            "type": "integer"
+          },
+          "cpu_ms": {
+            "description": "The CPU they took, in milliseconds.",
+            "type": "integer"
+          },
+          "seconds": {
+            "description": "How long they are counted over: 3600, or since HQ started where that is less.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "seconds",
+          "cpu_ms",
+          "answers"
+        ],
         "type": "object"
       },
       "PathRecord": {
@@ -32712,6 +32772,10 @@
             "description": "How it ended, or `started` while it is under way: `started`, `ok`, `changed`, `skipped`, `failed`, `unreachable` or `refused`.",
             "type": "string"
           },
+          "ran_for": {
+            "description": "The machine the task ran for, where it was delegated to `host`; empty for one that ran on its own.",
+            "type": "string"
+          },
           "task": {
             "description": "The task, by its name in the playbook.",
             "type": "string"
@@ -32730,6 +32794,7 @@
         },
         "required": [
           "host",
+          "ran_for",
           "task",
           "outcome",
           "message",
@@ -32754,6 +32819,9 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/RunTask/properties/outcome"
+          },
+          "ran_for": {
+            "$ref": "#/components/schemas/RunTask/properties/ran_for"
           },
           "task": {
             "$ref": "#/components/schemas/RunTask/properties/task"
@@ -50456,6 +50524,7 @@
                   "uuid",
                   "version",
                   "website",
+                  "whole",
                   "window_hours",
                   "window_start",
                   "working_dir",

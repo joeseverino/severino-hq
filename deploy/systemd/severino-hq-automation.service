@@ -18,7 +18,7 @@ ExecStartPre=/bin/rm -f /run/severino-hq/automation-doorbell
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host automation
 # The worker is removed at AutomationBound (controller/host/layout.go), and
 # this outlasts it so that removal runs (tested).
-TimeoutStartSec=95min
+TimeoutStartSec=145min
 
 # The run directory on the renderer's tmpfs, the doorbell, and the registry its
 # container is known by (controller/host/runs.go).

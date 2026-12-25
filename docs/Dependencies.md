@@ -13,8 +13,9 @@ Where every pin lives, and how to move one.
 | The Python base image, every stage's start | `Dockerfile` and `composition/Dockerfile`, by digest | `image:build`; `lint:toolchain` refuses any other image |
 | GitHub Actions | each workflow, by commit with its version beside it | `lint:workflows` (arbitre's `unpinned-uses` and `missing-version-comment`); `ActionPinTests`, one commit per action |
 | Hosted runner image | each workflow's `runs-on`, a versioned label | `lint:workflows`, arbitre's `mutable-runner-label` |
-| Python matrix, coverage floor, Cordon commit | [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `PythonVersionTests` |
-| cosign, on the host, in every workflow and in an extension's admission | `mise.toml`, checksums in `mise.lock`; the host's verifier, `controller/host/verifier.gen.go`, is generated from that lock's linux-x64 entry, and an admission installs it from the host checkout's lock | `lint:controller`, which fails a stale `verifier.gen.go`; `hq-host install` checks the download against its digest |
+| Python matrix, coverage floor | [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `PythonVersionTests` |
+| cosign, on the host, and in every workflow | `mise.toml`, checksums in `mise.lock`; the host's verifier, `controller/host/verifier.gen.go`, is generated from that lock's linux-x64 entry | `lint:controller`, which fails a stale `verifier.gen.go`; `hq-host install` checks the download against its digest |
+| The extensions, by one commit of their repository | `composition/extensions.json` | Compose, which builds that commit ([Composition](Plugins.md#composition)) |
 | The API reference bundle | `static/vendor/scalar/standalone.js`, version and SHA-256 in `UPSTREAM` | a test |
 
 A plain `uv sync` installs the runtime dependencies and the groups
@@ -38,7 +39,7 @@ Renovate moves that workflow's own action and image too.
 
 - **One weekly pull request**, `deps: update dependencies`, opened on Monday:
   every minor, patch and digest update across uv, mise, Actions, Go, npm,
-  Docker, the runner image, Trivy, Cordon and the API reference bundle. A
+  Docker, the runner image, Trivy and the API reference bundle. A
   release is proposed once it is 7 days old. Playwright, mise and uv each
   move on a pull request of their own, with the image or package that must
   match their release.
@@ -52,7 +53,10 @@ Renovate moves that workflow's own action and image too.
   the OSV database, in one pull request. A Go patch release is a security
   release that OSV sees through `go.mod`'s toolchain line, so it opens
   at once too, as `go patch`.
-- At most three of these are open at a time, security fixes aside. Nothing
+- **The extensions' pin at once**, outside the schedule and the limit, once
+  their `main` moves ([Composition](Plugins.md#composition)).
+- At most three of these are open at a time, security fixes and the
+  extensions' pin aside. Nothing
   merges itself: a merge to `main` deploys after an approval, and that
   approval is the review.
 
@@ -72,9 +76,9 @@ change `version:` in `static/vendor/scalar/UPSTREAM` and run
 to their jobs:
 
 - `uv audit` against `uv.lock`, every group included. It alone reports a
-  package's adverse status, deprecated or quarantined. An extension's
-  admission audits its own lock through the same script, by path, with uv
-  alone, since it has no mise.
+  package's adverse status, deprecated or quarantined. Compose
+  audits each extension's lock through the same script where the pin moves,
+  with uv alone.
 - osv-scanner against every lockfile git tracks: each `uv.lock`, each
   `package-lock.json` and `go.mod`. It judges a Go advisory by
   whether the controller calls the vulnerable code, as govulncheck does, so

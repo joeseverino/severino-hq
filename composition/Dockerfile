@@ -1,14 +1,13 @@
-# Composed production image: the host plus every admitted extension.
+# Composed production image: the host plus every extension its tree pins.
 #
 # One image carries N extensions, so deploying one never replaces another.
 #
-# CI verifies each signed admission independently, then merges them into one
-# lock before invoking this build. The image contains only admitted wheels, and
-# the runtime refuses to boot unless the lock inventory exactly matches the
-# enabled set, so a wheel added here without an approval cannot start.
+# Compose builds each wheel from the pinned commit and writes the lock that
+# names them, before it invokes this build. The runtime refuses to boot unless
+# the lock exactly matches the enabled set.
 
-# The host image, by digest: compose.yml passes it after verifying its
-# signature. The default has no shell or users, so a build without it fails.
+# The host image, by digest: compose.yml passes the one CI built in its run.
+# The default has no shell or users, so a build without it fails.
 ARG HQ_IMAGE=scratch
 # uv, ast-grep and typos at the releases mise.toml pins, installed by mise from
 # mise.lock, which refuses a download whose checksum differs from it (as the
@@ -37,16 +36,16 @@ ENV UV_COMPILE_BYTECODE=1
 
 FROM installer-base AS installer
 
-# The wheels, and "<sha256>  <filename>" lines, one per admitted wheel. A
+# The wheels, and "<sha256>  <filename>" lines, one per wheel. A
 # file, not a build argument: the build log prints each RUN with its arguments
 # expanded, and the log is public. The directory rather than a *.whl pattern,
 # so a composition of no extensions copies as plainly as one of several. A
-# candidate names the directory its branch wheels were staged in.
+# candidate names the directory its wheels were staged in.
 ARG STAGED=build/composition
 COPY ${STAGED}/ /tmp/plugin/
 
 # Each wheel installs from a hashed requirements file built from the digests
-# its admission recorded, so uv refuses a wheel that differs. A wheel present
+# its staging recorded, so uv refuses a wheel that differs. A wheel present
 # in the build context but absent from the digest list fails the count check
 # rather than being installed unverified. No wheels and no digests is the host
 # alone, and installs nothing.
@@ -71,8 +70,8 @@ COPY --from=installer /install /usr/local
 RUN ! command -v pip && ! python -c 'import pip'
 ENV SEVERINO_HQ_PLUGINS=${SEVERINO_HQ_PLUGIN_REFERENCES}
 
-# A coordinated pull request's verify-only image (`--target candidate`): its
-# wheels are unsigned branch builds, so admission is off and no lock ships.
+# An image composed from a local checkout (`mise run image:compose`): no
+# commit names its wheels, so admission is off and no lock ships.
 FROM extended AS candidate
 ENV SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION=0
 # The extensions may bring assets of their own, so the host image's are
@@ -83,18 +82,11 @@ USER severino
 
 # The release, the default target.
 FROM extended
-# Derived from the merged lock, never configured by hand: the enabled set and
-# the approved set must be identical or the host will not start.
-ARG PLUGIN_POLICY_SHA256
 # The commit this composition was built from: a pull request's head where
 # its composition is promoted, whose deployment records the commit on main
 # it releases.
 ARG HQ_REVISION
-# What it is made of (tools/pipeline/composition-identity.sh), by which a
-# release finds the pull request's verified composition of the same inputs.
-ARG HQ_COMPOSITION
-LABEL org.opencontainers.image.revision=${HQ_REVISION} \
-      dev.severino.hq.composition=${HQ_COMPOSITION}
+LABEL org.opencontainers.image.revision=${HQ_REVISION}
 COPY --chown=severino:severino build/composition/plugin-lock.json /opt/severino/plugin-lock.json
 # The extensions this composition removed on purpose. Only a deploy reads it:
 # production refuses an image that drops an extension it runs unless it is
@@ -103,19 +95,16 @@ COPY build/composition/plugin-retired.json /opt/severino/plugin-retired.json
 RUN test -s /opt/severino/plugin-lock.json \
     && test -s /opt/severino/plugin-retired.json
 # The automation worker's image this release runs, by digest: Compose passes
-# the one CI built for the same commit, once it has verified CI signed it, and
-# signs it beside this composition. It lands in the root-owned tree a release
+# the one CI built in the same run, and signs it beside this composition. It lands in the root-owned tree a release
 # installs (AutomationImage, controller/host/layout.go), and the release's
 # deploy verifies and pulls it. Required, so every release pins one.
 ARG RUNNER_IMAGE
-RUN [ -n "${HQ_COMPOSITION}" ] || { echo "HQ_COMPOSITION names what this release is made of" >&2; exit 1; } \
-    && [ -n "${RUNNER_IMAGE}" ] || { echo "RUNNER_IMAGE names the automation worker's image this release pins" >&2; exit 1; } \
+RUN [ -n "${RUNNER_IMAGE}" ] || { echo "RUNNER_IMAGE names the automation worker's image this release pins" >&2; exit 1; } \
     && mkdir -p /app/deploy/automation \
     && printf "%s\n" "${RUNNER_IMAGE}" > /app/deploy/automation/image
 
 ENV SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION=1 \
     SEVERINO_HQ_PLUGIN_LOCK=/opt/severino/plugin-lock.json \
-    SEVERINO_HQ_PLUGIN_POLICY_SHA256=${PLUGIN_POLICY_SHA256} \
     SEVERINO_HQ_REVISION=${HQ_REVISION}
 # Collected again under the release's settings, as the candidate's is.
 RUN sh composition/collectstatic.sh

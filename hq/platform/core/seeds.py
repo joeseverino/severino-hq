@@ -654,7 +654,7 @@ SEEDS: dict[str, Seed] = {
     # An update of the sources a built image comes from, which pins none, past the commit its merge made.
     **{
         f"update-built-{ended}": _on_estate(seeded_updates.approved(ended, built=True))
-        for ended in ("applying", "applied")
+        for ended in ("applying", "applied", "partly-released")
     },
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": _on_estate(seeded_updates.unlisted),
@@ -667,6 +667,8 @@ SEEDS: dict[str, Seed] = {
     "head-untold": _on_estate(lambda owner: example_estate.automation.head_untold(web_principal(owner))),
     # HQ's preview of the newest head ended, and the apply a person pressed from it runs.
     "head-applying": _on_estate(lambda owner: example_estate.automation.head_applying(web_principal(owner))),
+    # HQ's preview of the newest head passed with changes, and an agent asks to apply it.
+    "head-asked": _on_estate(lambda owner: example_estate.automation.head_asked(web_principal(owner))),
     # A head whose change to its playbook waits for a person, which HQ has not previewed.
     "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
     # A person's passed preview of a head whose change to its playbook was adopted since, and HQ's preview after it.
@@ -694,6 +696,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-checks-failed": _on_estate(seeded_updates.checks_failed()),
     # The open app update refused by its image scan: its new image brings a fixable vulnerability.
     "app-update-scan-refused": _on_estate(seeded_updates.checks_failed(refused=True)),
+    # The open app update in conflict with its base, which GitHub would refuse to merge.
+    "app-update-conflicted": _on_estate(seeded_updates.conflicted),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # An open update of the sources the built app's image is built from, checks passing.
