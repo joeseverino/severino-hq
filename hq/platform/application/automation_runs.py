@@ -60,6 +60,7 @@ lazy from .cadence import ask
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
 lazy from .command_routes import command_url
+lazy from .connections.reach import read_through
 lazy from .host_recap import InSync
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
@@ -497,6 +498,21 @@ def _enqueue_run(
         # waits, and only once it is stored for the claim to find.
         ask(doorbell="automation")
     return operation, queued
+
+
+def read_moved(run: OperationRequest) -> None:
+    """Ask once, as ``run`` ends however it ended, for all HQ reads through
+    the machines it ran on, those it delegated to included, where its playbook
+    changes something and it was no preview. A read starts no such run, so an
+    ask made here never leads to another."""
+
+    if run.action != OperationRequest.Action.RUN or CHECK in (run.input or {}):
+        return
+    if run.resource is None or not Effect(run.resource.spec["effect"]).changes:
+        return
+    refs, kinds = read_through(OperationHost.objects.filter(operation=run).values_list("host", flat=True))
+    if refs or kinds:
+        ask(reads=kinds, connections=refs)
 
 
 def run_authority(effect: str) -> Capability:

@@ -744,7 +744,7 @@ def refreshes_asked():
     and not yet answered, as a burst of events leaves them."""
 
     kinds = [kind for kind, spec in OBSERVATIONS.items() if spec.provider and not reader_of(kind)][:20]
-    cadence.ask(connection=PORTAINER)
+    cadence.ask(connections=(PORTAINER,))
     cadence.ask(reads=kinds)
 
 

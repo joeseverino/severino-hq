@@ -4,12 +4,15 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
+from django.db.models import Q
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application import inventory_testing, sweep_verdict
+from hq.platform.application import inventory_testing, reading_due, sweep_verdict
+from hq.platform.application.cadence import slowest_sweep_interval
+from hq.platform.application.read_requests import ASKED_OF
 
 from .names import CONTROLLER
 
@@ -49,5 +52,16 @@ def read_again(**which: Any) -> None:
     sweep_verdict.rows_reported({kind: {"ok": True, "records": records} for kind, records in read}, now)
 
 
-# The containers read again by the sweep an apply asks for as it ends.
-containers_read = partial(read_again, kind__in=CONTAINER_CHANGED)
+def answered() -> None:
+    """Each read asked for so far, as a run asks as it ends, was made and found what the estate holds."""
+
+    now = timezone.now()
+    reading_due.forget(Q(kind=ASKED_OF))
+    reading_due.settle(Q(asked_at__isnull=False), now, now + slowest_sweep_interval())
+
+
+def containers_read() -> None:
+    """The containers read again by the sweep an apply asks for as it ends."""
+
+    read_again(kind__in=CONTAINER_CHANGED)
+    answered()

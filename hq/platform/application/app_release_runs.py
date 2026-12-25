@@ -17,7 +17,6 @@ from functools import partial
 from pathlib import PurePosixPath
 from typing import Any, Final
 
-from django.db import transaction
 from pydantic import ValidationError
 
 from hq.domains.control_plane.models import UNENDED, OperationRequest
@@ -31,7 +30,6 @@ from hq.domains.control_plane.provider_adapters.github import (
 )
 lazy from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.observations.github import HISTORY_KEPT
-lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.attribution import queued_with
 
@@ -39,10 +37,9 @@ from .asks import DONE, FAILED, RUNNING, Standing
 from .labels import capfirst
 from .projection import projected
 from .record_errors import PolicyError
-from .resource_operations import REFUSED as REFUSAL, acting_for
+from .resource_operations import acting_for
 from .sequence_steps import Step
 from .ui import counted
-lazy from . import cadence
 lazy from .app_releases import (
     PULLED,
     RECEIPT,
@@ -252,19 +249,12 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
 
 def after_apply(run: OperationRequest) -> dict[str, Any]:
     """What an apply starts: its deployment on each machine, under way as it
-    begins and as it went once it ended, and then a read of the containers it
-    may have moved, so its health check says now what it left them as."""
+    begins and as it went once it ended."""
 
     if run.completed_at is None:
         return ask_deployment(run)
-    cadence.ask(reads=CONTAINER_CHANGED)
-    # Its own savepoint, so a refused deployment keeps the read and says itself as ``follow`` does.
-    try:
-        with transaction.atomic():
-            succeeded = run.state == OperationRequest.State.SUCCEEDED
-            return ask_deployment(run, pulls_applied(stated(run.result or {})) if succeeded else ())
-    except PolicyError as refused:
-        return {REFUSAL: str(refused)}
+    succeeded = run.state == OperationRequest.State.SUCCEEDED
+    return ask_deployment(run, pulls_applied(stated(run.result or {})) if succeeded else ())
 
 
 # How many runs are taken from the database at a time: a machine's newest pull names every

@@ -27,8 +27,15 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import F
 from django.test import TestCase, tag
+from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import (
+    ApprovalRequest,
+    ApprovalState,
+    OperationRequest,
+    ProviderConnection,
+    WorkflowInstance,
+)
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
@@ -47,11 +54,12 @@ from ..controller import ControllerReport, claim_next_operation, release_lapsed,
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
-from ..github_estate_testing import check_runs
+from ..derived_inputs import owed
 from ..held_answer import pending
 from ..instance_rows import asker, close_ended, handed, newest, rows as every_row, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
+from ..read_requests import ASKED_OF
 from ..record_errors import HostRefusal, RecordNotFound
 from ..resource_operations import follow, refusal
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
@@ -71,7 +79,21 @@ from .procedures import (
     catalog,
     reported,
 )
-from .test_app_update_approval import AGENT, APP, APPLY, PERSON, applies, receipt
+from .test_app_update_approval import AGENT, APP, APPLY, PERSON, applies
+from .workflow_orders import (
+    CHECKS,
+    DECISIONS,
+    HEAD,
+    HEADS,
+    MERGED,
+    MOVED,
+    OPENINGS,
+    altered,
+    disk_reading,
+    restart_reading,
+    said,
+    settled,
+)
 
 try:
     from hypothesis import settings, stateful
@@ -85,55 +107,6 @@ else:
 CONTROLLER = "controller-example"
 WORKER = "worker-example"
 APPROVE = "app_update.approve"
-HEAD, MOVED, MERGED = "f" * 40, "e" * 40, "c" * 40
-CHECKS = {
-    "passing": check_runs(scan="success"),
-    "running": check_runs(scan=""),
-    "failing": check_runs(scan="failure"),
-}
-# The heads of the playbooks' branch HQ reads, each changing the file the previewed playbook runs.
-HEADS = ("a" * 40, "b" * 40)
-GIB = 1 << 30
-
-# A held request's decisions, which a row offers beside each other as its one next action.
-_DECISIONS = ("approval.approve", "approval.reject")
-
-
-def _ended(sequence) -> bool:
-    """Whether nothing is left to move: every step done, or one failed that no press of the person's takes on."""
-
-    at = sequence.at
-    return at is None or (at.standing.state == "failed" and sequence.next is None)
-
-
-# When the machine's restart flag was written: one waiting period, one restart.
-SINCE = "2026-01-01T03:00:00Z"
-
-
-def _stamp(moment) -> str:
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _boot(now, long_ago: bool) -> dict:
-    """What a check of the machine's start states: up a minute, or since long before its flag."""
-
-    up = timedelta(days=400) if long_ago else timedelta(minutes=1)
-    boot = {"system_state": "running", "came_back": True, "units_failed": [], "oom_kills": 0}
-    return {"readings": {MACHINE: {"host.boot": [{**boot, "uptime_seconds": int(up.total_seconds())}]}}}
-
-
-def recap(changed: int) -> dict:
-    """What a play states it changed on the machine, or would in check mode."""
-
-    return {
-        "readings": {
-            MACHINE: {"host.recap": [{"host": MACHINE, "ok": 9, "changed": changed, "unreachable": 0, "failed": 0}]}
-        }
-    }
-
-
-def _released() -> dict:
-    return receipt(apps=[{"project": "app", "result": "ok", "changed": True}])
 
 
 # Who asked work, through which door, by which held request, and the instance it is filed in.
@@ -160,178 +133,6 @@ def _way(name: str, reader: Principal) -> Sequence | None:
     except RecordNotFound:
         return None
 
-
-def _altered(call):
-    """``call`` naming something else in each thing it names, one at a time."""
-
-    if isinstance(call, str):
-        return ["example-forged"]
-    return [
-        {**call, field: ["example-forged"] if isinstance(value, list) else "example-forged"}
-        for field, value in call.items()
-    ]
-
-
-# Where an example opens: events of the walk's own, each with what it is given, in
-# an order the walk alone seldom takes, so each promise is asked where it could break.
-OPENINGS = {
-    "nothing asked": (),
-    "an agent's apply of a head and its run of the playbook there, applied by a person": (
-        ("github_reads_the_playbooks_head", HEADS[0]),
-        ("worker_scans_the_head",),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("agent_asks_to_apply_the_preview",),
-        ("agent_asks_to_run_the_head",),
-        ("person_applies_the_preview",),
-    ),
-    "a head applied by a person's own run of its playbook": (
-        ("github_reads_the_playbooks_head", HEADS[0]),
-        ("worker_scans_the_head",),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("agent_asks_to_apply_the_preview",),
-        ("person_runs_the_head",),
-        ("person_applies_the_preview",),
-    ),
-    "a merge refused": (
-        ("github_reads_the_pull_request", "passing", HEAD),
-        ("person_presses_the_first",),
-        ("controller_claims_the_merge",),
-        ("controller_reports_the_merge", False),
-        ("time_passes", 16),
-    ),
-    "an agent's update whose merge was refused, pressed again by a person": (
-        ("github_reads_the_pull_request", "passing", HEAD),
-        ("agent_asks_to_approve", "agent", HEAD),
-        ("person_decides", _DECISIONS[0]),
-        ("controller_claims_the_merge",),
-        ("controller_reports_the_merge", False),
-        ("person_presses_the_first", "app_update:"),
-    ),
-    # Its pull request is unread past its reading's age as the merge's controller goes quiet.
-    "a merge whose controller went quiet while HQ read nothing": (
-        ("github_reads_the_pull_request", "passing", HEAD),
-        ("agent_asks_to_approve", "agent", HEAD),
-        ("person_decides", _DECISIONS[0]),
-        ("controller_claims_the_merge",),
-        ("controller_reports_the_merge", False),
-        ("person_presses_the_first", "app_update:"),
-        ("time_passes", 25 * 60),
-        ("controller_claims_the_merge",),
-        ("time_passes", 16),
-    ),
-    "an agent's update approved, merged and applied": (
-        ("agent_asks_to_approve", "agent", HEAD),
-        ("person_decides", _DECISIONS[0]),
-        ("controller_claims_the_merge",),
-        ("controller_reports_the_merge", True),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-    ),
-    "a merge whose playbook was adopted anew before it landed": (
-        ("person_presses_the_first",),
-        ("controller_claims_the_merge",),
-        ("playbook_adopted_anew", APPLY),
-        ("controller_reports_the_merge", True),
-    ),
-    # The machine is unread past its reading's age with a restart left to schedule.
-    "a restart that waited again while HQ read nothing": (
-        ("machine_reads_its_restart", "waiting"),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("agent_asks_to_schedule_the_restart",),
-        ("machine_reads_its_restart", "none"),
-        ("time_passes", 25 * 60),
-        ("machine_reads_its_restart", "waiting"),
-        ("agent_asks_to_schedule_the_restart",),
-        ("worker_arrives",),
-        ("time_passes", 25 * 60),
-    ),
-    "a restart whose machine went unread among other work": (
-        ("machine_reads_its_restart", "waiting"),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("agent_asks_to_schedule_the_restart",),
-        ("machine_reads_its_restart", "none"),
-        ("time_passes", 25 * 60),
-        ("agent_asks_a_run_no_workflow_takes",),
-        ("agent_asks_a_run_no_workflow_takes",),
-        ("agent_asks_a_run_no_workflow_takes",),
-        ("agent_asks_to_free_space",),
-        ("agent_asks_a_run_no_workflow_takes",),
-        ("machine_reads_its_restart", "waiting"),
-        ("agent_asks_a_run_no_workflow_takes",),
-        ("person_runs_a_playbook_no_workflow_takes",),
-        ("agent_asks_to_schedule_the_restart",),
-        ("portainer_reads_the_container", "new"),
-        ("worker_arrives",),
-        ("agent_asks_a_run_no_workflow_takes",),
-        ("agent_asks_a_run_no_workflow_takes",),
-        ("time_passes", 25 * 60),
-    ),
-    "a finding that came back, whose request is taken back": (
-        ("machine_reads_its_disk", True),
-        ("person_presses_the_first", "finding_run:"),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("time_passes", 16),
-        ("machine_reads_its_disk", False),
-        ("report_is_stored",),
-        ("machine_reads_its_disk", True),
-        ("agent_asks_to_free_space",),
-        ("agent_withdraws",),
-        ("time_passes", 16),
-    ),
-    "a run whose worker went quiet, ended by the next to arrive": (
-        ("person_runs_a_playbook_no_workflow_takes",),
-        ("worker_arrives",),
-        ("time_passes", 6 * 60),
-        ("report_is_stored",),
-        ("worker_arrives",),
-    ),
-    "a run whose worker died with its end untold, given up on by another's claim": (
-        ("person_runs_a_playbook_no_workflow_takes",),
-        ("worker_arrives",),
-        ("worker_dies_with_a_report", "succeeded"),
-        ("time_passes", 16),
-        ("worker_arrives",),
-    ),
-    "an update applied while HQ gave its run up": (
-        ("agent_asks_to_approve", "agent", HEAD),
-        ("person_decides", _DECISIONS[0]),
-        ("controller_claims_the_merge",),
-        ("controller_reports_the_merge", True),
-        ("worker_arrives",),
-        ("time_passes", 16),
-        ("hq_gives_up_lapsed_work",),
-        ("worker_reports_a_run", "succeeded"),
-    ),
-    "a head applied, then the apps it changes released": (
-        ("github_reads_the_playbooks_head", HEADS[0]),
-        ("worker_scans_the_head",),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("agent_asks_to_apply_the_preview",),
-        ("person_decides", _DECISIONS[0]),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-    ),
-    "an approved apply whose worker went quiet, then a newer head": (
-        ("github_reads_the_playbooks_head", HEADS[0]),
-        ("worker_scans_the_head",),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("agent_asks_to_apply_the_preview",),
-        ("person_decides", _DECISIONS[0]),
-        ("worker_arrives",),
-        ("time_passes", 25 * 60),
-        ("github_reads_the_playbooks_head", HEADS[1]),
-        ("worker_scans_the_head",),
-    ),
-}
 
 if HYPOTHESIS:
 
@@ -465,7 +266,7 @@ if HYPOTHESIS:
             self._ask(APPROVE, payload, getattr(self.test, asker))
 
         @precondition(lambda self: self._held())
-        @rule(decides=sampled_from(_DECISIONS))
+        @rule(decides=sampled_from(DECISIONS))
         def person_decides(self, decides):
             held = self._held()[0]
             links = [
@@ -590,27 +391,20 @@ if HYPOTHESIS:
             """The report of ``run``, which it then reads as, whatever HQ took it for."""
 
             given_up = run.completed_at is not None
-            self._acting(lambda: run_ended(str(run.pk), WORKER, **self._said(run, ending)))
+            self._acting(lambda: run_ended(str(run.pk), WORKER, **said(run, ending, self.clock.at)))
             run.refresh_from_db()
             failed = ending == "task_failed"
             assert run.state == (OperationRequest.State.FAILED if failed else OperationRequest.State.SUCCEEDED)
-            said = AuditLog.objects.filter(
+            ends = AuditLog.objects.filter(
                 object_id=str(run.pk), action__in=(AuditLog.Action.DONE, AuditLog.Action.FAILED)
             )
-            assert said.count() == 1 + given_up, f"{run} was given up: {given_up}, and its log ends {list(said)}"
-
-        def _said(self, run, ending) -> dict:
-            if ending == "task_failed":
-                return {"ending": ending, "task": "Do what it does", "host": MACHINE}
-            otherwise = ending == "otherwise"
-            stated = {
-                READY.id: {"message": f"{int(otherwise)} blocking and 1 delaying shutdown locks"},
-                BACK.id: {"stated": _boot(self.clock.at, otherwise)},
-                APPLY: {"stated": _released()},
-                # What its play would change, or did: nothing ``otherwise``.
-                HOST_APPLY.id: {"stated": recap(int(not otherwise))},
-            }.get(run.input["operation"], {})
-            return {} if ending == "unstated" else stated
+            assert ends.count() == 1 + given_up, f"{run} was given up: {given_up}, and its log ends {list(ends)}"
+            # Each machine has the one connection, named for it.
+            reads = "check" in run.input or run.resource.spec["effect"] == "read"
+            due = set() if reads else set(run.input["hosts"])
+            rows = [row for row in owed() if row.kind == ASKED_OF and row.asked_at >= run.completed_at]
+            asked = {row.subject for row in rows}
+            assert asked == due, f"{run} may have moved {due}, and its end asked for {asked}"
 
         # What the machine says of its restart.
 
@@ -626,15 +420,10 @@ if HYPOTHESIS:
             from ..security import internal_principal
 
             now = self.clock.at
-            reading = {"pending": stands != "none", "read_at": _stamp(now)}
-            if stands != "none":
-                reading |= {"since": SINCE, "packages": ["linux-image-generic"]}
-            if stands == "scheduled":
-                reading |= {"scheduled_action": "reboot", "scheduled_at": _stamp(now + timedelta(hours=1))}
             if stands == "unread":
                 ProviderInventory.objects.filter(kind="host.reboot").update(reachable=False, error="unreachable")
             else:
-                store("host.reboot", reading, controller_id=MACHINE)
+                store("host.reboot", restart_reading(stands, now), controller_id=MACHINE)
             with doors.controller("sweep"):
                 self._acting(lambda: ask_due(("host.reboot",), principal=internal_principal("controller")))
 
@@ -690,9 +479,7 @@ if HYPOTHESIS:
             from ..inventory_testing import store
             from ..problems import note_open_problems
 
-            free = GIB // 2 if full else 40 * GIB
-            disk = {"mount": "/", "free_bytes": free, "total_bytes": 64 * GIB, "read_at": _stamp(self.clock.at)}
-            store("host.filesystem", disk, controller_id=MACHINE)
+            store("host.filesystem", disk_reading(full, self.clock.at), controller_id=MACHINE)
             self._acting(note_open_problems)
 
         @rule()
@@ -900,7 +687,7 @@ if HYPOTHESIS:
         def _one_next_action(self, reader: Principal, queue) -> None:
             for item in queue:
                 usable = _usable(item)
-                presses = {link.capability for link in usable if link.capability not in _DECISIONS}
+                presses = {link.capability for link in usable if link.capability not in DECISIONS}
                 assert len(presses) <= 1, f"{item['key']} offers {reader.actor} {sorted(presses)}"
                 assert not (presses and item["asked"]), f"{item['key']} offers a press beside the request that asks it"
                 if usable:
@@ -913,7 +700,7 @@ if HYPOTHESIS:
             for item in queue:
                 for link in _usable(item):
                     # A read asked for starts no work to file (``derived._filed``).
-                    if link.capability in (*_DECISIONS, READ_NOW_CAPABILITY):
+                    if link.capability in (*DECISIONS, READ_NOW_CAPABILITY):
                         continue
                     name = _named(link.url)
                     assert name, f"{item['key']} offers {link.capability} with no instance"
@@ -928,7 +715,7 @@ if HYPOTHESIS:
                     # A key no subject has now is one forged, or one whose subject is gone.
                     forged = [
                         (link.capability, call, f"{name.partition(':')[0]}:example-forged"),
-                        *((link.capability, each, name) for each in _altered(call)),
+                        *((link.capability, each, name) for each in altered(call)),
                         *((each, call, name) for each in self._other_commands(reader, queue, name)),
                         *((link.capability, call, each) for each in self._other_instances(queue, link)),
                     ]
@@ -1004,7 +791,7 @@ if HYPOTHESIS:
                 )
             for name in listed.keys() | rows.keys():
                 sequence = listed[name].sequence if name in listed else _way(name, self.test.person)
-                if sequence is None or _ended(sequence):
+                if sequence is None or settled(sequence):
                     continue
                 at, item = sequence.at, rows.get(name, {})
                 # While its work moves the step it stands at, only its row's own words say so.
@@ -1025,7 +812,7 @@ if HYPOTHESIS:
             # under its name since is not it.
             for row in every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()}):
                 left = way(named_spec(row.workflow), row, self.test.person)
-                assert left is None or left.unread or _ended(left), (
+                assert left is None or left.unread or settled(left), (
                     f"{row.name} left Needs you with a step left: {left.at}"
                 )
 
@@ -1045,7 +832,7 @@ if HYPOTHESIS:
                 link.url
                 for item in self.queues.get(self.test.person.actor, ())
                 for link in _usable(item)
-                if link.capability not in _DECISIONS
+                if link.capability not in DECISIONS
             }
 
         def _stale(self) -> set[tuple[str, str]]:
@@ -1181,6 +968,10 @@ class WorkflowTests(TestCase):
         arranged(pull(moves=[moved()]), history=[{"sha": sha, "apps": ["app"]} for sha in HEADS])
         self.supply = Supply(self, applies(hosts=(APP, ELSEWHERE)), SCHEDULE, READY, BACK, FREE, HOST_APPLY, manifest())
         self.supply.machines = (*self.supply.machines, Machine(APP))
+        for name in {MACHINE, *(each.name for each in self.supply.machines)}:
+            ProviderConnection.objects.create(
+                connection_ref=name, provider="ssh", endpoint=f"{name}:22", observed_at=timezone.now()
+            )
         self.user = get_user_model().objects.get(username=PERSON.actor)
         self.person = web_principal(self.user)
         self.agent = AGENT

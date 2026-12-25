@@ -93,7 +93,7 @@ from .names import (
     stamp,
 )
 from .preview import PREVIEW
-from .sweep import amend
+from .sweep import amend, answered
 from .work import landed, late_reading
 
 # The automation worker, as it names itself when it claims.
@@ -1572,7 +1572,8 @@ def _asked(
 
 def _carry_out(run: OperationRequest, queued: datetime, carried_out: Callable[[OperationRequest], None]) -> None:
     """``carried_out`` done to ``run``, each audit row it writes and the run's
-    own times dated as long after ``queued`` as a worker would take."""
+    own times dated as long after ``queued`` as a worker would take, and what
+    its end asked for read since."""
 
     claimed, completed = _times(run.pk, queued)
 
@@ -1581,6 +1582,7 @@ def _carry_out(run: OperationRequest, queued: datetime, carried_out: Callable[[O
 
     with stamped(when):
         carried_out(run)
+    answered()
     _dated(run.pk, queued)
 
 

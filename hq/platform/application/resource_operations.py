@@ -48,6 +48,7 @@ from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from . import uploads
 lazy from .approvals import baseline_of
+lazy from .automation_runs import read_moved
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .doors import is_hq
 lazy from .entity_links import record_name
@@ -370,8 +371,9 @@ def end(
 
     It ended now, or when its lease ran out, where it ``lapsed``. Its ending row
     (``work_ended``), under the binding in force, says how, so its record is
-    written past its audit signal. Then its workflow goes on (``follow``) and
-    closes where this was its last step, and the next run is rung. A claim
+    written past its audit signal. Then what a run may have moved is asked for
+    (``read_moved``), its workflow goes on (``follow``) and closes where this
+    was its last step, and the next run is rung. A claim
     ``given_back`` is let go whole, so the work reads as never started
     (``automation_runs.NEVER_STARTED``); one that ``lapsed`` keeps its claim's
     name, under which its worker's own report still ends it, as it really did.
@@ -417,6 +419,7 @@ def end(
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
     # One cancelled before any worker took it began no step to go on from.
     if operation.attempt_count or not cancelled:
+        read_moved(operation)
         follow(operation)
     close_ended(operation)
     ring_next_run(operation)

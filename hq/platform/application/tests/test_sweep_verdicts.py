@@ -67,7 +67,7 @@ ARRANGEMENTS: dict[str, Callable[[], object]] = {
     "one kind due alone": lambda: whole_sweep(adguard_rewrite=HOUR),
     "asked for a kind": lambda: cadence.ask(reads=("adguard.rewrite",)),
     "asked for one repository": lambda: cadence.ask(reads=("github.repository",), subject="example/app"),
-    "asked for a connection": lambda: cadence.ask(connection="example-down"),
+    "asked for a connection": lambda: cadence.ask(connections=("example-down",)),
     "one kind due brings each nearly due, beside a repository asked for": lambda: (
         whole_sweep(age=timedelta(minutes=45), adguard_rewrite=HOUR),
         reading_due.sync("github.repository", ["example/app"]),

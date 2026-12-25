@@ -2246,10 +2246,17 @@ any branch but the default (`not_default_branch`). The controller's settle of
 the merge with its commit queues the apply, that commit as its `revision`, as
 the merge's requester and approver (`automation_runs.queue_follow_up`),
 refused once they may no longer run the playbook, by what their role grants
-now (`security.held_now`), and an apply that ends, a held one once
-its read settles it, asks the readings a container's change makes due
-(`CONTAINER_CHANGED`), so its health check says at once what it left the
-containers as, a failed apply's among them.
+now (`security.held_now`).
+
+A run of a playbook whose `effect` changes something asks, as it ends, for all
+HQ reads through the machines it ran on (`automation_runs.read_moved`): each
+connection that opens one of them or whose endpoint is on one, probed with it,
+and on HQ's own host what its controller reads there
+(`connections.reach.read_through`). One that failed or was cancelled once begun
+asks too, since it may have moved something; a preview and a playbook that
+reads ask nothing. A read never starts a run that changes a machine, so no ask
+leads to another.
+
 An apply is a GitHub deployment on each machine it runs on
 (`app_release_runs`). As its run is claimed, the apply step asks for
 one, and as it ends, for how it ended: each
