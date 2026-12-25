@@ -3789,7 +3789,7 @@ type JobState string
 
 // KindReport defines model for KindReport.
 type KindReport struct {
-	// Carried True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and HQ keeps the last records and when they were read.
+	// Carried True when the pass had nothing newer of the kind than HQ holds, which answers whoever asked for it: HQ keeps the last records and when they were read. A kind whose read did not stand is left out of the inventory instead.
 	Carried bool `json:"carried,omitempty"`
 
 	// Detail The cause's own text, kept apart from the error; empty for none.
@@ -3798,7 +3798,7 @@ type KindReport struct {
 	// Error HQ's words for what failed.
 	Error string `json:"error,omitempty"`
 
-	// LeftUnread The kind's subjects, as its provider names each (a repository), that the pass left unread because its request allowance ran low. The next pass reads them.
+	// LeftUnread The kind's subjects, as its provider names each (a repository), that the pass left unread: its request allowance ran low, or it had nowhere to hand a run off to. They are still owed to whoever asked.
 	LeftUnread []string `json:"left_unread,omitempty"`
 	OK         bool     `json:"ok"`
 	Records    []any    `json:"records"`

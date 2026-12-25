@@ -9,11 +9,14 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Annotated, Literal
 
+from pydantic import Field, GetPydanticSchema
+from pydantic_core import core_schema
+
 from hq.domains.control_plane.models import Applied
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import observed, unswept
 
-from .action_links import ActionLink as TopologyAction
+from .action_links import ActionLink as TopologyAction, Press
 from .answer_fields import NotRead, ObservedAt
 from .describe import Describe, listed
 from .entity_links import EntityLink
@@ -232,6 +235,11 @@ class TopologyRecord:
     actions: Annotated[
         tuple[TopologyAction, ...],
         Describe("What the reader may do from here, each already checked against the reader's permissions."),
+    ] = ()
+    # What may be pressed from here, which ``topology.offered`` adds to ``actions`` for a reader.
+    # Never published, so its schema is built of nothing and no document defines a press.
+    presses: Annotated[
+        tuple[Press, ...], GetPydanticSchema(lambda _source, _handler: core_schema.any_schema()), Field(exclude=True)
     ] = ()
     # A claim about it reaches only such a reader, wherever it is derived.
     read_capabilities: Annotated[

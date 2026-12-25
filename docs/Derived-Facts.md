@@ -1165,8 +1165,8 @@ mode 0600, to `dependency-updates.json` in the directory root gives the pass as
 
 `branches` is named only beside one repository, and reaches Renovate as
 `RENOVATE_CHECKED_BRANCHES`, which opens each as a ticked box of its
-Dependency Dashboard would. A pass given no such directory mints nothing and
-logs why. Root runs Renovate with `reportType` `file`, reads each branch's
+Dependency Dashboard would. A pass given no such directory mints nothing,
+logs why and names the run's repositories left unread, so its ask stands. Root runs Renovate with `reportType` `file`, reads each branch's
 `result` and `prNo` from the report, with each image its upgrades move (of the
 `docker` datasource): the package file, the image (`depName`), the tag and
 digest it moves to (`newValue`, `newDigest`) and Renovate's `updateType`, an

@@ -207,11 +207,9 @@ if HYPOTHESIS:
         @rule(target=declarations)
         def the_same_sweep_again(self):
             before = self._declared_state()
-            # A kind the controller acted on since that read is reported
-            # carried, as its queue settles a read an act overtook.
-            payload = {
-                kind: CARRIED if self.acted and kind == KIND else report for kind, report in self.last_sweep.items()
-            }
+            # A kind the controller acted on since that read is left out, as
+            # its queue settles a read an act overtook.
+            payload = {kind: report for kind, report in self.last_sweep.items() if not (self.acted and kind == KIND)}
             adopted = self._sweep(payload)
             after = self._declared_state()
             assert {key: after.get(key) for key in before} == before, (

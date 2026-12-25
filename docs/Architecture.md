@@ -413,11 +413,8 @@ before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
 five statements per derivation on top of the reads. One change of the estate
-costs six derivations in all, whichever pages ask first:
-
-- the queue, the catalog, the relation graph and the findings;
-- the topology, once for the queue's reader and once for the operator's,
-  since it offers each its presses.
+costs five derivations in all, whichever pages ask first: the queue, the
+catalog, the relation graph, the topology and the findings.
 
 `test_page_budgets.py` pins both: each page's queries at two sizes, and the
 derivations a change costs.
@@ -514,7 +511,8 @@ timestamp.
 **What else it varies by.** `estate_variant`: the reader (a projection is
 narrowed to what they may see), the address and port the request reached HQ
 on, and whether HQ is in use, which sets the sweep interval a finding quotes.
-An answer that offers its reader nothing, as the findings do, is derived for
+An answer that offers its reader nothing, as the topology and the findings do
+(a press is offered as it is read), is derived for
 the host's shell holding what a person holds (`derived_inputs.shared_reader`),
 so every person who holds the same shares it. A credential reads only what it
 asked for, so its answer is derived for it alone.

@@ -45,6 +45,7 @@ lazy from .refusal_codes import Code
 lazy from .refusal_status import refusal_response
 lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
+lazy from .sweep_verdict import kinds_unchanged
 lazy from .web_writes import run_posted, scripted
 lazy from .work_runs import Problem, asked_operation
 
@@ -75,6 +76,8 @@ BLOCKED = "Blocked"
 # What a read says once it is in, and the link a page offers to a newer reading
 # it could not draw in place.
 REFRESHED = "Refreshed just now."
+# What it says where the pass had nothing newer than what HQ holds.
+UNCHANGED = "Nothing new."
 SHOW_NEWER = "Show the newer reading"
 # What work whose author said nothing of how it ended states.
 UNSTATED = Quoted("")
@@ -557,4 +560,6 @@ def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str 
     ]
     if refused:
         return Standing(FAILED, ended(refused[0].phrase), since=asked)
-    return Standing(DONE, REFRESHED, since=asked)
+    unchanged = kinds_unchanged()
+    nothing_new = wanted and all(unchanged.get(kind, asked) > asked for kind in wanted)
+    return Standing(DONE, UNCHANGED if nothing_new else REFRESHED, since=asked)

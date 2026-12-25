@@ -126,7 +126,7 @@ def _linked_dots(count):
     return Dots(tuple(Dot(filled=at % 3 != 0, tip=f"Example {at}", url=f"/example/{at}/") for at in range(count)))
 
 
-_LINKS = [{"href": "https://example.com/", "label": f"Example link {i}", "sub": "example.com"} for i in range(24)]
+_LINKS = [{"href": "https://example.com/", "label": f"Example link {i}"} for i in range(24)]
 
 
 @contextmanager

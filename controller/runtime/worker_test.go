@@ -363,8 +363,8 @@ func TestARingWhileTheSweepReadsIsClaimedBeforeItEnds(t *testing.T) {
 			continue
 		}
 		inventory := call.Payload.(Inventory)
-		if acted := inventory["example.kind"]; !acted.Carried || len(acted.Records) != 0 {
-			t.Errorf("the kind an operation acted on mid-read was reported as read: %+v", acted)
+		if acted, reported := inventory["example.kind"]; reported {
+			t.Errorf("the kind an operation acted on mid-read was reported: %+v", acted)
 		}
 		if other := inventory["example.other"]; other.Carried || len(other.Records) != 1 {
 			t.Errorf("a kind no operation touched was withheld: %+v", other)

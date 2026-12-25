@@ -265,7 +265,7 @@ def _certificates(nodes, estate: _Estate, resources) -> None:
         node_id, record = Kind.CERTIFICATE.of(resource.key), nodes.get(Kind.RESOURCE.of(resource.key))
         if record is not None and stood_for(resource) == node_id:
             nodes[node_id] = replace(
-                record, id=node_id, kind="certificate", kind_key="certificate", facts=(), actions=()
+                record, id=node_id, kind="certificate", kind_key="certificate", facts=(), actions=(), presses=()
             )
 
 
@@ -317,7 +317,12 @@ def _fold(nodes, edges, estate: _Estate, resources) -> None:
         if host.kind == "machine":
             fact = (_FOLDS_INTO_MACHINE[node.kind], node.label)
             facts = facts + ((fact,) if fact not in facts else ())
-        nodes[into] = replace(host, facts=facts, actions=host.actions + _carried(node.actions, host.actions))
+        nodes[into] = replace(
+            host,
+            facts=facts,
+            actions=host.actions + _carried(node.actions, host.actions),
+            presses=tuple(dict.fromkeys((*host.presses, *node.presses))),
+        )
     if not folded:
         return
     moved: dict[str, TopologyEdge] = {}

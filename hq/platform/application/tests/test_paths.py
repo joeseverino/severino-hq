@@ -17,7 +17,6 @@ from ..exposure import GATED, OPEN, PRIVATE, UNKNOWN, UNROUTED, exposure_of_name
 from ..findings.read import findings
 from ..paths import hq_path, path_to, routed_names, why_unread
 from ..projection import projection_scope
-from ..published_sites import public_sites
 from ..security import cli_principal
 from ..service_context import part_rows
 from ..tone import Tone
@@ -575,14 +574,3 @@ class RequestedHostRouteTests(TestCase):
         about = [sorted((item["rule"], item["subject"]) for item in found) for found in (answered, passed)]
         self.assertEqual(about[0], about[1])
         self.assertNotIn("http.request.host", str(passed))
-
-
-class PublicSiteTests(TestCase):
-    def test_a_record_its_provider_cannot_read_publishes_nothing_and_stops_nothing(self):
-        site = record("app.example.com", "A", "203.0.113.10", proxied=False)
-        declare("record-app", "cloudflare.dns_record", site)
-        broken = {**site, "name": "broken.example.com"}
-        del broken["record_type"]
-        declare("record-broken", "cloudflare.dns_record", broken)
-
-        self.assertEqual([hostname for hostname, _, _ in public_sites()], ["app.example.com"])

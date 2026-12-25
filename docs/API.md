@@ -410,8 +410,11 @@ arrived is read at the next pass, and a page opened asks nothing for it. A
 read an event asked for, of one repository, or a whole read that failed,
 leaves that clock running.
 
-A request is answered once each forced reading is read after it, by a pass
-that began after it, and stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
+A request is answered once a pass that began after it has read each forced
+reading, failed to, or found nothing newer than HQ holds, and the reading's
+age moves only where it was read. One whose read an operation overtook, or
+that had nowhere to hand a due run off to, still waits
+(`read_requests.ReadMoments`). It stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
 `POST /infrastructure/connections/read/`, a `connection_ref` or `kind`
 parameter for each subject; a GET is refused.
 

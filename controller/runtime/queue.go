@@ -103,17 +103,15 @@ func (q *queue) reads() {
 }
 
 // settle hands HQ the sweep's inventory through post, each kind an operation
-// acted on while it read reported as carried, so HQ keeps what that
-// operation's report settled and the next read takes it.
+// acted on while it read left out, so HQ keeps what that operation's report
+// settled and an ask for the kind stands until the next read.
 func (q *queue) settle(inventory Inventory, post func(Inventory)) {
 	q.settling.Lock()
 	defer q.settling.Unlock()
 	q.mu.Lock()
 	q.reading = false
 	for kind := range q.acted {
-		if _, read := inventory[string(kind)]; read {
-			inventory[string(kind)] = KindReport{OK: true, Records: []any{}, Carried: true}
-		}
+		delete(inventory, string(kind))
 	}
 	q.mu.Unlock()
 	post(inventory)

@@ -42,7 +42,7 @@ from .answer_clock import reached
 from .freshness import RETRY_AFTER
 from .moments import Span, moment
 from .projection import projected
-from .read_requests import ForcedRead, forced_kinds, forced_reads, unanswered
+from .read_requests import ForcedRead, ReadMoments, forced_kinds, forced_reads, unanswered
 from .reading_due import Clock, Reach, of, own, taken_by
 from .ui import counted, ended
 lazy from . import release_snapshots
@@ -50,7 +50,7 @@ lazy from .dependency_updates import oldest_started
 lazy from .facts import kinds_tried
 lazy from .freshness import unswept
 lazy from .inbound_events import covers, events_worker
-lazy from .inventory import begin_pass, pass_began
+lazy from .inventory import begin_pass, pass_began, read_at
 
 if TYPE_CHECKING:
     from django.db.models import Q
@@ -71,6 +71,9 @@ _TRIED = "sweep-step."
 # a read only in part leaves the rest as it was, and a read that failed
 # read nothing.
 _WHOLE = "sweep-whole."
+# Each kind a pass had nothing newer of, held as of when that pass began: it
+# answers an ask, and moves no reading's own moment.
+_UNCHANGED = "sweep-unchanged."
 
 
 def sweep_due(controller_id: str = "") -> dict[str, object]:
@@ -175,16 +178,21 @@ def begin(controller_id: str) -> dict[str, object]:
 
 
 def reported(payload: Mapping[str, Mapping[str, object]], controller_id: str) -> None:
-    """Note each kind on a clock of its own that ``controller_id``'s pass was
-    told to read in full and reported read, as read in full when the pass began."""
+    """Note, as of when ``controller_id``'s pass began, each kind it had
+    nothing newer of, but one it left unread, and each on a clock of its own it
+    was told to read in full and reported read; then end the rows of the asks
+    that answers, by the moments a read request is judged by."""
 
-    began = pass_began(controller_id)
-    if began is None:
-        return
-    for kind in began.value.get("whole", ()):
-        report = payload.get(kind) or {}
-        if report.get("ok") and not report.get("carried"):
-            readings.record(_WHOLE + kind, {}, observed_at=began.observed_at)
+    pass_, at = pass_began(controller_id), read_at(controller_id)
+    whole = pass_.value.get("whole", ()) if pass_ else ()
+    for kind, report in payload.items():
+        if report.get("carried"):
+            if not report.get("left_unread"):
+                readings.record(_UNCHANGED + kind, {}, observed_at=at)
+        elif report["ok"] and kind in whole:
+            readings.record(_WHOLE + kind, {}, observed_at=at)
+    if answered := ReadMoments.now().read.get(DEPENDENCY_RUN_KIND):
+        reading_due.answered(DEPENDENCY_RUN_KIND, answered)
 
 
 def _read_whole(read: SweepRead) -> list[str]:
@@ -213,12 +221,19 @@ def step_tried(step: SweepStep) -> datetime | None:
     return _noted().get(_TRIED + step)
 
 
+def kinds_unchanged() -> dict[str, datetime]:
+    """When a pass last had nothing newer of each kind than HQ holds."""
+
+    return {key.removeprefix(_UNCHANGED): at for key, at in _noted().items() if key.startswith(_UNCHANGED)}
+
+
 @projected
 def _noted() -> dict[str, datetime]:
-    """When each step was last tried and each kind on its own clock last read
-    in full, by its key: one read for every one of them asked about."""
+    """When each step was last tried, each kind on its own clock last read in
+    full, and each last unchanged, by its key: one read for every one of them
+    asked about."""
 
-    return readings.observed(_TRIED, _WHOLE)
+    return readings.observed(_TRIED, _WHOLE, _UNCHANGED)
 
 
 def _held() -> list[tuple[str, datetime]]:
@@ -452,8 +467,6 @@ def rows_reported(payload: Mapping[str, Mapping[str, Any]], began: datetime) -> 
         reading_due.settle(own(kinds), began, due_at, soon_at)
     if (repositories := payload.get(REPOSITORY_KIND)) and repositories["ok"] and not repositories.get("carried"):
         _repositories(repositories, began)
-    if DEPENDENCY_RUN_KIND in payload:
-        reading_due.answered(DEPENDENCY_RUN_KIND, began)
 
 
 def _whole_refusals(report: Mapping[str, Any]) -> dict[str, datetime | None]:

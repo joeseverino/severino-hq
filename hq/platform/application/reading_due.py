@@ -260,10 +260,10 @@ def ask_once(kind: str, subject: str, at: datetime) -> None:
     ask(kind, (subject,), at)
 
 
-def answered(kind: str, began: datetime) -> None:
-    """The read that ``began`` then answered every ask of one subject of ``kind`` made by then."""
+def answered(kind: str, at: datetime) -> None:
+    """A read of ``kind`` made ``at`` answered every ask of one subject of it made before."""
 
-    ReadingDue.objects.filter(~Q(subject=_LIST), kind=kind, asked_at__lte=began).delete()
+    ReadingDue.objects.filter(~Q(subject=_LIST), kind=kind, asked_at__lt=at).delete()
 
 
 def next_due(kinds: Iterable[str]) -> datetime | None:

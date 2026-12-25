@@ -967,7 +967,6 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_MCP_ALLOWED_ORIGINS` | installer | browser origins MCP accepts; none by default |
 | `SEVERINO_FINDINGS_AUTO_REMEDY` | installer | `1` lets HQ queue a repair for a finding with nobody asking; the controller still claims and runs it |
 | `SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS` | installer | `1` lets public DNS declarations reconcile |
-| `SEVERINO_DASHBOARD_LINKS` | installer | extra dashboard links, as a JSON list of `{"label", "sub", "href"}` |
 | `HQ_CONTROLLER_ID` | installer | the installation a sweep files its findings under; the machine's name when unset |
 | `CLOUDFLARE_D1_DATABASE_NAME` | installer | which D1 database is the contact inbox, when more than one holds the contact table |
 | `SEVERINO_APP_ENV_PATH` | platform | the rendered application environment, which settings load into every process |
