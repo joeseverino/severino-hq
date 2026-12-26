@@ -19,6 +19,7 @@ from collections import Counter
 from contextlib import suppress
 from dataclasses import replace
 from datetime import timedelta
+from http import HTTPStatus
 from operator import attrgetter
 from unittest import mock, skipUnless
 from urllib.parse import parse_qs, urlsplit
@@ -67,6 +68,7 @@ from ..sequence_reads import addressed, get_sequence, list_sequences
 from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec
 from ..web_writes import RETRY_KEY_FIELD
+from ..work_runs import run_url
 from .procedures import (
     APP as ELSEWHERE,
     BACK,
@@ -527,19 +529,34 @@ if HYPOTHESIS:
             self._ask(automation_adoption.ADOPT, {"proposal": scan.result["proposal"]}, self.test.person)
             self.scanned.add(self.head)
 
-        @precondition(lambda self: self._previews())
+        @precondition(lambda self: self._every_preview())
         @rule()
         def person_applies_the_preview(self):
-            """The press on the newest preview's page, which its Approve step links to, as the person's browser posts it."""
+            """The press a preview's page draws, which HQ does not refuse: the
+            oldest preview's first, so one a newer replaced that still draws
+            it is caught. Where none is drawn, the newest preview's, as a page
+            left open since posts it."""
 
             from ..command_routes import command_url
 
-            sent = {
-                "operation_id": str(self._previews()[-1].pk),
-                RETRY_KEY_FIELD: self._key(),
-                "__confirm_effect": "on",
-            }
-            self._acting(lambda: self.test.client.post(command_url(APPLY_PREVIEW), sent))
+            # The clock may have moved past the session's end.
+            self.test.client.force_login(self.test.user)
+            drawn = [press for preview in self._every_preview() for press in self._drawn_applies(preview)]
+            stale = (command_url(APPLY_PREVIEW), {"operation_id": str(self._every_preview()[-1].pk)})
+            url, sends = drawn[0] if drawn else stale
+            sent = {**sends, RETRY_KEY_FIELD: self._key(), "__confirm_effect": "on"}
+            answer = self._acting(lambda: self.test.client.post(url, sent))
+            assert not drawn or answer.status_code == HTTPStatus.FOUND, (
+                f"a press a preview's page draws is refused: {answer.context['submit'].refusal}"
+            )
+
+        @rule()
+        def person_previews_a_playbook_no_workflow_takes(self):
+            """A preview at no head, applied from its page like any other."""
+
+            from .procedures import RESTART_RUN, run_payload
+
+            self._ask(RESTART_RUN, run_payload(MACHINE, check=True), self.test.person)
 
         @precondition(lambda self: self._previews())
         @rule()
@@ -886,6 +903,22 @@ if HYPOTHESIS:
 
             runs = OperationRequest.objects.filter(input__operation=HOST_APPLY.id, input__check=True)
             return list(runs.order_by("created_at"))
+
+        @staticmethod
+        def _every_preview() -> list[OperationRequest]:
+            """Each preview, of any playbook, oldest first."""
+
+            return list(OperationRequest.objects.filter(input__check=True).order_by("created_at"))
+
+        def _drawn_applies(self, preview: OperationRequest) -> list[tuple[str, dict[str, str]]]:
+            """Each press the page of ``preview`` draws that applies it, by its address and what it posts."""
+
+            page = self.test.client.get(run_url(str(preview.pk)))
+            return [
+                (action.url, dict(action.sends))
+                for action in page.context["page"].actions
+                if action.sends.get("operation_id") and not action.refusal
+            ]
 
         def _preview_heads(self):
             from ..automation_heads import preview_heads

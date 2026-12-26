@@ -50,6 +50,7 @@ from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, change_said, ends, title
+lazy from .capabilities import command_spec
 lazy from .finding_flow import opened_from, unread
 lazy from .held_answer import held_in
 lazy from .history import asked_by
@@ -509,12 +510,17 @@ def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None
     it ``reader`` now: in the words of the step that takes it, on the instance
     the call names. Every door and every drawing of the press asks this
     (``capabilities.refusal``), so a record's page offers it only where its
-    instance does. None where one offers it, no step takes it, or the call
-    names no subject of its workflow."""
+    instance does. A call that names nothing is no instance's: it is
+    pressed from its step. None where one offers it, no step takes it, or
+    the call names no subject of its workflow."""
 
     spec = taken_by(capability)
     if spec is None:
         return None
+    if not call:
+        step = next(step for step in spec.steps if step.takes == capability)
+        said = f"{command_spec(capability).label} is pressed from its {lower_first(step.title)} step."
+        return Refused(said)
     if spec.offering is not None:
         offered = any(each.takes(call) for offers in spec.offers(capability, reader).values() for each in offers)
         return None if offered else Refused(NOT_OFFERED)

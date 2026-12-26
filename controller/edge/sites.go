@@ -340,8 +340,6 @@ func (r Receiver) load(ctx context.Context, door *http.Client, stood, next pair,
 	if err != nil {
 		return err
 	}
-	// An installed Caddyfile that does not adapt is one next may repair.
-	running, _ := r.caddy(ctx, "adapt", "--config", caddyfile)
 
 	must, lines := map[string]bool{}, strings.Split(string(stood.sites), "\n")
 	for i, before := range r.ask(ctx, door, sites, nil) {
@@ -350,10 +348,7 @@ func (r Receiver) load(ctx context.Context, door *http.Client, stood, next pair,
 	if err := r.put(r.files(next)...); err != nil {
 		return errors.Join(err, r.put(r.files(stood)...))
 	}
-	// Caddy listens for its reload where the config it runs says, which a new
-	// Caddyfile may move.
-	was, is := adminOf(running), adminOf(judged)
-	failed := r.take(ctx, judged, was)
+	failed := r.take(ctx, judged)
 	if failed == nil {
 		r.answers(ctx, door, sites, must, answer)
 		silent := []string{}
@@ -368,21 +363,19 @@ func (r Receiver) load(ctx context.Context, door *http.Client, stood, next pair,
 		}
 		failed = refusal("no answer through Caddy from %s", strings.Join(silent, ", "))
 	}
-	// A reload cut off may have been taken or not, so both addresses are tried:
-	// only the one Caddy listens on answers.
-	for _, at := range []string{is, was} {
-		if err = r.back(ctx, io.Discard, io.Discard, []string{"--address", at}, r.files(stood)...); err == nil {
-			return failed
-		}
+	if err := r.back(ctx, io.Discard, io.Discard, nil, r.files(stood)...); err != nil {
+		return refuse("%v. The previous files could not be put back: %v.", failed, err)
 	}
-	return refuse("%v. The previous files could not be put back: %v.", failed, err)
+	return failed
 }
 
 // take has Caddy load the installed files, once they read inside its container
 // as the config that was judged: a container that mounts another file, or a
 // Caddyfile that imports another sites.caddy, would reload without complaint
-// and serve something else.
-func (r Receiver) take(ctx context.Context, judged []byte, at string) error {
+// and serve something else. A Caddyfile that moves the admin endpoint is
+// refused here, since Caddy is asked to reload where the new file says it
+// listens and does not listen there yet.
+func (r Receiver) take(ctx context.Context, judged []byte) error {
 	installed, err := r.caddy(ctx, "adapt", "--config", caddyfile)
 	if err != nil {
 		return err
@@ -390,20 +383,8 @@ func (r Receiver) take(ctx context.Context, judged []byte, at string) error {
 	if !bytes.Equal(installed, judged) {
 		return refusal("Caddy's container does not read the installed files as the ones that were checked")
 	}
-	_, err = r.caddy(ctx, "reload", "--config", caddyfile, "--address", at)
+	_, err = r.caddy(ctx, "reload", "--config", caddyfile)
 	return err
-}
-
-// adminOf is where a Caddy running config listens for a reload: what the
-// config says, or Caddy's own default.
-func adminOf(config []byte) string {
-	var said struct {
-		Admin struct {
-			Listen string `json:"listen"`
-		} `json:"admin"`
-	}
-	_ = json.Unmarshal(config, &said)
-	return cmp.Or(said.Admin.Listen, "localhost:2019")
 }
 
 // caddy is what one of Caddy's own commands prints. One that fails is a

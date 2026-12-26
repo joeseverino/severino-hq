@@ -27,6 +27,7 @@ import (
 const (
 	sitesToken  = "ghs_QZXJexampletoken"
 	reviewed    = "admin localhost:2019\nimport sites.caddy\n"
+	newer       = reviewed + "# newer\n"
 	moved       = "admin unix//run/caddy.sock\nimport sites.caddy\n"
 	photos      = "import app photos.example.com photos:2342\n"
 	notes       = "import app notes.example.com 8080\n"
@@ -129,8 +130,7 @@ func (s *server) serve(w http.ResponseWriter, request *http.Request) {
 }
 
 func adapted(files [2]string) string {
-	first, _, _ := strings.Cut(files[0], "\n")
-	config, _ := json.Marshal(map[string]any{"admin": map[string]string{"listen": strings.TrimPrefix(first, "admin ")}, "text": files})
+	config, _ := json.Marshal(files)
 	return string(config)
 }
 
@@ -161,7 +161,11 @@ func (s *server) program(c hosttest.Call) error {
 		return c.Says(adapted(s.staged()))
 	case "adapt --config /etc/caddy/Caddyfile":
 		return c.Says(adapted(files))
-	case "reload --config /etc/caddy/Caddyfile", "reload --config /etc/caddy/Caddyfile --address " + adminOf([]byte(adapted(s.running))):
+	case "reload --config /etc/caddy/Caddyfile":
+		// Caddy is asked where the file says it listens.
+		if asked, _, _ := strings.Cut(files[0], "\n"); !strings.HasPrefix(s.running[0], asked) {
+			return c.Fails("Error: no answer at " + asked)
+		}
 		if s.running != files {
 			s.running = files
 			s.loaded()
@@ -223,16 +227,17 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 		sites    []SiteAnswer
 	}{
 		"a new site":             {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
-		"an approved Caddyfile":  {func(s *server) { s.caddyfile, s.sites = moved, photos+notes }, nextCommit, SitesApplied, "", both},
-		"one approved elsewhere": {func(s *server) { s.caddyfile = moved }, firstCommit, SitesWait, "waits for approval", nil},
+		"an approved Caddyfile":  {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, nextCommit, SitesApplied, "", both},
+		"one approved elsewhere": {func(s *server) { s.caddyfile = newer }, firstCommit, SitesWait, "waits for approval", nil},
 		"an unsigned commit":     {func(s *server) { s.unverified, s.sites = "unsigned", notes }, "", SitesRefused, "unsigned", nil},
 		"a name twice":           {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
 		"what Caddy refuses": {
 			func(s *server) { s.sites, s.breaks["validate"] = notes, "no snippet app" },
 			"", SitesRefused, "caddy validate: no snippet app", nil,
 		},
+		"an admin endpoint moved": {func(s *server) { s.caddyfile = moved }, nextCommit, SitesRefused, "caddy reload", nil},
 		"another file mounted": {
-			func(s *server) { s.caddyfile, s.mounted = moved, reviewed },
+			func(s *server) { s.caddyfile, s.mounted = newer, reviewed },
 			nextCommit, SitesRefused, "does not read the installed files", nil,
 		},
 		"a new site that is down": {
@@ -241,7 +246,7 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 		},
 		"a site moved to where nothing answers, its Caddyfile with it": {
 			func(s *server) {
-				s.caddyfile, s.sites, s.down = moved, "import app photos.example.com 9999\n", []string{"9999"}
+				s.caddyfile, s.sites, s.down = newer, "import app photos.example.com 9999\n", []string{"9999"}
 			},
 			nextCommit, SitesRefused, "from photos.example.com", []SiteAnswer{{"photos.example.com", false}},
 		},
@@ -285,7 +290,7 @@ func TestAStoppedRunLeavesNothingHalfDone(t *testing.T) {
 	}
 
 	s = newServer(t)
-	s.caddyfile, s.sites, s.down = moved, photos+notes, []string{"8080"}
+	s.caddyfile, s.sites, s.down = newer, photos+notes, []string{"8080"}
 	want := s.stands()
 	ctx, stop := context.WithCancel(t.Context())
 	s.loaded = stop

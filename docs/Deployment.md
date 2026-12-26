@@ -1149,7 +1149,7 @@ branch holds, which is how a merge made by hand and an approved `Caddyfile`
 reach it.
 
 Such a merge needs a repository HQ's update plan names, and a ruleset that lets
-the GitHub App merge a pull request from `hq/sites/`.
+the GitHub App merge a pull request of its own with no check.
 
 A changed `Caddyfile` waits until its commit is approved, and every change to
 `sites.caddy` waits with it, since the two load together. The approval covers
