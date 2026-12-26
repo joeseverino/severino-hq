@@ -191,8 +191,7 @@ func HTTPRefusal(code int) *ProviderError {
 // the worker calls, and nothing else.
 type Bridge interface {
 	Claim(ctx context.Context, controllerID string, capabilities []string) (Pending, error)
-	Material(ctx context.Context, resource string) (Material, error)
-	Renew(ctx context.Context, controllerID, operation string) error
+	Renew(ctx context.Context, controllerID, operation string, progress RunProgress) error
 	Report(ctx context.Context, controllerID, operation string, report ControllerReport) error
 	Schedule(ctx context.Context, controllerID string) error
 	SweepDue(ctx context.Context, controllerID string) (SweepVerdict, error)
@@ -208,7 +207,6 @@ type Bridge interface {
 // Providers owns external I/O. The worker owns order, claims and reports.
 type Providers interface {
 	Capabilities() []Capability
-	NeedsMaterial(ResourceKind) bool
 	Execute(context.Context, Resource, string) (Result, error)
 	Connections(context.Context, []string) ([]ConnectionRecord, error)
 	// Inventory reads the kinds HQ named, and each of its subjects whether or
@@ -221,14 +219,6 @@ type Providers interface {
 	// BeginSnapshot starts a sweep's reads: what is read through the context
 	// it returns is read once for the sweep, and the function ends it.
 	BeginSnapshot(context.Context) (context.Context, func())
-}
-
-// OpenedMaterial is Material with each sealed slot opened: what the worker
-// sets as the spec's "material" for the one action that needs it.
-type OpenedMaterial struct {
-	Fullchain string            `json:"fullchain"`
-	Domains   []string          `json:"domains"`
-	Secrets   map[string]string `json:"secrets"`
 }
 
 // Unsealer opens a value HQ sealed to this controller: an *Opener, or

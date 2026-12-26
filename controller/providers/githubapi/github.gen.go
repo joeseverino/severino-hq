@@ -2079,6 +2079,24 @@ func (e PullsListParamsState) Valid() bool {
 	}
 }
 
+// Defines values for PullsUpdateJSONBodyState.
+const (
+	PullsUpdateJSONBodyStateClosed PullsUpdateJSONBodyState = "closed"
+	PullsUpdateJSONBodyStateOpen   PullsUpdateJSONBodyState = "open"
+)
+
+// Valid indicates whether the value is a known member of the PullsUpdateJSONBodyState enum.
+func (e PullsUpdateJSONBodyState) Valid() bool {
+	switch e {
+	case PullsUpdateJSONBodyStateClosed:
+		return true
+	case PullsUpdateJSONBodyStateOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PullsMergeJSONBodyMergeMethod.
 const (
 	PullsMergeJSONBodyMergeMethodMerge  PullsMergeJSONBodyMergeMethod = "merge"
@@ -2884,18 +2902,6 @@ type EnvironmentApprovals struct {
 
 // EnvironmentApprovalsState Whether deployment to the environment(s) was approved or rejected or pending (with comments)
 type EnvironmentApprovalsState string
-
-// FileCommit File Commit
-type FileCommit struct {
-	Commit struct {
-		Parents []struct {
-			HTMLURL string `json:"html_url,omitempty"`
-			Sha     string `json:"sha,omitempty"`
-			URL     string `json:"url,omitempty"`
-		} `json:"parents,omitempty"`
-		Sha string `json:"sha,omitempty"`
-	} `json:"commit"`
-}
 
 // FullRepository Full Repository
 type FullRepository struct {
@@ -3867,21 +3873,6 @@ type ReposGetContentParams struct {
 	Ref *string `form:"ref,omitempty" json:"ref,omitempty"`
 }
 
-// ReposCreateOrUpdateFileContentsJSONBody defines body for ReposCreateOrUpdateFileContents for application/json ContentType.
-type ReposCreateOrUpdateFileContentsJSONBody struct {
-	// Branch The branch name. Default: the repository’s default branch.
-	Branch string `json:"branch,omitempty"`
-
-	// Content The new file content, using Base64 encoding.
-	Content string `json:"content"`
-
-	// Message The commit message.
-	Message string `json:"message"`
-
-	// Sha **Required if you are updating a file**. The blob SHA of the file being replaced.
-	Sha string `json:"sha,omitempty"`
-}
-
 // DependabotListAlertsForRepoParams defines parameters for DependabotListAlertsForRepo.
 type DependabotListAlertsForRepoParams struct {
 	// State A comma-separated list of states. If specified, only alerts with these states will be returned.
@@ -4118,6 +4109,27 @@ type PullsCreateJSONBody struct {
 	Title string `json:"title,omitempty"`
 }
 
+// PullsUpdateJSONBody defines body for PullsUpdate for application/json ContentType.
+type PullsUpdateJSONBody struct {
+	// Base The name of the branch you want your changes pulled into. This should be an existing branch on the current repository. You cannot update the base branch on a pull request to point to another repository.
+	Base string `json:"base,omitempty"`
+
+	// Body The contents of the pull request.
+	Body string `json:"body,omitempty"`
+
+	// MaintainerCanModify Indicates whether [maintainers can modify](https://docs.github.com/articles/allowing-changes-to-a-pull-request-branch-created-from-a-fork/) the pull request.
+	MaintainerCanModify bool `json:"maintainer_can_modify,omitempty"`
+
+	// State State of this Pull Request. Either `open` or `closed`.
+	State PullsUpdateJSONBodyState `json:"state,omitempty"`
+
+	// Title The title of the pull request.
+	Title string `json:"title,omitempty"`
+}
+
+// PullsUpdateJSONBodyState defines model for PullsUpdateJSONBody.State.
+type PullsUpdateJSONBodyState string
+
 // PullsMergeJSONBody defines body for PullsMerge for application/json ContentType.
 type PullsMergeJSONBody struct {
 	// CommitMessage Extra detail to append to automatic commit message.
@@ -4193,9 +4205,6 @@ type ChecksCreateJSONRequestBody ChecksCreateJSONBody
 // ChecksUpdateJSONRequestBody defines body for ChecksUpdate for application/json ContentType.
 type ChecksUpdateJSONRequestBody ChecksUpdateJSONBody
 
-// ReposCreateOrUpdateFileContentsJSONRequestBody defines body for ReposCreateOrUpdateFileContents for application/json ContentType.
-type ReposCreateOrUpdateFileContentsJSONRequestBody ReposCreateOrUpdateFileContentsJSONBody
-
 // ReposCreateDeploymentJSONRequestBody defines body for ReposCreateDeployment for application/json ContentType.
 type ReposCreateDeploymentJSONRequestBody ReposCreateDeploymentJSONBody
 
@@ -4216,6 +4225,9 @@ type IssuesCreateCommentJSONRequestBody IssuesCreateCommentJSONBody
 
 // PullsCreateJSONRequestBody defines body for PullsCreate for application/json ContentType.
 type PullsCreateJSONRequestBody PullsCreateJSONBody
+
+// PullsUpdateJSONRequestBody defines body for PullsUpdate for application/json ContentType.
+type PullsUpdateJSONRequestBody PullsUpdateJSONBody
 
 // PullsMergeJSONRequestBody defines body for PullsMerge for application/json ContentType.
 type PullsMergeJSONRequestBody PullsMergeJSONBody
@@ -4882,14 +4894,6 @@ type ClientInterface interface {
 	// ReposGetContent performs a GET /repos/{owner}/{repo}/contents/{path} (the `ReposGetContent` operationId) request.
 	ReposGetContent(ctx context.Context, owner string, repo string, path string, params *ReposGetContentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReposCreateOrUpdateFileContentsWithBody performs a PUT /repos/{owner}/{repo}/contents/{path} (the `ReposCreateOrUpdateFileContents` operationId) request,
-	// with any type of body and a specified content type.
-	ReposCreateOrUpdateFileContentsWithBody(ctx context.Context, owner string, repo string, path string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ReposCreateOrUpdateFileContents performs a PUT /repos/{owner}/{repo}/contents/{path} (the `ReposCreateOrUpdateFileContents` operationId) request.
-	// Takes a body of the `application/json` content type.
-	ReposCreateOrUpdateFileContents(ctx context.Context, owner string, repo string, path string, body ReposCreateOrUpdateFileContentsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// DependabotListAlertsForRepo performs a GET /repos/{owner}/{repo}/dependabot/alerts (the `DependabotListAlertsForRepo` operationId) request.
 	DependabotListAlertsForRepo(ctx context.Context, owner string, repo string, params *DependabotListAlertsForRepoParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -4925,6 +4929,9 @@ type ClientInterface interface {
 	// GitCreateRef performs a POST /repos/{owner}/{repo}/git/refs (the `GitCreateRef` operationId) request.
 	// Takes a body of the `application/json` content type.
 	GitCreateRef(ctx context.Context, owner string, repo string, body GitCreateRefJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GitDeleteRef performs a DELETE /repos/{owner}/{repo}/git/refs/{ref} (the `GitDeleteRef` operationId) request.
+	GitDeleteRef(ctx context.Context, owner string, repo string, ref string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GitUpdateRefWithBody performs a PATCH /repos/{owner}/{repo}/git/refs/{ref} (the `GitUpdateRef` operationId) request,
 	// with any type of body and a specified content type.
@@ -4975,6 +4982,14 @@ type ClientInterface interface {
 	// PullsCreate performs a POST /repos/{owner}/{repo}/pulls (the `PullsCreate` operationId) request.
 	// Takes a body of the `application/json` content type.
 	PullsCreate(ctx context.Context, owner string, repo string, body PullsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PullsUpdateWithBody performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request,
+	// with any type of body and a specified content type.
+	PullsUpdateWithBody(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PullsUpdate performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PullsUpdate(ctx context.Context, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PullsMergeWithBody performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
 	// with any type of body and a specified content type.
@@ -5431,34 +5446,6 @@ func (c *Client) ReposGetContent(ctx context.Context, owner string, repo string,
 	return c.Client.Do(req)
 }
 
-// ReposCreateOrUpdateFileContentsWithBody performs a PUT /repos/{owner}/{repo}/contents/{path} (the `ReposCreateOrUpdateFileContents` operationId) request,
-// with any type of body and a specified content type.
-func (c *Client) ReposCreateOrUpdateFileContentsWithBody(ctx context.Context, owner string, repo string, path string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReposCreateOrUpdateFileContentsRequestWithBody(c.Server, owner, repo, path, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ReposCreateOrUpdateFileContents performs a PUT /repos/{owner}/{repo}/contents/{path} (the `ReposCreateOrUpdateFileContents` operationId) request.
-// Takes a body of the `application/json` content type.
-func (c *Client) ReposCreateOrUpdateFileContents(ctx context.Context, owner string, repo string, path string, body ReposCreateOrUpdateFileContentsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReposCreateOrUpdateFileContentsRequest(c.Server, owner, repo, path, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // DependabotListAlertsForRepo performs a GET /repos/{owner}/{repo}/dependabot/alerts (the `DependabotListAlertsForRepo` operationId) request.
 func (c *Client) DependabotListAlertsForRepo(ctx context.Context, owner string, repo string, params *DependabotListAlertsForRepoParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDependabotListAlertsForRepoRequest(c.Server, owner, repo, params)
@@ -5585,6 +5572,19 @@ func (c *Client) GitCreateRefWithBody(ctx context.Context, owner string, repo st
 // Takes a body of the `application/json` content type.
 func (c *Client) GitCreateRef(ctx context.Context, owner string, repo string, body GitCreateRefJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGitCreateRefRequest(c.Server, owner, repo, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GitDeleteRef performs a DELETE /repos/{owner}/{repo}/git/refs/{ref} (the `GitDeleteRef` operationId) request.
+func (c *Client) GitDeleteRef(ctx context.Context, owner string, repo string, ref string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGitDeleteRefRequest(c.Server, owner, repo, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -5775,6 +5775,34 @@ func (c *Client) PullsCreateWithBody(ctx context.Context, owner string, repo str
 // Takes a body of the `application/json` content type.
 func (c *Client) PullsCreate(ctx context.Context, owner string, repo string, body PullsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPullsCreateRequest(c.Server, owner, repo, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PullsUpdateWithBody performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) PullsUpdateWithBody(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPullsUpdateRequestWithBody(c.Server, owner, repo, pullNumber, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PullsUpdate performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) PullsUpdate(ctx context.Context, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPullsUpdateRequest(c.Server, owner, repo, pullNumber, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7706,67 +7734,6 @@ func NewReposGetContentRequest(server string, owner string, repo string, path st
 	return req, nil
 }
 
-// NewReposCreateOrUpdateFileContentsRequest calls the generic ReposCreateOrUpdateFileContents builder with application/json body
-func NewReposCreateOrUpdateFileContentsRequest(server string, owner string, repo string, path string, body ReposCreateOrUpdateFileContentsJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := runtime.JSONMarshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewReposCreateOrUpdateFileContentsRequestWithBody(server, owner, repo, path, "application/json", bodyReader)
-}
-
-// NewReposCreateOrUpdateFileContentsRequestWithBody constructs an http.Request for the ReposCreateOrUpdateFileContents method, with any body, and a specified content type
-func NewReposCreateOrUpdateFileContentsRequestWithBody(server string, owner string, repo string, path string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "path", path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/contents/" + pathParam2
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewDependabotListAlertsForRepoRequest constructs an http.Request for the DependabotListAlertsForRepo method
 func NewDependabotListAlertsForRepoRequest(server string, owner string, repo string, params *DependabotListAlertsForRepoParams) (*http.Request, error) {
 	var err error
@@ -8220,6 +8187,54 @@ func NewGitCreateRefRequestWithBody(server string, owner string, repo string, co
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGitDeleteRefRequest constructs an http.Request for the GitDeleteRef method
+func NewGitDeleteRefRequest(server string, owner string, repo string, ref string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "ref", ref, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/git/refs/" + pathParam2
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -8895,6 +8910,67 @@ func NewPullsCreateRequestWithBody(server string, owner string, repo string, con
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPullsUpdateRequest calls the generic PullsUpdate builder with application/json body
+func NewPullsUpdateRequest(server string, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPullsUpdateRequestWithBody(server, owner, repo, pullNumber, "application/json", bodyReader)
+}
+
+// NewPullsUpdateRequestWithBody constructs an http.Request for the PullsUpdate method, with any body, and a specified content type
+func NewPullsUpdateRequestWithBody(server string, owner string, repo string, pullNumber string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "pull_number", pullNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/pulls/" + pathParam2
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -9646,16 +9722,6 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ReposGetContentWithResponse(ctx context.Context, owner string, repo string, path string, params *ReposGetContentParams, reqEditors ...RequestEditorFn) (*ReposGetContentReply, error)
 
-	// ReposCreateOrUpdateFileContentsWithBodyWithResponse performs a PUT /repos/{owner}/{repo}/contents/{path} (the `ReposCreateOrUpdateFileContents` operationId) request,
-	// with any type of body and a specified content type.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	ReposCreateOrUpdateFileContentsWithBodyWithResponse(ctx context.Context, owner string, repo string, path string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReposCreateOrUpdateFileContentsReply, error)
-
-	// ReposCreateOrUpdateFileContentsWithResponse performs a PUT /repos/{owner}/{repo}/contents/{path} (the `ReposCreateOrUpdateFileContents` operationId) request.
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	ReposCreateOrUpdateFileContentsWithResponse(ctx context.Context, owner string, repo string, path string, body ReposCreateOrUpdateFileContentsJSONRequestBody, reqEditors ...RequestEditorFn) (*ReposCreateOrUpdateFileContentsReply, error)
-
 	// DependabotListAlertsForRepoWithResponse performs a GET /repos/{owner}/{repo}/dependabot/alerts (the `DependabotListAlertsForRepo` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9705,6 +9771,11 @@ type ClientWithResponsesInterface interface {
 	// GitCreateRefWithResponse performs a POST /repos/{owner}/{repo}/git/refs (the `GitCreateRef` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	GitCreateRefWithResponse(ctx context.Context, owner string, repo string, body GitCreateRefJSONRequestBody, reqEditors ...RequestEditorFn) (*GitCreateRefReply, error)
+
+	// GitDeleteRefWithResponse performs a DELETE /repos/{owner}/{repo}/git/refs/{ref} (the `GitDeleteRef` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GitDeleteRefWithResponse(ctx context.Context, owner string, repo string, ref string, reqEditors ...RequestEditorFn) (*GitDeleteRefReply, error)
 
 	// GitUpdateRefWithBodyWithResponse performs a PATCH /repos/{owner}/{repo}/git/refs/{ref} (the `GitUpdateRef` operationId) request,
 	// with any type of body and a specified content type.
@@ -9775,6 +9846,16 @@ type ClientWithResponsesInterface interface {
 	// PullsCreateWithResponse performs a POST /repos/{owner}/{repo}/pulls (the `PullsCreate` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	PullsCreateWithResponse(ctx context.Context, owner string, repo string, body PullsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsCreateReply, error)
+
+	// PullsUpdateWithBodyWithResponse performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PullsUpdateWithBodyWithResponse(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PullsUpdateReply, error)
+
+	// PullsUpdateWithResponse performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PullsUpdateWithResponse(ctx context.Context, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsUpdateReply, error)
 
 	// PullsMergeWithBodyWithResponse performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
 	// with any type of body and a specified content type.
@@ -11088,54 +11169,6 @@ func (r ReposGetContentReply) ContentType() string {
 	return ""
 }
 
-type ReposCreateOrUpdateFileContentsReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *FileCommit
-	// JSON201 the response for an HTTP 201 `application/json` response
-	JSON201 *FileCommit
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ReposCreateOrUpdateFileContentsReply) GetJSON200() *FileCommit {
-	return r.JSON200
-}
-
-// GetJSON201 returns the response for an HTTP 201 `application/json` response
-func (r ReposCreateOrUpdateFileContentsReply) GetJSON201() *FileCommit {
-	return r.JSON201
-}
-
-// GetBody returns the raw response body bytes
-func (r ReposCreateOrUpdateFileContentsReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ReposCreateOrUpdateFileContentsReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ReposCreateOrUpdateFileContentsReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ReposCreateOrUpdateFileContentsReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type DependabotListAlertsForRepoReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11438,6 +11471,40 @@ func (r GitCreateRefReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GitCreateRefReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GitDeleteRefReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r GitDeleteRefReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GitDeleteRefReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GitDeleteRefReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GitDeleteRefReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -11992,6 +12059,47 @@ func (r PullsCreateReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PullsCreateReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PullsUpdateReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PullRequest
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PullsUpdateReply) GetJSON200() *PullRequest {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r PullsUpdateReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PullsUpdateReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PullsUpdateReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PullsUpdateReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12712,28 +12820,6 @@ func (c *ClientWithResponses) ReposGetContentWithResponse(ctx context.Context, o
 	return ParseReposGetContentReply(rsp)
 }
 
-// ReposCreateOrUpdateFileContentsWithBodyWithResponse performs a PUT /repos/{owner}/{repo}/contents/{path} (the `ReposCreateOrUpdateFileContents` operationId) request,
-// with any type of body and a specified content type.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ReposCreateOrUpdateFileContentsWithBodyWithResponse(ctx context.Context, owner string, repo string, path string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReposCreateOrUpdateFileContentsReply, error) {
-	rsp, err := c.ReposCreateOrUpdateFileContentsWithBody(ctx, owner, repo, path, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseReposCreateOrUpdateFileContentsReply(rsp)
-}
-
-// ReposCreateOrUpdateFileContentsWithResponse performs a PUT /repos/{owner}/{repo}/contents/{path} (the `ReposCreateOrUpdateFileContents` operationId) request.
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ReposCreateOrUpdateFileContentsWithResponse(ctx context.Context, owner string, repo string, path string, body ReposCreateOrUpdateFileContentsJSONRequestBody, reqEditors ...RequestEditorFn) (*ReposCreateOrUpdateFileContentsReply, error) {
-	rsp, err := c.ReposCreateOrUpdateFileContents(ctx, owner, repo, path, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseReposCreateOrUpdateFileContentsReply(rsp)
-}
-
 // DependabotListAlertsForRepoWithResponse performs a GET /repos/{owner}/{repo}/dependabot/alerts (the `DependabotListAlertsForRepo` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -12842,6 +12928,17 @@ func (c *ClientWithResponses) GitCreateRefWithResponse(ctx context.Context, owne
 		return nil, err
 	}
 	return ParseGitCreateRefReply(rsp)
+}
+
+// GitDeleteRefWithResponse performs a DELETE /repos/{owner}/{repo}/git/refs/{ref} (the `GitDeleteRef` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GitDeleteRefWithResponse(ctx context.Context, owner string, repo string, ref string, reqEditors ...RequestEditorFn) (*GitDeleteRefReply, error) {
+	rsp, err := c.GitDeleteRef(ctx, owner, repo, ref, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGitDeleteRefReply(rsp)
 }
 
 // GitUpdateRefWithBodyWithResponse performs a PATCH /repos/{owner}/{repo}/git/refs/{ref} (the `GitUpdateRef` operationId) request,
@@ -12996,6 +13093,28 @@ func (c *ClientWithResponses) PullsCreateWithResponse(ctx context.Context, owner
 		return nil, err
 	}
 	return ParsePullsCreateReply(rsp)
+}
+
+// PullsUpdateWithBodyWithResponse performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PullsUpdateWithBodyWithResponse(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PullsUpdateReply, error) {
+	rsp, err := c.PullsUpdateWithBody(ctx, owner, repo, pullNumber, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePullsUpdateReply(rsp)
+}
+
+// PullsUpdateWithResponse performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PullsUpdateWithResponse(ctx context.Context, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsUpdateReply, error) {
+	rsp, err := c.PullsUpdate(ctx, owner, repo, pullNumber, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePullsUpdateReply(rsp)
 }
 
 // PullsMergeWithBodyWithResponse performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
@@ -13898,39 +14017,6 @@ func ParseReposGetContentReply(rsp *http.Response) (*ReposGetContentReply, error
 	return response, nil
 }
 
-// ParseReposCreateOrUpdateFileContentsReply parses an HTTP response from a ReposCreateOrUpdateFileContentsWithResponse call
-func ParseReposCreateOrUpdateFileContentsReply(rsp *http.Response) (*ReposCreateOrUpdateFileContentsReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ReposCreateOrUpdateFileContentsReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest FileCommit
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest FileCommit
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseDependabotListAlertsForRepoReply parses an HTTP response from a DependabotListAlertsForRepoWithResponse call
 func ParseDependabotListAlertsForRepoReply(rsp *http.Response) (*DependabotListAlertsForRepoReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -14122,6 +14208,22 @@ func ParseGitCreateRefReply(rsp *http.Response) (*GitCreateRefReply, error) {
 		}
 		response.JSON201 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseGitDeleteRefReply parses an HTTP response from a GitDeleteRefWithResponse call
+func ParseGitDeleteRefReply(rsp *http.Response) (*GitDeleteRefReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GitDeleteRefReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
 	}
 
 	return response, nil
@@ -14453,6 +14555,32 @@ func ParsePullsCreateReply(rsp *http.Response) (*PullsCreateReply, error) {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePullsUpdateReply parses an HTTP response from a PullsUpdateWithResponse call
+func ParsePullsUpdateReply(rsp *http.Response) (*PullsUpdateReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PullsUpdateReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PullRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

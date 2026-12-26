@@ -3,7 +3,6 @@ package providers
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -18,7 +17,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// The dashboard glance: host, container and weather readings on demand,
+// The dashboard glance: container and weather readings on demand,
 // reported as the numbers, instants and states they are. HQ words them.
 
 // How many hours of the forecast, and how many alerts, a reading carries: as
@@ -27,42 +26,6 @@ var (
 	lookaheadHours = api.MustLimit("GlanceObservationWeather", "properties", "hours", "maxItems")
 	alertsLimit    = api.MustLimit("GlanceObservationWeather", "properties", "alerts", "maxItems")
 )
-
-// hostGlanceScript runs on the host with python3 and prints one
-// runtime.GlanceObservationHost.
-const hostGlanceScript = `import json
-import os
-import shutil
-import time
-
-def cpu_reading():
-    with open('/proc/stat', encoding='utf-8') as source:
-        values = [int(value) for value in source.readline().split()[1:]]
-    return sum(values), values[3] + values[4]
-
-before_total, before_idle = cpu_reading()
-time.sleep(0.2)
-after_total, after_idle = cpu_reading()
-elapsed = after_total - before_total
-cpu = 100 * (1 - ((after_idle - before_idle) / elapsed)) if elapsed else 0
-memory = {}
-with open('/proc/meminfo', encoding='utf-8') as source:
-    for line in source:
-        key, value = line.split(':', 1)
-        memory[key] = int(value.split()[0]) * 1024
-total_memory = memory.get('MemTotal', 0)
-available_memory = memory.get('MemAvailable', memory.get('MemFree', 0))
-disk = shutil.disk_usage('/')
-print(json.dumps({
-    'cpu_percent': cpu,
-    'cores': os.cpu_count() or 0,
-    'load_1m': os.getloadavg()[0],
-    'memory_used': max(0, total_memory - available_memory),
-    'memory_total': total_memory,
-    'storage_used': disk.used,
-    'storage_total': disk.total,
-}))
-`
 
 // glanceFailed is the token HQ shows for a failed refresh: the contract's
 // failure class when the error carries one.
@@ -147,76 +110,26 @@ func (r *Registry) glancePanel(ctx context.Context, plan runtime.GlancePlan, pan
 	return reading
 }
 
-// infrastructureGlance reads every machine at once: one over its own SSH
-// connection, the rest through Portainer, which reads only the environments
-// that are those machines. A machine neither reaches has no reading.
+// infrastructureGlance reads every machine through the Portainer environment
+// that is it. No other connection measures one: an SSH connection is to a
+// receiver, which answers its own operations alone. A machine no Portainer
+// holds has no reading.
 func (r *Registry) infrastructureGlance(ctx context.Context, targets []runtime.GlanceMachineTarget) ([]runtime.GlanceObservationMachine, error) {
-	available := map[string]bool{}
-	for _, ref := range r.Supplied.SSHRefs() {
-		available[ref] = true
-	}
-	reachable := func(target runtime.GlanceMachineTarget) string {
-		for _, ref := range target.Connections {
-			if available[ref] {
-				return ref
-			}
-		}
-		return ""
-	}
-	throughDocker := map[string]bool{}
+	wanted := map[string]bool{}
 	for _, target := range targets {
-		if reachable(target) == "" {
-			throughDocker[strings.TrimSpace(target.Key)] = true
-		}
+		wanted[strings.TrimSpace(target.Key)] = true
 	}
-	group, groupCtx := errgroup.WithContext(ctx)
-	docker := map[string]runtime.GlanceObservationMachine{}
-	if len(throughDocker) > 0 {
-		group.Go(func() error {
-			machines, err := r.portainerGlance(groupCtx, throughDocker)
-			for _, machine := range machines {
-				docker[machine.Key] = machine
-			}
-			return err
-		})
-	}
-	machines := make([]runtime.GlanceObservationMachine, len(targets))
-	for i, target := range targets {
-		key := strings.TrimSpace(target.Key)
-		if ref := reachable(target); ref != "" {
-			group.Go(func() (err error) {
-				machines[i], err = timedStep("stage", "machine "+key, func() (runtime.GlanceObservationMachine, error) {
-					return r.hostGlance(groupCtx, key, ref)
-				})
-				return err
-			})
-		}
-	}
-	if err := group.Wait(); err != nil {
+	read, err := r.portainerGlance(ctx, wanted)
+	if err != nil {
 		return nil, err
 	}
-	for i, target := range targets {
-		key := strings.TrimSpace(target.Key)
-		if throughDocker[key] {
-			machines[i] = docker[key]
-			machines[i].Key = key
-		}
+	for _, machine := range read {
+		delete(wanted, machine.Key)
 	}
-	return machines, nil
-}
-
-func (r *Registry) hostGlance(ctx context.Context, key, ref string) (runtime.GlanceObservationMachine, error) {
-	output, err := timedStep("call", "host reading", func() ([]byte, error) {
-		return r.Commands.SSH(ctx, ref, "python3 -", []byte(hostGlanceScript))
-	})
-	if err != nil {
-		return runtime.GlanceObservationMachine{}, err
+	for _, key := range sortedKeys(wanted) {
+		read = append(read, runtime.GlanceObservationMachine{Key: key})
 	}
-	var reading runtime.GlanceObservationHost
-	if err := json.Unmarshal(output, &reading); err != nil {
-		return runtime.GlanceObservationMachine{}, fmt.Errorf("host reading from %s: %w", ref, err)
-	}
-	return runtime.GlanceObservationMachine{Key: key, Host: &reading}, nil
+	return read, nil
 }
 
 // getAnswer GETs address and decodes the answer into T, logging the call's time.
@@ -309,7 +222,7 @@ func (r *Registry) portainerGlance(ctx context.Context, wanted map[string]bool) 
 const glanceDiskUsage = "/system/df?type=image&type=volume&type=build-cache"
 
 // glanceCPUWindow is the shortest time between a container's two samples, the
-// window its CPU share is taken over: the host glance's own.
+// window its CPU share is taken over.
 const glanceCPUWindow = 200 * time.Millisecond
 
 // sampleContainers takes one one-shot sample of each container,

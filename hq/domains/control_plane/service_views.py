@@ -14,12 +14,10 @@ from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE, unmanaged_ser
 from hq.platform.application.command_routes import Runs
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link, page_url
-from hq.platform.application.exposure import OPEN
-from hq.platform.application.exposure_fixes import gate_links
 from hq.platform.application.hq_self import hq_service
 from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed, capfirst
-from hq.platform.application.page_body import Band, Body, Form, Notice, Section, Way
+from hq.platform.application.page_body import Band, Body, Form, Section, Way
 from hq.platform.application.pages import PageAction, PageMixin, RowMark, RowOrder
 from hq.platform.application.path_model import Route
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
@@ -43,6 +41,9 @@ from hq.platform.application.service_context import (
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
+from hq.platform.application.site_flow import putting
+from hq.platform.application.site_publish import CHANGE, PUBLISH
+from hq.platform.application.site_servers import server_of, site_servers
 from hq.platform.application.tables import Cell, DataTable, Fact
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
@@ -51,7 +52,7 @@ lazy from hq.platform.application.page_relations import for_service, relations
 from .forms import ServiceStartForm
 from .models import ManagedResource
 from .observations.portainer import CONTAINER_KIND
-from .providers import service_facets
+from .providers import PROVIDERS, service_facets
 from .service_tables import aliases_table, missing_part, parts_table, services_table, summary_fact, unmanaged_table
 from .views import verb_action
 
@@ -77,18 +78,14 @@ class ServiceListView(PageMixin, TemplateView):
     """The hostname view of the same declarations the resource list shows."""
 
     page_title = "Services"
-    page_reads = ("cloudflare.dns_record", "npm.proxy_host", "adguard.rewrite", "caddy.route", "machine")
+    page_reads = ("cloudflare.dns_record", "adguard.rewrite", "caddy.route", "machine")
 
     @override
     def get_page_actions(self):
         # "Add" on the services board starts a service, not the resource picker.
-        return (
-            PageAction(
-                "Publish a service",
-                reverse("control_plane:service_start"),
-                primary=True,
-            ),
-        )
+        if site_servers():
+            return (PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),)
+        return (PageAction("Publish a service", reverse("control_plane:service_start"), primary=True),)
 
     @override
     def body(self):
@@ -131,7 +128,8 @@ class ServiceListView(PageMixin, TemplateView):
 
         rows = [
             # A name read through a connection that manages can be taken under
-            # HQ's management from its row; one only observed cannot.
+            # HQ's management from its row; one only observed cannot, and one
+            # HQ never holds a record of is a service already.
             (
                 service,
                 ()
@@ -139,6 +137,7 @@ class ServiceListView(PageMixin, TemplateView):
                 else tuple(filter(None, (PageAction.of(Press(ADOPT_SERVICE, service.hostname)),))),
             )
             for service in unmanaged_services()
+            if any(not PROVIDERS[item.kind].read_only for item in service.items)
         ]
         return Section(
             "Unmanaged names",
@@ -209,6 +208,12 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             return ()
         container = self.service.container
         actions: list[PageAction | None] = []
+        if (server := server_of(self.service.hostname)) is not None:
+            name = self.service.hostname
+            actions += (
+                PageAction.of(Press(PUBLISH, given={"hostname": name}, variant=CHANGE)),
+                PageAction.of(putting(name, server.name, None)),
+            )
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
         )
@@ -281,7 +286,6 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         """Each route to it over the table of its parts; with none to walk, what is declared and what was read."""
 
         exposure, service, here = self.record["exposure"], self.service, self.request.get_full_path()
-        gates = tuple(map(PageAction.of, gate_links(service))) if exposure["level"] == OPEN and not read_only else ()
         routes = routes_for(service, self.request)
         held: list[Body] = []
         for route in routes:
@@ -301,12 +305,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         gated = Listed("login only at", Listed(*map(Code, exposure["path_gates"])), join="spaced")
         return Section(
             "Path",
-            (
-                Notice("No sign-in", "Anyone on the internet can open this without signing in.", gates)
-                if gates
-                else Cell(),
-                *held,
-            ),
+            tuple(held),
             aside=Listed(
                 Cell.toned(exposure["label"], exposure["tone"]),
                 gated if exposure["path_gates"] else None,

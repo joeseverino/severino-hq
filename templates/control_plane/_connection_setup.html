@@ -12,8 +12,11 @@ derived from the provider's own declaration.
     {% if setup.permissions %}
       <p>Give it these permissions, and no others:</p>
       {% list kind="codes" %}{% for permission in setup.permissions %}<li><code>{{ permission }}</code></li>{% endfor %}{% endlist %}
-    {% elif setup.credential == "coarse" %}
-      {% muted element="p" %}This credential reaches the whole account, since {{ setup.label }} offers nothing narrower. Make one for HQ alone.{% endmuted %}
+    {% elif setup.reaches %}
+      {% muted element="p" %}{{ setup.reaches }}{% endmuted %}
+    {% endif %}
+    {% if setup.guide_url|web_url %}
+      <p>See {% entity setup.guide_url|outside label=setup.guide.0 %}.</p>
     {% endif %}
     {% if setup.mint %}
       <p>Or have the script issue one with exactly these:</p>

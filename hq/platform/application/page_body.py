@@ -352,6 +352,9 @@ class Section:
     # Whether a link in it that opens its page again is answered in its place
     # alone, as its page's ``regions`` builds it, in the address's own entry.
     turns: bool = False
+    # Whether it answers what the page's form holds, asked again as its fields
+    # change; "nothing" where that would change nothing, so the form is not sent.
+    asks: bool | Literal["nothing"] = False
     # Each body under its heading that says something, in order.
     bodies: tuple[Body, ...] = field(init=False)
 

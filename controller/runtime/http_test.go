@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -92,59 +91,6 @@ func TestAnAnswerIsItsBodyOrARefusal(t *testing.T) {
 func TestMissingCABundleFailsClosed(t *testing.T) {
 	if _, err := Roots(t.TempDir() + "/missing.pem"); err == nil {
 		t.Fatal("missing CA accepted")
-	}
-}
-
-// An upload is read back as the parts that were given, in order, each a PEM
-// file. A name that holds a quote, a backslash or a line break stays inside
-// its own header, so there is no part the caller did not send.
-func TestAnUploadIsReadBackAsItsParts(t *testing.T) {
-	sent := Multipart{
-		{Field: "certificate", Filename: "certificate.pem", Content: []byte("leaf\n")},
-		{Field: `cert"; filename="other.pem`, Filename: `a"b\c.pem`, Content: []byte("one")},
-		{Field: "key", Filename: "x.pem\"\r\nX-Injected: yes\r\n\r\ninjected", Content: []byte("two")},
-	}
-	var received Multipart
-	var types, injected []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reader, err := r.MultipartReader()
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		for {
-			part, err := reader.NextPart()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			content, _ := io.ReadAll(part)
-			received = append(received, MultipartFile{Field: part.FormName(), Filename: part.FileName(), Content: content})
-			types = append(types, part.Header.Get("Content-Type"))
-			injected = append(injected, part.Header.Get("X-Injected"))
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer server.Close()
-	client := &HTTPClient{}
-	if _, err := client.Request(t.Context(), server.URL, "POST", nil, sent); err != nil {
-		t.Fatal(err)
-	}
-	if len(received) != len(sent) {
-		t.Fatalf("received %d parts, sent %d", len(received), len(sent))
-	}
-	// A line break cannot be carried in a header: it arrives percent-encoded.
-	sent[2].Filename = `x.pem"%0D%0AX-Injected: yes%0D%0A%0D%0Ainjected`
-	if !reflect.DeepEqual(received, sent) {
-		t.Errorf("received %q, sent %q", received, sent)
-	}
-	for i := range sent {
-		if types[i] != partContentType || injected[i] != "" {
-			t.Errorf("part %d: content type %q, injected header %q", i, types[i], injected[i])
-		}
 	}
 }
 

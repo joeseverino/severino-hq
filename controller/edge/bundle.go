@@ -22,9 +22,7 @@ const (
 // Bundle is the tar the controller's deploy sends and an edge's snapshot
 // answers: the chain and its key, nothing else.
 func Bundle(fullchain, privateKey []byte) []byte {
-	var buffer bytes.Buffer
-	writeTar(&buffer, tarFile{Fullchain, fullchain}, tarFile{PrivateKey, privateKey})
-	return buffer.Bytes()
+	return archive(0o600, tarFile{Fullchain, fullchain}, tarFile{PrivateKey, privateKey})
 }
 
 // tarFile is one regular file of a tar.
@@ -33,15 +31,17 @@ type tarFile struct {
 	data []byte
 }
 
-// writeTar writes files as regular files readable by their owner alone, with
-// no owner or time of their own, so the bytes depend on the contents alone.
-func writeTar(out io.Writer, files ...tarFile) {
-	archive := tar.NewWriter(out)
+// archive is a tar of files as regular files of one mode, with no owner or
+// time of their own, so the bytes depend on the contents alone.
+func archive(mode int64, files ...tarFile) []byte {
+	var buffer bytes.Buffer
+	archive := tar.NewWriter(&buffer)
 	for _, file := range files {
-		_ = archive.WriteHeader(&tar.Header{Name: file.name, Mode: 0o600, Size: int64(len(file.data)), Typeflag: tar.TypeReg, ModTime: time.Unix(0, 0), Format: tar.FormatUSTAR})
+		_ = archive.WriteHeader(&tar.Header{Name: file.name, Mode: mode, Size: int64(len(file.data)), Typeflag: tar.TypeReg, ModTime: time.Unix(0, 0), Format: tar.FormatUSTAR})
 		_, _ = archive.Write(file.data)
 	}
 	_ = archive.Close()
+	return buffer.Bytes()
 }
 
 // pemEncode is a DER certificate as one PEM block.

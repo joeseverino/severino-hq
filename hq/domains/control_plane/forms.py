@@ -31,7 +31,15 @@ class ServiceStartForm(forms.Form):
 
     hostname = forms.CharField(
         label="Hostname",
-        widget=forms.TextInput(attrs={"spellcheck": "false", "autofocus": True, "placeholder": "app.example.com"}),
+        widget=forms.TextInput(
+            attrs={
+                "spellcheck": "false",
+                "autocapitalize": "none",
+                "autocorrect": "off",
+                "autofocus": True,
+                "placeholder": "app.example.com",
+            }
+        ),
     )
 
     def clean_hostname(self) -> str:

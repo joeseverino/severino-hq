@@ -152,16 +152,13 @@ class AFindingsAskTests(TestCase):
                         self.assertEqual(row.name in named, told, reader.actor)
                     transaction.set_rollback(True)
 
-                # The edge's own reading is of the same machine, and says the same.
-                readings = ProviderInventory.objects.filter(kind__in=(kind, "host.edge_reboot"))
-                read = {row.kind: row.records for row in readings}
+                readings = ProviderInventory.objects.filter(kind=kind)
+                read = readings.get().records
                 readings.update(records=[], reachable=False)
                 self.assertEqual(lapse_expired(), 0, "a reading that failed settled it")
                 held.refresh_from_db()
                 self.assertEqual(held.state, "pending", "a preview settled it")
-                for each, records in read.items():
-                    now = [{**record, **change} for record in records]
-                    readings.filter(kind=each).update(records=now, reachable=True)
+                readings.update(records=[{**record, **change} for record in read], reachable=True)
                 lapse_expired()
                 held.refresh_from_db()
                 self.assertEqual(held.state, "stale")

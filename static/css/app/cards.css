@@ -167,8 +167,10 @@
 .step-list.is-sequence > li::before { content: none; }
 .step-list.is-sequence > li > div { flex: 1; min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); }
 /* Every step's line is a target tall, one whose parts fold or not, so the
-   steps stand evenly; its sentence and its open parts each take a line under it. */
+   steps stand evenly; its sentence and its open parts each take a line under
+   it. One whose parts fold leaves room for their arrow beside it. */
 .step-list.is-sequence .step-head { min-block-size: var(--target-min); line-height: var(--target-min); }
+.step-list.is-sequence .step-head:has(~ details) { max-inline-size: calc(100% - var(--target-min) - var(--space-2)); }
 .step-list.is-sequence > li > div > .muted { flex: 1 0 100%; order: 1; margin-top: 0; }
 /* Its title, what it says beyond its mark and its press share a line, and
    wrap whole where the room ends. */

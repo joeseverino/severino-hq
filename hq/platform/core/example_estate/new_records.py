@@ -13,16 +13,6 @@ from .names import LAN, MACHINE, PORTAINER, TAILSCALE, ZONE
 # One of each kind of record an agent may ask to add, by the key it asks to file it under.
 ASKED = {
     "photos-dns": ("adguard.rewrite", {"domain": f"photo-library.{ZONE}", "answer": LAN}),
-    "photos-proxy": (
-        "npm.proxy_host",
-        {
-            "domain_names": [f"photo-library.{ZONE}"],
-            "forward_scheme": "http",
-            "forward_host": LAN,
-            "forward_port": 2283,
-            "certificate_resource": "example-com",
-        },
-    ),
     "photos-public": (
         "cloudflare.dns_record",
         {"zone": ZONE, "name": f"photo-library.{ZONE}", "record_type": "A", "content": "198.51.100.20"},

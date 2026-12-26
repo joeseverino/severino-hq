@@ -312,7 +312,9 @@ class ExampleEstateTests(TestCase):
                     self.assertNotEqual(found.removal, "unavailable", found.removal_reason)
         unmanaged = adoption.unmanaged()
         self.assertTrue(unmanaged)
-        self.assertEqual([item.identity for item in unmanaged if item.observed_only], [])
+        self.assertEqual(
+            [item.identity for item in unmanaged if item.observed_only and not PROVIDERS[item.kind].read_only], []
+        )
         inbox_through = {"connection_ref": inbox.current().database.connection_ref}
         self.assertFalse(adoption.observes_only(inbox.DECLARATION, inbox_through))
         connected = {row.provider for row in connection_rows()}

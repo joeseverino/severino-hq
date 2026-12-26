@@ -71,7 +71,6 @@ def is_redacted(name: str) -> bool:
 # an oversight rather than as the safer of two choices.
 HEADERS_DECLINED = {
     "X-Real-Ip": "HQ reads X-Forwarded-For.",
-    "X-Forwarded-Scheme": "HQ reads X-Forwarded-Proto.",
     "X-Forwarded-Host": "HQ reads Host.",
 }
 
@@ -92,7 +91,6 @@ class ResponseCheck:
 # the policy is one long header whose most consequential parts a reader would
 # never spot in it; a directive dropped in configuration shows as absent.
 RESPONSE_CHECKS = (
-    ResponseCheck("x-served-by", "Which reverse-proxy hostname actually served this response"),
     ResponseCheck("content-security-policy", "Which origins may load script, style and frames"),
     ResponseCheck("strict-transport-security", "Refuses plain HTTP for this host from now on"),
     ResponseCheck("x-content-type-options", "Stops the browser guessing a type it was not sent"),
@@ -117,7 +115,7 @@ def headers_of(request) -> tuple[Header, ...]:
 
     The raw input to every decision on this page. A value HQ reads is worth
     seeing beside the conclusion drawn from it, and the ones it does *not*
-    read are worth seeing too, because "the proxy is sending X-Real-IP and
+    read are worth seeing too, because "the proxy is sending X-Forwarded-Host and
     nothing here looks at it" is invisible until somebody prints both lists.
     """
 

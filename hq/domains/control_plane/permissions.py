@@ -204,29 +204,6 @@ class Tailscale(Permission):
     USERS_READ = "users:read"
 
 
-class NginxProxyManager(Permission):
-    """Nginx Proxy Manager user permissions, as its user's Permissions dialog
-    names each section and the View Only level. ``api`` is the user's
-    permissions field and value.
-
-    https://github.com/NginxProxyManager/nginx-proxy-manager/blob/v2.16.0/frontend/src/locale/src/en.json
-    """
-
-    def __new__(cls, name: str, key: str = "") -> Self:
-        key = key or name.lower().replace(" ", "_")
-        shown = f"{name}: View Only"
-        if key != name.lower().replace(" ", "_"):
-            shown += f" (API: {key})"
-        return cls._member(shown, f"{key}: view")
-
-    ACCESS_LISTS_VIEW = "Access Lists"
-    CERTIFICATES_VIEW = "Certificates"
-    DEAD_HOSTS_VIEW = "404 Hosts", "dead_hosts"
-    PROXY_HOSTS_VIEW = "Proxy Hosts"
-    REDIRECTION_HOSTS_VIEW = "Redirection Hosts"
-    STREAMS_VIEW = "Streams"
-
-
 class Portainer(Permission):
     """What a Portainer API key's user is granted. The key acts as its user,
     who is given each environment under Environments, Manage access.

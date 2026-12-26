@@ -94,6 +94,10 @@ replaces:
 
 ![The held request: the ops agent asks to change where photos.example.com points, its address shown before and after, with Approve and Reject](images/ai/approvals.png)
 
+The agent that asked reads the same card as data: `get_resource` of
+`approvals` answers it as `change`. From a workflow, each step's `request`
+leads to it, and `list_resource` of `sequences` lists the workflows under way.
+
 A client sees each call allowed, held or refused;
 [What policy can do to a call](API.md#what-policy-can-do-to-a-call) says how
 each is answered.
@@ -150,16 +154,20 @@ keeps (a theme, calendar choices, pins and set-asides) is that person's, and a
 machine's own token keeps none ([Security](Security.md#agents),
 [API](API.md#what-each-surface-exposes)).
 
-Two things about a managed record are a signed-in person's alone, whatever a
+One thing about a managed record is a signed-in person's alone, whatever a
 token or the host's shell holds (`declaring` in `record_needs.py`):
+where HQ's own names and its identity provider's go, on any kind that says
+where its names lead (`ProviderSpec.origin`, by the fields in `leads_by`).
+Every other field of those records stays an agent's to change.
 
-- text a provider writes into a configuration as it stands, which a field says
-  with `WRITTEN_AS_IS` (a proxy host's `advanced_config`). An edit that leaves
-  it out keeps it;
-- where HQ's own names and its identity provider's go, and whom they let in,
-  on any kind that says where its names lead (`ProviderSpec.origin`, by the
-  fields in `leads_by`). Every other field of those records stays an agent's
-  to change.
+An agent publishes a site with one command, `service.publish`: the name, the
+port and, where there are several, the server. `service.remove` takes the name,
+and takes its line out before its DNS name. Either takes back a publish named in
+`undoes`, which also gives a name that publish moved its former address. Each
+call waits for a person, who sees the lines it writes in git and where the DNS
+name leads, and `sequences` reads each step it is at. A refusal's details hold
+the values the call may use: the servers, the snippets, the names served. A
+second change of a name is refused until the first is over, and names it.
 
 It cannot approve its own held request, change capability policy, or pause
 and resume agents. MCP serves none of what

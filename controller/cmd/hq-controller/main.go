@@ -372,15 +372,14 @@ func run(ctx context.Context, kind pass, env runtime.Environment, supplied runti
 			log.Warn("doorbell unheard", slog.String("event", "controller.doorbell"), slog.Any("error", err))
 		}
 	}
-	// Keys that cannot be read refuse each action that needs one, with the
+	// Keys that cannot be read refuse each reading that needs one, with the
 	// reason, and leave the rest of the pass to run.
 	if opener, err := runtime.NewOpener(env.SealKeyDir); err != nil {
 		log.Warn("sealing keys unreadable", slog.String("event", "controller.seal_keys"), slog.Any("error", err))
-		worker.Opener = runtime.Unopenable{Err: err}
+		registry.Opener = runtime.Unopenable{Err: err}
 	} else {
-		worker.Opener = opener
+		registry.Opener = opener
 	}
-	registry.Opener = worker.Opener
 	var code int
 	switch kind {
 	case probed:

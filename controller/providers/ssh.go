@@ -83,7 +83,7 @@ func (call sshCall) session(ctx context.Context, operation string, payload []byt
 	dialer := net.Dialer{Timeout: call.connectTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
-		return sshFailed, err.Error()
+		return sshFailed, sshReason(err)
 	}
 	defer func() { _ = conn.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
@@ -96,14 +96,14 @@ func (call sshCall) session(ctx context.Context, operation string, payload []byt
 		if _, ok := errors.AsType[*knownhosts.KeyError](err); ok {
 			return sshFailed, "Host key verification failed: " + err.Error()
 		}
-		return sshFailed, err.Error()
+		return sshFailed, sshReason(err)
 	}
 	_ = conn.SetDeadline(time.Time{})
 	client := ssh.NewClient(clientConn, channels, requests)
 	defer func() { _ = client.Close() }()
 	session, err := client.NewSession()
 	if err != nil {
-		return sshFailed, err.Error()
+		return sshFailed, sshReason(err)
 	}
 	session.Stdin, session.Stdout, session.Stderr = bytes.NewReader(payload), stdout, stderr
 	err = session.Run(operation)
@@ -115,7 +115,19 @@ func (call sshCall) session(ctx context.Context, operation string, payload []byt
 	}
 	// A remote killed by a signal, gone without an exit status, or a broken
 	// session: ssh exits 255 for each.
-	return sshFailed, err.Error()
+	return sshFailed, sshReason(err)
+}
+
+// sshReason is why a call failed, without the addresses a network error names:
+// its local port is another one each time, and one failure is said one way.
+func sshReason(err error) string {
+	if lookup, ok := errors.AsType[*net.DNSError](err); ok {
+		return dialFailure(lookup).reason
+	}
+	if network, ok := errors.AsType[*net.OpError](err); ok {
+		return network.Err.Error()
+	}
+	return err.Error()
 }
 
 // pinnedAlgorithms is the host key algorithms of the keys known_hosts pins for

@@ -1,0 +1,91 @@
+name: HQ Edge
+
+# The release of the receiver a server's Caddy is managed through
+# (controller/edge), tagged hq-edge-v<n> by the version it prints. It appears
+# when a push to main moves that version (edge.Version), which lint:edge-version
+# has move with the receiver's code. Any controller code may be that code, so
+# each push of some runs it, and a run that finds the version released already
+# ends there. docs/Deployment.md, Remote targets, says how a server gets it and
+# proves it.
+#
+# The file keeps its name: each attestation is signed by it, and what installs
+# the receiver may pin this path.
+on:
+  push:
+    branches: [main]
+    paths: [go.mod, "controller/**.go", "deploy/targets/severino-hq-edge-*"]
+  # To finish a release a failed run left out.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hq-edge
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    # HQ's app key, on an environment only main's workflows can name.
+    environment:
+      name: hq-app
+      deployment: false
+    # GitHub takes an attestation from the job's own identity alone; the
+    # release is written with the app's token below.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      MISE_ENABLE_TOOLS: go
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The pinned Go and no cache another run wrote.
+      - name: Install the pinned Go
+        uses: ./.github/actions/host-tool
+        with:
+          host: .
+          tool: go
+      - name: Build it
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mise run edge:build
+          version=$(var/hq-edge/hq-edge-linux-amd64 version)
+          tag="hq-edge-v${version:?}"
+          released=$(gh release list --limit 1000 --json tagName --jq "any(.[]; .tagName == \"$tag\")")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "released=$released" >> "$GITHUB_OUTPUT"
+          echo "$tag: $([ "$released" = true ] && echo "released already" || echo "to be released")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Attest each file
+        if: steps.build.outputs.released == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: var/hq-edge/hq-edge-*
+      - name: Mint a token that can only write contents
+        if: steps.build.outputs.released == 'false'
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HQ_APP_KEY }}
+          permission-contents: write
+      # gh uploads every file to a draft and then publishes it, so a release is
+      # whole when it appears, as one GitHub then keeps immutable must be.
+      - name: Release it
+        if: steps.build.outputs.released == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ steps.build.outputs.tag }}
+        run: >-
+          gh release create "$TAG" var/hq-edge/* --target "$GITHUB_SHA" --title "$TAG"
+          --notes "The receiver HQ manages a server's Caddy through. How to install and prove it: docs/Deployment.md, Remote targets."

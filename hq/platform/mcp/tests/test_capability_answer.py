@@ -55,7 +55,7 @@ class PermittedTests(TestCase):
                     if key == "capabilities":
                         described = describe_capabilities(principal=MCP_READER)["capabilities"]
                         # A command only a person can run is not one to grant a token.
-                        self.assertFalse({"certificate.upload", "receipt.upload"} & {each["name"] for each in entries})
+                        self.assertNotIn("receipt.upload", {each["name"] for each in entries})
                     elif key == "resources":
                         described = [describe_resources(name=entry["name"])["resources"][0] for entry in entries]
                     required = {entry["name"]: set(entry["required_capabilities"]) for entry in described}

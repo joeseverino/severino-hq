@@ -1,7 +1,6 @@
-"""Certificates HQ issues or is handed, and how each reaches its targets."""
+"""Certificates HQ issues, and how each reaches its targets."""
 
-import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 
@@ -26,7 +25,6 @@ from ..provider_spec import (
 )
 
 CERTIFICATE_KIND = "tls.certificate"
-UPLOADED_CERTIFICATE_KIND = "tls.uploaded_certificate"
 
 
 class TLSConsumerBase(ProviderModel):
@@ -37,13 +35,6 @@ class TLSConsumerBase(ProviderModel):
 class CaddyTLSConsumer(TLSConsumerBase):
     kind: Literal["caddy"]
     connection_ref: ConnectionRef
-    certificate_directory: RequiredText = Field(max_length=500)
-
-
-class NPMTLSConsumer(TLSConsumerBase):
-    kind: Literal["npm"]
-    connection_ref: ConnectionRef
-    discover_covered_hosts: bool = False
 
 
 class CPanelTLSConsumer(TLSConsumerBase):
@@ -56,7 +47,7 @@ class CPanelTLSConsumer(TLSConsumerBase):
 
 
 type TLSConsumer = Annotated[
-    CaddyTLSConsumer | NPMTLSConsumer | CPanelTLSConsumer,
+    CaddyTLSConsumer | CPanelTLSConsumer,
     Field(discriminator="kind"),
 ]
 
@@ -173,41 +164,6 @@ class ResolvedTLSCertificateSpec(ProviderModel):
         return self
 
 
-class UploadedCertificateSpec(ProviderModel):
-    """A certificate generated elsewhere, that HQ installs and keeps.
-
-    Separate from ``tls.certificate`` because the lifecycle is different, not
-    because the certificate is. This one cannot be renewed by HQ (the CA that
-    signs it is deliberately air-gapped) so it has no renewal window and no
-    automatic renew action, and pretending otherwise would put a countdown on a
-    thing HQ cannot act on.
-    """
-
-    certificate_name: RequiredText = Field(
-        max_length=160,
-        pattern=r"^[a-z0-9][a-z0-9.-]*$",
-        title="Name",
-        description="The certificate's name where it is installed.",
-    )
-    install_on: Annotated[
-        list[ConnectionRef], NonEmpty(), Describe(api="Where to deploy it. You can add more later.")
-    ] = Field(
-        title="Install it on",
-    )
-    domains: list[str] = Field(
-        default_factory=list,
-        title="Names it covers",
-        description=("Read from the certificate on each upload. Remove names HQ should not treat as covered."),
-    )
-
-
-class ResolvedUploadedCertificateSpec(ProviderModel):
-    certificate_name: RequiredText = Field(max_length=160)
-    install_on: Annotated[list[ConnectionRef], NonEmpty()]
-    consumers: Annotated[list[TLSConsumer], NonEmpty()]
-    domains: list[str] = Field(default_factory=list)
-
-
 class TLSObservation(ProviderModel):
     """The certificate one consumer served for one name."""
 
@@ -232,12 +188,6 @@ class TLSUnreachable(ProviderModel):
     reason: str
 
 
-class NPMCertificateIdentity(ProviderModel):
-    """The certificate HQ installed in Nginx Proxy Manager, by its name there."""
-
-    nice_name: str
-
-
 class PublishedFact(ProviderModel):
     """What writing a certificate's facts to one item did: written, already
     current (neither written nor a detail), or not written, for the reason
@@ -251,17 +201,7 @@ class PublishedFact(ProviderModel):
     detail: str = ""
 
 
-class _Installed(ProviderModel):
-    """What installing a certificate left where it went: its id in Nginx Proxy
-    Manager, by consumer and the last one alone, and each consumer's cPanel sites."""
-
-    npm_certificate_id: int | None = None
-    npm_certificate_identity: NPMCertificateIdentity | None = None
-    npm_certificate_ids: dict[str, int] = Field(default_factory=dict)
-    cpanel_sites: dict[str, list[str]] = Field(default_factory=dict)
-
-
-class TLSCertificateStatus(_Installed):
+class TLSCertificateStatus(ProviderModel):
     """What every consumer of a certificate HQ issues served when last read."""
 
     issuer: str
@@ -277,19 +217,11 @@ class TLSCertificateStatus(_Installed):
     artifact_source: str = ""
     renewed_fingerprint_sha256: str = ""
     published_facts: list[PublishedFact] = Field(default_factory=list)
-
-
-class UploadedCertificateStatus(_Installed):
-    """An uploaded certificate as installed: its name, and the names it covers."""
-
-    certificate_name: str
-    domains: list[str]
-
-
-class UploadedCertificateRemoval(ProviderModel):
-    """That Nginx Proxy Manager no longer holds it."""
-
-    removed: bool
+    # Each consumer's sites it was installed on, for a cPanel account.
+    cpanel_sites: dict[str, list[str]] = Field(default_factory=dict)
+    # The consumers it was installed on whose Caddy was not running, so
+    # nothing there serves it until Caddy starts.
+    not_running: list[str] = Field(default_factory=list)
 
 
 class ServedInstead(ProviderModel):
@@ -320,7 +252,7 @@ def _consumer_at(
     certificate_key: str,
     certificate_name: str,
     domains: list[str],
-    names_at: Callable[[str], tuple[str, ...]] | None = None,
+    names_at: Callable[[str], tuple[str, ...]] | None,
 ) -> dict[str, Any]:
     """One certificate's declaration of how it arrives at one target.
 
@@ -347,11 +279,7 @@ def _consumer_at(
             }
         ),
     }
-    if kind == "caddy":
-        consumer["certificate_directory"] = target["certificate_directory"]
-    elif kind == "npm":
-        consumer["discover_covered_hosts"] = bool(target.get("discover_covered_hosts"))
-    elif kind == "cpanel":
+    if kind == "cpanel":
         # Named here only if this certificate is the one the target lists them
         # for. Otherwise empty, which the controller reads as "every site that
         # serves a verified name" once it has asked the account for its sites,
@@ -411,45 +339,6 @@ def _resolve_tls(authored: dict[str, Any], context: ProviderResolutionContext) -
     }
 
 
-# Delivery target kinds an uploaded certificate cannot go to, and why.
-UPLOADED_CERTIFICATE_REFUSALS: Mapping[str, str] = frozendict(
-    {
-        "cpanel": (
-            "Uploaded certificates cannot be installed on cPanel. It rejects certificates signed by a private CA."
-        ),
-        # Publishing records what a reconcile observed about a certificate HQ
-        # issued; an uploaded certificate is not reconciled that way.
-        "onepassword": ("Uploaded certificates cannot be recorded in 1Password. Only certificates HQ issues can."),
-    }
-)
-
-
-def _resolve_uploaded(authored: dict[str, Any], context: ProviderResolutionContext) -> dict[str, Any]:
-    consumers = []
-    for connection_ref in authored["install_on"]:
-        target = _delivery_target(connection_ref, context)
-        refused = UPLOADED_CERTIFICATE_REFUSALS.get(target["kind"])
-        if refused:
-            raise ValueError(refused)
-        consumer = _consumer_at(
-            target,
-            certificate_key=context.resource_key,
-            certificate_name=authored["certificate_name"],
-            domains=[],
-        )
-        # A private certificate covers names no public proxy host serves, so
-        # verifying against everything the target covers would check it against
-        # hosts it was never meant to reach.
-        consumer.pop("discover_covered_hosts", None)
-        consumers.append(consumer)
-    return {
-        "certificate_name": authored["certificate_name"],
-        "install_on": authored["install_on"],
-        "consumers": consumers,
-        "domains": list(authored.get("domains", ())),
-    }
-
-
 # Each reads a *resolved* spec. A certificate's names are authored and survive a
 # failed resolution, which is why an unresolvable one still reports what it
 # covers; what resolution adds is where it installs.
@@ -462,8 +351,6 @@ def _certificate_name(spec: dict[str, Any]) -> str:
 
 
 def _certificate_hostnames(spec: dict[str, Any]) -> tuple[str, ...]:
-    # An uploaded certificate's come from the certificate itself, read when it
-    # is uploaded, so before HQ has the file it covers nothing, which is true.
     return tuple(spec.get("domains", ()))
 
 
@@ -487,19 +374,6 @@ def _certificate_seed(context: NameContext) -> dict[str, Any]:
     return {"domains": [context.hostname]}
 
 
-def _uploaded_certificate_seed(context: NameContext) -> dict[str, Any]:
-    """An uploaded certificate, named after what needs one.
-
-    Seeding the name is the whole of what a hostname can answer here: which
-    machines to install it on is a decision, and the certificate itself arrives
-    as a file on the same page. It is the certificate option a name no public
-    CA will sign (a `.home.arpa` service) can use.
-    """
-
-    label = re.sub(r"[^a-z0-9.-]+", "-", context.hostname.lower()).strip("-.")
-    return {"certificate_name": label or "certificate"}
-
-
 def _managed_certificate_applies(context: NameContext) -> str:
     """Whether Let's Encrypt could issue for this name at all.
 
@@ -510,10 +384,7 @@ def _managed_certificate_applies(context: NameContext) -> str:
 
     if not context.swept or context.public_zone:
         return ""
-    return (
-        "No connected DNS account manages this name's zone, so Let's Encrypt "
-        "cannot verify it. Upload a certificate instead."
-    )
+    return "No connected DNS account manages this name's zone, so Let's Encrypt cannot verify it."
 
 
 # What a target serves can change without HQ (a certificate replaced by
@@ -563,34 +434,8 @@ CERTIFICATE = ProviderSpec(
     removal_gap=("HQ cannot delete certificates yet, so renewals would not stop."),
 )
 
-UPLOADED_CERTIFICATE = ProviderSpec(
-    UPLOADED_CERTIFICATE_KIND,
-    "Installs a certificate you generated elsewhere. HQ keeps a copy so you can install it on more targets later.",
-    UploadedCertificateSpec,
-    ResolvedUploadedCertificateSpec,
-    _resolve_uploaded,
-    actions={
-        "reconcile": applies(automatic=True),
-        "delete": applies(),
-    },
-    reports={"reconcile": UploadedCertificateStatus, "delete": UploadedCertificateRemoval},
-    label="Uploaded certificate",
-    stands_for=lambda key, _spec: ("certificate", key),
-    seed=_uploaded_certificate_seed,
-    connection_providers=("ssh",),
-    choices="hq.platform.application.provider_choices:uploaded_certificate_choices",
-    material_capability="certificate.upload",
-    facet="certificate",
-    name=_certificate_name,
-    hostnames=_certificate_hostnames,
-    covers=True,
-    expires="hq.platform.application.certificates:certificate_expires",
-    unobserved_reason=("HQ stores the file and reads every install when it installs or checks the certificate."),
-    rechecked_every=RECHECKED_EVERY,
-)
-
 # Declarations only: the controller half is still the core's.
-DEFINITIONS = (CERTIFICATE, UPLOADED_CERTIFICATE)
+DEFINITIONS = (CERTIFICATE,)
 
 # The certificate authority account certificates are issued through. Its
 # account key is the whole account: a CA offers no narrower credential.

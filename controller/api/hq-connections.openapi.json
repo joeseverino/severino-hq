@@ -310,6 +310,7 @@
         "description": "The settings a connection of the ssh_transport shape arrives with.",
         "properties": {
           "host": {
+            "description": "The machine's address, or a name the controller's machine resolves.",
             "type": "string",
             "x-go-name": "Host",
             "x-oapi-codegen-extra-tags": {
@@ -317,6 +318,7 @@
             }
           },
           "host_key": {
+            "description": "The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says.",
             "type": "string",
             "x-go-name": "HostKey",
             "x-oapi-codegen-extra-tags": {
@@ -341,6 +343,7 @@
             }
           },
           "port": {
+            "description": "The port its SSH answers on, such as 22.",
             "type": "string",
             "x-go-name": "Port",
             "x-oapi-codegen-extra-tags": {
@@ -358,6 +361,7 @@
           },
           "role": {
             "default": "",
+            "description": "What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through.",
             "type": "string",
             "x-go-name": "Role",
             "x-oapi-codegen-extra-tags": {
@@ -365,6 +369,7 @@
             }
           },
           "user": {
+            "description": "The account to sign in as: hq-controller on a server HQ gives certificates and sites.",
             "type": "string",
             "x-go-name": "User",
             "x-oapi-codegen-extra-tags": {

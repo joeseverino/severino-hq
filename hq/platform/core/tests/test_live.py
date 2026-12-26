@@ -66,7 +66,6 @@ class StreamTests(SignedInTestCase):
         response, event = self._events(after=drawn)
 
         self.assertEqual(response["Content-Type"], "text/event-stream")
-        self.assertEqual(response["X-Accel-Buffering"], "no")
         self.assertIn("estate", _names(event))
         self.assertNotIn("run", _names(event))
         _response, again = self._events(heard=_id(event))

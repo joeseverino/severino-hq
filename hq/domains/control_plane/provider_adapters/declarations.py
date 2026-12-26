@@ -31,7 +31,6 @@ from ..provider_spec import (
     locked,
     named_page,
 )
-from .caddy import DIRECTORY
 
 NETWORK_KIND = "network"
 AUTHORITY_KIND = "pki.authority"
@@ -164,19 +163,19 @@ class MachineSpec(ProviderModel):
 class TLSDeliveryTargetSpec(ProviderModel):
     """One place a certificate can be installed, and how it arrives there.
 
-    What a target needs (a Caddy host's directory, the names a cPanel account
-    hosts) is true of every certificate it will ever serve, so it is stated
+    What a target needs (the names a cPanel account hosts, the item a
+    password manager keeps it in) is true of every certificate it will ever serve, so it is stated
     once here instead of on each certificate that installs there.
     """
 
     # Flat rather than a union per kind, because the form an operator fills is
-    # generated from this model's fields: a union has none, and the four shapes
+    # generated from this model's fields: a union has none, and the three shapes
     # differ by one or two fields each. A ``onepassword`` target receives no
     # certificate: a password manager is where an operator already looks up a
     # credential and when it runs out, so a certificate is *recorded* there,
     # declared and listed like any target, carrying no material
     # (``OnePasswordPublication``).
-    kind: Literal["npm", "caddy", "cpanel", "onepassword"] = Field(
+    kind: Literal["caddy", "cpanel", "onepassword"] = Field(
         title="Type",
         description="Sets how the certificate is delivered and verified.",
     )
@@ -202,19 +201,6 @@ class TLSDeliveryTargetSpec(ProviderModel):
             "HQ connects to each name to confirm it serves the new certificate. Leave empty to check every name it covers."
         ),
     )
-    certificate_directory: str = Field(
-        default="",
-        max_length=500,
-        pattern=rf"^(?:|{DIRECTORY[1:-1]})$",
-        title="Certificate directory",
-        description=("Caddy only. The directory the certificate and key are written to."),
-    )
-    discover_covered_hosts: Annotated[
-        bool, Describe("Nginx Proxy Manager only.", api="Also check every proxy host this certificate covers.")
-    ] = Field(
-        default=False,
-        title="Check every proxy host it covers",
-    )
     install_domains: list[str] = Field(
         default_factory=list,
         title="Install only on the sites serving these names",
@@ -239,7 +225,7 @@ class TLSDeliveryTargetSpec(ProviderModel):
     @model_validator(mode="after")
     @checked
     def kind_decides_which_settings_apply(self) -> TLSDeliveryTargetSpec:
-        # Refused rather than ignored. A directory typed against an NPM target
+        # Refused rather than ignored. A vault typed against a Caddy target
         # would sit there looking configured while nothing ever read it.
         for field_name, kind in _ONLY_FOR:
             if getattr(self, field_name) and self.kind != kind:
@@ -265,15 +251,13 @@ class TLSDeliveryTargetSpec(ProviderModel):
 # Each setting that applies to one kind of target alone, what each kind needs
 # filled, and the kinds that serve nothing to check.
 _ONLY_FOR = (
-    ("certificate_directory", "caddy"),
-    ("discover_covered_hosts", "npm"),
     ("install_domains", "cpanel"),
     ("vault", "onepassword"),
     ("item", "onepassword"),
 )
-_NEEDS = {"caddy": ("certificate_directory",), "onepassword": ("vault", "item")}
+_NEEDS = {"onepassword": ("vault", "item")}
 _SERVES_NOTHING = ("onepassword",)
-_KIND_LABELS = {"npm": "Nginx Proxy Manager", "caddy": "Caddy", "cpanel": "cPanel", "onepassword": "1Password"}
+_KIND_LABELS = {"caddy": "Caddy", "cpanel": "cPanel", "onepassword": "1Password"}
 
 
 def _title(name: str) -> str:
@@ -297,7 +281,7 @@ _SERVES_NOTHING_REASONS = {
     for kind in _SERVES_NOTHING
 }
 # A setting left unset, by what it holds.
-_UNSET: dict[Any, dict[str, Any]] = {str: {"maxLength": 0}, bool: {"const": False}, list[str]: {"maxItems": 0}}
+_UNSET: dict[Any, dict[str, Any]] = {str: {"maxLength": 0}, list[str]: {"maxItems": 0}}
 
 
 def _target_of(kind: str) -> dict[str, Any]:
@@ -366,8 +350,7 @@ def _machine_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[Rea
 
 def _delivery_target_name(spec: dict[str, Any]) -> str:
     """What a target is called: the certificate it takes, by that record's
-    name, on the connection that reaches it ("*.example.com on Nginx Proxy
-    Manager")."""
+    name, on the connection that reaches it ("*.example.com on Edge")."""
 
     key = str(spec.get("certificate_resource") or "")
     certificate = next((each for each in enabled_resources() if each.key == key), None) if key else None
@@ -388,12 +371,6 @@ def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> t
     """
 
     settings = {
-        "caddy": ("Certificate directory", spec.get("certificate_directory", ""), ("certificate_directory",)),
-        "npm": (
-            "Checks all covered hosts",
-            "Yes" if spec.get("discover_covered_hosts") else "No",
-            ("discover_covered_hosts",),
-        ),
         "cpanel": ("Installs", ", ".join(spec.get("install_domains", ())), ("install_domains",)),
         "onepassword": (
             "Recorded in",
@@ -499,7 +476,7 @@ DELIVERY_TARGET = ProviderSpec(
     label="Certificate target",
     # A record of where its certificate is installed, so the certificate's.
     stands_for=lambda _key, spec: ("certificate", str(spec.get("certificate_resource", ""))),
-    connection_providers=("npm", "ssh", "onepassword"),
+    connection_providers=("ssh", "onepassword"),
     # Nothing to reconcile: this states how a target takes a certificate,
     # and the certificates that install there are what act on it.
     declaration_only=True,
@@ -544,9 +521,12 @@ CONNECTIONS = {
         "SSH",
         "coarse",
         SSH_TRANSPORT,
-        create="An SSH key made in 1Password, its public half in the machine's authorized_keys.",
+        create=(
+            "An SSH key made in 1Password for HQ alone, its public half in the machine's authorized_keys. "
+            "A server HQ gives certificates or sites takes it as its forced-command line, never as a plain key."
+        ),
         create_url="https://developer.1password.com/docs/ssh/manage-keys/",
-        gives="Caddy routes and certificates on your machines, and which of their ports answer.",
+        gives="Proxy hosts and certificates on your machines, and which of their ports answer.",
         logs_in=True,
     ),
 }

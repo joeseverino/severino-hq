@@ -199,8 +199,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   owner, for a single sign-on session and for an agent's device alike
   (`linked_accounts.tailnet_agreement`). HQ accepts exact equality or that
   signed association; it does not infer identity from similar usernames.
-- The connection inspector joins the live request to cached Nginx Proxy Manager
-  and Tailscale observations. It distinguishes the node serving HQ from the
+- The connection inspector joins the live request to cached Caddy and
+  Tailscale observations. It distinguishes the node serving HQ from the
   node whose daemon made the Tailnet observation, and calls the path an
   HQ-to-caller peering only when those independently resolve to the same node.
   The node keys, handshake age, endpoint and counters remain observer-relative;
@@ -1413,17 +1413,16 @@ nothing leaked.
       process of root's reads a request: `hq-host` hands the socket on, to the
       one container it finds healthy. Only root can ask it for a handover, in a
       directory of root's (`controller/host/handover.go`).
-- [ ] Caddy / Nginx / Tailscale Serve terminates TLS.
+- [ ] Caddy or Tailscale Serve terminates TLS.
 - [ ] A co-located proxy is the only member of `SEVERINO_TRUSTED_PROXIES`
       (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` contains loopback
       and Tailscale's IPv4/IPv6 ranges, with no RFC 1918 blanket allowance.
 - [ ] If the Tailnet login and OIDC principal use different namespaces,
       the Pocket ID user has a `tailscale_principal` custom claim and the
       connection page reports `SSO-signed principal link` as its evidence.
-- [ ] Nginx Proxy Manager's access list contains the two Tailnet `allow` rules.
-      Do not add a second explicit `deny all`: NPM materializes its disabled
-      final deny automatically, and HQ records that effective default from the
-      provider observation.
+- [ ] HQ's site in the Caddyfile answers 403 to every address outside the two
+      Tailnet ranges and the server itself, and the connection page reads it as
+      "Tailnet only".
 - [ ] `DJANGO_BEHIND_TLS_PROXY=1`, `DJANGO_SESSION_COOKIE_SECURE=1`,
       `DJANGO_CSRF_COOKIE_SECURE=1`.
 - [ ] `DJANGO_HSTS_SECONDS` is **not** left at `0`. The connection page's
@@ -1484,15 +1483,14 @@ nothing leaked.
       `/run/severino-hq-secrets/web/`, never to the runner-writable checkout,
       and `hq-host run-web` binds it read-only into the container, where HQ's
       settings read it (`SEVERINO_APP_ENV_PATH`).
-- [ ] HQ stores exactly one class of secret: a certificate an operator generated
-      themselves and asked HQ to install. Its private key is sealed to the
+- [ ] HQ stores exactly one class of secret: a value a person hands it for a
+      record, such as a calendar feed's address. It is sealed to the
       controller, whose private half the web never holds
       ([Secrets](Secrets.md#sealing-to-the-controller)). Storing is refused
       outright when HQ has no key to seal to, never downgraded to plaintext.
-- [ ] The sealed material reaches only the controller, still sealed, through a
-      bridge action of its own, so it does not ride in the contract that
-      `export` answers with. It appears in no serializer, no API response, and
-      not in the reply to the upload that supplied it.
+- [ ] The sealed value reaches only the controller, still sealed. It appears in
+      no serializer, no API response, and not in the reply to the call that
+      supplied it.
 - [ ] The controller bridge listens on its Unix socket only: no web route
       reaches a bridge action, the socket's directory admits the web account
       alone, and both ends refuse a peer that is another uid. The controller's

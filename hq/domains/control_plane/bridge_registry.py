@@ -51,7 +51,6 @@ _CASING = {
     "hq": "HQ",
     "https": "HTTPS",
     "id": "ID",
-    "npm": "NPM",
     "oauth": "OAuth",
     "onepassword": "OnePassword",
     "pki": "PKI",
@@ -63,8 +62,8 @@ _CASING = {
 
 
 def go_name(value: str) -> str:
-    """A registry name as the controller spells it: ``npm.proxy_host`` is
-    ``NPMProxyHost``.
+    """A registry name as the controller spells it: ``adguard.rewrite`` is
+    ``AdGuardRewrite``.
 
     A pure function of the name and ``_CASING``, so a name the registry keeps
     keeps its constant. Changing a word here renames every constant that has

@@ -145,14 +145,6 @@ var commands = []command{
 	{usage.Form{Words: "unit --serve", Does: "stop, start or restart the unit a container names, as one request on stdin asks (package unit)"}, true, func(ctx context.Context, c call, _ []string) int {
 		return unit.Main(ctx, c.euid, c.stdin, c.stdout, systemd.Units())
 	}},
-	{usage.Form{Words: "edge-receiver", Does: "write the tree's edge receiver to a pipe, for an edge"}, true, func(ctx context.Context, c call, _ []string) int {
-		if terminal(c.stdout) {
-			fmt.Fprintln(c.stderr, "hq-host edge-receiver writes a tar; pipe it to the edge (docs/Deployment.md, Remote targets).")
-			return 2
-		}
-		// The tar is all of stdout; the verdicts behind it go to stderr.
-		return c.ended(hostChecker(c.stderr).EdgeReceiver(ctx, c.stdout))
-	}},
 	{usage.Form{Words: "check", Does: "the deploy host's half of a preflight"}, true, func(ctx context.Context, c call, _ []string) int {
 		return hostChecker(c.stdout).Check(ctx)
 	}},

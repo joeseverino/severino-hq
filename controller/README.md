@@ -37,9 +37,10 @@ machine (`host/`); its command table lists every subcommand.
 `cmd/structural-inspector` reads one Go file for the structural bar and prints
 what it declares as JSON, executing no provider code.
 
-`cmd/hq-edge` is the receiver on a Caddy edge the controller deploys
-certificates and routes to over SSH (`edge/`, which states what it trusts). Its
-version and operation names are the ones `providers/caddy.go` sends and names.
+`cmd/hq-edge` is the receiver on a server whose Caddy the controller manages
+over SSH (`edge/`, which states what it trusts, and holds the operation names
+and answers both sides share). It ships as a release of its own
+(`docs/Deployment.md`, Remote targets), never in the image.
 
 `cmd/hq-secrets` is a separate binary: the renderer root runs on the host to
 read the vault through 1Password Connect and install what the consumers read

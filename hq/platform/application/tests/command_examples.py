@@ -40,6 +40,8 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
+from hq.platform.core.example_estate import site_steps
+from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.models import AgentIdentity, UpstreamReading
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
@@ -57,10 +59,11 @@ from ..inventory_testing import store
 from ..report_testing import certificate_served
 from ..resource_operations import ACTION_CAPABILITY
 from ..security import Capability, Principal, agent_subject, mcp_principal, web_principal
+from ..site_publish import APPROVE, LOAD, PUBLISH, REMOVE
 from ..tailnet import POLICY_KIND
-from ..uploads import proxy_body_mib
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
+from .finding_examples.site_flow import site_server
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
 from .procedures import APP, RESTART_RUN, catalog, procedure, reported, run_payload
 from .test_app_update_approval import APP as UPDATED, HEAD
@@ -318,18 +321,6 @@ def changed_live() -> str:
     )
 
 
-def proxy(mib: int = 1, name: str = "hq.example.com") -> str:
-    managing_everything()
-    spec = {"domain_names": [name], "forward_scheme": "http", "forward_host": "192.0.2.10"}
-    declare(KEY, "npm.proxy_host", {**spec, "forward_port": 8000, "force_ssl": False, "client_max_body_size": mib})
-    return KEY
-
-
-def proxy_now(mib: int = 1, **said: str) -> None:
-    ManagedResource.objects.all().delete()
-    proxy(mib, **said)
-
-
 def postures(mine: str, other: str) -> None:
     """The encryption mode of the domain and of another, as the sweep read them."""
 
@@ -426,6 +417,21 @@ def shut_path() -> str:
     return KEY
 
 
+def site_served() -> dict[str, str]:
+    """A site there that a line in git holds."""
+
+    site_server(sites=[{"name": site_steps.SITE, "snippet": "app", "upstream": "3001", "note": ""}])
+    return {"hostname": site_steps.SITE}
+
+
+def caddyfile_waits() -> dict[str, str]:
+    """A site published there, whose server waits on the Caddyfile merged with it."""
+
+    site_server()
+    site_steps.publishing(operator(username="publisher"), site_steps.WAITS)
+    return {"server": EDGE, "caddyfile": site_steps.CADDYFILE}
+
+
 def update_open(**changed: Any) -> dict[str, Any]:
     """The open pull request of an app's update, by the fields that name it."""
 
@@ -514,22 +520,12 @@ EXAMPLES = (
     CommandExample(
         command="infrastructure.resource.remove",
         kept=partial(record, DNS_RECORD_KIND, DNS),
-        breaks={"takes-verb": changed(ManagedResource, kind="caddy.route")},
+        breaks={"takes-verb": changed(ManagedResource, kind=CERTIFICATE_KIND)},
     ),
     CommandExample(
         command="infrastructure.resource.accept_observed",
         kept=changed_live,
         breaks={"nothing seen": gone(ProviderInventory)},
-    ),
-    CommandExample(
-        command="infrastructure.resource.uploads.allow",
-        kept=proxy,
-        breaks={
-            ALREADY: partial(proxy_now, proxy_body_mib()),
-            "takes any size": partial(proxy_now, 0),
-            "takes more than HQ": partial(proxy_now, 100_000),
-            "in front of something else": partial(proxy_now, name="app.example.com"),
-        },
     ),
     CommandExample(command="infrastructure.resource.adopt", kept=one_found, breaks=FOUND_LIVE),
     CommandExample(command="infrastructure.zone.adopt", kept=domain_found, breaks={MISSING: gone(ProviderInventory)}),
@@ -658,6 +654,15 @@ EXAMPLES = (
         payload={"name": "Example school", "address": "https://feeds.example.com/user/42.ics"},
         breaks={"seals": no_seal, "subscription-room": every_calendar},
     ),
+    CommandExample(
+        command=PUBLISH,
+        kept=site_server,
+        payload={"hostname": site_steps.SITE, "upstream": "3001"},
+        breaks={},
+    ),
+    CommandExample(command=REMOVE, kept=site_served, breaks={}),
+    CommandExample(command=LOAD, kept=site_server, breaks={MISSING: gone(Project)}),
+    CommandExample(command=APPROVE, kept=caddyfile_waits, breaks={MISSING: gone(OperationRequest)}),
     CommandExample(
         command="app_update.approve",
         kept=update_open,

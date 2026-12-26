@@ -28,6 +28,7 @@ from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePlan
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
@@ -35,7 +36,6 @@ from hq.platform.application import refused_reports
 from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
 from hq.platform.application.cadence import WORKER_WORK, note_automation, note_controller, pass_due
-from hq.platform.application.certificates import Material, material_for
 from hq.platform.application.connections.rows import (
     ConnectionRecord,
     StepFailure,
@@ -62,7 +62,6 @@ from hq.platform.application.infrastructure import Contract, Resource, controlle
 from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.application.json_schemas import MESSAGE, OPEN_MESSAGE, POINTER, Int64
 from hq.platform.application.outbound_work import JobOutcome, run_for_host
-from hq.platform.application.record_errors import CertificateError
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.resource_operations import RoutesInput
 from hq.platform.application.run_evidence import RunProgress
@@ -237,6 +236,7 @@ def _renew(lane: Lane) -> Run:
             controller_id=parameters["controller-id"],
             lease_seconds=parameters["lease-seconds"],
             events=payload.get("events"),
+            status=payload.get("status"),
         )
 
     return run
@@ -259,17 +259,6 @@ def _export(parameters: Parameters, payload: Any) -> Any:
     except ManagedResource.DoesNotExist as exc:
         raise ValueError("Managed resource was not found.") from exc
     return controller_contract(resource)
-
-
-def _material(parameters: Parameters, payload: Any) -> Any:
-    # Its own action rather than a field on the contract: `export` answers
-    # with a contract, and a stored private key, sealed to the controller, is
-    # read only by the call that asks for it by name.
-    del payload
-    try:
-        return material_for(parameters["resource"])
-    except CertificateError as exc:
-        raise ValueError(str(exc)) from exc
 
 
 @final
@@ -427,8 +416,9 @@ class Pending(TypedDict, total=False):
     resource: Resource
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
-    input: Annotated[RunInput | LoginsInput | RoutesInput, POINTER]
-    """What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.
+    input: Annotated[RunInput | LoginsInput | RoutesInput | PublishInput, POINTER]
+    """What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other
+    work carries none.
     """
 
 
@@ -471,8 +461,6 @@ class ControllerRegistry(TypedDict):
     capabilities: list[Capability]
     """Actions the controller may apply."""
     locked: list[LockedAction]
-    material_kinds: list[ResourceKind]
-    """Kinds whose work needs material HQ holds."""
     connection_providers: dict[str, list[ConnectionProvider]]
     """Each resource kind's connection providers."""
     controller_machine: list[ResourceKind]
@@ -682,7 +670,7 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
             "renew",
             "A worker said how far it is on queued work",
             _renew(lane),
-            "Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.",
+            "Extend a claimed operation's lease, say whether to go on, and hold what it did so far.",
             Renewal,
             Renewing,
             RunProgress,
@@ -717,14 +705,6 @@ ACTIONS: tuple[Action, ...] = (
         "Queue the operations the contracts call for.",
         Acknowledgement,
         Reporting,
-    ),
-    Action(
-        "material",
-        "The controller fetched a certificate's key",
-        _material,
-        "Certificate material for one resource, its key sealed.",
-        Material,
-        OneResource,
     ),
     Action(
         READINGS_ACTION,

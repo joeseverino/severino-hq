@@ -14,7 +14,6 @@ from django.views.generic import TemplateView
 from hq.platform.application.action_links import Press
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.capabilities import capability_words, command_spec
-from hq.platform.application.certificates import UPLOAD as CERTIFICATE_UPLOAD
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
@@ -27,6 +26,7 @@ from hq.platform.application.infrastructure import RecordState, serialize_resour
 from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
 from hq.platform.application.labels import Listed, field_label, say
+from hq.platform.application.machines import supervision
 from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
 from hq.platform.application.pages import PAGE, PageAction, page_context
@@ -56,7 +56,6 @@ from hq.platform.application.resource_operations import (
     READS_AGAIN,
     changes,
     history_runs,
-    supervision,
 )
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
@@ -221,7 +220,7 @@ class ResourceRemoveView(CommandPress):
     """Ask first, then queue removal of the record itself, with why.
 
     Not a row delete. What this describes lives at a provider, so dropping the
-    declaration alone would leave the rewrite or proxy host in place with
+    declaration alone would leave the rewrite or DNS record in place with
     nothing in HQ pointing at it. HQ forgets its row only once a controller
     reports the provider is clear.
     """
@@ -468,9 +467,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
-        if provider.material_capability:
-            replaces = "replace" if record["status"].get("certificate_available") else ""
-            actions.append(PageAction.of(Press(CERTIFICATE_UPLOAD, key, variant=replaces), primary=True))
         if remove := capabilities.offered.remove(key):
             actions.append(remove)
         return (*actions, *self._copies())
@@ -649,7 +645,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     def _certificate(self, places: RelationGroup | None) -> tuple[Section, ...]:
         """What the certificate is, then where it is installed: each place and the names
-        checked there, why it is nowhere, and the places the last check could not read; then what uses it."""
+        checked there, why it is nowhere, the places whose Caddy is not running and those the
+        last check could not read; then what uses it."""
 
         checked = {
             entity_link("connection", ref).url: names for ref, names in (self.record.get("checked") or {}).items()
@@ -663,11 +660,23 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         missed = tuple(
             Fact(each.consumer, each.reason, each.domain) for each in (held.unreachable_consumers if held else ())
         )
-        said = Notice("Not installed", error) if error else Cell("" if missed else "Not installed anywhere yet.")
+        waiting = held.not_running if held else ()
+        said = (
+            Notice("Not installed", error)
+            if error
+            else Cell("" if missed or waiting else "Not installed anywhere yet.")
+        )
         return (
             # Its heading tells it from the places beside it, so it is no page's title said again.
             Section("Certificate", (self._certificate_facts(self.way),)),
-            Section("Installed on", (installed if installed.things else said, Section("Not checked", missed))),
+            Section(
+                "Installed on",
+                (
+                    installed if installed.things else said,
+                    Section("Not serving yet", tuple(Fact(name, "Caddy is not running") for name in waiting)),
+                    Section("Not checked", missed),
+                ),
+            ),
             self._used_by(),
         )
 

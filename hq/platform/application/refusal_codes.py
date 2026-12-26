@@ -112,8 +112,6 @@ class Code(StrEnum):
     INVALID_INPUT = auto(), 400, "what it sent is not valid", (Door.RESOURCE, Door.CAPABILITY)
     TARGET_REQUIRED = auto(), 400, "it names no record to act on", (Door.TARGETED,)
     TARGET_NOT_ALLOWED = auto(), 400, "it names a record, and this acts on none", (Door.UNTARGETED,)
-    # The uploaded certificate or key cannot be used; the message says why.
-    INVALID_MATERIAL = auto(), 400, "the certificate or key cannot be used", (Door.CAPABILITY,)
     # Nothing is wrong with the request. This client is holding more decisions
     # than a person has answered, so the honest status is the one that says
     # "later", not the one that says "malformed".

@@ -6,6 +6,7 @@ list of them.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, NamedTuple
 
 from django.core.exceptions import ImproperlyConfigured
@@ -97,10 +98,10 @@ def _provider(reference: str) -> Callable[[], Any]:
     return provide
 
 
-def _declared(reference: str) -> Callable[[], Any]:
+def _declared(reference: str) -> partial[Any]:
     """What a ``module:attribute`` reference names, loaded once it is asked."""
 
-    return lambda: load(reference)
+    return partial(load, reference)
 
 
 @dataclass(frozen=True, slots=True)
@@ -457,6 +458,17 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             capabilities=_provider("hq.platform.application.service_list:capabilities"),
             resources=_provider("hq.platform.application.service_list:resources"),
         ),
+    ),
+    DomainDescriptor(
+        id="hq.sites",
+        label="Sites",
+        description="The names a machine's Caddy serves from a repository, put there and taken out.",
+        integration=PluginIntegration(
+            capabilities=_provider("hq.platform.application.site_publish:capabilities"),
+            sequences=_provider("hq.platform.application.site_flow:sequences"),
+            findings=_declared("hq.platform.application.site_flow:RULES"),
+        ),
+        swept="hq.platform.application.site_publish:folders_moved",
     ),
     DomainDescriptor(
         id="hq.estate",

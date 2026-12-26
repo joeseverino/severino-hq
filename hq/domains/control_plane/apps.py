@@ -40,9 +40,9 @@ class ControlPlaneConfig(AppConfig):
             ManagedResource,
             NotManaged,
             OperationRequest,
-            SealedSecret,
         )
         from .playbook_models import AdoptedCatalog, SourceProposal
+        from .sealed_secret import SealedSecret
 
         # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
         declare(_swept_kinds)

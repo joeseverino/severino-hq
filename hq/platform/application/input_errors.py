@@ -31,7 +31,9 @@ _NAMED = 5
 _PYDANTIC_TYPES = frozenset(get_args(ErrorType))
 _CHOICE = frozenset({"enum", "literal_error"})
 # The pattern of a text that must hold more than spaces.
-_SOMETHING = r"\S"
+SOMETHING = r"\S"
+# Pydantic's type for a text its field's pattern refused.
+MISWRITTEN = "string_pattern_mismatch"
 _ERROR_CLAUSE = re.compile(r"[,:] ")
 # Pydantic names its subject ("Input should be", "value is not"), which follows the field here.
 _SHOULD = re.compile(r"^\w+ should ")
@@ -178,9 +180,9 @@ def _text_refused(error: Mapping[str, Any]) -> str:
     is required, and a pattern is for a machine, whose schema carries it."""
 
     kind, context = error.get("type", ""), error.get("ctx") or {}
-    if (kind, context.get("min_length")) == ("string_too_short", 1) or context.get("pattern") == _SOMETHING:
+    if (kind, context.get("min_length")) == ("string_too_short", 1) or context.get("pattern") == SOMETHING:
         return "is required"
-    return "is not in the expected format" if kind == "string_pattern_mismatch" else ""
+    return "is not in the expected format" if kind == MISWRITTEN else ""
 
 
 def _said(error: Mapping[str, Any]) -> str:

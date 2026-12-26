@@ -25,6 +25,7 @@ lazy from hq.platform.application.ui import counted
 
 from .. import github_permissions
 from ..permissions import GitHub
+from .caddy import CaddyFault, CaddyFiles, CaddySite
 from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
 from .github_access import RepositoryAccess
 from .github_pulls import (
@@ -309,6 +310,19 @@ class MainCommit(TypedDict, total=False):
     apps: list[str]
 
 
+class CaddyFolder(TypedDict):
+    """A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for."""
+
+    server: str
+    files: CaddyFiles
+    """The git blob of each of its two files."""
+    snippets: list[str]
+    """Each snippet of its Caddyfile a site's line can import."""
+    sites: list[CaddySite]
+    fault: CaddyFault | None
+    """Why its files could not be read; null where they were."""
+
+
 class RepositoryRecord(ObservationRecord):
     connection_ref: str
     repository: str
@@ -353,6 +367,8 @@ class RepositoryRecord(ObservationRecord):
     # Each service of those files as compose-go loads them at the default
     # branch's head (``head``): what a merge pins.
     compose_images: list[ComposeImage] = []
+    # Each server whose Caddy takes its sites from it, read with the Compose part; None before that.
+    caddy_folders: list[CaddyFolder] | None = None
     # Its newest commits, newest first, read with the Compose part.
     history: list[MainCommit] = Field(default=[], max_length=HISTORY_KEPT)
     # What GitHub's change query answered when this record was read, hashed,

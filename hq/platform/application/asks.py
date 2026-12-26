@@ -101,6 +101,13 @@ class StandingAnswer(TypedDict):
     url: Annotated[str, Describe("The work's own page: a playbook run's or a scan's; empty where it has none.")]
 
 
+def declared_word(label: str, tone: str) -> Toned | Phrase:
+    """The declared state a stored word and its tone say, else the two as they are."""
+
+    declared = (each for each in (*ApprovalState, *JobState, *Problem) if (each.label, each.tone) == (label, tone))
+    return next(declared, Phrase(label, tone))
+
+
 @dataclass(frozen=True, slots=True)
 class Standing:
     """How one piece of asked-for work stands; a capability answers with ``as_json``."""
@@ -118,6 +125,8 @@ class Standing:
     word: str = ""
     # The work's own page, where it has one.
     url: str = ""
+    # The operation it is, by its id, where it is one.
+    run: str = ""
     # What its author said of how it ended (a playbook's failed task), as
     # written: beside ``note``, never in it.
     stated: Quoted = UNSTATED
@@ -182,15 +191,13 @@ class Standing:
         """The standing ``as_json`` answered, its word the declared state it
         says, in that state's words and tone, where it says one."""
 
-        words = said["label"], said["tone"]
-        declared = (each for each in (*ApprovalState, *JobState, *Problem) if (each.label, each.tone) == words)
         since = timezone.now() - timedelta(seconds=said["seconds"]) if said["seconds"] else None
         return cls(
             said["state"],
             said["note"],
             since=since,
             percent=said["percent"],
-            word=next(declared, Phrase(*words)),
+            word=declared_word(said["label"], said["tone"]),
             url=said["url"],
             stated=Quoted(said["stated"]),
         )

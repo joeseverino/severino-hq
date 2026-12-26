@@ -53,31 +53,27 @@ class DeliveryTargetConfirmationTests(TestCase):
         serves is the one evidence it was ever reached."""
 
         issued = declare("example-wildcard", "tls.certificate", certificate_spec())
-        uploaded = declare(
-            "uploaded", "tls.uploaded_certificate", {"certificate_name": "uploaded", "install_on": ["edge"]}
-        )
         seen = certificate_served(consumers=[{"consumer": "edge-caddy", "domain": "health.example.com"}])
         edge = {"edge-certificate-target"}
-        for case, certificate, status, confirmed in (
-            ("nothing observed", issued, certificate_served(), set()),
-            ("seen at one", issued, seen, edge),
-            ("installed there", uploaded, {"certificate_name": "uploaded", "domains": []}, edge),
+        for case, status, confirmed in (
+            ("nothing observed", certificate_served(), set()),
+            ("seen at one", seen, edge),
         ):
             with self.subTest(case):
                 targets = ManagedResource.objects.filter(kind="tls.delivery_target")
                 targets.delete()
                 declare_targets()
                 operation = OperationRequest.objects.create(
-                    resource=certificate,
+                    resource=issued,
                     action=OperationRequest.Action.RECONCILE,
                     idempotency_key=case,
                     **claimed(),
-                    input={"generation": certificate.generation},
+                    input={"generation": issued.generation},
                 )
 
                 report_operation(
                     str(operation.pk),
-                    ControllerReport(success=True, observed_generation=certificate.generation, status=status),
+                    ControllerReport(success=True, observed_generation=issued.generation, status=status),
                     controller_id="example-controller",
                 )
 
@@ -93,13 +89,11 @@ class RecordingTargetTests(SimpleTestCase):
     """
 
     PROXY = {
-        "kind": "npm",
+        "kind": "caddy",
         "connection_ref": "a-proxy",
         "name": "a-proxy-certificate",
         "certificate_resource": "",
         "verify_domains": ["shop.example.test"],
-        "certificate_directory": "",
-        "discover_covered_hosts": False,
         "install_domains": [],
         "vault": "",
         "item": "",
@@ -114,12 +108,15 @@ class RecordingTargetTests(SimpleTestCase):
         "item": "An Example Certificate Item",
     }
 
-    def resolve(self, *targets, kind="tls.certificate", **spec):
-        spec |= {"certificate_name": "an-example", "install_on": [target["connection_ref"] for target in targets]}
-        return resolve_provider_spec(kind, spec, context=ProviderResolutionContext(delivery_targets=targets))
-
     def issued(self, *targets):
-        return self.resolve(*targets, domains=["shop.example.test", "*.shop.example.test"], renewal_window_days=30)
+        spec = {
+            "certificate_name": "an-example",
+            "domains": ["shop.example.test", "*.shop.example.test"],
+            "install_on": [target["connection_ref"] for target in targets],
+            "renewal_window_days": 30,
+        }
+        context = ProviderResolutionContext(delivery_targets=targets)
+        return resolve_provider_spec("tls.certificate", spec, context=context)
 
     def test_it_is_no_consumer_and_is_handed_addressing_alone(self):
         """As a consumer it would be probed for a certificate it never serves,
@@ -128,16 +125,13 @@ class RecordingTargetTests(SimpleTestCase):
 
         resolved = self.issued(self.PROXY, self.VAULT)
 
-        self.assertEqual([consumer["kind"] for consumer in resolved["consumers"]], ["npm"])
+        self.assertEqual([consumer["kind"] for consumer in resolved["consumers"]], ["caddy"])
         (publication,) = resolved["publish_to"]
         self.assertEqual(set(publication), {"kind", "name", "connection_ref", "vault", "item"})
 
     def test_a_certificate_with_nothing_to_record_or_nowhere_to_serve_is_refused(self):
         with self.assertRaisesRegex(ValueError, "has no install target"):
             self.issued(self.VAULT)
-        # One HQ did not issue has no observed facts to publish.
-        with self.assertRaisesRegex(ValueError, "cannot be recorded in 1Password"):
-            self.resolve(self.VAULT, kind="tls.uploaded_certificate")
 
     def test_a_setting_its_kind_of_target_never_reads_is_refused(self):
         for target, changed, refusal in (

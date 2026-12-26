@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -141,32 +142,32 @@ func (r *Registry) lineageMaterial(spec runtime.TLSCertificateSpec) func() ([]by
 	}
 }
 
-// resumableLineage reuses a newer artifact a failed transaction left, instead of issuing again.
-func (r *Registry) resumableLineage(spec runtime.TLSCertificateSpec, deployedFingerprint string) ([]byte, []byte, bool, error) {
+// resumableLineage is a saved certificate that some consumer does not hold yet
+// and that is good past the renewal window, instead of issuing again: what a
+// failed renewal left, or what a consumer added since has still to be given.
+// Nil where there is none, or where it no longer covers the spec's names.
+func (r *Registry) resumableLineage(spec runtime.TLSCertificateSpec, placed []placement) (*heldPair, error) {
 	dir, err := r.lineagePath(spec)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, err
 	}
 	fullchain, privateKey, err := readLineage(dir)
 	if err != nil {
-		return nil, nil, false, nil
+		return nil, nil
 	}
 	fingerprint, err := validateCertificate(fullchain, privateKey, spec.Domains)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	if fingerprint == deployedFingerprint {
-		return nil, nil, false, nil
+	if err != nil || !slices.ContainsFunc(placed, func(at placement) bool { return at.holds != fingerprint }) {
+		return nil, nil
 	}
 	leaf, err := edge.FirstCertificate(fullchain)
 	if err != nil {
-		return nil, nil, false, &ProviderError{Message: "the saved certificate is unreadable", Err: err}
+		return nil, &ProviderError{Message: "the saved certificate is unreadable", Err: err}
 	}
 	minimum := r.Now().UTC().Add(time.Duration(spec.RenewalWindowDays) * 24 * time.Hour)
 	if !leaf.NotAfter.UTC().Truncate(time.Second).After(minimum) {
-		return nil, nil, false, nil
+		return nil, nil
 	}
-	return fullchain, privateKey, true, nil
+	return &heldPair{fullchain, privateKey}, nil
 }
 
 // saveLineage puts a certificate where readLineage finds it: the two files
@@ -210,22 +211,22 @@ func saveLineage(dir string, fullchain, privateKey []byte) error {
 // spec's lineage. Nothing is saved unless the whole order succeeded and the
 // certificate covers the spec's names with the key beside it; the challenge
 // records are removed either way, after the save.
-func (r *Registry) issueCertificate(ctx context.Context, spec runtime.TLSCertificateSpec) ([]byte, []byte, error) {
+func (r *Registry) issueCertificate(ctx context.Context, spec runtime.TLSCertificateSpec) (*heldPair, error) {
 	lineage, err := r.lineagePath(spec)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	domains, err := checkedDomains(spec)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	acme, err := r.acmeDir()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	info, err := os.Stat(acme)
 	if err != nil || !info.IsDir() || syscall.Access(acme, 2) != nil {
-		return nil, nil, &ProviderError{Message: "ACME state directory is not writable"}
+		return nil, &ProviderError{Message: "ACME state directory is not writable"}
 	}
 	challenges := r.challenges()
 	ctx, cancel := context.WithTimeout(ctx, acmeOrderTimeout)
@@ -238,9 +239,9 @@ func (r *Registry) issueCertificate(ctx context.Context, spec runtime.TLSCertifi
 		err = errors.Join(err, cleanup)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return result.fullchain, result.privateKey, nil
+	return &heldPair{result.fullchain, result.privateKey}, nil
 }
 
 // saveIssued checks an issued certificate against the spec, then saves it.

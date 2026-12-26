@@ -501,7 +501,8 @@ def _attributed(
     credential_valid: bool,
     provider: str,
 ) -> Sight | None:
-    """One kind's sight through one connection, or None when it read nothing there.
+    """One kind's sight through one connection, or None when it read nothing
+    there and nothing was refused.
 
     Blank ``connection_ref`` is the provider as a whole. A ``part`` read is
     only the parts of another provider's kind this credential reads.
@@ -522,7 +523,7 @@ def _attributed(
         return said(parts=parts)
     through = records_through(row, ObservationRecord, connection_ref)
     emptied = emptied_through(read.kind, connection_ref)
-    if row.records and not through and not emptied:
+    if row.records and not through and not emptied and not parts:
         return None
     return said(records=len(through), parts=parts, emptied=emptied)
 

@@ -19,13 +19,13 @@ from hq.platform.core.testing import connection, declare, managing_everything, o
 from .. import adoption
 from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, manages_through, unmanaged, unmanaged_services
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..infrastructure import ResourceState, managed, resolved_spec, resource_health
+from ..infrastructure import ResourceState, managed, resource_health
 from ..inventory import record_inventory
 from ..report_testing import bridged, refused_part
 from ..resource_operations import OperationCommand, request_removal
 from ..security import cli_principal
 from ..zones import adopt_zone_records, find_zone
-from .inventory_records import A_PROXY, A_REWRITE, ANOTHER, a_sweep
+from .inventory_records import A_RECORD, A_REWRITE, ANOTHER, a_sweep
 
 ZONE_KIND = "cloudflare.zone"
 RECORD_KIND = "cloudflare.dns_record"
@@ -121,19 +121,17 @@ class AdoptionTests(TestCase):
         audited = AuditLog.objects.filter(object_type="Not managed").values_list("action", flat=True)
         self.assertEqual(sorted(audited), sorted([AuditLog.Action.CREATED, AuditLog.Action.DELETED] * 2))
 
-    def test_a_route_no_declaration_accounts_for_is_shown_and_neither_adopted_nor_written(self):
-        """It is in the operator's own Caddyfile."""
+    def test_a_route_is_shown_and_never_adopted(self):
+        """It is a line of its server's own files."""
 
         kind, on_edge = "caddy.route", {"connection_ref": "example-edge"}
         connection("ssh", "example-edge", manages=True)
-        declared = declare("example-route", kind, {**on_edge, "domain": "app.example.com", "upstream": "app:8080"})
         theirs = {**on_edge, "domain": "status.example.com", "upstream": "status:3001", "to_requested_host": False}
 
         self.assertEqual(swept(**{kind: [theirs]})["adopted"], [])
 
         (found,) = [item for item in unmanaged() if item.kind == kind]
         self.assertEqual((found.hostname, found.observed_only, found.adoptable), ("status.example.com", True, False))
-        self.assertEqual(resolved_spec(declared)["routes"], [{"domain": "app.example.com", "upstream": "app:8080"}])
 
     def test_a_record_hq_removed_is_not_taken_back_on_from_a_list_read_before(self):
         """Every path that writes a declaration reads the stored list, so the removal reaches the list itself."""
@@ -161,14 +159,14 @@ class AdoptionTests(TestCase):
 
 class AsItIsTests(TestCase):
     """The declaration starts equal to the world, so the first reconcile is a
-    no-op: adopted with defaults, a host that had HSTS on would lose it."""
+    no-op: adopted with defaults, a record that was proxied would lose it."""
 
     def setUp(self):
         managing_everything(("portainer", "a-portainer"))
 
     def test_a_hostname_is_taken_on_whole_with_every_setting_it_has_or_not_at_all(self):
         rewrite = {"domain": "shop.example.com", "answer": "10.0.0.20"}
-        record_inventory(a_sweep(**{"adguard.rewrite": [rewrite], "npm.proxy_host": [A_PROXY]}))
+        record_inventory(a_sweep(**{"adguard.rewrite": [rewrite], "cloudflare.dns_record": [A_RECORD]}))
         take_on = adoption.take_on
 
         def second_fails(found, **asked):
@@ -182,18 +180,15 @@ class AsItIsTests(TestCase):
 
         pressed(ADOPT_SERVICE, hostname="shop.example.com")
 
-        self.assertEqual(held(), ["adguard.rewrite", "npm.proxy_host"])
+        self.assertEqual(held(), ["adguard.rewrite", "cloudflare.dns_record"])
         self.assertEqual(unmanaged_services(), ())
-        spec = ManagedResource.objects.get(kind="npm.proxy_host").spec
-        for setting in ("hsts_enabled", "hsts_subdomains", "trust_forwarded_proto", "websocket"):
-            self.assertTrue(spec[setting], setting)
-        self.assertEqual(spec["forward_port"], 3000)
-        self.assertEqual(validate_spec("npm.proxy_host", spec), spec)
+        spec = ManagedResource.objects.get(kind="cloudflare.dns_record").spec
+        self.assertEqual({**spec, **A_RECORD}, spec)
+        self.assertEqual(validate_spec("cloudflare.dns_record", spec), spec)
 
     def test_a_sweep_takes_on_everything_adoptable_but_a_container_no_project_declares(self):
         records = {
             "adguard.rewrite": [A_REWRITE, ANOTHER],
-            "npm.proxy_host": [A_PROXY],
             "portainer.container": [A_COMPOSED_CONTAINER, A_STRAY_CONTAINER],
         }
         # Nobody decided it should exist, so it waits for a person at every sweep.

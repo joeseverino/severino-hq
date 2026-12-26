@@ -1,0 +1,736 @@
+package edge
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha1" //nolint:gosec // G505: git names an object by its SHA-1
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/bounded"
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
+	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
+	"github.com/joeseverino/severino-hq/controller/internal/secret"
+)
+
+// The two files of a server's folder: the reviewed text, and the lines of
+// sites it imports by this name.
+const (
+	CaddyfileName = "Caddyfile"
+	SitesName     = "sites.caddy"
+)
+
+// What bounds an operation that writes, well inside the three minutes the
+// controller gives a command: the whole run, the wait for another one, and one
+// request to GitHub or to a site, which outlasts the few seconds a Caddyfile may have a
+// request wait for an app that is restarting. Putting files back has a time of
+// its own (backLimit).
+const (
+	runLimit    = 90 * time.Second
+	lockWait    = 30 * time.Second
+	githubLimit = 15 * time.Second
+	siteTry     = 8 * time.Second
+	sitePause   = 250 * time.Millisecond
+)
+
+const (
+	githubAPI        = "https://api.github.com"
+	githubAPIVersion = "2022-11-28"
+	// maxAnswer bounds one answer of GitHub's, which tells a commit with one
+	// file's patch.
+	maxAnswer = 4 << 20
+)
+
+// SitesRequest is what sites:apply reads on standard input.
+type SitesRequest struct {
+	// Token reads the contents of the machine's one repository.
+	Token secret.Value `json:"token"`
+	// Approved is the git blob of the Caddyfile a person approved.
+	Approved string `json:"approved,omitempty"`
+	// Must is the site the change is of, which has to answer. Any other that is
+	// new and silent is told, and undoes nothing.
+	Must string `json:"must,omitempty"`
+}
+
+// How a sites:apply ended.
+const (
+	// SitesApplied is that the server stands at the commit, whether this run
+	// or an earlier one brought it there.
+	SitesApplied = "applied"
+	// SitesWait is that the commit's Caddyfile differs from the installed one
+	// and the request does not approve its content. Nothing changed.
+	SitesWait = "waits_for_approval"
+	// SitesRefused is that the server stands as it did before.
+	SitesRefused = "refused"
+	// SitesFailed is a run that reached no ruling: the machine, GitHub or
+	// docker stopped it.
+	SitesFailed = "failed"
+)
+
+// SitesAnswer is what sites:apply prints.
+type SitesAnswer struct {
+	Version string `json:"version"`
+	// Commit is what the default branch holds, Judged its two files, whose
+	// Caddyfile is what an approval names, and Stood the two they would replace.
+	Commit  string `json:"commit"`
+	Judged  Files  `json:"judged"`
+	Stood   Files  `json:"stood"`
+	Outcome string `json:"outcome"`
+	// Fault is why it was refused or failed.
+	Fault *Fault `json:"fault,omitempty"`
+	// Changed is whether this run is what brought the server to the commit.
+	Changed bool `json:"changed,omitempty"`
+	// ServedAt is when Caddy loaded the commit's files, absent where they were
+	// refused, and AnsweredAt when every name had been asked.
+	ServedAt   string `json:"served_at,omitempty"`
+	AnsweredAt string `json:"answered_at,omitempty"`
+	// Sites is each site of the commit, then each other name its Caddyfile
+	// serves, as Caddy answered for it while it ran that commit, and empty
+	// where Caddy never did.
+	Sites []SiteAnswer `json:"sites"`
+}
+
+// Fault is why a file or a run was refused, and the line of the server's
+// folder that is why: no file where none is.
+type Fault struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Said string `json:"said"`
+}
+
+func (f *Fault) Error() string { return f.Said }
+
+// SiteAnswer is whether a name answered: its own service through Caddy, or
+// Caddy itself where the name forwards to none.
+type SiteAnswer struct {
+	Name    string `json:"name"`
+	Answers bool   `json:"answers"`
+	// Untrusted is that Caddy showed a certificate of an authority this server
+	// does not trust, so the name was asked nothing.
+	Untrusted bool `json:"untrusted,omitempty"`
+}
+
+// ruling is an outcome other than applied. Any other error is a run that
+// reached none.
+type ruling struct {
+	outcome string
+	*Fault
+	// caddys is what Caddy itself said, for the operation whose files are its
+	// caller's own.
+	caddys string
+}
+
+func refusal(format string, args ...any) error {
+	return &ruling{outcome: SitesRefused, Fault: &Fault{Said: fmt.Sprintf(format, args...)}}
+}
+
+// FrontDoor is the folder of a repository that holds one for each server, by
+// its machine's name in HQ.
+const FrontDoor = "front-door"
+
+// Site is one site of a sites.caddy.
+type Site struct {
+	// Snippet is the snippet of the Caddyfile its line imports, and Upstream
+	// the port of the server itself it forwards to.
+	Name, Snippet, Upstream string
+	// Note is the comment directly above its line, "" for none.
+	Note string
+	// Line is the number of its line, 0 for a site no file holds yet.
+	Line int
+}
+
+// String is its own line, and Lines that with its note above.
+func (s Site) String() string {
+	return "import " + s.Snippet + " " + s.Name + " " + s.Upstream
+}
+
+func (s Site) Lines() []string {
+	if s.Note == "" {
+		return []string{s.String()}
+	}
+	return []string{"# " + s.Note, s.String()}
+}
+
+// Holds is whether a sites.caddy may hold the site: each part is what its one
+// form admits (contract.gen.go), so none ends its line and starts another. An
+// upstream is a port, so no line reaches another machine, a Unix socket,
+// another scheme or a path. A note holds no brace, since Caddy replaces {$VAR}
+// before it knows a comment. A name is in the one spelling it is compared by.
+//
+//go:generate yq --input-format json --output-format yaml --split-exp "\"contract.gen.go\"" --from-file contract.yq ../api/hq-controller.openapi.json
+func (s Site) Holds() bool {
+	return siteName.MatchString(s.Name) && s.Name == strings.ToLower(strings.TrimSuffix(s.Name, ".")) && siteSnippet.MatchString(s.Snippet) &&
+		siteUpstream.MatchString(s.Upstream) && siteNote.MatchString(s.Note)
+}
+
+// ReadSites is every site of a sites.caddy in its order, or the Fault the whole
+// file is refused for: a line is a comment, a site or empty, and no name has two.
+func ReadSites(text []byte) ([]Site, error) {
+	sites, named, note, number := []Site{}, map[string]int{}, "", 0
+	for line := range strings.SplitSeq(string(text), "\n") {
+		number++
+		if comment, is := strings.CutPrefix(line, "#"); line == "" || is && siteNote.MatchString(comment) {
+			note = strings.TrimSpace(comment)
+			continue
+		}
+		site := Site{Note: note, Line: number}
+		if words := strings.Split(line, " "); len(words) == 4 && words[0] == "import" {
+			site.Snippet, site.Name, site.Upstream = words[1], words[2], words[3]
+		}
+		if !site.Holds() {
+			return nil, unread(number, "is not a site, a comment or empty")
+		}
+		if first := named[site.Name]; first != 0 {
+			return nil, unread(number, "names %s, which line %d names", site.Name, first)
+		}
+		named[site.Name], note = number, ""
+		sites = append(sites, site)
+	}
+	return sites, nil
+}
+
+func unread(line int, format string, args ...any) error {
+	return &Fault{SitesName, line, fmt.Sprintf("line %d of %s ", line, SitesName) + fmt.Sprintf(format, args...)}
+}
+
+// A snippet of a Caddyfile, "(app) {" to its own closing brace, and the line
+// that imports the sites.
+var (
+	snippetBlock = regexp.MustCompile(`(?m)^\((\S+)\)[ \t]*\{\n(?:[^}\n].*\n|\n)*\}`)
+	sitesImport  = regexp.MustCompile(`(?m)^import ` + regexp.QuoteMeta(SitesName) + `[ \t]*$`)
+)
+
+// Snippets is each snippet of a Caddyfile a site's line can import: one that
+// takes the line's name and port, and stands above the import, since Caddy
+// knows a snippet only below its definition.
+func Snippets(caddyfile string) []string {
+	found := []string{}
+	at := sitesImport.FindStringIndex(caddyfile)
+	if at == nil {
+		return found
+	}
+	for _, block := range snippetBlock.FindAllStringSubmatch(caddyfile[:at[0]], -1) {
+		if siteSnippet.MatchString(block[1]) && strings.Contains(block[0], "{args[0]}") && strings.Contains(block[0], "{args[1]}") {
+			found = append(found, block[1])
+		}
+	}
+	return found
+}
+
+// CheckSites is the command that judges a server's folder in a checkout, for
+// the lint of the repository that holds it.
+const CheckSites = "sites:check"
+
+func checkFolder(folder string) error {
+	if _, err := os.Stat(filepath.Join(folder, CaddyfileName)); err != nil {
+		return refuse("%v", err)
+	}
+	text, err := os.ReadFile(filepath.Join(folder, SitesName))
+	if err != nil {
+		return refuse("%v", err)
+	}
+	if _, err := ReadSites(text); err != nil {
+		return refuse("%s: %v", folder, err)
+	}
+	return nil
+}
+
+// source is where this machine's Caddy files are kept, as its administrator
+// wrote it down.
+type source struct {
+	Repository string `json:"repository"`
+	Folder     string `json:"folder"`
+}
+
+var (
+	folderShape = regexp.MustCompile(`^[a-z0-9-]+(/[a-z0-9-]+)*$`)
+	objectShape = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	tokenShape  = regexp.MustCompile(`^[\x21-\x7e]{1,512}$`)
+)
+
+func (r Receiver) source() (source, error) {
+	var from source
+	data, err := ownfile.Read(r.SourceFile, r.UID, 0o022, MaxBody)
+	if err != nil {
+		return from, refuse("This machine names no repository for its Caddy files (%s): %v.", r.SourceFile, err)
+	}
+	if jsonv2.Unmarshal(data, &from, jsonv2.RejectUnknownMembers(true)) != nil ||
+		!repositoryShape.MatchString(from.Repository) || !folderShape.MatchString(from.Folder) {
+		return from, refuse("%s does not name one repository and one folder.", r.SourceFile)
+	}
+	return from, nil
+}
+
+// github is GitHub's answer to one read.
+func (r Receiver) github(ctx context.Context, token secret.Value, path, accept string) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAPI+path, http.NoBody)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Authorization", "Bearer "+token.Reveal())
+	request.Header.Set("Accept", accept)
+	request.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
+	request.Header.Set("User-Agent", "severino-hq-edge")
+	client := http.Client{Transport: r.GitHub, Timeout: githubLimit, CheckRedirect: notFollowed}
+	answer, err := client.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("GitHub did not answer: %w", err)
+	}
+	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusOK {
+		return nil, refuse("GitHub answered %d for %s.", answer.StatusCode, path)
+	}
+	return bounded.Read(answer.Body, maxAnswer, refuse("GitHub's answer for %s is larger than %d bytes.", path, maxAnswer))
+}
+
+// notFollowed leaves a redirect as the answer: from GitHub it names another
+// repository, and from a site it is the site answering.
+func notFollowed(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// githubCommit is the part of a commit (GitHub's "Get a commit") that is read.
+type githubCommit struct {
+	SHA    string `json:"sha"`
+	Commit struct {
+		Verification struct {
+			Verified bool   `json:"verified"`
+			Reason   string `json:"reason"`
+		} `json:"verification"`
+	} `json:"commit"`
+}
+
+// head is the commit the repository's default branch holds now.
+func (r Receiver) head(ctx context.Context, token secret.Value, repository string) (githubCommit, error) {
+	var tip githubCommit
+	data, err := r.github(ctx, token, repository+"/commits/HEAD?per_page=1", "application/vnd.github+json")
+	if err != nil {
+		return tip, err
+	}
+	if json.Unmarshal(data, &tip) != nil || !objectShape.MatchString(tip.SHA) {
+		return tip, refuse("GitHub named no commit.")
+	}
+	return tip, nil
+}
+
+// blob is the name git gives content, "" for no file.
+func blob(content []byte) string {
+	if content == nil {
+		return ""
+	}
+	sum := sha1.Sum(append(fmt.Appendf(nil, "blob %d\x00", len(content)), content...)) //nolint:gosec // G401: the same name, and GitHub takes no object made to collide
+	return hex.EncodeToString(sum[:])
+}
+
+// applySites brings this server to what git holds and prints how that ended,
+// a run that reached no ruling included.
+func (r Receiver) applySites(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
+	body, err := readBody(stdin)
+	if err != nil {
+		return err
+	}
+	var asked SitesRequest
+	if jsonv2.Unmarshal(body, &asked, jsonv2.RejectUnknownMembers(true)) != nil ||
+		!asked.Token.Holds(tokenShape.MatchString) || asked.Approved != "" && !objectShape.MatchString(asked.Approved) ||
+		asked.Must != "" && !siteName.MatchString(asked.Must) {
+		// The decoder's error quotes its input, which holds the token.
+		return refuse("Refusing: the request is not a token, the git blob of an approved Caddyfile and the name that must answer.")
+	}
+	answer := SitesAnswer{Version: Version, Outcome: SitesApplied, Sites: []SiteAnswer{}}
+	if err := r.toHead(ctx, asked, &answer); err != nil {
+		if ruled, ok := errors.AsType[*ruling](err); ok {
+			answer.Outcome, answer.Fault = ruled.outcome, ruled.Fault
+		} else {
+			answer.Outcome, answer.Fault = SitesFailed, &Fault{Said: err.Error()}
+		}
+	}
+	return json.NewEncoder(stdout).Encode(answer)
+}
+
+// pair is a server's two files, nil for one that is not there.
+type pair struct{ Caddyfile, Sites []byte }
+
+func (p pair) blobs() Files { return Files{blob(p.Caddyfile), blob(p.Sites)} }
+
+func (r Receiver) files(p pair) []installation {
+	return []installation{r.file(r.Caddyfile, p.Caddyfile), r.file(r.SitesFile, p.Sites)}
+}
+
+// standing is the pair that is installed.
+func (r Receiver) standing() (stood pair, err error) {
+	if stood.Caddyfile, err = standing(r.Caddyfile); err == nil {
+		stood.Sites, err = standing(r.SitesFile)
+	}
+	return stood, err
+}
+
+// mark is the file that holds the pair a load replaced until it is judged.
+func (r Receiver) mark() string { return r.Caddyfile + ".replaced" }
+
+// restore puts back what a run replaced and was cut off before it judged, so
+// what stands was always judged. Files Caddy does not load, or a Caddy that is
+// stopped, stop nothing: the mark stays, and what is asked next goes on.
+func (r Receiver) restore(ctx context.Context) error {
+	data, err := standing(r.mark())
+	if err != nil || data == nil {
+		return err
+	}
+	var stood pair
+	if err := json.Unmarshal(data, &stood); err != nil {
+		return fmt.Errorf("%s does not hold the files a load replaced: %w", r.mark(), err)
+	}
+	if err := r.put(r.files(stood)...); err != nil {
+		return err
+	}
+	_ = r.settled(ctx)
+	return ctx.Err()
+}
+
+// settled has Caddy load installed files that were judged, and takes the mark
+// away once it runs them.
+func (r Receiver) settled(ctx context.Context) error {
+	if err := r.reload(ctx); err != nil {
+		return err
+	}
+	return r.install(installation{path: r.mark()})
+}
+
+// toHead judges the default branch's commit, and loads it where it differs
+// from what is installed.
+func (r Receiver) toHead(ctx context.Context, asked SitesRequest, answer *SitesAnswer) error {
+	from, err := r.source()
+	if err != nil {
+		return err
+	}
+	ctx, stop := context.WithTimeout(ctx, runLimit)
+	defer stop()
+	// Taken before GitHub is asked, so a run that read an older commit never
+	// installs it over a newer one.
+	release, err := r.alone(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	state, err := r.state(ctx)
+	if err != nil {
+		return err
+	}
+	if !state.Running {
+		return refuse("Caddy is not running on this server.")
+	}
+	stood, err := r.standing()
+	if err != nil {
+		return err
+	}
+	answer.Stood = stood.blobs()
+
+	repository := "/repos/" + from.Repository
+	tip, err := r.head(ctx, asked.Token, repository)
+	if err != nil {
+		return err
+	}
+	answer.Commit = tip.SHA
+	if verification := tip.Commit.Verification; !verification.Verified {
+		return refusal("GitHub does not verify the commit's signature (%s)", verification.Reason)
+	}
+	var next pair
+	for name, file := range map[string]*[]byte{CaddyfileName: &next.Caddyfile, SitesName: &next.Sites} {
+		path := repository + "/contents/" + from.Folder + "/" + name + "?ref=" + tip.SHA
+		if *file, err = r.github(ctx, asked.Token, path, "application/vnd.github.raw+json"); err != nil {
+			return err
+		}
+	}
+	answer.Judged = next.blobs()
+	sites, err := ReadSites(next.Sites)
+	if fault, ok := errors.AsType[*Fault](err); ok {
+		return &ruling{outcome: SitesRefused, Fault: fault}
+	}
+	if answer.Judged.Caddyfile != answer.Stood.Caddyfile && asked.Approved != answer.Judged.Caddyfile {
+		return &ruling{outcome: SitesWait}
+	}
+	if answer.Judged != answer.Stood {
+		return r.load(ctx, asked.Must, stood, next, sites, answer)
+	}
+	// Loaded all the same: whatever else wrote these files may not have had
+	// Caddy load them.
+	config, err := r.caddy(ctx, "adapt", "--config", caddyfile)
+	if err != nil {
+		return err
+	}
+	hosts, err := r.hosts(config, sites)
+	if err != nil {
+		return err
+	}
+	if err := r.settled(ctx); err != nil {
+		return err
+	}
+	return r.judge(ctx, hosts, nil, asked.Must, answer)
+}
+
+func (r Receiver) stamp() string { return r.Now().UTC().Format(time.RFC3339) }
+
+// load puts next in place of stood, and stood back where Caddy refuses next, a
+// name that answered stops, or the one that must answer never does.
+func (r Receiver) load(ctx context.Context, must string, stood, next pair, sites []Site, answer *SitesAnswer) error {
+	const candidate = candidateDir + "/" + CaddyfileName
+	if err := r.stage(ctx, io.Discard, io.Discard, tarFile{CaddyfileName, next.Caddyfile}, tarFile{SitesName, next.Sites}); err != nil {
+		return fmt.Errorf("the files could not be copied to Caddy's container: %w", err)
+	}
+	judged, err := r.caddy(ctx, "adapt", "--validate", "--config", candidate)
+	if err != nil {
+		return err
+	}
+	hosts, err := r.hosts(judged, sites)
+	if err != nil {
+		return err
+	}
+
+	// Each name is asked first as the installed files serve it, or as the new
+	// ones do where those no longer read.
+	standing := hosts
+	if config, err := r.caddy(ctx, "adapt", "--config", caddyfile); err == nil {
+		if standing, err = r.hosts(config, nil); err != nil {
+			return err
+		}
+	}
+	stoodUp := map[string]bool{}
+	for _, before := range r.ask(ctx, standing, nil) {
+		stoodUp[before.Name] = before.Answers
+	}
+	replaced, err := json.Marshal(stood)
+	if err != nil {
+		return err
+	}
+	if err := r.exchange(ctx, r.files(stood), append([]installation{r.file(r.mark(), replaced)}, r.files(next)...), func() error {
+		if err := r.take(ctx, judged); err != nil {
+			return err
+		}
+		return r.judge(ctx, hosts, stoodUp, must, answer)
+	}); err != nil {
+		return err
+	}
+	answer.Changed = true
+	return r.install(installation{path: r.mark()})
+}
+
+// judge asks every name of the files Caddy has just loaded, into answer, and
+// refuses them where one that stoodUp is silent now, or the one that must
+// answer is.
+func (r Receiver) judge(ctx context.Context, hosts []host, stoodUp map[string]bool, must string, answer *SitesAnswer) error {
+	served, awaited := r.stamp(), maps.Collect(maps.All(stoodUp))
+	if must != "" {
+		awaited[must] = true
+	}
+	answer.Sites = r.ask(ctx, hosts, awaited)
+	answer.AnsweredAt = r.stamp()
+	silent := []string{}
+	for _, after := range answer.Sites {
+		if awaited[after.Name] && !after.Answers && (stoodUp[after.Name] || !after.Untrusted) {
+			silent = append(silent, after.Name)
+		}
+	}
+	if len(silent) != 0 {
+		return refusal("no answer through Caddy from %s", strings.Join(silent, ", "))
+	}
+	answer.ServedAt = served
+	return nil
+}
+
+// asInstalled is a config judged in candidateDir as it reads where its files
+// are installed: a file server hides the Caddyfile that declares it by its path.
+var asInstalled = strings.NewReplacer(candidateDir+"/"+CaddyfileName, caddyfile, candidateDir+"/"+SitesName, configDir+"/"+SitesName)
+
+// take has Caddy load the installed files, once they read inside its container
+// as the config that was judged: a container that mounts another file, or a
+// Caddyfile that imports another sites.caddy, would reload without complaint
+// and serve something else. A Caddyfile that moves the admin endpoint is
+// refused here, since Caddy is asked to reload where the new file says it
+// listens and does not listen there yet.
+func (r Receiver) take(ctx context.Context, judged []byte) error {
+	installed, err := r.caddy(ctx, "adapt", "--config", caddyfile)
+	if err != nil {
+		return err
+	}
+	if string(installed) != asInstalled.Replace(string(judged)) {
+		return refusal("Caddy's container does not read the installed files as the ones that were checked")
+	}
+	return r.reload(ctx)
+}
+
+// reload has Caddy load the installed files. It is always forced: Caddy does
+// nothing for a config it already runs, and a new certificate leaves the
+// config as it was.
+func (r Receiver) reload(ctx context.Context) error {
+	_, err := r.caddy(ctx, "reload", "--config", caddyfile, "--force")
+	return err
+}
+
+// caddyPlace is where Caddy's own error says it stopped.
+var caddyPlace = regexp.MustCompile(`(` + CaddyfileName + `|` + regexp.QuoteMeta(SitesName) + `):(\d+)`)
+
+// caddy is what one of Caddy's own commands prints. One that fails is a
+// ruling, worded by which it is and the line it stopped at: the last line it
+// wrote, a log record's message or the line itself, may quote a secret.
+func (r Receiver) caddy(ctx context.Context, args ...string) ([]byte, error) {
+	var said bytes.Buffer
+	out, err := r.dockerOutput(ctx, &said, append([]string{"exec", caddyContainer, "caddy"}, args...)...)
+	if _, exited := errors.AsType[*exec.ExitError](err); !exited || ctx.Err() != nil {
+		return out, cmp.Or(ctx.Err(), err)
+	}
+	last := bytes.TrimSpace(said.Bytes())
+	last = last[bytes.LastIndexByte(last, '\n')+1:]
+	var record struct {
+		Message string `json:"msg"`
+	}
+	_ = json.Unmarshal(last, &record)
+	fault := &Fault{Said: "caddy " + args[0] + " failed"}
+	if places := caddyPlace.FindAllStringSubmatch(string(last), -1); len(places) > 0 {
+		place := places[len(places)-1]
+		fault.File = place[1]
+		fault.Line, _ = strconv.Atoi(place[2])
+		fault.Said += " at line " + place[2] + " of " + place[1]
+	}
+	return nil, &ruling{SitesRefused, fault, cmp.Or(record.Message, string(last))}
+}
+
+// host is a name Caddy serves, and whether it forwards what it is asked.
+type host struct {
+	name     string
+	forwards bool
+}
+
+// caddyRoute is the part of a route that says whom it serves and whether it
+// forwards.
+type caddyRoute struct {
+	Match []struct {
+		Host []string `json:"host"`
+	} `json:"match"`
+	Handle []struct {
+		Handler string       `json:"handler"`
+		Routes  []caddyRoute `json:"routes"`
+	} `json:"handle"`
+}
+
+// hosts is each site, then every other name the adapted config serves at Port.
+// A wildcard or a placeholder is no one name to ask.
+func (r Receiver) hosts(config []byte, sites []Site) ([]host, error) {
+	var adapted struct {
+		Apps struct {
+			HTTP struct {
+				Servers map[string]struct {
+					Listen []string     `json:"listen"`
+					Routes []caddyRoute `json:"routes"`
+				} `json:"servers"`
+			} `json:"http"`
+		} `json:"apps"`
+	}
+	if err := json.Unmarshal(config, &adapted); err != nil {
+		return nil, fmt.Errorf("the adapted config did not decode: %w", err)
+	}
+	served := map[string]bool{}
+	for _, server := range adapted.Apps.HTTP.Servers {
+		if slices.ContainsFunc(server.Listen, func(at string) bool { return strings.HasSuffix(at, ":"+r.Port) }) {
+			forwards(server.Routes, served)
+		}
+	}
+	found := []host{}
+	for _, site := range sites {
+		// A line the Caddyfile does not import is asked too, and is silent.
+		does, is := served[site.Name]
+		found = append(found, host{site.Name, does || !is})
+		delete(served, site.Name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(served)) {
+		if !strings.ContainsAny(name, "*{") {
+			found = append(found, host{name, served[name]})
+		}
+	}
+	return found, nil
+}
+
+// forwards is whether any of routes does, and adds to served each name they
+// match, by whether its own do.
+func forwards(routes []caddyRoute, served map[string]bool) bool {
+	found := false
+	for _, route := range routes {
+		does := false
+		for _, handle := range route.Handle {
+			does = forwards(handle.Routes, served) || handle.Handler == "reverse_proxy" || does
+		}
+		for _, match := range route.Match {
+			for _, name := range match.Host {
+				served[name] = served[name] || does
+			}
+		}
+		found = found || does
+	}
+	return found
+}
+
+// ask asks every name once, at the same time, and asks one that must answer
+// again until it does or SiteWait has passed. Every request goes to this
+// machine's loopback, since Caddy's container uses the machine's network.
+func (r Receiver) ask(ctx context.Context, hosts []host, must map[string]bool) []SiteAnswer {
+	ctx, stop := context.WithTimeout(ctx, r.SiteWait)
+	defer stop()
+	door := &http.Client{Timeout: siteTry, CheckRedirect: notFollowed, Transport: &http.Transport{
+		DisableKeepAlives: true,
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: r.Roots},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", r.Port))
+		},
+	}}
+	answers := make([]SiteAnswer, len(hosts))
+	var asking sync.WaitGroup
+	for i, each := range hosts {
+		asking.Go(func() {
+			answers[i] = answered(ctx, door, each)
+			// A name whose authority is not trusted does not become so by waiting.
+			for must[each.name] && !answers[i].Answers && !answers[i].Untrusted && clock.Sleep(ctx, sitePause) == nil {
+				answers[i] = answered(ctx, door, each)
+			}
+		})
+	}
+	asking.Wait()
+	return answers
+}
+
+// answered is whether a name answered. Caddy adds "Via: 1.1 Caddy" to a
+// response it forwards (finalizeResponse in its reverseproxy.go) and to none it
+// makes itself: its 502, 503 and 504 for a service it cannot reach, and its
+// empty 200 for a name it has no site for. So a service answers with any
+// status, and a name that forwards to none with any but a server's error.
+func answered(ctx context.Context, door *http.Client, each host) SiteAnswer {
+	said := SiteAnswer{Name: each.name}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+each.name+"/", http.NoBody)
+	if err != nil {
+		return said
+	}
+	request.Header.Set("User-Agent", "severino-hq-edge")
+	answer, err := door.Do(request)
+	if err != nil {
+		_, said.Untrusted = errors.AsType[x509.UnknownAuthorityError](err)
+		return said
+	}
+	_ = answer.Body.Close()
+	said.Answers = !each.forwards && answer.StatusCode < http.StatusInternalServerError ||
+		slices.ContainsFunc(answer.Header.Values("Via"), func(via string) bool { return strings.HasSuffix(via, " Caddy") })
+	return said
+}

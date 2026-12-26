@@ -8,12 +8,10 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union
 from django.db import transaction
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
 lazy from django.utils.text import slugify
-lazy from pydantic import BaseModel
 
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, write_desired
 from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND
 from hq.domains.control_plane.provider_adapters.declarations import (
     DELIVERY_TARGET_KIND,
     MACHINE_KIND,
@@ -30,8 +28,7 @@ from hq.domains.control_plane.providers import (
 )
 from hq.platform.application.json_schemas import MESSAGE, Int64
 from hq.platform.core.models import free_slug
-lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContext, written_as_is
-lazy from hq.domains.control_plane.providers import last_reported
+lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContext
 
 from .adoption import Live, live_read, require_writable
 from .approval_subjects import DECLARATIONS, Change, Declaration
@@ -78,8 +75,14 @@ type ManagedResourceKey = Annotated[str, Describe(api="The key the record is sto
 DECLARABLE = tuple(kind for kind, provider in PROVIDERS.items() if not provider.withheld)
 # The kinds a person or agent authors here: every declarable one but a kind
 # only its source writes (``ProviderSpec.sourced``), through ``save_sourced``,
-# so no write here sets what that source's own command holds back.
-AUTHORED_KINDS: tuple[str, ...] = tuple(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is None)
+# so no write here sets what that source's own command holds back, and but one
+# that stands only while another action than its apply runs, which that action's
+# command writes (``save_carried``).
+AUTHORED_KINDS: tuple[str, ...] = tuple(
+    kind
+    for kind in DECLARABLE
+    if PROVIDERS[kind].sourced is None and PROVIDERS[kind].ends_with in ("", OperationRequest.Action.RECONCILE)
+)
 type ManagedResourceKind = Annotated[
     str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe(api="What type of record it is.")
 ]
@@ -93,10 +96,7 @@ def _of_its_kind(spec: Any, validate: ValidatorFunctionWrapHandler, info: Valida
     kind = (info.data or {}).get("kind")
     if kind not in DECLARABLE:
         return validated
-    whole = validate_spec(kind, validated)
-    # A person's words left out stay out, so the record's are kept (``_declaration``).
-    left_out = {*written_as_is(PROVIDERS[kind].spec_type)} - validated.keys()
-    return {name: value for name, value in whole.items() if name not in left_out}
+    return validate_spec(kind, validated)
 
 
 type ManagedResourceSpec = Annotated[
@@ -196,12 +196,6 @@ def delivery_targets() -> tuple[dict[str, Any], ...]:
     return _declared(DELIVERY_TARGET_KIND)[DELIVERY_TARGET_KIND]
 
 
-def caddy_routes() -> tuple[dict[str, Any], ...]:
-    """Every Caddy route HQ declares, for the file each edge imports."""
-
-    return _declared(CADDY_ROUTE_KIND)[CADDY_ROUTE_KIND]
-
-
 @projected
 def declared_machines() -> tuple[dict[str, Any], ...]:
     """Machines HQ has been told about, with the addresses that reach them.
@@ -234,7 +228,6 @@ def resolved_spec(resource: ManagedResource) -> dict[str, Any]:
                 delivery_targets=delivery_targets(),
                 resource_key=resource.key,
                 names_at=names_at,
-                caddy_routes=caddy_routes,
             ),
         )
     except KeyError, TypeError, ValueError:
@@ -388,19 +381,13 @@ def controller_contract(resource: ManagedResource | None) -> dict[str, Any]:
     if resource is None:
         raise ValueError("The record this work was for is no longer in HQ.")
 
-    def resource_status(key: str, kinds: tuple[str, ...]) -> BaseModel | None:
-        found = ManagedResource.objects.filter(key=key, kind__in=kinds).first()
-        return last_reported(found) if found else None
-
     spec = resolve_provider_spec(
         resource.kind,
         resource.spec,
         context=ProviderResolutionContext(
             delivery_targets=delivery_targets(),
-            resource_status=resource_status,
             resource_key=resource.key,
             names_at=names_at,
-            caddy_routes=caddy_routes,
         ),
     )
     return {
@@ -500,11 +487,7 @@ def removed(_command: object, current: ManagedResource) -> Change:
 
 
 def _declaration(command: ManagedResourceCommand, was: ManagedResource | None) -> Declaration:
-    held = was.spec if was is not None and was.kind == command.kind else {}
-    kept = {name: held[name] for name in written_as_is(PROVIDERS[command.kind].spec_type) if name in held}
-    return Declaration(
-        kind=command.kind, key=command.key, spec={**kept, **command.spec}, enabled=command.enabled, was=was
-    )
+    return Declaration(kind=command.kind, key=command.key, spec=command.spec, enabled=command.enabled, was=was)
 
 
 @transaction.atomic

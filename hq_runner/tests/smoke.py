@@ -441,10 +441,10 @@ def _collections(root: Path) -> list[str]:
         listed = json.loads(galaxy.stdout)
     except ValueError:
         return [f"ansible-galaxy listed no collections: {galaxy.stderr.strip()}"]
-    installed = {name: found["version"] for each in listed.values() for name, found in each.items()}
+    installed = {name for each in listed.values() for name in each}
     wrong = []
     if installed != catalog.shipped():
-        wrong.append(f"the collections installed are {installed}, not the ones collections.yml pins")
+        wrong.append(f"the collections installed are {sorted(installed)}, not the ones collections.yml pins")
     (root / "doc").mkdir()
     if missing := sorted(fakes.MODULES - set(ansible.modules(root / "doc")())):
         wrong.append(f"ansible-doc lists no {missing}, which fakes.MODULES names")

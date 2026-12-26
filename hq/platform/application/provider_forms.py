@@ -17,7 +17,6 @@ from pydantic import ValidationError as SpecError
 from hq.domains.control_plane.provider_spec import NameContext, ProviderSpec
 from hq.domains.control_plane.providers import PROVIDERS, record_spec, validate_spec
 
-from .certificates import UploadCertificateCommand
 from .command_forms import command_fields, holding, schema_fields
 from .command_targets import CommandTargetOption
 from .describe import meanings
@@ -42,11 +41,6 @@ ResourceIdentityForm = type(
     "ResourceIdentityForm",
     (forms.Form,),
     {**command_fields(ManagedResourceCommand, "enabled"), "expected_updated_at": ReadAt()},
-)
-
-# The two files ``cert-gen`` produced, pasted in, as the upload command takes them.
-CertificateUploadForm = type(
-    "CertificateUploadForm", (forms.Form,), command_fields(UploadCertificateCommand, "fullchain", "private_key")
 )
 
 
@@ -164,7 +158,7 @@ def identity_fields(kind: str) -> tuple[str, ...]:
     """The spec fields that decide which record this is at the provider.
 
     A provider matches its own records by hostname, never by HQ's key (AdGuard
-    a rewrite's ``domain``, NPM a host's ``domain_names``), so changing one
+    a rewrite's ``domain``), so changing one
     renames the record at the provider on the next pass, and the form warns
     that the old name stops resolving.
     """

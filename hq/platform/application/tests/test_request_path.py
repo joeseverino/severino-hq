@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import elements
-from hq.platform.core.testing import READER, connection, declare, operator
+from hq.platform.core.testing import READER, declare, operator
 from hq.platform.core.tests.forwarding import arrived
 from hq_sdk.testing import plain
 
@@ -36,20 +36,19 @@ PROXY = "172.18.0.2"
 
 
 def an_estate():
-    """HQ behind a proxy host on its machine, named by an internal rewrite."""
+    """HQ behind the Caddy on its machine, named by an internal rewrite."""
 
     declare("hq-host", "machine", {"name": "hq-host", "addresses": [HQ_LAN, HQ_TAILNET]})
-    declare(
-        "hq-proxy",
-        "npm.proxy_host",
-        {"domain_names": [HQ], "forward_scheme": "http", "forward_host": HQ_LAN, "forward_port": 8000},
-    )
-    connection("npm")
     now = timezone.now()
     ProviderInventory.objects.create(
         kind="adguard.rewrite",
         observed_at=now,
         records=[{"domain": HQ, "answer": HQ_TAILNET}],
+    )
+    ProviderInventory.objects.create(
+        kind="caddy.route",
+        observed_at=now,
+        records=[{"connection_ref": "hq-host", "domain": HQ, "upstream": f"{HQ_LAN}:8000"}],
     )
     ProviderInventory.objects.create(
         kind="tailscale.device",
@@ -83,9 +82,6 @@ def a_request(*, peer=PROXY, forwarded=LAPTOP, **headers):
     return request
 
 
-NPM_HEADERS = {"HTTP_X_REAL_IP": LAPTOP, "HTTP_X_FORWARDED_SCHEME": "https"}
-
-
 @override_settings(
     ALLOWED_HOSTS=[HQ, "testserver"],
     SEVERINO_SITE_HOST=HQ,
@@ -106,14 +102,11 @@ class RequestPathTests(TestCase):
         met, unmet = Standing.MET, Standing.UNMET
         proven = dict.fromkeys(("device", "dns", "network", "ingress", "hq"), met)
         for name, sent, stands in (
-            ("through the proxy", NPM_HEADERS, proven),
+            ("through the proxy", {}, proven),
             ("skipping the proxy", {"peer": LAPTOP, "forwarded": ""}, {"ingress": unmet}),
             ("a tailnet address no device holds", {"forwarded": "100.64.0.99"}, {"device": unmet}),
             ("from the LAN for a tailnet name", {"forwarded": "10.0.0.50"}, {"network": unmet}),
             ("an untrusted forwarder", {"peer": "10.9.9.9"}, {"device": unmet, "ingress": unmet}),
-            ("proxy headers that disagree", {**NPM_HEADERS, "HTTP_X_REAL_IP": "100.64.0.77"}, {"ingress": unmet}),
-            # Trusted, and still not proof of which proxy it is.
-            ("a proxy without its own headers", {}, {"ingress": Standing.UNAVAILABLE}),
         ):
             with self.subTest(name):
                 found = self.walk(a_request(**sent))
@@ -126,13 +119,13 @@ class RequestPathTests(TestCase):
                     self.assertEqual([hop.step for hop in found.hops], steps)
 
     def test_the_device_is_named_by_its_reading_and_as_its_declared_machine_wherever_it_is_said(self):
-        device = self.walk(a_request(**NPM_HEADERS)).hops[0]
+        device = self.walk(a_request()).hops[0]
 
         self.assertEqual((device.name, device.source.kind), ("a-laptop", "tailscale.device"))
         self.assertIn("macOS", device.detail)
 
         declare("work-laptop", "machine", {"name": "work-laptop", "addresses": [LAPTOP]})
-        found = self.walk(a_request(**NPM_HEADERS))
+        found = self.walk(a_request())
         connection = found.connection
         (judged,) = [result for result in connection.checks.results if result.check.id == "device"]
 
@@ -142,7 +135,7 @@ class RequestPathTests(TestCase):
 
     def test_the_tailnet_leg_is_read_from_the_callers_presence_and_an_idle_link_still_carried_it(self):
         def leg():
-            return next(hop for hop in self.walk(a_request(**NPM_HEADERS)).hops if hop.step == "network")
+            return next(hop for hop in self.walk(a_request()).hops if hop.step == "network")
 
         self.assertEqual(leg().name, "Direct")
         self.assertIn("handshake", str(leg().detail))
@@ -165,16 +158,16 @@ class RequestPathTests(TestCase):
         self.assertIn(ingress.check.step.text, str(row["steps"]))
 
     def test_the_machine_is_proven_only_by_where_hq_answered(self):
-        found = self.walk(a_request(**NPM_HEADERS))
+        found = self.walk(a_request())
         machines = [hop.check.state for hop in found.hops if hop.step == "machine"]
         self.assertIn(Standing.MET, machines)
 
         with mock.patch("hq.platform.application.hq_self.host_addresses", return_value=frozenset()):
-            found = self.walk(a_request(**NPM_HEADERS))
+            found = self.walk(a_request())
         self.assertNotIn(Standing.MET, [hop.check.state for hop in found.hops if hop.step == "machine"])
 
     def test_every_check_is_on_exactly_one_hop_and_the_hop_of_its_step(self):
-        found = self.walk(a_request(**NPM_HEADERS))
+        found = self.walk(a_request())
         placed = [result for hop in found.route.hops for result in hop.checks]
 
         self.assertCountEqual(placed, found.connection.checks.results)
@@ -185,13 +178,13 @@ class RequestPathTests(TestCase):
                 self.assertEqual(index, steps.index(wanted) if wanted in steps else len(steps) - 1, result.check.id)
 
     def test_each_step_shows_what_the_request_carried_there_once(self):
-        found = self.walk(a_request(**NPM_HEADERS))
+        found = self.walk(a_request())
         hops = {hop.step: hop for hop in found.hops}
         roles = {step: [item.role for item in hop.evidence if item.role] for step, hop in hops.items()}
 
         self.assertEqual((roles["device"], roles["ingress"]), (["judged"], ["proxy"]))
         self.assertEqual([item.value for item in found.chain], [LAPTOP, PROXY])
-        # The proxy's checks show its address and both its headers.
+        # The proxy's checks show its address.
         self.assertEqual(hops["ingress"].facts, ())
         # The step's own line is the name asked for.
         self.assertEqual(hops["hq"].facts[0].label, "Scheme")
@@ -200,7 +193,7 @@ class RequestPathTests(TestCase):
 
     def test_a_request_to_a_deployment_with_no_name_still_has_a_path(self):
         with override_settings(SEVERINO_SITE_HOST="", ALLOWED_HOSTS=["*"]):
-            found = self.walk(a_request(**NPM_HEADERS))
+            found = self.walk(a_request())
 
         self.assertEqual([hop.step for hop in found.hops], ["device", "hq"])
 
@@ -208,7 +201,6 @@ class RequestPathTests(TestCase):
         request = a_request(
             HTTP_COOKIE="sessionid=planted-cookie-value",
             HTTP_AUTHORIZATION="Bearer planted-token-value",
-            **NPM_HEADERS,
         )
         with projection_scope():
             text = str(serialize_request_path(request_path(request)))
@@ -261,7 +253,7 @@ class ReadParityTests(TestCase):
         from ..request import context as request_context
         from ..resources import list_resource
 
-        request = a_request(**NPM_HEADERS)
+        request = a_request()
         with request_context.bind(request):
             served = list_resource("request.path", {}, principal=READER)
         with projection_scope():
@@ -331,7 +323,7 @@ class TokenIdentityTests(TestCase):
         from ..security import Capability, Principal
 
         agent = Principal("example-agent", "mcp", frozenset({Capability.READ}), device=LAPTOP_ID)
-        request = a_request(**NPM_HEADERS)
+        request = a_request()
         del request.user
         with request_context.bind(request):
             served = list_resource("request.path", {}, principal=agent)

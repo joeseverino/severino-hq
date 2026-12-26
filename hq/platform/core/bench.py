@@ -642,7 +642,7 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
     now = timezone.now()
     resources: list[ManagedResource] = []
     names = _names(scale)
-    records, proxies, rewrites, routes, containers = [], [], [], [], []
+    records, rewrites, routes, containers = [], [], [], []
     for index, (name, host) in enumerate(names):
         zone = name.split(".", 1)[1]
         record = {
@@ -669,21 +669,13 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
         }
         containers.append(container)
         if index % 4 == 0:
-            proxy = {
-                "domain_names": [name],
-                "forward_scheme": "http",
-                "forward_host": _ADDRESS[host],
-                "forward_port": 8000 + index,
-            }
-            proxies.append({**proxy, "connection_ref": "example-npm"})
-            resources.append(_resource("npm.proxy_host", f"proxy-{index}", proxy, now))
+            routes.append({"connection_ref": host, "domain": name, "upstream": f"{_ADDRESS[host]}:{8000 + index}"})
             rewrite = {"domain": name, "answer": _ADDRESS[host]}
             rewrites.append({**rewrite, "connection_ref": "example-adguard"})
             resources.append(_resource("adguard.rewrite", f"rewrite-{index}", rewrite, now))
         if index % 8 == 1:
             route = {"connection_ref": "example-edge", "domain": name, "upstream": f"{_ADDRESS[host]}:{8000 + index}"}
             routes.append(route)
-            resources.append(_resource("caddy.route", f"route-{index}", route, now))
         if index % 3 == 0:
             resources.append(
                 _resource(
@@ -719,7 +711,7 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
             _resource(
                 "tls.certificate",
                 f"certificate-{index}",
-                {"certificate_name": f"example-cert-{index}", "domains": [f"*.{zone}"], "install_on": ["example-npm"]},
+                {"certificate_name": f"example-cert-{index}", "domains": [f"*.{zone}"], "install_on": ["example-edge"]},
                 now,
                 status=certificate_served(not_after=(now + timedelta(days=20 + 30 * index)).isoformat()),
             )
@@ -751,7 +743,6 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
             for zone in ZONES
         ],
     )
-    _store("npm.proxy_host", proxies)
     _store("adguard.rewrite", rewrites)
     _store("caddy.route", routes)
     _store("portainer.container", containers)
@@ -836,7 +827,6 @@ def _connections(now: datetime, scale: float) -> None:
     endpoints: list[tuple[str, str, str, list[str]]] = [
         ("example-cloudflare_api", "cloudflare_api", "https://api.example.com", []),
         ("example-tailscale", "tailscale", "https://api.example.net", []),
-        ("example-npm", "npm", "https://npm.example.com", []),
         ("example-adguard", "adguard", "https://adguard.example.com", []),
         ("example-portainer", "portainer", "https://portainer.example.com", []),
         ("example-edge", "ssh", f"{EDGE_ADDRESS}:22", []),
@@ -972,7 +962,7 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
     # grow with the square of its scale.
     _runs(scale, user)
     resources = _infrastructure(scale, hosts)
-    shown = next(resource for resource in resources if resource.kind == "npm.proxy_host")
+    shown = next(resource for resource in resources if resource.kind == "adguard.rewrite")
     # The record whose page is measured holds runs at every size.
     _operations(scale, [shown, *resources])
     _references(assets, expenses, entries)

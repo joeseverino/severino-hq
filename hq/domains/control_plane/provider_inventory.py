@@ -39,7 +39,7 @@ def _load(row: ProviderInventory) -> tuple[ObservationRecord, ...]:
 class ProviderInventory(TimestampedModel):
     """What a provider actually holds, as a controller last saw it.
 
-    A cache, and named to stay one: AdGuard or Nginx Proxy Manager own their
+    A cache, and named to stay one: a provider owns its
     state, so nothing reconciles from this or derives anything from it that
     outlives the next sweep. It exists so an operator can see what is out there
     and adopt it.

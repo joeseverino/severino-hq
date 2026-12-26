@@ -45,9 +45,8 @@ lazy from hq.platform.core import speculation
 
 # How long a stream lasts before the browser opens the next, in seconds.
 LASTS = 15 * 60
-# How often a quiet stream says it is still open, in seconds: inside the
-# proxy's read timeout (nginx's proxy_read_timeout, 90 s in front of HQ), and
-# carrying the last change's id, since WebKit keeps an id only from an event
+# How often a quiet stream says it is still open, in seconds: inside a
+# proxy's read timeout, and carrying the last change's id, since WebKit keeps an id only from an event
 # that has data.
 BEAT = 30
 # How soon the browser opens a stream again once one ends, in milliseconds.
@@ -230,6 +229,4 @@ async def stream(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
     seen = request.headers.get("Last-Event-ID") or request.GET.get("after", "")
     response = StreamingHttpResponse(_Held(seen, person), content_type="text/event-stream")
     response["Cache-Control"] = "no-store"
-    # nginx passes each event on as it is sent rather than holding the answer.
-    response["X-Accel-Buffering"] = "no"
     return response

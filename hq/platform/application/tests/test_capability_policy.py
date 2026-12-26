@@ -14,7 +14,6 @@ from hq_sdk.testing import plain
 from ..approvals import APPROVE, DELETING_FLAGS
 from ..capabilities import capability_registry, command_spec, execute_capability, validate_command
 from ..capability_policy import Rule, decide, field_name, matrix, set_rule
-from ..certificates import UPLOAD
 from ..integration_specs import capability_schema
 from ..security import Capability, Principal, cli_principal, web_principal
 from .test_approvals import POLICY_KEY, declare_policy, policy_document, update_payload
@@ -250,7 +249,7 @@ class PageTests(PolicyTestCase):
         self.assertTrue(reads)
         self.assertNotIn(Rule.APPROVE, {value for row in reads for cell in row.cells for value, _ in cell.options})
         # What only a person can do has no row.
-        self.assertTrue(offered.keys().isdisjoint({APPROVE, UPLOAD}))
+        self.assertTrue(offered.keys().isdisjoint({APPROVE, "receipt.upload"}))
         self.assertIn("infrastructure.resource.reconcile", offered)
         # Everything done to one thing is one group, its reads first.
         self.assertEqual(len({group.label for group in groups}), len(groups))

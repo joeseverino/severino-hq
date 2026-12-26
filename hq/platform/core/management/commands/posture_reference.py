@@ -70,7 +70,7 @@ connection panel, the findings and the connections API read it.
 
 TAIL = """
 A check with no reading yet is shown as not read, never as met. A login, such
-as Nginx Proxy Manager's, has no scoped form, so it meets the token check
+as AdGuard Home's, has no scoped form, so it meets the token check
 with its full account access named.
 
 The proxy and firewall checks are drawn on the connection panel too, from

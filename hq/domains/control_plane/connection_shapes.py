@@ -85,8 +85,12 @@ SERVICE_ACCOUNT: ConnectionShape = ConnectionShape(
 SSH_TRANSPORT: ConnectionShape = ConnectionShape(
     "ssh_transport",
     (
-        Setting("HOST", label="host"),
-        Setting("HOST_KEY", label="host_key"),
+        Setting("HOST", label="host", holds="The machine's address, or a name the controller's machine resolves."),
+        Setting(
+            "HOST_KEY",
+            label="host_key",
+            holds="The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says.",
+        ),
         Setting(
             "IDENTITY",
             label="identity",
@@ -100,18 +104,32 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
             optional=True,
             holds="The machine a runner transport reaches, by its name in HQ.",
         ),
-        Setting("PORT", label="port"),
+        Setting("PORT", label="port", holds="The port its SSH answers on, such as 22."),
         Setting(
             "PROFILE",
             label="profile",
             optional=True,
             holds="The privilege profile a runner transport's login is: read, or a procedure's privilege.",
         ),
-        Setting("ROLE", label="role", optional=True),
-        Setting("USER", label="user"),
+        Setting(
+            "ROLE",
+            label="role",
+            optional=True,
+            holds="What HQ does there: caddy on a server whose Caddy HQ manages, "
+            "or runner for a login playbooks run through.",
+        ),
+        Setting(
+            "USER",
+            label="user",
+            holds="The account to sign in as: hq-controller on a server HQ gives certificates and sites.",
+        ),
     ),
     # A transport is a way in to a machine; what is read through it says so.
     default_provider="ssh",
+    reaches="On a server HQ gives certificates or sites, the login is held to the receiver's operations. "
+    "Anywhere else it reaches the whole account, since SSH offers nothing narrower.",
+    manages="Needed with the role caddy, else optional.",
+    guide=("Connecting a Caddy server", "Deployment.md", "connecting-a-caddy-server"),
 )
 
 # A connection's name, as its vault item gives it and the renderer files it: a

@@ -24,6 +24,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     OperationState,
 )
+from hq.domains.control_plane.provider_adapters.caddy import publish_title
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 from hq.platform.core.database import newest
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
@@ -39,6 +40,7 @@ from .run_evidence import STOPPED_REPORTING, RunEvidence, doing, run_events, run
 from .run_outcome import OUTCOME, Ending
 from .security import Capability, Principal
 from .tone import Tone, Toned
+from .ui import counted
 lazy from . import automation_adoption, held_answer, pages
 lazy from .action_links import Press
 lazy from .answer_clock import holding_nothing
@@ -74,6 +76,10 @@ class Problem(Toned):
     PROBLEM_FOUND = "Problem found", Tone.ATTENTION
     # It waits while no worker will take it: neither under way nor waiting its turn.
     NOT_STARTED = "Not started", Tone.ATTENTION
+    # It did all it could until a person approves what its server is to load.
+    WAITS_FOR_APPROVAL = "Waits for approval", Tone.ATTENTION
+    # It did all it could, and what is left is a person's outside HQ, as its step says.
+    NEEDS_YOU = "Done, needs you", Tone.ATTENTION
 
 
 def run_word(label: str) -> JobState | Problem:
@@ -83,6 +89,7 @@ def run_word(label: str) -> JobState | Problem:
 
 
 PROBLEM_FOUND = Problem.PROBLEM_FOUND
+NEEDS_YOU = Problem.NEEDS_YOU
 NOT_STARTED = Problem.NOT_STARTED
 # A kind of work whose latest run ended so is one to look at.
 ENDED_BADLY = (JobState.FAILED, JobState.LOST)
@@ -244,6 +251,9 @@ def operation_name(operation: OperationRequest) -> str:
         return run_title(
             str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
         )
+    if operation.action == OperationRequest.Action.PUBLISH:
+        was, now = asked.get("was"), asked.get("now")
+        return publish_title(str(asked.get("server", "")), (now or was or {}).get("name", ""), was=was, now=now)
     if operation.action == _TRIES and operation.resource is not None:
         return f"{operation.get_action_display()}{_BETWEEN}{run_profile(operation)}"
     if operation.action in _ITS_OWN or operation.resource is None:
@@ -485,6 +495,12 @@ def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
     return None if found is None else (run_rows((found,))[0], found)
 
 
+def of_run(work: OperationRequest | None) -> Standing:
+    """What a step says of itself and rests on ``work`` starts from: idle, its run named and linked."""
+
+    return Standing(url=run_url(str(work.pk)), run=str(work.pk)) if work is not None else Standing()
+
+
 def run_url(operation_id: str) -> str:
     """The page of the run or scan ``operation_id``."""
 
@@ -609,6 +625,7 @@ def standing_of(run: WorkRun) -> Standing:
         percent=run.percent,
         word=run.word,
         url=run.url,
+        run=run.id,
         stated=stated,
         ended=run.finished,
         own=True,
@@ -678,6 +695,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
     until = operation.lease.expires_at if operation.lease else None
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
     word = NOT_STARTED if untaken and operation.action in AUTOMATION_WORK else PROBLEM_FOUND if problem else seen
+    word = Problem.WAITS_FOR_APPROVAL if status.get("waits_for") and seen == JobState.SUCCEEDED else word
     procedure = str(asked.get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),
@@ -728,7 +746,7 @@ def _said(
     worker stopped, or what it waits for (``_untaken``, ``_held``), else only
     its state, in the State column; a run's from how it ended (``run_said``);
     any other's the condition that says what went wrong, else what its
-    controller said."""
+    controller said, else how many of a server's sites answered it."""
 
     if operation.state in UNENDED:
         return STOPPED_REPORTING if seen == JobState.LOST else str(dotted(untaken, _held(operation, seen)))
@@ -739,7 +757,11 @@ def _said(
     if operation.state == OperationState.FAILED:
         active = holding(result.get("conditions"))
         return Quoted((active[0].get("message") if active else "") or said)
-    return Quoted((problem or {}).get("message") or said)
+    sites = ((result.get("status") or {}).get("answered") or {}).get("sites")
+    if (told := (problem or {}).get("message") or said) or not sites:
+        return Quoted(told)
+    well, every = sum(each["answers"] for each in sites), counted(len(sites), "site")
+    return f"{every} answered" if well == len(sites) else f"{well} of {every} answered"
 
 
 def shown_result(result: dict[str, Any]) -> dict[str, Any]:

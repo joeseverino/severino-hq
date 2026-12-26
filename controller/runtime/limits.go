@@ -10,9 +10,6 @@ import (
 const (
 	// DefaultRequestTimeout bounds one provider HTTP call.
 	DefaultRequestTimeout = 15 * time.Second
-	// MultipartTimeout bounds a certificate upload, which carries key material
-	// and is slower to answer.
-	MultipartTimeout = 30 * time.Second
 	// BridgeTimeout bounds one call into Django.
 	BridgeTimeout = 3 * time.Minute
 	// JobTimeout bounds one piece of scheduled work, which HQ does to its end

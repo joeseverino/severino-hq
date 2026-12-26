@@ -18,7 +18,7 @@ func TestABoundedBufferKeepsItsLimitAndNotesTheRest(t *testing.T) {
 }
 
 func TestChildEnvironmentCarriesNoCredential(t *testing.T) {
-	env, err := ReadEnvironment([]string{"PATH=/bin", "NPM_PASSWORD=synthetic", "CLOUDFLARE_API_TOKEN=synthetic"})
+	env, err := ReadEnvironment([]string{"PATH=/bin", "ADGUARD_PASSWORD=synthetic", "CLOUDFLARE_API_TOKEN=synthetic"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -86,12 +86,12 @@ lazy from .app_updates import Managed, UpdateKind, UpdateState, managed_by, of_a
 lazy from .approval_review import ChangePreview, compared_with
 lazy from .approval_subjects import Change, Declaration, Declares, every_call
 lazy from .cadence import ask, controller_standing
-lazy from .capabilities import Consented
+lazy from .capabilities import Consented, consent
 lazy from .containers.running import containers
 lazy from .containers.standard import STANDARD
 lazy from .dependency_updates import Branch, asked_at, last_run, opted_in, request_open
 lazy from .findings.model import matter_key
-lazy from .infrastructure import save_managed_resource
+lazy from .infrastructure import save_carried
 lazy from .instance_rows import Carried, Move, named_by
 lazy from .labels import dotted
 lazy from .resource_operations import (
@@ -235,7 +235,7 @@ def _proposing(current: _Fixing) -> Change | Refused:
     if (held := held_back((current.item,))) is not None:
         return held
     read = {"address": current.item.address, **releasing((current.item,))}
-    return Change(kind=PROPOSAL_KIND, key="", read=read, declares=(Declaration(spec=spec),), again=True)
+    return Change(kind=PROPOSAL_KIND, key="", read=read, declares=(Declaration(spec=spec, anchors=True),), again=True)
 
 
 def _shown(held: Any) -> ChangePreview:
@@ -290,7 +290,7 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented, current: _F
     item = current.item
     spec = proposal_of(item, command.check)
     applies = applies_on((item,), consented=consented)
-    save = partial(save_managed_resource, consented=consented)
+    save = partial(save_carried, principal=consent(consented).principal)
     proposal, _ = declare_one(PROPOSAL_KIND, spec, save)
     repository, branch, app = spec["repository"], spec["branch"], _held_file(item).app
     # The update its pull request will be, found again by its branch, and the finding

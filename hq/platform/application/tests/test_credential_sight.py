@@ -170,6 +170,18 @@ class CredentialSightTests(TestCase):
             {"edge": Lifecycle.REVOKED, "shared-host": Lifecycle.READ_FAILED, "containers": good},
         )
 
+    def test_a_server_read_beside_another_says_why_it_was_not_and_stays_connected(self):
+        connection("ssh", "edge")
+        connection("ssh", "added")
+        stopped = {"part": "", "scope": "", "connection_ref": "added", "refusal": "", "reason": "Caddy is not running"}
+        store("caddy.route", {"connection_ref": "edge", "domain": "a.example.com"})
+        ProviderInventory.objects.filter(kind="caddy.route").update(refused_parts=[{**stopped, "detail": ""}])
+
+        (seen,) = (each for each in sight_by_connection()["added"].sights if each.kind == "caddy.route")
+
+        self.assertEqual(seen.part_reasons, ("Proxy host not read: Caddy is not running",))
+        self.assertEqual(connection_standings()["example-controller", "added"], Lifecycle.REACHABLE)
+
     def test_more_connections_cost_no_more_queries(self):
         connections = (("ssh", "edge"), ("ssh", "shared-host"), ("cloudflare_api", "dns"))
 

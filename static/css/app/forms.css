@@ -83,7 +83,8 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    its first frame, with or without script. */
 .form [data-when] { display: contents; }
 .form:has([name="repeat"] option[value=""]:checked) [data-when="repeat"],
-.form:not(:has([name="repeat"] option[value="weekly"]:checked)) [data-when="repeat=weekly"] { display: none; }
+.form:not(:has([name="repeat"] option[value="weekly"]:checked)) [data-when="repeat=weekly"],
+.form:not(:has([name="app"] option[value="other"]:checked)) [data-when="app=other"] { display: none; }
 .help { color: var(--muted); font-size: var(--text-xs); }
 .field .help { margin: var(--space-2) 0 0; }
 .field .check-row {

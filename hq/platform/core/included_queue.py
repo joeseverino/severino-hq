@@ -99,9 +99,9 @@ WORK_QUEUE = _part(
     filter being by rule.
 
     The dashboard reads, under the greeting, as the queue's own rows (`glance`) under no heading of
-    their own (`action_items.at_a_glance`): the held requests and the work you set going, at any
-    length, a row of work staying from the press until its outcome was shown, then what is urgent
-    while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
+    their own (`action_items.at_a_glance`): the held requests, everything else that is yours to
+    approve and the work you set going, at any length, a row of work staying from the press until its
+    outcome was shown, then what is urgent while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
     means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
     rest, steps included, or a held request's own page.
 

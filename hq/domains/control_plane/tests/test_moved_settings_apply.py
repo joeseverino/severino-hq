@@ -18,16 +18,14 @@ from django.utils import timezone
 
 from hq.platform.application import cadence, outbound_work
 from hq.platform.application.capabilities import execute_capability
-from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
-from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
+from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
 from hq.platform.application.inventory_testing import nothing_asked, whole_sweep
 from hq.platform.application.report_testing import bridged, certificate_served, report_connections
 from hq.platform.application.resource_operations import REPLACES
 from hq.platform.application.security import cli_principal
 from hq.platform.application.sweep_verdict import SweepStep, begin
 from hq.platform.application.tests.consent import consented
-from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_certificate
 from hq.platform.application.work_runs import controllers_waiting, standing_of
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import declare, managing_everything
@@ -37,12 +35,7 @@ from ..observations import OBSERVATIONS
 from ..providers import PROVIDERS, enabled_controller_actions
 from .certificate_cases import certificate_spec, declare_targets
 
-PROXY = {
-    "domain_names": ["app.example.com"],
-    "forward_scheme": "http",
-    "forward_host": "192.0.2.10",
-    "forward_port": 8000,
-}
+REWRITE = {"domain": "app.example.com", "answer": "192.0.2.10"}
 RESOLVED = {"server": {}, "records": []}
 RECONCILE = OperationRequest.Action.RECONCILE
 CONTROLLER = "example-controller"
@@ -52,12 +45,7 @@ class _Estate(TestCase):
     def setUp(self):
         directory = Path(tempfile.mkdtemp())
         self.doorbell = directory / "doorbell"
-        self.enterContext(
-            override_settings(
-                SEVERINO_CONTROLLER_DOORBELL=str(self.doorbell),
-                SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY,
-            )
-        )
+        self.enterContext(override_settings(SEVERINO_CONTROLLER_DOORBELL=str(self.doorbell)))
         managing_everything()
         # Read a moment ago, so no sweep is due and only the record can make a pass due.
         whole_sweep()
@@ -83,9 +71,9 @@ class _Estate(TestCase):
         self.assertEqual(operation.state, OperationRequest.State.QUEUED)
         self.assertEqual(operation.input["generation"], resource.generation)
 
-    def proxy(self, key="example-proxy", **spec):
+    def rewrite(self, key="example-rewrite", **spec):
         return save_managed_resource(
-            ManagedResourceCommand(key=key, kind="npm.proxy_host", spec={**PROXY, **spec}),
+            ManagedResourceCommand(key=key, kind="adguard.rewrite", spec={**REWRITE, **spec}),
             consented=consented(cli_principal()),
         )
 
@@ -96,41 +84,23 @@ class EveryWriterIsAppliedTests(_Estate):
     def test_a_create_and_an_update(self):
         result = execute_capability(
             "infrastructure.resource.create",
-            {"key": "example-proxy", "kind": "npm.proxy_host", "spec": dict(PROXY)},
+            {"key": "example-rewrite", "kind": "adguard.rewrite", "spec": dict(REWRITE)},
             principal=cli_principal(),
         )
         self.assertTrue(result["ok"], result)
         self.unqueue()
-        self.assert_applied("example-proxy")
+        self.assert_applied("example-rewrite")
 
         self.settle()
         result = execute_capability(
             "infrastructure.resource.update",
-            {"key": "example-proxy", "kind": "npm.proxy_host", "spec": {**PROXY, "forward_port": 8080}},
+            {"key": "example-rewrite", "kind": "adguard.rewrite", "spec": {**REWRITE, "answer": "192.0.2.11"}},
             principal=cli_principal(),
-            target="example-proxy",
+            target="example-rewrite",
         )
         self.assertTrue(result["ok"], result)
         self.unqueue()
-        self.assert_applied("example-proxy")
-
-    def test_a_certificate_upload(self):
-        declare(
-            "example-uploaded",
-            "tls.uploaded_certificate",
-            {"certificate_name": "example-uploaded", "install_on": ["example-npm"]},
-        )
-        self.settle()
-        fullchain, private_key = a_certificate("app.example.com")
-
-        store_certificate(
-            UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
-            principal=cli_principal(),
-            current=managed().record("example-uploaded"),
-        )
-        self.unqueue()
-
-        self.assert_applied("example-uploaded")
+        self.assert_applied("example-rewrite")
 
     def test_a_target_edit_that_moves_the_certificates_installed_there(self):
         declare_targets()
@@ -144,7 +114,7 @@ class EveryWriterIsAppliedTests(_Estate):
 
         save_managed_resource(
             ManagedResourceCommand(
-                key=target.key, kind=target.kind, spec={**target.spec, "certificate_directory": "/srv/certs"}
+                key=target.key, kind=target.kind, spec={**target.spec, "verify_domains": ["shop.example.com"]}
             ),
             consented=consented(cli_principal()),
             current=target,
@@ -189,11 +159,11 @@ class OnlyWhatNeedsApplyingIsDueTests(_Estate):
             return len(queries)
 
         for index in range(3):
-            self.proxy(f"example-proxy-{index}", forward_port=8000 + index)
+            self.rewrite(f"example-rewrite-{index}", domain=f"app-{index}.example.com")
         self.unqueue()
         few = asked()
         for index in range(3, 30):
-            self.proxy(f"example-proxy-{index}", forward_port=8000 + index)
+            self.rewrite(f"example-rewrite-{index}", domain=f"app-{index}.example.com")
         self.unqueue()
 
         self.assertLessEqual(asked(), few)
@@ -205,9 +175,9 @@ class APressAppliesTheRecordAsItStandsTests(_Estate):
         longer says, so it answers no ask for the record as it stands."""
 
         AgentAccess.objects.update_or_create(pk=1, defaults={"paused": True})
-        self.proxy()
+        self.rewrite()
         self.settle()
-        resource = ManagedResource.objects.get(key="example-proxy")
+        resource = ManagedResource.objects.get(key="example-rewrite")
         held = OperationRequest.objects.create(
             resource=resource,
             action=RECONCILE,
@@ -221,7 +191,7 @@ class APressAppliesTheRecordAsItStandsTests(_Estate):
             "infrastructure.resource.reconcile",
             {"idempotency_key": "example-press", "reason": "Stated reason for the change."},
             principal=cli_principal(),
-            target="example-proxy",
+            target="example-rewrite",
         )
 
         self.assertTrue(result["ok"], result)
@@ -235,7 +205,7 @@ class AWriteStartsAPassAtOnceTests(_Estate):
     """A write through a capability rings as it commits, rather than at the next minute's ask."""
 
     def test_a_call_rings_exactly_when_it_leaves_something_to_apply(self):
-        self.proxy()
+        self.rewrite()
         update = "infrastructure.resource.update"
 
         # Each row: what is asked, whether a pass is already due when it is, and whether it rings. The row
@@ -253,11 +223,11 @@ class AWriteStartsAPassAtOnceTests(_Estate):
                     )
                     self.settle()
                     target = ManagedResource.objects.get(key=on)
-                    spec = {**target.spec, "certificate_directory": "/srv/c"}
+                    spec = {**target.spec, "verify_domains": ["shop.example.com"]}
                     payload = {"key": on, "kind": target.kind, "spec": spec}
                 self.settle()
                 if due:
-                    self.proxy("example-late")
+                    self.rewrite("example-late", domain="late.example.com")
                     self.unqueue()
                     self.assertTrue(cadence.pass_due())
                 self.doorbell.unlink(missing_ok=True)

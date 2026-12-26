@@ -92,7 +92,6 @@ var responses = map[string]any{
 			{Kind: "pki.authority", Action: "reconcile"},
 		},
 		Locked:                []runtime.LockedAction{{Kind: "portainer.container", Action: "reconcile", Reason: "Defined outside HQ."}},
-		MaterialKinds:         []runtime.ResourceKind{"tls.uploaded_certificate"},
 		ConnectionProviders:   map[string][]runtime.ConnectionProvider{"adguard.rewrite": {"adguard"}},
 		Observations:          map[string]string{"host.firewall": "local"},
 		ConnectionCredentials: []runtime.ConnectionProvider{"adguard", "ssh"},

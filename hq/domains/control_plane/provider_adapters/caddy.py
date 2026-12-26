@@ -1,21 +1,29 @@
-"""Caddy: the routes an edge serves, as declared. The controller reads and writes them."""
+"""Caddy: the routes a server serves, as its config says them, and what puts one there or takes it out."""
 
 import re
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 from pydantic import Field
 
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
+from hq.platform.application.json_schemas import MESSAGE
 
-from ..certificate_authorities import authority_name
 from ..connection_shapes import BlankOrConnectionRef
-from ..names import normalized_hostname
-from ..observations.caddy import CaddyRouteRecord, decided_per_request
-from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
+from ..names import FULL_HOSTNAME_PATTERN, HOSTNAME_PATTERN, normalized_hostname
+from ..observations import caddy as readings
+from ..observations.caddy import (
+    CaddyFault,
+    CaddyFiles,
+    CaddyRouteRecord,
+    CaddySite,
+    decided_per_request,
+)
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
 from .contracts import ServedCertificate
 
 CADDY_ROUTE_KIND = "caddy.route"
+OBSERVATIONS = readings.OBSERVATIONS
 
 
 # The placeholders that stand for the host the request itself names; its group
@@ -43,43 +51,15 @@ def served_certificate(record: CaddyRouteRecord) -> ServedCertificate | None:
 
     names, held = (record.domain,), record.certificate
     if held is not None and held.name:
-        return ServedCertificate(names, held.name, held.expires_on, issuer=authority_name(held.provider))
+        return ServedCertificate(names, held.name, held.expires_on, issuer=held.provider)
     unread = record.certificate_unread
     return ServedCertificate(names, unread=unread) if unread else None
 
 
-# What may reach the Caddyfile from a declaration. The file is text, so a value
-# carrying a newline or a brace would become directives of its own (a second
-# site, a file server, an import), and the typed route would be arbitrary edge
-# configuration. Each is one token: a hostname (a wildcard allowed), an upstream
-# as host:port or scheme://host:port, a plain absolute directory. They are
-# shared values (``SHARED``): the controller (controller/providers/caddy.go)
-# checks the same patterns where it writes the file.
-DOMAIN = (
-    r"^(?:\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$"
-)
+# Each is one token: a hostname (a wildcard allowed), and an upstream as
+# host:port or scheme://host:port.
+DOMAIN = rf"^(?:\*\.)?{HOSTNAME_PATTERN[1:]}"
 UPSTREAM = r"^(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?$"
-DIRECTORY = r"^(?:/[A-Za-z0-9._-]+)+/?$"
-
-
-def _resolve(authored: dict[str, Any], context: Any) -> dict[str, Any]:
-    connection_ref = authored.get("connection_ref", "")
-    directory = ""
-    for target in context.delivery_targets:
-        if target.get("connection_ref") == connection_ref and target.get("kind") == "caddy":
-            directory = str(target.get("certificate_directory", "") or "")
-    return {
-        **authored,
-        "certificate_directory": directory,
-        "routes": [
-            {
-                "domain": route.get("domain", ""),
-                "upstream": route.get("upstream", ""),
-            }
-            for route in (context.caddy_routes() if context.caddy_routes else ())
-            if route.get("connection_ref") == connection_ref and route.get("upstream")
-        ],
-    }
 
 
 class CaddyRouteSpec(ProviderModel):
@@ -105,24 +85,104 @@ class CaddyRouteSpec(ProviderModel):
     )
 
 
-class CaddyRouteInFile(ProviderModel):
-    """One route in the file HQ writes on a Caddy edge. The file is text, so
-    each value is one token, which the controller checks again on the line
-    that writes it."""
-
-    domain: RequiredText = Field(max_length=253, pattern=DOMAIN)
-    upstream: RequiredText = Field(max_length=253, pattern=UPSTREAM)
+# The action that brings a server to its files in git, after changing one site
+# there or changing nothing.
+PUBLISH = "publish"
 
 
-class ResolvedCaddyRouteSpec(CaddyRouteSpec):
-    certificate_directory: str = Field(default="", max_length=500, pattern=rf"^(?:|{DIRECTORY[1:-1]})$")
-    routes: list[CaddyRouteInFile] = Field(default_factory=list)
+# A machine's folder in the repository, and what a site's line there holds
+# (``SHARED``).
+SERVER = r"^[a-z0-9-]+$"
+SNIPPET = r"^[a-z_]+$"
+NOTE = r"^[\x20-\x7a]*$"
+SITE_UPSTREAM = r"^[1-9][0-9]{1,4}$"
 
 
-class CaddyRouteStatus(ProviderModel):
-    """How many routes the file HQ wrote on the edge holds."""
+@MESSAGE
+class PublishInput(TypedDict):
+    """What a claimed publish of a route changes in git, as it was asked for.
+    The files are a server's own (``controller/providers/caddy_publish.go``
+    says where), so nothing here names a path or a branch."""
 
-    routes: int
+    repository: str
+    """The repository that keeps the files, as owner/name."""
+    server: Annotated[str, Field(pattern=SERVER, max_length=100)]
+    """The machine whose folder holds them, by its name in HQ."""
+    was: CaddySite | None
+    """The site as whoever asked saw it in git; null where it held none of that name. Git holding another refuses it."""
+    now: CaddySite | None
+    """The site as git is to hold it; null takes it out. With ``was`` null too nothing changes there, and the server
+    is brought to what the default branch holds.
+    """
+    approved: str
+    """The Caddyfile an operator approved, by its git blob; blank where none was."""
+
+
+def publish_title(server: str, site: str, *, was: object, now: object) -> str:
+    """What a publish is called wherever it is named: by ``site`` as it was
+    and is to be, or by its server where that is only brought to what git holds."""
+
+    if not was and not now:
+        return f"Update {server} from git"
+    return f"{'Remove' if not now else 'Change' if was else 'Publish'} {site}"
+
+
+class CaddyMerge(ProviderModel):
+    """A pull request the controller merged, and the commit its merge made."""
+
+    at: str
+    number: int
+    url: str
+    commit: str
+
+
+class CaddyApplied(ProviderModel):
+    """That the server's Caddy loaded what git holds, and kept it."""
+
+    at: str
+
+
+class CaddySiteAnswer(ProviderModel):
+    """Whether a site's own service answered through Caddy, or its name shows
+    a certificate the server does not trust."""
+
+    name: str
+    answers: bool
+    untrusted: bool = False
+
+
+class CaddyAnswered(ProviderModel):
+    """Every site of the server, as each answered."""
+
+    at: str
+    sites: list[CaddySiteAnswer]
+
+
+class CaddyFilesChange(ProviderModel):
+    """The text of a server's files as it holds them, null where no commit
+    ever held those, and as git does."""
+
+    was: CaddyFiles | None
+    now: CaddyFiles
+
+
+class CaddyPublishStatus(ProviderModel):
+    """Each step a publish reached and when it ended. One it did not reach is
+    absent, and one asked again names what an earlier try did."""
+
+    merged: CaddyMerge | None = None
+    applied: CaddyApplied | None = None
+    answered: CaddyAnswered | None = None
+    # The merge that undid the change in git.
+    put_back: CaddyMerge | None = None
+    # Why the server refused what git holds.
+    refused: CaddyFault | None = None
+    # The Caddyfile the server waits to have approved, by its git blob.
+    waits_for: str = ""
+    # What that approval is given to.
+    changes: CaddyFilesChange | None = None
+    # The git blob of each file the server was asked to load.
+    judged: CaddyFiles | None = None
 
 
 def _origin(spec: dict[str, Any]) -> str:
@@ -145,18 +205,20 @@ def _identity(spec: dict[str, Any]) -> tuple[str, ...]:
 
 DEFINITION = ProviderSpec(
     CADDY_ROUTE_KIND,
-    "A hostname an edge Caddy serves, and where it sends requests.",
+    "A hostname a server's Caddy serves, and where it sends requests.",
     CaddyRouteSpec,
-    ResolvedCaddyRouteSpec,
-    _resolve,
-    actions={"reconcile": applies(automatic=True)},
-    reports={"reconcile": CaddyRouteStatus},
-    label="Caddy route",
+    actions={"reconcile": locked("Nothing to apply. Publish it from Services."), PUBLISH: applies()},
+    reports={PUBLISH: CaddyPublishStatus},
+    label="Proxy host",
+    # Declared only as what a publish acts on, and gone once that ends.
+    declaration_only=True,
+    ends_with=PUBLISH,
     opens_named=True,
     connection_providers=("ssh",),
     facet="proxy",
     hostnames=lambda spec: (spec["domain"],),
     origin=_origin,
+    admits=lambda record: record.admits,
     served_certificate=served_certificate,
     identity=_identity,
     _from_record=lambda record: {
@@ -169,7 +231,7 @@ DEFINITION = ProviderSpec(
         ReadoutRow(
             "Served by",
             "",
-            f"caddy on {spec.get('connection_ref', '') or 'the edge'}",
+            f"caddy on {spec.get('connection_ref', '') or 'the server'}",
             ("connection_ref",),
         ),
         ReadoutRow(
@@ -180,26 +242,38 @@ DEFINITION = ProviderSpec(
         ),
     ),
     record=CaddyRouteRecord,
-    # HQ's file holds only the routes it declares, so a route no declaration
-    # accounts for is in the operator's Caddyfile. Declaring it would write a
-    # second site block for a name the operator's file already serves.
     adoption_gap=(
-        "This route is in the edge's own Caddyfile, which HQ reads and never "
-        "changes. To have HQ serve a name, add a route in HQ."
+        "This route is in the server's own Caddy files, which HQ reads. "
+        "A server that takes its sites from a repository has one published there."
     ),
-    removal_gap=("HQ cannot delete Caddy routes yet, so the edge would keep serving it."),
 )
 DEFINITIONS = (DEFINITION,)
 
 SHARED = (
     SharedValue(
-        "CaddyCertificateDirectory",
-        Annotated[str, Field(max_length=500, pattern=DIRECTORY)],
-        "The directory a Caddy edge loads delivered certificates from: one plain absolute path.",
+        "CaddySiteName",
+        Annotated[str, Field(pattern=FULL_HOSTNAME_PATTERN)],
+        "The hostname a site answers at, as a command or a server's file names it.",
     ),
     SharedValue(
         "CaddyRequestedHost",
         Annotated[str, Field(pattern=REQUESTED_HOST)],
         "An upstream that names the host each request names, with an optional fixed port (the captured group).",
+    ),
+    SharedValue(
+        "CaddySnippet",
+        Annotated[str, Field(pattern=SNIPPET)],
+        "A snippet of a server's Caddyfile, as a site's line imports it.",
+    ),
+    SharedValue(
+        "CaddySiteUpstream",
+        Annotated[str, Field(pattern=SITE_UPSTREAM)],
+        "Where a site's line forwards: a port of the server itself.",
+    ),
+    SharedValue(
+        "CaddySiteNote",
+        Annotated[str, Field(pattern=NOTE)],
+        "The comment kept above a site's line: printable, and with no brace, since Caddy replaces {$VAR} before it "
+        "knows a comment.",
     ),
 )

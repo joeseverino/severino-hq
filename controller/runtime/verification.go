@@ -37,3 +37,29 @@ func RoutesFrom(ctx context.Context) ([]string, error) {
 	asked, err := input.AsRoutesInput()
 	return asked.Routes, err
 }
+
+// PublishFrom is what the operation was asked to publish, nil where it names
+// nothing, which the action refuses.
+func PublishFrom(ctx context.Context) (*PublishInput, error) {
+	input, _ := ctx.Value(inputKey{}).(*Pending_Input)
+	if input == nil {
+		return nil, nil
+	}
+	asked, err := input.AsPublishInput()
+	return &asked, err
+}
+
+type reachedKey struct{}
+
+// WithReached carries what hears each step the action ends to that action.
+func WithReached(ctx context.Context, heard func(status any)) context.Context {
+	return context.WithValue(ctx, reachedKey{}, heard)
+}
+
+// Reached says what the action has done so far, as its report will say it, to
+// whoever watches. Nothing waits on it being heard.
+func Reached(ctx context.Context, status any) {
+	if heard, ok := ctx.Value(reachedKey{}).(func(any)); ok {
+		heard(status)
+	}
+}

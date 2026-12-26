@@ -2,17 +2,20 @@
 carries out: an app update, a Fix or a release of HQ, left at one step."""
 
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 lazy from django.contrib.auth.base_user import AbstractBaseUser
+lazy from django.utils import timezone
 
 lazy from hq.platform.application.action_items import set_aside
 lazy from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
 lazy from hq.platform.application.dashboard import readable_queue
+lazy from hq.platform.application.derivation_testing import frozen
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import example_estate
-lazy from hq.platform.core.example_estate import fix_steps, update_steps
+lazy from hq.platform.core.example_estate import fix_steps, site_steps, update_steps
 
 
 def approved(ended: str, *, paired: bool = False, built: bool = False) -> Callable[[Any], None]:
@@ -151,6 +154,18 @@ def fixing(at: str) -> Callable[[Any], None]:
         updates(owner)
         example_estate.docker.privileged()
         fix_steps.fixing(owner, at)
+
+    return seed
+
+
+def site_left(at: str) -> Callable[[Any], None]:
+    """A minute ago, as ``at`` says, each step as long as one takes: a site published
+    (``site_steps.publishing``), or the edge machine behind its folder in git (``site_steps.stands``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        steps = site_steps.stands if at in site_steps.STANDS else site_steps.publishing
+        with frozen(timezone.now() - timedelta(minutes=1)) as clock:
+            steps(owner, at, passes=clock.shift)
 
     return seed
 

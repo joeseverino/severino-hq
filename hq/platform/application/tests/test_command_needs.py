@@ -8,12 +8,12 @@ from ..capabilities import UndeclaredRefusal
 from ..command_testing import walked
 from ..machines import Machine
 from ..record_errors import PolicyError
+from ..sealed_secrets_testing import SEAL_PUBLIC_KEY
 from .command_examples import EXAMPLES
 from .consent import another_command_writing, pressed
 from .host_only import host_only
 from .procedures import Supply, manifest
 from .test_app_update_approval import APP as UPDATED, applies
-from .test_certificates import SEAL_PUBLIC_KEY
 
 
 @tag("walk")

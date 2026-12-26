@@ -118,9 +118,6 @@ type tlsReading struct {
 
 // observeTLS reads what connectHost serves for domain.
 func (r *Registry) observeTLS(ctx context.Context, domain, connectHost string) (tlsReading, error) {
-	if connectHost == "" {
-		connectHost = domain
-	}
 	der, err := r.TLS.Peer(ctx, domain, connectHost)
 	if err != nil {
 		if isProviderError(err) {
@@ -135,7 +132,12 @@ func (r *Registry) observeTLS(ctx context.Context, domain, connectHost string) (
 	if err != nil {
 		return tlsReading{}, &ProviderError{Message: "TLS read of " + domain + ": certificate unreadable", Err: err}
 	}
-	digest := sha256.Sum256(der)
+	return readingOf(domain, certificate), nil
+}
+
+// readingOf is a certificate as served for domain.
+func readingOf(domain string, certificate *x509.Certificate) tlsReading {
+	digest := sha256.Sum256(certificate.Raw)
 	sans := append([]string{}, certificate.DNSNames...)
 	slices.Sort(sans)
 	return tlsReading{runtime.TLSObservation{
@@ -144,7 +146,7 @@ func (r *Registry) observeTLS(ctx context.Context, domain, connectHost string) (
 		FingerprintSha256: hex.EncodeToString(digest[:]),
 		Issuer:            issuerName(certificate),
 		Sans:              sans,
-	}, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), stamp(certificate.NotBefore)}, nil
+	}, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})), stamp(certificate.NotBefore)}
 }
 
 // issuerName is the issuer's organization, else its common name, as the last

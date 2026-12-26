@@ -138,7 +138,6 @@ executes provider code. Python uses `ast`.
 | Missing, unreadable, malformed or escaped source paths | the classification command fails |
 | Missing Go graph symbols | the classification command fails |
 | Unresolved or unsupported executable patterns | stay in the similarity gate |
-| Typed projection loops over Nginx Proxy Manager's records | stay in the similarity gate |
 
 The inspector is `controller/cmd/structural-inspector`, held by the
 controller's gate like the rest of its module, its own tests among them. The

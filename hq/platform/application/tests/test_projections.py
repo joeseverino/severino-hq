@@ -327,7 +327,7 @@ class OperationProjectionTests(TestCase):
                         "expected_fingerprint_sha256": "expected",
                         "consumers": [
                             {
-                                "consumer": "npm",
+                                "consumer": "caddy",
                                 "domain": "hq.example.com",
                                 "fingerprint_sha256": "observed",
                                 "matches_expected": False,

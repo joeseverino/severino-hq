@@ -35,25 +35,20 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	if _, ok := composeApp(spec.Path); !ok {
 		return Result{}, &ProviderError{Message: spec.Path + " is not an app's Compose file"}
 	}
-	owner, repo, err := githubRepositoryName(spec.Repository)
-	if err != nil {
-		return Result{}, err
-	}
 	if !(&githubRepository{r: r, name: spec.Repository}).optedIn() {
 		return Result{}, proposalRefused(runtime.GitHubProposalRefusalNotPlanned, "HQ's update plan does not name "+spec.Repository+".")
 	}
-	c, err := r.githubConnection("")
+	g, err := r.githubInstalledOn(ctx, spec.Repository)
+	if _, absent := errors.AsType[notInstalled](err); absent {
+		return Result{}, proposalRefused(runtime.GitHubProposalRefusalNotInstalled, err.Error())
+	}
 	if err != nil {
 		return Result{}, err
 	}
-	if _, err := r.githubInstallation(ctx, c, owner, repo); err != nil {
-		if httpStatus(err) == http.StatusNotFound {
-			return Result{}, proposalRefused(runtime.GitHubProposalRefusalNotInstalled, "The GitHub App is not installed on "+spec.Repository+".")
-		}
+	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
 		return Result{}, err
 	}
-	api := r.githubAs(ctx, c, []string{spec.Repository}, githubMergeWrite)
-	open, err := json200(api.PullsListWithResponse(ctx, owner, repo, &githubapi.PullsListParams{State: new(githubapi.PullsListParamsStateOpen), Head: new(owner + ":" + spec.Branch), PerPage: new(1)}))
+	open, err := g.openFrom(ctx, spec.Branch)
 	if err != nil {
 		return Result{}, err
 	}
@@ -61,7 +56,7 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 		status := runtime.GitHubProposalStatus{Number: open[0].Number, HeadSha: open[0].Head.Sha, URL: open[0].HTMLURL}
 		return Result{Status: status, Message: "Already proposed as " + spec.Repository + "#" + strconv.Itoa(status.Number) + "."}, nil
 	}
-	described, err := json200(api.ReposGetWithResponse(ctx, owner, repo))
+	described, err := json200(g.api.ReposGetWithResponse(ctx, g.owner, g.repo))
 	if err != nil {
 		return Result{}, err
 	}
@@ -69,11 +64,11 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	if base == "" || base == spec.Branch {
 		return Result{}, &ProviderError{Message: "a proposed change is never written to " + spec.Repository + "'s default branch"}
 	}
-	head, err := json200(api.ReposGetCommitWithResponse(ctx, owner, repo, base))
+	head, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, base))
 	if err != nil {
 		return Result{}, err
 	}
-	file, err := json200(api.ReposGetContentWithResponse(ctx, owner, repo, spec.Path, &githubapi.ReposGetContentParams{Ref: &head.Sha}))
+	file, err := json200(g.api.ReposGetContentWithResponse(ctx, g.owner, g.repo, spec.Path, &githubapi.ReposGetContentParams{Ref: &head.Sha}))
 	if err != nil {
 		return Result{}, err
 	}
@@ -90,37 +85,74 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	case err != nil:
 		return Result{}, &ProviderError{Message: "HQ could not edit " + spec.Path + ": " + err.Error()}
 	}
-	// The branch starts at the default branch's head, moved there where a
-	// pull request from it was closed, so it holds this one commit alone.
-	_, err = json201(api.GitCreateRefWithResponse(ctx, owner, repo, githubapi.GitCreateRefJSONRequestBody{Ref: "refs/heads/" + spec.Branch, Sha: head.Sha}))
-	if httpStatus(err) == http.StatusUnprocessableEntity {
-		_, err = json200(api.GitUpdateRefWithResponse(ctx, owner, repo, "heads/"+spec.Branch, githubapi.GitUpdateRefJSONRequestBody{Sha: head.Sha, Force: true}))
+	if err := g.branched(ctx, spec.Branch, head.Sha); err != nil {
+		return Result{}, err
 	}
+	commit, err := g.committed(ctx, spec.Branch, head.Sha, spec.Path, edited, spec.Title, "")
 	if err != nil {
 		return Result{}, err
 	}
-	commit := githubapi.ReposCreateOrUpdateFileContentsJSONRequestBody{Message: spec.Title, Content: base64.StdEncoding.EncodeToString(edited), Sha: file.Sha, Branch: spec.Branch}
-	written, err := json200(api.ReposCreateOrUpdateFileContentsWithResponse(ctx, owner, repo, spec.Path, commit))
-	if err != nil {
-		return Result{}, err
-	}
-	// The contents API commits onto whatever heads the branch, so a push
-	// between the reset and the commit would sit under HQ's: its one parent
-	// is the default branch's head, or no pull request opens.
-	if parents := written.Commit.Parents; len(parents) != 1 || parents[0].Sha != head.Sha {
-		return Result{}, &ProviderError{Message: spec.Branch + " moved before HQ's commit landed on it, so HQ opened no pull request."}
-	}
-	opened, err := json201(api.PullsCreateWithResponse(ctx, owner, repo, githubapi.PullsCreateJSONRequestBody{Title: spec.Title, Head: spec.Branch, Base: base, Body: spec.Body}))
+	opened, err := json201(g.create(ctx, spec.Branch, base, spec.Title, spec.Body))
 	if err != nil {
 		return Result{}, err
 	}
 	// The commit as GitHub made it, which HQ merges only while it heads the
 	// pull request: a push to the branch after it is never merged unseen.
-	status := runtime.GitHubProposalStatus{Number: opened.Number, HeadSha: opened.Head.Sha, Committed: written.Commit.Sha, URL: opened.HTMLURL}
+	status := runtime.GitHubProposalStatus{Number: opened.Number, HeadSha: opened.Head.Sha, Committed: commit, URL: opened.HTMLURL}
 	return Result{Changed: true, Status: status, Message: "Proposed as " + spec.Repository + "#" + strconv.Itoa(status.Number) + "."}, nil
 }
 
 // proposalRefused is a refusal whose status names why.
 func proposalRefused(why runtime.GitHubProposalRefusal, message string) error {
 	return &ProviderError{Message: message, Status: runtime.GitHubProposalStatus{Refused: &why}}
+}
+
+// openFrom is the pull request open from branch, if one is.
+func (g *githubRepository) openFrom(ctx context.Context, branch string) ([]githubapi.PullRequestSimple, error) {
+	return json200(g.api.PullsListWithResponse(ctx, g.owner, g.repo, &githubapi.PullsListParams{State: new(githubapi.PullsListParamsStateOpen), Head: new(g.owner + ":" + branch), PerPage: new(1)}))
+}
+
+// branched starts branch at the commit onto, moved there where an earlier
+// change left it, so it holds one change alone.
+func (g *githubRepository) branched(ctx context.Context, branch, onto string) error {
+	_, err := json201(g.api.GitCreateRefWithResponse(ctx, g.owner, g.repo, githubapi.GitCreateRefJSONRequestBody{Ref: "refs/heads/" + branch, Sha: onto}))
+	if httpStatus(err) == http.StatusUnprocessableEntity {
+		_, err = json200(g.api.GitUpdateRefWithResponse(ctx, g.owner, g.repo, "heads/"+branch, githubapi.GitUpdateRefJSONRequestBody{Sha: onto, Force: true}))
+	}
+	return err
+}
+
+// githubCommitMutation is a commit GitHub signs, refused where the branch is
+// not at expectedHeadOid, so a push under it is never built on.
+const githubCommitMutation = `mutation($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) { commit { oid } }
+}`
+
+// committed writes one file on branch as one commit onto the commit onto.
+func (g *githubRepository) committed(ctx context.Context, branch, onto, path string, content []byte, headline, body string) (string, error) {
+	token, err := g.tokenFor(ctx, githubMergeWrite)
+	if err != nil {
+		return "", err
+	}
+	made, unanswered, err := githubQuery[struct {
+		CreateCommitOnBranch struct {
+			Commit struct {
+				Oid string `json:"oid"`
+			} `json:"commit"`
+		} `json:"createCommitOnBranch"`
+	}](ctx, g.r, token, githubCommitMutation, map[string]any{"input": map[string]any{
+		"branch":          map[string]string{"repositoryNameWithOwner": g.name, "branchName": branch},
+		"expectedHeadOid": onto,
+		"message":         map[string]string{"headline": headline, "body": body},
+		"fileChanges":     map[string]any{"additions": []map[string]string{{"path": path, "contents": base64.StdEncoding.EncodeToString(content)}}},
+	}}, "commit")
+	commit := made.CreateCommitOnBranch.Commit.Oid
+	if err == nil && (len(unanswered) > 0 || commit == "") {
+		err = githubUnread("commit on "+branch, unanswered)
+	}
+	return commit, err
+}
+
+func (g *githubRepository) create(ctx context.Context, branch, base, title, body string) (*githubapi.PullsCreateReply, error) {
+	return g.api.PullsCreateWithResponse(ctx, g.owner, g.repo, githubapi.PullsCreateJSONRequestBody{Title: title, Head: branch, Base: base, Body: body})
 }

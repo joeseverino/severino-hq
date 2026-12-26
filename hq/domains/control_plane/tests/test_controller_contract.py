@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 from unittest.mock import patch
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -20,14 +20,11 @@ from hq.domains.control_plane.bridge_actions import DECLARED
 from hq.domains.control_plane.bridge_contract import contract
 from hq.domains.control_plane.models import DashboardConfiguration, OperationRequest
 from hq.platform.application import reading_due
-from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
 from hq.platform.application.glance import panel_specs
-from hq.platform.application.infrastructure import managed
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.resource_operations import OperationCommand, request_lifecycle
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
-from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_certificate
 from hq.platform.core.testing import declare, managing_everything
 
 from . import bridge_client
@@ -99,7 +96,6 @@ class PayloadTests(TestCase):
             self.assertEqual([name for name, _ in ran], [action])
 
 
-@override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
 class AnswerTests(TestCase):
     """Each call goes through ``bridge_client.call``, which holds the answer to the action's own type."""
 
@@ -110,14 +106,6 @@ class AnswerTests(TestCase):
         reading_due.ask_once("nws.forecast", point, timezone.now())
         declare_targets()
         certificate = declare("example-wildcard", "tls.certificate", certificate_spec())
-        declare("example-uploaded", "tls.uploaded_certificate", {"certificate_name": "example", "install_on": ["edge"]})
-        fullchain, private_key = a_certificate("app.example.com")
-        store_certificate(
-            UploadCertificateCommand(fullchain=fullchain, private_key=private_key),
-            principal=cli_principal(),
-            current=managed().record("example-uploaded"),
-        )
-        OperationRequest.objects.all().delete()
         renewal = {"capability": ["tls.certificate:renew"]}
         self.assertIsNone(bridge_client.call("claim", controller_id="example", **renewal)["operation"])
         request_lifecycle(
@@ -130,7 +118,6 @@ class AnswerTests(TestCase):
         asked: dict[str, dict[str, Any]] = {
             "claim": {"controller_id": "example", **renewal},
             "export": {"resource": certificate.key},
-            "material": {"resource": "example-uploaded"},
             "job": {"name": "sessions.clear"},
             "waiting": {"app": bridge_client.worker(), "profile": ["example.change"]},
             "events": {"app": bridge_client.events()},

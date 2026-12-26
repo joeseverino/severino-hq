@@ -19,12 +19,14 @@ func TestKeywordReadsWhatTheContractStates(t *testing.T) {
 // A keyword the contract does not state is an error, so nothing derived from
 // it can pass by being empty.
 func TestKeywordFailsClosed(t *testing.T) {
+	// Each case below but the first asks this of a schema that exists.
+	MustPattern("CaddyRouteSpec", "properties", "domain")
 	for name, path := range map[string][]string{
 		"no such schema":   {"NoSuchSchema", "pattern"},
-		"no such keyword":  {"CaddyRouteInFile", "properties", "domain", "default"},
-		"not a string":     {"CaddyRouteInFile", "properties", "domain", "maxLength"},
-		"not an object":    {"CaddyRouteInFile", "type", "pattern"},
-		"an object itself": {"CaddyRouteInFile", "properties"},
+		"no such keyword":  {"CaddyRouteSpec", "properties", "domain", "default"},
+		"not a string":     {"CaddyRouteSpec", "properties", "domain", "maxLength"},
+		"not an object":    {"CaddyRouteSpec", "type", "pattern"},
+		"an object itself": {"CaddyRouteSpec", "properties"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if value, err := Keyword(path[0], path[1:]...); err == nil {
@@ -38,13 +40,13 @@ func TestKeywordFailsClosed(t *testing.T) {
 			MustKeyword(path[0], path[1:]...)
 		})
 	}
-	if limit, err := Limit("CaddyRouteInFile", "properties", "domain", "pattern"); err == nil {
+	if limit, err := Limit("CaddyRouteSpec", "properties", "domain", "pattern"); err == nil {
 		t.Errorf("a pattern read as the limit %d", limit)
 	}
 	if limit := MustLimit("AnalyticsRow", "properties", "value", "maxLength"); limit <= 0 {
 		t.Errorf("limit = %d", limit)
 	}
-	if prefixes, err := Prefixes("CaddyRouteInFile", "properties", "domain", "pattern"); err == nil {
+	if prefixes, err := Prefixes("CaddyRouteSpec", "properties", "domain", "pattern"); err == nil {
 		t.Errorf("a pattern read as the ranges %v", prefixes)
 	}
 	if prefixes, err := Prefixes("TLSConsumerKind", "enum"); err == nil {

@@ -9,10 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"mime/multipart"
 	"net"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"os"
 	"strings"
@@ -55,43 +53,6 @@ func NewHTTPClient(roots *x509.CertPool) *HTTPClient {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	return &HTTPClient{Transport: repeating{transport}, Timeout: DefaultRequestTimeout}
-}
-
-// MultipartFile is one part of a multipart/form-data upload.
-type MultipartFile struct {
-	Field    string
-	Filename string
-	Content  []byte
-}
-
-// Multipart is a request payload sent as multipart/form-data, in part order.
-type Multipart []MultipartFile
-
-// partContentType is what each part declares: every upload here is PEM.
-const partContentType = "application/x-pem-file"
-
-// Encode writes the parts with mime/multipart, which quotes a field name or
-// filename that could otherwise end its header, and returns the body and its
-// content type.
-func (m Multipart) Encode() ([]byte, string, error) {
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	for _, file := range m {
-		header := textproto.MIMEHeader{}
-		header.Set("Content-Disposition", multipart.FileContentDisposition(file.Field, file.Filename))
-		header.Set("Content-Type", partContentType)
-		part, err := writer.CreatePart(header)
-		if err != nil {
-			return nil, "", err
-		}
-		if _, err := part.Write(file.Content); err != nil {
-			return nil, "", err
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return nil, "", err
-	}
-	return body.Bytes(), writer.FormDataContentType(), nil
 }
 
 // learnCredential learns the credential a request header carries: every
@@ -182,12 +143,6 @@ func (h *HTTPClient) Exchange(ctx context.Context, address, method string, heade
 	contentType := "application/json"
 	if payload != nil {
 		switch p := payload.(type) {
-		case Multipart:
-			var err error
-			body, contentType, err = p.Encode()
-			if err != nil {
-				return Answer{}, &ProviderError{Message: "the request could not be encoded"}
-			}
 		case url.Values:
 			body = []byte(p.Encode())
 			contentType = "application/x-www-form-urlencoded"
@@ -213,11 +168,7 @@ func (h *HTTPClient) Exchange(ctx context.Context, address, method string, heade
 	if payload != nil && request.Header.Get("Content-Type") == "" {
 		request.Header.Set("Content-Type", contentType)
 	}
-	timeout := cmp.Or(h.Timeout, DefaultRequestTimeout)
-	if strings.HasPrefix(request.Header.Get("Content-Type"), "multipart/form-data") {
-		timeout = MultipartTimeout
-	}
-	client := &http.Client{Transport: h.Transport, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+	client := &http.Client{Transport: h.Transport, Timeout: cmp.Or(h.Timeout, DefaultRequestTimeout), CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return &ProviderError{Message: "the service redirected too many times", Failure: FailureClassAddress}
 		}

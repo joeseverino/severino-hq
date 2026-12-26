@@ -5,6 +5,15 @@ from hq.platform.application.app_update_approval import APPLY, APPROVE
 from hq.platform.application.app_update_open import FIX, OPEN
 from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
+from hq.platform.application.site_publish import (
+    AGAIN,
+    APPROVE as APPROVE_CADDYFILE,
+    LOAD,
+    PUBLISH,
+    REMOVE,
+    REVIEW,
+    UNDO,
+)
 from hq.platform.core.writes import CommandPress
 
 from . import (
@@ -17,6 +26,7 @@ from . import (
     playbook_views,
     resource_form_views,
     service_views,
+    site_views,
     tool_views,
     topology_views,
     views,
@@ -77,6 +87,32 @@ urlpatterns = [
         name="service_move",
     ),
     # Before <str:hostname>, which would otherwise swallow "new" as a name.
+    path("services/publish/", site_views.SitePublishView.as_view(), name="site_publish"),
+    path(
+        "services/publish/again/",
+        site_views.SiteAsk.as_view(submits=PUBLISH, variants=(UNDO, AGAIN), asks="Publish {} again?"),
+        name="site_press",
+    ),
+    path(
+        "services/remove/",
+        site_views.SiteAsk.as_view(submits=REMOVE, variants=("", UNDO, AGAIN), asks="Remove {}?"),
+        name="site_remove",
+    ),
+    path(
+        "services/sites/<str:server>/load/",
+        site_views.SitePress.as_view(submits=LOAD),
+        name="sites_load",
+    ),
+    path(
+        "services/caddyfile/<str:server>/<str:caddyfile>/approve/",
+        site_views.SiteAsk.as_view(
+            submits=APPROVE_CADDYFILE,
+            variants=("", REVIEW),
+            asks="Approve {}'s Caddyfile?",
+            note="Approve has the server load it, with every site that waits on it. To say no, revert it in git.",
+        ),
+        name="caddyfile_approve",
+    ),
     path("services/new/", service_views.ServiceStartView.as_view(), name="service_start"),
     path("new/", resource_form_views.ResourceFormView.as_view(submits=CREATE_CAPABILITY), name="create"),
     path("services/<str:hostname>/", service_views.ServiceDetailView.as_view(), name="service"),
@@ -123,11 +159,6 @@ urlpatterns = [
     path("<slug:key>/", views.InfrastructureDetailView.as_view(), name="detail"),
     path("<slug:key>/edit/", resource_form_views.ResourceFormView.as_view(submits=UPDATE_CAPABILITY), name="edit"),
     path("<slug:key>/remove/", views.ResourceRemoveView.as_view(), name="remove"),
-    path(
-        "<slug:key>/certificate/",
-        resource_form_views.CertificateUploadView.as_view(),
-        name="upload_certificate",
-    ),
     path(
         "<slug:key>/reconcile/",
         views.OperationView.as_view(action=OperationRequest.Action.RECONCILE),

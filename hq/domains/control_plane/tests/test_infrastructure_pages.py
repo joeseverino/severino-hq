@@ -26,7 +26,7 @@ from hq.platform.core.testing import READER, claimed, connection, declare, manag
 from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.cloudflare import _dns_record_readout
 from ..providers import validate_spec
-from .certificate_cases import certificate_spec
+from .certificate_cases import certificate_spec, declare_targets
 
 ON_BOX = {"host": "example-box", "host_address": "192.0.2.10", "connection_ref": "example-portainer"}
 MARK = "Mark as intended"
@@ -67,11 +67,22 @@ class CertificatePageTests(TestCase):
         self.assertIn(download.request["PATH_INFO"], hrefs(self.page()))
         self.assertIn("attachment", download["Content-Disposition"])
 
+    def test_a_server_whose_caddy_is_not_running_is_named_as_not_serving_yet(self):
+        managing_everything()
+        declare_targets()
+        self.resource.status = certificate_served(not_running=["edge-caddy"])
+        self.resource.save(update_fields=("status",))
+
+        self.assertIn("edge-caddy", text(self.page()))
+        # Nor as checked at its name, where something else may answer.
+        read = get_resource(INFRASTRUCTURE, self.resource.key, principal=READER)
+        self.assertEqual(set(read["checked"]), {"a-shared-host"})
+
     def test_history_names_each_consumer_that_serves_another_certificate_and_none_that_gave_no_answer(self):
-        served = {"consumer": "npm", "domain": "hq.example.test", "fingerprint_sha256": "observed"}
+        served = {"consumer": "caddy", "domain": "hq.example.test", "fingerprint_sha256": "observed"}
         for state, consumer, affected in (
             (OperationRequest.State.SUCCEEDED, served, []),
-            (OperationRequest.State.FAILED, served | {"matches_expected": False}, [("npm", "hq.example.test")]),
+            (OperationRequest.State.FAILED, served | {"matches_expected": False}, [("caddy", "hq.example.test")]),
         ):
             with self.subTest(state=state):
                 OperationRequest.objects.all().delete()
@@ -106,30 +117,21 @@ class CertificatePageTests(TestCase):
 
 
 class PageTests(TestCase):
-    def test_a_proxy_names_the_machine_it_runs_on_and_the_one_it_forwards_to(self):
+    def test_a_record_names_the_machine_its_provider_runs_on_and_the_one_it_leads_to(self):
         declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.9"]})
         declare("app-server", "machine", {"name": "app-server", "addresses": ["192.0.2.10"]})
         declare("a-controller", "machine", {"name": "a-controller", "addresses": ["192.0.2.11"]})
-        proxy = declare(
-            "an-app-proxy",
-            "npm.proxy_host",
-            {
-                "domain_names": ["app.example.test"],
-                "forward_scheme": "http",
-                "forward_host": "192.0.2.10",
-                "forward_port": 8000,
-            },
-        )
+        rewrite = declare("an-app-dns", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"})
 
         for endpoint, runs_on in (
-            ("https://192.0.2.9:81", "example-host"),
+            ("https://192.0.2.9:3000", "example-host"),
             # Loopback is the machine of the controller that reads through it.
-            ("http://127.0.0.1:81", "a-controller"),
+            ("http://127.0.0.1:3000", "a-controller"),
         ):
             with self.subTest(endpoint):
-                connection("npm", "an-npm", controller_id="a-controller", endpoint=endpoint)
+                connection("adguard", "an-adguard", controller_id="a-controller", endpoint=endpoint)
 
-                read = get_resource(INFRASTRUCTURE, proxy.key, principal=READER)
+                read = get_resource(INFRASTRUCTURE, rewrite.key, principal=READER)
 
                 named = {edge: read[edge]["name"] for edge in ("provider_machine", "origin_machine")}
                 self.assertEqual(named, {"provider_machine": runs_on, "origin_machine": "app-server"})
@@ -228,7 +230,7 @@ class ToolsTests(TestCase):
         page = self.client.get(reverse("control_plane:tools"), {"name": "not a name"})
         (field,) = select(page, "name", "name")
         self.assertEqual(field.attrs["aria-invalid"], "true")
-        self.assertContains(page, "Is not in the expected format.", count=1)
+        self.assertContains(page, "Write it like example.com.", count=1)
 
 
 class DeclaredShapeTests(SimpleTestCase):

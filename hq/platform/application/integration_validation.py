@@ -63,6 +63,7 @@ VERBS = frozenset(
         "list",
         "move",
         "open",
+        "publish",
         "read",
         "reconcile",
         "reconnect",

@@ -40,7 +40,7 @@ from hq.platform.application.moments import (
 )
 from hq.platform.application.money import money as _money
 from hq.platform.application.page_parts import href
-from hq.platform.application.printable import SEAM, admitted, format_html, name_html, printed
+from hq.platform.application.printable import SEAM, admitted, code_html, format_html, name_html, printed
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, Fact
@@ -532,12 +532,7 @@ def code_spans(value: object) -> SafeString:
     )
 
 
-@register.filter
-def seamed(text: str) -> SafeString:
-    """Text to paste: one word (an address, an id) breaks as a name does,
-    several between themselves, so a flag or a path stays whole."""
-
-    return printed(text) if " " in text else name_html(text)
+register.filter("seamed", code_html)
 
 
 @register.filter
@@ -552,7 +547,7 @@ def readout(value: object) -> SafeString:
     shown = admitted(value)
     text = shown if isinstance(shown, str) else str(shown)
     if reads_as_code(text):
-        return format_html("<code>{}</code>", name_html(text))
+        return format_html("<code>{}</code>", code_html(text))
     return conditional_escape(text)
 
 

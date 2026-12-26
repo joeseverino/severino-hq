@@ -89,6 +89,13 @@ SEAM = re.compile(
 )
 
 
+def code_html(text: str) -> SafeString:
+    """Text a reader copies: one word (an address, an id) breaks as a name
+    does, several between themselves, so a flag, a path or a hostname stays whole."""
+
+    return printed(text) if " " in text else name_html(text)
+
+
 def name_html(name: object) -> SafeString:
     """A name as a page prints it, with a place for a line to break
     (``<wbr>``) at each ``SEAM`` inside it. The shared

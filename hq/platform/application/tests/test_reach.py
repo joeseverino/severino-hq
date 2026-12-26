@@ -52,34 +52,8 @@ class PublicLabelTests(SimpleTestCase):
             )
 
 
-# The access list the controller reads off a proxy host (``NPMAccessPolicy``):
-# the tailnet's two ranges allowed, everyone else refused.
-TAILNET_LIST = {
-    "name": "tailnet only",
-    "satisfy_any": False,
-    "pass_auth": False,
-    "authorization_count": 0,
-    "implicit_deny": True,
-    "clients": [
-        {"directive": "allow", "address": "100.64.0.0/10"},
-        {"directive": "allow", "address": "fd7a:115c:a1e0::/48"},
-    ],
-}
-
-
-def proxy_host(name, **access):
-    return {
-        "domain_names": [name],
-        "forward_scheme": "http",
-        "forward_host": "127.0.0.1",
-        "forward_port": 8000,
-        "connection_ref": "example-npm",
-        **access,
-    }
-
-
 @PUBLIC_RANGE
-class AccessListReachTests(TestCase):
+class AdmittedReachTests(TestCase):
     """Reach never names a wider audience than the proxy in front admits."""
 
     def setUp(self):
@@ -90,54 +64,40 @@ class AccessListReachTests(TestCase):
         )
         store("cloudflare.dns_record", record("shop.example.com", "A", "198.51.100.20", proxied=False))
 
-    def reach(self, hostname, *hosts):
-        store("npm.proxy_host", *hosts)
-        with projection_scope():
-            return exposure_of_name(hostname).reach
-
-    def test_a_list_that_was_read_narrows_the_answer_and_nothing_else_does(self):
+    def test_ranges_that_were_read_narrow_the_answer_and_nothing_else_does(self):
         from ..reach import LOCAL_NETWORK
 
         home, shop = "home.example.com", "shop.example.com"
-        password = {**TAILNET_LIST, "satisfy_any": True, "authorization_count": 1}
-        for case, name, access, narrowed in (
-            ("a private answer", home, {"access_list_id": 1, "access_policy": TAILNET_LIST}, True),
-            ("a public answer", shop, {"access_list_id": 1, "access_policy": TAILNET_LIST}, True),
-            ("no list", home, {}, False),
-            ("rules not read", home, {"access_list_id": 1}, False),
-            ("a password admits anyone", home, {"access_list_id": 1, "access_policy": password}, False),
+        tailnet = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"]
+        for case, name, admits, narrowed in (
+            ("a private answer", home, tailnet, True),
+            ("a public answer", shop, tailnet, True),
+            ("every address", home, ["0.0.0.0/0", "::/0"], False),
+            ("not read", home, None, False),
         ):
             with self.subTest(case):
-                found = self.reach(name, proxy_host(name, **access))
+                store("caddy.route", {"connection_ref": "example-ssh", "domain": name, "admits": admits})
+                with projection_scope():
+                    found = exposure_of_name(name).reach
                 if narrowed:
                     # The detail says what narrowed it, never that the answer was a tailnet address.
                     self.assertEqual((found.id, found.label), ("tailnet", "Tailnet only"))
-                    self.assertIn("access list", found.detail)
+                    self.assertIn("proxy", found.detail)
                 else:
                     self.assertEqual(found, LOCAL_NETWORK)
 
 
 class AdmittedNetworkTests(SimpleTestCase):
-    def policy(self, rules, **fields):
-        from hq.domains.control_plane.provider_adapters.contracts import IngressPolicy
-
-        defaults = {"implicit_deny": False, "satisfy_any": False, "authorizations": 0}
-        return IngressPolicy(("app.example.com",), restricted=True, rules=tuple(rules), **{**defaults, **fields})
-
-    def test_the_widest_range_allowed_before_everyone_else_is_refused(self):
+    def test_the_widest_range_admitted_names_the_network(self):
         from ..reach import admitted_network
 
-        for rules, expected in (
-            ((("allow", "100.64.0.7"), ("allow", "10.0.0.0/24"), ("deny", "all")), "network"),
-            ((("allow", "100.64.0.0/10"), ("allow", "all")), ""),
-            # The first match decides: an allow after "deny all" admits nobody.
-            ((("allow", "100.64.0.0/10"), ("deny", "all"), ("allow", "all")), "tailnet"),
-            # Without a refusal of everyone else, everyone else gets in.
-            ((("allow", "100.64.0.0/10"),), ""),
-            # A list that admits nobody names no audience.
-            ((("deny", "all"),), ""),
+        for admits, expected in (
+            (("100.64.0.7", "10.0.0.0/24"), "network"),
+            (("100.64.0.0/10", "0.0.0.0/0"), ""),
+            # The proxy's own machine is no wider audience than the tailnet.
+            (("127.0.0.0/8", "100.64.0.0/10"), "tailnet"),
+            # One that admits nobody names no audience.
+            ((), ""),
         ):
-            with self.subTest(rules=rules):
-                self.assertEqual(admitted_network(self.policy(rules)), expected)
-        uncounted = self.policy((("allow", "100.64.0.0/10"), ("deny", "all")), satisfy_any=True, authorizations=None)
-        self.assertEqual(admitted_network(uncounted), "")
+            with self.subTest(admits=admits):
+                self.assertEqual(admitted_network(admits), expected)

@@ -1,4 +1,4 @@
-"""What the operator declared about each name.
+"""What the operator declared about each name, in HQ or in the files of a proxy HQ reads.
 
 ``declared_names`` says what stands at a name: its origin, its aliases and the
 certificates that cover it. ``declarations`` adds the claim each declaration
@@ -19,6 +19,7 @@ from .infrastructure import enabled_resources, resolved_spec, resource_health
 from .projection import projected
 from .resource_context import HealthPart
 from .whereabouts import Origin
+lazy from .facts import routes_read
 lazy from .resource_capabilities import offered_changes
 
 if TYPE_CHECKING:
@@ -71,23 +72,18 @@ class Claim:
 
 
 class DeclaredNames(NamedTuple):
-    """What the enabled declarations say stands at each name."""
+    """What the enabled declarations, and the routes HQ only reads, say stands at each name."""
 
     # Each declaration with the names it answers for, or covers.
     rows: tuple[tuple[ManagedResource, ProviderSpec, tuple[str, ...]], ...]
+    # Every name a declaration answers for or a route HQ reads serves.
+    names: tuple[str, ...]
     # Where each name is served. An alias has none: its target does.
     origins: dict[str, str]
     aliases: dict[str, str]
     # How a page says it knows: an origin an ingress declared forwards, an
     # origin a record implied simply answers.
     routed: frozenset[str]
-    # The certificate declarations each name's ingress serves it with.
-    served_with: dict[str, set[str]]
-
-    def origin(self, hostname: str) -> str:
-        """Where ``hostname`` is served, an alias where its target is."""
-
-        return self.origins.get(self.aliases.get(hostname, hostname), "")
 
     def covering(self, hostname: str) -> tuple[str, ...]:
         """The keys of the certificates that cover ``hostname``, wildcards included."""
@@ -97,13 +93,6 @@ class DeclaredNames(NamedTuple):
             for resource, provider, names in self.rows
             if provider.covers and certificate_covers(hostname, names)
         )
-
-    def serving(self, hostname: str) -> tuple[str, ...]:
-        """Those it is served with. Where the ingress names the certificate it
-        serves, only that one applies: covering the name is not serving it."""
-
-        named = self.served_with.get(hostname)
-        return tuple(key for key in self.covering(hostname) if not named or key in named)
 
 
 @projected
@@ -116,7 +105,6 @@ def declared_names() -> DeclaredNames:
     # Routed wins, resolved fills the gaps, whatever order the rows arrive in.
     routed: dict[str, str] = {}
     resolved: dict[str, str] = {}
-    served_with: dict[str, set[str]] = {}
     for resource in enabled_resources():
         provider = PROVIDERS.get(resource.kind)
         if provider is None or not provider.facet or provider.hostnames is None:
@@ -126,28 +114,31 @@ def declared_names() -> DeclaredNames:
         read = read_spec(resource.kind, resolved_spec(resource), partial(_read_declaration, provider))
         if read is None:
             continue
-        hostnames, origin, certificate = read
+        hostnames, origin = read
         rows.append((resource, provider, hostnames))
         rank = routed if origin_is_authoritative(provider) else resolved
         for hostname in () if provider.covers else hostnames:
             if origin:
                 rank.setdefault(hostname, origin)
-            if certificate:
-                served_with.setdefault(hostname, set()).add(certificate)
+    served: list[str] = []
+    for provider, spec in routes_read():
+        hostnames, origin = _read_declaration(provider, spec)
+        served += hostnames
+        routed |= {name: origin for name in hostnames if origin and name not in routed}
     origins = {**resolved, **routed}
-    named = dict.fromkeys(name for _, provider, names in rows if not provider.covers for name in names)
+    named = dict.fromkeys([name for _, provider, names in rows if not provider.covers for name in names] + served)
     aliases = _aliases(named, origins)
     return DeclaredNames(
         tuple(rows),
+        tuple(named),
         {name: origin for name, origin in origins.items() if name not in aliases},
         aliases,
         frozenset(routed),
-        served_with,
     )
 
 
-def _read_declaration(provider: ProviderSpec, spec: dict[str, Any]) -> tuple[tuple[str, ...], str, str]:
-    """``(hostnames, origin, certificate)``."""
+def _read_declaration(provider: ProviderSpec, spec: dict[str, Any]) -> tuple[tuple[str, ...], str]:
+    """``(hostnames, origin)``."""
 
     # Filtered once here: whether a name can be answered at is a property
     # of the name, not of the provider that published it.
@@ -155,7 +146,6 @@ def _read_declaration(provider: ProviderSpec, spec: dict[str, Any]) -> tuple[tup
     return (
         tuple(name for name in names if names_a_host(name)),
         provider.origin(spec) if provider.origin else "",
-        provider.certificate(spec) if provider.certificate else "",
     )
 
 
@@ -190,6 +180,9 @@ def declarations() -> Declarations:
                 found.alias_claims.setdefault(target, []).append((hostname, claim))
             else:
                 found.declared.setdefault(hostname, {}).setdefault(provider.facet, []).append(claim)
+    for hostname in names.names:
+        if hostname not in names.aliases:
+            found.declared.setdefault(hostname, {})
     return found
 
 

@@ -17,7 +17,15 @@ from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
-from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationLease, OperationRequest
+from hq.domains.control_plane.models import (
+    TAKES_ITS_TURN,
+    UNENDED,
+    Applied,
+    ManagedResource,
+    OperationHost,
+    OperationLease,
+    OperationRequest,
+)
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
@@ -46,7 +54,6 @@ from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
-lazy from . import uploads
 lazy from .approvals import baseline_of
 lazy from .automation_runs import read_moved
 lazy from .capabilities import Consent, Consented, capability_words, consent
@@ -58,7 +65,6 @@ lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
-lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
 lazy from .run_evidence import RUN_EVENTS, STATED, run_said
@@ -310,13 +316,20 @@ def enqueue(
     resource, fields = prepare()
     if action == OperationRequest.Action.RUN:
         waiting = _run_waiting(resource, fields, once, flow)
-    elif (waiting := answering([(resource, action, key)]).get(key)) is None:
-        _supersede(resource.operations.filter(action=action), SUPERSEDED)
+    else:
+        waiting = answering([(resource, action, key)]).get(key)
+        # Work asked with another input is another ask, never answered with this one's.
+        if waiting is not None and _carried(waiting.input) != _carried(fields["input"]):
+            waiting = None
+        if waiting is None:
+            _supersede(resource.operations.filter(action=action), SUPERSEDED)
     if waiting is not None:
         return waiting, False
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
+    if created and action == OperationRequest.Action.PUBLISH:
+        OperationHost.objects.create(operation=operation, host=operation.input["server"])
     if created and filed:
         file_in(operation, flow)
     return operation, created
@@ -432,14 +445,16 @@ def call_off(operation: OperationRequest) -> None:
 
 
 def ring_next_run(ended: OperationRequest) -> None:
-    """Ring the playbook worker as the run ``ended`` leaves its playbook and
-    machines free, where another waits: the host asks which profiles have work
-    once a pass, so the pass under way starts no worker for one that another
+    """Ring whoever takes the work that waits as the run ``ended`` leaves its
+    playbook and machines free: the host asks which profiles have work once a
+    pass, so the pass under way starts no worker for one that another
     profile's run held."""
 
-    waiting = OperationRequest.objects.filter(action=OperationRequest.Action.RUN, state=OperationRequest.State.QUEUED)
-    if ended.action == OperationRequest.Action.RUN and waiting.exists():
-        ask(doorbell="automation")
+    if ended.action not in TAKES_ITS_TURN:
+        return
+    waiting = OperationRequest.objects.filter(action__in=TAKES_ITS_TURN, state=OperationRequest.State.QUEUED)
+    for action in waiting.values_list("action", flat=True).distinct():
+        ask(doorbell="automation" if action == OperationRequest.Action.RUN else "controller")
 
 
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
@@ -518,6 +533,10 @@ def _run_waiting(
     )
 
 
+def _carried(asked: dict[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in asked.items() if name not in ("generation", REPLACES)}
+
+
 def _same(one: dict[str, Any], other: dict[str, Any], *names: str) -> bool:
     return all(one.get(name) == other.get(name) for name in names)
 
@@ -560,7 +579,13 @@ def _queue_operation(
         once=once,
         flow=flow or given.filed,
     )
-    said = requested(capability_words(ACTION_CAPABILITY[action]), resource.key, again=not queued)
+    # A publish is called by what it changes: its record is gone once it ends.
+    words = (
+        (operation.title,)
+        if action == OperationRequest.Action.PUBLISH
+        else (capability_words(ACTION_CAPABILITY[action]), resource.key)
+    )
+    said = requested(*words, again=not queued)
     if not queued:
         return operation_asked(operation, queued=False, message=said)
     # Every operation a person or credential asks for is created here, a
@@ -783,31 +808,8 @@ def request_lifecycle(
     return result
 
 
-@dataclass(frozen=True, slots=True)
-class Supervision:
-    """The systemd unit that runs a container, as its label was last read."""
-
-    unit: str
-    # Whether HQ reaches the unit: only on the machine HQ runs on.
-    reachable: bool
-
-
-def supervision(resource: ManagedResource) -> Supervision | None:
-    """The unit that runs the container a declaration names, or None for a
-    container no unit runs (or one not read yet)."""
-
-    spec = resource.spec or {}
-    context = container_context(str(spec.get("host", "")), str(spec.get("name", "")))
-    running, machine = context.get("running"), context.get("machine")
-    if running is None or not running.unit:
-        return None
-    return Supervision(unit=running.unit, reachable=machine is not None and machine.runs_hq)
-
-
 # The variant of reconcile that a record only reporting on itself offers: reading it again.
 READS_AGAIN = "reads_again"
-# Sets a proxy's body limit to the largest request HQ takes (``lets_uploads_through``).
-ALLOW_UPLOADS = "infrastructure.resource.uploads.allow"
 
 # The capability that asks for each verb, so a page asks for one by its verb
 # and runs it through the capability runner like every other caller. A run is
@@ -824,11 +826,16 @@ ACTION_CAPABILITY: dict[OperationRequest.Action, str] = {
     OperationRequest.Action.APPROVE_ROUTES: "tailnet.routes.approve",
     OperationRequest.Action.MERGE: "app_update.approve",
     OperationRequest.Action.PROPOSE: "container.hardening.apply",
+    OperationRequest.Action.PUBLISH: "service.publish",
 }
 # The verbs whose press follows the operation it asked for (``asks.operation_ask``)
 # until the read its end asks for is in (``controller._read_back``). A merge,
-# and the proposal of a pull request, are followed by its update's own steps.
-FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE, OperationRequest.Action.PROPOSE}
+# a proposed pull request and a published site are followed by their own steps.
+FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {
+    OperationRequest.Action.MERGE,
+    OperationRequest.Action.PROPOSE,
+    OperationRequest.Action.PUBLISH,
+}
 # The verb each followed command asks for.
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 
@@ -898,22 +905,6 @@ def accept_observed(
         current=resource,
     )
     return {**result, "reason": command.reason}
-
-
-def lets_uploads_through(_command: object, current: ManagedResource) -> Change:
-    """The body limit of a proxy in front of HQ as the largest request HQ
-    takes, derived from every file field composed (``uploads``), so an upload
-    HQ accepts is never refused by the proxy in front of it."""
-
-    limit = uploads.refuses_over(current)
-    if limit is None:
-        raise PolicyError("This record is no proxy in front of HQ.")
-    spec = {**current.spec, **({PROVIDERS[current.kind].body_limit: uploads.proxy_body_mib()} if limit else {})}
-    return Change(
-        kind=current.kind,
-        key=current.key,
-        declares=(Declaration(kind=current.kind, key=current.key, spec=spec, enabled=current.enabled, was=current),),
-    )
 
 
 @transaction.atomic

@@ -1,9 +1,8 @@
 from datetime import timedelta
 
 from ...decisions import Doing
-from ...report_testing import refused_part
 from ...tone import Tone
-from . import Ago, Example, Examples, Raised, Says, stored
+from . import Ago, Example, Examples, Raised, Says
 
 EDGE = "cloudflare.edge_certificate"
 
@@ -25,18 +24,6 @@ def edge(days: float, *hosts: str, authority: str = "lets_encrypt", ref: str = "
 
 def edges(*records: dict, raises: tuple[Says, ...] = ()) -> Example:
     return Example(readings={EDGE: records}, raises=raises)
-
-
-def npm(number: int, provider: str) -> dict:
-    return {
-        "connection_ref": "example-npm",
-        "id": number,
-        "name": "lapsed.example.com",
-        "provider": provider,
-        "domains": ["lapsed.example.com"],
-        "expires_on": Ago(timedelta(days=3, hours=12 - number)),
-        "serves": [],
-    }
 
 
 EXAMPLES = (
@@ -90,30 +77,6 @@ EXAMPLES = (
                 raises=(
                     Raised("Edge certificate example.com in example-cf-a expires in 5\xa0days", severity=Tone.SERIOUS),
                     Raised("Edge certificate example.com in example-cf-b expires in 5\xa0days", severity=Tone.SERIOUS),
-                ),
-            ),
-            # One issued and one uploaded, told apart by how each came.
-            Example(
-                readings={"npm.certificate": (npm(1, "letsencrypt"), npm(2, "other"))},
-                raises=(
-                    "NPM certificate lapsed.example.com from Let's Encrypt expired 4\xa0days ago",
-                    "Uploaded NPM certificate lapsed.example.com expired 4\xa0days ago",
-                ),
-            ),
-            # One whose uses were refused may serve a name, so it is no less urgent.
-            Example(
-                readings={
-                    "npm.certificate": stored(
-                        npm(1, "letsencrypt"),
-                        refused_parts=[refused_part("proxy_hosts", connection_ref="example-npm", reason="Timed out")],
-                    )
-                },
-                raises=(
-                    Raised(
-                        "NPM certificate lapsed.example.com expired 4\xa0days ago",
-                        severity=Tone.SERIOUS,
-                        gist="What it serves was not read.",
-                    ),
                 ),
             ),
         ),

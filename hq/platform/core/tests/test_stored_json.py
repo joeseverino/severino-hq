@@ -28,19 +28,19 @@ class StoredValuesTests(TestCase):
     def test_a_stored_value_its_shape_refuses_is_named_by_its_row_and_field(self):
         with throwaway_media(), seeds.built("standard"):
             catalog = AdoptedCatalog.objects.order_by("-id").first()
-            proxy = ManagedResource.objects.filter(kind="npm.proxy_host").first()
+            rewrite = ManagedResource.objects.filter(kind="adguard.rewrite").first()
             # Fields the catalog's shape retired, and a reconcile's report where a sweep's belongs.
             stored = [{**procedure, "compose_updates": True, "compose_images": []} for procedure in catalog.procedures]
             AdoptedCatalog.objects.filter(pk=catalog.pk).update(procedures=stored)
-            reported = {"domain_names": proxy.spec["domain_names"], "forward": "http://192.0.2.10:80"}
-            ManagedResource.objects.filter(pk=proxy.pk).update(status=reported)
+            reported = {"domain": rewrite.spec["domain"], "forward": "http://192.0.2.10:80"}
+            ManagedResource.objects.filter(pk=rewrite.pk).update(status=reported)
 
             said, refused = _checked()
 
         self.assertTrue(refused)
         for row, named in (
             (catalog, (AdoptedCatalog._meta.db_table, f"{AdoptedCatalog._meta.label}.procedures", "compose_updates")),
-            (proxy, (f"{ManagedResource._meta.label}.status",)),
+            (rewrite, (f"{ManagedResource._meta.label}.status",)),
         ):
             with self.subTest(row=row):
                 (line,) = [line for line in said.splitlines() if f"/{row.pk}/" in line and named[0] in line]

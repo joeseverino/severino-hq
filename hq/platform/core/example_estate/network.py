@@ -8,7 +8,7 @@ from typing import Any
 from hq.domains.control_plane import inbound_worker
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.desired_state import write_desired
-from hq.domains.control_plane.models import ManagedResource, ProviderConnection
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.adguard import RewriteRecord
 from hq.domains.control_plane.observations.cloudflare import (
     ACCESS_APP_KIND,
@@ -43,12 +43,9 @@ from .names import (
     OWNER,
     PHONE,
     PHONE_NAME,
-    PROXY_REF,
     PUBLIC,
     SERVICES,
     TAILNET,
-    TAILNET_V4,
-    TAILNET_V6,
     TAILSCALE,
     TV_NAME,
     VIEWER,
@@ -543,7 +540,7 @@ def short_named():
 
 # The proxy's admin port, which the grant opens beside 443 and the proxy binds
 # only to loopback.
-ADMIN_PORT = 81
+ADMIN_PORT = 2019
 
 
 def loopback_granted():
@@ -577,8 +574,6 @@ def loopback_granted():
     )
     amend("tailscale.device", change=lambda record: {**record, "reach": [*record["reach"], reached]}, name=MACHINE)
     amend(RUNTIME_KIND, change=bound, container=FRONT_DOOR)
-    # Its admin read the way a proxy bound to loopback is, from the machine itself.
-    ProviderConnection.objects.filter(connection_ref=PROXY_REF).update(endpoint=f"http://127.0.0.1:{ADMIN_PORT}")
 
 
 def lock_key(name):
@@ -740,16 +735,3 @@ def tailnet():
             "tags": ["tag:hq"],
         },
     )
-
-
-# Only the tailnet reaches the proxy.
-TAILNET_ONLY = {
-    "satisfy_any": False,
-    "pass_auth": False,
-    "authorization_count": 0,
-    "implicit_deny": True,
-    "clients": [
-        {"directive": "allow", "address": str(TAILNET_V4)},
-        {"directive": "allow", "address": str(TAILNET_V6)},
-    ],
-}

@@ -32,11 +32,15 @@ type actionCase struct {
 	Sends [][]json.RawMessage `json:"sends"`
 	// Unchanged is a write that found nothing to change.
 	Unchanged bool `json:"unchanged"`
-	// Undone is what puts it back when a later request is refused.
+	// Undone is what puts it back when a later request is refused, alone or
+	// after all it sends where the refusal is told only once that is sent.
 	Undone [][]json.RawMessage `json:"undone"`
 	// Without is each request it goes on without when refused, and why, or
 	// refuses in its own words.
 	Without map[string]string `json:"without"`
+	// Apart is that it acts on places that do not wait on each other: a
+	// request refused costs its own, put back or left, and the rest go on.
+	Apart bool `json:"apart"`
 	// Again says why applying it twice acts twice.
 	Again string `json:"again"`
 	// Error is part of what the refusal says.
@@ -47,7 +51,7 @@ type actionCase struct {
 }
 
 // asks matches each request that is no GET and changes nothing.
-var asks = regexp.MustCompile(`/(oauth|oidc)/token$|/api/tokens$|/access_tokens$|/graphql\?|/acl/preview|\?SELECT|^op read|^op item get|^TLS |^ssh \S+ (routes|sites|snapshot)$`)
+var asks = regexp.MustCompile(`/(oauth|oidc)/token$|/api/tokens$|/access_tokens$|/graphql\?|/acl/preview|\?SELECT|^op read|^op item get|^TLS |^ssh \S+ (preflight|routes|sites|snapshot)$`)
 
 func (a asked) writes() bool {
 	return !strings.HasPrefix(a.request, "GET ") && !asks.MatchString(a.request)
@@ -163,16 +167,28 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 			bad.fault.request = request
 			own := installed()
 			own.fault = &bad.fault
-			_, err := run(own.controller(), c.Seen)
+			left, err := run(own.controller(), c.Seen)
 			if wrote := own.wrote(0); err == nil && without[request] && (len(wrote) == 0 || len(wrote) == len(c.Sends)) {
+				continue
+			} else if c.Apart && (err != nil || left.Conditions[0].Type == runtime.ConditionDegraded) {
+				for _, write := range wrote {
+					if !slices.ContainsFunc(slices.Concat(c.Sends, c.Undone), func(said []json.RawMessage) bool { return sends(said, write) }) {
+						t.Errorf("%s of %s, and it wrote %v", bad.how, request, write)
+					}
+				}
 				continue
 			}
 			after := own.requests()[slices.Index(own.requests(), request)+1:]
 			if class, _ := runtime.Classify(err); err == nil || bad.classes != nil && !slices.Contains(bad.classes, class) {
 				t.Errorf("%s of %s is %q: %v", bad.how, request, class, err)
 			}
-			for i, wrote := range own.wrote(len(own.asked) - len(after)) {
-				if i >= len(c.Undone) || !sends(c.Undone[i], wrote) {
+			wrote := own.wrote(len(own.asked) - len(after))
+			undone := c.Undone
+			if len(undone) > 0 && len(wrote) > len(undone) {
+				undone = slices.Concat(c.Sends, undone)
+			}
+			for i, wrote := range wrote {
+				if i >= len(undone) || !sends(undone[i], wrote) {
 					t.Errorf("%s of %s, and it wrote %v", bad.how, request, wrote)
 				}
 			}

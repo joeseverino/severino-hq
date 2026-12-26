@@ -3,8 +3,6 @@ package providers
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,118 +10,29 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
-	"github.com/joeseverino/severino-hq/controller/providers/npmapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
-
-// certificateCovers is TLS wildcard matching: a wildcard covers one label.
-func certificateCovers(domain string, names map[string]bool) bool {
-	normalized := hostname(domain)
-	if names[normalized] {
-		return true
-	}
-	_, parent, found := strings.Cut(normalized, ".")
-	return found && names["*."+parent]
-}
-
-func nameSet(names []string) map[string]bool {
-	set := map[string]bool{}
-	for _, name := range names {
-		set[name] = true
-	}
-	return set
-}
-
-// npmCoveredHosts is the serving proxy hosts with a name the certificate covers.
-func (r *Registry) npmCoveredHosts(ctx context.Context, certificateDomains []string) ([]npmapi.ProxyHostObject, error) {
-	hosts, err := npmProxyHostList(ctx, r.npm(ctx, ""))
-	if err != nil {
-		return nil, err
-	}
-	names := nameSet(certificateDomains)
-	covered := []npmapi.ProxyHostObject{}
-	for _, host := range hosts {
-		if !host.Enabled {
-			continue
-		}
-		for _, domain := range host.DomainNames {
-			if certificateCovers(domain, names) {
-				covered = append(covered, host)
-				break
-			}
-		}
-	}
-	return covered, nil
-}
-
-// tlsConsumerDomains is the names to read one consumer on: declared, plus what NPM routes.
-func (r *Registry) tlsConsumerDomains(ctx context.Context, consumer runtime.TLSConsumer, spec runtime.TLSCertificateSpec) ([]string, error) {
-	domains := append([]string{}, consumer.VerifyDomains...)
-	if consumer.Kind == runtime.TLSConsumerKindNPM && consumer.DiscoverCoveredHosts {
-		covered, err := r.npmCoveredHosts(ctx, spec.Domains)
-		if err != nil {
-			return nil, err
-		}
-		set := nameSet(domains)
-		for _, host := range covered {
-			for _, name := range host.DomainNames {
-				set[name] = true
-			}
-		}
-		domains = sortedKeys(set)
-	}
-	return domains, nil
-}
-
-// consumerTLSEndpoint resolves a consumer's origin without changing the name sent as SNI.
-func (r *Registry) consumerTLSEndpoint(consumer runtime.TLSConsumer) (string, error) {
-	switch consumer.Kind {
-	case runtime.TLSConsumerKindNPM:
-		connection, err := r.Supplied.For(runtime.ConnectionProviderNPM, "")
-		if err != nil {
-			return "", err
-		}
-		login, err := runtime.Need(connection.Login)
-		if err != nil {
-			return "", err
-		}
-		parsed, err := url.Parse(login.URL)
-		if err != nil || parsed.Hostname() == "" {
-			return "", &ProviderError{Message: "NPM origin verification endpoint is missing"}
-		}
-		return strings.ToLower(parsed.Hostname()), nil
-	case runtime.TLSConsumerKindCaddy, runtime.TLSConsumerKindCPanel:
-		target, err := r.Supplied.SSH(consumer.ConnectionRef)
-		if err != nil {
-			return "", err
-		}
-		if target.Host == "" {
-			return "", &ProviderError{Message: string(consumer.Kind) + " origin verification endpoint is missing"}
-		}
-		return target.Host, nil
-	}
-	return "", nil
-}
 
 func tlsUnreachable(consumer runtime.TLSConsumer, domain, endpoint string, err error) runtime.TLSUnreachable {
 	return runtime.TLSUnreachable{Consumer: consumer.Name, Domain: domain, Endpoint: endpoint, Port: strconv.Itoa(tlsPort), Reason: err.Error()}
 }
 
-func (r *Registry) readTLSConsumer(ctx context.Context, consumer runtime.TLSConsumer, domains []string) ([]tlsReading, []runtime.TLSUnreachable) {
-	connectHost, err := r.consumerTLSEndpoint(consumer)
+// readTLSConsumer reads each name to check at the consumer's own address,
+// whatever the name resolves to.
+func (r *Registry) readTLSConsumer(ctx context.Context, consumer runtime.TLSConsumer) ([]tlsReading, []runtime.TLSUnreachable) {
+	target, err := r.Supplied.SSH(consumer.ConnectionRef)
+	if err == nil && target.Host == "" {
+		err = &ProviderError{Message: string(consumer.Kind) + " origin verification endpoint is missing"}
+	}
 	if err != nil {
 		return nil, []runtime.TLSUnreachable{tlsUnreachable(consumer, "", "", err)}
 	}
 	observations := []tlsReading{}
 	unreachable := []runtime.TLSUnreachable{}
-	for _, domain := range domains {
-		observed, err := r.observeTLS(ctx, domain, connectHost)
+	for _, domain := range consumer.VerifyDomains {
+		observed, err := r.observeTLS(ctx, domain, target.Host)
 		if err != nil {
-			endpoint := connectHost
-			if endpoint == "" {
-				endpoint = domain
-			}
-			unreachable = append(unreachable, tlsUnreachable(consumer, domain, endpoint, err))
+			unreachable = append(unreachable, tlsUnreachable(consumer, domain, target.Host, err))
 			continue
 		}
 		observed.Consumer, observed.ConsumerKind = consumer.Name, string(consumer.Kind)
@@ -137,58 +46,41 @@ func isProviderError(err error) bool {
 	return errors.As(err, &provider)
 }
 
-// servedTLS reads what every consumer serves.
-func (r *Registry) servedTLS(ctx context.Context, spec runtime.TLSCertificateSpec) (*runtime.TLSCertificateStatus, error) {
+// servedTLS reads what each of consumers serves. Where none could be read, the
+// status says only that.
+func (r *Registry) servedTLS(ctx context.Context, consumers []runtime.TLSConsumer) *runtime.TLSCertificateStatus {
 	observations := []tlsReading{}
 	unreachable := []runtime.TLSUnreachable{}
-	for _, consumer := range spec.Consumers {
-		domains, err := r.tlsConsumerDomains(ctx, consumer, spec)
-		if err != nil {
-			return nil, err
-		}
-		if len(domains) == 0 {
-			continue
-		}
-		read, missed := r.readTLSConsumer(ctx, consumer, domains)
+	for _, consumer := range consumers {
+		read, missed := r.readTLSConsumer(ctx, consumer)
 		observations = append(observations, read...)
 		unreachable = append(unreachable, missed...)
 	}
+	status := &runtime.TLSCertificateStatus{VerifiedDomains: []string{}, Consumers: []runtime.TLSObservation{}, UnreachableConsumers: unreachable}
 	if len(observations) == 0 {
-		if len(unreachable) > 0 {
-			reasons := make([]string, 0, len(unreachable))
-			for _, item := range unreachable {
-				reasons = append(reasons, item.Reason)
-			}
-			return nil, &ProviderError{Message: "no service that serves the certificate could be reached: " + strings.Join(reasons, "; ")}
-		}
-		return nil, &ProviderError{Message: "no domains to verify TLS on were set"}
+		return status
 	}
 	soonest, newest := observations[0], observations[0]
-	for _, item := range observations[1:] {
+	for _, item := range observations {
 		if item.NotAfter < soonest.NotAfter {
 			soonest = item
 		}
 		if item.NotAfter > newest.NotAfter {
 			newest = item
 		}
+		status.VerifiedDomains = append(status.VerifiedDomains, item.Domain)
+		status.Consumers = append(status.Consumers, item.TLSObservation)
 	}
-	verified := make([]string, 0, len(observations))
-	served := make([]runtime.TLSObservation, 0, len(observations))
-	for _, item := range observations {
-		verified = append(verified, item.Domain)
-		served = append(served, item.TLSObservation)
-	}
-	slices.Sort(verified)
-	return &runtime.TLSCertificateStatus{
-		Issuer:               newest.Issuer,
-		NotAfter:             soonest.NotAfter,
-		ArtifactNotAfter:     newest.NotAfter,
-		NotBefore:            newest.notBefore,
-		CertificatePem:       newest.pem,
-		VerifiedDomains:      verified,
-		Consumers:            served,
-		UnreachableConsumers: unreachable,
-	}, nil
+	slices.Sort(status.VerifiedDomains)
+	describe(status, newest)
+	status.NotAfter = soonest.NotAfter
+	return status
+}
+
+// describe says of a status which certificate it is about.
+func describe(status *runtime.TLSCertificateStatus, reading tlsReading) {
+	status.Issuer, status.NotBefore, status.CertificatePem = reading.Issuer, reading.notBefore, reading.pem
+	status.NotAfter, status.ArtifactNotAfter = reading.NotAfter, reading.NotAfter
 }
 
 // A renewal's verification policy must fall inside the contract's bounds, in seconds.
@@ -212,28 +104,9 @@ func tlsVerificationPolicy(ctx context.Context) (time.Duration, time.Duration, e
 	return time.Duration(timeout) * time.Second, time.Duration(interval) * time.Second, nil
 }
 
-// consumersServe is whether every consumer was read and every reading is the
-// expected certificate. One matching consumer never vouches for the rest.
-func consumersServe(spec runtime.TLSCertificateSpec, status *runtime.TLSCertificateStatus, expected string) bool {
-	if len(status.UnreachableConsumers) > 0 {
-		return false
-	}
-	read := map[string]bool{}
-	seen := map[string]bool{}
-	for _, item := range status.Consumers {
-		read[item.Consumer] = true
-		seen[item.FingerprintSha256] = true
-	}
-	for _, consumer := range spec.Consumers {
-		if !read[consumer.Name] {
-			return false
-		}
-	}
-	return len(seen) == 1 && seen[expected]
-}
-
-// unserved is each consumer not shown serving the certificate, and what was found.
-func unserved(spec runtime.TLSCertificateSpec, status *runtime.TLSCertificateStatus, expected string) map[string][]string {
+// unserved is each of consumers not shown serving the certificate at every name
+// checked, and what was found. One that serves it never vouches for the rest.
+func unserved(consumers []runtime.TLSConsumer, status *runtime.TLSCertificateStatus, expected string) map[string][]string {
 	found := map[string][]string{}
 	stale := map[string][]string{}
 	read := map[string]bool{}
@@ -254,7 +127,7 @@ func unserved(spec runtime.TLSCertificateSpec, status *runtime.TLSCertificateSta
 			missed[item.Consumer] = []string{}
 		}
 		if item.Domain != "" {
-			missed[item.Consumer] = append(missed[item.Consumer], item.Domain)
+			missed[item.Consumer] = append(missed[item.Consumer], item.Domain+" ("+item.Reason+")")
 		}
 	}
 	for consumer, names := range missed {
@@ -266,7 +139,7 @@ func unserved(spec runtime.TLSCertificateSpec, status *runtime.TLSCertificateSta
 		}
 		found[consumer] = append(found[consumer], line)
 	}
-	for _, consumer := range spec.Consumers {
+	for _, consumer := range consumers {
 		if _, ok := missed[consumer.Name]; !read[consumer.Name] && !ok {
 			found[consumer.Name] = append(found[consumer.Name], consumer.Name+" has no verification domain")
 		}
@@ -274,46 +147,29 @@ func unserved(spec runtime.TLSCertificateSpec, status *runtime.TLSCertificateSta
 	return found
 }
 
-// verifyTLSDeployment reads every consumer until each serves the expected certificate.
-func (r *Registry) verifyTLSDeployment(ctx context.Context, spec runtime.TLSCertificateSpec, expected string) (*runtime.TLSCertificateStatus, error) {
-	timeout, interval, err := tlsVerificationPolicy(ctx)
-	if err != nil {
-		return nil, err
-	}
+// awaitServed reads each of consumers until it serves the certificate it was
+// given, and is what is wrong with each that does not in time, with the last reading.
+func (r *Registry) awaitServed(ctx context.Context, consumers []runtime.TLSConsumer, expected string, timeout, interval time.Duration) (map[string][]string, *runtime.TLSCertificateStatus, error) {
 	deadline := time.Now().Add(timeout)
 	for {
-		status, err := r.servedTLS(ctx, spec)
-		if err != nil {
-			return nil, err
-		}
-		if consumersServe(spec, status, expected) {
-			return status, nil
-		}
-		if !time.Now().Before(deadline) {
-			evidence := runtime.TLSVerificationEvidence{ExpectedFingerprintSha256: expected, Consumers: []runtime.TLSVerificationEvidenceServedInstead{}}
-			for _, item := range status.Consumers {
-				matches := item.FingerprintSha256 == expected
-				evidence.Consumers = append(evidence.Consumers, runtime.TLSVerificationEvidenceServedInstead{Consumer: item.Consumer, Kind: item.ConsumerKind, Domain: item.Domain, FingerprintSha256: item.FingerprintSha256, MatchesExpected: matches})
-			}
-			failing := unserved(spec, status, expected)
-			consumers := make([]string, 0, len(failing))
-			for consumer := range failing {
-				consumers = append(consumers, consumer)
-			}
-			slices.Sort(consumers)
-			details := []string{}
-			for _, consumer := range consumers {
-				details = append(details, failing[consumer]...)
-			}
-			return nil, &ProviderError{
-				Message: fmt.Sprintf("%d of %d services did not start serving the certificate within %ds: %s", len(failing), len(spec.Consumers), int(timeout.Seconds()), strings.Join(details, "; ")),
-				Status:  evidence,
-			}
+		status := r.servedTLS(ctx, consumers)
+		failing := unserved(consumers, status, expected)
+		if len(failing) == 0 || !time.Now().Before(deadline) {
+			return failing, status, nil
 		}
 		if err := clock.Sleep(ctx, interval); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
+}
+
+// servedInstead is a reading as a failed deploy reports it.
+func servedInstead(status *runtime.TLSCertificateStatus, expected string) runtime.TLSVerificationEvidence {
+	evidence := runtime.TLSVerificationEvidence{ExpectedFingerprintSha256: expected, Consumers: []runtime.TLSVerificationEvidenceServedInstead{}}
+	for _, item := range status.Consumers {
+		evidence.Consumers = append(evidence.Consumers, runtime.TLSVerificationEvidenceServedInstead{Consumer: item.Consumer, Kind: item.ConsumerKind, Domain: item.Domain, FingerprintSha256: item.FingerprintSha256, MatchesExpected: item.FingerprintSha256 == expected})
+	}
+	return evidence
 }
 
 // matchEvidence states the expected fingerprint beside every observation.

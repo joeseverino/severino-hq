@@ -30,6 +30,11 @@
 //                             address. Nothing restores a region's entry
 //                             on Back, so one given another value is not
 //                             answered in place
+//   data-fragment-asks        what the page's form as filled comes to: asked
+//                             again by its fields as they change, with a
+//                             hidden one only where the page's address names
+//                             it. "nothing": the form would change nothing,
+//                             so its button is disabled
 //   data-fragment-failure     what a region says when it cannot be had
 //   data-fragment-fallback    the page that answers the same thing, offered
 //                             beside that line
@@ -803,8 +808,24 @@ const hqFragment = (() => {
   // answer replaces the search before it rather than adding to Back (the
   // field of the same name on the page then, which an answer may have
   // replaced: the list's own search or a typed filter), or one whose form
-  // holds the region it is answered in (Command Center's).
+  // holds the region it is answered in (Command Center's). A form that
+  // writes asks as any field of it changes, where the page has a region that
+  // answers it as filled.
   let typing = null;
+  const filled = (form, region) => {
+    // A hidden field is asked with where the page's address named it: the rest are the write's own.
+    const named = new URLSearchParams(window.location.search);
+    const fields = [...new FormData(form)].filter(([name]) => form.elements[name].type !== "hidden" || named.has(name));
+    swap(region, { url: question(window.location.href, fields) }).then(weighed).catch((error) => fail(region, error));
+  };
+  // A form whose region says it changes nothing is not sent.
+  const weighed = () => {
+    const region = document.querySelector("[data-fragment-asks]");
+    region?.closest("main")?.querySelectorAll("form.form[method=post] [type=submit]").forEach((button) => {
+      button.disabled = region.dataset.fragmentAsks === "nothing";
+    });
+  };
+  weighed();
   const search = (typed) => {
     const field = typed.isConnected ? typed : document.querySelector(`${ENTRIES} input[type=search][name="${CSS.escape(typed.name)}"]`);
     const url = field?.form && question(field.form.action, new FormData(field.form));
@@ -815,6 +836,15 @@ const hqFragment = (() => {
   };
   document.addEventListener("input", (event) => {
     const field = event.target;
+    const answers = field.form?.method === "post" && document.querySelector("[data-fragment-asks]");
+    if (answers) {
+      typing?.();
+      typing = hqEvery(() => {
+        filled(field.form, document.querySelector("[data-fragment-asks]"));
+        return false;
+      }, { ms: 150 });
+      return;
+    }
     if (!field.matches?.("input[type=search]") || !field.form) return;
     if (!field.closest(ENTRIES) && !field.form.querySelector("[data-fragment]")) return;
     typing?.();

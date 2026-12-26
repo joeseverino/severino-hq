@@ -497,7 +497,6 @@ OBSERVATIONS = (
         relation="Behind Access",
         names_services=True,
         request_header="Cf-Access-Jwt-Assertion",
-        restricts=True,
         console=lambda record: cloudflare_zero_trust(record.account_id, "access", "apps"),
     ),
     ObservationSpec(

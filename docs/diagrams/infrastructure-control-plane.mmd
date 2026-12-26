@@ -13,15 +13,13 @@ flowchart TB
 
     services --> desired[("Managed resources<br/>desired generation + health<br/>HQ is the only author")]
     services --> queue[("Operation queue<br/>idempotency + lease")]
-    services --> material[("Sealed certificate material<br/>operator-supplied · key held outside the DB")]
 
     queue <-->|"minimal resolved contract<br/>+ last observed state<br/>public result"| controller["Unprivileged controller<br/>disposable container of the image HQ runs<br/>every capability dropped"]
-    material -. "only on install, via its own bridge command" .-> controller
     secrets -. "short-lived runtime projection" .-> controller
 
     subgraph outcomes["Capability-declared provider actions"]
         direction LR
-        internal["Reconcile · rename · delete<br/>AdGuard · NPM"]
+        internal["Reconcile · rename · delete<br/>AdGuard"]
         tls["Certificate policy<br/>issue · install · renew · rollback"]
         publicdns["Public DNS<br/>locked until enabled"]
     end
@@ -29,7 +27,7 @@ flowchart TB
     controller --> internal
     controller --> tls
     controller -.-> publicdns
-    tls --> consumers["Verified consumers<br/>NPM · Caddy · cPanel"]
+    tls --> consumers["Verified consumers<br/>Caddy · cPanel"]
     tls --> dns01["Cloudflare DNS-01"]
 
     controller -->|"status + conditions"| desired

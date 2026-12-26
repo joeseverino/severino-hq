@@ -253,20 +253,14 @@ class ObservationSpec[R: ObservationRecord = Any]:
     names_services: bool = False
     # The hostname a record sends its names to, or "": a redirect.
     redirects_to: Callable[[R], str] = _blank
-    # The status a redirect answers with, and the port a forward listens on;
-    # None where the record states none.
+    # The status a redirect answers with; None where the record states none.
     redirect_status: Callable[[R], int | None] = _unstated
-    listens_on: Callable[[R], int | None] = _unstated
     # Where a record hands one of its hostnames on, as "host:port" or a URL,
     # or "": a tunnel's ingress service.
     upstream: Callable[[R, str], str] = _nowhere
     # A header a request carries once it has passed through what a record
     # describes: an Access application's signed assertion.
     request_header: str = ""
-    # Whether a record stands in front of the hostnames it names and admits
-    # only whom it allows: an Access application, an access list. A name one
-    # restricts is reachable from the internet only through that gate.
-    restricts: bool = False
     # What a record tells about the connection that read it, as ``(key, value)``
     # facts the findings read off that connection's node.
     facts: Callable[[R], tuple[tuple[str, str], ...]] = lambda _record: ()
@@ -304,10 +298,6 @@ class ObservationSpec[R: ObservationRecord = Any]:
     @property
     def redirects(self) -> bool:
         return self.redirects_to is not _blank
-
-    @property
-    def forwards(self) -> bool:
-        return self.upstream is not _nowhere
 
     @property
     def short(self) -> str:

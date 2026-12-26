@@ -220,7 +220,7 @@ def reads_routes(*facets: str, name: str = "") -> bool:
 
 
 # The readings that route a name for a facet beside the kinds HQ declares.
-_ALSO_ROUTED = {"dns": lambda spec: spec.fronted_as, "proxy": lambda spec: spec.facet == "proxy" or spec.forwards}
+_ALSO_ROUTED = {"dns": lambda spec: spec.fronted_as, "proxy": lambda spec: spec.facet == "proxy"}
 
 
 @projected
@@ -332,12 +332,9 @@ def observers(name: str) -> tuple[Hop, ...]:
 
 
 def _routes(name: str, *, depth: int) -> list[Route]:
-    found = []
+    found: list[Route] = []
     for kind in _kinds("dns"):
-        for row in _rows(kind).get(name, ()):
-            route = Route(dns_label(kind), tuple(_from_dns(name, row, depth)))
-            found.append(route)
-            found.extend(_forwards(route))
+        found.extend(Route(dns_label(kind), tuple(_from_dns(name, row, depth))) for row in _rows(kind).get(name, ()))
         found.extend(Route(dns_label(kind), _at_edge(name, kind, joined)) for joined in _fronted_as(name, kind))
     return found
 
@@ -353,50 +350,6 @@ def _at_edge(name: str, kind: str, joined: Joined) -> tuple[Hop, ...]:
     source = _reading_source(joined)
     record = Hop("dns", dns_label(kind), joined.label, detail="Proxied", source=source)
     return (record, *_edge(name, kind, source)[0])
-
-
-def _forwards(route: Route) -> list[Route]:
-    """The TCP and UDP forwards on the ingress a route reaches, one route each.
-
-    A forward listens on the ingress's machine, so the name reaches it on its
-    port. Only the ingress's own connection's forwards, read, count.
-    """
-
-    found_at = ((at, hop.source) for at, hop in enumerate(route.hops) if hop.step == "ingress" and hop.source)
-    if (ingress := next(found_at, None)) is None:
-        return []
-    at, source = ingress
-    provider = PROVIDERS.get(source.kind)
-    connections = frozenset(provider.connection_providers) if provider else frozenset()
-    before = route.hops[:at]
-    found = []
-    for kind, spec in OBSERVATIONS.items():
-        if not spec.forwards or spec.facet or spec.provider not in connections:
-            continue
-        for joined in _forward_records(kind, source.connection):
-            target = spec.upstream(joined.record, "")
-            if not target:
-                continue
-            port = spec.listens_on(joined.record)
-            hop = Hop(
-                "ingress",
-                spec.label,
-                f"port {port}" if port else "",
-                detail=joined.title,
-                source=_reading_source(joined),
-            )
-            found.append(Route(joined.title, (*before, hop, *_upstream(target)), port=port))
-    return found
-
-
-def _forward_records(kind: str, connection: str) -> tuple[Joined, ...]:
-    """Every stored record of a forwarding kind read through ``connection``."""
-
-    return tuple(
-        joined
-        for joined in readings().of(OBSERVATIONS[kind].record)
-        if not connection or joined.connection_ref in ("", connection)
-    )
 
 
 def _answer(row: _Row) -> str:
@@ -461,10 +414,8 @@ def _refused_gap(kinds: tuple[str, ...], name: str) -> str:
     return _reading_gap(read, name) if read else ""
 
 
-def _redirect_kinds(*, at_ingress: bool = False) -> tuple[str, ...]:
-    """Redirect readings answered at the edge, or at a machine's ingress."""
-
-    return _reading_kinds(lambda spec: spec.redirects and (spec.facet == "proxy") == at_ingress)
+def _redirect_kinds() -> tuple[str, ...]:
+    return _reading_kinds(lambda spec: spec.redirects)
 
 
 def _edge_operator(kind: str) -> str:
@@ -477,28 +428,22 @@ def _edge_certificate(name: str, fronting_kind: str) -> Certificate:
     kinds = _reading_kinds(lambda spec: spec.facet == "certificate" and spec.fronted_by == fronting_kind)
     found = _about(name, kinds=kinds)
     if found:
-        return _certificate_of("Edge", found)
+        serving = serving_of(found)
+        return Certificate(
+            "Edge",
+            name=serving.title,
+            issuer=serving.issuer,
+            expiry=serving.expiry,
+            source=_reading_source(serving),
+        )
     gap = _reading_gap(kinds)
     return Certificate("Edge", unread=gap or "no edge certificate HQ reads covers this name")
 
 
-def _certificate_of(role: str, found: tuple[Joined, ...]) -> Certificate:
-    """The certificate that serves a name, of the readings covering it."""
+def _redirect(name: str) -> list[Hop]:
+    """A redirect answering for the name at the edge."""
 
-    serving = serving_of(found)
-    return Certificate(
-        role,
-        name=serving.title,
-        issuer=serving.issuer,
-        expiry=serving.expiry,
-        source=_reading_source(serving),
-    )
-
-
-def _redirect(name: str, *, at_ingress: bool = False) -> list[Hop]:
-    """A redirect answering for the name: at the edge, or at the machine's ingress."""
-
-    for joined in _about(name, kinds=_redirect_kinds(at_ingress=at_ingress)):
+    for joined in _about(name, kinds=_redirect_kinds()):
         target = joined.spec.redirects_to(joined.record)
         if target:
             return [
@@ -509,39 +454,9 @@ def _redirect(name: str, *, at_ingress: bool = False) -> list[Hop]:
                     entity_link("service", target),
                     detail=str(joined.spec.redirect_status(joined.record) or ""),
                     source=_reading_source(joined),
-                    certificate=_ingress_certificate(name) if at_ingress else None,
                 )
             ]
     return []
-
-
-def _not_found(name: str) -> list[Hop]:
-    """An ingress that answers the name with 404 on purpose."""
-
-    for joined in _about(name, facets=("proxy",)):
-        spec = joined.spec
-        if spec.redirects or spec.forwards:
-            continue
-        return [
-            Hop(
-                "origin",
-                "Answers 404",
-                "",
-                entity_link(joined.kind, "", record=joined.record),
-                detail=joined.label,
-                source=_reading_source(joined),
-                certificate=_ingress_certificate(name),
-            )
-        ]
-    return []
-
-
-def _ingress_certificate(name: str) -> Certificate | None:
-    """The certificate an ingress reading says it serves the name with."""
-
-    kinds = _reading_kinds(lambda spec: spec.facet == "certificate" and not spec.fronted_by)
-    found = _about(name, kinds=kinds)
-    return _certificate_of("Served", found) if found else None
 
 
 def _served(name: str) -> list[Hop]:
@@ -563,8 +478,6 @@ def _served(name: str) -> list[Hop]:
 
 def _tunnel(name: str) -> list[Hop]:
     for joined in _about(name, facets=("proxy",)):
-        if not joined.spec.forwards:
-            continue
         upstream = joined.spec.upstream(joined.record, name)
         hops = [
             Hop(
@@ -693,7 +606,7 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
         hop = Hop(
             "ingress",
             row.source.label,
-            row.declaration or row.source.declared or row.source.connection or row.source.label,
+            row.declaration or row.source.declared or on or row.source.connection or row.source.label,
             pointing_at(row.link, _answer(row)),
             detail=_answer(row),
             source=row.source,
@@ -701,9 +614,6 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
             admits=_admits(row),
         )
         return [hop, *_upstream(_answer(row), on=on)]
-    answered = _redirect(name, at_ingress=True) or _not_found(name)
-    if answered:
-        return answered
     gap = _reading_gap(_kinds("proxy"))
     if gap:
         return [Hop("ingress", "Ingress", unread=gap)]
@@ -711,9 +621,9 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
 
 
 def _admits(row: _Row) -> str:
-    """The network the proxy record's access list admits requests from."""
+    """The network the proxy record admits requests from."""
 
-    read = PROVIDERS[row.kind].ingress_policy
+    read = PROVIDERS[row.kind].admits
     return admitted_network(read(row.record)) if read is not None and row.record is not None else ""
 
 
@@ -752,7 +662,7 @@ def _days_left(when: datetime | None) -> str:
 def _declared_served(name: str, role: str) -> Certificate | None:
     """The certificate HQ declares for the name, as HQ knows it.
 
-    Its issuer and expiry are HQ's own record of what it issued or uploaded,
+    Its issuer and expiry are HQ's own record of what it issued,
     and the controller checks each name it installs for, so whether the name
     serves it is a reading too. A name that serves something else says so
     rather than showing the declaration as if it were in place.

@@ -52,7 +52,7 @@ def declare_certificate(key="example-wildcard", *, matches=True):
             consumers=[
                 {
                     "domain": "app.example.com",
-                    "consumer_kind": "npm",
+                    "consumer_kind": "caddy",
                     "fingerprint_sha256": "ab" * 32,
                     "matches_expected": matches,
                 }
@@ -60,6 +60,9 @@ def declare_certificate(key="example-wildcard", *, matches=True):
         ),
         last_observed_at=timezone.now(),
     )
+
+
+SHOP_ROUTE = {"connection_ref": "example-edge", "domain": "shop.example.com", "upstream": "shop:8080"}
 
 
 def estate():
@@ -77,22 +80,20 @@ def estate():
         "adguard.rewrite", {"domain": "app.example.com", "answer": "100.64.0.10", "connection_ref": "example-adguard"}
     )
     store(
-        "npm.proxy_host",
+        "caddy.route",
+        SHOP_ROUTE,
         {
-            "domain_names": ["app.example.com"],
-            "forward_scheme": "http",
-            "forward_host": "127.0.0.1",
-            "forward_port": 8000,
-            "connection_ref": "example-npm",
+            "connection_ref": "example-lab",
+            "domain": "app.example.com",
+            "upstream": "127.0.0.1:8000",
             "certificate": {
                 "name": "example wildcard",
                 "domains": ["*.example.com"],
                 "expires_on": EXPIRES,
-                "provider": "letsencrypt",
+                "provider": "Let's Encrypt",
             },
         },
     )
-    store("caddy.route", {"connection_ref": "example-edge", "domain": "shop.example.com", "upstream": "shop:8080"})
     store(
         "portainer.container",
         {"host": "lab-1", "name": "app", "ports": [8000], "state": "running"},
@@ -130,8 +131,7 @@ def estate():
             "enabled": True,
         },
     )
-    for kind in ("cloudflare.tunnel", "npm.stream", "npm.redirect", "npm.dead_host"):
-        store(kind)
+    store("cloudflare.tunnel")
 
 
 def steps(path):
@@ -157,7 +157,7 @@ class PathTests(TestCase):
                 ("edge", "Cloudflare API"),
                 ("network", "198.51.100.20"),
                 ("machine", "edge-1"),
-                ("ingress", "example-edge"),
+                ("ingress", "edge-1"),
                 ("upstream", "shop:8080"),
                 ("machine", "edge-1"),
                 ("container", "shop"),
@@ -180,7 +180,7 @@ class PathTests(TestCase):
                 ("dns", "100.64.0.10"),
                 ("network", "100.64.0.10"),
                 ("machine", "lab-1"),
-                ("ingress", "example-npm"),
+                ("ingress", "lab-1"),
                 ("upstream", "127.0.0.1:8000"),
                 ("machine", "lab-1"),
                 ("container", "app"),
@@ -193,7 +193,7 @@ class PathTests(TestCase):
         self.assertEqual(certificate.issuer, "Let's Encrypt")
 
     def test_a_declared_certificate_is_shown_as_hq_knows_it_and_attested(self):
-        # NPM names HQ's upload by its own label with no authority; HQ knows better.
+        # The file's own name and issuer say less than HQ's record of it.
         declare_certificate()
 
         certificate = self.walk("app.example.com").certificate
@@ -251,25 +251,6 @@ class PathTests(TestCase):
         # once in the band.
         self.assertEqual(said, dotted(up_for("Up 12 days (healthy)", started, running=True), "0123456"))
 
-    def test_only_the_certificate_the_ingress_names_serves_the_name(self):
-        from ..services import certificates_serving
-
-        declare_certificate("example-wildcard")
-        declare_certificate("example-other")
-        declare(
-            "app-proxy",
-            "npm.proxy_host",
-            {
-                "domain_names": ["app.example.com"],
-                "forward_scheme": "http",
-                "forward_host": "127.0.0.1",
-                "forward_port": 8000,
-                "certificate_resource": "example-other",
-            },
-        )
-
-        self.assertEqual(certificates_serving("app.example.com"), ("example-other",))
-
     def test_a_name_served_elsewhere_is_not_served_with_a_certificate_of_hq_s(self):
         """A CNAME to a hosted page is served with that host's certificate,
         though HQ's wildcard covers the name."""
@@ -299,13 +280,12 @@ class PathTests(TestCase):
         self.assertNotIn("Certificate", [fact.label for fact in parts.body.facts])
 
     def test_a_caddy_route_names_the_certificate_it_serves_or_why_it_does_not(self):
-        route = {"connection_ref": "example-edge", "domain": "shop.example.com", "upstream": "shop:8080"}
         held = {"name": "example.com", "provider": "Example CA", "expires_on": EXPIRES, "domains": ["*.example.com"]}
         for said, name, unread in (
             ({"certificate": held}, "example.com", ""),
             ({"certificate_unread": "the edge target does not report it"}, "", "the edge target does not report it"),
         ):
-            store("caddy.route", {**route, **said})
+            store("caddy.route", {**SHOP_ROUTE, **said})
             (ingress,) = [hop for hop in self.walk("shop.example.com").primary.hops if hop.step == "ingress"]
             self.assertEqual(ingress.certificate.name, name)
             self.assertIn(unread, ingress.certificate.unread)
@@ -333,7 +313,7 @@ class PathTests(TestCase):
 
     def test_a_step_nothing_read_is_named_with_its_reason_and_never_guessed(self):
         store("cloudflare.redirect", reachable=False, error="Authentication error.")
-        ProviderInventory.objects.filter(kind="npm.proxy_host").delete()
+        ProviderInventory.objects.filter(kind="caddy.route").delete()
         refused, missing, unresolved = (
             self.walk(name) for name in ("example.net", "app.example.com", "nothing.example.org")
         )
@@ -342,7 +322,7 @@ class PathTests(TestCase):
         self.assertEqual(refused.primary.hops[-1].step, "origin")
         self.assertIn(why_unread("cloudflare.redirect"), refused.gaps)
         last = missing.primary.hops[-1]
-        self.assertEqual((last.step, last.unread), ("ingress", why_unread("npm.proxy_host")))
+        self.assertEqual((last.step, last.unread), ("ingress", why_unread("caddy.route")))
         self.assertEqual((unresolved.routes, len(unresolved.gaps)), ((), 1))
 
 

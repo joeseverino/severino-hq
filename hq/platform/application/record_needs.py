@@ -16,7 +16,6 @@ from django.conf import settings
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.provider_spec import written_as_is
 from hq.domains.control_plane.providers import (
     PROVIDERS,
     controller_action_policy,
@@ -34,7 +33,7 @@ from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
 lazy from .hq_self import hq_hostnames
 lazy from .infrastructure import AUTHORED_KINDS
-lazy from .resource_operations import supervision
+lazy from .machines import supervision
 
 LIFECYCLE_VERBS: Final = frozenset({"start", "stop", "restart", "reset-failed", "enable"})
 
@@ -106,25 +105,10 @@ EDITED_HERE = Need(
 OF_ITS_SOURCE = Need(
     "of-its-source",
     _as_its_source_wrote,
-    "HQ writes this record from its source. Here it is only switched off or on",
-    applies=lambda each: not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS},
-)
-
-
-def _persons_words_kept(each: Declaration) -> Reading:
-    held = each.was.spec if each.was is not None and each.was.kind == each.kind else {}
-    for name in written_as_is(PROVIDERS[each.kind].spec_type):
-        if (each.spec.get(name) or "") != (held.get(name) or ""):
-            return Reading.unmet(details={"field": name})
-    return Reading.met()
-
-
-# What a program reads as its own directives is a person's to write.
-PERSONS_WORDS = Need(
-    "a-persons-words",
-    _persons_words_kept,
-    "Only a signed-in person changes text HQ writes into a configuration as it stands. "
-    "Leave that field out to keep what is there",
+    "HQ writes this record itself. Here it is only switched off or on",
+    applies=lambda each: (
+        not each.anchors and not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS}
+    ),
 )
 
 
@@ -199,5 +183,5 @@ def declaring(each: Declaration, author: Principal | None) -> tuple[Need, ...]:
     drawn before anyone asks: one HQ would act on, saved switched on, needs
     what acting on it does."""
 
-    own = () if author is None or is_interactive(author) else (PERSONS_WORDS, OWN_NAMES)
+    own = () if author is None or is_interactive(author) else (OWN_NAMES,)
     return (OF_ITS_SOURCE, *own, *((STAYS, PUBLIC_DNS, WRITABLE) if each.enabled else ()))

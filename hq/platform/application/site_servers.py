@@ -1,0 +1,434 @@
+"""The servers whose Caddy takes its sites from a repository, and how each
+stands to it. A folder named for the machine (``front-door/<machine>/``) says
+what a server is to serve, and its receiver says what it holds, each file by
+the name git gives its content. HQ compares the two (``Behind``) and keeps no
+copy of a site; a change to one is its line in that folder (``site_publish``)."""
+
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import KW_ONLY, dataclass
+from datetime import datetime, timedelta
+from enum import Enum
+from typing import Final
+
+from django.db.models import Exists, OuterRef, Q, QuerySet
+
+from hq.domains.control_plane.models import UNENDED, OperationRequest, OperationState
+from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.observations.adguard import RewriteRecord
+from hq.domains.control_plane.observations.caddy import (
+    SERVER_KIND,
+    CaddyFault,
+    CaddyFiles,
+    CaddyRouteRecord,
+    CaddyServerRecord,
+    CaddySite,
+)
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.domains.control_plane.provider_adapters.adguard import DEFINITION as REWRITE
+from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND, CaddyPublishStatus
+from hq.platform.core.network import host_of
+lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
+
+from .action_links import ActionLink, Press
+from .answer_clock import reached
+from .findings.model import opens
+from .findings.steps import ByHand, Why
+from .labels import capfirst
+from .projection import projected
+from .record_errors import Sentence, worded
+from .resource_operations import ACTION_CAPABILITY
+from .ui import ended
+lazy from .automation_verdict import changes_its_machines
+lazy from .connections.rows import connection_rows
+lazy from .connections.setup import docs_url
+lazy from .dependency_updates import owners
+lazy from .facts import last_held, records_of, snapshots_of
+lazy from .github_estate import repositories
+lazy from .github_public import repository_key
+lazy from .infrastructure import enabled_resources
+lazy from .locate import machines_index
+lazy from .reading_due import RETRY_SOONEST, waited
+
+# What a publish acts on, by its kind.
+ROUTE_KIND = CADDY_ROUTE_KIND
+NAME_KIND = REWRITE.kind
+# The snippet that forwards a site as it is.
+PLAIN = "app"
+# Who a snippet lets in, for those every server's Caddyfile may have; any other is said by its name.
+LETS_IN = {PLAIN: "Anyone who can reach it", "signed_in": "Only people who sign in"}
+# The capability that has a server load what its repository holds.
+LOAD: Final = "service.sites.apply"
+START = ACTION_CAPABILITY[OperationRequest.Action.START]
+# The container a receiver manages (``caddyContainer`` in ``controller/edge``).
+CADDY = "caddy"
+
+
+def folder_of(server: str) -> str:
+    """Its folder in the repository, as ``controller/providers/caddy_publish.go`` names it."""
+
+    return f"front-door/{server}"
+
+
+def line_of(site: CaddySite | None) -> str:
+    return f"import {site['snippet']} {site['name']} {site['upstream']}" if site else ""
+
+
+def text_of(site: CaddySite | None) -> str:
+    """Its lines as the file holds them: its note directly above its own."""
+
+    return f"# {site['note']}\n{line_of(site)}" if site and site["note"] else line_of(site)
+
+
+def _line(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:
+    """The line of the server's file in git that is why."""
+
+    if fault is None or not (url := line_url(server.repository, server.name, fault)):
+        return None
+    return opens(f"Open line {fault['line']}" if fault["line"] else f"Open {fault['file']}", url)
+
+
+def line_url(repository: str, server: str, fault: CaddyFault) -> str:
+    """Where git shows the line of a server's file that is why; "" for a fault of none."""
+
+    at = f"#L{fault['line']}" if fault["line"] else ""
+    return f"https://github.com/{repository}/blob/HEAD/{folder_of(server)}/{fault['file']}{at}" if fault["file"] else ""
+
+
+def _receiver(_server: SiteServer, _fault: CaddyFault | None) -> ActionLink | None:
+    url = docs_url("Deployment.md", "installing-the-receiver")
+    return opens("Open the steps", url) if url else None
+
+
+def _start(server: SiteServer, _fault: CaddyFault | None) -> Press | ByHand | None:
+    """Its Caddy started through the record HQ holds of it, else by hand."""
+
+    for each in enabled_resources():
+        if each.kind == CONTAINER_KIND and (each.spec.get("host"), each.spec.get("name")) == (server.name, CADDY):
+            return Press(START, each.key)
+    return next(iter(ByHand.on(server.name, "Start Caddy", f"docker start {CADDY}", Why.NOT_GRANTED)), None)
+
+
+def _load(server: SiteServer, _fault: CaddyFault | None) -> Press:
+    return Press(LOAD, {"server": server.name})
+
+
+@dataclass(frozen=True, slots=True)
+class Stands:
+    """What HQ says of a server that does not serve what git holds: its
+    ``title``, what else to know (``says``), what a change of it refused for
+    this has its asker do ``first``, and the one thing that settles it."""
+
+    title: str
+    says: str = ""
+    _: KW_ONLY
+    first: Sentence = worded("")
+    settles: Callable[[SiteServer, CaddyFault | None], ActionLink | Press | ByHand | None] = lambda _server, _fault: (
+        None
+    )
+
+
+class Reason(Enum):
+    """Why a server does not serve what git holds, or cannot be asked to."""
+
+    UNREADABLE = Stands(
+        "Its folder in git cannot be read",
+        first=worded("HQ cannot read that server's folder in git. Correct the line there, then ask again."),
+        settles=_line,
+    )
+    OUTDATED = Stands(
+        "Its receiver is out of date",
+        first=worded("That server's receiver is older than HQ needs. An operator installs the newer one first."),
+        settles=_receiver,
+    )
+    NOT_RUNNING = Stands(
+        "Caddy is not running",
+        first=worded("Caddy is not running on that server. Start its container, then ask again."),
+        settles=_start,
+    )
+    NEVER_LOADED = Stands("It never loaded its folder in git", settles=_load)
+    # Its workflow offers the approval.
+    WAITS = Stands("Its Caddyfile waits for approval")
+    REFUSED = Stands("It refused its folder in git", "It still serves what it did", settles=_line)
+    # Its last ask ended before the server ruled on it.
+    FAILED = Stands("It has not loaded its folder in git", "HQ tries again by itself")
+
+
+@dataclass(frozen=True, slots=True)
+class SiteServer:
+    """A server whose Caddy takes its sites from ``repository``, and the connection HQ reaches it through."""
+
+    name: str
+    connection_ref: str
+    repository: str
+    # Its two files as git holds them, and when HQ read that.
+    files: CaddyFiles
+    files_at: datetime | None
+    snippets: tuple[str, ...]
+    sites: tuple[CaddySite, ...]
+    # Why its files could not be read; None where they were.
+    fault: CaddyFault | None
+    # What its receiver last said, when, and whether it answers now; None before it ever did.
+    caddy: CaddyServerRecord | None = None
+    caddy_at: datetime | None = None
+    answers: bool = False
+
+    @property
+    def file(self) -> str:
+        return f"{folder_of(self.name)}/sites.caddy"
+
+    def site(self, name: str) -> CaddySite | None:
+        return next((site for site in self.sites if site["name"] == name), None)
+
+    @property
+    def stopped(self) -> tuple[Reason, str] | None:
+        """Why nothing asked of it now would be done, and what was read of that; None where it may be."""
+
+        if self.fault is not None:
+            return Reason.UNREADABLE, self.fault["said"]
+        if self.caddy is None:
+            return None
+        if self.caddy.outdated:
+            return Reason.OUTDATED, self.caddy.outdated
+        return None if self.caddy.running else (Reason.NOT_RUNNING, "")
+
+
+@projected
+def site_servers() -> dict[str, SiteServer]:
+    """Each server whose Caddy takes its sites from a repository a project
+    has HQ update, by its machine's name: none where no such repository holds
+    a folder of a machine HQ logs in to, so an install without one is offered nothing."""
+
+    planned = {name for names in owners().values() for name in names}
+    index = machines_index()
+    through = {
+        index.resolve(row.endpoint) or host_of(row.endpoint): row.connection_ref
+        for row in connection_rows()
+        if row.provider in LOGS_IN
+    }
+    said = {record.connection_ref: (record, at) for at, record in last_held(CaddyServerRecord)}
+    found: dict[str, SiteServer] = {}
+    for repository, held in sorted(repositories().items()):
+        if repository_key(repository) not in planned:
+            continue
+        for folder in held.record.caddy_folders or ():
+            name = folder["server"]
+            if name not in through or name in found:
+                continue
+            ref = through[name]
+            caddy, caddy_at = said.get(ref, (None, None))
+            found[name] = SiteServer(
+                name,
+                ref,
+                repository,
+                folder["files"],
+                held.record.read_at,
+                tuple(folder["snippets"]),
+                tuple(folder["sites"]),
+                folder["fault"],
+                caddy,
+                caddy_at,
+                answers=all(snapshot.answered(ref) for snapshot in snapshots_of(SERVER_KIND)),
+            )
+    return found
+
+
+def server_of(name: str) -> SiteServer | None:
+    """The server a repository's line has serve ``name``, None where none does."""
+
+    return next((server for server in site_servers().values() if server.site(name) is not None), None)
+
+
+def served_by(name: str, *, but: SiteServer) -> tuple[str, str] | None:
+    """The server that serves ``name`` and where that is changed, of every
+    text a line of ``but``'s file may not repeat: another server's lines, and
+    the Caddyfile of any, its own among them. None where nothing serves it."""
+
+    other = server_of(name)
+    if other is not None and other.name != but.name:
+        return other.name, f"{other.repository} · {other.file}"
+    by_ref = {each.connection_ref: each for each in site_servers().values()}
+    for record in records_of(CaddyRouteRecord):
+        its = by_ref.get(record.connection_ref)
+        if normalized_hostname(record.domain) != name or (its is not None and its.site(name) is not None):
+            continue
+        return (its.name, f"{its.repository} · {folder_of(its.name)}/Caddyfile") if its else (record.connection_ref, "")
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class Resolves:
+    """Where a site's name leads and where it is to: the address it has, ""
+    for none, the one HQ is to give it, the same where it stands, and "" where
+    HQ writes none of its kind, which ``unwritten`` says why."""
+
+    was: str
+    now: str
+    unwritten: str = ""
+
+    @property
+    def writes(self) -> str:
+        """The address HQ is to write, "" where it writes none."""
+
+        return self.now if self.now != self.was else ""
+
+    @property
+    def said(self) -> str:
+        return self.now or self.unwritten
+
+    @property
+    def moves(self) -> str:
+        """What becomes of it, in words."""
+
+        if self.unwritten:
+            return "HQ does not write it"
+        if self.now and self.was and self.now != self.was:
+            return f"{self.was} to {self.now}"
+        return self.now or (f"{self.was} goes with it" if self.was else "")
+
+
+NOWHERE = Resolves("", "")
+
+
+def resolves(name: str, server: SiteServer) -> Resolves:
+    """Where ``name`` leads, and where it is to so ``server`` serves it. HQ
+    writes a name only beside others it wrote in the same domain, and never
+    over one that only AdGuard Home holds."""
+
+    index = machines_index()
+    declared = {
+        normalized_hostname(each.spec.get("domain")): str(each.spec.get("answer", ""))
+        for each in enabled_resources()
+        if each.kind == NAME_KIND
+    }
+    live = {normalized_hostname(each.domain): each.answer for each in records_of(RewriteRecord)}
+    domain, held = name.partition(".")[2], declared.get(name, live.get(name, ""))
+    if held and index.resolve(held) == server.name:
+        return Resolves(held, held)
+    there = Counter(answer for answer in declared.values() if index.resolve(answer) == server.name)
+    endpoints = {row.connection_ref: host_of(row.endpoint) for row in connection_rows()}
+    here = there.most_common(1)[0][0] if there else endpoints.get(server.connection_ref, "")
+    if name in live and name not in declared:
+        return Resolves(held, "", f"AdGuard Home has it at {held}, which HQ does not manage. Point it at {here} there")
+    if not any(each.partition(".")[2] == domain for each in declared):
+        return Resolves(held, "", f"HQ writes no names in {domain}, so point it at {here} in that domain's DNS")
+    return Resolves(held, here)
+
+
+def status_of(work: OperationRequest | None) -> CaddyPublishStatus:
+    """What ``work``, a publish, has said so far of each step, as its lease holds it while it runs."""
+
+    if work is None:
+        return CaddyPublishStatus()
+    said = work.lease.status if work.lease else (work.result or {}).get("status")
+    return CaddyPublishStatus.model_validate(said or {})
+
+
+def _asks(server: SiteServer) -> QuerySet[OperationRequest]:
+    return OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH, hosts__host=server.name)
+
+
+_ENDED = (OperationState.SUCCEEDED, OperationState.FAILED)
+
+
+def unfinished(server: SiteServer) -> tuple[OperationRequest, ...]:
+    """The last ask of each site whose change git holds and ``server`` has not
+    applied, the first asked first: each is asked again whole once it can."""
+
+    later = _asks(server).filter(instance__key=OuterRef("instance__key"), created_at__gt=OuterRef("created_at"))
+    last = _asks(server).filter(~Exists(later), state__in=_ENDED).exclude(instance__key=server.name)
+    return tuple(
+        [
+            work
+            for work in last.select_related("lease", "instance", "resource").order_by("created_at")
+            if work.instance is not None
+            and server.site(work.instance.key) == (work.input or {}).get("now")
+            and not (said := status_of(work)).applied
+            and not said.put_back
+        ]
+    )
+
+
+# The most HQ waits between two loads that failed: each may have the server reload its Caddy and put it back.
+_LATEST = timedelta(days=1)
+
+
+@dataclass(frozen=True, slots=True)
+class Behind:
+    """How ``server`` stands to what git holds."""
+
+    server: SiteServer
+    # None for a server that serves what git holds, that HQ is about to have
+    # load it, or that does not answer, which its connection says.
+    reason: Reason | None = None
+    told: str = ""
+    # The line that is why, where one is.
+    fault: CaddyFault | None = None
+    # The last ask that ended, and since when they have failed.
+    last: OperationRequest | None = None
+    since: datetime | None = None
+    # When HQ next asks it to load what git holds, by itself; None for not.
+    again: datetime | None = None
+
+    @classmethod
+    def of(cls, server: SiteServer) -> Behind:
+        if not server.answers:
+            return cls(server)
+        if (stopped := server.stopped) is not None:
+            return cls(server, *stopped, server.fault)
+        # A load someone cancelled is one that has not loaded, and waits as one that failed does.
+        unloaded = Q(state=OperationState.FAILED) | Q(state=OperationState.CANCELLED, instance__key=server.name)
+        ended_asks = _asks(server).filter(Q(state=OperationState.SUCCEEDED) | unloaded)
+        last = ended_asks.select_related("lease", "instance").order_by("-completed_at").first()
+        said, at = status_of(last), last.completed_at if last else None
+        # Each side by the newer of its reading and what the last ask was told.
+        held, holds = server.files, server.caddy.installed if server.caddy else None
+        if at and said.judged and not said.put_back and (server.files_at is None or at > server.files_at):
+            held = said.judged
+        if at and said.applied and (server.caddy_at is None or at > server.caddy_at):
+            holds = said.judged
+        behind = holds != held
+        if (not behind and not unfinished(server)) or _asks(server).filter(state__in=UNENDED).exists():
+            return cls(server)
+        if last is None or at is None:
+            return cls(server, Reason.NEVER_LOADED if server.caddy else None)
+        changed = OperationRequest.objects.filter(
+            changes_its_machines(), action=OperationRequest.Action.RUN, hosts__host=server.name, completed_at__gt=at
+        )
+        if said.applied or (said.judged and said.judged != held) or changed.exists():
+            return cls(server, last=last, again=at)
+        if said.waits_for:
+            return cls(server, Reason.WAITS, last=last)
+        failed = _asks(server).filter(unloaded)
+        if (
+            stood := _asks(server).filter(state=OperationState.SUCCEEDED).order_by("-completed_at").first()
+        ) is not None:
+            failed = failed.filter(completed_at__gt=stood.completed_at)
+        since = failed.order_by("completed_at").values_list("completed_at", flat=True).first() or at
+        return cls(
+            server,
+            (Reason.REFUSED if said.refused else Reason.FAILED) if behind else None,
+            said.refused["said"] if said.refused else str((last.result or {}).get("message") or ""),
+            said.refused,
+            last,
+            since,
+            waited(at, since, RETRY_SOONEST, _LATEST),
+        )
+
+    @property
+    def said(self) -> str:
+        """What was read of why, then what else its reason says."""
+
+        return " ".join(
+            ended(capfirst(each)) for each in (self.told, self.reason.value.says if self.reason else "") if each
+        )
+
+    @property
+    def settles(self) -> ActionLink | Press | ByHand | None:
+        """The one thing a person does about it, None for nothing."""
+
+        return self.reason.value.settles(self.server, self.fault) if self.reason else None
+
+    @property
+    def due(self) -> bool:
+        return self.again is not None and reached(self.again)

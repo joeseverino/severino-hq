@@ -482,45 +482,6 @@
         }
       }
     },
-    "/material": {
-      "post": {
-        "operationId": "material",
-        "summary": "Certificate material for one resource, its key sealed.",
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "query",
-            "required": true,
-            "description": "Managed resource key.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Material"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/pass-due": {
       "post": {
         "operationId": "pass-due",
@@ -580,7 +541,7 @@
     "/renew": {
       "post": {
         "operationId": "renew",
-        "summary": "Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.",
+        "summary": "Extend a claimed operation's lease, say whether to go on, and hold what it did so far.",
         "parameters": [
           {
             "name": "controller-id",
@@ -910,21 +871,6 @@
           "id",
           "name"
         ]
-      },
-      "AccessRule": {
-        "properties": {
-          "directive": {
-            "type": "string"
-          },
-          "address": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "directive",
-          "address"
-        ],
-        "type": "object"
       },
       "Acknowledgement": {
         "additionalProperties": {
@@ -1824,42 +1770,177 @@
         "maxLength": 67108864,
         "type": "string"
       },
-      "CaddyCertificateDirectory": {
-        "maxLength": 500,
-        "pattern": "^(?:/[A-Za-z0-9._-]+)+/?$",
-        "type": "string",
-        "description": "The directory a Caddy edge loads delivered certificates from: one plain absolute path."
+      "CaddyAnswered": {
+        "additionalProperties": false,
+        "description": "Every site of the server, as each answered.",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/CaddySiteAnswer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "sites"
+        ],
+        "type": "object"
+      },
+      "CaddyApplied": {
+        "additionalProperties": false,
+        "description": "That the server's Caddy loaded what git holds, and kept it.",
+        "properties": {
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
+      },
+      "CaddyFault": {
+        "additionalProperties": false,
+        "description": "Why a server's files could not be used, and the line that is why.",
+        "properties": {
+          "said": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "said",
+          "file",
+          "line"
+        ],
+        "type": "object"
+      },
+      "CaddyFiles": {
+        "additionalProperties": false,
+        "description": "One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.",
+        "properties": {
+          "caddyfile": {
+            "type": "string"
+          },
+          "sites": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "caddyfile",
+          "sites"
+        ],
+        "type": "object"
+      },
+      "CaddyFilesChange": {
+        "additionalProperties": false,
+        "description": "The text of a server's files as it holds them, null where no commit ever held those, and as git does.",
+        "properties": {
+          "was": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFiles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false
+          },
+          "now": {
+            "$ref": "#/components/schemas/CaddyFiles"
+          }
+        },
+        "required": [
+          "was",
+          "now"
+        ],
+        "type": "object"
+      },
+      "CaddyFolder": {
+        "additionalProperties": false,
+        "description": "A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for.",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "files": {
+            "$ref": "#/components/schemas/CaddyFiles"
+          },
+          "snippets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/CaddySite"
+            },
+            "type": "array"
+          },
+          "fault": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFault"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "server",
+          "files",
+          "snippets",
+          "sites",
+          "fault"
+        ],
+        "type": "object"
+      },
+      "CaddyMerge": {
+        "additionalProperties": false,
+        "description": "A pull request the controller merged, and the commit its merge made.",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "number",
+          "url",
+          "commit"
+        ],
+        "type": "object"
       },
       "CaddyRequestedHost": {
         "pattern": "^\\{http\\.request\\.host(?:port)?\\}(?::([0-9]{1,5}))?$",
         "type": "string",
         "description": "An upstream that names the host each request names, with an optional fixed port (the captured group)."
       },
-      "CaddyRouteInFile": {
-        "additionalProperties": false,
-        "description": "One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token, which the controller checks again on the line that writes it.",
-        "properties": {
-          "domain": {
-            "maxLength": 253,
-            "minLength": 1,
-            "pattern": "^(?:\\*\\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$",
-            "type": "string"
-          },
-          "upstream": {
-            "maxLength": 253,
-            "minLength": 1,
-            "pattern": "^(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain",
-          "upstream"
-        ],
-        "type": "object"
-      },
       "CaddyRouteRecord": {
-        "description": "One hostname an edge answers for.",
+        "description": "One hostname a server's Caddy answers for.",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -1890,6 +1971,17 @@
           "certificate_unread": {
             "default": "",
             "type": "string"
+          },
+          "admits": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           }
         },
         "required": [
@@ -1903,6 +1995,7 @@
       },
       "CaddyRouteSpec": {
         "additionalProperties": false,
+        "description": "One name Caddy serves, and where it hands each request off to.",
         "properties": {
           "connection_ref": {
             "default": "",
@@ -1927,41 +2020,208 @@
             "maxLength": 253,
             "pattern": "^(?:|(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?)$",
             "type": "string"
-          },
-          "certificate_directory": {
-            "default": "",
-            "maxLength": 500,
-            "pattern": "^(?:|(?:/[A-Za-z0-9._-]+)+/?)$",
-            "type": "string"
-          },
-          "routes": {
-            "items": {
-              "$ref": "#/components/schemas/CaddyRouteInFile"
-            },
-            "type": "array"
           }
         },
         "required": [
           "connection_ref",
           "domain",
-          "upstream",
-          "certificate_directory",
-          "routes"
+          "upstream"
         ],
         "type": "object"
       },
       "CaddyRouteStatus": {
         "additionalProperties": false,
-        "description": "How many routes the file HQ wrote on the edge holds.",
+        "description": "Each step a publish reached and when it ended. One it did not reach is absent, and one asked again names what an earlier try did.",
         "properties": {
-          "routes": {
-            "type": "integer"
+          "merged": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyMerge"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "applied": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyApplied"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "answered": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyAnswered"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "put_back": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyMerge"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFault"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "waits_for": {
+            "default": "",
+            "type": "string"
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFilesChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "judged": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFiles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
+        "type": "object"
+      },
+      "CaddyServerRecord": {
+        "description": "A server whose Caddy HQ manages, as its receiver says it.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFiles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "outdated": {
+            "default": "",
+            "type": "string"
           }
         },
         "required": [
-          "routes"
+          "connection_ref",
+          "running",
+          "outdated"
         ],
         "type": "object"
+      },
+      "CaddySite": {
+        "additionalProperties": false,
+        "description": "One site of a server's Caddy as its line in git holds it.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "snippet",
+          "upstream",
+          "note"
+        ],
+        "type": "object"
+      },
+      "CaddySiteAnswer": {
+        "additionalProperties": false,
+        "description": "Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "answers": {
+            "type": "boolean"
+          },
+          "untrusted": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "answers"
+        ],
+        "type": "object"
+      },
+      "CaddySiteName": {
+        "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
+        "type": "string",
+        "description": "The hostname a site answers at, as a command or a server's file names it."
+      },
+      "CaddySiteNote": {
+        "pattern": "^[\\x20-\\x7a]*$",
+        "type": "string",
+        "description": "The comment kept above a site's line: printable, and with no brace, since Caddy replaces {$VAR} before it knows a comment."
+      },
+      "CaddySiteUpstream": {
+        "pattern": "^[1-9][0-9]{1,4}$",
+        "type": "string",
+        "description": "Where a site's line forwards: a port of the server itself."
+      },
+      "CaddySnippet": {
+        "pattern": "^[a-z_]+$",
+        "type": "string",
+        "description": "A snippet of a server's Caddyfile, as a site's line imports it."
       },
       "CalendarFeed": {
         "additionalProperties": false,
@@ -3365,7 +3625,6 @@
           "cloudflare_api",
           "cloudflare_events",
           "github_app",
-          "npm",
           "onepassword",
           "portainer",
           "r2",
@@ -3378,7 +3637,6 @@
           "ConnectionProviderCloudflareAPI",
           "ConnectionProviderCloudflareEvents",
           "ConnectionProviderGitHubApp",
-          "ConnectionProviderNPM",
           "ConnectionProviderOnePassword",
           "ConnectionProviderPortainer",
           "ConnectionProviderR2",
@@ -3548,13 +3806,6 @@
             },
             "type": "array"
           },
-          "material_kinds": {
-            "description": "Kinds whose work needs material HQ holds.",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            },
-            "type": "array"
-          },
           "connection_providers": {
             "additionalProperties": {
               "items": {
@@ -3624,7 +3875,6 @@
           "ok",
           "capabilities",
           "locked",
-          "material_kinds",
           "connection_providers",
           "controller_machine",
           "enrolled",
@@ -4168,6 +4418,12 @@
             },
             "type": "array"
           },
+          "caddy_folders": {
+            "items": {
+              "$ref": "#/components/schemas/CaddyFolder"
+            },
+            "type": "array"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/MainCommit"
@@ -4179,6 +4435,7 @@
           "head",
           "compose",
           "compose_images",
+          "caddy_folders",
           "history"
         ],
         "type": "object"
@@ -5459,6 +5716,17 @@
             },
             "type": "array"
           },
+          "caddy_folders": {
+            "items": {
+              "$ref": "#/components/schemas/CaddyFolder"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
           "history": {
             "default": [],
             "items": {
@@ -5675,19 +5943,12 @@
           "key": {
             "type": "string"
           },
-          "connections": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "request_id": {
             "type": "string"
           }
         },
         "required": [
           "key",
-          "connections",
           "request_id"
         ],
         "type": "object"
@@ -5772,49 +6033,6 @@
         ],
         "type": "object"
       },
-      "GlanceObservationHost": {
-        "additionalProperties": false,
-        "description": "A machine read over SSH, as the controller's host script prints it.",
-        "properties": {
-          "cpu_percent": {
-            "type": "number",
-            "format": "double"
-          },
-          "cores": {
-            "type": "integer"
-          },
-          "load_1m": {
-            "type": "number",
-            "format": "double"
-          },
-          "memory_used": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "memory_total": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "storage_used": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "storage_total": {
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "cpu_percent",
-          "cores",
-          "load_1m",
-          "memory_used",
-          "memory_total",
-          "storage_used",
-          "storage_total"
-        ],
-        "type": "object"
-      },
       "GlanceObservationHour": {
         "additionalProperties": false,
         "description": "One hour of the Weather Service's hourly forecast.",
@@ -5860,14 +6078,10 @@
       },
       "GlanceObservationMachine": {
         "additionalProperties": false,
-        "description": "One machine on the infrastructure panel. A machine with neither part\nand no failure is one the controller had no way to read.",
+        "description": "One machine on the infrastructure panel. A machine with no reading\nand no failure is one the controller had no way to read.",
         "properties": {
           "key": {
             "type": "string"
-          },
-          "host": {
-            "$ref": "#/components/schemas/GlanceObservationHost",
-            "x-go-type-skip-optional-pointer": false
           },
           "docker": {
             "$ref": "#/components/schemas/GlanceObservationDocker",
@@ -6038,7 +6252,7 @@
       },
       "HostEdgeRebootRecord": {
         "additionalProperties": false,
-        "description": "Whether an edge waits on a restart: the host.edge_reboot reading's record for each edge, read the same way by its receiver's reboot operation and handed over its SSH transport.",
+        "description": "Whether another server waits on a restart: the host.edge_reboot reading's record for each server but the controller's own, read the same way by its receiver's reboot operation and handed over its SSH transport.",
         "properties": {
           "pending": {
             "description": "Whether /run/reboot-required is there: an update waits on a restart.",
@@ -6078,7 +6292,7 @@
             "type": "string"
           },
           "connection_ref": {
-            "description": "The edge's SSH transport, which names the machine it reads.",
+            "description": "The server's SSH transport, which names the machine it reads.",
             "type": "string"
           }
         },
@@ -7174,36 +7388,6 @@
           "apps"
         ]
       },
-      "Material": {
-        "additionalProperties": false,
-        "description": "A stored certificate's material, released only to the controller applying it. Its secrets cross sealed.",
-        "properties": {
-          "fullchain": {
-            "description": "The certificate and its chain, PEM-encoded, which are public.",
-            "type": "string"
-          },
-          "domains": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "slots": {
-            "additionalProperties": {
-              "pattern": "^hq2\\.",
-              "type": "string"
-            },
-            "description": "Each secret the resource holds, by slot, sealed to the controller: only the controller opens one, and only for this resource and slot.",
-            "type": "object"
-          }
-        },
-        "required": [
-          "fullchain",
-          "domains",
-          "slots"
-        ],
-        "type": "object"
-      },
       "MountUser": {
         "properties": {
           "container": {
@@ -7224,627 +7408,6 @@
           "read_only"
         ],
         "type": "object"
-      },
-      "NPMAccessListRecord": {
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "type": "string"
-          },
-          "id": {
-            "type": "integer"
-          },
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "satisfy_any": {
-            "default": false,
-            "type": "boolean"
-          },
-          "pass_auth": {
-            "default": false,
-            "type": "boolean"
-          },
-          "clients": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/AccessRule"
-            },
-            "type": "array"
-          },
-          "logins": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "protects": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "connection_ref",
-          "id",
-          "name",
-          "satisfy_any",
-          "pass_auth",
-          "clients",
-          "logins",
-          "protects"
-        ],
-        "type": "object",
-        "description": "One npm.access_list record: NPM access list."
-      },
-      "NPMAccessPolicy": {
-        "description": "The access list a proxy host sits behind.",
-        "properties": {
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "satisfy_any": {
-            "default": false,
-            "type": "boolean"
-          },
-          "pass_auth": {
-            "default": false,
-            "type": "boolean"
-          },
-          "authorization_count": {
-            "default": 0,
-            "type": "integer"
-          },
-          "clients": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/AccessRule"
-            },
-            "type": "array"
-          },
-          "implicit_deny": {
-            "default": false,
-            "type": "boolean"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "satisfy_any",
-          "pass_auth",
-          "authorization_count",
-          "clients",
-          "implicit_deny"
-        ]
-      },
-      "NPMCertificateIdentity": {
-        "additionalProperties": false,
-        "description": "The certificate HQ installed in Nginx Proxy Manager, by its name there.",
-        "properties": {
-          "nice_name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "nice_name"
-        ],
-        "type": "object"
-      },
-      "NPMCertificateRecord": {
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "type": "string"
-          },
-          "id": {
-            "type": "integer"
-          },
-          "name": {
-            "default": "",
-            "type": "string"
-          },
-          "provider": {
-            "default": "",
-            "type": "string"
-          },
-          "domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "expires_on": {
-            "default": "",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "serves": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "stream_ports": {
-            "default": [],
-            "items": {
-              "type": "integer"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "connection_ref",
-          "id",
-          "name",
-          "provider",
-          "domains",
-          "expires_on",
-          "serves",
-          "stream_ports"
-        ],
-        "type": "object",
-        "description": "One npm.certificate record: NPM certificate."
-      },
-      "NPMDeadHostRecord": {
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "type": "string"
-          },
-          "id": {
-            "type": "integer"
-          },
-          "hostnames": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "certificate": {
-            "default": "",
-            "type": "string"
-          },
-          "ssl_forced": {
-            "default": false,
-            "type": "boolean"
-          },
-          "enabled": {
-            "default": true,
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "connection_ref",
-          "id",
-          "hostnames",
-          "certificate",
-          "ssl_forced",
-          "enabled"
-        ],
-        "type": "object",
-        "description": "One npm.dead_host record: NPM dead host."
-      },
-      "NPMProxyHostDeleteStatus": {
-        "additionalProperties": false,
-        "description": "The names Nginx Proxy Manager no longer serves.",
-        "properties": {
-          "domain_names": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "removed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "domain_names",
-          "removed"
-        ],
-        "type": "object"
-      },
-      "NPMProxyHostRecord": {
-        "description": "One proxy host, by the names NPM gives its settings.",
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "type": "string"
-          },
-          "domain_names": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "forward_scheme": {
-            "type": "string"
-          },
-          "forward_host": {
-            "type": "string"
-          },
-          "forward_port": {
-            "type": "integer"
-          },
-          "ssl_forced": {
-            "default": false,
-            "type": "boolean"
-          },
-          "http2_support": {
-            "default": false,
-            "type": "boolean"
-          },
-          "allow_websocket_upgrade": {
-            "default": false,
-            "type": "boolean"
-          },
-          "caching_enabled": {
-            "default": false,
-            "type": "boolean"
-          },
-          "block_exploits": {
-            "default": false,
-            "type": "boolean"
-          },
-          "access_list_id": {
-            "default": 0,
-            "type": "integer"
-          },
-          "advanced_config": {
-            "default": "",
-            "type": "string"
-          },
-          "client_max_body_size": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "hsts_enabled": {
-            "default": false,
-            "type": "boolean"
-          },
-          "hsts_subdomains": {
-            "default": false,
-            "type": "boolean"
-          },
-          "trust_forwarded_proto": {
-            "default": false,
-            "type": "boolean"
-          },
-          "enabled": {
-            "default": true,
-            "type": "boolean"
-          },
-          "certificate": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProxyCertificate"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "access_policy": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NPMAccessPolicy"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          }
-        },
-        "required": [
-          "connection_ref",
-          "domain_names",
-          "forward_scheme",
-          "forward_host",
-          "forward_port",
-          "ssl_forced",
-          "http2_support",
-          "allow_websocket_upgrade",
-          "caching_enabled",
-          "block_exploits",
-          "access_list_id",
-          "advanced_config",
-          "hsts_enabled",
-          "hsts_subdomains",
-          "trust_forwarded_proto",
-          "enabled"
-        ],
-        "type": "object"
-      },
-      "NPMProxyHostSpec": {
-        "additionalProperties": false,
-        "properties": {
-          "domain_names": {
-            "description": "One per line.",
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "forward_scheme": {
-            "description": "How the proxy connects to your service.",
-            "enum": [
-              "http",
-              "https"
-            ],
-            "type": "string"
-          },
-          "forward_host": {
-            "description": "The service's address, usually an internal IP.",
-            "maxLength": 253,
-            "minLength": 1,
-            "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+|\\[[0-9A-Fa-f]*:[0-9A-Fa-f:.]+\\])$",
-            "type": "string"
-          },
-          "forward_port": {
-            "description": "The port the service listens on at that address.",
-            "maximum": 65535,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "certificate_resource": {
-            "default": "",
-            "description": "Required when Force HTTPS is on. The certificate for these names.",
-            "type": "string"
-          },
-          "force_ssl": {
-            "default": true,
-            "description": "Redirect HTTP to HTTPS.",
-            "type": "boolean"
-          },
-          "http2": {
-            "default": true,
-            "description": "Whether the proxy serves these names over HTTP/2.",
-            "type": "boolean"
-          },
-          "websocket": {
-            "default": false,
-            "description": "Needed for live updates, terminals and chat.",
-            "type": "boolean"
-          },
-          "caching_enabled": {
-            "default": false,
-            "description": "Whether the proxy caches static assets.",
-            "type": "boolean"
-          },
-          "block_exploits": {
-            "default": true,
-            "description": "Nginx Proxy Manager's built-in request filtering.",
-            "type": "boolean"
-          },
-          "access_list_id": {
-            "default": 0,
-            "description": "An Nginx Proxy Manager access list id. 0 means none.",
-            "maximum": 9223372036854775807,
-            "minimum": 0,
-            "type": "integer",
-            "x-enumDescriptions": {
-              "0": "none"
-            }
-          },
-          "advanced_config": {
-            "default": "",
-            "description": "Passed through as-is. Usually blank. Only a signed-in person changes it. Leave it out to keep what is there.",
-            "type": "string"
-          },
-          "client_max_body_size": {
-            "maximum": 9223372036854775807,
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null,
-            "description": "In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.",
-            "x-enumDescriptions": {
-              "0": "any size"
-            }
-          },
-          "hsts_enabled": {
-            "default": false,
-            "description": "Whether the proxy sends Strict-Transport-Security.",
-            "type": "boolean"
-          },
-          "hsts_subdomains": {
-            "default": false,
-            "description": "Whether that header covers every subdomain.",
-            "type": "boolean"
-          },
-          "trust_forwarded_proto": {
-            "default": false,
-            "description": "Whether the proxy trusts the X-Forwarded-Proto header sent to it.",
-            "type": "boolean"
-          },
-          "serving": {
-            "default": true,
-            "description": "Whether Nginx Proxy Manager has the host switched on.",
-            "type": "boolean"
-          },
-          "certificate_id": {
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          }
-        },
-        "required": [
-          "domain_names",
-          "forward_scheme",
-          "forward_host",
-          "forward_port",
-          "certificate_resource",
-          "force_ssl",
-          "http2",
-          "websocket",
-          "caching_enabled",
-          "block_exploits",
-          "access_list_id",
-          "advanced_config",
-          "hsts_enabled",
-          "hsts_subdomains",
-          "trust_forwarded_proto",
-          "serving"
-        ],
-        "type": "object"
-      },
-      "NPMProxyHostStatus": {
-        "additionalProperties": false,
-        "description": "A proxy host as its reconcile left it: its names, and where it forwards them.",
-        "properties": {
-          "domain_names": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "forward": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain_names",
-          "forward"
-        ],
-        "type": "object"
-      },
-      "NPMRedirectRecord": {
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "type": "string"
-          },
-          "id": {
-            "type": "integer"
-          },
-          "hostnames": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "target": {
-            "default": "",
-            "type": "string"
-          },
-          "target_host": {
-            "default": "",
-            "type": "string"
-          },
-          "status_code": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "preserve_path": {
-            "default": false,
-            "type": "boolean"
-          },
-          "ssl_forced": {
-            "default": false,
-            "type": "boolean"
-          },
-          "certificate": {
-            "default": "",
-            "type": "string"
-          },
-          "enabled": {
-            "default": true,
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "connection_ref",
-          "id",
-          "hostnames",
-          "target",
-          "target_host",
-          "preserve_path",
-          "ssl_forced",
-          "certificate",
-          "enabled"
-        ],
-        "type": "object",
-        "description": "One npm.redirect record: NPM redirect."
-      },
-      "NPMStreamRecord": {
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "type": "string"
-          },
-          "id": {
-            "type": "integer"
-          },
-          "incoming_port": {
-            "type": "integer"
-          },
-          "forwarding_host": {
-            "default": "",
-            "type": "string"
-          },
-          "forwarding_port": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "tcp": {
-            "default": false,
-            "type": "boolean"
-          },
-          "udp": {
-            "default": false,
-            "type": "boolean"
-          },
-          "enabled": {
-            "default": true,
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "connection_ref",
-          "id",
-          "incoming_port",
-          "forwarding_host",
-          "tcp",
-          "udp",
-          "enabled"
-        ],
-        "type": "object",
-        "description": "One npm.stream record: NPM stream."
       },
       "OnePasswordPublication": {
         "additionalProperties": false,
@@ -8012,9 +7575,12 @@
               },
               {
                 "$ref": "#/components/schemas/RoutesInput"
+              },
+              {
+                "$ref": "#/components/schemas/PublishInput"
               }
             ],
-            "description": "What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.",
+            "description": "What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           }
         },
@@ -9867,6 +9433,58 @@
           "domains"
         ]
       },
+      "PublishInput": {
+        "additionalProperties": false,
+        "description": "What a claimed publish of a route changes in git, as it was asked for. The files are a server's own (``controller/providers/caddy_publish.go`` says where), so nothing here names a path or a branch.",
+        "properties": {
+          "repository": {
+            "description": "The repository that keeps the files, as owner/name.",
+            "type": "string"
+          },
+          "server": {
+            "description": "The machine whose folder holds them, by its name in HQ.",
+            "maxLength": 100,
+            "pattern": "^[a-z0-9-]+$",
+            "type": "string"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddySite"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The site as whoever asked saw it in git; null where it held none of that name. Git holding another refuses it."
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddySite"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The site as git is to hold it; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds."
+          },
+          "approved": {
+            "description": "The Caddyfile an operator approved, by its git blob; blank where none was.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "server",
+          "was",
+          "now",
+          "approved"
+        ],
+        "type": "object"
+      },
       "PublishedFact": {
         "additionalProperties": false,
         "description": "What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason ``detail`` says.",
@@ -10037,7 +9655,6 @@
           "compose",
           "configuration",
           "connections",
-          "dead_hosts",
           "dependabot",
           "dns",
           "environments",
@@ -10049,17 +9666,14 @@
           "leaked_credentials",
           "page_rules",
           "posture",
-          "proxy_hosts",
           "pull_states",
           "querylog",
-          "redirection_hosts",
           "registration",
           "rewrites",
           "rules",
           "runners",
           "services",
           "settings",
-          "streams",
           "upstreams",
           "variables",
           "workflow_pins"
@@ -10077,7 +9691,6 @@
           "PartCompose",
           "PartConfiguration",
           "PartConnections",
-          "PartDeadHosts",
           "PartDependabot",
           "PartDNS",
           "PartEnvironments",
@@ -10089,17 +9702,14 @@
           "PartLeakedCredentials",
           "PartPageRules",
           "PartPosture",
-          "PartProxyHosts",
           "PartPullStates",
           "PartQueryLog",
-          "PartRedirectionHosts",
           "PartRegistration",
           "PartRewrites",
           "PartRules",
           "PartRunners",
           "PartServices",
           "PartSettings",
-          "PartStreams",
           "PartUpstreams",
           "PartVariables",
           "PartWorkflowPins"
@@ -10507,7 +10117,7 @@
         "enum": [
           "adguard.rewrite:reconcile",
           "adguard.rewrite:delete",
-          "caddy.route:reconcile",
+          "caddy.route:publish",
           "cloudflare.access_names:reconcile",
           "cloudflare.contact_inbox:reconcile",
           "cloudflare.dns_record:reconcile",
@@ -10522,8 +10132,6 @@
           "host.unit:restart",
           "host.unit:reset-failed",
           "host.unit:enable",
-          "npm.proxy_host:reconcile",
-          "npm.proxy_host:delete",
           "pocket_id.api:reconcile",
           "portainer.container:restart",
           "portainer.container:start",
@@ -10532,14 +10140,12 @@
           "tailscale.device:approve-routes",
           "tailscale.policy:reconcile",
           "tls.certificate:reconcile",
-          "tls.certificate:renew",
-          "tls.uploaded_certificate:reconcile",
-          "tls.uploaded_certificate:delete"
+          "tls.certificate:renew"
         ],
         "x-enum-varnames": [
           "ActionAdGuardRewriteReconcile",
           "ActionAdGuardRewriteDelete",
-          "ActionCaddyRouteReconcile",
+          "ActionCaddyRoutePublish",
           "ActionCloudflareAccessNamesReconcile",
           "ActionCloudflareContactInboxReconcile",
           "ActionCloudflareDNSRecordReconcile",
@@ -10554,8 +10160,6 @@
           "ActionHostUnitRestart",
           "ActionHostUnitResetFailed",
           "ActionHostUnitEnable",
-          "ActionNPMProxyHostReconcile",
-          "ActionNPMProxyHostDelete",
           "ActionPocketIDAPIReconcile",
           "ActionPortainerContainerRestart",
           "ActionPortainerContainerStart",
@@ -10564,9 +10168,7 @@
           "ActionTailscaleDeviceApproveRoutes",
           "ActionTailscalePolicyReconcile",
           "ActionTLSCertificateReconcile",
-          "ActionTLSCertificateRenew",
-          "ActionTLSUploadedCertificateReconcile",
-          "ActionTLSUploadedCertificateDelete"
+          "ActionTLSCertificateRenew"
         ]
       },
       "ResourceKind": {
@@ -10581,6 +10183,7 @@
           "automation.operation",
           "automation.source",
           "caddy.route",
+          "caddy.server",
           "calendar.feed",
           "calendar.subscription",
           "cloudflare.access_app",
@@ -10627,12 +10230,6 @@
           "machine",
           "machine.telemetry",
           "network",
-          "npm.access_list",
-          "npm.certificate",
-          "npm.dead_host",
-          "npm.proxy_host",
-          "npm.redirect",
-          "npm.stream",
           "nws.forecast",
           "pki.authority",
           "pocket_id.api",
@@ -10657,8 +10254,7 @@
           "tailscale.settings",
           "tailscale.user",
           "tls.certificate",
-          "tls.delivery_target",
-          "tls.uploaded_certificate"
+          "tls.delivery_target"
         ],
         "x-enum-varnames": [
           "ResourceKindAdGuardClient",
@@ -10669,6 +10265,7 @@
           "ResourceKindAutomationOperation",
           "ResourceKindAutomationSource",
           "ResourceKindCaddyRoute",
+          "ResourceKindCaddyServer",
           "ResourceKindCalendarFeed",
           "ResourceKindCalendarSubscription",
           "ResourceKindCloudflareAccessApp",
@@ -10715,12 +10312,6 @@
           "ResourceKindMachine",
           "ResourceKindMachineTelemetry",
           "ResourceKindNetwork",
-          "ResourceKindNPMAccessList",
-          "ResourceKindNPMCertificate",
-          "ResourceKindNPMDeadHost",
-          "ResourceKindNPMProxyHost",
-          "ResourceKindNPMRedirect",
-          "ResourceKindNPMStream",
           "ResourceKindNwsForecast",
           "ResourceKindPKIAuthority",
           "ResourceKindPocketIDAPI",
@@ -10745,8 +10336,7 @@
           "ResourceKindTailscaleSettings",
           "ResourceKindTailscaleUser",
           "ResourceKindTLSCertificate",
-          "ResourceKindTLSDeliveryTarget",
-          "ResourceKindTLSUploadedCertificate"
+          "ResourceKindTLSDeliveryTarget"
         ]
       },
       "RoutesInput": {
@@ -10931,7 +10521,7 @@
       },
       "RunProgress": {
         "additionalProperties": false,
-        "description": "What a claimant says of its work as it renews the lease: a run's tasks so far.",
+        "description": "What a claimant says of its work as it renews the lease: a run's tasks so far, or what an action reached.",
         "properties": {
           "events": {
             "description": "A run's tasks so far, in start order, replacing those HQ holds; left out, HQ's stand. An operation other than a run sends none.",
@@ -10940,6 +10530,10 @@
             },
             "maxItems": 200,
             "type": "array"
+          },
+          "status": {
+            "description": "What the action reached so far, in the shape its report says it, replacing what HQ holds; left out, HQ's stands.",
+            "type": "object"
           }
         },
         "type": "object"
@@ -11755,6 +11349,7 @@
           "adguard.query_summary",
           "adguard.rewrite",
           "caddy.route",
+          "caddy.server",
           "calendar.feed",
           "cloudflare.access_app",
           "cloudflare.access_service_token",
@@ -11786,12 +11381,6 @@
           "host.render_status",
           "host.tailnet_lock",
           "host.unit",
-          "npm.access_list",
-          "npm.certificate",
-          "npm.dead_host",
-          "npm.proxy_host",
-          "npm.redirect",
-          "npm.stream",
           "portainer.compose_project",
           "portainer.container",
           "portainer.environment",
@@ -11813,6 +11402,7 @@
           "SweptAdGuardQuerySummary",
           "SweptAdGuardRewrite",
           "SweptCaddyRoute",
+          "SweptCaddyServer",
           "SweptCalendarFeed",
           "SweptCloudflareAccessApp",
           "SweptCloudflareAccessServiceToken",
@@ -11844,12 +11434,6 @@
           "SweptHostRenderStatus",
           "SweptHostTailnetLock",
           "SweptHostUnit",
-          "SweptNPMAccessList",
-          "SweptNPMCertificate",
-          "SweptNPMDeadHost",
-          "SweptNPMProxyHost",
-          "SweptNPMRedirect",
-          "SweptNPMStream",
           "SweptPortainerComposeProject",
           "SweptPortainerContainer",
           "SweptPortainerEnvironment",
@@ -11925,41 +11509,6 @@
         "additionalProperties": false,
         "description": "What every consumer of a certificate HQ issues served when last read.",
         "properties": {
-          "npm_certificate_id": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "npm_certificate_identity": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NPMCertificateIdentity"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "npm_certificate_ids": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object"
-          },
-          "cpanel_sites": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "type": "object"
-          },
           "issuer": {
             "type": "string"
           },
@@ -12011,6 +11560,21 @@
               "$ref": "#/components/schemas/PublishedFact"
             },
             "type": "array"
+          },
+          "cpanel_sites": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "not_running": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -12050,15 +11614,6 @@
               "resource": "connections"
             }
           },
-          "certificate_directory": {
-            "maxLength": 500,
-            "minLength": 1,
-            "type": "string"
-          },
-          "discover_covered_hosts": {
-            "default": false,
-            "type": "boolean"
-          },
           "install_domains": {
             "items": {
               "type": "string"
@@ -12078,13 +11633,11 @@
         "description": "Which TLSConsumer it is.",
         "enum": [
           "caddy",
-          "cpanel",
-          "npm"
+          "cpanel"
         ],
         "x-enum-varnames": [
           "TLSConsumerKindCaddy",
-          "TLSConsumerKindCPanel",
-          "TLSConsumerKindNPM"
+          "TLSConsumerKindCPanel"
         ]
       },
       "TLSObservation": {
@@ -12161,116 +11714,6 @@
           "endpoint",
           "port",
           "reason"
-        ],
-        "type": "object"
-      },
-      "TLSUploadedCertificateDeleteStatus": {
-        "additionalProperties": false,
-        "description": "That Nginx Proxy Manager no longer holds it.",
-        "properties": {
-          "removed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "removed"
-        ],
-        "type": "object"
-      },
-      "TLSUploadedCertificateSpec": {
-        "additionalProperties": false,
-        "properties": {
-          "certificate_name": {
-            "maxLength": 160,
-            "minLength": 1,
-            "type": "string"
-          },
-          "install_on": {
-            "items": {
-              "maxLength": 160,
-              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
-              "type": "string",
-              "x-hq-records": {
-                "resource": "connections"
-              }
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "consumers": {
-            "items": {
-              "$ref": "#/components/schemas/TLSConsumer"
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "domains": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "certificate_name",
-          "install_on",
-          "consumers",
-          "domains"
-        ],
-        "type": "object"
-      },
-      "TLSUploadedCertificateStatus": {
-        "additionalProperties": false,
-        "description": "An uploaded certificate as installed: its name, and the names it covers.",
-        "properties": {
-          "npm_certificate_id": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "npm_certificate_identity": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NPMCertificateIdentity"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "npm_certificate_ids": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object"
-          },
-          "cpanel_sites": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "type": "object"
-          },
-          "certificate_name": {
-            "type": "string"
-          },
-          "domains": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "certificate_name",
-          "domains"
         ],
         "type": "object"
       },

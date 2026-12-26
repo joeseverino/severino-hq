@@ -41,7 +41,6 @@ lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
 lazy from .held_answer import reads_every_hold
 lazy from .infrastructure import ResourceState
-lazy from .npm_sections import access
 lazy from .pages import PageBadge, page_reader, reads_page
 lazy from .path_dependencies import consequence_of
 lazy from .reach import network_of
@@ -550,6 +549,12 @@ def _machine_health(hops, index: int) -> tuple[str, Tone] | None:
     return (capfirst(found.state), found.state.tone) if found else None
 
 
+def _route_health(hops, index: int) -> tuple[str, Tone] | None:
+    """A route read from the proxy that serves it."""
+
+    return ("In place", Tone.NEUTRAL) if hops[index].source else None
+
+
 def _on_the_tailnet(hop) -> bool:
     """Whether a network hop is the tailnet, the one link HQ reads: the
     machine's tailnet device says nothing of its home-network link."""
@@ -592,6 +597,7 @@ def _container_health(hops, index: int) -> tuple[str, Tone] | None:
 _HEALTH_READERS: dict[str, Callable[[Any, int], tuple[str, Tone] | None]] = {
     "machine": _machine_health,
     "network": _link_health,
+    "ingress": _route_health,
     "upstream": _container_health,
     "container": _container_health,
 }
@@ -620,10 +626,6 @@ def routes_for(service, request) -> tuple:
 # what HQ knows next is one function and one entry, and the page renders it
 # without learning anything. A section that has nothing to say returns nothing
 # and does not appear, so the page grows a band only when HQ has one.
-def _access(service, project) -> Section | None:
-    return access(service, project)
-
-
 def _worker(service, project) -> Section | None:
     return worker_sections.worker(service, project)
 
@@ -634,7 +636,6 @@ def _deployments(service, project) -> Section | None:
 
 SECTIONS: tuple[Callable[[object, object], Section | None], ...] = (
     _deployments,
-    _access,
     _activity,
     _worker,
 )

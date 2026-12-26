@@ -63,17 +63,14 @@ func TestAUnitRequestIsAnsweredInJSONAsAnyAccount(t *testing.T) {
 	}
 }
 
-// An administrator hands the edge receiver over from their own account, and a
-// deploy's rehearsal dry-runs a signer's unit as the signer's account.
+// A deploy's rehearsal dry-runs a signer's unit as the signer's account.
 func TestWhatAnyAccountMayRunIsNotRefusedForRoot(t *testing.T) {
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
-	for _, command := range []string{"edge-receiver", "dry-run"} {
-		var stderr strings.Builder
-		run(stopped, []string{command}, func(string) string { return "" }, 1000, strings.NewReader(""), io.Discard, &stderr)
-		if strings.Contains(stderr.String(), "must run as root") {
-			t.Errorf("%s: %q", command, stderr.String())
-		}
+	var stderr strings.Builder
+	run(stopped, []string{"dry-run"}, func(string) string { return "" }, 1000, strings.NewReader(""), io.Discard, &stderr)
+	if strings.Contains(stderr.String(), "must run as root") {
+		t.Errorf("dry-run: %q", stderr.String())
 	}
 }
 

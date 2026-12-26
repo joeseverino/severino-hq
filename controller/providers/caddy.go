@@ -7,8 +7,9 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"regexp"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/api"
@@ -16,25 +17,37 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// Caddy routes: read from each edge's running config over SSH, and written as
-// the one HQ-owned Caddyfile the edge imports. Routes in the operator's own
-// file are read, never written.
+// Caddy routes: read from each server's Caddy config over SSH. What a
+// server serves changes in git alone (caddy_publish.go).
 
 const caddyRole = "caddy"
 
-// Why a route carries no certificate, when the edge could not say.
+// Why a route carries no certificate, when the server could not say.
 const (
-	caddySomeUnreported     = "the edge loads %d certificates from files and its target reports %d"
-	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the edge reports only the certificate it loads from a file"
+	caddySomeUnreported     = "the server loads %d certificates from files and its receiver reports %d"
+	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the server reports only the certificate it loads from a file"
 )
 
-const caddyFileHeader = "# Written by Severino HQ. Edits here are replaced on the next reconcile;\n" +
-	"# routes this file does not name are the operator's and are untouched.\n"
+// receiverNeeded is edge.Needed as a number to compare one with.
+var receiverNeeded, _ = strconv.Atoi(edge.Needed)
 
-// caddyConfig is the part of Caddy's JSON config (GET /config/ on its admin
-// API) a route reading needs.
+// outdated is what to do about a receiver of version, "" where it is new
+// enough. One that says none is older than those that do.
+func outdated(version string) string {
+	if runs, _ := strconv.Atoi(version); runs < receiverNeeded {
+		return edge.Redeploy
+	}
+	return ""
+}
+
+// caddyConfig is the part of a receiver's routes answer a reading needs: its
+// version, whether Caddy runs, the files installed, and Caddy's JSON config,
+// which is there while it does.
 type caddyConfig struct {
-	Apps struct {
+	Version   string              `json:"version"`
+	Running   *bool               `json:"running"`
+	Installed *runtime.CaddyFiles `json:"installed"`
+	Apps      struct {
 		HTTP struct {
 			Servers map[string]caddyServer `json:"servers"`
 		} `json:"http"`
@@ -54,19 +67,19 @@ type caddyServer struct {
 type caddyRoute struct {
 	Match  []caddyMatch   `json:"match"`
 	Handle []caddyHandler `json:"handle"`
-}
-
-type caddyMatch struct {
-	Host []string `json:"host"`
+	Group  string         `json:"group"`
 }
 
 // caddyHandler is one handler module. A subroute nests routes; a reverse
-// proxy names upstreams and may route its responses again.
+// proxy names upstreams and may route its responses again. A fixed answer has
+// a status, or closes the connection.
 type caddyHandler struct {
 	Handler        string                `json:"handler"`
 	Upstreams      []caddyUpstream       `json:"upstreams"`
 	Routes         []caddyRoute          `json:"routes"`
 	HandleResponse []caddyResponseRoutes `json:"handle_response"`
+	StatusCode     json.RawMessage       `json:"status_code"`
+	Abort          bool                  `json:"abort"`
 }
 
 type caddyUpstream struct {
@@ -85,14 +98,40 @@ type caddyLoadedFile struct {
 
 func (r *Registry) admitCaddy() {
 	read(r, runtime.ResourceKindCaddyRoute, r.caddyRoutes)
-	act(r, runtime.ActionCaddyRouteReconcile, r.caddyReconcile)
+	read(r, runtime.ResourceKindCaddyServer, r.caddyServers)
+	act(r, runtime.ActionCaddyRoutePublish, r.caddyPublish)
+}
+
+// caddyConfig is what the receiver on ref's host answers routes, once a sweep.
+func (r *Registry) caddyConfig(ctx context.Context, ref string) (caddyConfig, error) {
+	return cached(ctx, "caddy routes "+ref, func() (config caddyConfig, err error) {
+		payload, err := r.Commands.SSH(ctx, ref, edge.OperationRoutes, nil)
+		if err != nil {
+			return config, err
+		}
+		if err = json.Unmarshal(payload, &config); err != nil {
+			r.Commands.record("SSH "+edge.OperationRoutes+" for "+ref, ref, "config did not decode")
+			err = &ProviderError{Message: "Caddy's config did not decode", Err: err}
+		}
+		return config, err
+	})
+}
+
+// caddyServers is one record for each server whose Caddy HQ manages. One whose
+// receiver is older than this controller needs says so, and that is what to do.
+func (r *Registry) caddyServers(ctx context.Context) ([]runtime.CaddyServerRecord, error) {
+	return eachConnection(ctx, r.Supplied.RoleRefs(caddyRole), oneRecord(ctx, func(ctx context.Context, ref string) (runtime.CaddyServerRecord, error) {
+		config, err := r.caddyConfig(ctx, ref)
+		record := runtime.CaddyServerRecord{ConnectionRef: ref, Running: config.Running == nil || *config.Running, Installed: config.Installed, Outdated: outdated(config.Version)}
+		return record, err
+	}))
 }
 
 // caddyRoutes reads the SSH connections declared as Caddy hosts. Only while no
 // connection declares a role is every SSH connection asked, so a fleet that
-// never declared one still discovers its edges; a declared fleet never logs in
-// to a machine to find out it is not an edge. A host that does not answer is
-// skipped, its failure recorded as a step, so one down edge is not a blackout.
+// never declared one still discovers its servers; a declared fleet never logs in
+// to a machine to find out it runs no Caddy. A host that does not answer is
+// skipped, its failure recorded as a step, so one down server is not a blackout.
 func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord, error) {
 	refs := r.Supplied.RoleRefs(caddyRole)
 	declared := len(refs) > 0
@@ -100,17 +139,18 @@ func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord,
 		refs = r.Supplied.SSHRefs()
 	}
 	return eachConnection(ctx, refs, func(ref string) ([]runtime.CaddyRouteRecord, error) {
-		payload, err := r.Commands.SSH(ctx, ref, edge.OperationRoutes, nil)
+		config, err := r.caddyConfig(ctx, ref)
 		if err != nil {
 			if !declared {
 				err = nil
 			}
 			return nil, err
 		}
-		var config caddyConfig
-		if err := json.Unmarshal(payload, &config); err != nil {
-			r.Commands.record("SSH "+edge.OperationRoutes+" for "+ref, ref, "config did not decode")
-			return nil, &ProviderError{Message: "Caddy's config did not decode", Err: err}
+		// Not offered now, which is no failed read: a stopped Caddy is no server
+		// with none, so the routes read before are kept and said as last read.
+		if config.Running != nil && !*config.Running {
+			refuse(ctx, runtime.PartWhole, ref, "", &ProviderError{Message: "Caddy is not running", Failure: runtime.FailureClassUnoffered})
+			return nil, nil
 		}
 		certificates, unread := r.caddyServed(ctx, ref, config)
 		routes := caddyRouteRecords(config, ref)
@@ -130,14 +170,7 @@ func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecor
 	seen := map[string]bool{}
 	for _, name := range sortedKeys(config.Apps.HTTP.Servers) {
 		for _, route := range config.Apps.HTTP.Servers[name].Routes {
-			hosts := []string{}
-			for _, match := range route.Match {
-				for _, host := range match.Host {
-					if strings.TrimSpace(host) != "" {
-						hosts = append(hosts, hostname(host))
-					}
-				}
-			}
+			hosts := route.hosts()
 			if len(hosts) == 0 {
 				continue
 			}
@@ -147,12 +180,13 @@ func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecor
 				upstream = destinations[0]
 			}
 			for _, host := range hosts {
-				if seen[host] {
+				// An address is Caddy's own to answer at, as its health check is, and no site's name.
+				if _, err := netip.ParseAddr(host); err == nil || seen[host] {
 					continue
 				}
 				seen[host] = true
 				records = append(records, runtime.CaddyRouteRecord{
-					ConnectionRef: ref, Domain: host, Upstream: upstream, ToRequestedHost: toRequestedHost(upstream),
+					ConnectionRef: ref, Domain: host, Upstream: upstream, ToRequestedHost: toRequestedHost(upstream), Admits: caddyAdmits(config, host),
 				})
 			}
 		}
@@ -191,7 +225,7 @@ func toRequestedHost(upstream string) bool {
 	return requestedHost.MatchString(strings.TrimSpace(upstream))
 }
 
-// caddyServed is every certificate this edge loads from a file, and why a
+// caddyServed is every certificate this server loads from a file, and why a
 // route none of them covers names no certificate.
 func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConfig) ([]runtime.ProxyCertificate, string) {
 	loaded := map[string]bool{}
@@ -275,67 +309,22 @@ func coveringCertificate(domain string, certificates []runtime.ProxyCertificate)
 	return &chosen
 }
 
-// What may reach the Caddyfile. The file is text, so a value carrying a
-// newline or a brace would become directives of its own; each is one token.
-// The patterns are the contract's, which HQ's caddy.route declaration validates
-// with, and they are checked again here, on the line that writes the file.
-var (
-	caddyDomainPattern    = api.MustPattern("CaddyRouteInFile", "properties", "domain")
-	caddyUpstreamPattern  = api.MustPattern("CaddyRouteInFile", "properties", "upstream")
-	caddyDirectoryPattern = api.MustPattern("CaddyCertificateDirectory")
-)
-
-func caddyToken(value string, pattern *regexp.Regexp, what string) error {
-	if !pattern.MatchString(value) {
-		return &ProviderError{Message: fmt.Sprintf("caddy route %s %q is not one plain value", what, value)}
+// certificateCovers is whether one of names covers domain, as TLS and Caddy's
+// host matcher both read a wildcard: a * stands for any one label.
+func certificateCovers(domain string, names map[string]bool) bool {
+	labels := strings.Split(hostname(domain), ".")
+	for name := range names {
+		if slices.EqualFunc(strings.Split(name, "."), labels, func(each, label string) bool { return each == "*" || each == label }) {
+			return true
+		}
 	}
-	return nil
+	return false
 }
 
-// renderCaddyRoutes is the complete HQ-owned file for one edge: every declared
-// route with somewhere to forward, by hostname.
-func renderCaddyRoutes(routes []runtime.CaddyRouteInFile, certificateDirectory string) (string, error) {
-	if certificateDirectory != "" {
-		if err := caddyToken(certificateDirectory, caddyDirectoryPattern, "certificate directory"); err != nil {
-			return "", err
-		}
+func nameSet(names []string) map[string]bool {
+	set := map[string]bool{}
+	for _, name := range names {
+		set[name] = true
 	}
-	kept := []runtime.CaddyRouteInFile{}
-	for _, route := range routes {
-		if route.Domain != "" && route.Upstream != "" {
-			kept = append(kept, route)
-		}
-	}
-	slices.SortStableFunc(kept, func(a, b runtime.CaddyRouteInFile) int { return cmp.Compare(a.Domain, b.Domain) })
-	blocks := make([]string, 0, len(kept))
-	for _, route := range kept {
-		if err := caddyToken(route.Domain, caddyDomainPattern, "hostname"); err != nil {
-			return "", err
-		}
-		if err := caddyToken(route.Upstream, caddyUpstreamPattern, "upstream"); err != nil {
-			return "", err
-		}
-		lines := []string{route.Domain + " {"}
-		if certificateDirectory != "" {
-			directory := strings.TrimRight(certificateDirectory, "/")
-			lines = append(lines, "\ttls "+directory+"/fullchain.pem "+directory+"/privkey.pem")
-		}
-		lines = append(lines, "\treverse_proxy "+route.Upstream, "}")
-		blocks = append(blocks, strings.Join(lines, "\n"))
-	}
-	return caddyFileHeader + "\n" + strings.Join(blocks, "\n\n") + "\n", nil
-}
-
-// caddyReconcile converges the complete route file one resolved resource
-// stands for.
-func (r *Registry) caddyReconcile(ctx context.Context, spec runtime.CaddyRouteSpec, _ Object) (Result, error) {
-	rendered, err := renderCaddyRoutes(spec.Routes, spec.CertificateDirectory)
-	if err != nil {
-		return Result{}, err
-	}
-	status := runtime.CaddyRouteStatus{Routes: len(spec.Routes)}
-	if _, err := r.Commands.SSH(ctx, spec.ConnectionRef, edge.OperationRoutesWrite, []byte(rendered)); err != nil {
-		return Result{}, err
-	}
-	return result(true, status, "Written", "Caddy reloaded with these routes.", "Routes written and Caddy reloaded."), nil
+	return set
 }

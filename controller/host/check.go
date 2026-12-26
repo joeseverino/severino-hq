@@ -84,8 +84,7 @@ func (c *Checker) Check(ctx context.Context) int {
 	c.webKey(ctx)
 	c.egress(ctx)
 	c.workerd(ctx)
-	c.rootsAlone(hostRelative, "a sudo rule runs %s as root")
-	c.rootsAlone(edgeRelative, "an edge installs %s as its root receiver")
+	c.rootsAlone()
 	c.room()
 	switch {
 	case c.failed:
@@ -96,12 +95,8 @@ func (c *Checker) Check(ctx context.Context) int {
 	return CheckReady
 }
 
-// hostRelative and edgeRelative are HostProgram's and EdgeProgram's paths in
-// the tree.
-var (
-	hostRelative = strings.TrimPrefix(HostProgram, Lib+"/")
-	edgeRelative = strings.TrimPrefix(EdgeProgram, Lib+"/")
-)
+// hostRelative is HostProgram's path in the tree.
+var hostRelative = strings.TrimPrefix(HostProgram, Lib+"/")
 
 // verified: the host is the release it runs, the tree, the units, the
 // runner's sudo rules and nothing else. hq-host verify runs as root, the one
@@ -299,15 +294,15 @@ func (c *Checker) egress(ctx context.Context) {
 	}
 }
 
-// rootsAlone: a program that runs as root is root's, and so is every
-// directory above it in the tree, none a link and none writable by anyone
-// else. runs says where it runs as root, with the program's path for %s.
-func (c *Checker) rootsAlone(relative, runs string) {
-	program := filepath.Join(c.Lib, relative)
-	why := fmt.Sprintf(runs, program)
+// rootsAlone: hq-host, which a sudo rule runs as root, is root's, and so is
+// every directory above it in the tree, none a link and none writable by
+// anyone else.
+func (c *Checker) rootsAlone() {
+	program := filepath.Join(c.Lib, hostRelative)
+	why := "a sudo rule runs " + program + " as root"
 	alone := true
 	path := c.Lib
-	for _, part := range append([]string{""}, strings.Split(relative, "/")...) {
+	for _, part := range append([]string{""}, strings.Split(hostRelative, "/")...) {
 		path = filepath.Join(path, part)
 		info, err := os.Lstat(path)
 		switch {

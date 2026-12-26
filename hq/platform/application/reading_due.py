@@ -232,19 +232,24 @@ def refused(taken: Taken, named: Mapping[str, datetime | None]) -> None:
         failed(rows, taken.at, Clock(taken.every), at)
 
 
-def _again(tried_at: datetime, since: datetime, soonest: timedelta = timedelta(0)) -> datetime:
+def waited(
+    tried_at: datetime,
+    since: datetime,
+    soonest: timedelta = timedelta(0),
+    latest: timedelta = RETRY_LATEST,
+) -> datetime:
     """When what has failed ``since`` then, last ``tried_at``, is worth
     another try: once it has waited as long as it had been failing. Each wait
     is as long as all before it, so they double with nothing to count."""
 
-    return tried_at + max(min(tried_at - since, RETRY_LATEST), soonest)
+    return tried_at + max(min(tried_at - since, latest), soonest)
 
 
 def failed(
     rows: Q, began: datetime, clock: Clock, named: datetime | None = None, soonest: timedelta = RETRY_SOONEST
 ) -> None:
     """The read of ``rows`` that ``began`` then failed. Each is due once it
-    has waited (``_again``), ``soonest`` at least, or at the moment its service
+    has waited (``waited``), ``soonest`` at least, or at the moment its service
     ``named`` where that is later, and no later than its interval. One a
     person asked for since stays due as they asked, and an event's waits on."""
 
@@ -252,14 +257,14 @@ def failed(
     mine = ReadingDue.objects.filter(rows, Q(tried_at=None) | Q(tried_at__lte=began))
     for pk, first, asked_at, due_at in mine.values_list("pk", "failing_since", "asked_at", "due_at"):
         since = first or began
-        again = _again(began, since, soonest)
+        again = waited(began, since, soonest)
         again = min(max(again, named or again), began + clock.every)
         if asked_at is None or asked_at <= began:
             asked_at = None
         elif due_at is None or due_at <= asked_at:
             again = asked_at
         else:
-            again = min(again, max(asked_at, _again(began, since)))
+            again = min(again, max(asked_at, waited(began, since)))
         ends.setdefault((since, again, asked_at), []).append(pk)
     for (since, again, asked_at), pks in ends.items():
         ReadingDue.objects.filter(pk__in=pks).update(
@@ -312,13 +317,13 @@ def ask_rows(rows: Q, at: datetime, chain: str = "", *, awaited: bool = False, t
     """Have each of ``rows`` read by a run that begins at ``at`` or later, which
     continues the ``chain`` it was asked in; how many there are. An event that
     ``told`` of a change says nothing of whether what fails answers again, so
-    one that has failed waits first (``_again``)."""
+    one that has failed waits first (``waited``)."""
 
     waits: dict[datetime, list[int]] = {}
     if told:
         failing = ReadingDue.objects.filter(rows, failing_since__isnull=False, tried_at__isnull=False)
         for pk, tried_at, since in failing.values_list("pk", "tried_at", "failing_since"):
-            if tried_at and since and (due_at := _again(tried_at, since)) > at:
+            if tried_at and since and (due_at := waited(tried_at, since)) > at:
                 waits.setdefault(due_at, []).append(pk)
     asks = [(Q(pk__in=pks), due_at) for due_at, pks in waits.items()]
     if waits:

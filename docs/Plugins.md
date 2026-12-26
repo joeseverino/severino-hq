@@ -111,10 +111,7 @@ field refuses one sent anyway. A command field that takes a file in JSON, or a
 list's items that each are one, carries `hq_sdk.capabilities.Upload` with the
 largest file it takes, and a list says how many with `Field(max_length=...)`:
 every door refuses a larger file as sent, and a call's body is held to the
-files it may carry. HQ holds the proxy in front of it to the
-largest request any composed form or command takes
-(`hq.platform.application.uploads`), raising `proxy-refuses-uploads` when it
-is lower.
+files it may carry.
 
 Imports from `application`, `core` or another host app are unsupported: they
 tie an extension to the host's implementation details. The extension check

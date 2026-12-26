@@ -74,7 +74,7 @@ RUN find /install/lib/python*/site-packages -mindepth 2 -maxdepth 2 -type d \
         /install/lib/python*/site-packages/pydantic/v1 /install/bin/cffi-gen-src
 
 
-# The controller, the root secret renderer and the edge receiver, one static
+# The controller, the root secret renderer and the host's own program, one static
 # binary each: CGO off, -trimpath, so the runtime image carries no Go toolchain
 # and the binaries no build paths. Their Go is mise's, the release go.mod's
 # toolchain line names.
@@ -92,7 +92,6 @@ COPY controller/ controller/
 ARG HQ_SOURCE=""
 RUN go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-controller ./controller/cmd/hq-controller \
     && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-secrets ./controller/cmd/hq-secrets \
-    && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-edge ./controller/cmd/hq-edge \
     && go build -trimpath -ldflags="-s -w -buildid= -X github.com/joeseverino/severino-hq/controller/host.BuildSource=${HQ_SOURCE#https://github.com/}" \
         -o /out/hq-host ./controller/cmd/hq-host
 
@@ -128,20 +127,23 @@ COPY --from=controller /out/ /
 # lock, complete, hashed and installed from wheels without resolving, as the
 # build stage's.
 FROM locked AS runner-build
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv export --locked --no-default-groups --only-group runner --no-emit-project \
         --format requirements-txt --output-file /tmp/runner.txt > /dev/null \
     && uv pip install --python /usr/local/bin/python --prefix /install \
         --require-hashes --no-deps --only-binary :all: -r /tmp/runner.txt
 # The Ansible collections hq_runner/collections.yml pins, by the ansible-galaxy
-# just installed: each archive is checked against the SHA-256 Galaxy publishes
-# for its release, and they land in the prefix the runner stage copies whole,
-# where the worker alone looks (hq_runner/ansible.py, COLLECTIONS). So the
-# image's signature and SBOM cover them, and a run fetches nothing.
+# just installed: each at its commit, with no dependency resolved (the file
+# names them all, and resolving asks Galaxy). They land in the prefix the
+# runner stage copies whole, where the worker alone looks (hq_runner/ansible.py,
+# COLLECTIONS). So the image's signature and SBOM cover them, and a run fetches
+# nothing.
 COPY hq_runner/collections.yml /build/
 RUN purelib=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={"base": "/install"}))') \
     && ANSIBLE_HOME=/tmp/ansible PYTHONPATH="$purelib" /install/bin/ansible-galaxy collection install \
-        --requirements-file /build/collections.yml --collections-path /install/share/ansible/collections \
+        --no-deps --requirements-file /build/collections.yml --collections-path /install/share/ansible/collections \
     && rm -rf /tmp/ansible
 
 
@@ -245,10 +247,6 @@ COPY --exclude=controller --exclude=hq_runner --exclude=tests/test_interrupted_r
 # the units that name it, which hq-host copies out of the signed image: the
 # host's copy is the image's, byte for byte, and checked daily like every script.
 COPY --from=programs /hq-secrets /hq-host /app/deploy/bin/
-# The edge receiver rides in the same signed tree, from which `hq-host
-# edge-receiver` hands it to an administrator to install on an edge
-# (docs/Deployment.md, Remote targets).
-COPY --from=programs /hq-edge /app/deploy/bin/
 # The bundle of the events Worker this host runs for its senders, beside its
 # config, which the root-run tree carries to the host as it carries the units.
 COPY --from=local-worker /out/index.js /app/deploy/workerd/

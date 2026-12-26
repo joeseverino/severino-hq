@@ -1,27 +1,58 @@
-// Package edge is the receiver on a Caddy edge that HQ's controller deploys
-// certificates and routes to over SSH, and the wire the two share: the
-// version, the operation names and the certificate bundle.
+// Package edge is the receiver on a server whose Caddy HQ manages: HQ's
+// controller deploys certificates to it and has it load its sites over SSH.
+// It is also the wire the two share: the version, the operation names, the
+// answers and the certificate bundle.
 //
-// The receiver runs as root. The edge key's forced command is
+// The receiver runs as root. The controller's key has the forced command
 // deploy/targets/severino-hq-edge-dispatch, which hands the client's command
 // to it through sudo as one argument, so what it trusts is fixed here:
 //
 //   - It takes exactly one argument, the operation, matched whole against
 //     Operations. Anything else is refused with exit 126 before anything is
-//     read or started.
-//   - It reads standard input only for deploy and routes:write, at most
-//     MaxBody bytes. A deploy body is a Bundle of exactly fullchain.pem and
+//     read or started. CheckSites is two arguments, which the dispatcher
+//     cannot hand it, and reads a folder with its caller's own rights.
+//   - It reads standard input only for deploy and sites:apply, at
+//     most MaxBody bytes. A deploy body is a Bundle of exactly fullchain.pem and
 //     privkey.pem, both regular files, whose key is the leaf's and whose leaf
-//     has not expired; a routes body is not empty and passes Caddy's own
-//     validate before it is installed.
-//   - It writes only the two certificate files and the HQ-owned routes file,
-//     each put in place whole through atomicfile with its owner and mode set
-//     before the rename, and restores the previous contents when Caddy's
-//     reload fails. Root owns each; the private key is also readable by the
-//     group a host gives its directory (keyAccess), and by no other account.
+//     has not expired.
+//   - sites:apply takes no Caddy text from its caller. The repository and this
+//     machine's folder in it are named by SourceFile, which only root may
+//     write, and the text is what that repository's default branch holds when
+//     GitHub is asked, at one commit whose signature GitHub verifies. Its body
+//     is a SitesRequest: a token, which reaches GitHub in a request header and
+//     no answer, error or process, the git blob of the Caddyfile that was
+//     approved, and the one name that must answer. Every line of sites.caddy passes ReadSites, so what merges
+//     there unreviewed can only forward a name to a port. A site forwarded to
+//     Caddy's own admin endpoint is answered 403: on a loopback address it
+//     takes only a request for that address (checkHost in Caddy's admin.go),
+//     and reverse_proxy passes the site's name on. On a Unix socket no line
+//     can name it. A snippet that rewrites Host or forwards to a Unix
+//     address, or an admin endpoint on every interface, would undo that. A
+//     changed Caddyfile, which can do anything Caddy can, loads only when its
+//     own bytes are the approved blob's, whatever commit holds them. That
+//     approval is HQ's word: a controller that lies about it still loads
+//     nothing but what the branch holds.
+//   - It asks GitHub over TLS, follows no redirect and reads no proxy from its
+//     environment. It asks each name Caddy's configuration serves of this
+//     machine's own loopback, whatever address the name has, and verifies the
+//     certificate it is shown.
+//   - It writes only the two certificate files and the server's Caddyfile and
+//     sites.caddy, each put in place whole through atomicfile with its owner
+//     and mode set before the rename. One operation writes at a time
+//     (LockFile). A failed reload, or a site that stops answering, restores
+//     what stood, an absent file as absent. What the two Caddy files replaced is
+//     kept beside them (mark) until the new ones are judged, so the next
+//     operation that writes undoes one cut off in between. Root owns each; the
+//     private key is also readable by the group a host gives its directory
+//     (keyAccess), and by no other account.
 //   - Besides what it installs it reads only whether the machine waits on a
 //     restart: the flag at RebootRequired and its package list, which are
 //     world-readable, through hostcore.ReadReboot.
+//   - What Caddy says of a file it refuses leaves the machine as which of its
+//     commands failed and at which line, since the rest may quote a secret.
+//   - Whether Caddy runs is Docker's word, and a Docker that does not answer
+//     fails the operation. Where Caddy does not run, deploy checks the pair the
+//     same way and leaves out only the reload.
 //   - It starts docker, systemctl and busctl only through Command, with root's
 //     own environment and standard input closed.
 package edge
@@ -29,6 +60,10 @@ package edge
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/born"
@@ -36,6 +71,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/user"
@@ -49,18 +85,24 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/bounded"
+	"github.com/joeseverino/severino-hq/controller/internal/flock"
 )
 
-// Version is bumped whenever an operation is added. A controller that finds
-// an operation refused tells the operator to redeploy the edge at this
-// version, so a stale edge reads as one.
-const Version = "5"
+// Version moves whenever the receiver's code does (lint:edge-version), and one
+// that moves on main is released (.github/workflows/hq-edge.yml). Every JSON
+// answer carries it, so a receiver older than HQ needs reads as one.
+const Version = "7"
 
-// Redeploy is what to do about an edge older than Version, worded once for
+// Needed is the oldest version that answers what the controller asks: it moves
+// to Version with a change either side has to understand, and with no other, so
+// a server is updated only where it has to be.
+const Needed = "7"
+
+// Redeploy is what to do about a receiver older than Needed, worded once for
 // every finding that names one.
-const Redeploy = "redeploy it at version " + Version + " or later with hq-host edge-receiver"
+const Redeploy = "install the receiver of release hq-edge-v" + Needed + " or later"
 
-// The operations an edge answers.
+// The operations a receiver answers.
 const (
 	OperationVersion   = "version"
 	OperationPreflight = "preflight"
@@ -70,25 +112,25 @@ const (
 	// hostcore.RebootReading; an edge older than version 5 refuses it.
 	OperationReboot       = "reboot"
 	OperationRoutes       = "routes"
-	OperationRoutesWrite  = "routes:write"
+	OperationSitesApply   = "sites:apply"
 	OperationDeploy       = "deploy"
 	OperationCertificates = "certificates"
 )
 
-// MaxBody bounds what deploy and routes:write read: a certificate bundle and a
-// routes file are a few kilobytes.
+// MaxBody bounds what an operation reads on standard input: a certificate
+// bundle is a few kilobytes.
 const MaxBody = 1 << 20
 
 // refused is the exit status of an operation the edge does not answer.
 const refused = 126
 
-// The container the edge's Caddy runs in, and its config inside it.
+// The container Caddy runs in, where it reads its config from inside it, and
+// where files are validated there first.
 const (
 	caddyContainer = "caddy"
-	caddyfile      = "/etc/caddy/Caddyfile"
-	// candidate is where a routes file is validated inside the container.
-	candidateDir  = "/tmp"
-	candidateName = "hq-routes.candidate"
+	configDir      = "/etc/caddy"
+	candidateDir   = "/tmp"
+	caddyfile      = configDir + "/" + CaddyfileName
 )
 
 // Receiver is one edge's paths and programs; every one is a field so a test
@@ -96,8 +138,20 @@ const (
 type Receiver struct {
 	// CertDir holds the certificate Caddy serves, fullchain.pem and privkey.pem.
 	CertDir string
-	// RoutesFile is the HQ-owned file the operator's Caddyfile imports.
-	RoutesFile string
+	// Caddyfile and SitesFile are what sites:apply installs, in the directory
+	// Caddy's container reads its config from.
+	Caddyfile, SitesFile string
+	// SourceFile names the repository and folder those two come from, and
+	// LockFile keeps one operation writing at a time.
+	SourceFile, LockFile string
+	// GitHub carries the requests to GitHub. Roots are the authorities a
+	// site's certificate is verified by, the machine's own where nil, Port is
+	// where Caddy serves, and SiteWait how long a site that must answer is
+	// asked again.
+	GitHub   http.RoundTripper
+	Roots    *x509.CertPool
+	Port     string
+	SiteWait time.Duration
 	// UID and GID own what the receiver installs, but for the private key's
 	// group (keyAccess).
 	UID, GID int
@@ -122,7 +176,13 @@ type Receiver struct {
 func Defaults() Receiver {
 	return Receiver{
 		CertDir:    "/opt/apps/caddy/certs",
-		RoutesFile: "/opt/apps/caddy/config/hq-routes.caddy",
+		Caddyfile:  "/opt/apps/caddy/front-door/" + CaddyfileName,
+		SitesFile:  "/opt/apps/caddy/front-door/" + SitesName,
+		SourceFile: "/etc/severino-hq-edge.json",
+		LockFile:   "/run/severino-hq-edge.lock",
+		GitHub:     &http.Transport{TLSHandshakeTimeout: githubLimit},
+		Port:       "443",
+		SiteWait:   20 * time.Second,
 		UID:        0,
 		GID:        0,
 		Group:      user.LookupGroupId,
@@ -172,11 +232,14 @@ func (r Receiver) Run(ctx context.Context, args []string, stdin io.Reader, stdou
 func Operations() []string {
 	return []string{
 		OperationVersion, OperationPreflight, OperationSnapshot, OperationPerimeter, OperationReboot,
-		OperationRoutes, OperationRoutesWrite, OperationDeploy, OperationCertificates,
+		OperationRoutes, OperationSitesApply, OperationDeploy, OperationCertificates,
 	}
 }
 
 func (r Receiver) answer(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if len(args) == 2 && args[0] == CheckSites {
+		return checkFolder(args[1])
+	}
 	operation := ""
 	if len(args) > 0 {
 		operation = args[0]
@@ -191,7 +254,7 @@ func (r Receiver) answer(ctx context.Context, args []string, stdin io.Reader, st
 		_, err := fmt.Fprintln(stdout, Version)
 		return err
 	case OperationPreflight:
-		return r.preflight(ctx, stderr)
+		return r.preflight(ctx, stdout)
 	case OperationSnapshot:
 		return r.snapshot(stdout)
 	case OperationPerimeter:
@@ -199,17 +262,11 @@ func (r Receiver) answer(ctx context.Context, args []string, stdin io.Reader, st
 	case OperationReboot:
 		return r.reboot(ctx, stdout, stderr)
 	case OperationRoutes:
-		// Emitted whole and parsed by HQ, so the part likely to change stays
-		// in the repository rather than on a host that takes a root install.
-		return r.docker(ctx, stdout, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile)
+		return r.routes(ctx, stdout, stderr)
 	case OperationCertificates:
 		return r.certificates(ctx, stdout, stderr)
-	case OperationRoutesWrite:
-		body, err := readBody(stdin)
-		if err != nil {
-			return err
-		}
-		return r.writeRoutes(ctx, body, stdout, stderr)
+	case OperationSitesApply:
+		return r.applySites(ctx, stdin, stdout)
 	default: // OperationDeploy
 		body, err := readBody(stdin)
 		if err != nil {
@@ -237,38 +294,98 @@ func (r Receiver) dockerOutput(ctx context.Context, stderr io.Writer, args ...st
 	return out.Bytes(), err
 }
 
-func (r Receiver) reload(ctx context.Context, stdout, stderr io.Writer) error {
-	return r.docker(ctx, stdout, stderr, "exec", caddyContainer, "caddy", "reload", "--config", caddyfile, "--force")
+// Caddy is whether this server's Caddy runs: the whole answer to preflight, and
+// how the answer to routes begins.
+type Caddy struct {
+	Version string `json:"version"`
+	// Running is false for a Caddy that has yet to start as for one that was
+	// stopped: either can be given its certificate.
+	Running bool `json:"running"`
 }
 
-func (r Receiver) preflight(ctx context.Context, stderr io.Writer) error {
-	for _, name := range []string{Fullchain, PrivateKey} {
-		info, err := os.Stat(filepath.Join(r.CertDir, name))
-		if err != nil || info.Size() == 0 {
-			return refuse("%s is missing or empty.", filepath.Join(r.CertDir, name))
+// Files is what git names the content of each of a server's two files, "" for
+// one that is not there.
+type Files struct {
+	Caddyfile string `json:"caddyfile"`
+	Sites     string `json:"sites"`
+}
+
+// Routes is Caddy and, where it runs, its adapted configuration, whose own
+// members stand beside these. It is told whole and read by HQ, so the part
+// likely to change stays off a server that takes a root install.
+type Routes struct {
+	Caddy
+	// Installed is left out while a load of the files is not judged yet.
+	Installed *Files         `json:"installed,omitempty"`
+	Config    jsontext.Value `json:",embed"`
+}
+
+// state asks Docker, whose list leaves out a container that does not exist and
+// fails only where Docker cannot answer.
+func (r Receiver) state(ctx context.Context) (Caddy, error) {
+	var said bytes.Buffer
+	out, err := r.dockerOutput(ctx, &said, "ps", "--quiet", "--filter", "name=^"+caddyContainer+"$", "--filter", "status=running")
+	if err != nil {
+		return Caddy{}, refuse("Docker did not say whether Caddy is running: %v: %s", err, bytes.TrimSpace(said.Bytes()))
+	}
+	return Caddy{Version: Version, Running: len(bytes.TrimSpace(out)) != 0}, nil
+}
+
+// preflight is whether this server can be given its certificate and its sites.
+// A Caddy that runs without the pair it should serve is refused.
+func (r Receiver) preflight(ctx context.Context, stdout io.Writer) error {
+	state, err := r.state(ctx)
+	if err != nil {
+		return err
+	}
+	if state.Running {
+		for _, name := range []string{Fullchain, PrivateKey} {
+			if info, err := os.Stat(filepath.Join(r.CertDir, name)); err != nil || info.Size() == 0 {
+				return refuse("%s is missing or empty.", filepath.Join(r.CertDir, name))
+			}
 		}
 	}
-	return r.docker(ctx, io.Discard, stderr, "inspect", caddyContainer)
+	return json.NewEncoder(stdout).Encode(state)
 }
 
-// snapshot is the installed pair as a Bundle, the rollback a deploy keeps.
-func (r Receiver) snapshot(stdout io.Writer) error {
-	fullchain, privateKey, err := r.installed()
+func (r Receiver) routes(ctx context.Context, stdout, stderr io.Writer) error {
+	state, err := r.state(ctx)
 	if err != nil {
+		return err
+	}
+	answer := Routes{Caddy: state}
+	stood, err := r.standing()
+	if err != nil {
+		return err
+	}
+	replaced, err := standing(r.mark())
+	if err != nil {
+		return err
+	}
+	if replaced == nil {
+		answer.Installed = new(stood.blobs())
+	}
+	if state.Running {
+		if answer.Config, err = r.dockerOutput(ctx, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile); err != nil {
+			return err
+		}
+	}
+	return jsonv2.MarshalWrite(stdout, answer)
+}
+
+// snapshot is the installed pair as a Bundle, the rollback a deploy keeps, and
+// nothing where no pair is installed.
+func (r Receiver) snapshot(stdout io.Writer) error {
+	fullchain, err := standing(filepath.Join(r.CertDir, Fullchain))
+	if err != nil {
+		return err
+	}
+	privateKey, err := standing(filepath.Join(r.CertDir, PrivateKey))
+	if err != nil || fullchain == nil || privateKey == nil {
 		return err
 	}
 	_, err = stdout.Write(Bundle(fullchain, privateKey))
 	return err
-}
-
-func (r Receiver) installed() (fullchain, privateKey []byte, err error) {
-	if fullchain, err = os.ReadFile(filepath.Join(r.CertDir, Fullchain)); err != nil {
-		return nil, nil, err
-	}
-	if privateKey, err = os.ReadFile(filepath.Join(r.CertDir, PrivateKey)); err != nil {
-		return nil, nil, err
-	}
-	return fullchain, privateKey, nil
 }
 
 // leafPEM is the first certificate in data and nothing else: no chain, no key.
@@ -317,49 +434,26 @@ func (r Receiver) certificates(ctx context.Context, stdout, stderr io.Writer) er
 	return err
 }
 
-// writeRoutes installs the routes HQ declares, and only those, in the file of
-// their own the operator's Caddyfile imports. The file is validated alone
-// first, while the running config is still the old one; a conflict with the
-// operator's file only shows once the two are one config, so a reload that
-// fails puts the previous file back.
-func (r Receiver) writeRoutes(ctx context.Context, body []byte, stdout, stderr io.Writer) error {
-	if len(body) == 0 {
-		return refuse("Refusing: the routes file is empty.")
-	}
-	copyIn := r.Command(ctx, "docker", "cp", "-", caddyContainer+":"+candidateDir)
-	hostcore.Feed(copyIn.Cmd, candidateArchive(body))
+// stage copies files to where Caddy's container has them checked, readable by
+// whichever account Caddy runs as there.
+func (r Receiver) stage(ctx context.Context, stdout, stderr io.Writer, files ...tarFile) error {
+	copyIn := r.Command(ctx, "docker", "exec", "-i", caddyContainer, "tar", "-x", "-C", candidateDir)
+	hostcore.Feed(copyIn.Cmd, archive(0o644, files...))
 	copyIn.Stdout, copyIn.Stderr = stdout, stderr
-	if err := copyIn.Run(); err != nil {
-		return err
-	}
-	if err := r.docker(ctx, stdout, stderr, "exec", caddyContainer, "caddy", "validate", "--adapter", "caddyfile",
-		"--config", candidateDir+"/"+candidateName); err != nil {
-		return err
-	}
-	previous, err := os.ReadFile(r.RoutesFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err := r.install(r.file(r.RoutesFile, body)); err != nil {
-		return err
-	}
-	if err := r.reload(ctx, stdout, stderr); err != nil {
-		return r.restore(ctx, stdout, stderr, "Severino HQ route reload failed; previous routes restored.",
-			r.file(r.RoutesFile, previous))
-	}
-	return nil
+	return copyIn.Run()
 }
 
-// candidateArchive is the tar docker cp extracts into the container: the
-// candidate file alone.
-func candidateArchive(body []byte) []byte {
-	var buffer bytes.Buffer
-	writeTar(&buffer, tarFile{candidateName, body})
-	return buffer.Bytes()
+// standing is what is installed at path, nil before a first install.
+func standing(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
 }
 
-// deploy installs a certificate and its key and reloads Caddy, putting the
-// previous pair back when the reload fails. A key that is not the leaf's, or
+// deploy installs a certificate and its key and has a Caddy that runs load
+// them, putting back what stood when it does not. A key that is not the leaf's, or
 // a leaf already expired, is refused before anything is written: either would
 // reload without complaint and be served until a browser objected.
 func (r Receiver) deploy(ctx context.Context, body []byte, stdout, stderr io.Writer) error {
@@ -376,12 +470,14 @@ func (r Receiver) deploy(ctx context.Context, body []byte, stdout, stderr io.Wri
 	case !r.Now().Before(leaf.NotAfter):
 		return refuse("Refusing: the certificate has already expired.")
 	}
-	previousChain, previousKey, err := r.installed()
+	ctx, stop := context.WithTimeout(ctx, runLimit)
+	defer stop()
+	release, err := r.alone(ctx)
 	if err != nil {
 		return err
 	}
-	chainPath, keyPath := filepath.Join(r.CertDir, Fullchain), filepath.Join(r.CertDir, PrivateKey)
-	stood, err := accessOf(keyPath)
+	defer release()
+	state, err := r.state(ctx)
 	if err != nil {
 		return err
 	}
@@ -389,17 +485,48 @@ func (r Receiver) deploy(ctx context.Context, body []byte, stdout, stderr io.Wri
 	if err != nil {
 		return err
 	}
-	if err := r.install(r.file(chainPath, fullchain)); err != nil {
+	chainPath, keyPath := filepath.Join(r.CertDir, Fullchain), filepath.Join(r.CertDir, PrivateKey)
+	chain, err := standing(chainPath)
+	if err != nil {
 		return err
 	}
-	if err := r.install(installation{keyPath, privateKey, given}); err != nil {
-		return errors.Join(err, r.put(r.file(chainPath, previousChain)))
+	key, err := standing(keyPath)
+	if err != nil {
+		return err
 	}
-	if err := r.reload(ctx, stdout, stderr); err != nil {
-		return r.restore(ctx, stdout, stderr, "Severino HQ certificate reload failed; previous certificate restored.",
-			r.file(chainPath, previousChain), installation{keyPath, previousKey, stood})
+	stood := given
+	if key != nil {
+		if stood, err = accessOf(keyPath); err != nil {
+			return err
+		}
 	}
-	return nil
+	if err := r.exchange(ctx, []installation{r.file(chainPath, chain), {keyPath, key, stood}},
+		[]installation{r.file(chainPath, fullchain), {keyPath, privateKey, given}}, func() error {
+			if !state.Running {
+				return nil
+			}
+			return r.settled(ctx)
+		}); err != nil {
+		if ruled, ok := errors.AsType[*ruling](err); ok {
+			return refuse("%s: %s", ruled.Said, ruled.caddys)
+		}
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(Deployed{Version: Version, Reloaded: state.Running})
+}
+
+// alone holds the lock every operation that writes takes, until the returned
+// release, over files that were judged (restore).
+func (r Receiver) alone(ctx context.Context) (func(), error) {
+	release, err := flock.Lock{Path: r.LockFile, Wait: lockWait}.Exclusive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.restore(ctx); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 // access is who owns a file, and its mode.
@@ -456,7 +583,7 @@ func (r Receiver) keyAccess(stderr io.Writer) (access, error) {
 	return private, nil
 }
 
-// installation is one file's contents, and who may read them.
+// installation is one file's contents, nil for no file, and who may read them.
 type installation struct {
 	path string
 	data []byte
@@ -477,21 +604,41 @@ func (r Receiver) put(files ...installation) error {
 	return nil
 }
 
-// restore puts files back after a failed reload and reloads them, failing
-// with message either way: the operation did not take.
-func (r Receiver) restore(ctx context.Context, stdout, stderr io.Writer, message string, files ...installation) error {
-	if err := r.put(files...); err != nil {
-		return errors.Join(refuse("%s", message), err)
+// backLimit is how long putting files back may take.
+const backLimit = 30 * time.Second
+
+// exchange puts next in place of stood and has take judge it. What take refuses
+// is undone, whatever ended ctx: a run cut off after its install would leave
+// files nobody accepted.
+func (r Receiver) exchange(ctx context.Context, stood, next []installation, take func() error) error {
+	if err := r.put(next...); err != nil {
+		return errors.Join(err, r.put(stood...))
 	}
-	if err := r.reload(ctx, stdout, stderr); err != nil {
-		return errors.Join(refuse("%s", message), err)
+	failed := take()
+	if failed == nil {
+		return nil
 	}
-	return refuse("%s", message)
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), backLimit)
+	defer stop()
+	err := r.put(stood...)
+	if err == nil {
+		err = r.settled(ctx)
+	}
+	if err != nil {
+		return refuse("%v. The previous files could not be put back: %v.", failed, err)
+	}
+	return failed
 }
 
 // install puts file in place whole, its owner and mode set before the rename
 // so it is never readable wider than its mode.
 func (r Receiver) install(file installation) error {
+	if file.data == nil {
+		if err := os.Remove(file.path); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
 	staged, err := atomicfile.Create(file.path, 0o600)
 	if err != nil {
 		return err

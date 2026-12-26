@@ -54,7 +54,7 @@ class RunPageTests(TestCase):
     def test_every_run_and_scan_is_listed_beside_hqs_own_jobs(self):
         Job.objects.create(kind="example.job", label="Example job")
         rows = every_item("work", principal=web_principal(self.owner))
-        asked = OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
+        asked = OperationRequest.objects.filter(action__in=(*AUTOMATION_WORK, OperationRequest.Action.PUBLISH))
 
         self.assertTrue(asked)
         self.assertEqual(

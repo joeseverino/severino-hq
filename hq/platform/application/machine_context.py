@@ -1,7 +1,7 @@
 """Everything else HQ holds about a machine, gathered by what it already knows.
 
 The machine page is where the estate is most densely related. Behind each name
-a machine answers on sit a DNS record, a proxy host, a certificate and something
+a machine answers on sit a DNS record, a route, a certificate and something
 running, which HQ already resolves for the service page; this asks the service
 catalog for them, so the two cannot disagree, and draws them with the service
 page's sections and cells, so a band renders identically on both.
@@ -75,10 +75,6 @@ def recorded_as(machine, *, principal: Principal) -> Section | None:
     return Section("Records in HQ", listed(("Record",), records))
 
 
-# What supplies a name, as this page heads each column.
-_SUPPLIED_BY = {"runtime": "Container", "dns": "DNS record", "proxy": "Proxy", "certificate": "Certificate"}
-
-
 def _names(machine, *, principal: Principal) -> Section | None:
     """Every name this machine answers on, and what supplies each one.
 
@@ -103,7 +99,8 @@ def _names(machine, *, principal: Principal) -> Section | None:
         facet = next((f for f in service.facets if f.id == facet_id), None) if service else None
         claim = next(iter(facet.claims), None) if facet and facet.present else None
         if claim is None:
-            return Cell(DoesNotApply())
+            address = service.forwards_to if service and facet_id == "proxy" else ""
+            return Cell(address, readout=True) if address else Cell(DoesNotApply())
         # The row is already the name, so the cell says where it leads, and,
         # while what it leads to has an open problem, the worst of them in
         # its tone, less the name the cell already shows.
@@ -138,7 +135,7 @@ def _names(machine, *, principal: Principal) -> Section | None:
         label = str(dotted(label, f"traffic over {Span(timedelta(days=HOST_TRAFFIC_DAYS))}"))
     columns = (
         "Name",
-        *(_SUPPLIED_BY.get(facet, facet_label) for facet, facet_label in facets),
+        *(label for _facet, label in facets),
         *(("Pageviews",) if any_measured else ()),
     )
     rows = (

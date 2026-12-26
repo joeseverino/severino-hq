@@ -13,10 +13,9 @@ from hq.platform.core.testing import managing_everything
 from hq.platform.mcp.shapes import REFUSED
 
 from ..capabilities import execute_capability
-from ..certificates import material_for
 from ..command_fields import RequiredText
 from ..input_errors import django_refusal, pydantic_refusal
-from ..record_errors import CertificateError, Refused
+from ..record_errors import Refused
 from ..refusal_codes import Code
 from ..refusal_status import next_call
 from .test_approvals import POLICY_KEY, an_operator, declare_policy
@@ -40,14 +39,6 @@ class OwnWordsTests(TestCase):
         self.assertEqual(answer["error"]["code"], "precondition")
         self.assertNotIn("example-unparsed", answer["error"]["message"])
         self.assertNotIn("line 1", answer["error"]["message"])
-
-    def test_a_key_with_no_stored_certificate_is_not_named(self):
-        """The controller asks for material by key over the bridge, not as a capability."""
-
-        with self.assertRaises(CertificateError) as refused:
-            material_for("example-sent-key")
-
-        self.assertNotIn("example-sent-key", refused.exception.reason)
 
 
 class DetailsTests(SimpleTestCase):

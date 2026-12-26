@@ -35,6 +35,9 @@ lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
 lazy from hq.platform.core.example_estate import doors, new_records, small
 
+# Where a site published at the edge machine is left, and where that machine stands to its folder in git.
+_SITES = ("going", "waits", "put-back", "done", "moves", "left", "unwritten", "untrusted")
+_SERVERS = ("load-waits", "load-refused", "never-loaded", "unreadable")
 # The owner of the set whose extension demo is being written, set only while one is.
 _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)
 
@@ -740,6 +743,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-source": _on_estate(seeded_updates.source_update),
     # The thumbnailer's Fix pressed: its checks running, one failed, or passed and applied.
     **{f"fix-{at}": _on_estate(seeded_updates.fixing(at)) for at in ("checking", "checks-failed", "applied")},
+    # A site published at the edge machine, and that machine behind its folder in git, in each state either can be in.
+    **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS)},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(seeded_updates.updates_elsewhere),
     # The merged app released on its machine by another playbook than the one that applies updates.

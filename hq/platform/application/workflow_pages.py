@@ -15,6 +15,7 @@ from .entity_links import EntityLink, declared_link, entity_link, record_link
 from .history import ENTRIES, chains_made
 from .instance_rows import Carried, asker, carried, reads
 from .labels import Listed
+from .moments import Span
 from .page_body import History, Section, Steps
 from .pages import PageAction, offered
 from .projection import projection_scope
@@ -24,6 +25,7 @@ from .security import web_principal
 from .sequence_reads import addressed
 from .tables import Fact
 from .tone import Toned
+from .work_runs import NEEDS_YOU
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +51,8 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         held = spec.carried_now(subject) or (carried(row) if row is not None else Carried())
         listed = decision(item) if item is not None else None
         asks = ApprovalState.PENDING if item is not None and doing(item) == Doing.APPROVE else None
-        done = JobState.SUCCEEDED if sequence.steps else None
+        left = any(step.standing.mark is NEEDS_YOU for step in sequence.steps)
+        done = NEEDS_YOU if left else JobState.SUCCEEDED if sequence.steps else None
         actions = (
             tuple(PageAction.of(each) for each in listed["actions"] if each.url != url and offered(user, each.url))
             if listed and (row is None or row.ended_at is None)
@@ -57,6 +60,9 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         )
         if sequence.unread and (read := offer(Press(READ_NOW_CAPABILITY), principal)) is not None:
             actions = (PageAction.of(read),)
+        if spec.once_ended is not None and row is not None and row.ended_at is not None:
+            again = spec.once_ended(row)
+            actions = tuple(filter(None, (PageAction.of(again) if again is not None else None,)))
         # Of its requests, those its reader may read.
         asked = [each for each in row.requests if reads(str(each.pk), principal)] if row else []
         log = chains_made(*asked, *row.runs) if row and offered(user, reverse("core:audit_list")) else ()
@@ -85,15 +91,18 @@ def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:
         Fact("Acts on", Listed(*on)),
         Fact("Asked by", Quoted(asked_by)),
         Fact("Opened", row.opened_at if row else None),
+        Fact("Took", Span(row.ended_at - row.opened_at) if row and row.ended_at else None),
     )
 
 
-def _changes(held: Carried) -> tuple[EntityLink, ...]:
+def _changes(held: Carried) -> tuple[EntityLink | str, ...]:
     """What it moves, linked to the release it moves to, each named where it moves several, as its title names one."""
 
     named = len(held.moves) > 1
     return tuple(
-        declared_link(f"{each.what} {each.said}" if named else each.said, each.url) for each in held.moves if each.said
+        declared_link(f"{each.what} {each.said}" if named else each.said, each.url) if each.url else each.said
+        for each in held.moves
+        if each.said
     )
 
 

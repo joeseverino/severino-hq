@@ -81,6 +81,7 @@ from . import doors, events, rehearsals
 from .names import (
     APPLY_REVISION,
     BUILT,
+    CADDY_FOLDERS,
     CONTAINERS,
     GITHUB,
     GITHUB_LOGIN,
@@ -309,6 +310,7 @@ def repositories():
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_built()]
             record["updater"] = UPDATER
+            record["caddy_folders"] = [*CADDY_FOLDERS]
             # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
             relayed = hexed("relayed", name, length=40)
             record["history"] = [
@@ -421,7 +423,7 @@ STARRED = (
     ("immich", "Self-hosted photo and video management.", "TypeScript", 58_400, 300),
     ("jellyfin", "The free software media system.", "C#", 39_200, 330),
     ("adguard", "Network-wide ads and trackers blocking DNS server.", "Go", 27_600, 380),
-    ("nginx-proxy-manager", "Expose your services easily and securely.", "TypeScript", 25_100, 395),
+    ("caddy", "Fast and extensible web server with automatic HTTPS.", "Go", 58_900, 395),
     ("portainer", "Making Docker and Kubernetes management easy.", "TypeScript", 32_300, 410),
 )
 
@@ -511,7 +513,7 @@ def readings_aged():
         detail="json: cannot unmarshal string into Go struct field .0.requests of type int",
     )
     ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=clean_refused_parts(WORKER_KIND, [unread]))
-    late_reading("npm.proxy_host")
+    late_reading("caddy.route")
     health_late()
     outbound_work.run_for_host(automation_runs.READS)
 
@@ -995,7 +997,7 @@ def worker_image_missing() -> None:
 # The apps repository's apps whose update stands where home-automation's
 # open one does not: merged and not applied, held by Renovate, and a Compose
 # file HQ can't match; and the app it no longer holds, moved by hand.
-MERGED_APP, HELD_APP, UNMATCHED_APP, UNHELD_APP = "immich", "jellyfin", "nginx-proxy-manager", "portainer"
+MERGED_APP, HELD_APP, UNMATCHED_APP, UNHELD_APP = "immich", "jellyfin", "caddy", "portainer"
 # Left to point out (``LEFT_ON_PURPOSE`` in ``__init__``): the release Renovate has yet to open.
 LEFT_ON_PURPOSE = ((IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), HELD_APP),)
 

@@ -23,7 +23,7 @@ lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application.capability_policy import field_name
 lazy from hq.platform.application.plugin_testing import form_keyed
 lazy from hq.platform.core.example_estate.agents import signing_in_through_pocket_id
-lazy from hq.platform.core.example_estate.names import ZONE
+lazy from hq.platform.core.example_estate.names import EDGE, ZONE
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse
@@ -101,6 +101,13 @@ POSTS = {
     # A command's form whose values pass the form and are refused by the
     # command itself: the refusal said over the form as sent.
     "project-create-taken": Posted("command", ("project.create",), _a_project_held),
+    # A site's form naming no hostname, an app HQ does not see with no port, and a note no comment holds:
+    # each field's error, and no lines to write.
+    "site-publish-refused": Posted(
+        "control_plane:site_publish",
+        (),
+        lambda: {"hostname": "the uptime page", "app": "other", "server": EDGE, "snippet": "app", "note": "{old}"},
+    ),
     # A read answered: the page a command's result is drawn on, its facts and
     # its JSON. A documentation address is answered by HQ itself, so the POST
     # asks no one and writes nothing.
@@ -114,13 +121,13 @@ POSTS = {
     # command did said over it.
     "project-update-answered": Posted("command", ("project.update",), _a_project_renamed, status=200),
     # A record its type's own rule refuses: the rule's declared reason over the form.
-    "target-vault-on-proxy": Posted(
+    "target-vault-on-caddy": Posted(
         "command",
         ("infrastructure.resource.create",),
         lambda: {
             "key": "example-target",
             "kind": "tls.delivery_target",
-            "spec": '{"kind": "npm", "connection_ref": "example-proxy", "name": "example", "vault": "Example"}',
+            "spec": '{"kind": "caddy", "connection_ref": "example-edge", "name": "example", "vault": "Example"}',
         },
     ),
     # The one question that starts publishing a service, answered with no name.

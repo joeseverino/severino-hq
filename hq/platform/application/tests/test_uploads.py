@@ -1,9 +1,7 @@
-"""Every file a command takes is held to its own declared limit, on every door,
-and the proxy in front of HQ lets through every upload HQ takes."""
+"""Every file a command takes is held to its own declared limit, on every door."""
 
 import base64
 import json
-import math
 from dataclasses import dataclass
 from typing import Annotated
 from unittest import mock
@@ -11,56 +9,15 @@ from unittest import mock
 from django.test import TestCase, override_settings
 from pydantic import Field
 
-from hq.domains.control_plane.models import ManagedResource
 from hq.domains.receipts.services import ReceiptFile
-from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
-from hq.platform.core.testing import declare, managing_everything
 
-from ..approval_subjects import COMPARED
-from ..approvals import change_asked
-from ..capabilities import command_spec, execute_capability
+from ..capabilities import execute_capability
 from ..command_fields import NonEmpty, RequiredText, Upload
 from ..integration_specs import CapabilitySpec
 from ..integration_testing import override_integration_graph
 from ..integrations import compile_integration_graph
-from ..projection import projection_scope
-from ..resource_operations import OperationCommand
-from ..security import Capability, Principal, mcp_principal
-
-HQ = "hq.example.com"
-EVERYTHING = Principal("test", "operator", frozenset(Capability))
-
-
-@override_settings(SEVERINO_SITE_HOST=HQ, ALLOWED_HOSTS=[HQ, "testserver"])
-class ProxyInFrontOfHQTests(TestCase):
-    def test_a_proxy_refusing_an_upload_hq_takes_is_raised_and_its_press_lets_every_upload_through(self):
-        from ..findings.derived import estate_findings
-
-        managing_everything()
-        spec = {"domain_names": [HQ], "forward_scheme": "http", "forward_host": "192.0.2.10", "forward_port": 8000}
-        declare("example-proxy", "npm.proxy_host", {**spec, "force_ssl": False, "client_max_body_size": 1})
-
-        with projection_scope():
-            (raised,) = estate_findings(principal=EVERYTHING, rule="proxy-refuses-uploads")
-            (press,) = raised.offered
-            held = change_asked(command_spec(press.capability), OperationCommand(), "example-proxy")
-        answer = execute_capability(
-            press.capability, {"idempotency_key": "once"}, principal=mcp_principal(), target="example-proxy"
-        )
-        self.assertTrue(answer["ok"], answer)
-
-        limit = ManagedResource.objects.get(key="example-proxy").spec["client_max_body_size"]
-        # Held for a person, it shows the limit it holds and the one it is given.
-        shown = held.baseline[COMPARED]
-        self.assertEqual(shown["before"]["client_max_body_size"], 1)
-        self.assertEqual(shown["after"], {**shown["before"], "client_max_body_size": limit})
-        # A receipt fits, with room for the form around it, and so does one sent as base64 in a call.
-        self.assertGreater(limit, math.ceil(MAX_RECEIPT_BYTES / 1024**2))
-        self.assertGreaterEqual(limit * 1024**2, 4 * math.ceil(MAX_RECEIPT_BYTES / 3))
-        with projection_scope():
-            self.assertEqual(estate_findings(principal=EVERYTHING, rule="proxy-refuses-uploads"), ())
-
+from ..security import Principal
 
 MIB = 1024 * 1024
 DOCUMENT = Upload(max_bytes=MIB)

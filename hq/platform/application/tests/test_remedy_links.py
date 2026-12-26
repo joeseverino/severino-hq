@@ -141,25 +141,14 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
             "adguard.rewrite",
             {"domain": "db.example.com", "answer": "100.64.0.10", "connection_ref": "example-adguard"},
         )
-        declare(
-            "example-shop-proxy",
-            "npm.proxy_host",
-            {
-                "domain_names": ["shop.example.com"],
-                "forward_scheme": "http",
-                "forward_host": "198.51.100.20",
-                "forward_port": 8080,
-                "connection_ref": "example-npm",
-            },
-        )
         # A drifted tailnet policy with empty groups: keep-live and amend remedies.
         declare_policy(document())
         policy = ManagedResource.objects.get(key=POLICY_KEY)
         policy.conditions = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "differs"}]
         policy.generation, policy.observed_generation = 2, 1
         policy.save(update_fields=["conditions", "generation", "observed_generation"])
-        # The proxy and the names it serves are HQ's to change.
-        connection("npm", manages=True)
+        # The names the DNS server answers are HQ's to change.
+        connection("adguard", "example-adguard", manages=True)
         # The tailnet as read: an empty group and a tag no device wears, granted.
         connection("tailscale", "example-tailnet")
         tailnet_policy(
@@ -229,7 +218,6 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
         self.assertLessEqual(
             {
                 "Change internal record",
-                "Add access list",
                 "Keep the live version",
                 "Remove empty groups",
                 capability_words(UPDATE_CAPABILITY),

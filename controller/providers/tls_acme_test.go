@@ -134,7 +134,7 @@ func newIssuance(t *testing.T, name string) *issuance {
 }
 
 func (f *issuance) order(t *testing.T) error {
-	_, _, err := f.c.issueCertificate(t.Context(), f.spec)
+	_, err := f.c.issueCertificate(t.Context(), f.spec)
 	return err
 }
 
@@ -179,13 +179,13 @@ func TestARenewalOrdersACertificateAndRemovesItsChallenges(t *testing.T) {
 	if err := saveLineage(must(f.c.lineagePath(f.spec)), []byte(oldChain), []byte(oldKey)); err != nil {
 		t.Fatal(err)
 	}
-	f.answers["ssh edge snapshot"], f.answers["ssh edge deploy"] = edge.Bundle([]byte(oldChain), []byte(oldKey)), []byte(`""`)
+	f.answers["ssh edge snapshot"], f.answers["ssh edge deploy"] = edge.Bundle([]byte(oldChain), []byte(oldKey)), []byte(`{"version":"5","reloaded":true}`)
 	chain := func() string { return f.saved(t)["fullchain.pem -rw-r--r--"] }
 	f.c.TLS = peers(chain)
 	f.spec.Consumers = []runtime.TLSConsumer{{Kind: "caddy", Name: "edge", ConnectionRef: "edge", VerifyDomains: f.spec.Domains[:1]}}
 	synctest.Test(t, func(t *testing.T) {
 		ctx := runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5})
-		result, err := f.c.renewTLS(ctx, f.spec, nil)
+		result, err := f.c.renewTLS(ctx, f.spec)
 		if err != nil || result.Status.(*runtime.TLSCertificateStatus).ArtifactSource != "new_issuance" {
 			t.Fatalf("%+v, %v", result, err)
 		}

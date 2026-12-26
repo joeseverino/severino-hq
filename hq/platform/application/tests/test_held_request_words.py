@@ -40,7 +40,7 @@ from ..resources import list_resource
 from ..security import mcp_principal, web_principal
 from ..sequences import named
 from .consent import pressed
-from .inventory_records import A_PROXY
+from .inventory_records import A_RECORD
 from .writers import keyed
 
 # What a Python dump of a dict or a list leaves in the text.
@@ -224,21 +224,19 @@ class HeldChangeTests(TestCase):
             self.assertIn(spec.words(variant).lower(), str(asked(switched)))
 
     def test_keeping_the_live_record_shows_what_is_declared_becoming_it(self):
-        """No sweep reads which certificate HQ chose for a proxy, so it stays as declared."""
-
-        store("npm.proxy_host", A_PROXY)
+        store("cloudflare.dns_record", A_RECORD)
         (live,) = unmanaged()
-        declared = {**live.spec, "forward_host": "192.0.2.10", "certificate_resource": "example"}
-        kept = kept_live(None, declare("photos", "npm.proxy_host", declared))
+        declared = {**live.spec, "proxied": False}
+        kept = kept_live(None, declare("photos", "cloudflare.dns_record", declared))
         held = ApprovalRequest(
             capability="infrastructure.resource.accept_observed",
             target="photos",
-            resource_kind="npm.proxy_host",
+            resource_kind="cloudflare.dns_record",
             baseline=kept.baseline,
         )
 
         rows = [(row.label, row.before, row.after) for row in preview(held).rows]
-        self.assertEqual(rows, [("Forward host", "192.0.2.10", A_PROXY["forward_host"])])
+        self.assertEqual(rows, [("Proxied", "no", "yes")])
 
 
 class HeldEditInTheQueueTests(TestCase):

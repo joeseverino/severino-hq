@@ -43,6 +43,10 @@ type ObservedAt = Annotated[str, DateTime(), Describe("When it was last read fro
 type NotRead = Annotated[Literal[""], Describe("Empty: nothing has read it.")]
 type UpdatedAt = Annotated[str, DateTime(), Describe("When it last changed in HQ, an ISO 8601 date-time.")]
 type AddedAt = Annotated[str, DateTime(), Describe("When it was added to HQ, an ISO 8601 date-time.")]
+# Where what an answer names is read: a finding's evidence, a held request's fact.
+type NamedPage = Annotated[
+    str, Describe("The page of what it names: a path in HQ, or an outside address. Empty for none.")
+]
 # The one sentence a write says of what it did: every door carries it, and a
 # page shows it once the write runs (``web_writes.said``).
 type CallMessage = Annotated[str, Describe("What the call did, in a sentence.")]

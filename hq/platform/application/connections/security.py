@@ -18,7 +18,6 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations.host import FIREWALL_KIND, HostFirewallRecord
-from hq.domains.control_plane.provider_adapters.contracts import IngressPolicy
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_POLICY_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label
 from hq.platform.application.labels import dotted
@@ -49,45 +48,37 @@ if TYPE_CHECKING:
 # ----- The readings ------------------------------------------------------------------
 
 
-def ingress_kinds() -> dict[str, Callable[[Any], IngressPolicy]]:
-    """How each kind whose observed records carry an ingress policy reads it."""
+def ingress_kinds() -> dict[str, Callable[[Any], tuple[str, ...] | None]]:
+    """How each kind whose observed records say whom they let in reads it."""
 
-    return {kind: spec.ingress_policy for kind, spec in PROVIDERS.items() if spec.ingress_policy is not None}
+    return {kind: spec.admits for kind, spec in PROVIDERS.items() if spec.admits is not None}
 
 
 def _edge_reading(hostname: str) -> Reading:
-    """The access list a proxy reports for ``hostname``, judged."""
+    """Whom a proxy reports it lets in to ``hostname``, judged."""
 
     kinds = ingress_kinds()
     for row in routing(normalized_hostname(split_host_port(hostname)[0]), "proxy"):
         if row.kind in kinds and row.record is not None:
-            return _judged(kinds[row.kind](row.record), operator_label(row.kind))
+            return _judged(kinds[row.kind](row.record))
     return Reading.unavailable(note=NotRead(get_text_list([operator_label(kind) for kind in kinds], "or")).words)
 
 
-def _judged(policy: IngressPolicy, proxy: str) -> Reading:
-    if not policy.restricted:
-        return Reading.unmet("No access list", note=f"{proxy} has no access list on this name.")
-    if policy.rules is None:
+def _judged(admits: tuple[str, ...] | None) -> Reading:
+    if admits is None:
         return Reading.unavailable(
-            "Rules not read yet", detail=f"{proxy} has an access list on this name, and HQ has not read its rules."
+            "Not read", detail="HQ could not read which addresses the proxy lets in to this name."
         )
-    if policy.authorizations != 0:
-        return Reading.unmet("Password accepted", note=f"The {proxy} access list on this name takes a password.")
-    if admitted_network(policy) != "tailnet":
+    if "0.0.0.0/0" in admits:
+        return Reading.unmet("Every address allowed", note="The proxy refuses no address on this name.")
+    if admitted_network(admits) != "tailnet":
         return Reading.unmet(
             "Other sources allowed",
-            note=f"The {proxy} access list on this name allows more than the two tailnet address ranges.",
+            note="The proxy allows more than the two tailnet address ranges on this name.",
         )
-    if policy.passes_auth:
-        return Reading.unmet(
-            "Authorization passed on",
-            note=f"The {proxy} access list on this name passes each request's authorization on to the service.",
-        )
-    implicit = policy.implicit_deny and not any(directive == "deny" for directive, _address in policy.rules)
     return Reading.met(
-        dotted("Tailnet ranges", f"{'implicit ' if implicit else ''}deny all"),
-        detail=f"{proxy} allows only tailnet addresses for this name and refuses every other source.",
+        "Tailnet only",
+        detail="The proxy allows only tailnet addresses for this name and refuses every other source.",
     )
 
 

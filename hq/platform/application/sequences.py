@@ -21,7 +21,7 @@ lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND
 
 from .action_links import Press
 from .answer_clock import reached
-from .asks import FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
 from .labels import dotted
@@ -88,6 +88,10 @@ class Read:
     # The provider that moves the step for this subject, where that varies by
     # subject (the provider that sent an event); "" for the step's declared one.
     by: str = ""
+    # The held request that was approved for it, by id, which it only names; "" for none.
+    approval: str = ""
+    # The run that failed here before one of another instance settled it, by id; "" for none.
+    instead: str = ""
 
     def __post_init__(self) -> None:
         if self.by and not _admitted(self.by):
@@ -98,6 +102,14 @@ class Read:
         """A step that stands as the request ``held`` for it does."""
 
         return cls(approval_of(held), held=str(held.pk))
+
+    @classmethod
+    def approved(cls, work: OperationRequest, by: str = "") -> Read:
+        """The person's step as ``work``, which their approval queued, settled
+        it: who took it, where that is known, and the held request they approved, if any."""
+
+        at = work.created_at
+        return cls(Standing(DONE, by, since=at, word="Approved", ended=at), approval=str(work.approval_id or ""))
 
     def reached(self, moment: datetime) -> bool:
         """Whether ``moment`` had come when the record was read: a fact of the
@@ -186,10 +198,15 @@ class StepSpec[Subject]:
     asked: StepSpec[Subject] | str = ""
     # What its work starts; None where nothing follows it by itself.
     then: Then | None = None
+    # What its title says it is done on ("Running on edge-01"), where that is the subject's own.
+    on: Callable[[Subject], str] | None = None
 
     def __post_init__(self) -> None:
         if not _admitted(self.by):
             raise ValueError(f"The step {self.title!r} is moved by {self.by!r}, which is no admitted provider.")
+
+    def declares(self, step: Step) -> bool:
+        return step.title == self.title or (self.on is not None and step.title.startswith(f"{self.title} on "))
 
     def of(self, subject: Subject, press: str = "") -> Step | None:
         """Its step for ``subject``, whose one press is ``press``."""
@@ -215,7 +232,8 @@ class StepSpec[Subject]:
         yours = read.yours and self.takes == press
         mover = PERSON if yours else read.by or self.by
         retried = self.retried or standing.word == STALLED
-        return Step(self.title, standing, read.parts, mover, until, read.held, retried)
+        title = f"{self.title} on {self.on(subject)}" if self.on is not None else self.title
+        return Step(title, standing, read.parts, mover, until, read.held, retried, read.approval, read.instead)
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,6 +374,11 @@ class SequenceSpec[Subject]:
     # explains (a renewal, ``ExpiringSoon``): while it stands at a step its
     # finding speaks for them, and its health reads under way while that is.
     explains: frozenset[str] = frozenset()
+    # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
+    once_ended: Callable[[WorkflowInstance], Press | None] | None = None
+    # Whether its subjects run on a clock of their own (a timer's unit), so one
+    # that runs or is due is at rest, and only one that failed is news.
+    clocked: bool = False
 
     def __post_init__(self) -> None:
         if bare := [step.title for step in self.steps if not self._asks(step)]:
@@ -404,7 +427,9 @@ class SequenceSpec[Subject]:
             )
         live = any(step.live for step in unread or steps)
         follows = self.follows if live else ""
-        return Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
+        found = Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
+        yours = found.yours
+        return replace(found, steps=tuple(step.awaited if step is yours else step for step in found.steps))
 
     def now(self, reader: Principal | None = None) -> Mapping[str, Subject]:
         """Each subject by its key, as ``reader`` may read it: with the held
@@ -466,17 +491,22 @@ class SequenceSpec[Subject]:
 
         return (self.filed_as(subject) if self.filed_as is not None else "") or key
 
-    def subject_of(self, instance: str, reader: Principal | None = None) -> tuple[str, Subject] | None:
+    def subject_of(
+        self, instance: str, reader: Principal | None = None, row: WorkflowInstance | None = None
+    ) -> tuple[str, Subject] | None:
         """The subject, and its key, whose work is filed under ``instance``,
         or whose key that is, as ``reader`` may read it (``now``), from what
-        that one is read from alone; None for none now. Each press drawn on
+        that one is read from alone, its ``row`` where that is read already;
+        None for none now. Each press drawn on
         its row asks for it, so it is one read in a projection scope, as ``now`` is."""
 
         held = self._holds(reader).get(instance)
-        return read_once(
-            f"sequences.{self.name}.subject:{instance}:{held.pk if held is not None else ''}",
-            lambda: self._one(Filed(instance, open_row(self.name, instance), held)),
-        )
+
+        def load() -> tuple[str, Subject] | None:
+            stored = row or open_row(self.name, instance)
+            return self._one(Filed(instance, stored if stored and stored.ended_at is None else None, held))
+
+        return read_once(f"sequences.{self.name}.subject:{instance}:{held.pk if held is not None else ''}", load)
 
     def _one(self, filed: Filed) -> tuple[str, Subject] | None:
         records = self._records(filed)
@@ -561,8 +591,8 @@ class SequenceSpec[Subject]:
         if not pressed or any(each.yours for each in pressed):
             return None
         way = pressed[0].way
-        takes = {step.title for step in self.steps if step.takes == capability}
-        step = next((step for step in way.steps if step.title in takes), way.at)
+        takes = [step for step in self.steps if step.takes == capability]
+        step = next((step for step in way.steps if any(each.declares(step) for each in takes)), way.at)
         if step is None:
             return None
         said = ended(dotted(step.said, step.standing.note))
@@ -592,7 +622,7 @@ class SequenceSpec[Subject]:
         instance offers are both this."""
 
         step = sequence.yours
-        declared = self._declared(step) if step is not None else None
+        declared = self.declared(step) if step is not None else None
         return declared is not None and declared.takes == capability
 
     def press_url(self, key: str, capability: str, target: Named = "", **query: str | tuple[str, ...]) -> str:
@@ -623,6 +653,18 @@ class SequenceSpec[Subject]:
         reached at, which files it there just the same."""
 
         return Press(capability, target, self.naming(key), form=not (posted or sends), sends=sends)
+
+    def offered(self, instance: str, row: WorkflowInstance | None = None) -> tuple[Press, ...]:
+        """The press ``instance`` waits on, filed there, where the step it
+        stands at is the person's: what its row offers, whichever finding is that row."""
+
+        if (found := self.subject_of(instance, row=row)) is None:
+            return ()
+        key, subject = found
+        press = self.press(subject)
+        if press is None or not self._yours(self.of(subject, key), press.capability):
+            return ()
+        return (replace(press, given={**press.given, **self.naming(instance)}),)
 
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding it raises (``finds``); one another module raises is that module's."""
@@ -713,10 +755,10 @@ class SequenceSpec[Subject]:
             return entity_link("resource", key).url
         return reverse("jobs:workflow", kwargs={"key": str(row.pk) if row is not None else f"{self.name}:{key}"})
 
-    def _declared(self, step: Step) -> StepSpec[Subject] | None:
+    def declared(self, step: Step) -> StepSpec[Subject] | None:
         """``step`` as declared; None for one kept by a name no step has now."""
 
-        return next((each for each in self.steps if each.title == step.title), None)
+        return next((each for each in self.steps if each.declares(step)), None)
 
     def lines(self, sequence: Sequence) -> Lines | None:
         """What a subject's way, ``sequence``, says where a finding speaks of
@@ -726,7 +768,7 @@ class SequenceSpec[Subject]:
         step = sequence.at or (sequence.steps[-1] if sequence.at_work else None)
         if step is None:
             return None
-        declared = self._declared(step)
+        declared = self.declared(step)
         finds = (declared and declared.finds) or (self.finds if step.standing.state == FAILED else None)
         return Lines(sequence, step, declared.stalls_after if declared is not None else None, finds)
 
@@ -774,6 +816,13 @@ def named(name: str) -> SequenceSpec[Any] | None:
     if len(found) > 1:
         raise ValueError(f"Two workflows are named {name!r}; one is.")
     return found[0] if found else None
+
+
+def offered(instance: str) -> tuple[Press, ...]:
+    """The press the instance of that name, as ``<workflow>:<key>``, waits on (``SequenceSpec.offered``)."""
+
+    name, _, key = instance.partition(":")
+    return spec.offered(key) if (spec := named(name)) is not None else ()
 
 
 def lines_of(instance: str) -> Lines | None:

@@ -2,7 +2,6 @@ package providers
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,8 +31,7 @@ type vendorDoer struct {
 	// cache scopes the sweep's cache a GET is read once through (cached).
 	cache string
 	// vendor is what the vendor is called, and said its own words in a
-	// refusal's body, a JSON message where it is nil. An exchange that words
-	// its own refusals leaves both out.
+	// refusal's body. An exchange that words its own refusals leaves both out.
 	vendor string
 	said   func([]byte) string
 	// exchange is a vendor's own rules around the Transport's, when it has any.
@@ -72,11 +70,7 @@ func (d vendorDoer) Do(req *http.Request) (*http.Response, error) {
 		answer, err = exchange()
 	}
 	if refused := refusedBy(err); refused != nil && d.vendor != "" {
-		said := d.said
-		if said == nil {
-			said = messageSaid
-		}
-		return nil, refused.Of(d.vendor, "the request", "", said(refused.Body))
+		return nil, refused.Of(d.vendor, "the request", "", d.said(refused.Body))
 	}
 	if err != nil {
 		return nil, err
@@ -117,17 +111,13 @@ func onlyReads(_ context.Context, request *http.Request) error {
 	return nil
 }
 
-// messageSaid is the message a JSON refusal carries, of its own or, as Nginx
-// Proxy Manager's, of its error; "" where it carries none.
+// messageSaid is the message a JSON refusal carries; "" where it carries none.
 func messageSaid(body []byte) string {
 	var said struct {
 		Message string `json:"message"`
-		Error   struct {
-			Message string `json:"message"`
-		} `json:"error"`
 	}
 	_ = json.Unmarshal(body, &said)
-	return strings.TrimSpace(cmp.Or(said.Message, said.Error.Message))
+	return strings.TrimSpace(said.Message)
 }
 
 // textSaid is a refusal said in plain text.

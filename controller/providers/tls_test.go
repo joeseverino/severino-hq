@@ -59,16 +59,23 @@ func issuedUntil(notAfter time.Time, names ...string) (string, string) {
 }
 
 // certificates puts a certificate made for the run where a table names one:
-// {{chain old}} is the one about to expire, {{key new}} the key of its successor.
+// {{chain old}} is the one about to expire, {{key new}} the key of its successor,
+// {{bundle other}} a pair another server holds, {{bundle torn}} the new chain
+// with the old key.
 var certificates = sync.OnceValue(func() *strings.Replacer {
-	pairs := []string{}
-	for name, days := range map[string]int{"old": 5, "new": 90} {
+	pairs, chains, keys := []string{}, map[string][]byte{}, map[string][]byte{}
+	put := func(part, name, text string) {
+		pairs = append(pairs, "{{"+part+" "+name+"}}", strings.Trim(string(must(runtime.EncodePayload(text))), `"`))
+	}
+	for name, days := range map[string]int{"old": 5, "other": 40, "new": 90} {
 		chain, key := issuedUntil(estateNow.AddDate(0, 0, days), "app.example.com", "b.example.com")
 		leaf, root, err := splitChain([]byte(chain))
 		for part, text := range map[string]string{"chain": chain, "key": key, "leaf": string(must(leaf, err)), "ca": string(root), "bundle": string(edge.Bundle([]byte(chain), []byte(key)))} {
-			pairs = append(pairs, "{{"+part+" "+name+"}}", strings.Trim(string(must(runtime.EncodePayload(text))), `"`))
+			put(part, name, text)
 		}
+		chains[name], keys[name] = []byte(chain), []byte(key)
 	}
+	put("bundle", "torn", string(edge.Bundle(chains["new"], keys["old"])))
 	return strings.NewReplacer(pairs...)
 })
 
@@ -112,12 +119,12 @@ func TestACertificatesFactsAreRecordedOnce(t *testing.T) {
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(must(edge.FirstCertificate([]byte(chain))).Raw))
 	e := newEstate(t, replies{
-		"lineage a": json.RawMessage(certificate.Replace(`["{{chain new}}","{{key new}}"]`)), "TLS 192.0.2.9 app.example.com": served,
+		"lineage a": json.RawMessage(certificate.Replace(`["{{chain new}}","{{key new}}"]`)), "TLS 192.0.2.9 app.example.com": served, "ssh edge snapshot": json.RawMessage(certificate.Replace(`"{{bundle new}}"`)),
 		get: json.RawMessage(`{"tags":["mine"],"fields":[{"label":"notes","type":"STRING","value":"kept"}]}`), fmt.Sprintf(edit, fingerprint): json.RawMessage(`{"$status":1}`),
 	})
 	reconcile := func() runtime.PublishedFact {
 		t.Helper()
-		result, err := e.controller().runAction(t.Context(), runtime.ResourceKindTLSCertificate, "reconcile", Object{
+		result, err := e.controller().runAction(runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}), runtime.ResourceKindTLSCertificate, "reconcile", Object{
 			"certificate_name": "a", "domains": []any{"app.example.com", "b.example.com"}, "consumers": []any{Object{"kind": "caddy", "name": "edge", "connection_ref": "edge", "verify_domains": []any{"app.example.com"}}},
 			"publish_to": []any{Object{"name": "vault", "connection_ref": "vault", "item": "cert", "vault": "Example"}},
 		}, nil)
@@ -138,6 +145,23 @@ func TestACertificatesFactsAreRecordedOnce(t *testing.T) {
 	}
 	if fact := reconcile(); fact.Written || fact.Material != "current" || len(e.wrote(0)) != 2 {
 		t.Errorf("recorded already: %+v, %+v", fact, e.wrote(0))
+	}
+}
+
+// A name added to a certificate is issued for: the saved one lacks it, so it is
+// not installed again in its place.
+func TestASavedCertificateThatLacksANameIsNotInstalledAgain(t *testing.T) {
+	c := newEstate(t).controller()
+	spec := runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"app.example.com"}, RenewalWindowDays: 30}
+	chain, key := issuedUntil(estateNow.AddDate(0, 0, 90), spec.Domains...)
+	if err := saveLineage(must(c.lineagePath(spec)), []byte(chain), []byte(key)); err != nil {
+		t.Fatal(err)
+	}
+	for _, names := range [][]string{{"app.example.com"}, {"app.example.com", "b.example.com"}} {
+		spec.Domains = names
+		if pair, err := c.resumableLineage(spec, []placement{{}}); err != nil || (pair != nil) != (len(names) == 1) {
+			t.Errorf("%v: %v, %v", names, pair, err)
+		}
 	}
 }
 

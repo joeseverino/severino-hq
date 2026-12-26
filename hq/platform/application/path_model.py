@@ -124,9 +124,7 @@ class Certificate:
 
     role: Annotated[str, Describe("What the certificate is at the hop, such as the edge's or the origin's.")]
     name: Annotated[str, Describe("The name the certificate is for; empty when not read.")] = ""
-    issuer: Annotated[
-        str, Describe("Who issued it, or 'uploaded' for one uploaded to the proxy that serves it; empty when not read.")
-    ] = ""
+    issuer: Annotated[str, Describe("Who issued it; empty when not read.")] = ""
     expiry: Annotated[str, Describe("When it runs out, as read; empty when not read.")] = ""
     source: Annotated[HopSource | None, Describe("Where HQ read the certificate; null when nothing says.")] = None
     unread: Annotated[str, Describe("Why HQ cannot say what certificate the hop presents; empty when it can.")] = ""
@@ -227,7 +225,7 @@ class Hop:
     evidence: tuple[Evidence, ...] = ()
     check: HopCheck | None = None
     checks: tuple[CheckResult, ...] = ()
-    # On a proxy's hop: the network its access list admits requests from
+    # On a proxy's hop: the network it lets requests in from
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""
 
@@ -338,8 +336,6 @@ class Route:
 
     via: str
     hops: tuple[Hop, ...]
-    # The port a TCP or UDP forward listens on, for a route that is one.
-    port: int | None = None
 
     @property
     def via_phrase(self) -> str:

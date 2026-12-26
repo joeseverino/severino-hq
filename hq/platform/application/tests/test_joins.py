@@ -185,7 +185,6 @@ class DomainCardTests(TestCase):
         self.assertEqual(
             [(label, [link.label for link in links]) for label, links in card.links], [("Served by", ["example-site"])]
         )
-        self.assertTrue(card.note.startswith("1 "))
         self.assertEqual(
             (found.labels("Runs on Worker"), found.labels("Behind Access")), (("example-site",), ("Admin",))
         )

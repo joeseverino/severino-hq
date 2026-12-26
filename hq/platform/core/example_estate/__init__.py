@@ -27,6 +27,7 @@ from . import (
     passes,
     records,
     rehearsals,
+    site_steps,
     web,
     work,
 )
@@ -51,9 +52,8 @@ REQUEST = {
     "REMOTE_ADDR": LAPTOP,
     SOCKET_PEER: PROXY,
     "HTTP_X_FORWARDED_FOR": LAPTOP,
-    "HTTP_X_REAL_IP": LAPTOP,
     "HTTP_X_FORWARDED_PROTO": "https",
-    "HTTP_X_FORWARDED_SCHEME": "https",
+    "HTTP_X_FORWARDED_HOST": HQ,
 }
 
 
@@ -120,6 +120,7 @@ def _seed(owner):
         infra.edge()
     history.settle()
     agents.lately(owner)
+    site_steps.loaded(owner)
     # Last, so no later step's claim takes the run left waiting.
     automation.runs(owner)
     looked()

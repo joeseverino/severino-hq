@@ -1,9 +1,9 @@
-"""What a Caddy edge's running configuration is read as."""
+"""What a server's Caddy configuration is read as."""
 
 import re
-from typing import Any
+from typing import Any, TypedDict
 
-from .contract import ObservationRecord, ProxyCertificate
+from .contract import ObservationRecord, ObservationSpec, ProxyCertificate
 from .join_keys import Hostname, Upstream
 
 # A Caddy placeholder: text Caddy replaces while it handles each request.
@@ -20,8 +20,47 @@ def decided_per_request(upstream: Any) -> bool:
     return bool(_PLACEHOLDER.search(str(upstream or "")))
 
 
+class CaddySite(TypedDict):
+    """One site of a server's Caddy as its line in git holds it."""
+
+    name: str
+    snippet: str
+    upstream: str
+    note: str
+    """The comment directly above its line; empty for none."""
+
+
+class CaddyFiles(TypedDict):
+    """One thing of each of a server's two Caddy files, the name git gives its
+    content or its text; empty for a file that is not there."""
+
+    caddyfile: str
+    sites: str
+
+
+class CaddyFault(TypedDict):
+    """Why a server's files could not be used, and the line that is why."""
+
+    said: str
+    file: str
+    """The file of the server's folder it is in; empty where no line is why."""
+    line: int
+
+
+class CaddyServerRecord(ObservationRecord):
+    """A server whose Caddy HQ manages, as its receiver says it."""
+
+    connection_ref: str
+    running: bool
+    # The git blob of each file installed there; None while a load of them is
+    # not judged, or from a receiver that does not say.
+    installed: CaddyFiles | None = None
+    # What to do about a receiver older than the controller needs; "" for one that is not.
+    outdated: str = ""
+
+
 class CaddyRouteRecord(ObservationRecord):
-    """One hostname an edge answers for."""
+    """One hostname a server's Caddy answers for."""
 
     connection_ref: str
     domain: Hostname
@@ -33,9 +72,27 @@ class CaddyRouteRecord(ObservationRecord):
     # What it is served with, or why that could not be read.
     certificate: ProxyCertificate | None = None
     certificate_unread: str = ""
+    # The addresses it answers, as ranges: every address where it refuses
+    # none, empty where it refuses all, and None where HQ could not read whom
+    # its configuration lets in.
+    admits: tuple[str, ...] | None = None
 
     @property
     def forwards_to(self) -> Upstream:
         """The fixed address it forwards to: a placeholder names none."""
 
         return "" if decided_per_request(self.upstream) else self.upstream
+
+
+SERVER_KIND = "caddy.server"
+
+OBSERVATIONS = (
+    ObservationSpec(
+        SERVER_KIND,
+        "ssh",
+        "Caddy",
+        CaddyServerRecord,
+        title=lambda record: "Running" if record.running else "Not running",
+        relation="Caddy on",
+    ),
+)

@@ -28,7 +28,7 @@ func transport(ref string) connections.Connection {
 // only one: never another vendor's, one of two, one two items share, or one
 // that lacks a setting. A refusal does not name the provider asked for.
 func TestAProviderIsHandedItsOwnConnectionOrNone(t *testing.T) {
-	blank := tokenConnection("blank", "npm")
+	blank := tokenConnection("blank", "tailscale")
 	blank.APIToken.APIToken = secret.New("   ")
 	held := NewConnections(tokenConnection("a", "adguard"), tokenConnection("b", "adguard"), tokenConnection("dns", "cloudflare_api"),
 		tokenConnection("shared", "portainer"), tokenConnection("shared", "portainer"), blank)
@@ -44,7 +44,7 @@ func TestAProviderIsHandedItsOwnConnectionOrNone(t *testing.T) {
 		{"adguard", "dns", ErrForeignConnection, ""},
 		{"cloudflare_api", "", nil, "dns"},
 		{"portainer", "shared", ErrNoSuchConnection, ""},
-		{"npm", "blank", ErrSettingMissing, ""},
+		{"tailscale", "blank", ErrSettingMissing, ""},
 		{"private_provider", "", ErrSettingMissing, ""},
 	} {
 		connection, err := held.For(tc.provider, tc.ref)
@@ -161,7 +161,7 @@ func TestConnectionsArriveInTheDocumentNotTheEnvironment(t *testing.T) {
 // A setting in the environment is not a connection's: nothing reads it, so a
 // variable that looks like one changes nothing a provider is handed.
 func TestTheEnvironmentHoldsNoConnectionSetting(t *testing.T) {
-	env, err := ReadEnvironment([]string{"HQ_CONTROLLER_ID= example ", "NPM_PASSWORD=synthetic", "HQ_ACME_DIR=/acme", "NOT_AN_ENTRY"})
+	env, err := ReadEnvironment([]string{"HQ_CONTROLLER_ID= example ", "ADGUARD_PASSWORD=synthetic", "HQ_ACME_DIR=/acme", "NOT_AN_ENTRY"})
 	if err != nil || env.ControllerID() != "example" || env.ACMEDir != "/acme" {
 		t.Fatalf("%+v: %v", env, err)
 	}

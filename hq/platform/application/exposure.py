@@ -184,16 +184,10 @@ def path_gates_of(hostname: str) -> tuple[str, ...]:
 
 
 def _gates(hostname: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    subject = Subject.of(hostnames=(hostname,))
     return tuple(
-        # A gate that states no scope for the name (an access list on a proxy
-        # host) covers the host it is attached to.
-        (
-            f"{joined.relation}: {joined.title}".rstrip(": "),
-            (gated_paths(joined.record, hostname) if isinstance(joined.record, AccessAppRecord) else None) or (),
-        )
-        for joined in readings().about(subject)
-        if joined.spec.restricts and joined.on.hostnames
+        (f"{joined.relation}: {joined.title}".rstrip(": "), gated_paths(joined.record, hostname) or ())
+        for joined in readings().about(Subject.of(hostnames=(hostname,)))
+        if joined.on.hostnames and isinstance(joined.record, AccessAppRecord)
     )
 
 
@@ -227,7 +221,7 @@ def public_name(route: Route) -> bool:
 def route_reach(route: Route) -> Reach:
     """Who this route admits a request from: the internet, or the widest
     private network its answers are on, narrowed by any proxy on the way
-    whose access list admits less. It never names a wider audience than the
+    that lets in less. It never names a wider audience than the
     proxy admits."""
 
     found = _answer_reach(route)
@@ -317,8 +311,8 @@ def exposure_of_container(item) -> Exposure:
 def routed_containers() -> dict[tuple[str, str], frozenset[str]]:
     """``{(machine, container): names}``: every container a walked route ends at.
 
-    From the paths themselves, so a route HQ only reads (a proxy host nobody
-    declared) counts as much as one it declares.
+    From the paths themselves, so a route HQ only reads (a line of a
+    server's own files) counts as much as one it declares.
     """
 
     found: dict[tuple[str, str], set[str]] = {}

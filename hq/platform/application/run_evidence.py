@@ -84,7 +84,7 @@ class RunEvent(TypedDict):
 
 @with_config(extra="forbid")
 class RunProgress(TypedDict, total=False):
-    """What a claimant says of its work as it renews the lease: a run's tasks so far."""
+    """What a claimant says of its work as it renews the lease: a run's tasks so far, or what an action reached."""
 
     events: Annotated[
         list[RunEvent],
@@ -92,6 +92,12 @@ class RunProgress(TypedDict, total=False):
             max_length=200,
             description="A run's tasks so far, in start order, replacing those HQ holds; left out, HQ's stand. "
             "An operation other than a run sends none.",
+        ),
+    ]
+    status: Annotated[
+        dict[str, Any],
+        Field(
+            description="What the action reached so far, in the shape its report says it, replacing what HQ holds; left out, HQ's stands.",
         ),
     ]
 

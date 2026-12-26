@@ -26,18 +26,6 @@ class _Shape(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class Host(_Shape):
-    """A machine read over SSH, as the controller's host script prints it."""
-
-    cpu_percent: float
-    cores: int
-    load_1m: float
-    memory_used: Bytes
-    memory_total: Bytes
-    storage_used: Bytes
-    storage_total: Bytes
-
-
 class Docker(_Shape):
     """A machine read through its Docker environment: what its running
     containers take of it. ``cpu_percent`` is a share of the whole machine.
@@ -51,11 +39,10 @@ class Docker(_Shape):
 
 
 class Machine(_Shape):
-    """One machine on the infrastructure panel. A machine with neither part
+    """One machine on the infrastructure panel. A machine with no reading
     and no failure is one the controller had no way to read."""
 
     key: str
-    host: Annotated[Host | MISSING, POINTER] = MISSING
     docker: Annotated[Docker | MISSING, POINTER] = MISSING
     refresh_failed: Failure = ""
 
@@ -114,7 +101,6 @@ class GlanceObservation(_Shape):
 @MESSAGE
 class GlanceMachineTarget(TypedDict):
     key: str
-    connections: list[str]
     request_id: str
 
 

@@ -104,14 +104,14 @@ class CommandViewTests(SignedInTestCase):
 
     def test_a_workflow_s_press_opens_only_from_the_instance_its_link_names(self):
         """A press a workflow's step takes opens holding the instance its link
-        names, and is refused, saying where to start, with no link or a stale one."""
+        names, and is refused, saying where to start, naming nothing or a stale one."""
 
         # Inside its renewal window, so its renewal is the person's to press.
         expires = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
         declare("example-certificate", "tls.certificate", status=certificate_served(not_after=expires))
 
         opened = self.client.get(RENEWALS.press_url("example-certificate", "certificate.renew", "example-certificate"))
-        bare = self.client.get("/commands/certificate.renew/", {"target": "example-certificate"})
+        bare = self.client.get("/commands/certificate.renew/")
         stale = self.client.get(RENEWALS.press_url("example-gone", "certificate.renew", "example-certificate"))
 
         self.assertEqual(chosen_options(opened), ["example-certificate"])

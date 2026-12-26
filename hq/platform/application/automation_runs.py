@@ -502,9 +502,9 @@ def _enqueue_run(
 
 def read_moved(run: OperationRequest) -> None:
     """Ask once, as ``run`` ends however it ended, for all HQ reads through
-    the machines it ran on, those it delegated to included, where its playbook
-    changes something and it was no preview. A read starts no such run, so an
-    ask made here never leads to another."""
+    the machines it ran on, those it delegated to included, where its
+    playbook changes something and it was no preview. A read starts no such
+    run, so an ask made here never leads to another."""
 
     if run.action != OperationRequest.Action.RUN or CHECK in (run.input or {}):
         return

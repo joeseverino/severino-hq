@@ -3,6 +3,7 @@ package edge
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -31,10 +32,8 @@ import (
 var now = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
 const (
-	validates = "docker exec caddy caddy validate --adapter caddyfile --config /tmp/hq-routes.candidate"
 	reloads   = "docker exec caddy caddy reload --config /etc/caddy/Caddyfile --force"
-	kept      = "kept.example.test {\n}\n"
-	written   = "new.example.test {\n\trespond \"new\" 200\n}\n"
+	asksState = "docker ps --quiet --filter name=^caddy$ --filter status=running"
 )
 
 // edge is a receiver whose paths live in one directory and whose programs
@@ -47,10 +46,10 @@ type edge struct {
 	// adapted is the config Caddy adapts, unit what systemctl says of the
 	// firewall and scheduled what logind says of a restart.
 	adapted, unit, scheduled string
-	// fail is the call that fails, by how many ran before it, and candidate
-	// the archive docker cp was handed.
-	fail      map[int]bool
-	candidate string
+	// stopped is whether Caddy's container does not run.
+	stopped bool
+	// fail is the call that fails, by how many ran before it.
+	fail map[int]bool
 }
 
 func newEdge(t *testing.T) *edge {
@@ -59,7 +58,7 @@ func newEdge(t *testing.T) *edge {
 	e.host.Answer = e.answer
 	e.Receiver = Receiver{
 		CertDir:        e.dir,
-		RoutesFile:     filepath.Join(e.dir, "hq-routes.caddy"),
+		LockFile:       filepath.Join(t.TempDir(), "lock"),
 		UID:            os.Getuid(),
 		GID:            os.Getgid(),
 		Group:          user.LookupGroupId,
@@ -73,12 +72,13 @@ func newEdge(t *testing.T) *edge {
 }
 
 func (e *edge) answer(c hosttest.Call) error {
-	if c.Is("docker cp - caddy:/tmp") {
-		e.candidate = c.Given()
-	}
 	switch {
 	case e.fail[len(e.host.Lines())-1]:
 		return c.Exits(3, "", "example: it failed\n")
+	case c.Line == asksState && !e.stopped:
+		return c.Says("4c01db0b339c\n")
+	case e.stopped && c.Is("docker exec"):
+		return c.Fails("Error response from daemon: container is not running\n")
 	case c.Line == "docker exec caddy caddy adapt --config /etc/caddy/Caddyfile":
 		return c.Says(e.adapted)
 	case c.Is("docker exec caddy cat "):
@@ -89,7 +89,7 @@ func (e *edge) answer(c hosttest.Call) error {
 		return c.Says(e.unit)
 	case c.Line == strings.Join(hostcore.ScheduledShutdown, " "):
 		return c.Says(e.scheduled)
-	case !c.Is("docker cp - caddy:/tmp", validates, reloads, "docker inspect caddy"):
+	case !c.Is(reloads, asksState):
 		e.t.Errorf("ran %s", c.Line)
 	}
 	return nil
@@ -163,7 +163,7 @@ func issue(t testing.TB, name string, notAfter time.Time) certificatePair {
 }
 
 func TestAnOperationNotNamedIsRefusedBeforeAnythingRuns(t *testing.T) {
-	for _, args := range [][]string{{"rm-rf"}, {}, {""}, {"routes", "extra"}, {"routes "}, {"ROUTES"}, {"deploy;id"}, {"certificate"}} {
+	for _, args := range [][]string{{"rm-rf"}, {}, {""}, {"routes", "extra"}, {"routes "}, {"ROUTES"}, {"deploy;id"}, {"certificate"}, {CheckSites + " /etc"}} {
 		e := newEdge(t)
 		code, out, said := e.run("body", args...)
 		if code != refused || out != "" || !strings.Contains(said, "v"+Version) || len(e.host.Lines()) != 0 {
@@ -173,7 +173,7 @@ func TestAnOperationNotNamedIsRefusedBeforeAnythingRuns(t *testing.T) {
 }
 
 // Each operation that writes puts its files in place whole, with their modes,
-// Caddy's own validate before the reload; one that fails at any program it
+// where one operation at a time may; one that fails at any program it
 // runs, or is handed what Caddy would refuse or serve wrongly, leaves every
 // file as it was, reloaded where Caddy had been asked to take the new one.
 func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
@@ -182,7 +182,6 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 	start := func(t *testing.T) *edge {
 		e := newEdge(t)
 		e.installs(old)
-		e.write("hq-routes.caddy", kept)
 		return e
 	}
 	for operation, c := range map[string]struct {
@@ -196,7 +195,7 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 			body:    fresh.bundle(),
 			changes: map[string]string{Fullchain: fresh.chain, PrivateKey: fresh.key},
 			modes:   map[string]fs.FileMode{Fullchain: 0o644, PrivateKey: 0o600},
-			runs:    []string{reloads},
+			runs:    []string{asksState, reloads},
 			refuses: map[string]string{
 				"a key that does not match the certificate": certificatePair{fresh.chain, other.key}.bundle(),
 				"unparsable input":                          certificatePair{"not a certificate\n", "not a key\n"}.bundle(),
@@ -211,13 +210,6 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 				"a body past the limit":                     fresh.bundle() + strings.Repeat("\x00", MaxBody),
 			},
 		},
-		OperationRoutesWrite: {
-			body:    written,
-			changes: map[string]string{"hq-routes.caddy": written},
-			modes:   map[string]fs.FileMode{"hq-routes.caddy": 0o644},
-			runs:    []string{"docker cp - caddy:/tmp", validates, reloads},
-			refuses: map[string]string{"an empty file": "", "a body past the limit": strings.Repeat("a", MaxBody+1)},
-		},
 	} {
 		t.Run(operation, func(t *testing.T) {
 			e := start(t)
@@ -231,10 +223,6 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 					t.Errorf("%s is %v (%v), want %v", name, info.Mode(), err, mode)
 				}
 			}
-			if operation == OperationRoutesWrite && e.candidate != string(candidateArchive([]byte(written))) {
-				t.Errorf("Caddy validated %q", e.candidate)
-			}
-
 			for at, call := range c.runs {
 				e := start(t)
 				before := e.stands()
@@ -244,7 +232,7 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 				if code == 0 || !maps.Equal(e.stands(), before) || !strings.Contains(said, "it failed") {
 					t.Errorf("a failed %s exits %d, holds %v: %s", call, code, e.stands(), said)
 				}
-				if call == reloads && (!strings.Contains(said, "restored") || !slices.Equal(ran[at:], []string{reloads, reloads})) || call != reloads && len(ran) != at+1 {
+				if call == reloads && !slices.Equal(ran[at:], []string{reloads, reloads}) || call != reloads && len(ran) != at+1 {
 					t.Errorf("a failed %s said %q and ran %v", call, said, ran)
 				}
 			}
@@ -258,16 +246,52 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 		})
 	}
 
-	// Nothing to fall back to: a deploy is refused, and routes no file held
-	// before are emptied again.
+	// Another operation is writing.
+	e := start(t)
+	release, err := e.alone(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	before := e.stands()
+	var out bytes.Buffer
+	if code := e.Run(ended(t), []string{OperationDeploy}, strings.NewReader(fresh.bundle()), &out, &out); code == 0 || !maps.Equal(e.stands(), before) {
+		t.Errorf("a deploy beside another exits %d and left %v: %s", code, e.stands(), out.String())
+	}
+}
+
+// A server gets its first pair before Caddy first starts, and says so; what a
+// running Caddy will not load leaves it with none.
+func TestAServersFirstPairWaitsForCaddy(t *testing.T) {
+	first := issue(t, "new.example.test", now.Add(24*time.Hour))
 	e := newEdge(t)
-	if code, _, _ := e.run(fresh.bundle(), OperationDeploy); code == 0 || len(e.stands()) != 0 {
-		t.Errorf("a deploy with nothing to roll back to exits %d and left %v", code, e.stands())
+	e.stopped = true
+	const state = `{"version":"` + Version + `","running":false}`
+	const none = `{"version":"` + Version + `","running":false,"installed":{"caddyfile":"","sites":""}}`
+	for operation, want := range map[string]string{OperationPreflight: state, OperationRoutes: none, OperationSnapshot: ""} {
+		if code, out, said := e.run("", operation); code != 0 || strings.TrimSpace(out) != want {
+			t.Errorf("%s exits %d, printed %q: %s", operation, code, out, said)
+		}
 	}
-	e.fail[2] = true
-	if code, _, _ := e.run(written, OperationRoutesWrite); code == 0 || e.read(e.RoutesFile) != "" {
-		t.Errorf("first routes that did not reload exit %d and left %q", code, e.read(e.RoutesFile))
+	code, out, said := e.run(first.bundle(), OperationDeploy)
+	var deployed Deployed
+	if err := json.Unmarshal([]byte(out), &deployed); code != 0 || err != nil || deployed != (Deployed{Version, false}) ||
+		!maps.Equal(e.stands(), map[string]string{Fullchain: first.chain, PrivateKey: first.key}) {
+		t.Errorf("exit %d, printed %q and holds %v: %s", code, out, e.stands(), said)
 	}
+
+	e = newEdge(t)
+	e.fail[1] = true
+	if code, out, said := e.run(first.bundle(), OperationDeploy); code == 0 || out != "" || len(e.stands()) != 0 || !strings.Contains(said, "it failed") {
+		t.Errorf("a first pair Caddy refuses exits %d, printed %q and left %v: %s", code, out, e.stands(), said)
+	}
+}
+
+// ended is a context that is over.
+func ended(t *testing.T) context.Context {
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	return ctx
 }
 
 // tarOf is a tar of these headers, each regular file holding four bytes.
@@ -309,8 +333,10 @@ func TestEachReadingIsWhatItNames(t *testing.T) {
 	}
 	// Two sites may load one file, and each leaf is told once.
 	e.adapted = loads(Fullchain, "second.pem", "second.pem")
+	running := `{"version":"` + Version + `","running":true`
 	for operation, want := range map[string]string{
-		OperationVersion: Version + "\n", OperationPreflight: "", OperationSnapshot: installed.bundle(), OperationRoutes: e.adapted,
+		OperationVersion: Version + "\n", OperationPreflight: running + "}\n", OperationSnapshot: installed.bundle(),
+		OperationRoutes:       running + `,"installed":{"caddyfile":"","sites":""},` + e.adapted[1:],
 		OperationCertificates: leaf.chain + second.chain,
 	} {
 		if code, out, said := e.run("", operation); code != 0 || out != want {
@@ -323,8 +349,8 @@ func TestEachReadingIsWhatItNames(t *testing.T) {
 		t.Errorf("a Caddy that loads no file exits %d, printed %q", code, out)
 	}
 	e.fail[len(e.host.Lines())] = true
-	if code, _, _ := e.run("", OperationPreflight); code != 3 {
-		t.Errorf("a preflight with no container exits %d, want docker inspect's 3", code)
+	if code, out, said := e.run("", OperationPreflight); code == 0 || out != "" || !strings.Contains(said, "it failed") {
+		t.Errorf("a preflight Docker does not answer exits %d, printed %q: %s", code, out, said)
 	}
 	e.write(PrivateKey, "")
 	if code, _, _ := e.run("", OperationPreflight); code == 0 {
@@ -361,7 +387,7 @@ func TestPerimeterReportsTheFirewallUnitAndPublicAddresses(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &reading); code != 0 || err != nil {
 			t.Fatalf("exit %d (%v): %s", code, err, said)
 		}
-		if want := (map[string]string{"record": "perimeter", "firewall_unit": c.unit, "public_addresses": c.public, "read_at": "2026-06-01T12:00:00Z"}); !maps.Equal(reading, want) {
+		if want := (map[string]string{"version": Version, "record": "perimeter", "firewall_unit": c.unit, "public_addresses": c.public, "read_at": "2026-06-01T12:00:00Z"}); !maps.Equal(reading, want) {
 			t.Errorf("a unit that says %q reads %v", c.says, reading)
 		}
 	}
@@ -375,12 +401,12 @@ func TestRebootIsWhetherTheMachineWaitsOnARestart(t *testing.T) {
 	e.write("reboot-required.pkgs", "libc6\n")
 	e.scheduled = `{"type":"(st)","data":["reboot",1780372800000000]}`
 	code, out, said := e.run("", OperationReboot)
-	var reading hostcore.RebootReading
+	var reading Reboot
 	if err := json.Unmarshal([]byte(out), &reading); code != 0 || err != nil {
 		t.Fatalf("exit %d (%v): %s", code, err, said)
 	}
-	want := hostcore.RebootReading{ReadAt: "2026-06-01T12:00:00Z", Pending: true, Since: "2026-05-30T12:00:00Z",
-		Packages: []string{"libc6"}, ScheduledAction: "reboot", ScheduledAt: "2026-06-02T04:00:00Z"}
+	want := Reboot{Version, hostcore.RebootReading{ReadAt: "2026-06-01T12:00:00Z", Pending: true, Since: "2026-05-30T12:00:00Z",
+		Packages: []string{"libc6"}, ScheduledAction: "reboot", ScheduledAt: "2026-06-02T04:00:00Z"}}
 	if !reflect.DeepEqual(reading, want) {
 		t.Errorf("reading %+v, want %+v", reading, want)
 	}

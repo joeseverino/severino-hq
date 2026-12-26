@@ -51,16 +51,8 @@ class ServiceHealthTests(TestCase):
             "tls.certificate",
             {"certificate_name": "example", "domains": ["*.example.com"]},
         )
-        in_place(
-            "app-proxy",
-            "npm.proxy_host",
-            {
-                "domain_names": ["app.example.com"],
-                "forward_scheme": "http",
-                "forward_host": "198.51.100.10",
-                "forward_port": port,
-            },
-        )
+        route = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": f"198.51.100.10:{port}"}
+        store("caddy.route", route)
 
     def test_a_state_says_what_was_checked_and_never_that_a_service_is_healthy(self):
         def says(label, state, *details):
@@ -105,6 +97,16 @@ class ServiceHealthTests(TestCase):
         says("Running", "good", "forward to app on lab-1")
         running("app", 8080, status="Up 2 hours (healthy)")
         says("Health check passing", "good")
+
+    def test_a_name_only_a_route_hq_reads_serves_is_a_service_on_its_container(self):
+        """Its route is in a server's own files, so no declaration of HQ's names it."""
+
+        route = {"connection_ref": "lab-1", "upstream": "198.51.100.10:8080", "domain": "git.example.com"}
+        store("caddy.route", dict(route, to_requested_host=False))
+        store("portainer.container", {"host": "lab-1", "name": "app", "ports": [8080], "state": "running"})
+        with projection_scope():
+            service = find_service("git.example.com")
+        self.assertEqual((service.origin.container, service.container.name), ("app", "app"))
 
     def test_a_health_read_from_an_out_of_date_reading_says_so_and_asserts_nothing_live(self):
         self.proxy(8080)
