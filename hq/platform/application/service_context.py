@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import capfirst, dotted
-lazy from hq.domains.control_plane.models import ApprovalRequest
+lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.network import split_host_port
@@ -240,9 +240,13 @@ def _playbook_lead(run: WorkRun) -> tuple[Cell, ...]:
 
 def _change_lead(run: WorkRun) -> tuple[Cell, ...]:
     """The record it was of and the change. A record a change ended (a pull
-    request its merge closed) is gone, the change kept."""
+    request its merge closed) is gone, the change kept. A playbook's record
+    has its run's title, so the change is that it ran."""
 
-    return (Cell.of(run.record) if run.record else Cell("Record ended", muted=True), *_run_lead(run))
+    if not run.record:
+        return (Cell("Record ended", muted=True), *_run_lead(run))
+    change = OperationRequest.Action.RUN.label if run.procedure and not run.preview else run.title
+    return (Cell.of(run.record), Cell(change, run.url))
 
 
 def _traffic(service) -> Fact | None:

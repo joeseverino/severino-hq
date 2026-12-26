@@ -455,7 +455,7 @@ def playbook_table(
         Column("Access", drop=2),
         *((Column("Status", kind="status"),) if deciding else ()),
     )
-    shown = sorted(rows, key=lambda row: row[0])
+    shown = sorted(rows, key=lambda row: row[0].casefold())
     return DataTable(
         "Playbooks",
         columns,

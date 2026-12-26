@@ -421,7 +421,7 @@ def _certificate_use(resource, resolved: dict[str, Any] | None):
 
 @dataclass(frozen=True, slots=True)
 class RecordGroup:
-    """The records of one type, those needing a look first."""
+    """The records of one type, those needing a look first, then by name."""
 
     kind: str
     label: str
@@ -465,16 +465,20 @@ class RecordList:
         return tuple((group.kind, f"{group.label} ({len(group.rows)})") for group in self.types)
 
 
+def _unsettled(row: Any) -> bool:
+    """Whether there is something to look at: a working record is the only one with nothing."""
+
+    return row["standing"]["tone"] != Tone.GOOD
+
+
 def _grouped(rows: list[Any]) -> tuple[RecordGroup, ...]:
     found: dict[str, list[Any]] = {}
     for row in rows:
         found.setdefault(row["kind"], []).append(row)
     groups = []
     for kind, members in found.items():
-        # A working record is the only one with nothing to look at.
-        unsettled = [row for row in members if row["standing"]["tone"] != Tone.GOOD]
-        settled = [row for row in members if row["standing"]["tone"] == Tone.GOOD]
-        groups.append(RecordGroup(kind, kind_label(kind), tuple(unsettled + settled), len(unsettled)))
+        shown = sorted(members, key=lambda row: (not _unsettled(row), row["name"].casefold()))
+        groups.append(RecordGroup(kind, kind_label(kind), tuple(shown), sum(map(_unsettled, members))))
     # A type with something to look at leads; the rest by name.
     return tuple(sorted(groups, key=lambda group: (not group.unsettled, group.label.casefold())))
 
