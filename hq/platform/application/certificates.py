@@ -20,7 +20,8 @@ from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import write_desired
-from hq.domains.control_plane.models import CertificateMaterial, ManagedResource
+from hq.domains.control_plane.material_models import CertificateMaterial
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
     UPLOADED_CERTIFICATE_KIND,

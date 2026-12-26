@@ -106,8 +106,10 @@ EDITED_HERE = Need(
 OF_ITS_SOURCE = Need(
     "of-its-source",
     _as_its_source_wrote,
-    "HQ writes this record from its source. Here it is only switched off or on",
-    applies=lambda each: not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS},
+    "HQ writes this record itself. Here it is only switched off or on",
+    applies=lambda each: (
+        not each.anchors and not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS}
+    ),
 )
 
 

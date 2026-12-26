@@ -92,7 +92,8 @@ _PART_NOUNS = {"dns": "DNS record", "proxy": "proxy", "certificate": "certificat
 
 
 def _in_place(service: Any) -> Health:
-    """Every part HQ set up is in place: which parts those are, and what answers
+    """Every part HQ set up is in place: which parts those are, none for a
+    route it only reads, and what answers
     behind the proxy where HQ reads it.
 
     HQ checks records, never a request. So the word is what was checked, and
@@ -116,7 +117,10 @@ def _in_place(service: Any) -> Health:
             )
         return Health(None, "In place", ended(checked))
     if end.container:
-        return _running(service.container, ended(f"{checked} and forward to {end.container} on {end.machine}"))
+        return _running(
+            service.container,
+            ended(f"{f'{checked} and forward' if checked else 'Forwards'} to {end.container} on {end.machine}"),
+        )
     if end.machine and reads_containers_on(end.machine):
         return Health(
             Tone.ATTENTION,
@@ -165,7 +169,7 @@ def _undeclared(service: Any) -> Health:
 
     path = service.path
     if not path.observed_line:
-        return Health(None, "Nothing set up in HQ", answers=False)
+        return _in_place(service) if path.primary else Health(None, "Nothing set up in HQ", answers=False)
     said: list[str | Listed[str]] = [path.observed_line]
     if not path.routes and path.gaps:
         said.append(_dns_state(path.gaps[0]))

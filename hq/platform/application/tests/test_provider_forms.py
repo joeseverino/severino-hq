@@ -152,7 +152,7 @@ class ResourceFormViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         for kind, provider in PROVIDERS.items():
             with self.subTest(kind=kind):
-                if provider.created_from:
+                if provider.created_from or kind not in AUTHORED_KINDS:
                     self.assertNotContains(response, kind)
                 else:
                     self.assertContains(response, kind)

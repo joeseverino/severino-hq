@@ -1,0 +1,11 @@
+{% comment %}
+A site's fields (partials/_form.html): its server and port show only for an
+app HQ does not see (`data-when`, read by forms.css).
+{% endcomment %}
+{% for field in form %}
+  {% if field.name == "server" or field.name == "upstream" %}
+    <div data-when="app=other">{{ field.as_field_group }}</div>
+  {% else %}
+    {{ field.as_field_group }}
+  {% endif %}
+{% endfor %}

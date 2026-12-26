@@ -32,7 +32,7 @@ import (
 // The two files of a server's folder: the reviewed text, and the lines of
 // sites it imports by this name.
 const (
-	caddyfileName = "Caddyfile"
+	CaddyfileName = "Caddyfile"
 	SitesName     = "sites.caddy"
 )
 
@@ -291,7 +291,7 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, from source, a
 		name, installed string
 		next, stood     *[]byte
 	}{
-		{caddyfileName, r.Caddyfile, &next.caddyfile, &stood.caddyfile},
+		{CaddyfileName, r.Caddyfile, &next.caddyfile, &stood.caddyfile},
 		{SitesName, r.SitesFile, &next.sites, &stood.sites},
 	} {
 		path := repository + "/contents/" + from.Folder + "/" + file.name + "?ref=" + tip.SHA
@@ -308,7 +308,7 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, from source, a
 	}
 	reviewed := bytes.Equal(next.caddyfile, stood.caddyfile)
 	if !reviewed && asked.Approved != tip.SHA {
-		return &ruling{SitesWait, fmt.Sprintf("%s/%s changed and waits for approval", from.Folder, caddyfileName)}
+		return &ruling{SitesWait, fmt.Sprintf("%s/%s changed and waits for approval", from.Folder, CaddyfileName)}
 	}
 	door, err := r.door(ctx)
 	if err != nil {
@@ -329,8 +329,8 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, from source, a
 // load puts next in place of stood, and stood back where Caddy refuses next, a
 // site that answered stops, or a line that is new never does.
 func (r Receiver) load(ctx context.Context, door *http.Client, stood, next pair, sites []Site, answer *SitesAnswer) error {
-	const candidate = candidateDir + "/" + caddyfileName
-	if err := r.stage(ctx, io.Discard, io.Discard, tarFile{caddyfileName, next.caddyfile}, tarFile{SitesName, next.sites}); err != nil {
+	const candidate = candidateDir + "/" + CaddyfileName
+	if err := r.stage(ctx, io.Discard, io.Discard, tarFile{CaddyfileName, next.caddyfile}, tarFile{SitesName, next.sites}); err != nil {
 		return fmt.Errorf("the files could not be copied to Caddy's container: %w", err)
 	}
 	if _, err := r.caddy(ctx, "validate", "--adapter", "caddyfile", "--config", candidate); err != nil {

@@ -853,14 +853,6 @@ class ProviderResolutionContext:
     # resource is asking: a target's name belongs to one certificate, and the
     # rest are named after themselves.
     resource_key: str = ""
-    # Every Caddy route HQ declares. A route reconciles by writing the file its
-    # edge imports, and that file is all of them at once, so one route's
-    # contract has to carry its siblings, the way a certificate's carries every
-    # place it installs.
-    #
-    # Called rather than passed, because resolution runs for every declaration
-    # on a page and only a route asks this.
-    caddy_routes: Callable[[], tuple[dict[str, Any], ...]] | None = None
     # ``connection_ref -> hostnames observed landing on that connection's
     # machine``. Passed in for the same reason the targets are: this module
     # states what a certificate installs and must not be the thing that queries

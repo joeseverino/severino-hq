@@ -13,6 +13,7 @@ from hq.platform.application.action_links import Press
 from hq.platform.application.containers.state import ContainerCount, ContainerState
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
+from hq.platform.application.front_doors import front_doors
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
 from hq.platform.application.hq_self import own_machine
 from hq.platform.application.labels import Listed, lower_first, say
@@ -43,6 +44,7 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, web_principal
 from hq.platform.application.service_context import RUNS_SECTION
+from hq.platform.application.site_publish import LOAD, last_served
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, Said, codes, links, quiet
 from hq.platform.application.tailnet_context import TailnetContext, tailnet_context
 from hq.platform.application.ui import ended
@@ -436,6 +438,10 @@ class MachineDetailView(RecordPageMixin, TemplateView):
                     )
                 ),
             ]
+        if (door := front_doors().get(normalized_hostname(record["name"]))) is not None and not last_served(
+            door.server
+        ):
+            actions.append(PageAction.of(Press(LOAD, {"server": door.server})))
         return (*self._run_here(), *actions)
 
     @cached_property

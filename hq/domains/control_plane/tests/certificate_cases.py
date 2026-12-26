@@ -38,7 +38,6 @@ TARGETS = (
         "name": "edge-caddy",
         "certificate_resource": "example-wildcard",
         "verify_domains": ["health.example.com"],
-        "certificate_directory": "/opt/apps/caddy/certs",
     },
     {
         "kind": "cpanel",

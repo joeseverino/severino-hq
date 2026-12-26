@@ -14,6 +14,7 @@ from django.db.models import Exists, F, OuterRef, Q, QuerySet, Subquery
 from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.models import (
+    TAKES_ITS_TURN,
     ManagedResource,
     OperationHost,
     OperationRequest,
@@ -117,7 +118,7 @@ def waits_its_turn(stopped: Q) -> Q:
     or a machine are never under way at once, where the brakes hold what
     ``stopped`` finds (``held_askers``)."""
 
-    return Q(action=OperationRequest.Action.RUN) & Q(Exists(_ahead(stopped)))
+    return Q(action__in=TAKES_ITS_TURN) & Q(Exists(_ahead(stopped)))
 
 
 def next_ahead(stopped: Q) -> Subquery:
@@ -129,7 +130,7 @@ def next_ahead(stopped: Q) -> Subquery:
 def behind(run: OperationRequest) -> str:
     """What a page says of a run waiting for ``run``, beside a mark that says it waits."""
 
-    machines = Code(get_text_list([str(host) for host in run.input.get("hosts") or ()], "and"))
+    machines = Code(get_text_list([str(host) for host in run.input.get("hosts") or (run.input["server"],)], "and"))
     return say(t"Runs after “{Quoted(run.title)}” on {machines}.")
 
 
@@ -144,7 +145,7 @@ def _ahead(stopped: Q) -> QuerySet[OperationRequest]:
     shares = Q(resource=OuterRef("resource")) | Q(hosts__host__in=mine)
     older = Q(created_at__lt=OuterRef("created_at")) | Q(created_at=OuterRef("created_at"), pk__lt=OuterRef("pk"))
     ahead = Q(state=OperationState.CLAIMED) | (Q(state=OperationState.QUEUED) & older & ~stopped)
-    return OperationRequest.objects.filter(shares, ahead, action=OperationRequest.Action.RUN).exclude(pk=OuterRef("pk"))
+    return OperationRequest.objects.filter(shares, ahead, action__in=TAKES_ITS_TURN).exclude(pk=OuterRef("pk"))
 
 
 def run_overtaken(operation: OperationRequest) -> str:

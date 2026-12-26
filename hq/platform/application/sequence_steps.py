@@ -15,6 +15,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .entity_links import EntityLink, declared_link
 from .findings.steps import Do
 from .labels import Listed, capfirst, dotted, lower_first, prose, restates
+from .tone import Phrase, Tone
 from .ui import ended, unended
 lazy from .moments import Span, when
 lazy from .projection import iso
@@ -67,7 +68,18 @@ class Step:
 
     @property
     def mark(self) -> str:
-        return _MARKS[self.standing.state]
+        """The icon of how it stands; one that waits on its reader is at work, never yet to be reached."""
+
+        waited = self.standing.state == IDLE and self.standing.tone
+        return _MARKS[RUNNING if waited else self.standing.state]
+
+    @property
+    def awaited(self) -> Step:
+        """It as the step the person is waited on for: its own word, in the tone that asks."""
+
+        if self.standing.state != IDLE or self.standing.tone:
+            return self
+        return replace(self, standing=replace(self.standing, word=Phrase(self.standing.label, Tone.ATTENTION)))
 
     @property
     def opens(self) -> bool:
@@ -123,6 +135,15 @@ class Step:
         """When it finished, which its line says of every step that did."""
 
         return self.standing.ended if self.standing.state in (DONE, FAILED) else None
+
+    @property
+    def took(self) -> Span | None:
+        """How long its work ran, where both of its ends are known and tell a second apart."""
+
+        since, ended = self.standing.since, self.ended
+        if since is None or ended is None or ended - since < timedelta(seconds=1):
+            return None
+        return Span(ended - since)
 
     @property
     def link(self) -> EntityLink | None:

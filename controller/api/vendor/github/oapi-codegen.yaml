@@ -55,6 +55,7 @@ output-options:
     - pulls/create
     - pulls/list
     - pulls/merge
+    - pulls/update
     - rate-limit/get
     - repos/check-vulnerability-alerts
     - repos/create-deployment

@@ -1,5 +1,5 @@
 // Package edge is the receiver on a Caddy edge that HQ's controller deploys
-// certificates and routes to over SSH, and the wire the two share: the
+// certificates to and has load its sites over SSH, and the wire the two share: the
 // version, the operation names and the certificate bundle.
 //
 // The receiver runs as root. The edge key's forced command is
@@ -9,11 +9,10 @@
 //   - It takes exactly one argument, the operation, matched whole against
 //     Operations. Anything else is refused with exit 126 before anything is
 //     read or started.
-//   - It reads standard input only for deploy, routes:write and sites:apply, at
+//   - It reads standard input only for deploy and sites:apply, at
 //     most MaxBody bytes. A deploy body is a Bundle of exactly fullchain.pem and
 //     privkey.pem, both regular files, whose key is the leaf's and whose leaf
-//     has not expired; a routes body is not empty and passes Caddy's own
-//     validate before it is installed.
+//     has not expired.
 //   - sites:apply takes no Caddy text from its caller. The repository and this
 //     machine's folder in it are named by SourceFile, which only root may
 //     write, and the text is what that repository's default branch holds when
@@ -24,17 +23,17 @@
 //     there unreviewed can only forward a name to a port. A site forwarded to
 //     Caddy's own admin endpoint is answered 403: on a loopback address it
 //     takes only a request for that address (checkHost in Caddy's admin.go),
-//     and reverse_proxy passes the site's name on. A snippet that rewrites
-//     Host, or an admin endpoint on every interface or a Unix socket, which
-//     checks no name, would undo that. A changed Caddyfile, which can do anything Caddy can,
-//     loads only when the approved commit is the one GitHub names. That
-//     approval is HQ's word: a controller that lies about it still loads
-//     nothing but what the branch holds.
+//     and reverse_proxy passes the site's name on. On a Unix socket no line
+//     can name it. A snippet that rewrites Host or forwards to a Unix
+//     address, or an admin endpoint on every interface, would undo that. A
+//     changed Caddyfile, which can do anything Caddy can, loads only when the
+//     approved commit is the one GitHub names. That approval is HQ's word: a
+//     controller that lies about it still loads nothing but what the branch
+//     holds.
 //   - It asks GitHub over TLS, follows no redirect and reads no proxy from its
 //     environment. It asks each site of this machine's own Caddy, and verifies
 //     the certificate it is shown.
-//   - It writes only the two certificate files, the HQ-owned routes file and
-//     the server's Caddyfile and sites.caddy, each put in place whole through
+//   - It writes only the two certificate files and the server's Caddyfile and sites.caddy, each put in place whole through
 //     atomicfile with its owner and mode set before the rename, and restores
 //     the previous contents when Caddy's reload fails or a site stops
 //     answering. Root owns each; the private key is also readable by the group
@@ -92,14 +91,13 @@ const (
 	// hostcore.RebootReading; an edge older than version 5 refuses it.
 	OperationReboot       = "reboot"
 	OperationRoutes       = "routes"
-	OperationRoutesWrite  = "routes:write"
 	OperationSitesApply   = "sites:apply"
 	OperationDeploy       = "deploy"
 	OperationCertificates = "certificates"
 )
 
 // MaxBody bounds what an operation reads on standard input: a certificate
-// bundle and a routes file are a few kilobytes.
+// bundle is a few kilobytes.
 const MaxBody = 1 << 20
 
 // refused is the exit status of an operation the edge does not answer.
@@ -109,9 +107,8 @@ const refused = 126
 const (
 	caddyContainer = "caddy"
 	caddyfile      = "/etc/caddy/Caddyfile"
-	// candidate is where a routes file is validated inside the container.
-	candidateDir  = "/tmp"
-	candidateName = "hq-routes.candidate"
+	// candidateDir is where files are validated inside the container.
+	candidateDir = "/tmp"
 )
 
 // forced has Caddy reload a config it already runs, as it must for a file the
@@ -123,8 +120,6 @@ const forced = "--force"
 type Receiver struct {
 	// CertDir holds the certificate Caddy serves, fullchain.pem and privkey.pem.
 	CertDir string
-	// RoutesFile is the HQ-owned file the operator's Caddyfile imports.
-	RoutesFile string
 	// Caddyfile and SitesFile are what sites:apply installs, in the directory
 	// Caddy's container reads its config from.
 	Caddyfile, SitesFile string
@@ -163,7 +158,6 @@ type Receiver struct {
 func Defaults() Receiver {
 	return Receiver{
 		CertDir:    "/opt/apps/caddy/certs",
-		RoutesFile: "/opt/apps/caddy/config/hq-routes.caddy",
 		Caddyfile:  "/opt/apps/caddy/config/Caddyfile",
 		SitesFile:  "/opt/apps/caddy/config/sites.caddy",
 		SourceFile: "/etc/severino-hq-edge.json",
@@ -220,7 +214,7 @@ func (r Receiver) Run(ctx context.Context, args []string, stdin io.Reader, stdou
 func Operations() []string {
 	return []string{
 		OperationVersion, OperationPreflight, OperationSnapshot, OperationPerimeter, OperationReboot,
-		OperationRoutes, OperationRoutesWrite, OperationSitesApply, OperationDeploy, OperationCertificates,
+		OperationRoutes, OperationSitesApply, OperationDeploy, OperationCertificates,
 	}
 }
 
@@ -252,12 +246,6 @@ func (r Receiver) answer(ctx context.Context, args []string, stdin io.Reader, st
 		return r.docker(ctx, stdout, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile)
 	case OperationCertificates:
 		return r.certificates(ctx, stdout, stderr)
-	case OperationRoutesWrite:
-		body, err := readBody(stdin)
-		if err != nil {
-			return err
-		}
-		return r.writeRoutes(ctx, body, stdout, stderr)
 	case OperationSitesApply:
 		return r.applySites(ctx, stdin, stdout)
 	default: // OperationDeploy
@@ -367,40 +355,10 @@ func (r Receiver) certificates(ctx context.Context, stdout, stderr io.Writer) er
 	return err
 }
 
-// writeRoutes installs the routes HQ declares, and only those, in the file of
-// their own the operator's Caddyfile imports. The file is validated alone
-// first, while the running config is still the old one; a conflict with the
-// operator's file only shows once the two are one config, so a reload that
-// fails puts the previous file back.
-func (r Receiver) writeRoutes(ctx context.Context, body []byte, stdout, stderr io.Writer) error {
-	if len(body) == 0 {
-		return refuse("Refusing: the routes file is empty.")
-	}
-	if err := r.stage(ctx, stdout, stderr, tarFile{candidateName, body}); err != nil {
-		return err
-	}
-	if err := r.docker(ctx, stdout, stderr, "exec", caddyContainer, "caddy", "validate", "--adapter", "caddyfile",
-		"--config", candidateDir+"/"+candidateName); err != nil {
-		return err
-	}
-	previous, err := standing(r.RoutesFile)
-	if err != nil {
-		return err
-	}
-	if err := r.install(r.file(r.RoutesFile, body)); err != nil {
-		return err
-	}
-	if err := r.reload(ctx, stdout, stderr, forced); err != nil {
-		return r.restore(ctx, stdout, stderr, "Severino HQ route reload failed; previous routes restored.",
-			r.file(r.RoutesFile, previous))
-	}
-	return nil
-}
-
 // stage copies files to where Caddy's container has them checked, readable by
 // whichever account Caddy runs as there.
 func (r Receiver) stage(ctx context.Context, stdout, stderr io.Writer, files ...tarFile) error {
-	copyIn := r.Command(ctx, "docker", "cp", "-", caddyContainer+":"+candidateDir)
+	copyIn := r.Command(ctx, "docker", "exec", "-i", caddyContainer, "tar", "-x", "-C", candidateDir)
 	hostcore.Feed(copyIn.Cmd, archive(0o644, files...))
 	copyIn.Stdout, copyIn.Stderr = stdout, stderr
 	return copyIn.Run()

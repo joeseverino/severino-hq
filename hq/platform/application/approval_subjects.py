@@ -69,6 +69,8 @@ class Declaration:
     was: ManagedResource | None = None
     # Whether the change removes it.
     gone: bool = False
+    # Whether it stands only while the action the command asks runs (``ProviderSpec.ends_with``).
+    anchors: bool = False
 
     @property
     def already(self) -> bool:

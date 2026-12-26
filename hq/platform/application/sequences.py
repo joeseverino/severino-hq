@@ -48,6 +48,7 @@ lazy from .work_runs import standing
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, WorkflowInstance
 
+    from .approval_subjects import Change
     from .findings.model import Finding, FindingEstate, FindingRule, Held
     from .freshness import Freshness
     from .instance_rows import Carried
@@ -338,6 +339,8 @@ class SequenceSpec[Subject]:
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
     # A field's default, never a bare class attribute, which reads as a method.
     press: Callable[[Subject], Press | None] = field(default=_no_press)
+    # What that press would change, compared, which its page draws before it.
+    shows: Callable[[Subject], Change | None] | None = None
     # The read set (``core.live``) a page asks again on while a step is under way.
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
@@ -368,6 +371,8 @@ class SequenceSpec[Subject]:
     # explains (a renewal, ``ExpiringSoon``): while it stands at a step its
     # finding speaks for them, and its health reads under way while that is.
     explains: frozenset[str] = frozenset()
+    # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
+    once_ended: Callable[[WorkflowInstance], Press | None] | None = None
     # Whether its subjects run on a clock of their own (a timer's unit), so one
     # that runs or is due is at rest, and only one that failed is news.
     clocked: bool = False
@@ -419,7 +424,9 @@ class SequenceSpec[Subject]:
             )
         live = any(step.live for step in unread or steps)
         follows = self.follows if live else ""
-        return Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
+        found = Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
+        yours = found.yours
+        return replace(found, steps=tuple(step.awaited if step is yours else step for step in found.steps))
 
     def now(self, reader: Principal | None = None) -> Mapping[str, Subject]:
         """Each subject by its key, as ``reader`` may read it: with the held

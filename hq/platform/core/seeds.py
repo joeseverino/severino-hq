@@ -740,6 +740,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-source": _on_estate(seeded_updates.source_update),
     # The thumbnailer's Fix pressed: its checks running, one failed, or passed and applied.
     **{f"fix-{at}": _on_estate(seeded_updates.fixing(at)) for at in ("checking", "checks-failed", "applied")},
+    # A site published at the edge machine: on its way, waiting on its Caddyfile, put back, or served.
+    **{f"site-{at}": _on_estate(seeded_updates.publishing(at)) for at in ("going", "waits", "put-back", "done")},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(seeded_updates.updates_elsewhere),
     # The merged app released on its machine by another playbook than the one that applies updates.

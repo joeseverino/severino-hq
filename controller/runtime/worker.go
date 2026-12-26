@@ -218,7 +218,12 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 	q.begin(resource.Kind)
 	defer q.end(resource.Kind)
 	release := w.hold(ctx, pending.Operation.ID)
-	result, err := w.execute(ctx, pending, &resource)
+	result, err := w.execute(WithReached(ctx, func(status any) {
+		var progress RunProgress
+		if data, err := json.Marshal(status); err == nil && json.Unmarshal(data, &progress.Status) == nil {
+			_ = w.Bridge.Renew(ctx, w.ID, pending.Operation.ID, progress)
+		}
+	}), pending, &resource)
 	release()
 	var refusal *ProviderError
 	if err != nil && !errors.As(err, &refusal) {
@@ -269,7 +274,7 @@ func (w *Worker) hold(ctx context.Context, operation string) func() {
 		defer close(ended)
 		for wait := RenewEvery; pause(ctx, wait); {
 			wait = RenewEvery
-			if w.Bridge.Renew(ctx, w.ID, operation) != nil {
+			if w.Bridge.Renew(ctx, w.ID, operation, RunProgress{}) != nil {
 				wait = retryEvery
 			}
 		}

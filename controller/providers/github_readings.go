@@ -449,7 +449,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	if g.optedIn() {
 		if apps, ok := part(ctx, g, runtime.PartCompose, func() (githubLayout, error) { return g.apps(ctx, branch, commit.Sha) }); ok {
 			record.Compose, record.Updater, layout = apps.compose, apps.updater, apps.compose
-			record.ComposeImages, record.History = apps.images, apps.history
+			record.ComposeImages, record.FrontDoors, record.History = apps.images, &apps.doors, apps.history
 		}
 	}
 	workflows, err := json200(g.api.ActionsListRepoWorkflowsWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoWorkflowsParams{PerPage: new(githubListPage)}))

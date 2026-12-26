@@ -3315,6 +3315,85 @@
     }
    }
   },
+  "/repos/{owner}/{repo}/pulls/{pull_number}": {
+   "patch": {
+    "operationId": "pulls/update",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "pull_number",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/pull-request"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string",
+          "description": "The title of the pull request."
+         },
+         "body": {
+          "type": "string",
+          "description": "The contents of the pull request."
+         },
+         "state": {
+          "type": "string",
+          "description": "State of this Pull Request. Either `open` or `closed`.",
+          "enum": [
+           "open",
+           "closed"
+          ]
+         },
+         "base": {
+          "type": "string",
+          "description": "The name of the branch you want your changes pulled into. This should be an existing branch on the current repository. You cannot update the base branch on a pull request to point to another repository."
+         },
+         "maintainer_can_modify": {
+          "type": "boolean",
+          "description": "Indicates whether [maintainers can modify](https://docs.github.com/articles/allowing-changes-to-a-pull-request-branch-created-from-a-fork/) the pull request."
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/repos/{owner}/{repo}/pulls/{pull_number}/merge": {
    "put": {
     "operationId": "pulls/merge",

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -39,6 +40,9 @@ type repository struct {
 	lost int
 	// merging runs once, as the first merge is asked for.
 	merging func()
+	// expected is how many merges are refused before GitHub registers the check
+	// the branch requires.
+	expected int
 }
 
 type pull struct {
@@ -173,6 +177,10 @@ func (g *repository) writes(at, sent string) *answered {
 			g.merging()
 			g.merging = nil
 		}
+		if g.expected > 0 {
+			g.expected--
+			return says(http.StatusMethodNotAllowed, map[string]string{"message": "Required status check is expected."})
+		}
 		for _, p := range g.pulls {
 			if at == fmt.Sprintf("PUT pulls/%d/merge", p.number) && p.merged == "" {
 				if g.parents[p.head] != g.main {
@@ -183,6 +191,11 @@ func (g *repository) writes(at, sent string) *answered {
 				return says(200, map[string]any{"sha": g.main, "merged": true})
 			}
 		}
+	case strings.HasPrefix(at, "PATCH pulls/"):
+		g.pulls = slices.DeleteFunc(g.pulls, func(p *pull) bool {
+			return at == fmt.Sprintf("PATCH pulls/%d", p.number) && strings.Contains(sent, "closed")
+		})
+		return says(200, map[string]int{"number": 1})
 	case at == "ssh edge "+edge.OperationSitesApply:
 		text := g.commits[g.main]["edge"]
 		answer := edge.SitesAnswer{Commit: g.main, ServedAt: "2030-01-01T00:00:02Z", AnsweredAt: "2030-01-01T00:00:03Z"}
@@ -202,16 +215,21 @@ func (g *repository) writes(at, sent string) *answered {
 }
 
 // publishes is one publish of photos.example.com on the server edge.
-func (g *repository) publishes(change runtime.CaddyPublishChange) (status runtime.CaddyRoutePublishStatus, err error) {
+func (g *repository) publishes(change runtime.CaddyPublishChange) (status runtime.CaddyRouteStatus, err error) {
 	g.t.Helper()
-	spec := runtime.CaddyRouteSpec{ConnectionRef: "edge", Domain: "photos.example.com", Upstream: "2342",
-		Publish: &runtime.CaddyPublish{Repository: "example/app", Change: &change, Snippet: "app"}}
+	spec := runtime.CaddyRouteSpec{ConnectionRef: "edge", Domain: "photos.example.com", Upstream: "2342"}
+	var input runtime.Pending_Input
+	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Change: &change, Snippet: "app"}); err != nil {
+		g.t.Fatal(err)
+	}
 	var result Result
-	synctest.Test(g.t, func(t *testing.T) { result, err = g.controller().caddyPublish(t.Context(), spec, nil) })
+	synctest.Test(g.t, func(t *testing.T) {
+		result, err = g.controller().caddyPublish(runtime.WithInput(t.Context(), &input), spec, nil)
+	})
 	if refusal, ok := errors.AsType[*ProviderError](err); ok {
 		result.Status = refusal.Status
 	}
-	return result.Status.(runtime.CaddyRoutePublishStatus), err
+	return result.Status.(runtime.CaddyRouteStatus), err
 }
 
 func (g *repository) mergedFrom(branch string) (merged int) {
@@ -282,6 +300,25 @@ func TestAPublishKeepsWhatMovedUnderIt(t *testing.T) {
 	g.merging = func() { g.pushes("edge", notesLine+added) }
 	if _, err := g.publishes(runtime.CaddyPublishChangePut); err != nil || g.commits[g.main]["edge"] != notesLine+added+albumLine {
 		t.Errorf("git holds %q: %v", g.commits[g.main]["edge"], err)
+	}
+}
+
+// GitHub registers a required check some seconds after the pull request opens,
+// and refuses the merge until then: the same one is asked again, and one it
+// never takes is closed and told in GitHub's words.
+func TestAPublishWaitsForTheCheckGitHubExpects(t *testing.T) {
+	t.Parallel()
+	g := newRepository(t, notesLine)
+	g.expected = 12
+	if status, err := g.publishes(runtime.CaddyPublishChangePut); err != nil || status.Merged == nil || len(g.commits) != 3 || len(g.pulls) != 1 {
+		t.Errorf("registered late: %v, told %+v, %d commits", err, status, len(g.commits))
+	}
+	g = newRepository(t, notesLine)
+	g.expected = 1000
+	at := g.main
+	status, err := g.publishes(runtime.CaddyPublishChangePut)
+	if err == nil || !strings.Contains(err.Error(), "check is expected") || *status.Refused != runtime.CaddyPublishRefusalNotMerged || g.main != at || len(g.pulls)+len(g.branches) != 0 {
+		t.Errorf("never registered: %v, told %+v, %d open", err, status, len(g.pulls))
 	}
 }
 

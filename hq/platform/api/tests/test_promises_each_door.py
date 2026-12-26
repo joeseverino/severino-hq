@@ -45,6 +45,7 @@ from hq.platform.application.resources import list_resource
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import subject_of, web_principal
 from hq.platform.application.tests import sentinel
+from hq.platform.application.tests.command_examples import EDGE, front_door
 from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
@@ -812,7 +813,7 @@ class WithheldTests(TestCase):
 
     @override_settings(SEVERINO_SITE_HOST="hq.example.com")
     def test_only_a_person_changes_where_hqs_own_names_go(self):
-        managing_everything()
+        front_door()
         update, create = "infrastructure.resource.update", "infrastructure.resource.create"
         remove = "infrastructure.resource.remove"
         sign_in = host_of(settings.OIDC_ISSUER)
@@ -824,7 +825,6 @@ class WithheldTests(TestCase):
         declare("example-sign-in", "adguard.rewrite", {"domain": sign_in, "answer": "192.0.2.10"})
         declare("example-app", "npm.proxy_host", theirs)
         moved = {"domain": sign_in, "answer": "198.51.100.10"}
-        route = {"connection_ref": "example-edge", "upstream": "https://app.example.net"}
         wildcard = f"*.{sign_in.partition('.')[2]}"
         refused = (
             *(
@@ -843,9 +843,9 @@ class WithheldTests(TestCase):
             (remove, "example-sign-in", {}),
             (update, "example-sign-in", {"spec": moved}),
             (update, "example-app", {"spec": theirs | {"domain_names": ["app.example.com", "HQ.example.com."]}}),
-            (create, None, {"key": "a", "kind": "caddy.route", "spec": route | {"domain": "hq.example.com"}}),
-            (create, None, {"key": "b", "kind": "caddy.route", "spec": route | {"domain": sign_in}}),
             (create, None, {"key": "c", "kind": "adguard.rewrite", "spec": moved | {"domain": wildcard}}),
+            ("service.publish", None, {"hostname": "hq.example.com", "server": EDGE, "upstream": "9000"}),
+            ("service.publish", None, {"hostname": sign_in, "server": EDGE, "upstream": "9000"}),
         )
         allowed = (
             (update, "example-hq", {"spec": ours | {"hsts_enabled": True, "client_max_body_size": 64}}),

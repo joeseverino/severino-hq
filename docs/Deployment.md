@@ -1121,8 +1121,8 @@ path, so neither changes.
 ### Sites from git
 
 An edge can take its Caddy files from a repository. The repository keeps a
-folder for each server, `front-door/<name>/`, named as the server's connection
-in HQ, with two files:
+folder for each server, `front-door/<machine>/`, by the machine's name in HQ,
+with two files:
 
 - `Caddyfile`, the reviewed text: the snippets, any site that needs more than
   one, and the line `import sites.caddy`.
@@ -1131,39 +1131,67 @@ in HQ, with two files:
   line is that site's note, and moves and goes with it. Nothing else is
   accepted (`edge.ReadSites`).
 
-The administrator names the folder on the edge once, in a file only root may
-write:
+It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
-```sh
-echo '{"repository":"example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
-```
+1. Commit the server's two files to its folder. Its `Caddyfile` is the one it
+   runs, less each site that is a line of `sites.caddy` now.
+2. Name the repository on a project with dependency updates on, which puts it
+   in HQ's update plan, and let the GitHub App merge there (below).
+3. Install the receiver on the server (above), and name its folder in a file
+   only root may write:
+
+   ```sh
+   echo '{"repository":"example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+   ```
+
+4. Press **Load sites** on the machine's page. The server waits for its
+   `Caddyfile`, and the run shows it whole.
+5. Read it, then press **Approve**. The server loads both files and asks each
+   site.
+6. Delete any file of the server's `config` folder the new `Caddyfile` no
+   longer imports.
+
+From then on, HQ brings the server to each change of its folder by itself.
 
 Without that file the edge refuses `sites:apply` and answers everything else.
-With it, `caddy.route:publish` puts or removes one site: HQ commits the line,
-merges it with no check to wait for, and has the edge read the default branch
-for itself. The edge installs both files, reloads Caddy and asks each site
-through it. A site that stops answering, or a new one that never does, puts
-the old files back, and HQ then takes the change out of git by a merge that
-says why. With no change named, the action brings the edge to what the default
-branch holds, which is how a merge made by hand and an approved `Caddyfile`
-reach it.
+
+`caddy.route:publish` puts or removes one site: HQ commits the line, merges it
+unreviewed, and has the edge read the default branch for itself. The edge
+installs both files, reloads Caddy and asks each site through it. A site that
+stops answering, or a new one that never does, puts the old files back, and HQ
+then takes the change out of git by a merge that says why.
+
+With no change named, the action brings the edge to what the default branch
+holds. HQ asks for that once a push moved the server's folder from the one the
+server last ruled on (its git tree), so a folder the server refused is asked
+for again only when it moves again. A publish takes its turn on the machine, so
+one asked while a playbook runs there starts as that ends
+([turns](Architecture.md#previewing-a-run)).
 
 Such a merge needs a repository HQ's update plan names, and a ruleset that lets
-the GitHub App merge a pull request of its own with no check.
+the GitHub App merge a pull request of its own. A required check is fine where
+its workflow skips HQ's own site branches (`hq/sites/`): GitHub counts a
+skipped check as passed, and HQ asks again for 30 seconds while GitHub has yet
+to register it. A merge GitHub still refuses then is closed, and the run says
+GitHub's reason.
 
 A changed `Caddyfile` waits until its commit is approved, and every change to
 `sites.caddy` waits with it, since the two load together. The approval covers
-the whole commit, and only while that commit heads the default branch. The
-reviewer looks for what the edge does not check:
+the whole commit, and only while that commit heads the default branch. The run
+shows the `Caddyfile`'s own change since the commit the server last served.
+Once a playbook that changes the machine ends, HQ asks again with no approval,
+so a release that installs the same files ends the wait. The reviewer looks for
+what the edge does not check:
 
 - **The sites it declares itself.** The edge asks only the names in
   `sites.caddy`, so a site of the `Caddyfile` that loads and no longer answers
   is not put back.
-- **What a snippet lets a line reach.** A line may name any port. Caddy's
-  admin endpoint refuses a site forwarded to it, because it listens on a
-  loopback address and takes only a request for that address. A snippet that
-  rewrites `Host`, or an `admin` option that listens on every interface or on
-  a Unix socket, takes that away.
+- **What a snippet lets a line reach.** A line may name any port, never a
+  socket. Caddy's admin endpoint belongs on a Unix socket, in a folder only
+  Caddy's own user enters; on a loopback address it refuses a site forwarded
+  to it, whose name is not that address. A snippet that forwards to a Unix
+  address, one that rewrites `Host`, or an `admin` option that listens on every
+  interface takes that away.
 - **What a snippet admits.** The edge asks its sites from the machine itself,
   so a snippet that turns that address away fails every new site.
 - **The `Via` header.** An answer counts when it carries the one Caddy adds to

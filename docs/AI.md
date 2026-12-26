@@ -165,6 +165,10 @@ token or the host's shell holds (`declaring` in `record_needs.py`):
   fields in `leads_by`). Every other field of those records stays an agent's
   to change.
 
+An agent publishes a service with one command, `service.publish`: the name, the
+port and, where there are several, the server. Each call waits for a person,
+who sees the lines it writes in git, and `workflows` reads each step it is at.
+
 It cannot approve its own held request, change capability policy, or pause
 and resume agents. MCP serves none of what
 [What HQ does not do](Security.md#what-hq-does-not-do) lists, such as a

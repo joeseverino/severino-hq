@@ -683,7 +683,6 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
         if index % 8 == 1:
             route = {"connection_ref": "example-edge", "domain": name, "upstream": f"{_ADDRESS[host]}:{8000 + index}"}
             routes.append(route)
-            resources.append(_resource("caddy.route", f"route-{index}", route, now))
         if index % 3 == 0:
             resources.append(
                 _resource(

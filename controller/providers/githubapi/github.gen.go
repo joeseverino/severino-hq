@@ -2079,6 +2079,24 @@ func (e PullsListParamsState) Valid() bool {
 	}
 }
 
+// Defines values for PullsUpdateJSONBodyState.
+const (
+	PullsUpdateJSONBodyStateClosed PullsUpdateJSONBodyState = "closed"
+	PullsUpdateJSONBodyStateOpen   PullsUpdateJSONBodyState = "open"
+)
+
+// Valid indicates whether the value is a known member of the PullsUpdateJSONBodyState enum.
+func (e PullsUpdateJSONBodyState) Valid() bool {
+	switch e {
+	case PullsUpdateJSONBodyStateClosed:
+		return true
+	case PullsUpdateJSONBodyStateOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PullsMergeJSONBodyMergeMethod.
 const (
 	PullsMergeJSONBodyMergeMethodMerge  PullsMergeJSONBodyMergeMethod = "merge"
@@ -4091,6 +4109,27 @@ type PullsCreateJSONBody struct {
 	Title string `json:"title,omitempty"`
 }
 
+// PullsUpdateJSONBody defines body for PullsUpdate for application/json ContentType.
+type PullsUpdateJSONBody struct {
+	// Base The name of the branch you want your changes pulled into. This should be an existing branch on the current repository. You cannot update the base branch on a pull request to point to another repository.
+	Base string `json:"base,omitempty"`
+
+	// Body The contents of the pull request.
+	Body string `json:"body,omitempty"`
+
+	// MaintainerCanModify Indicates whether [maintainers can modify](https://docs.github.com/articles/allowing-changes-to-a-pull-request-branch-created-from-a-fork/) the pull request.
+	MaintainerCanModify bool `json:"maintainer_can_modify,omitempty"`
+
+	// State State of this Pull Request. Either `open` or `closed`.
+	State PullsUpdateJSONBodyState `json:"state,omitempty"`
+
+	// Title The title of the pull request.
+	Title string `json:"title,omitempty"`
+}
+
+// PullsUpdateJSONBodyState defines model for PullsUpdateJSONBody.State.
+type PullsUpdateJSONBodyState string
+
 // PullsMergeJSONBody defines body for PullsMerge for application/json ContentType.
 type PullsMergeJSONBody struct {
 	// CommitMessage Extra detail to append to automatic commit message.
@@ -4186,6 +4225,9 @@ type IssuesCreateCommentJSONRequestBody IssuesCreateCommentJSONBody
 
 // PullsCreateJSONRequestBody defines body for PullsCreate for application/json ContentType.
 type PullsCreateJSONRequestBody PullsCreateJSONBody
+
+// PullsUpdateJSONRequestBody defines body for PullsUpdate for application/json ContentType.
+type PullsUpdateJSONRequestBody PullsUpdateJSONBody
 
 // PullsMergeJSONRequestBody defines body for PullsMerge for application/json ContentType.
 type PullsMergeJSONRequestBody PullsMergeJSONBody
@@ -4940,6 +4982,14 @@ type ClientInterface interface {
 	// PullsCreate performs a POST /repos/{owner}/{repo}/pulls (the `PullsCreate` operationId) request.
 	// Takes a body of the `application/json` content type.
 	PullsCreate(ctx context.Context, owner string, repo string, body PullsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PullsUpdateWithBody performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request,
+	// with any type of body and a specified content type.
+	PullsUpdateWithBody(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PullsUpdate performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PullsUpdate(ctx context.Context, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PullsMergeWithBody performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
 	// with any type of body and a specified content type.
@@ -5725,6 +5775,34 @@ func (c *Client) PullsCreateWithBody(ctx context.Context, owner string, repo str
 // Takes a body of the `application/json` content type.
 func (c *Client) PullsCreate(ctx context.Context, owner string, repo string, body PullsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPullsCreateRequest(c.Server, owner, repo, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PullsUpdateWithBody performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) PullsUpdateWithBody(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPullsUpdateRequestWithBody(c.Server, owner, repo, pullNumber, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PullsUpdate performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) PullsUpdate(ctx context.Context, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPullsUpdateRequest(c.Server, owner, repo, pullNumber, body)
 	if err != nil {
 		return nil, err
 	}
@@ -8841,6 +8919,67 @@ func NewPullsCreateRequestWithBody(server string, owner string, repo string, con
 	return req, nil
 }
 
+// NewPullsUpdateRequest calls the generic PullsUpdate builder with application/json body
+func NewPullsUpdateRequest(server string, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPullsUpdateRequestWithBody(server, owner, repo, pullNumber, "application/json", bodyReader)
+}
+
+// NewPullsUpdateRequestWithBody constructs an http.Request for the PullsUpdate method, with any body, and a specified content type
+func NewPullsUpdateRequestWithBody(server string, owner string, repo string, pullNumber string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "pull_number", pullNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/pulls/" + pathParam2
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewPullsMergeRequest calls the generic PullsMerge builder with application/json body
 func NewPullsMergeRequest(server string, owner string, repo string, pullNumber string, body PullsMergeJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -9707,6 +9846,16 @@ type ClientWithResponsesInterface interface {
 	// PullsCreateWithResponse performs a POST /repos/{owner}/{repo}/pulls (the `PullsCreate` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	PullsCreateWithResponse(ctx context.Context, owner string, repo string, body PullsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsCreateReply, error)
+
+	// PullsUpdateWithBodyWithResponse performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PullsUpdateWithBodyWithResponse(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PullsUpdateReply, error)
+
+	// PullsUpdateWithResponse performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PullsUpdateWithResponse(ctx context.Context, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsUpdateReply, error)
 
 	// PullsMergeWithBodyWithResponse performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
 	// with any type of body and a specified content type.
@@ -11916,6 +12065,47 @@ func (r PullsCreateReply) ContentType() string {
 	return ""
 }
 
+type PullsUpdateReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PullRequest
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PullsUpdateReply) GetJSON200() *PullRequest {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r PullsUpdateReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PullsUpdateReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PullsUpdateReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PullsUpdateReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type PullsMergeReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12903,6 +13093,28 @@ func (c *ClientWithResponses) PullsCreateWithResponse(ctx context.Context, owner
 		return nil, err
 	}
 	return ParsePullsCreateReply(rsp)
+}
+
+// PullsUpdateWithBodyWithResponse performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PullsUpdateWithBodyWithResponse(ctx context.Context, owner string, repo string, pullNumber string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PullsUpdateReply, error) {
+	rsp, err := c.PullsUpdateWithBody(ctx, owner, repo, pullNumber, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePullsUpdateReply(rsp)
+}
+
+// PullsUpdateWithResponse performs a PATCH /repos/{owner}/{repo}/pulls/{pull_number} (the `PullsUpdate` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PullsUpdateWithResponse(ctx context.Context, owner string, repo string, pullNumber string, body PullsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsUpdateReply, error) {
+	rsp, err := c.PullsUpdate(ctx, owner, repo, pullNumber, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePullsUpdateReply(rsp)
 }
 
 // PullsMergeWithBodyWithResponse performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request,
@@ -14343,6 +14555,32 @@ func ParsePullsCreateReply(rsp *http.Response) (*PullsCreateReply, error) {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePullsUpdateReply parses an HTTP response from a PullsUpdateWithResponse call
+func ParsePullsUpdateReply(rsp *http.Response) (*PullsUpdateReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PullsUpdateReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PullRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

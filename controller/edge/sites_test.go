@@ -51,6 +51,8 @@ type server struct {
 	// container reads in place of the installed Caddyfile.
 	breaks  map[string]string
 	mounted string
+	// candidate is the archive tar in the container was handed.
+	candidate string
 	// loaded is called once Caddy runs a new config.
 	loaded func()
 
@@ -61,7 +63,7 @@ type server struct {
 func newServer(t *testing.T) *server {
 	t.Helper()
 	s := &server{edge: newEdge(t), head: nextCommit, caddyfile: reviewed, sites: photos, status: http.StatusOK, breaks: map[string]string{}, loaded: func() {}}
-	s.write(caddyfileName, reviewed)
+	s.write(CaddyfileName, reviewed)
 	s.write(SitesName, photos)
 	s.write("source.json", `{"repository":"example/apps","folder":"front-door/example-edge"}`)
 	s.running = [2]string{reviewed, photos}
@@ -76,7 +78,7 @@ func newServer(t *testing.T) *server {
 	caddy.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
 	caddy.StartTLS()
 	t.Cleanup(caddy.Close)
-	s.Caddyfile, s.SitesFile = filepath.Join(s.dir, caddyfileName), filepath.Join(s.dir, SitesName)
+	s.Caddyfile, s.SitesFile = filepath.Join(s.dir, CaddyfileName), filepath.Join(s.dir, SitesName)
 	s.SourceFile, s.LockFile = filepath.Join(s.dir, "source.json"), filepath.Join(t.TempDir(), "lock")
 	s.GitHub, s.Roots, s.SiteWait = s, x509.NewCertPool(), time.Second
 	s.Roots.AppendCertsFromPEM([]byte(served.chain))
@@ -136,7 +138,7 @@ func adapted(files [2]string) string {
 
 func (s *server) program(c hosttest.Call) error {
 	switch {
-	case c.Is("docker cp - caddy:/tmp"):
+	case c.Is("docker exec -i caddy tar -x -C /tmp"):
 		s.candidate = c.Given()
 		return nil
 	case c.Line == asksCaddy:
@@ -179,7 +181,7 @@ func (s *server) program(c hosttest.Call) error {
 // staged is the pair the container was handed.
 func (s *server) staged() (files [2]string) {
 	archive := tar.NewReader(strings.NewReader(s.candidate))
-	for i, name := range []string{caddyfileName, SitesName} {
+	for i, name := range []string{CaddyfileName, SitesName} {
 		header, err := archive.Next()
 		if err != nil || header.Name != name {
 			s.t.Fatalf("the container was handed %v (%v)", header, err)
@@ -261,9 +263,9 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			c.change(s)
 			want := s.stands()
 			if c.outcome == SitesApplied {
-				want[caddyfileName], want[SitesName] = s.caddyfile, s.sites
+				want[CaddyfileName], want[SitesName] = s.caddyfile, s.sites
 			}
-			runs := [2]string{want[caddyfileName], want[SitesName]}
+			runs := [2]string{want[CaddyfileName], want[SitesName]}
 			// Asked again it ends the same, and changes nothing more.
 			for range 2 {
 				code, answer, said := s.apply(t.Context(), sitesRequest(c.approved))

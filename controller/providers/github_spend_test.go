@@ -394,7 +394,7 @@ func planned(pass *githubPass) string {
 	held.Fingerprint = repository.Fingerprint
 	held.Releases, _ = recast[[]runtime.GitHubReleaseHeld](repository.Deployments)
 	if len(repository.Compose) > 0 {
-		held.Apps = &runtime.GitHubAppsHeld{Head: repository.Head.Sha, Compose: repository.Compose, ComposeImages: repository.ComposeImages, History: repository.History}
+		held.Apps = &runtime.GitHubAppsHeld{Head: repository.Head.Sha, Compose: repository.Compose, ComposeImages: repository.ComposeImages, FrontDoors: *repository.FrontDoors, History: repository.History}
 	}
 	named(repository.Failures)
 	for _, run := range pass.runs {

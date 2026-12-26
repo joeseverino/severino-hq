@@ -98,7 +98,6 @@ class RecordingTargetTests(SimpleTestCase):
         "name": "a-proxy-certificate",
         "certificate_resource": "",
         "verify_domains": ["shop.example.test"],
-        "certificate_directory": "",
         "discover_covered_hosts": False,
         "install_domains": [],
         "vault": "",

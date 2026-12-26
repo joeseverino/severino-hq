@@ -19,7 +19,7 @@ from hq.platform.core.testing import connection, declare, managing_everything, o
 from .. import adoption
 from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, manages_through, unmanaged, unmanaged_services
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..infrastructure import ResourceState, managed, resolved_spec, resource_health
+from ..infrastructure import ResourceState, managed, resource_health
 from ..inventory import record_inventory
 from ..report_testing import bridged, refused_part
 from ..resource_operations import OperationCommand, request_removal
@@ -121,19 +121,17 @@ class AdoptionTests(TestCase):
         audited = AuditLog.objects.filter(object_type="Not managed").values_list("action", flat=True)
         self.assertEqual(sorted(audited), sorted([AuditLog.Action.CREATED, AuditLog.Action.DELETED] * 2))
 
-    def test_a_route_no_declaration_accounts_for_is_shown_and_neither_adopted_nor_written(self):
-        """It is in the operator's own Caddyfile."""
+    def test_a_route_is_shown_and_never_adopted(self):
+        """It is a line of its server's own files."""
 
         kind, on_edge = "caddy.route", {"connection_ref": "example-edge"}
         connection("ssh", "example-edge", manages=True)
-        declared = declare("example-route", kind, {**on_edge, "domain": "app.example.com", "upstream": "app:8080"})
         theirs = {**on_edge, "domain": "status.example.com", "upstream": "status:3001", "to_requested_host": False}
 
         self.assertEqual(swept(**{kind: [theirs]})["adopted"], [])
 
         (found,) = [item for item in unmanaged() if item.kind == kind]
         self.assertEqual((found.hostname, found.observed_only, found.adoptable), ("status.example.com", True, False))
-        self.assertEqual(resolved_spec(declared)["routes"], [{"domain": "app.example.com", "upstream": "app:8080"}])
 
     def test_a_record_hq_removed_is_not_taken_back_on_from_a_list_read_before(self):
         """Every path that writes a declaration reads the stored list, so the removal reaches the list itself."""

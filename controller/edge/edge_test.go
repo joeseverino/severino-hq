@@ -31,10 +31,7 @@ import (
 var now = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
 const (
-	validates = "docker exec caddy caddy validate --adapter caddyfile --config /tmp/hq-routes.candidate"
-	reloads   = "docker exec caddy caddy reload --config /etc/caddy/Caddyfile --force"
-	kept      = "kept.example.test {\n}\n"
-	written   = "new.example.test {\n\trespond \"new\" 200\n}\n"
+	reloads = "docker exec caddy caddy reload --config /etc/caddy/Caddyfile --force"
 )
 
 // edge is a receiver whose paths live in one directory and whose programs
@@ -47,10 +44,8 @@ type edge struct {
 	// adapted is the config Caddy adapts, unit what systemctl says of the
 	// firewall and scheduled what logind says of a restart.
 	adapted, unit, scheduled string
-	// fail is the call that fails, by how many ran before it, and candidate
-	// the archive docker cp was handed.
-	fail      map[int]bool
-	candidate string
+	// fail is the call that fails, by how many ran before it.
+	fail map[int]bool
 }
 
 func newEdge(t *testing.T) *edge {
@@ -59,7 +54,6 @@ func newEdge(t *testing.T) *edge {
 	e.host.Answer = e.answer
 	e.Receiver = Receiver{
 		CertDir:        e.dir,
-		RoutesFile:     filepath.Join(e.dir, "hq-routes.caddy"),
 		UID:            os.Getuid(),
 		GID:            os.Getgid(),
 		Group:          user.LookupGroupId,
@@ -73,9 +67,6 @@ func newEdge(t *testing.T) *edge {
 }
 
 func (e *edge) answer(c hosttest.Call) error {
-	if c.Is("docker cp - caddy:/tmp") {
-		e.candidate = c.Given()
-	}
 	switch {
 	case e.fail[len(e.host.Lines())-1]:
 		return c.Exits(3, "", "example: it failed\n")
@@ -89,7 +80,7 @@ func (e *edge) answer(c hosttest.Call) error {
 		return c.Says(e.unit)
 	case c.Line == strings.Join(hostcore.ScheduledShutdown, " "):
 		return c.Says(e.scheduled)
-	case !c.Is("docker cp - caddy:/tmp", validates, reloads, "docker inspect caddy"):
+	case !c.Is(reloads, "docker inspect caddy"):
 		e.t.Errorf("ran %s", c.Line)
 	}
 	return nil
@@ -182,7 +173,6 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 	start := func(t *testing.T) *edge {
 		e := newEdge(t)
 		e.installs(old)
-		e.write("hq-routes.caddy", kept)
 		return e
 	}
 	for operation, c := range map[string]struct {
@@ -211,13 +201,6 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 				"a body past the limit":                     fresh.bundle() + strings.Repeat("\x00", MaxBody),
 			},
 		},
-		OperationRoutesWrite: {
-			body:    written,
-			changes: map[string]string{"hq-routes.caddy": written},
-			modes:   map[string]fs.FileMode{"hq-routes.caddy": 0o644},
-			runs:    []string{"docker cp - caddy:/tmp", validates, reloads},
-			refuses: map[string]string{"an empty file": "", "a body past the limit": strings.Repeat("a", MaxBody+1)},
-		},
 	} {
 		t.Run(operation, func(t *testing.T) {
 			e := start(t)
@@ -231,10 +214,6 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 					t.Errorf("%s is %v (%v), want %v", name, info.Mode(), err, mode)
 				}
 			}
-			if operation == OperationRoutesWrite && e.candidate != string(archive(0o644, tarFile{candidateName, []byte(written)})) {
-				t.Errorf("Caddy validated %q", e.candidate)
-			}
-
 			for at, call := range c.runs {
 				e := start(t)
 				before := e.stands()
@@ -258,15 +237,10 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 		})
 	}
 
-	// Nothing to fall back to: a deploy is refused, and routes no file held
-	// before are emptied again.
+	// Nothing to fall back to.
 	e := newEdge(t)
 	if code, _, _ := e.run(fresh.bundle(), OperationDeploy); code == 0 || len(e.stands()) != 0 {
 		t.Errorf("a deploy with nothing to roll back to exits %d and left %v", code, e.stands())
-	}
-	e.fail[2] = true
-	if code, _, _ := e.run(written, OperationRoutesWrite); code == 0 || e.read(e.RoutesFile) != "" {
-		t.Errorf("first routes that did not reload exit %d and left %q", code, e.read(e.RoutesFile))
 	}
 }
 

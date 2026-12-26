@@ -77,7 +77,7 @@ class ResourceKindView(PageMixin, TemplateView):
                         ),
                     )
                     for provider in describe_providers()["providers"]
-                    if not provider["created_from"] and here((provider["kind"],))
+                    if provider["kind"] in AUTHORED_KINDS and not provider["created_from"] and here((provider["kind"],))
                 ),
             ),
         )

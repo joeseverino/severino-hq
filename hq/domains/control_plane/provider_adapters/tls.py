@@ -37,7 +37,6 @@ class TLSConsumerBase(ProviderModel):
 class CaddyTLSConsumer(TLSConsumerBase):
     kind: Literal["caddy"]
     connection_ref: ConnectionRef
-    certificate_directory: RequiredText = Field(max_length=500)
 
 
 class NPMTLSConsumer(TLSConsumerBase):
@@ -347,9 +346,7 @@ def _consumer_at(
             }
         ),
     }
-    if kind == "caddy":
-        consumer["certificate_directory"] = target["certificate_directory"]
-    elif kind == "npm":
+    if kind == "npm":
         consumer["discover_covered_hosts"] = bool(target.get("discover_covered_hosts"))
     elif kind == "cpanel":
         # Named here only if this certificate is the one the target lists them

@@ -61,6 +61,9 @@ class DomainDescriptor:
     # What it derives from a sweep just stored, as a ``module:attribute``
     # taking the reading kinds the sweep held and the principal it ran as.
     swept: str = ""
+    # What it asks again once a run that changed machines ended, as a
+    # ``module:attribute`` taking the connections HQ reads those through.
+    moved: str = ""
     # What it hands a controller in the registry's answer, each a key of
     # ``ControllerRegistry`` and the ``module:attribute`` that answers it.
     registry: tuple[tuple[str, str], ...] = ()
@@ -457,6 +460,17 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             capabilities=_provider("hq.platform.application.service_list:capabilities"),
             resources=_provider("hq.platform.application.service_list:resources"),
         ),
+    ),
+    DomainDescriptor(
+        id="hq.sites",
+        label="Sites",
+        description="The names a machine's Caddy serves from a repository, put there and taken out.",
+        integration=PluginIntegration(
+            capabilities=_provider("hq.platform.application.site_publish:capabilities"),
+            sequences=_provider("hq.platform.application.site_flow:sequences"),
+        ),
+        swept="hq.platform.application.site_publish:folders_moved",
+        moved="hq.platform.application.site_publish:ask_again",
     ),
     DomainDescriptor(
         id="hq.estate",

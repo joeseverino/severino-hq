@@ -8593,43 +8593,6 @@
         },
         "type": "object"
       },
-      "CaddyRouteSpec": {
-        "additionalProperties": false,
-        "description": "One name Caddy serves, and where it hands each request off to.",
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "description": "The connection to the host that serves this route.",
-            "maxLength": 160,
-            "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
-            "title": "Caddy",
-            "type": "string",
-            "x-hq-records": {
-              "resource": "connections"
-            }
-          },
-          "domain": {
-            "description": "The hostname this route serves.",
-            "maxLength": 253,
-            "minLength": 1,
-            "pattern": "^(?:\\*\\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$",
-            "title": "Hostname",
-            "type": "string"
-          },
-          "upstream": {
-            "default": "",
-            "description": "Where Caddy sends the request, usually a container and port.",
-            "maxLength": 253,
-            "pattern": "^(?:|(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?)$",
-            "title": "Hands off to",
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain"
-        ],
-        "type": "object"
-      },
       "CalendarEntryAbout": {
         "description": "The record it is about, as a `type:key` reference. Empty for none.",
         "type": "string",
@@ -14297,19 +14260,6 @@
         },
         "type": "object"
       },
-      "DeclaredCaddyRouteSpec": {
-        "properties": {
-          "kind": {
-            "const": "caddy.route",
-            "description": "What type of record it is.",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/CaddyRouteSpec"
-          }
-        },
-        "type": "object"
-      },
       "DeclaredCertificateAuthoritySpec": {
         "properties": {
           "kind": {
@@ -14410,32 +14360,6 @@
           },
           "spec": {
             "$ref": "#/components/schemas/GitHubDeploymentSpec"
-          }
-        },
-        "type": "object"
-      },
-      "DeclaredGitHubProposalSpec": {
-        "properties": {
-          "kind": {
-            "const": "github.proposal",
-            "description": "What type of record it is.",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/GitHubProposalSpec"
-          }
-        },
-        "type": "object"
-      },
-      "DeclaredGitHubPullRequestSpec": {
-        "properties": {
-          "kind": {
-            "const": "github.pull_request",
-            "description": "What type of record it is.",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/GitHubPullRequestSpec"
           }
         },
         "type": "object"
@@ -18238,102 +18162,6 @@
         ],
         "type": "string"
       },
-      "GitHubProposalSpec": {
-        "additionalProperties": false,
-        "description": "One edit of one service in one app's Compose file, proposed as a pull\nrequest from a branch of HQ's own: one per branch, so asking again\nanswers the pull request already open.",
-        "properties": {
-          "body": {
-            "default": "",
-            "description": "The pull request's description: what the change can break.",
-            "maxLength": 4000,
-            "title": "Description",
-            "type": "string"
-          },
-          "branch": {
-            "description": "The branch it is proposed from, under HQ's own prefix; never the default branch.",
-            "maxLength": 120,
-            "pattern": "^hq/harden/[a-z0-9][a-z0-9._-]*$",
-            "title": "Branch",
-            "type": "string"
-          },
-          "path": {
-            "description": "The Compose file it edits, from the repository's root.",
-            "maxLength": 200,
-            "pattern": "^compose/[A-Za-z0-9_.-]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+\\.ya?ml$",
-            "title": "Compose file",
-            "type": "string"
-          },
-          "remove": {
-            "description": "The keys it removes from the service.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Keys removed",
-            "type": "array"
-          },
-          "repository": {
-            "$ref": "#/components/schemas/Repository"
-          },
-          "service": {
-            "description": "The service of the file it edits.",
-            "maxLength": 100,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
-            "title": "Service",
-            "type": "string"
-          },
-          "set": {
-            "default": "",
-            "description": "The keys it sets under the service, as a YAML mapping; each replaces its key.",
-            "maxLength": 4000,
-            "title": "Keys set",
-            "type": "string"
-          },
-          "title": {
-            "description": "The pull request's title, and its commit's message.",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "repository",
-          "path",
-          "branch",
-          "service",
-          "title"
-        ],
-        "type": "object"
-      },
-      "GitHubPullRequestSpec": {
-        "additionalProperties": false,
-        "description": "One pull request, at the head commit a person approved merging.",
-        "properties": {
-          "head_sha": {
-            "description": "The head commit approved; GitHub refuses the merge once it moves.",
-            "pattern": "^[0-9a-f]{40}$",
-            "title": "Head commit",
-            "type": "string"
-          },
-          "number": {
-            "description": "The pull request's number.",
-            "maximum": 9223372036854775807,
-            "minimum": 1,
-            "title": "Number",
-            "type": "integer"
-          },
-          "repository": {
-            "$ref": "#/components/schemas/Repository"
-          }
-        },
-        "required": [
-          "repository",
-          "number",
-          "head_sha"
-        ],
-        "type": "object"
-      },
       "GithubPath": {
         "description": "The doc's path in its repository; empty for none.",
         "type": "string"
@@ -20529,14 +20357,6 @@
                 "title": "Declared git hub delivery spec"
               },
               {
-                "$ref": "#/components/schemas/DeclaredGitHubPullRequestSpec",
-                "title": "Declared git hub pull request spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredGitHubProposalSpec",
-                "title": "Declared git hub proposal spec"
-              },
-              {
                 "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
                 "title": "Declared git hub deployment spec"
               },
@@ -20567,10 +20387,6 @@
               {
                 "$ref": "#/components/schemas/DeclaredTLSDeliveryTargetSpec",
                 "title": "Declared tlsdelivery target spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredCaddyRouteSpec",
-                "title": "Declared caddy route spec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredAdGuardRewriteSpec",
@@ -20769,14 +20585,6 @@
                 "title": "Declared git hub delivery spec"
               },
               {
-                "$ref": "#/components/schemas/DeclaredGitHubPullRequestSpec",
-                "title": "Declared git hub pull request spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredGitHubProposalSpec",
-                "title": "Declared git hub proposal spec"
-              },
-              {
                 "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
                 "title": "Declared git hub deployment spec"
               },
@@ -20807,10 +20615,6 @@
               {
                 "$ref": "#/components/schemas/DeclaredTLSDeliveryTargetSpec",
                 "title": "Declared tlsdelivery target spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredCaddyRouteSpec",
-                "title": "Declared caddy route spec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredAdGuardRewriteSpec",
@@ -25026,7 +24830,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge` or `propose`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge`, `propose` or `publish`.",
         "type": "string"
       },
       "OperationAsked": {
@@ -34367,6 +34171,51 @@
         ],
         "type": "object"
       },
+      "ServiceCaddyfileApproveRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "A changed Caddyfile a server waits to load, by the commit that holds it.",
+            "properties": {
+              "commit": {
+                "description": "The commit whose Caddyfile you read.",
+                "pattern": "^[0-9a-f]{40}$",
+                "title": "Commit",
+                "type": "string"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/AskReason",
+                "default": "",
+                "maxLength": 300,
+                "title": "Why"
+              },
+              "server": {
+                "description": "The machine that waits, by its name in HQ.",
+                "maxLength": 100,
+                "title": "Server",
+                "type": "string"
+              }
+            },
+            "required": [
+              "server",
+              "commit"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "ServiceItem": {
         "additionalProperties": false,
         "description": "One service name whole, each facet with the records behind it.",
@@ -34526,6 +34375,76 @@
             "$ref": "#/components/schemas/ServicePointer/properties/url"
           }
         },
+        "type": "object"
+      },
+      "ServicePublishRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "One name, and where its server's Caddy forwards it.",
+            "properties": {
+              "hostname": {
+                "description": "The name it answers at.",
+                "maxLength": 253,
+                "minLength": 1,
+                "title": "Hostname",
+                "type": "string"
+              },
+              "note": {
+                "default": "",
+                "description": "Kept above its line in git. Empty removes the note there.",
+                "maxLength": 200,
+                "pattern": "^[\\x20-\\x7a]*$",
+                "title": "Note",
+                "type": "string"
+              },
+              "remove": {
+                "default": false,
+                "description": "Whether to stop serving the name, instead of putting it there.",
+                "title": "Remove",
+                "type": "boolean"
+              },
+              "server": {
+                "default": "",
+                "description": "The machine whose Caddy serves it. By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
+                "maxLength": 100,
+                "title": "Server",
+                "type": "string"
+              },
+              "snippet": {
+                "default": "app",
+                "description": "The snippet of the server's Caddyfile that serves it. `app` forwards it as it is; `signed_in`, where the server has it, asks for sign-in first.",
+                "maxLength": 40,
+                "pattern": "^[a-z_]+$",
+                "title": "Snippet",
+                "type": "string"
+              },
+              "upstream": {
+                "default": "",
+                "description": "The port on that server it forwards to. Or `container:port`, where that server's Caddy runs in a container beside it. Required unless `remove`.",
+                "maxLength": 120,
+                "pattern": "^$|^([a-z0-9-]+:)?[1-9][0-9]{1,4}$",
+                "title": "Port",
+                "type": "string"
+              }
+            },
+            "required": [
+              "hostname"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
         "type": "object"
       },
       "ServiceRecord": {
@@ -34780,6 +34699,44 @@
             "$ref": "#/components/schemas/ServiceRow/properties/status_label"
           }
         },
+        "type": "object"
+      },
+      "ServiceSitesApplyRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "A server to bring to what its folder in git holds.",
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/AskReason",
+                "default": "",
+                "maxLength": 300,
+                "title": "Why"
+              },
+              "server": {
+                "description": "The machine that loads it, by its name in HQ.",
+                "maxLength": 100,
+                "title": "Server",
+                "type": "string"
+              }
+            },
+            "required": [
+              "server"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
         "type": "object"
       },
       "ServiceUnavailableRefusal": {
@@ -35989,9 +35946,6 @@
         "anyOf": [
           {
             "properties": {
-              "certificate_directory": {
-                "maxLength": 0
-              },
               "install_domains": {
                 "maxItems": 0
               },
@@ -36011,9 +35965,6 @@
           },
           {
             "properties": {
-              "certificate_directory": {
-                "minLength": 1
-              },
               "discover_covered_hosts": {
                 "const": false
               },
@@ -36031,15 +35982,11 @@
               }
             },
             "required": [
-              "kind",
-              "certificate_directory"
+              "kind"
             ]
           },
           {
             "properties": {
-              "certificate_directory": {
-                "maxLength": 0
-              },
               "discover_covered_hosts": {
                 "const": false
               },
@@ -36059,9 +36006,6 @@
           },
           {
             "properties": {
-              "certificate_directory": {
-                "maxLength": 0
-              },
               "discover_covered_hosts": {
                 "const": false
               },
@@ -36090,14 +36034,6 @@
         ],
         "description": "One place a certificate can be installed, and how it arrives there.\n\nWhat a target needs (a Caddy host's directory, the names a cPanel account\nhosts) is true of every certificate it will ever serve, so it is stated\nonce here instead of on each certificate that installs there.",
         "properties": {
-          "certificate_directory": {
-            "default": "",
-            "description": "Caddy only. The directory the certificate and key are written to.",
-            "maxLength": 500,
-            "pattern": "^(?:|(?:/[A-Za-z0-9._-]+)+/?)$",
-            "title": "Certificate directory",
-            "type": "string"
-          },
           "certificate_resource": {
             "default": "",
             "description": "The certificate that uses the name above. Blank if none.",
@@ -44883,6 +44819,231 @@
         "x-hq-effect": "read"
       }
     },
+    "/api/v2/capabilities/service.caddyfile.approve/": {
+      "post": {
+        "description": "Have a server load a Caddyfile that changed in its repository.",
+        "operationId": "serviceCaddyfileApproveV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceCaddyfileApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommandAnswerSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Approve a Caddyfile",
+        "tags": [
+          "hq.sites"
+        ],
+        "x-hq-capability": "service.caddyfile.approve",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
+    "/api/v2/capabilities/service.publish/": {
+      "post": {
+        "description": "Serve a name on a machine whose Caddy takes its sites from a repository, or stop serving it.",
+        "operationId": "servicePublishV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServicePublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Publish a service",
+        "tags": [
+          "hq.sites"
+        ],
+        "x-hq-capability": "service.publish",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
+    "/api/v2/capabilities/service.sites.apply/": {
+      "post": {
+        "description": "Have a server load the Caddy files its repository holds.",
+        "operationId": "serviceSitesApplyV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceSitesApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Load a server's sites",
+        "tags": [
+          "hq.sites"
+        ],
+        "x-hq-capability": "service.sites.apply",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/tailnet.policy.loopback_ports.remove/": {
       "post": {
         "description": "Remove the grant ports that only loopback listens on from the tailnet policy, and deny them in its tests.",
@@ -45341,6 +45502,9 @@
                 "receipt.delete",
                 "receipt.update",
                 "report.year_summary.export",
+                "service.caddyfile.approve",
+                "service.publish",
+                "service.sites.apply",
                 "tailnet.policy.loopback_ports.remove",
                 "tailnet.policy.remove_empty_groups",
                 "tailnet.reach.allow",
@@ -53493,6 +53657,12 @@
       "kind": "nav",
       "name": "hq.search",
       "summary": "Search"
+    },
+    {
+      "description": "The names a machine's Caddy serves from a repository, put there and taken out.",
+      "kind": "nav",
+      "name": "hq.sites",
+      "summary": "Sites"
     }
   ]
 }

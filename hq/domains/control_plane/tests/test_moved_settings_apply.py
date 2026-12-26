@@ -144,7 +144,7 @@ class EveryWriterIsAppliedTests(_Estate):
 
         save_managed_resource(
             ManagedResourceCommand(
-                key=target.key, kind=target.kind, spec={**target.spec, "certificate_directory": "/srv/certs"}
+                key=target.key, kind=target.kind, spec={**target.spec, "verify_domains": ["shop.example.com"]}
             ),
             consented=consented(cli_principal()),
             current=target,
@@ -253,7 +253,7 @@ class AWriteStartsAPassAtOnceTests(_Estate):
                     )
                     self.settle()
                     target = ManagedResource.objects.get(key=on)
-                    spec = {**target.spec, "certificate_directory": "/srv/c"}
+                    spec = {**target.spec, "verify_domains": ["shop.example.com"]}
                     payload = {"key": on, "kind": target.kind, "spec": spec}
                 self.settle()
                 if due:

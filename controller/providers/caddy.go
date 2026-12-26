@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -16,9 +15,8 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// Caddy routes: read from each edge's running config over SSH, and written as
-// the one HQ-owned Caddyfile the edge imports. Routes in the operator's own
-// file are read, never written.
+// Caddy routes: read from each edge's running config over SSH. What an edge
+// serves changes in git alone (caddy_publish.go).
 
 const caddyRole = "caddy"
 
@@ -27,9 +25,6 @@ const (
 	caddySomeUnreported     = "the edge loads %d certificates from files and its target reports %d"
 	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the edge reports only the certificate it loads from a file"
 )
-
-const caddyFileHeader = "# Written by Severino HQ. Edits here are replaced on the next reconcile;\n" +
-	"# routes this file does not name are the operator's and are untouched.\n"
 
 // caddyConfig is the part of Caddy's JSON config (GET /config/ on its admin
 // API) a route reading needs.
@@ -85,7 +80,6 @@ type caddyLoadedFile struct {
 
 func (r *Registry) admitCaddy() {
 	read(r, runtime.ResourceKindCaddyRoute, r.caddyRoutes)
-	act(r, runtime.ActionCaddyRouteReconcile, r.caddyReconcile)
 	act(r, runtime.ActionCaddyRoutePublish, r.caddyPublish)
 }
 
@@ -274,69 +268,4 @@ func coveringCertificate(domain string, certificates []runtime.ProxyCertificate)
 	}
 	chosen := *best
 	return &chosen
-}
-
-// What may reach the Caddyfile. The file is text, so a value carrying a
-// newline or a brace would become directives of its own; each is one token.
-// The patterns are the contract's, which HQ's caddy.route declaration validates
-// with, and they are checked again here, on the line that writes the file.
-var (
-	caddyDomainPattern    = api.MustPattern("CaddyRouteInFile", "properties", "domain")
-	caddyUpstreamPattern  = api.MustPattern("CaddyRouteInFile", "properties", "upstream")
-	caddyDirectoryPattern = api.MustPattern("CaddyCertificateDirectory")
-)
-
-func caddyToken(value string, pattern *regexp.Regexp, what string) error {
-	if !pattern.MatchString(value) {
-		return &ProviderError{Message: fmt.Sprintf("caddy route %s %q is not one plain value", what, value)}
-	}
-	return nil
-}
-
-// renderCaddyRoutes is the complete HQ-owned file for one edge: every declared
-// route with somewhere to forward, by hostname.
-func renderCaddyRoutes(routes []runtime.CaddyRouteInFile, certificateDirectory string) (string, error) {
-	if certificateDirectory != "" {
-		if err := caddyToken(certificateDirectory, caddyDirectoryPattern, "certificate directory"); err != nil {
-			return "", err
-		}
-	}
-	kept := []runtime.CaddyRouteInFile{}
-	for _, route := range routes {
-		if route.Domain != "" && route.Upstream != "" {
-			kept = append(kept, route)
-		}
-	}
-	slices.SortStableFunc(kept, func(a, b runtime.CaddyRouteInFile) int { return cmp.Compare(a.Domain, b.Domain) })
-	blocks := make([]string, 0, len(kept))
-	for _, route := range kept {
-		if err := caddyToken(route.Domain, caddyDomainPattern, "hostname"); err != nil {
-			return "", err
-		}
-		if err := caddyToken(route.Upstream, caddyUpstreamPattern, "upstream"); err != nil {
-			return "", err
-		}
-		lines := []string{route.Domain + " {"}
-		if certificateDirectory != "" {
-			directory := strings.TrimRight(certificateDirectory, "/")
-			lines = append(lines, "\ttls "+directory+"/fullchain.pem "+directory+"/privkey.pem")
-		}
-		lines = append(lines, "\treverse_proxy "+route.Upstream, "}")
-		blocks = append(blocks, strings.Join(lines, "\n"))
-	}
-	return caddyFileHeader + "\n" + strings.Join(blocks, "\n\n") + "\n", nil
-}
-
-// caddyReconcile converges the complete route file one resolved resource
-// stands for.
-func (r *Registry) caddyReconcile(ctx context.Context, spec runtime.CaddyRouteSpec, _ Object) (Result, error) {
-	rendered, err := renderCaddyRoutes(spec.Routes, spec.CertificateDirectory)
-	if err != nil {
-		return Result{}, err
-	}
-	status := runtime.CaddyRouteStatus{Routes: len(spec.Routes)}
-	if _, err := r.Commands.SSH(ctx, spec.ConnectionRef, edge.OperationRoutesWrite, []byte(rendered)); err != nil {
-		return Result{}, err
-	}
-	return result(true, status, "Written", "Caddy reloaded with these routes.", "Routes written and Caddy reloaded."), nil
 }

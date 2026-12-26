@@ -580,7 +580,7 @@
     "/renew": {
       "post": {
         "operationId": "renew",
-        "summary": "Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.",
+        "summary": "Extend a claimed operation's lease, say whether to go on, and hold what it did so far.",
         "parameters": [
           {
             "name": "controller-id",
@@ -1844,12 +1844,6 @@
         ],
         "type": "object"
       },
-      "CaddyCertificateDirectory": {
-        "maxLength": 500,
-        "pattern": "^(?:/[A-Za-z0-9._-]+)+/?$",
-        "type": "string",
-        "description": "The directory a Caddy edge loads delivered certificates from: one plain absolute path."
-      },
       "CaddyMerge": {
         "additionalProperties": false,
         "description": "A pull request the controller merged, and the commit its merge made.",
@@ -1875,58 +1869,6 @@
         ],
         "type": "object"
       },
-      "CaddyPublish": {
-        "additionalProperties": false,
-        "description": "What publishing a route changes in git. The files are a server's own (``controller/providers/caddy_publish.go`` says where), so nothing here names a path or a branch.",
-        "properties": {
-          "repository": {
-            "description": "The repository that keeps the files, as owner/name.",
-            "maxLength": 140,
-            "minLength": 1,
-            "type": "string"
-          },
-          "change": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CaddyPublishChange"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null,
-            "description": "Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the default branch holds."
-          },
-          "snippet": {
-            "default": "app",
-            "description": "The snippet of the server's Caddyfile a line put there imports.",
-            "maxLength": 40,
-            "pattern": "^[a-z_]+$",
-            "type": "string"
-          },
-          "note": {
-            "default": "",
-            "description": "The comment kept above a line put there; blank for none. It holds no brace.",
-            "maxLength": 200,
-            "pattern": "^[\\x20-\\x7a]*$",
-            "type": "string"
-          },
-          "approved": {
-            "default": "",
-            "description": "The commit whose Caddyfile an operator approved; blank where none was.",
-            "maxLength": 40,
-            "type": "string"
-          }
-        },
-        "required": [
-          "repository",
-          "snippet",
-          "note",
-          "approved"
-        ],
-        "type": "object"
-      },
       "CaddyPublishChange": {
         "type": "string",
         "description": "What a publish does to a route's line in git.",
@@ -1949,6 +1891,7 @@
           "name_taken",
           "not_a_site",
           "moved",
+          "not_merged",
           "waits_for_approval",
           "server"
         ],
@@ -1959,6 +1902,7 @@
           "CaddyPublishRefusalNameTaken",
           "CaddyPublishRefusalNotASite",
           "CaddyPublishRefusalMoved",
+          "CaddyPublishRefusalNotMerged",
           "CaddyPublishRefusalWaitsForApproval",
           "CaddyPublishRefusalServer"
         ]
@@ -1997,30 +1941,86 @@
         "type": "string",
         "description": "An upstream that names the host each request names, with an optional fixed port (the captured group)."
       },
-      "CaddyRouteInFile": {
-        "additionalProperties": false,
-        "description": "One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token, which the controller checks again on the line that writes it.",
+      "CaddyRouteRecord": {
+        "description": "One hostname an edge answers for.",
         "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
           "domain": {
+            "type": "string"
+          },
+          "upstream": {
+            "default": "",
+            "type": "string"
+          },
+          "to_requested_host": {
+            "default": false,
+            "type": "boolean"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProxyCertificate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "certificate_unread": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "domain",
+          "upstream",
+          "to_requested_host",
+          "certificate_unread"
+        ],
+        "type": "object"
+      },
+      "CaddyRouteSpec": {
+        "additionalProperties": false,
+        "description": "One name Caddy serves, and where it hands each request off to.",
+        "properties": {
+          "connection_ref": {
+            "default": "",
+            "description": "The connection to the host that serves this route.",
+            "maxLength": 160,
+            "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "domain": {
+            "description": "The hostname this route serves.",
             "maxLength": 253,
             "minLength": 1,
             "pattern": "^(?:\\*\\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$",
             "type": "string"
           },
           "upstream": {
+            "default": "",
+            "description": "Where Caddy sends the request, usually a container and port.",
             "maxLength": 253,
-            "minLength": 1,
-            "pattern": "^(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?$",
+            "pattern": "^(?:|(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?)$",
             "type": "string"
           }
         },
         "required": [
+          "connection_ref",
           "domain",
           "upstream"
         ],
         "type": "object"
       },
-      "CaddyRoutePublishStatus": {
+      "CaddyRouteStatus": {
         "additionalProperties": false,
         "description": "Each step a publish reached and when it ended. One it did not reach is absent, and one asked again names what an earlier try did.",
         "properties": {
@@ -2095,31 +2095,15 @@
             ],
             "x-go-type-skip-optional-pointer": false,
             "default": null
-          }
-        },
-        "type": "object"
-      },
-      "CaddyRouteRecord": {
-        "description": "One hostname an edge answers for.",
-        "properties": {
-          "connection_ref": {
-            "type": "string"
           },
-          "domain": {
-            "type": "string"
-          },
-          "upstream": {
+          "waits_for": {
             "default": "",
             "type": "string"
           },
-          "to_requested_host": {
-            "default": false,
-            "type": "boolean"
-          },
-          "certificate": {
+          "caddyfile": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ProxyCertificate"
+                "$ref": "#/components/schemas/CaddyfileChange"
               },
               {
                 "type": "null"
@@ -2128,92 +2112,11 @@
             "x-go-type-skip-optional-pointer": false,
             "default": null
           },
-          "certificate_unread": {
+          "folder": {
             "default": "",
             "type": "string"
           }
         },
-        "required": [
-          "connection_ref",
-          "domain",
-          "upstream",
-          "to_requested_host",
-          "certificate_unread"
-        ],
-        "type": "object"
-      },
-      "CaddyRouteSpec": {
-        "additionalProperties": false,
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "description": "The connection to the host that serves this route.",
-            "maxLength": 160,
-            "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
-            "type": "string",
-            "x-hq-records": {
-              "resource": "connections"
-            }
-          },
-          "domain": {
-            "description": "The hostname this route serves.",
-            "maxLength": 253,
-            "minLength": 1,
-            "pattern": "^(?:\\*\\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$",
-            "type": "string"
-          },
-          "upstream": {
-            "default": "",
-            "description": "Where Caddy sends the request, usually a container and port.",
-            "maxLength": 253,
-            "pattern": "^(?:|(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?)$",
-            "type": "string"
-          },
-          "publish": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CaddyPublish"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
-          "certificate_directory": {
-            "default": "",
-            "maxLength": 500,
-            "pattern": "^(?:|(?:/[A-Za-z0-9._-]+)+/?)$",
-            "type": "string"
-          },
-          "routes": {
-            "items": {
-              "$ref": "#/components/schemas/CaddyRouteInFile"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "connection_ref",
-          "domain",
-          "upstream",
-          "certificate_directory",
-          "routes"
-        ],
-        "type": "object"
-      },
-      "CaddyRouteStatus": {
-        "additionalProperties": false,
-        "description": "How many routes the file HQ wrote on the edge holds.",
-        "properties": {
-          "routes": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "routes"
-        ],
         "type": "object"
       },
       "CaddyServed": {
@@ -2264,6 +2167,23 @@
         "required": [
           "at",
           "commit"
+        ],
+        "type": "object"
+      },
+      "CaddyfileChange": {
+        "additionalProperties": false,
+        "description": "A server's Caddyfile as it last served it, blank for never, and as the commit that waits holds it.",
+        "properties": {
+          "was": {
+            "type": "string"
+          },
+          "now": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "was",
+          "now"
         ],
         "type": "object"
       },
@@ -4400,6 +4320,62 @@
           "FailureClassUnoffered"
         ]
       },
+      "FrontDoor": {
+        "additionalProperties": false,
+        "description": "A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for.",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "tree": {
+            "type": "string"
+          },
+          "snippets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/FrontDoorSite"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "server",
+          "tree",
+          "snippets",
+          "sites"
+        ],
+        "type": "object"
+      },
+      "FrontDoorSite": {
+        "additionalProperties": false,
+        "description": "One site of a server's Caddy as its line in git holds it.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "snippet",
+          "upstream",
+          "note"
+        ],
+        "type": "object"
+      },
       "GitHubAllowanceRecord": {
         "description": "One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.",
         "properties": {
@@ -4472,6 +4448,12 @@
             },
             "type": "array"
           },
+          "front_doors": {
+            "items": {
+              "$ref": "#/components/schemas/FrontDoor"
+            },
+            "type": "array"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/MainCommit"
@@ -4483,6 +4465,7 @@
           "head",
           "compose",
           "compose_images",
+          "front_doors",
           "history"
         ],
         "type": "object"
@@ -5762,6 +5745,17 @@
               "$ref": "#/components/schemas/ComposeImage"
             },
             "type": "array"
+          },
+          "front_doors": {
+            "items": {
+              "$ref": "#/components/schemas/FrontDoor"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "history": {
             "default": [],
@@ -8316,9 +8310,12 @@
               },
               {
                 "$ref": "#/components/schemas/RoutesInput"
+              },
+              {
+                "$ref": "#/components/schemas/PublishInput"
               }
             ],
-            "description": "What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.",
+            "description": "What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           }
         },
@@ -10171,6 +10168,60 @@
           "domains"
         ]
       },
+      "PublishInput": {
+        "additionalProperties": false,
+        "description": "What a claimed publish of a route changes in git, as it was asked for. The files are a server's own (``controller/providers/caddy_publish.go`` says where), so nothing here names a path or a branch.",
+        "properties": {
+          "repository": {
+            "description": "The repository that keeps the files, as owner/name.",
+            "type": "string"
+          },
+          "server": {
+            "description": "The machine whose folder holds them, by its name in HQ.",
+            "maxLength": 100,
+            "pattern": "^[a-z0-9-]+$",
+            "type": "string"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyPublishChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the default branch holds."
+          },
+          "snippet": {
+            "description": "The snippet of the server's Caddyfile a line put there imports.",
+            "type": "string"
+          },
+          "note": {
+            "description": "The comment kept above a line put there; blank for none.",
+            "type": "string"
+          },
+          "approved": {
+            "description": "The commit whose Caddyfile an operator approved; blank where none was.",
+            "type": "string"
+          },
+          "served": {
+            "description": "The commit the server last served, which a Caddyfile that waits is compared with; blank for none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "server",
+          "change",
+          "snippet",
+          "note",
+          "approved",
+          "served"
+        ],
+        "type": "object"
+      },
       "PublishedFact": {
         "additionalProperties": false,
         "description": "What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason ``detail`` says.",
@@ -10811,7 +10862,6 @@
         "enum": [
           "adguard.rewrite:reconcile",
           "adguard.rewrite:delete",
-          "caddy.route:reconcile",
           "caddy.route:publish",
           "cloudflare.access_names:reconcile",
           "cloudflare.contact_inbox:reconcile",
@@ -10844,7 +10894,6 @@
         "x-enum-varnames": [
           "ActionAdGuardRewriteReconcile",
           "ActionAdGuardRewriteDelete",
-          "ActionCaddyRouteReconcile",
           "ActionCaddyRoutePublish",
           "ActionCloudflareAccessNamesReconcile",
           "ActionCloudflareContactInboxReconcile",
@@ -11237,7 +11286,7 @@
       },
       "RunProgress": {
         "additionalProperties": false,
-        "description": "What a claimant says of its work as it renews the lease: a run's tasks so far.",
+        "description": "What a claimant says of its work as it renews the lease: a run's tasks so far, or what an action reached.",
         "properties": {
           "events": {
             "description": "A run's tasks so far, in start order, replacing those HQ holds; left out, HQ's stand. An operation other than a run sends none.",
@@ -11246,6 +11295,10 @@
             },
             "maxItems": 200,
             "type": "array"
+          },
+          "status": {
+            "description": "What the action reached so far, in the shape its report says it, replacing what HQ holds; left out, HQ's stands.",
+            "type": "object"
           }
         },
         "type": "object"
@@ -12355,11 +12408,6 @@
             "x-hq-records": {
               "resource": "connections"
             }
-          },
-          "certificate_directory": {
-            "maxLength": 500,
-            "minLength": 1,
-            "type": "string"
           },
           "discover_covered_hosts": {
             "default": false,

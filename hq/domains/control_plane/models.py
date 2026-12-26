@@ -451,62 +451,6 @@ class DashboardMachine(TimestampedModel):
         return f"{self.machine.key} on the dashboard"
 
 
-class CertificateMaterial(TimestampedModel):
-    """A certificate an operator generated elsewhere, held so it can be reused.
-
-    The one secret HQ keeps on purpose: an internally signed certificate comes from
-    an air-gapped machine, and without this reaches a proxy by copy and paste into
-    a provider's web form, with another trip to the offline CA for each new place.
-    """
-
-    resource = models.OneToOneField(ManagedResource, on_delete=models.CASCADE, related_name="material")
-    # The certificate and its chain, which every client of the service is sent.
-    # Its private key is a SealedSecret on the same resource.
-    fullchain = models.TextField()
-    # Held in the clear because they are printed, not protected: an operator has
-    # to see which certificate this is and when it stops working, and both are
-    # readable by anyone who can already connect to the service it secures.
-    fingerprint_sha256 = models.CharField(max_length=95, blank=True)
-    # The names the certificate actually carries, read out of it at upload. The
-    # deploy path needs them to know which proxy hosts to rebind, and the
-    # service view needs them to know what this covers: neither is declared,
-    # both are facts about the artifact.
-    domains = models.JSONField(default=list, blank=True)
-    not_after = models.DateTimeField(null=True, blank=True)
-    subject = models.CharField(max_length=500, blank=True)
-
-    @override
-    def __str__(self) -> str:
-        return f"The certificate for {self.resource.key}"
-
-
-class SealedSecret(models.Model):
-    """A secret an operator handed HQ for one resource, sealed to the controller.
-
-    HQ holds only the controller's public key, so the web writes this and never
-    reads it back: the controller is given ``sealed`` over the bridge and opens
-    it itself. Sealing binds the value to its resource and slot, so a value
-    copied to another row does not open. ``sealed_secrets.set_secret`` is its
-    one writer.
-    """
-
-    resource = models.ForeignKey(ManagedResource, on_delete=models.CASCADE, related_name="sealed_secrets")
-    # Where the value goes on the resource, such as "certificate:private_key".
-    slot = models.CharField(max_length=200)
-    sealed = models.TextField()
-    # How many times the slot has been set, so a replacement is told apart.
-    version = models.PositiveIntegerField(default=1)
-    set_at = models.DateTimeField()
-    set_by = models.CharField(max_length=160)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=("resource", "slot"), name="one_sealed_secret_per_slot")]
-
-    @override
-    def __str__(self) -> str:
-        return f"A secret for {self.resource.key}"
-
-
 class OperationState(models.TextChoices):
     """An operation's state: a job's, where a controller's claim is what running is."""
 
@@ -527,7 +471,8 @@ UNENDED = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
 
 class OperationLease(models.Model):
     """What a claimed operation's worker says while it works: until when it
-    holds the operation, and a run's tasks so far (each a ``RunEvent``).
+    holds the operation, and what it did so far: a run's tasks (each a
+    ``RunEvent``), or what any other action reached, as its report will say it.
 
     A row of its own, as Kubernetes keeps a node's heartbeat in a ``Lease``
     beside the node: a renewal writes this table alone, so an answer drawn
@@ -538,6 +483,7 @@ class OperationLease(models.Model):
 
     expires_at = models.DateTimeField()
     events = models.JSONField(default=list)
+    status = models.JSONField(default=dict)
 
     @override
     def __str__(self) -> str:
@@ -587,6 +533,9 @@ class OperationRequest(TimestampedModel):
         # A Compose file edit opened as a pull request from a branch of HQ's
         # own, by the controller through HQ's GitHub App (``provider_adapters.github``).
         PROPOSE = "propose", "Propose"
+        # A server brought to its Caddy files in git, one site's line put or
+        # removed first where it was asked (``provider_adapters.caddy``).
+        PUBLISH = "publish", "Publish"
 
     # Declared above the model so a rule in ``Meta`` can name its values.
     State = OperationState
@@ -704,6 +653,11 @@ class OperationRequest(TimestampedModel):
         if self._state.adding and not self.title:
             self.title = operation_name(self)
         super().save(*args, **kwargs)
+
+
+# The work that has a machine to itself: a playbook's run, and a server's
+# publish, which a release of its apps would lock out.
+TAKES_ITS_TURN = (OperationRequest.Action.RUN, OperationRequest.Action.PUBLISH)
 
 
 class OperationHost(models.Model):

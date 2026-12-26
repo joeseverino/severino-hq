@@ -74,7 +74,9 @@ func (b *fakeBridge) Material(context.Context, string) (material Material, err e
 	err = b.call("material", nil, &material)
 	return material, err
 }
-func (b *fakeBridge) Renew(context.Context, string, string) error { return b.call("renew", nil, nil) }
+func (b *fakeBridge) Renew(context.Context, string, string, RunProgress) error {
+	return b.call("renew", nil, nil)
+}
 func (b *fakeBridge) Report(_ context.Context, _, _ string, report ControllerReport) error {
 	err := b.call("report", report, nil)
 	if b.Reported != nil {

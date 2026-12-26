@@ -13,7 +13,6 @@ lazy from pydantic import BaseModel
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, write_desired
 from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND
 from hq.domains.control_plane.provider_adapters.declarations import (
     DELIVERY_TARGET_KIND,
     MACHINE_KIND,
@@ -78,8 +77,14 @@ type ManagedResourceKey = Annotated[str, Describe(api="The key the record is sto
 DECLARABLE = tuple(kind for kind, provider in PROVIDERS.items() if not provider.withheld)
 # The kinds a person or agent authors here: every declarable one but a kind
 # only its source writes (``ProviderSpec.sourced``), through ``save_sourced``,
-# so no write here sets what that source's own command holds back.
-AUTHORED_KINDS: tuple[str, ...] = tuple(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is None)
+# so no write here sets what that source's own command holds back, and but one
+# that stands only while another action than its apply runs, which that action's
+# command writes (``save_carried``).
+AUTHORED_KINDS: tuple[str, ...] = tuple(
+    kind
+    for kind in DECLARABLE
+    if PROVIDERS[kind].sourced is None and PROVIDERS[kind].ends_with in ("", OperationRequest.Action.RECONCILE)
+)
 type ManagedResourceKind = Annotated[
     str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe(api="What type of record it is.")
 ]
@@ -196,12 +201,6 @@ def delivery_targets() -> tuple[dict[str, Any], ...]:
     return _declared(DELIVERY_TARGET_KIND)[DELIVERY_TARGET_KIND]
 
 
-def caddy_routes() -> tuple[dict[str, Any], ...]:
-    """Every Caddy route HQ declares, for the file each edge imports."""
-
-    return _declared(CADDY_ROUTE_KIND)[CADDY_ROUTE_KIND]
-
-
 @projected
 def declared_machines() -> tuple[dict[str, Any], ...]:
     """Machines HQ has been told about, with the addresses that reach them.
@@ -234,7 +233,6 @@ def resolved_spec(resource: ManagedResource) -> dict[str, Any]:
                 delivery_targets=delivery_targets(),
                 resource_key=resource.key,
                 names_at=names_at,
-                caddy_routes=caddy_routes,
             ),
         )
     except KeyError, TypeError, ValueError:
@@ -400,7 +398,6 @@ def controller_contract(resource: ManagedResource | None) -> dict[str, Any]:
             resource_status=resource_status,
             resource_key=resource.key,
             names_at=names_at,
-            caddy_routes=caddy_routes,
         ),
     )
     return {
