@@ -651,8 +651,13 @@ stored for it either, since the cache's key carries the code's identity
 (`code_identity`). So once its first pass ends, the thread visits each listed
 page (`page_costs.visit_listed`), wherever templates are cached. It visits as the
 active operator who signed in last, through Django's test client in this
-process. Between two pages it waits for requests that are deriving and
-settles its duties. What the pages ask is stored and remembered like any
+process: where HQ opens first, then the pages its header opens, then the
+navigation in its order, and never the API reference, which costs the most and
+is opened least. Between two pages it settles its duties. A visit gives way to
+requests (`derived_flight.behind_requests`): before each statement it sends, it
+waits for those in flight, unless it is deriving, which a request may be waiting
+for. A web that takes over from another visits them before it has the port
+([Handing over](Deployment.md#handing-over)). What the pages ask is stored and remembered like any
 reader's, so the first visit a person makes finds it warm. The walk, the one
 `manage.py page_costs` measures pages with in perf and a release's rehearsal, reads
 through a session of its own because a page reads its session from the store

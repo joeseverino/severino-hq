@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -306,6 +307,35 @@ func (r *WebRunner) output(ctx context.Context, id string, since time.Time) {
 	_ = logs.Run()
 }
 
+// What HQ's web says in its log, which awaitSaid waits for.
+const (
+	// webServes is said once it answers its health check (hq/config/serve.py).
+	webServes = "serve.ready"
+	// webVisited is said once its first visits of the listed pages end,
+	// however they do (hq/platform/core/ahead.py).
+	webVisited = "ahead.first_visits"
+)
+
+// awaitSaid follows a container's log, from its start, to the first line that
+// holds words, and returns the last line it read and whether it does: not
+// where ctx or the container ended first.
+func awaitSaid(ctx context.Context, docker func(context.Context, ...string) *hostcore.Cmd, name, words string) (said string, found bool) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	command := docker(ctx, "logs", "--follow", name)
+	log, out := io.Pipe()
+	command.Stdout, command.Stderr = out, out
+	go func() { out.CloseWithError(command.Run()) }()
+	for lines := bufio.NewScanner(log); !found && lines.Scan(); {
+		said = lines.Text()
+		found = strings.Contains(said, words)
+	}
+	stop()
+	// What it still writes is left unread until it has ended.
+	_, _ = io.Copy(io.Discard, log)
+	return said, found
+}
+
 // containerState is a container's state as Docker lists it ("running",
 // "exited") and in its own words ("Exited (3) 2 seconds ago"), "gone" when
 // Docker has no such container, and read false when Docker did not answer. A
@@ -322,16 +352,28 @@ func (r *WebRunner) containerState(ctx context.Context, id string) (state, said 
 	return state, said, true
 }
 
-// healthy waits until web is.
+// healthy waits until web is: it asks what the health check asks as soon as
+// web says it serves, and reads Docker's own checks a poll apart meanwhile.
 func (r *WebRunner) healthy(ctx context.Context, web *serving) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	serves := make(chan bool, 1)
+	go func() {
+		_, said := awaitSaid(ctx, r.Docker, web.id, webServes)
+		serves <- said
+	}()
 	for {
-		if err := clock.Sleep(ctx, r.Poll); err != nil {
-			return err
-		}
 		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-web.exited:
 			return r.died(web)
-		default:
+		case said := <-serves:
+			if said && r.Docker(ctx, "exec", web.id, "hq-controller", "ready", "unix:"+ProbeSocket, readyURL).Run() == nil {
+				return nil
+			}
+			continue
+		case <-time.After(r.Poll):
 		}
 		switch hostcore.Health(ctx, r.Docker, web.id) {
 		case "healthy":

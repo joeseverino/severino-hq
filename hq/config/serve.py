@@ -159,6 +159,8 @@ class Server(uvicorn.Server):
         # A list of no sockets is a server that binds none (Server.startup).
         await super().startup(sockets=[] if handoff else sockets)
         self.servers.append(await self.serving(probe, ProbeProtocol))
+        # The supervisor asks its health at this line (controller/host/run.go, webServes).
+        logger.info("serve.ready")
         if handoff is not None:
             self.waiting = asyncio.create_task(self.take(*handoff))
             self.waiting.add_done_callback(self.taken)

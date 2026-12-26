@@ -10,7 +10,7 @@ derives nothing, after another that did not, so what it sent is its own (``cost`
 The walk reads as the active operator who signed in last, through a session of its own that
 records no sign-in, lasts minutes at most, is deleted when the walk ends and is never printed, and
 asks as a browser does through HQ's proxy: over HTTPS, at the site's own host. A starting web
-process walks the listed pages the same way once (``visit_listed``).
+process visits the listed pages the same way once (``visit_listed``).
 """
 
 import logging
@@ -31,6 +31,7 @@ lazy from django.test import Client
 lazy from django.utils import timezone
 
 lazy from hq.platform.application.derivations import DERIVATIONS, counting
+lazy from hq.platform.application.derived_flight import behind_requests
 lazy from hq.platform.application.derived_store import storing
 lazy from hq.platform.application.pages import listed_routes
 lazy from hq.platform.application.plugins import installed_plugins
@@ -58,6 +59,9 @@ _WRITES = re.compile(r'\s*(?:INSERT|REPLACE|UPDATE|DELETE)\b[^"]*"(\w+)"', re.IG
 _NOT_RECORDS = frozenset({"row-group", "row-detail"})
 # A group's heading is drawn once for many records, so its markup is the page's, not a record's.
 _GROUPING = frozenset({"row-group"})
+# The page a start leaves to its first reader: it draws HQ's whole API document, for a few seconds
+# every reader would share the interpreter with, and is the page opened least.
+_UNVISITED = "api_reference:reference"
 
 
 def listed_pages() -> list[str]:
@@ -86,18 +90,21 @@ def walk(pages: list[str]) -> dict[str, Any]:
 
 
 def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
-    """Ask each listed page once, while ``between``, run before each, says to go on; how many
-    were asked. A starting process does, so no reader's visit is its first (ahead.keeping), and
-    a release's rehearsal waits for what it logs at the end (rehearse.go, rehearsalVisited)."""
+    """Ask each listed page but the API reference once, behind every reader's request, while
+    ``between``, run before each, says to go on; how many were asked. A starting process does, so
+    no reader's visit is its first (ahead.keeping), and a handover and a release's rehearsal wait
+    for what it logs at the end (controller/host/run.go, webVisited)."""
 
     started, visited = time.monotonic(), 0
+    pages = [page for page in listed_pages() if page != reverse(_UNVISITED)]
     try:
-        with closing(as_operator(listed_pages(), between)) as asked:
+        with closing(as_operator(pages, between)) as asked:
             for page, client in asked:
-                visits(client, page)
+                with behind_requests():
+                    visits(client, page)
                 visited += 1
     except _NoOperator:
-        logger.debug("ahead.first_visits_no_operator")
+        logger.info("ahead.first_visits_no_operator")
     logger.info("ahead.first_visits pages=%d ms=%d", visited, (time.monotonic() - started) * 1000)
     return visited
 

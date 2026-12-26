@@ -191,10 +191,8 @@ class Keeper:
         return changed
 
     def _between(self) -> bool:
-        """Between two first visits: wait for requests, settle what was
-        asked; whether to go on."""
+        """Between two first visits: settle what was asked; whether to go on."""
 
-        derived_flight.give_way()
         self._settle_duties(set())
         return not self._stopping.is_set()
 

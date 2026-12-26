@@ -53,6 +53,10 @@ type webHost struct {
 	webs   []*heldWeb
 	// health is each new web's.
 	health []string
+	// said is what a new web's log holds, and ready that it answers its
+	// health check once asked.
+	said  string
+	ready bool
 	// starts is what a new web does as it starts.
 	starts func(*heldWeb)
 	// release is what the client of a release phase does, and gone closes as
@@ -75,6 +79,7 @@ func newWebHost(t *testing.T) *webHost {
 	t.Helper()
 	root := t.TempDir()
 	h := &webHost{health: []string{"starting", "healthy"}, gone: make(chan struct{}), lost: make(chan struct{})}
+	h.said = webVisited + " pages=2 ms=40\n"
 	h.release = func(hosttest.Call) error { return nil }
 	h.starts = func(*heldWeb) {}
 	h.Answer = h.answer
@@ -180,8 +185,9 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 		if last == nil {
 			return "", nil, c.Fails("no such container")
 		}
-		lost := h.lost
+		lost, said := h.lost, h.said
 		return "", func(hosttest.Call) error {
+			_ = c.Says(said)
 			select {
 			case <-last.stopped:
 			case <-c.Ctx.Done():
@@ -211,6 +217,11 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 		}
 		last.healthy = last.healthy || health == "healthy"
 		return health + "\n", nil, nil
+	case c.Is("docker exec ") && strings.Contains(c.Line, " hq-controller ready unix:"+ProbeSocket+" "):
+		if !h.ready {
+			return "", nil, c.Fails("not ready")
+		}
+		h.named(words[2]).healthy = true
 	case c.Is("docker rename "):
 		if last != nil {
 			return "", nil, c.Fails("the name is in use")
@@ -319,6 +330,43 @@ func TestHQIsReadyOnlyWhenHealthyAndStopsCleanly(t *testing.T) {
 			t.Errorf("the web did not start after a release phase that keeps the database:\n%s", strings.Join(calls, "\n"))
 		}
 	})
+}
+
+// A web is handed its port as soon as it says it serves and answers its health
+// check, with no wait for a poll or for Docker's own check; one that says so
+// and does not answer is waited for as one that says nothing is.
+func TestAWebIsHandedThePortAsSoonAsItServes(t *testing.T) {
+	for _, ready := range []bool{true, false} {
+		t.Run(fmt.Sprintf("answers %t", ready), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newWebHost(t)
+				h.said, h.ready = webServes+"\n", ready
+				h.during(t, time.Millisecond, func() {
+					if (h.told("READY=1") == 1) != ready {
+						t.Errorf("ready is not %t as it serves: %q", ready, h.notes)
+					}
+					time.Sleep(3 * WebPoll)
+					synctest.Wait()
+					if h.told("READY=1") != 1 {
+						t.Errorf("never ready: %q", h.notes)
+					}
+				})
+			})
+		})
+	}
+}
+
+// What the supervisor waits for is what the web says.
+func TestTheWebSaysWhatIsWaitedFor(t *testing.T) {
+	for file, words := range map[string]string{"hq/config/serve.py": webServes, "hq/platform/core/page_costs.py": webVisited} {
+		source, err := os.ReadFile(filepath.Join("..", "..", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(source), `logger.info("`+words) {
+			t.Errorf("%s never logs %q", file, words)
+		}
+	}
 }
 
 // dies stops a web as it starts.

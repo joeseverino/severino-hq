@@ -201,7 +201,7 @@ the lock the launcher holds shared while it copies them, taken before the
 first write.
 
 A changed application environment is followed by a new web container, which
-takes over from the one that serves once it is healthy
+takes over from the one that serves once it is healthy and has visited its pages
 ([Handing over](Deployment.md#handing-over)). Where none does, HQ goes on as it
 was. That restart is owed from before the file is written until HQ is healthy
 on it. The renderer keeps `web-restart-pending.json` on

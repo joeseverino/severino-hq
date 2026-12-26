@@ -693,9 +693,11 @@ HEADER_PAGES = frozenset({"search", "action_items", "connection"})
 
 
 def listed_routes() -> tuple[str, ...]:
-    """The route of each page a reader finds by the navigation, in its order, or by the header."""
+    """The route of each page a reader finds by the navigation or the header, the likeliest opened
+    first: where HQ opens, what every page's header opens, then the navigation in its order."""
 
-    return tuple(dict.fromkeys((*(item.route for item in domain_navigation()), *sorted(HEADER_PAGES))))
+    opens, *rest = (item.route for item in domain_navigation())
+    return tuple(dict.fromkeys((opens, *sorted(HEADER_PAGES), *rest)))
 
 
 def unreached_pages() -> tuple[str, ...]:

@@ -700,6 +700,40 @@ class OneThreadDerivesTests(Remembering, TransactionTestCase):
                     RequestContextMiddleware(answer)(RequestFactory().get("/"))
                 self.assertEqual([*left, flight.give_way()], [False, True])
 
+    def test_a_visit_no_reader_made_waits_for_a_request_unless_it_derives_what_one_may_wait_for(self):
+        from hq.platform.application import derived_flight as flight
+
+        def sent_beside(holding: contextlib.AbstractContextManager[Any]) -> bool:
+            """Whether a visit sent its statement before a request in flight ended."""
+
+            waits, sent = threading.Event(), threading.Event()
+
+            def give_way() -> bool:
+                waits.set()
+                return ended.wait(10)
+
+            def visit() -> None:
+                try:
+                    with flight.behind_requests(), holding:
+                        _readings()
+                        sent.set()
+                        waits.set()
+                finally:
+                    connection.close()
+
+            ended, visiting = threading.Event(), threading.Thread(target=visit)
+            with mock.patch.object(flight, "give_way", give_way):
+                visiting.start()
+                self.assertTrue(waits.wait(10))
+                beside = sent.is_set()
+                ended.set()
+                visiting.join(10)
+            self.assertTrue(sent.is_set(), "The visit never went on.")
+            return beside
+
+        self.assertFalse(sent_beside(contextlib.nullcontext()))
+        self.assertTrue(sent_beside(flight.deriving("test.flight.visit")))
+
 
 class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
     """A request that comes while the keeper's pass has a change in hand."""

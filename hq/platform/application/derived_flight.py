@@ -22,6 +22,8 @@ from datetime import datetime
 from time import monotonic
 from typing import Any
 
+lazy from django.db import connection
+
 # ----- One thread derives an answer ---------------------------------------------
 
 
@@ -40,6 +42,8 @@ class _InFlight:
 # waits for it, so an answer two requests need at once is derived by one of them.
 _IN_FLIGHT: dict[Hashable, _InFlight] = {}
 _IN_FLIGHT_LOCK = threading.Lock()
+# Whether the block is deriving one, which a request may be waiting for.
+_DERIVING: ContextVar[bool] = ContextVar("hq_deriving", default=False)
 # The longest a thread waits for another's answer before deriving its own, in seconds.
 WAITS = 5.0
 
@@ -81,7 +85,8 @@ def deriving(key: Hashable | None) -> Iterator[Callable[[bytes | None, datetime 
             flight.done.set()
 
     try:
-        yield derived
+        with _DERIVING.set(True):
+            yield derived
     finally:
         if mine and key is not None:
             with _IN_FLIGHT_LOCK:
@@ -131,9 +136,9 @@ def stop_giving_way() -> None:
 @contextmanager
 def for_a_request(*, ahead: bool = False) -> Iterator[None]:
     """Say a request is in flight, so a pass waits its turn; nothing when the
-    pass is what derives (``ahead``)."""
+    pass is what derives (``ahead``), or a visit no reader made (``behind_requests``)."""
 
-    if ahead:
+    if ahead or _BEHIND.get():
         yield
         return
     request = object()
@@ -145,6 +150,34 @@ def for_a_request(*, ahead: bool = False) -> Iterator[None]:
         with _GIVE_WAY:
             _REQUESTS.discard(request)
             _GIVE_WAY.notify_all()
+
+
+# Whether the block's visit to a page answers no reader.
+_BEHIND: ContextVar[bool] = ContextVar("hq_behind_requests", default=False)
+
+
+@contextmanager
+def behind_requests() -> Iterator[None]:
+    """Visit a page behind every reader's request: before each statement the
+    visit sends, it waits for those in flight.
+
+    A statement lets go of the interpreter, and a request beside a visit that
+    computes gets it back only a switch interval later, so one that sends a
+    hundred waits as many times. The visit goes on while it derives or is in a
+    transaction, which a request may be waiting for, and once a wait was cut
+    short or ``GIVES_WAY`` has passed since it began, so a request held by
+    anything else of its (a process cache's lock) is held no longer than that."""
+
+    until = monotonic() + GIVES_WAY
+
+    def behind(execute: Callable[..., Any], *statement: Any) -> Any:
+        nonlocal until
+        if monotonic() < until and not _DERIVING.get() and not connection.in_atomic_block and not give_way():
+            until = 0.0
+        return execute(*statement)
+
+    with _BEHIND.set(True), connection.execute_wrapper(behind):
+        yield
 
 
 # ----- Served while the keeper refreshes it --------------------------------------

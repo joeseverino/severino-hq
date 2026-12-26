@@ -771,7 +771,7 @@ from any account but `runner.user` in `host.json`, brings none:
    - The rehearsal said `overlap=yes`: `severino-hq-web.service` is reloaded,
      which hands HQ over ([Handing over](#handing-over)). The old HQ serves
      while the new image's release phase migrates and its web starts, and
-     stops once that one is healthy and has the port.
+     stops once that one is healthy, has visited its pages and has the port.
    - It said no, or the setup changed the web unit, its drop-ins or its
      socket (the release's change, or an edit on the host put back), or the running supervisor cannot hand over: the unit is
      restarted. The old HQ stops, the release phase migrates, and the web
@@ -1042,7 +1042,8 @@ that variable names. `test_settings_env.py` holds this table to the code.
 systemd binds `127.0.0.1:8000` (`severino-hq-web.socket`) from boot to
 shutdown, so port 8000 answers only loopback and no other process on the host
 can bind it, a restart included. It hands the listening socket to `hq-host
-run-web`, which accepts nothing on it: once the container is healthy, `run-web`
+run-web`, which accepts nothing on it: once the container is healthy, which it
+asks as soon as the web's log says it serves (`serve.ready`), `run-web`
 sends the socket to HQ's server through a directory that container alone is
 given, and the server takes it only from root (`controller/host/port.go`). While
 no web serves, a request waits in the kernel's queue for the next one. The
@@ -1061,8 +1062,11 @@ loopback, and forward it from no router.
 refused or waiting. `run-web` starts itself again as the `hq-host` the tree
 holds now, keeping its process and the port, and takes up the container that
 serves. It starts another beside it on the recorded release and the rendered
-environment, and once that one is healthy gives it the name `severino-hq` and
-the port. The new web answers for HQ from that one moment, on the port and on
+environment, and once that one is healthy and has made its first visits of the
+listed pages gives it the name `severino-hq` and the port. Those visits are
+waited for a minute at most (`VisitsBound`) and hold nothing back: where a page
+fails, nobody is there to visit as or the minute passes, the web takes over all
+the same, and the unit's journal says how they ended (`host.web.visited`). The new web answers for HQ from that one moment, on the port and on
 the bridge's sockets alike (`Answering` in `hq/platform/core/unix_server.py`),
 rings for a pass and starts scheduled work from then on, and says so. Only then is the first stopped, which serves a moment longer
 (`LAME_DUCK_SECONDS` in `hq/config/serve.py`), so a request on a connection the

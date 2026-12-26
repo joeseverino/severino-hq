@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,10 +21,10 @@ import (
 )
 
 // A reload of the web unit is a handover: another web is started, and takes
-// HQ's port once it is healthy, while the one that serves goes on. Its
-// supervisor starts itself again as the program the tree holds now, since
-// only the release that ships a web knows how to run it, and keeps its
-// process id, its port and its place under the service manager. Whatever
+// HQ's port once it is healthy and has visited its pages, while the one that
+// serves goes on. Its supervisor starts itself again as the program the tree
+// holds now, since only the release that ships a web knows how to run it, and
+// keeps its process id, its port and its place under the service manager. Whatever
 // fails before the port is handed on leaves the web that serves as it was.
 //
 // `hq-host hand-over` is the unit's ExecReload=, a command that asks and then
@@ -185,7 +187,8 @@ type handingOver struct {
 }
 
 // handOver starts another web beside web, hands it HQ's port once it is
-// healthy, and then stops web, which finishes what it was asked first.
+// healthy and has visited its pages, and then stops web, which finishes what
+// it was asked first.
 func (r *WebRunner) handOver(ctx context.Context, web *serving) *handingOver {
 	under := &handingOver{taken: make(chan *serving), done: make(chan error, 1)}
 	go func() {
@@ -241,12 +244,31 @@ func (r *WebRunner) next(ctx context.Context, web *serving) (*serving, error) {
 		return nil, err
 	}
 	if err = r.healthy(ctx, started); err == nil {
+		r.visited(ctx, started)
 		err = r.takeOver(ctx, web, started)
 	}
 	if err != nil {
 		return nil, errors.Join(err, r.stop(started))
 	}
 	return started, nil
+}
+
+// VisitsBound is how long the web that serves goes on past the moment another
+// could, for that one to have visited the listed pages.
+const VisitsBound = time.Minute
+
+var visitsSaid = regexp.MustCompile(webVisited + `[^"\\]*`)
+
+// visited waits for next to end its first visits, however they do, so no
+// reader meets it cold, and says how. It fails nothing: past VisitsBound, or
+// the handover's own, next takes over as it is.
+func (r *WebRunner) visited(ctx context.Context, next *serving) {
+	ctx, cancel := context.WithTimeout(ctx, VisitsBound)
+	defer cancel()
+	began := time.Now()
+	said, _ := awaitSaid(ctx, r.Docker, next.id, webVisited)
+	r.Log.Info("The next web's first visits were waited for.", slog.String("event", "host.web.visited"),
+		slog.String("said", cmp.Or(visitsSaid.FindString(said), "not ended")), slog.Duration("took", time.Since(began)))
 }
 
 // takeOver gives next the name every other program finds HQ by, then the port,
