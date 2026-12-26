@@ -10,7 +10,7 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import MESSAGE
 
 from ..connection_shapes import BlankOrConnectionRef
-from ..names import FULL_HOSTNAME_PATTERN, HOSTNAME_PATTERN, normalized_hostname
+from ..names import HOSTNAME_PATTERN, SITE_NAME_PATTERN, normalized_hostname
 from ..observations import caddy as readings
 from ..observations.caddy import (
     CaddyFault,
@@ -109,19 +109,24 @@ class PublishInput(TypedDict):
     server: Annotated[str, Field(pattern=SERVER, max_length=100)]
     """The machine whose folder holds them, by its name in HQ."""
     was: CaddySite | None
-    """The site as whoever asked saw it in git; null where it held none of that name. Git holding another refuses it."""
+    """The site as whoever asked saw it in git, under the name it had; null where it held none of that name. Git
+    holding another refuses it.
+    """
     now: CaddySite | None
-    """The site as git is to hold it; null takes it out. With ``was`` null too nothing changes there, and the server
+    """The site as git is to hold it, ``was`` in its place under another name too; null takes it out. With ``was`` null too nothing changes there, and the server
     is brought to what the default branch holds.
     """
     approved: str
     """The Caddyfile an operator approved, by its git blob; blank where none was."""
 
 
-def publish_title(server: str, site: str, *, was: object, now: object) -> str:
+def publish_title(server: str, site: str, *, was: object, now: object, renames: str = "") -> str:
     """What a publish is called wherever it is named: by ``site`` as it was
-    and is to be, or by its server where that is only brought to what git holds."""
+    and is to be, by the name it ``renames`` too, or by its server where that
+    is only brought to what git holds."""
 
+    if renames:
+        return f"Rename {renames} to {site}"
     if not was and not now:
         return f"Update {server} from git"
     return f"{'Remove' if not now else 'Change' if was else 'Publish'} {site}"
@@ -252,7 +257,7 @@ DEFINITIONS = (DEFINITION,)
 SHARED = (
     SharedValue(
         "CaddySiteName",
-        Annotated[str, Field(pattern=FULL_HOSTNAME_PATTERN)],
+        Annotated[str, Field(pattern=SITE_NAME_PATTERN)],
         "The hostname a site answers at, as a command or a server's file names it.",
     ),
     SharedValue(

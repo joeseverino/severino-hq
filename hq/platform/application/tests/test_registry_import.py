@@ -11,7 +11,7 @@ from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.projects.models import Project
 from hq.platform.core.models import AuditLog
 
-from ..capabilities import command_spec, execute_capability
+from ..capabilities import execute_capability
 from ..registry_import import MAX_IMPORT_RECORDS
 from ..report_testing import bridged
 from ..security import cli_principal
@@ -142,16 +142,6 @@ class ValidationTests(TestCase):
         self.assertIn("refused while writing", json.dumps(result["error"]["details"]))
         self.assertFalse(Project.objects.exists())
         self.assertFalse(imported_events().exists())
-
-
-class CapabilityGateTests(TestCase):
-    def test_it_requires_what_creating_both_requires(self):
-        spec = command_spec("hq.import")
-        creates = set(command_spec("project.create").required_capabilities) | set(
-            command_spec("asset.create").required_capabilities
-        )
-
-        self.assertEqual(set(spec.required_capabilities), creates)
 
 
 class RepositorySweepTests(TestCase):

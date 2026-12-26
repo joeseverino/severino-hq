@@ -50,7 +50,7 @@ func adguardRewrites(ctx context.Context, client *adguardapi.ClientWithResponses
 	return rewrites, nil
 }
 
-func (r *Registry) adguardReconcile(ctx context.Context, spec, observed runtime.AdGuardRewriteSpec) (Result, error) {
+func (r *Registry) adguardReconcile(ctx context.Context, spec, _ runtime.AdGuardRewriteSpec) (Result, error) {
 	client := r.adguard("")
 	rewrites, err := adguardRewrites(ctx, client)
 	if err != nil {
@@ -58,9 +58,6 @@ func (r *Registry) adguardReconcile(ctx context.Context, spec, observed runtime.
 	}
 	desired := rewritePair(spec.Domain, spec.Answer)
 	matches := matchingRewrites(rewrites, spec.Domain)
-	if len(matches) == 0 && observed.Domain != "" && observed.Domain != spec.Domain {
-		matches = matchingRewrites(rewrites, observed.Domain)
-	}
 	if len(matches) > 1 {
 		return Result{}, &ProviderError{Message: "AdGuard holds more than one rewrite for " + spec.Domain}
 	}

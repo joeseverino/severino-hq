@@ -315,29 +315,27 @@ class ListenStreamTests(TransactionTestCase):
         self.assertEqual(slot.watching, ("hq://projects/example",))
         self.assertIsNotNone(slot.last_changed("hq://projects/example"), "the Agents page says when it last changed")
 
-    def test_a_resource_the_caller_may_not_read_refuses_the_listen(self):
-        async def steps(application):
-            asked = _listen(1, resourceSubscriptions=["hq://audit/1"])
-            async with listening(application, AGENT, asked) as reply:
-                return reply, await reply.message()
+    def test_a_listen_refused_at_open_says_why_and_opens_and_holds_no_stream(self):
+        Project.objects.bulk_create(Project(name=f"Example {n}", slug=f"example-{n}") for n in range(17))
+        too_many = {"resourceSubscriptions": [f"hq://projects/example-{n}" for n in range(17)]}
+        for case, asked, paused, says in (
+            ("a resource the caller may not read", {"resourceSubscriptions": ["hq://audit/1"]}, (), {}),
+            ("more resources than a stream watches", too_many, (), {"rpc": -32602}),
+            ("an agent paused", {}, ("mcp", "api"), {"code": AGENTS_PAUSED.code, "said": AGENTS_PAUSED.said}),
+        ):
 
-        reply, refused = _run(steps)
+            async def steps(application, asked=asked):
+                async with listening(application, AGENT, _listen(1, **asked)) as reply:
+                    return reply, await reply.message()
 
-        self.assertIn("error", refused)
-        self.assertFalse(reply.headers.get(b"content-type", b"").startswith(b"text/event-stream"), "no stream opened")
-        self.assertEqual(agent_limits.limits().held(), 0, "a refused listen holds no stream")
+            with self.subTest(case), mock.patch(PAUSED, return_value=frozenset(paused)):
+                reply, message = _run(steps)
 
-    def test_a_paused_agent_is_refused_at_open_as_a_tool_call_is(self):
-        async def steps(application):
-            async with listening(application, AGENT, _listen(1)) as reply:
-                return reply, await reply.message()
-
-        with mock.patch(PAUSED, return_value=frozenset({"mcp", "api"})):
-            reply, refused = _run(steps)
-
-        self.assertEqual(refused["error"]["data"]["code"], AGENTS_PAUSED.code)
-        self.assertEqual(refused["error"]["message"], AGENTS_PAUSED.said)
-        self.assertFalse(reply.headers.get(b"content-type", b"").startswith(b"text/event-stream"), "no stream opened")
+                error = message["error"]
+                said = {"rpc": error["code"], "said": error["message"], "code": (error.get("data") or {}).get("code")}
+                self.assertLessEqual(says.items(), said.items())
+                self.assertFalse(reply.headers.get(b"content-type", b"").startswith(b"text/event-stream"))
+                self.assertEqual(agent_limits.limits().held(), 0)
 
     @override_settings(SEVERINO_API_LEEWAY_SECONDS=0)
     def test_a_stream_ends_when_its_token_expires(self):

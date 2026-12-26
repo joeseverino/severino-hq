@@ -39,6 +39,7 @@ from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
 from .site_publish import (
     AGAIN,
     APPROVE,
+    CHANGE,
     PUBLISH,
     REMOVE,
     RETRY,
@@ -48,7 +49,18 @@ from .site_publish import (
     site_answers,
     waiting,
 )
-from .site_servers import Behind, Reason, folder_of, line_url, resolves, site_servers, status_of
+from .site_servers import (
+    Behind,
+    Reason,
+    folder_of,
+    leads_to,
+    line_url,
+    resolves,
+    served_by,
+    server_of,
+    site_servers,
+    status_of,
+)
 from .tone import Phrase, Tone
 from .ui import counted
 from .work_runs import NEEDS_YOU
@@ -88,7 +100,11 @@ class Publishing:
         # A name alone may be what goes, where no line of the server's holds it.
         was = (moved.before if moved is not None else "") or names.get("name")
         return publish_title(
-            names.get("server", ""), names.get("hostname", ""), was=was, now=moved.after if moved is not None else ""
+            names.get("server", ""),
+            names.get("hostname", ""),
+            was=was,
+            now=moved.after if moved is not None else "",
+            renames=names.get("renames", ""),
         )
 
     @cached_property
@@ -225,10 +241,13 @@ def _caddyfile(publishing: Publishing) -> Read | None:
 
 def _name(publishing: Publishing) -> Read | None:
     works = [run for run in publishing.filed.runs if run.action != OperationRequest.Action.PUBLISH]
+    needs = _unwritten(publishing)
     parts = tuple(Step(each.title, standing(each), by="adguard") for each in reversed(works))
     at, work = next((part.standing.state for part in parts if not part.done), DONE), publishing.work
     if left := ((work.result or {}).get(THEN) or {}).get("left") if work is not None else "":
         return Read(Standing(at, f"Moved to {left} since, and left there", own=True), parts)
+    if works and needs and at == DONE:
+        return Read(Standing(DONE, needs, word=NEEDS_YOU, own=True), parts)
     if len(works) == 1:
         return Read(standing(works[0]))
     if works:
@@ -240,11 +259,17 @@ def _name(publishing: Publishing) -> Read | None:
         return None
     if names.get("name") or names.get("answer"):
         return Read(Standing(IDLE))
+    return Read(Standing(DONE, needs, word=NEEDS_YOU, own=True)) if needs else None
+
+
+def _unwritten(publishing: Publishing) -> str:
+    """Why HQ writes no name for the site it put there, once that answers; "" where it does."""
+
+    names, work = publishing.names, publishing.work
     server = site_servers().get(names.get("server", ""))
     if server is None or work is None or not publishing.status.answered or not (work.input or {}).get("now"):
-        return None
-    left = resolves(names["hostname"], server).unwritten
-    return Read(Standing(DONE, left, word=NEEDS_YOU, own=True)) if left else None
+        return ""
+    return resolves(names["hostname"], server).unwritten
 
 
 def _undone(publishing: Publishing) -> Read | None:
@@ -277,24 +302,39 @@ def _once_ended(row: WorkflowInstance) -> Press | None:
         # HQ has it load again by itself, or its finding says what settles it.
         return None
     was, now = ((work.input or {}).get(at) for at in ("was", "now"))
-    held = server.site(row.key)
+    held = server.site(row.key) or (server.site(was["name"]) if was else None)
     if held not in (was, now):
         return None
     if done:
         moved = was != now or (names["answer"] and names["led"])
         return putting(row.key, server.name, was, UNDO, undoes=str(work.pk)) if held == now and moved else None
-    return putting(row.key, server.name, now, RETRY if now and publishing.status.put_back else AGAIN)
+    stands = held["name"] if held else row.key
+    return putting(stands, server.name, now, RETRY if now and publishing.status.put_back else AGAIN)
 
 
 def putting(name: str, server: str, site: CaddySite | None, variant: str = "", undoes: str = "") -> Press:
-    """The press that leaves ``name`` as ``site`` has it, or serves it no
-    more, on the page that shows what changes; one tried again opens the form, holding that."""
+    """The press that leaves ``name`` as ``site`` has it, under its name
+    too, or serves it no more, on the page that shows what changes; one tried
+    again opens the form, holding that."""
 
     named = {"hostname": name, "server": server} | ({"undoes": undoes} if undoes else {})
     if site is None:
         return Press(REMOVE, given=named, variant=variant)
-    lines = named | {"upstream": site["upstream"], "snippet": site["snippet"], "note": site["note"]}
-    return Press(PUBLISH, given=lines, variant=variant)
+    lines = {"hostname": site["name"], "upstream": site["upstream"], "snippet": site["snippet"], "note": site["note"]}
+    renames = {"renames": name} if site["name"] != name else {}
+    return Press(PUBLISH, given=named | lines | renames, variant=variant)
+
+
+def site_presses(name: str) -> tuple[Press, ...]:
+    """What may be asked of ``name``: its site's change and removal, or the
+    removal of a DNS record that leads to a server that does not serve it."""
+
+    if (server := server_of(name)) is not None:
+        change = Press(PUBLISH, given={"hostname": name, "renames": name}, variant=CHANGE)
+        return change, putting(name, server.name, None)
+    server = leads_to(name)
+    unserved = server is not None and served_by(name, but=server) is None
+    return (putting(name, server.name, None),) if server is not None and unserved else ()
 
 
 APPROVAL = StepSpec("Approval", _approval, PERSON)

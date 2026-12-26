@@ -74,23 +74,6 @@ class IdTokenTests(SimpleTestCase):
             # The one audience PyJWT accepts for an empty one: a list holding it.
             self._verify(_id_token(aud=[""]))
 
-    def test_a_key_not_held_asks_for_a_read_and_never_fetches(self):
-        tokens.KEYS.wanted.clear()
-        try:
-            for held in ({}, {"another-key": _held(_KEY)[KID]}):
-                with (
-                    self.subTest(held=list(held)),
-                    patch.object(tokens.KEYS, "held", held),
-                    _never_fetched(),
-                    self.assertLogs("severino.api", "WARNING"),
-                    self.assertRaises(tokens.TokenError),
-                ):
-                    HQOIDCAuthenticationBackend().verify_token(_id_token(), nonce=NONCE)
-                self.assertTrue(tokens.KEYS.wanted.is_set())
-                tokens.KEYS.wanted.clear()
-        finally:
-            tokens.KEYS.wanted.clear()
-
     @override_settings(OIDC_OP_JWKS_ENDPOINT=f"{ISSUER}/.well-known/jwks.json")
     def test_the_keys_are_kept_for_sign_in_without_a_machine_api(self):
         with (

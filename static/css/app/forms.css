@@ -74,6 +74,8 @@
    (`.toned`), and a choice that is a stand, not the neutral default, is
    edged in it too. */
 select.toned:not(.tone-neutral) { border-color: currentColor; }
+/* A value shown and never typed reads as text. */
+.field input:disabled { padding-inline: 0; border-color: transparent; background: none; color: inherit; opacity: 1; }
 /* Never shorter than a few lines, however little is in it (`field-sizing`). */
 .field textarea { resize: vertical; min-height: 80px; }
 /* A field shown only when another field's value calls for it: data-when names

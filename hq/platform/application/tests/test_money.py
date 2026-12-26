@@ -12,17 +12,14 @@ from hq.domains.expenses.models import Expense
 from hq.platform.application.markup_testing import text
 
 from ..absence import DoesNotApply
-from ..money import money, quantize_money
+from ..money import quantize_money
 
 
 class MoneyTests(SimpleTestCase):
-    def test_the_filter_writes_what_the_function_writes(self):
-        drawn = Template("{{ a|money }} {{ nothing|money }}").render(
-            Context({"a": Decimal("-1234.5"), "nothing": None})
-        )
-        self.assertEqual(money("not a number"), DoesNotApply().words)
+    def test_an_amount_says_its_sign_and_a_missing_one_its_mark(self):
+        drawn = Template("{{ a|money }} {{ nothing|money }}").render(Context({"a": Decimal("-1234.5")}))
 
-        self.assertEqual(text(drawn), f"{money(Decimal('-1234.5'))} {DoesNotApply().words}")
+        self.assertEqual(text(drawn), f"\u2212\u2060$1,234.50 {DoesNotApply().words}")
 
 
 EDGES = (
@@ -72,15 +69,3 @@ class DeductibleTests(TestCase):
         )
         self._assert_matches(Asset, edges)
         self._assert_matches(Expense, rows)
-
-    def test_an_update_keeps_it_current(self):
-        expense = Expense.objects.create(
-            date=date(2026, 7, 25), vendor="V", item="I", total_cost=Decimal("100.00"), business_use_percentage=75
-        )
-        self.assertEqual(expense.estimated_deductible_amount, Decimal("75.00"))
-        Expense.objects.filter(pk=expense.pk).update(total_cost=Decimal("0.02"))
-        expense.refresh_from_db()
-        self.assertEqual(expense.estimated_deductible_amount, Decimal("0.02"))
-        expense.business_use_percentage = 40
-        expense.save()
-        self.assertEqual(expense.estimated_deductible_amount, Decimal("0.01"))

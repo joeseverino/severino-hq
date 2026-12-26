@@ -52,7 +52,6 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import ActionItemRead, AuditLog
 from hq.platform.core.stored_json import refusals
 from hq.platform.core.testing import person, thrown_away
-from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser import estate_pages
 from hq.platform.search_index.backends import DRAWN
 from hq.platform.search_index.in_place import index_of
@@ -65,13 +64,6 @@ import_module("hq.platform.core.tests.test_browser_derived_fixtures")
 
 
 class RegistryTests(SimpleTestCase):
-    def test_a_name_is_registered_once_and_an_unknown_one_refused_with_every_known(self):
-        self.assertIs(seeds.get("crowded").plant, crowding.build)
-        with self.assertRaisesMessage(LookupError, ", ".join(seeds.SEEDS)):
-            seeds.get("no-such-set")
-        with self.assertRaisesMessage(ValueError, "showcase"):
-            seeds.register("showcase", seeds.SEEDS["empty"])
-
     def test_the_server_side_of_the_registry_loads_no_test_module(self):
         probe = (
             "import django, json, sys; django.setup()\n"
@@ -397,11 +389,11 @@ def _ids() -> dict[tuple[str, str], set]:
     }
 
 
-def _with_demo(written: list, pages=(), seed=None) -> tuple:
-    """A synthetic extension whose demo records who it was written for, or runs ``seed``."""
+def _with_demo(seed) -> tuple:
+    """A synthetic extension whose demo runs ``seed``."""
 
     manifest, integration = plugin_testing.sibling(identifier="example.demo", name="Demo")
-    return manifest, replace(integration, demo_seed=seed or written.append, demo_pages=lambda: pages)
+    return manifest, replace(integration, demo_seed=seed)
 
 
 def _project() -> Project:
@@ -417,19 +409,6 @@ class DemoTests(TestCase):
         self.enterContext(mock.patch.dict(seeds.SEEDS, {"example-set": beside}))
         self.enterContext(throwaway_media())
 
-    def test_a_set_on_the_estate_writes_each_extensions_demo_for_its_owner_and_one_of_its_own_none(self):
-        written: list = []
-        with plugin_testing.installed(_with_demo(written)):
-            with thrown_away(), seeds.built("empty"):
-                self.assertEqual(written, [])
-            with seeds.built("example-set") as owner:
-                self.assertEqual(written, [owner])
-
-    def test_the_estates_record_pages_hold_each_page_an_extensions_demo_names(self):
-        with plugin_testing.installed(_with_demo([], pages=("/examples/demo/7/",))):
-            self.assertIn("/examples/demo/7/", estate_pages.records())
-            self.assertIn("/examples/demo/7/", estate_pages.estate_pages())
-
     def test_a_record_a_demo_made_by_hand_is_the_owners_in_the_browser_when_it_says(self):
         made = timezone.now() - timedelta(days=35)
 
@@ -437,7 +416,7 @@ class DemoTests(TestCase):
             with seeds.seeded_by_hand(reverse("projects:create"), at=made):
                 _project()
 
-        with plugin_testing.installed(_with_demo([], seed=seed)), seeds.built("example-set") as owner:
+        with plugin_testing.installed(_with_demo(seed)), seeds.built("example-set") as owner:
             (event,) = AuditLog.objects.filter(
                 object_type="Project", object_id=str(Project.objects.get(slug="example-demo").pk)
             )
@@ -457,22 +436,20 @@ class DemoTests(TestCase):
         self.assertFalse(Project.objects.exists())
 
         with (
-            plugin_testing.installed(_with_demo([], seed=lambda _owner: _project())),
+            plugin_testing.installed(_with_demo(lambda _owner: _project())),
             self.assertRaises(Unattributed),
             seeds.built("example-set"),
         ):
             pass
 
     def test_a_deployments_process_writes_no_demo_even_into_a_new_database(self):
-        written: list = []
         outside_a_run = {name: value for name, value in os.environ.items() if name != sandbox.RUN}
         with (
             mock.patch.dict(os.environ, outside_a_run, clear=True),
-            plugin_testing.installed(_with_demo(written)),
+            plugin_testing.installed(_with_demo(lambda _owner: self.fail("a demo was written"))),
             override_settings(DEBUG=False),
             self.assertRaisesMessage(seeds.SeedRefused, "development server or a test run"),
         ):
             seeds.plant("showcase", example_owner())
 
-        self.assertEqual(written, [])
         self.assertEqual(seeds.records_held(), {})

@@ -88,6 +88,8 @@ DEFINITION = ProviderSpec(
     facet="dns",
     hostnames=_hostnames,
     seed=_seed,
+    # AdGuard keeps no id for a rewrite: another name is another one.
+    fixed_fields=("domain",),
     answers=_answers,
     slot=_family,
     origin=_origin,

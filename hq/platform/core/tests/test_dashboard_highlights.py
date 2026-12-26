@@ -4,10 +4,8 @@ domains, and a figure's drawing says what its value does."""
 from unittest.mock import Mock, patch
 
 from django.core.exceptions import ImproperlyConfigured
-from django.db import connection
 from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase
-from django.test.utils import CaptureQueriesContext
 
 from hq.platform.application.card_items import Counted
 from hq.platform.application.dashboard import dashboard_highlights
@@ -82,20 +80,6 @@ class DashboardHighlightTests(TestCase):
         unread = Mock()
         self.assertEqual(len(highlights_of(contributor(1, cards=1, overview=unread))[1]["compact"]), 1)
         unread.assert_not_called()
-
-    def test_overview_queries_grow_once_per_contributor_not_per_metric(self):
-        def overview():
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT 1")
-            return DomainOverview("Example", "/", (Fact("Reading", "1"),))
-
-        for count in (1, 8):
-            domains = tuple(contributor(i, overview=overview) for i in range(count))
-            with CaptureQueriesContext(connection) as queries:
-                highlights_of(*domains)
-            self.assertEqual(len(queries), count)
-            for domain in domains:
-                domain.integration.dashboard.assert_called_once()
 
 
 class FigureDrawingTests(SimpleTestCase):

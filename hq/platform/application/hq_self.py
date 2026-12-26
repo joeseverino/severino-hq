@@ -60,6 +60,12 @@ class SelfService:
         return entity_link("machine", self.machine).url
 
 
+def sign_in_hostname() -> str:
+    """The name HQ signs people in at, "" where it signs them in itself."""
+
+    return normalized_hostname(host_of(settings.OIDC_ISSUER))
+
+
 def hq_hostnames() -> tuple[str, ...]:
     """The names HQ answers at: the site host first, then the allowed hosts."""
 

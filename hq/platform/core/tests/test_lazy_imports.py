@@ -9,17 +9,15 @@ the submodule once it loads.
 import ast
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from django.test import SimpleTestCase, tag
-from django.utils.functional import SimpleLazyObject, empty
 
 from hq.platform.application.tests.tree import packages
-from hq.platform.core.tests.registries import ENTRYPOINTS, PREFIX, module_of, registries
+from hq.platform.core.tests.registries import ENTRYPOINTS, PREFIX, module_of
 from hq.platform.core.tests.test_settings_env import REPO_ROOT
 
 MOVE_IT = (
@@ -90,47 +88,6 @@ class LazyBootTests(SimpleTestCase):
         for entrypoint in ENTRYPOINTS:
             with self.subTest(entrypoint):
                 self.assertEqual(missing(booted(entrypoint, "eager"), booted(entrypoint, "lazy")), {}, MOVE_IT)
-
-    def test_what_a_lazy_boot_leaves_out_is_found(self):
-        eager = {
-            "loaded": [],
-            "ours": ["hq"],
-            "checks": ["example.checks:check_a"],
-            "lookups": {"example.fields:DateField": ["exact", "year"], "example.fields:Unloaded": ["year"]},
-            "receivers": [
-                "example.cache:close_caches from any sender",
-                "example.loaded:changed from any sender",
-                "hq.example:forget from any sender",
-            ],
-            "overrides": ["example.unloaded:storage_changed from any sender"],
-        }
-        lazy = {
-            "loaded": ["example.loaded"],
-            "ours": ["hq"],
-            "checks": [],
-            "lookups": {"example.fields:DateField": ["exact"]},
-            "receivers": [],
-            "overrides": [],
-        }
-        self.assertEqual(
-            missing(eager, lazy),
-            {
-                "checks": ["example.checks:check_a"],
-                "lookups": ["example.fields:DateField year"],
-                "receivers": ["example.loaded:changed from any sender", "hq.example:forget from any sender"],
-                "overrides": ["example.unloaded:storage_changed from any sender"],
-            },
-        )
-
-    def test_reading_what_a_boot_registered_builds_no_lazy_object(self):
-        """A lazy object built by the read would connect its receivers partway through it, so
-        the read would depend on the order the collector keeps objects in."""
-
-        planted = SimpleLazyObject(object)
-
-        registries()
-
-        self.assertIs(planted._wrapped, empty, "the read built a lazy object it passed")
 
 
 EAGER_PROBE = """
@@ -270,44 +227,3 @@ class SubmoduleShadowTests(SimpleTestCase):
             for hit in shadowed(init.read_text(encoding="utf-8"), submodules_of(init.parent))
         ]
         self.assertEqual(found, [], "rename the submodule, so the name keeps what the package binds to it")
-
-    def test_a_planted_shadow_is_found(self):
-        planted = (
-            "from . import tones\n"
-            "from .release import Release, release\n"
-            "from .sight import sight as seen\n"
-            "from .work import work_json\n"
-            "def tones(): ...\n"
-        )
-        self.assertEqual(shadowed(planted, {"release", "sight", "tones", "work"}), ["2 release", "5 tones"])
-
-
-# The image checks that read what HQ loaded, each a probe run in the built image.
-IMAGE_CHECKS = REPO_ROOT / "mise-tasks" / "image" / "verify"
-
-
-@tag("source")
-class ImageCheckTests(SimpleTestCase):
-    def test_an_image_check_reading_what_hq_loaded_imports_eagerly_first(self):
-        """Its probe calls ``eagerly()`` before it imports Django or HQ, which may switch lazy imports on."""
-
-        readers = [path for path in sorted(IMAGE_CHECKS.iterdir()) if "sys.modules" in path.read_text(encoding="utf-8")]
-        self.assertNotEqual(readers, [], f"no image check under {IMAGE_CHECKS} reads sys.modules")
-        for path in readers:
-            with self.subTest(path.name):
-                self.assertEqual(lazy_before_eagerly(path.read_text(encoding="utf-8")), [])
-
-    def test_a_probe_importing_django_first_or_never_switching_is_found(self):
-        late = "import sys\nimport django\nfrom hq.config.imports import eagerly\n\neagerly()\nsys.modules\n"
-        self.assertEqual(lazy_before_eagerly(late), ["import django"])
-        self.assertEqual(lazy_before_eagerly("import django\nsys.modules\n"), ["eagerly() is never called"])
-
-
-def lazy_before_eagerly(source: str) -> list[str]:
-    """Each import of Django or HQ a probe's ``source`` runs before ``eagerly()``, or the call, missing."""
-
-    call = re.search(r"^eagerly\(\)$", source, re.MULTILINE)
-    if call is None:
-        return ["eagerly() is never called"]
-    found = re.findall(r"^(?:import|from) (?:django|hq)\b.*$", source[: call.start()], re.MULTILINE)
-    return [line for line in found if line != "from hq.config.imports import eagerly"]

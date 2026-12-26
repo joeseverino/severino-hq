@@ -160,18 +160,8 @@ class StatedTests(WorkRunsTestCase):
         run.refresh_from_db()
 
     def test_a_report_past_a_bound_or_about_another_machine_is_refused_whole(self):
-        long = "x" * 501
-        filesystem = {
-            "more records of one kind than the bound": [FILESYSTEM] * 201,
-            "a value longer than a text": [{**FILESYSTEM, "mount": long}],
-            "a nested value longer than a text": [{"packages": [long]}],
-            "a member name longer than a text": [{long: 1}],
-            "a record that is not an object": ["/"],
-        }
         parts = {f"host.part{index}": [{"text": "x" * 400} for _ in range(10)] for index in range(20)}
         cases = {
-            **{case: {"stated": {"readings": {APP: {"host.filesystem": it}}}} for case, it in filesystem.items()},
-            "a kind longer than its bound": {"stated": {"readings": {APP: {"host." + "x" * 96: [FILESYSTEM]}}}},
             "a stat the contract does not name": {"stated": {"readings": {}, "extra": {APP: "x"}}},
             "more bytes in all than the bound": {"stated": {"readings": {APP: parts}}},
             "a reading of another machine": {

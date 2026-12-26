@@ -754,8 +754,8 @@ The example estate's values have the shapes and lengths real providers give
 (both tailnet addresses and a MagicDNS name per device, long image tags, a
 zone with many records), so a layout that holds there holds on real data.
 Each is invented or shared by every network:
-`hq/platform/core/tests/test_example_estate_values.py` fails on an address or
-host name outside the reserved and shared ranges it names.
+`lint:source-scans` fails on an address outside the ranges set aside for
+examples and shared by every network, and on a private host name.
 
 #### Engines and legs
 

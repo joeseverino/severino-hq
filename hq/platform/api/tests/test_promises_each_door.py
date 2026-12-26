@@ -19,6 +19,7 @@ from django.conf import settings
 from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
+from pydantic import Field
 
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.feeds import ADD
@@ -30,7 +31,7 @@ from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.application import agent_limits
 from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import run_capability
-from hq.platform.application.command_fields import Upload
+from hq.platform.application.command_fields import NonEmpty, RequiredText, Upload
 from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 from hq.platform.application.history import near
@@ -89,8 +90,6 @@ TASK = {
 # a supplied playbook's call is not in the committed document.
 FOLLOWS = ("describe_resources", "list_resource", "get_resource", "describe_capabilities")
 UNDOCUMENTED = (Api(documented=False), MCP, SDK)
-# A member no command declares, as a run's extra vars would be sent.
-EXTRA = "extra_vars"
 # The table a write looks its retry key up in.
 KEYS = IdempotencyRecord._meta.db_table
 
@@ -109,7 +108,10 @@ class AnUpdateKeepsTests(TestCase):
                         "project.update", {"name": "Renamed", "idempotency_key": "a"}, target="example-hq"
                     )
                     costed = door.capability(
-                        "asset.update", {"total_cost": "12.00", "idempotency_key": "b"}, target="example-box"
+                        "asset.update",
+                        # A field sent is set, even to its default.
+                        {"total_cost": "12.00", "business_use_percentage": 100, "idempotency_key": "b"},
+                        target="example-box",
                     )
 
                     self.assertTrue(renamed["ok"], renamed)
@@ -119,7 +121,7 @@ class AnUpdateKeepsTests(TestCase):
                     asset = Asset.objects.get(slug="example-box")
                     self.assertEqual(
                         (asset.total_cost, asset.item_name, asset.notes, asset.business_use_percentage),
-                        (Decimal("12.00"), "Example box", "Kept.", 40),
+                        (Decimal("12.00"), "Example box", "Kept.", 100),
                     )
 
     def test_a_call_is_refused_once_what_it_read_was_changed_and_runs_after_hq_only_observed_it(self):
@@ -404,33 +406,6 @@ class AutomationLoopTests(TestCase):
                 self.assertEqual(run.get("approved_by", ""), "")
 
 
-def _refused_members(answer):
-    """``answer``'s code, and the members it refuses as ones its command does not have."""
-
-    error = answer.get("error", {})
-    return error.get("code"), [each["loc"] for each in error.get("details", ()) if each["type"] == "extra_forbidden"]
-
-
-@override_settings(SEVERINO_SITE_HOST="hq.example.com")
-class ClosedCommandTests(TestCase):
-    """A command takes only the members it declares: a run's extra vars sent
-    beside them are refused, never dropped, and nothing runs."""
-
-    def setUp(self):
-        at_the_door(self)
-        self.supply = Supply(self, manifest())
-
-    def test_a_member_no_command_declares_is_refused_and_nothing_is_queued(self):
-        refused = ("invalid_input", [[EXTRA]])
-        for caller in (ASKER, OPERATOR):
-            for door in each_door(self, caller, doors=(*UNDOCUMENTED, SHELL)):
-                with door:
-                    answer = door.capability(RESTART_RUN, run_payload() | {EXTRA: {}, "idempotency_key": "k"})
-
-                    self.assertEqual(_refused_members(answer), refused, answer)
-                    self.assertFalse(ApprovalRequest.objects.exists() or OperationRequest.objects.exists())
-
-
 class ApprovedTests(TestCase):
     def setUp(self):
         at_the_door(self)
@@ -573,7 +548,8 @@ class ScopeTests(TestCase):
                     self.assertEqual((error["code"], "details" in error), (code, False), error)
 
 
-KEEP = "example.file.upload"
+KEEP, IMPORT = "example.file.upload", "example.document.import"
+DOCUMENT = Upload(max_bytes=1024 * 1024)
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,7 +557,20 @@ class ExampleKeep:
     file: Annotated[ReceiptFile, Upload(max_bytes=MAX_RECEIPT_BYTES)]
 
 
-def _kept(command: ExampleKeep, *, principal) -> dict:
+@dataclass(frozen=True, slots=True)
+class ExampleDocument:
+    name: RequiredText
+    content: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExampleImport:
+    """Shaped as an extension's import is: a list of documents, each a file."""
+
+    documents: Annotated[list[Annotated[ExampleDocument, DOCUMENT]], NonEmpty(), Field(max_length=2)]
+
+
+def _kept(command: ExampleKeep | ExampleImport, *, principal) -> dict:
     return {"ok": True}
 
 
@@ -595,8 +584,11 @@ class FileTests(TestCase):
 
     def setUp(self):
         at_the_door(self)
-        spec = CapabilitySpec(KEEP, "Keep an example file.", "remote_write", "write_projects", ExampleKeep, _kept)
-        graph = compile_integration_graph(capabilities=(spec,), resources=(), connections=())
+        specs = tuple(
+            CapabilitySpec(name, "Keep example files.", "remote_write", "write_projects", command, _kept)
+            for name, command in ((KEEP, ExampleKeep), (IMPORT, ExampleImport))
+        )
+        graph = compile_integration_graph(capabilities=specs, resources=(), connections=())
         self.enterContext(override_integration_graph(graph))
 
     def test_a_file_is_held_to_its_fields_limit_and_a_body_past_every_file_is_refused_unread(self):
@@ -611,6 +603,10 @@ class FileTests(TestCase):
                 said.add(over["error"]["message"])
         self.assertEqual(len(said), 1, said)
 
+        with patch.object(base64, "b64decode") as decode:
+            self.assertFalse(door.capability(KEEP, _file(MAX_RECEIPT_BYTES + 3) | {"idempotency_key": "d"})["ok"])
+        decode.assert_not_called()
+
         past = _file(MAX_RECEIPT_BYTES * 2)
         api = Client().post(
             f"/api/v2/capabilities/{KEEP}/",
@@ -621,6 +617,20 @@ class FileTests(TestCase):
         self.assertEqual((api.status_code, api.json()["error"]["code"]), (413, "request_too_large"))
         call = rpc("tools/call", name="execute_capability", arguments={"name": KEEP, "payload": past})
         self.assertEqual(async_to_sync(posting)(lambda post: post(WRITER, call)).status_code, 413)
+
+    def test_each_file_of_a_list_is_held_to_its_own_limit(self):
+        full = DOCUMENT.max_encoded
+        for door in each_door(self, WRITER, doors=UNDOCUMENTED):
+            with door:
+                within, over = (
+                    door.capability(IMPORT, {"documents": files, "idempotency_key": f"example-{len(files)}"})
+                    for files in (
+                        [{"name": "a.csv", "content": "A" * full}],
+                        [{"name": "a.csv", "content": "A" * (full + past)} for past in range(2)],
+                    )
+                )
+                self.assertTrue(within["ok"], str(within)[:500])
+                self.assertEqual(over["error"]["details"][0]["loc"], ["documents", 1], str(over)[:500])
 
 
 class WithheldTests(TestCase):
@@ -795,9 +805,11 @@ class WithheldTests(TestCase):
             (remove, "example-app", {}),
         )
         for asker in (ASKER, OPERATOR):
-            for door in each_door(self, asker):
+            for place, door in enumerate(each_door(self, asker)):
+                # Each case once for its asker, then one refused at every other door.
+                cases = refused[:1] if place else (*refused, *allowed)
                 with door:
-                    for number, (name, target, sent) in enumerate((*refused, *allowed)):
+                    for number, (name, target, sent) in enumerate(cases):
                         carried = {"target": target} if target else {}
                         with self.subTest(name=name, target=target, sent=sent):
                             answer = door.capability(name, {**sent, "idempotency_key": f"example-{number}"}, **carried)

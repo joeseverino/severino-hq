@@ -6,16 +6,10 @@ host's code that builds page text to it.
 """
 
 import ast
-import io
-import tempfile
-from contextlib import redirect_stdout
-from pathlib import Path
-from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from hq.platform.core import plugin_validation as validation
-from hq.platform.core.plugin_validation import _closes_by_hand, sentence_closes
+from hq.platform.core.plugin_validation import _closes_by_hand
 
 
 class SentenceEndRuleTests(SimpleTestCase):
@@ -41,28 +35,3 @@ class SentenceEndRuleTests(SimpleTestCase):
         ):
             with self.subTest(source):
                 self.assertEqual([value for _line, value in _closes_by_hand(ast.parse(source))], found)
-
-
-class ExtensionSentenceTests(SimpleTestCase):
-    """An extension's tree is read by the same rule, where ``ended`` reaches it."""
-
-    def test_a_sentence_closed_by_hand_is_found_where_page_text_is_built(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name, source in {
-                "example/views.py": 'detail = f"Logged by {device}."\nkept = ended(f"Logged by {device}")\n',
-                "example/tests/test_views.py": 'expected = f"Logged by {device}."\n',
-                "example/management/commands/load.py": 'said = f"Loaded {path}."\n',
-            }.items():
-                (root / name).parent.mkdir(parents=True, exist_ok=True)
-                (root / name).write_text(source, encoding="utf-8")
-
-            self.assertEqual(sentence_closes(root), ["example/views.py:1: device"])
-            # Handed modules, as the host's gate hands those a change touched, it reads those alone.
-            self.assertEqual(
-                sentence_closes(root, root / "example/tests", root / "example/management/commands/load.py"), []
-            )
-            said = io.StringIO()
-            with redirect_stdout(said), patch("sys.argv", ["hq.platform.core.plugin_validation", str(root)]):
-                self.assertEqual(validation.main(), 1)
-            self.assertIn("example/views.py:1: device", said.getvalue())

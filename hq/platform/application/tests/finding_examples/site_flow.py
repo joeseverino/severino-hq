@@ -16,7 +16,7 @@ from . import AT, NOW, Example, Examples, Raised, on
 _HELD, _BEFORE = {"caddyfile": "a" * 40, "sites": "a" * 40}, {"caddyfile": "b" * 40, "sites": "a" * 40}
 _UNREAD = {"file": "sites.caddy", "line": 3, "said": "line 3 of sites.caddy is not a site, a comment or empty"}
 _REFUSED = {"file": "Caddyfile", "line": 12, "said": "caddy adapt failed at line 12 of Caddyfile"}
-_OLDER = "install the receiver of release hq-edge-v7 or later"
+_OLDER = "install the receiver of release hq-edge-v8 or later"
 
 
 def site_server(

@@ -1211,10 +1211,24 @@ with two files:
   that takes `{args[0]}`, its name, and `{args[1]}`, its port, and stands above
   that line: Caddy knows a snippet only below where it is defined.
 - `sites.caddy`, a line for each site, `import app photos.example.com 2342`:
-  a snippet, a hostname, and a port of the server. A comment directly above a
+  a snippet, a hostname or a lone name of the home's own (`homelab`), and a
+  port. A comment directly above a
   line is that site's note, and moves and goes with it. Nothing else is
   accepted (`edge.ReadSites`), and the repository's lint asks the same of a
   folder before it merges: `hq-edge sites:check front-door/<machine>`.
+
+HQ knows three snippets by name, those any site may use:
+
+| Snippet | Who can open it | Its certificate |
+| --- | --- | --- |
+| `app` | anyone who can reach it | the pair HQ installs |
+| `home` | anyone who can reach it | one of the name's own, which the server keeps |
+| `signed_in` | only people who sign in | the pair HQ installs |
+
+For a new name HQ picks `app` where a certificate it manages covers the name,
+else `home` where the server has it. Any other snippet is made for the sites
+whose lines have it, by hand first: it takes the same two arguments, its site
+keeps it through every change, and no other site is offered it.
 
 It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
@@ -1247,6 +1261,10 @@ HQ commits that line, merges it once the repository's check passes, and has the
 server read the default branch for itself. Where git holds the site another way
 by then, nothing is written and the run says so. One change of a name is made
 at a time, and what a change leaves out (a snippet, a note) stays as git has it.
+A change of a site's name is one change too: the new name takes the old one's
+line and is given its DNS name, the old DNS record goes once the server serves
+the new name, and pins of it follow. The names HQ and its sign-in are reached at
+are never given up, by a removal or another name.
 
 The server installs both files in `/opt/apps/caddy/front-door`,
 reloads Caddy and asks every name through it,
@@ -1262,7 +1280,9 @@ A name follows its line. Once the server serves a site, HQ writes its DNS name
 where it writes names in that domain, whichever way the line came to git. A
 name that leads to another address now is said in the change before it is
 approved, as is one HQ does not write, with where to point it. A removal takes
-the line out first, and the name once the server serves the site no more. Undo
+the line out first, and the name once the server serves the site no more. A
+name HQ keeps a DNS record of that leads to a server with no site for it is
+removed the same way, with no line to take. Undo
 puts the line back as it was, and gives a name the publish moved its former
 address. Remove, and the Undo of a site that was new, ask first.
 

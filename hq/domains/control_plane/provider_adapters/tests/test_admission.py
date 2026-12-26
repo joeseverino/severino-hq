@@ -11,7 +11,6 @@ from unittest import mock
 from django.test import SimpleTestCase
 
 from hq.domains.control_plane import provider_adapters as admission, providers
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.connection_shapes import API_TOKEN, LOGIN
 from hq.domains.control_plane.inbound_spec import InboundSpec
 from hq.domains.control_plane.observations import admitted
@@ -42,9 +41,6 @@ class ConnectionAdmissionTests(SimpleTestCase):
         self.assertIs(found["example_api"], EXAMPLE)
         self.assertEqual(list(found)[: len(CONNECTIONS)], list(CONNECTIONS))
 
-    def test_a_module_outside_admission_brings_nothing(self):
-        self.assertNotIn("example_api", CONNECTIONS)
-
     def test_one_provider_is_declared_once(self):
         first = SimpleNamespace(CONNECTIONS={"example_api": EXAMPLE})
         second = SimpleNamespace(CONNECTIONS={"example_api": ConnectionKind("Other", "coarse", LOGIN)})
@@ -67,9 +63,6 @@ class ConnectionAdmissionTests(SimpleTestCase):
         self.assertEqual(uses["example_ca"], ("example.certificate",))
         self.assertEqual(uses["example_api"], ())
 
-    def test_the_connection_table_is_what_the_modules_declare(self):
-        self.assertEqual(dict(CONNECTION_KINDS), CONNECTIONS)
-
 
 class RecordAdmissionTests(SimpleTestCase):
     def test_a_kind_names_a_record_exactly_when_a_sweep_reads_it(self):
@@ -86,22 +79,6 @@ class RecordAdmissionTests(SimpleTestCase):
 
 
 class InboundAdmissionTests(SimpleTestCase):
-    def test_an_admitted_module_brings_its_events(self):
-        declared = events()
-        module = SimpleNamespace(INBOUND={"example_api": declared})
-
-        found = admission.admitted((*ADMITTED, module), "INBOUND")
-
-        self.assertIs(found["example_api"], declared)
-        self.assertNotIn("example_api", admission.INBOUND)
-
-    def test_one_providers_events_are_declared_once(self):
-        first = SimpleNamespace(INBOUND={"example_api": events()})
-        second = SimpleNamespace(INBOUND={"example_api": events("example.other")})
-
-        with self.assertRaisesRegex(ValueError, "example_api"):
-            admission.admitted((first, second), "INBOUND")
-
     def test_every_event_makes_due_a_reading_hq_names_and_stores_or_reads_itself(self):
         from hq.platform.application.entity_links import kind_label
         from hq.platform.application.outbound_work import reader_of

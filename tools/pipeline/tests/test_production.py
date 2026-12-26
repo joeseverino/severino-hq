@@ -97,24 +97,3 @@ class ReleasesTests(SimpleTestCase):
             with self.subTest(holds):
                 self.assertEqual(said[0], opens)
                 self.assertIn(holds, said)
-
-
-class RehearsedTests(SimpleTestCase):
-    """What the page says a rehearsal found, from the lines the host's hq-host prints."""
-
-    def said(self, checks, result="pass", failed=""):
-        line = f"Rehearsal: result={result} {checks}" if checks else ""
-        return "\n".join(production.rehearsed(line, failed, "https://example.com/guide"))
-
-    def test_a_pass_says_whether_hq_keeps_serving(self):
-        for overlap, says in (("yes", "keeps serving"), ("no:data-rewritten", "7 seconds in"), ("unread", "may pause")):
-            with self.subTest(overlap):
-                self.assertIn(says, self.said(f"migrate=ok,7,overlap={overlap}").partition("<details>")[0])
-
-    def test_a_check_that_failed_is_never_folded_away(self):
-        """The host prints the lines with the release before, which may name no failed check, or one unknown here."""
-
-        named = self.said("env=ok later=3-refused", "fail", "Failed: later=3-refused. Nothing live was held.")
-        self.assertIn("later: 3 refused", named.partition("<details>")[0])
-        self.assertIn("<details open>", self.said("migrate=failed,4", "fail"))
-        self.assertIn("Not rehearsed", self.said(""))

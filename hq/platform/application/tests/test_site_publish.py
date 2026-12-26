@@ -15,21 +15,32 @@ from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors, site_steps
-from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, LAN
+from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, HOME_NAME, HQ, LAN, MACHINE, SIGN_IN
 from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.example_estate.testing import sign_in
 from hq.platform.core.example_estate.work import APPS
+from hq.platform.core.models import Pin
 from hq.platform.core.testing import declare
 
+from ..action_links import Press
 from ..plugin_testing import form_keyed
 from ..record_errors import HostRefusal
 from ..report_testing import refused_part
 from ..resource_operations import end
 from ..run_outcome import OUTCOME, Ending, ended_as
 from ..security import internal_principal
-from ..site_flow import SITE, putting
-from ..site_publish import AGAIN, PublishCommand, RemoveSiteCommand, folders_moved, planned, waits_on
-from ..site_servers import Behind, Reason, site_servers
+from ..site_flow import SITE, putting, site_presses
+from ..site_publish import (
+    AGAIN,
+    PUBLISH,
+    REMOVE,
+    PublishCommand,
+    RemoveSiteCommand,
+    folders_moved,
+    planned,
+    waits_on,
+)
+from ..site_servers import Behind, Reason, leads_to, site_servers
 from ..work_runs import call_work
 from ..workflow_pages import workflow_page
 
@@ -136,6 +147,103 @@ class SitePublishTests(TestCase):
                 said = {each["title"]: each.get("note", "") for each in self.site().steps}
                 self.assertEqual(elsewhere in said.get("DNS name", ""), leads == elsewhere)
 
+    def test_a_renamed_site_takes_its_dns_name_and_pins_with_it_and_undo_gives_them_back(self):
+        old, new = site_steps.SITE, "watch.example.com"
+        with self.sites.holding("site-done") as owner:
+            for name in (new, old):
+                Pin.objects.filter(target_key=name).delete()
+            Pin.objects.create(user=owner, target_kind="service", target_key=old)
+            stood = site_servers()[EDGE].site(old)
+            renamed = {**stood, "name": new}
+            sends = {"hostname": new, "renames": old, "server": EDGE, "upstream": stood["upstream"]}
+            for now, press in ((renamed, None), (stood, "undo")):
+                if press is None:
+                    self.pressed(Press(PUBLISH, given=sends, variant=AGAIN), owner)
+                else:
+                    self.pressed(SITE.once_ended(self.site(new)), owner)
+                was = stood if press is None else renamed
+                asked = self.queued()
+                self.assertEqual((asked.input["was"], asked.input["now"]), (was, now))
+                doors.settled(_LOAD, _applied(EDGE_NAME, now["name"]))
+                self.assertCountEqual(self.waiting(), [_NAME, _NAME_GONE])
+                doors.settled(_NAME, {})
+                doors.settled(_NAME_GONE, {})
+                self.assertEqual(
+                    {name: leads_to(name) is not None for name in (old, new)},
+                    {old: now["name"] == old, new: now["name"] == new},
+                )
+                pinned = Pin.objects.get(user=owner, target_kind="service", target_key__in=(old, new))
+                self.assertEqual(pinned.target_key, now["name"])
+                self.swept(sites=[now], files=_MOVED, holds=_MOVED)
+
+    def test_a_site_is_served_by_the_snippet_that_has_a_certificate_for_its_name(self):
+        """And by one made for it, which no other is given, whatever else of it changes."""
+
+        def snippet(name, **said):
+            return planned(PublishCommand(name, "9000", MACHINE, **said)).now["snippet"]
+
+        with self.sites.holding("site-done"):
+            self.assertEqual(snippet("new.example.com"), "app")
+            self.assertEqual(snippet("new.example.com", snippet="home"), "app")
+            self.assertEqual(snippet("attic"), "home")
+            self.assertEqual(snippet("attic", renames=HOME_NAME), "home")
+            self.assertEqual(snippet("attic.example.com", renames=HOME_NAME), "app")
+            self.assertEqual(snippet("attic", snippet="signed_in"), "signed_in")
+            self.assertEqual(snippet(HQ), "hq")
+            with self.assertRaises(HostRefusal):
+                snippet("new.example.com", snippet="hq")
+
+    def test_a_change_says_what_it_is_known_to_end_in(self):
+        with self.sites.holding("site-done"):
+            for name, says in ((HOME_NAME, 0), ("new.example.com", 0), ("attic", 1), ("attic.example.org", 1)):
+                with self.subTest(name=name):
+                    self.assertEqual(len(planned(PublishCommand(name, "9000", MACHINE)).warnings), says)
+
+    def test_hqs_own_name_and_its_sign_ins_are_never_given_up(self):
+        with self.sites.holding("site-done"):
+            for name in (HQ, SIGN_IN):
+                for command in (RemoveSiteCommand(name), PublishCommand("new.example.com", "9000", renames=name)):
+                    with (
+                        self.subTest(name=name, command=type(command).__name__),
+                        self.settings(SEVERINO_SITE_HOST=HQ, OIDC_ISSUER=f"https://{SIGN_IN}"),
+                        self.assertRaisesMessage(HostRefusal, "keeps it"),
+                    ):
+                        planned(command)
+
+    def test_every_name_with_a_line_or_a_record_nothing_serves_offers_what_may_be_done(self):
+        def offered(name):
+            return [press.capability for press in site_presses(name)]
+
+        with self.sites.holding("site-done") as owner:
+            for server in site_servers().values():
+                for site in server.sites:
+                    self.assertEqual(offered(site["name"]), [PUBLISH, REMOVE])
+            self.assertEqual(offered(_HAND), [])
+            declare("left-dns", "adguard.rewrite", {"domain": _HAND, "answer": LAN})
+            self.assertEqual(offered(_HAND), [REMOVE])
+            self.pressed(site_presses(_HAND)[0], owner)
+            doors.settled(_LOAD, _applied(HQ))
+            self.assertEqual(self.waiting(), [_NAME_GONE])
+
+    def test_a_record_of_a_name_another_text_serves_is_not_removed(self):
+        with self.sites.holding("site-done"):
+            declare("left-dns", "adguard.rewrite", {"domain": _HAND, "answer": LAN})
+            amend("caddy.route", {"connection_ref": MACHINE, "domain": _HAND})
+            self.assertEqual(site_presses(_HAND), ())
+            with self.assertRaises(HostRefusal):
+                planned(RemoveSiteCommand(_HAND))
+
+    def test_a_site_on_another_machine_takes_a_port_there_and_a_note_says_what_it_refuses(self):
+        with self.sites.holding("site-done") as owner:
+            sign_in(self.client, owner)
+            amend("caddy.route", change={"upstream": "100.101.102.106:3000"}, domain="git.example.com")
+            form = reverse("control_plane:site_publish")
+            there = {"hostname": "git.example.com", "renames": "git.example.com"}
+            self.assertContains(self.client.get(form, there, secure=True), f"Port on {EDGE}")
+            for note, count in (("Kept", 0), ("{old}", 1)):
+                page = self.client.get(form, {**there, "note": note}, secure=True)
+                self.assertContains(page, "without braces", count=count)
+
     def test_a_second_change_of_a_name_is_refused_while_the_first_is_not_over(self):
         with self.sites.holding("site-going"):
             for second in (PublishCommand(site_steps.SITE, "9000", EDGE), RemoveSiteCommand(site_steps.SITE, EDGE)):
@@ -152,7 +260,7 @@ class SitePublishTests(TestCase):
     def test_a_change_of_nothing_is_not_sent(self):
         with self.sites.holding("site-done") as owner:
             sign_in(self.client, owner)
-            stood = {"hostname": site_steps.SITE}
+            stood = {"hostname": site_steps.SITE, "renames": site_steps.SITE}
             for said, nothing in ((stood, 1), ({**stood, "note": "Moved"}, 0)):
                 page = self.client.get(reverse("control_plane:site_publish"), said, secure=True)
                 self.assertContains(page, 'data-fragment-asks="nothing"', count=nothing)

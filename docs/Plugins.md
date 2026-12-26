@@ -1191,7 +1191,8 @@ declares no `verb`.
 
 Work only HQ starts is declared with `offered=False`: no capability,
 control or route offers it, so its `effect` and `required_capability` go
-unread. The host declares its own background work this way, and only that
+unread, and it is refused unless it says what starts it: an `every`, the
+readings it `reads` or `due_at_start`. The host declares its own background work this way, and only that
 work is what a host unit may ask for by name.
 
 An extension ships no systemd unit for this, and the host removes any

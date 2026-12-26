@@ -34204,8 +34204,16 @@
                   }
                 ],
                 "default": null,
-                "description": "Kept above its line in git. Plain letters, digits and marks, without {, |, } or ~. Null keeps the note there, and empty removes it.",
+                "description": "Kept above its line in git, in plain letters, digits and marks, without {, |, } or ~. Null keeps the note there, and empty removes it.",
                 "title": "Note"
+              },
+              "renames": {
+                "default": "",
+                "description": "The name its site has now. `hostname` takes its place: its line, its DNS record and everyone's pins of it. Empty for none.",
+                "maxLength": 253,
+                "pattern": "^(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?)?$",
+                "title": "Name now",
+                "type": "string"
               },
               "server": {
                 "$ref": "#/components/schemas/ServerName",
@@ -34223,7 +34231,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The snippet of the server's Caddyfile that serves it: `app` forwards it as it is, and `signed_in`, where the server has it, asks for sign-in first. Null keeps the one it has, and is `app` for a name nothing serves yet, or the one snippet its server has. One it lacks is refused with the ones it has.",
+                "description": "The snippet of the server's Caddyfile that serves it: `app` lets in anyone who can reach it, and `signed_in`, where the server has it, asks for sign-in first. `home` lets in whom `app` does, for a name no certificate HQ manages covers, and HQ picks between the two. Null keeps who may open it now, and is anyone for a new name. Any other snippet is made for the site that has it, and no other may ask for it.",
                 "title": "Who can open it"
               },
               "undoes": {
@@ -34876,7 +34884,7 @@
           "app.example.com"
         ],
         "maxLength": 253,
-        "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
+        "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
         "title": "Hostname",
         "type": "string"
       },

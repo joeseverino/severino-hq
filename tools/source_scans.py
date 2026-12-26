@@ -11,6 +11,7 @@ import subprocess
 import sys
 from contextlib import suppress
 from functools import cache
+from ipaddress import AddressValueError, IPv6Address
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,11 @@ RESERVED = re.compile(
     r"1\.1\.1\.1|8\.8\.8\.8)"
 )
 ADDRESS = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
+# A public IPv6 address, less the range set aside for documentation.
+ADDRESS_V6 = re.compile(
+    r"(?<![\w:.])(?!2001:0?db8:)[23][0-9a-f]{3}:[0-9a-f:]*:[0-9a-f]*(?![\w:])",
+    re.IGNORECASE,
+)
 # Long enough to be key material: a real ed25519 public key is 68 base64
 # characters, and a fixture's short stand-in passes.
 HOST_KEY = re.compile(r"ssh-(?:ed25519|rsa) AAAA[A-Za-z0-9+/]{32,}")
@@ -66,6 +72,14 @@ def deployment_terms() -> tuple[tuple[str, ...], tuple[str, ...]]:
     return published, tuple(line for line in lines if not line.startswith("!"))
 
 
+def is_ipv6(text: str) -> bool:
+    try:
+        IPv6Address(text)
+    except AddressValueError:
+        return False
+    return True
+
+
 def endpoint_findings(text: str) -> list[tuple[int, str]]:
     """(line, what) for each reachable endpoint ``text`` names: an address, a host key, a private host or a term."""
 
@@ -80,6 +94,7 @@ def endpoint_findings(text: str) -> list[tuple[int, str]]:
         and text[max(0, match.start() - 8) : match.start()] != "section-"
         and not RESERVED.match(match.group())
     ]
+    found += [(at(match.start()), match.group()) for match in ADDRESS_V6.finditer(text) if is_ipv6(match.group())]
     found += [(at(match.start()), "ssh host key") for match in HOST_KEY.finditer(text)]
     found += [(at(match.start()), match.group()) for match in PRIVATE_HOST.finditer(text)]
     published, terms = deployment_terms()

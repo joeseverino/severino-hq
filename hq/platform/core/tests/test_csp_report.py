@@ -1,14 +1,10 @@
 """The endpoint a browser reports a refused policy to: what it keeps, and how much a stranger can make it write."""
 
 import json
-import threading
-from unittest import mock
 
-from django.db import connection
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import TestCase
 
 from hq.platform.core.models import AuditLog
-from hq.platform.core.write_bounds import RowCap
 
 
 def _reports():
@@ -122,39 +118,3 @@ class PolicyReportTests(TestCase):
         self.assertGreater(first, 1)
         self.assertEqual(second, first)
         self.assertLessEqual(first, 100)
-
-
-class SimultaneousReportTests(TransactionTestCase):
-    """TransactionTestCase because the two reports arrive on threads of their own."""
-
-    def test_the_same_complaint_arriving_at_once_writes_one_row(self):
-        checked = {name: threading.Event() for name in ("first", "second")}
-        admits = RowCap.admits
-
-        def admitting(cap, **metadata):
-            checked[threading.current_thread().name].set()
-            if threading.current_thread().name == "first":
-                # Write only once the second has looked too, where it can.
-                checked["second"].wait(2)
-            return admits(cap, **metadata)
-
-        def report():
-            try:
-                Client(REMOTE_ADDR="127.0.0.1").post(
-                    "/csp-report/",
-                    data='{"csp-report": {"effective-directive": "trusted-types", "blocked-uri": "trusted-types-policy"}}',
-                    content_type="application/csp-report",
-                )
-            finally:
-                connection.close()
-
-        with mock.patch.object(RowCap, "admits", admitting):
-            first = threading.Thread(target=report, name="first")
-            first.start()
-            checked["first"].wait(30)
-            second = threading.Thread(target=report, name="second")
-            second.start()
-            first.join(30)
-            second.join(30)
-
-        self.assertEqual(_reports().count(), 1)

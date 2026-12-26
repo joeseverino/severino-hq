@@ -543,8 +543,9 @@ STATES = (
         branches=[held_branch("ghcr.io/example/app", "v2.0.0"), held_branch("ghcr.io/example/app")],
         raises=(Raised(APP, presses=(OPEN_PR,)),),
     ),
-    # A release Renovate offers nothing for, or holds a branch of another image for, is no update.
-    update(compose=["compose/app/compose.yaml"], raises=()),
+    # A release Renovate offers nothing for, or holds a branch of another image for, is no update,
+    # and a file under another of Compose's own names is still the one the app runs from.
+    update(compose=["compose/app/docker-compose.yml"], raises=()),
     update(compose=["compose/app/compose.yaml"], branches=[held_branch("ghcr.io/example/cache")], raises=()),
     # Its pull request closed since the read, as its event says: nothing offers it.
     update(
@@ -559,13 +560,13 @@ STATES = (
     ),
     # Where HQ can't match the repository's files to what runs, it says so.
     update(
-        compose=["compose/app/docker-compose.yml"],
+        compose=["compose/app/compose.box.yaml"],
         raises=(
             Raised(
                 APP,
                 steps=(
                     Do(
-                        f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
+                        f"It holds compose/app/compose.box.yaml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
                         label="Match its Compose files",
                     ),
                 ),

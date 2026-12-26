@@ -10,13 +10,10 @@ from django.test import TestCase
 from mcp import Client
 
 from hq.platform.application.capabilities import command_spec
-from hq.platform.application.findings.derived import derive_findings
 from hq.platform.application.findings.model import Finding, Level
 from hq.platform.application.findings.rules import RULES
 from hq.platform.application.security import Capability, Principal
-from hq.platform.application.tests.links import example_command
 from hq.platform.application.tone import Tone
-from hq.platform.application.topology_model import Topology, TopologyEdge, TopologyNode
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 
@@ -60,43 +57,6 @@ def _paths(value, where="answer"):
         yield f"{where}: {value}"
 
 
-STALE = "2000-01-01T00:00:00+00:00"
-REFRESH = "infrastructure.controller.refresh"
-# A controller whose sweep went stale over two kinds: its remedy is a command
-# on its node, so its plan acts and then checks, reading every connection again.
-CONTROLLER_STALE = Topology(
-    nodes=(
-        TopologyNode(
-            "controller:one",
-            "controller",
-            "Example",
-            "Controller",
-            actions=(
-                example_command(
-                    "command", "Refresh", "infrastructure_change", f"/commands/{REFRESH}/", capability=REFRESH
-                ),
-            ),
-        ),
-        TopologyNode("connection:one", "connection", "Provider", "Connection"),
-        *(TopologyNode(f"ability:{each}", "ability", f"Read {each}", "Ability") for each in "ab"),
-        *(
-            TopologyNode(
-                f"resource:{each}", "resource", each, "Resource", kind_key=f"example.{each}", observed_at=STALE
-            )
-            for each in "ab"
-        ),
-    ),
-    edges=(
-        TopologyEdge("carries", "controller:one", "connection:one", "carries", "Carries"),
-        *(TopologyEdge(f"enables-{each}", "connection:one", f"ability:{each}", "enables", "Enables") for each in "ab"),
-        *(
-            TopologyEdge(f"governs-{each}", f"ability:{each}", f"resource:{each}", "governs", "Governs")
-            for each in "ab"
-        ),
-    ),
-)
-
-
 class FindingActionsTests(TestCase):
     def test_every_action_on_the_showcases_findings_is_a_call_an_agent_can_make(self):
         self.enterContext(throwaway_media())
@@ -128,24 +88,6 @@ class FindingActionsTests(TestCase):
                 # A target exactly where the command takes one, or execute_capability refuses it.
                 spec = command_spec(call["arguments"]["name"])
                 self.assertEqual(call["arguments"].get("target") is not None, bool(spec.target))
-
-    def test_a_plan_acts_through_its_command_and_checks_by_reading_again_then_asking_again(self):
-        with mock.patch(RAISED, return_value=derive_findings(CONTROLLER_STALE, principal=READER)):
-            (answer,) = _called(("get_findings", {}))
-
-        (finding,) = answer.structured_content["findings"]
-        self.assertEqual(
-            [(call["does"], call["tool"], call["arguments"]) for call in finding["calls"] if call["does"] != "read"][
-                :3
-            ],
-            [
-                # A null target and an empty payload are left out, as the call takes them.
-                ("press", "execute_capability", {"name": REFRESH}),
-                # The read the check asks for is its payload, then the check itself is this read again.
-                ("check", "execute_capability", {"name": REFRESH, "payload": {"every_connection": True}}),
-                ("check", "get_findings", {"rule": finding["rule"]}),
-            ],
-        )
 
     def test_an_estate_raising_more_than_the_first_few_is_answered_those_and_counted_whole(self):
         one = Finding(

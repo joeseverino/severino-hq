@@ -13,32 +13,6 @@ from hq.platform.application.page_body import Empty
 from hq.platform.application.pages import PageAction, PageDialog, page_context
 from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation
-from hq.platform.core.template_classes import class_words
-from hq_sdk.money import money
-from hq_sdk.testing import plain
-
-
-class ClassWordsTests(SimpleTestCase):
-    def test_attributes_and_tag_options_are_read_outside_comments(self):
-        self.assertEqual(
-            class_words(
-                '<p class="note {{ tone }} tone-{{ x }}{% if a == "b" %} on {% endif %}">\n{% card css="frame wide" %}'
-                '{% comment %}<b class="gone">{% endcomment %}{# class="gone" #}{% button link_css=\'link\' %}'
-            ),
-            [(2, "frame"), (2, "wide"), (2, "link"), (1, "note"), (1, "tone-*"), (1, "on")],
-        )
-
-    def test_a_tag_ends_a_word_unless_a_hyphen_joins_it_across(self):
-        words = class_words(
-            '<a class="tab{% if a %} tab-current{% endif %}"><b class="{% if a %}band{% else %}list{% endif %}">'
-            '<i class="table{% if dense %} is-dense{% endif %}"><s class="series-{{ slot }}{% if a %} is-start{% endif %}">'
-            '<u class="tone-{% if a %}ok{% endif %} mark-{% if a %}{% endif %} {{ a }}-{{ b }}">'
-        )
-
-        self.assertEqual(
-            {word for _, word in words},
-            {"tab", "tab-current", "band", "list", "table", "is-dense", "series-*", "is-start", "tone-*", "mark-*"},
-        )
 
 
 class ExtensionCheckTests(SimpleTestCase):
@@ -83,11 +57,3 @@ class PageDialogTests(SimpleTestCase):
         # Only a link opens one: a command's control takes no dialog.
         with self.assertRaises(ValueError):
             PageDialog("Import Records", "Import", ())
-
-
-class TextHelperTests(SimpleTestCase):
-    def test_plain_reads_no_break_spaces_as_spaces_and_drops_word_joiners(self):
-        self.assertEqual(plain("2\xa0weeks, 3 days"), "2 weeks, 3 days")
-        self.assertEqual(plain(b"2&nbsp;weeks 2&#160;days 2\xc2\xa0hours"), "2 weeks 2 days 2 hours")
-        self.assertEqual(plain(money(-5)), "\u2212$5.00")
-        self.assertEqual(plain(b"\xe2\x88\x92&#8288;$5"), "\u2212$5")

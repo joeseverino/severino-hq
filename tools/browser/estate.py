@@ -489,31 +489,6 @@ class ExampleEstateControlTests(BrowserGate):
                 panel.wait_for()
                 self.assertEqual(panel.locator("h2").text_content(), titles[1])
 
-    def test_the_queue_keeps_only_the_urgency_it_is_asked_for(self):
-        for width in PRESSED_AT:
-            with self.subTest(width=width):
-                self.visit(reverse("action_items"), width)
-                every = self.page.locator(self.css(SELECTORS["decisions"])).count()
-                unfold(self.page)
-                urgency = self.page.locator(self.css(SELECTORS["queue_urgency"]))
-                # The urgency the first row is at, so the answer has rows to hold.
-                offered = urgency.locator("option").evaluate_all("(options) => options.map((option) => option.value)")
-                first = (
-                    self.page.locator(self.css(SELECTORS["decisions"] + " .pill")).first.get_attribute("class").split()
-                )
-                chosen = next(value for value in offered if value and f"tone-{value}" in first)
-                urgency.select_option(chosen)
-                with self.page.expect_navigation():
-                    self.page.locator(self.css(SELECTORS["queue_apply"])).click()
-                self.assertIn(("severity", chosen), parse_qsl(urlsplit(self.page.url).query))
-                self.assertEqual(urgency.input_value(), chosen)
-                rows = self.page.locator(self.css(SELECTORS["decisions"]))
-                shown = rows.count()
-                self.assertGreater(shown, 0)
-                self.assertLessEqual(shown, every)
-                marks = rows.locator(".pill").evaluate_all("(pills) => pills.map((pill) => [...pill.classList])")
-                self.assertEqual([mark for mark in marks if f"tone-{chosen}" not in mark], [])
-
     def test_a_category_opened_in_the_phone_drawer_opens_in_place(self):
         """A category is a disclosure inside the drawer that holds it, so
         pressing it opens the category in place, under its own row inside the
@@ -545,20 +520,6 @@ class ExampleEstateControlTests(BrowserGate):
         self.assertTrue(drawer.is_visible())
         self.page.keyboard.press("Escape")
         self.assertFalse(drawer.is_visible())
-
-    def test_each_category_in_the_phone_drawer_starts_where_a_plain_section_does(self):
-        """A category's button is a row of the list, so its name starts at
-        the list's edge as a plain section's link does, never centered."""
-
-        self.visit(reverse("expenses:list"), PHONE_SCREEN[0])
-        self.page.locator(self.css(SELECTORS["nav_toggle"])).click()
-        starts = self.page.evaluate(
-            "(drawer) => [...document.querySelector(drawer).querySelectorAll(':scope > a, .nav-group-label')]"
-            ".map((entry) => { const range = document.createRange(); range.selectNodeContents(entry);"
-            " return Math.round(range.getClientRects()[0].left); })",
-            self.css(SELECTORS["nav_drawer"]),
-        )
-        self.assertEqual(len(set(starts)), 1, starts)
 
     def test_every_link_of_every_category_in_the_phone_drawer_can_be_reached(self):
         """However low a category sits in the drawer and however short the

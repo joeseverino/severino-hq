@@ -185,6 +185,16 @@ def replace(user, target_kind: str, keys) -> None:
     )
 
 
+def follow(name: str, to: str) -> None:
+    """Everyone's pins of the service ``name``, and of its site on their
+    dashboard, are of ``to`` from now on, in the place they had."""
+
+    for kind, key in ((SERVICE, "{}"), (DASHBOARD_LINK, "https://{}")):
+        there = Pin.objects.filter(target_kind=kind, target_key=key.format(to))
+        pins = Pin.objects.filter(target_kind=kind, target_key=key.format(name))
+        pins.exclude(user__in=there.values("user")).update(target_key=key.format(to))
+
+
 def _audit(user, message: str, **metadata: Any) -> None:
     record_operation(AUDIT_LABEL, message, metadata=metadata, user=user)
 

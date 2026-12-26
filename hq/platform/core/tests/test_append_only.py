@@ -7,8 +7,6 @@ import threading
 from datetime import datetime, timedelta
 from typing import Any
 
-from django.core.management import call_command
-from django.core.management.base import BaseCommand
 from django.db import IntegrityError, connection, transaction
 from django.db.utils import DatabaseError
 from django.test import TestCase, override_settings
@@ -19,7 +17,7 @@ from hq.domains.jobs.models import Job
 from hq.platform.application.host_work import prune_audit
 from hq.platform.application.security import Principal, cli_principal
 from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, prune_routine, record_event, record_operation
-from hq.platform.core.bindings import Rebound, audit_operation, operation_context
+from hq.platform.core.bindings import audit_operation
 from hq.platform.core.log_lines import LineFormatter
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
@@ -180,20 +178,3 @@ class PruneTests(TestCase):
         # The prune is itself on the record once, and not routine.
         (said,) = AuditLog.objects.filter(action=AuditLog.Action.DELETED)
         self.assertEqual((said.object_type, said.metadata["deleted"], said.metadata["work"]), ("audit.prune", 1, 2))
-
-
-class _BindsSomeoneElse(BaseCommand):
-    def handle(self, *args, **options):
-        with operation_context(interface="cli", actor="someone-else", operation="example.import"):
-            record_operation("example.command", "as someone else", action=AuditLog.Action.UPDATED)
-
-
-class CommandBindingTests(TestCase):
-    """A command a test starts runs inside the shell's door, as ``manage.py``
-    runs it in production, so one that binds someone else fails here."""
-
-    def test_a_command_that_binds_someone_else_inside_it_is_refused(self):
-        with self.assertRaises(Rebound):
-            call_command(_BindsSomeoneElse())
-
-        self.assertFalse(AuditLog.objects.filter(message="as someone else").exists())

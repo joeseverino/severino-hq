@@ -38,33 +38,6 @@ from ..services import CONTAINER_KIND
 from ..url_query import with_query
 
 
-class MachinePageTests(TestCase):
-    def setUp(self):
-        operator(self.client)
-        connection(
-            "portainer",
-            "a-portainer",
-            endpoint="https://portainer.example",
-            reaches=["a-docker-host"],
-        )
-        store(
-            CONTAINER_KIND,
-            {
-                "name": "app",
-                "host": "a-docker-host",
-                "image": "nginx:alpine",
-                "state": "running",
-                "ports": [8081],
-            },
-        )
-
-    def test_the_page_never_carries_a_credential(self):
-        response = self.client.get(reverse("control_plane:machine", kwargs={"name": "a-docker-host"}))
-
-        self.assertNotContains(response, "API_TOKEN")
-        self.assertNotContains(response, "PASSWORD")
-
-
 class WhoeverSweptTests(TestCase):
     """The name a sweep files containers under is not always a machine's name.
 

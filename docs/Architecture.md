@@ -1307,7 +1307,7 @@ Three verbs exist beyond reconciliation:
 | Verb | What it does | Why |
 |---|---|---|
 | **Delete** | removes the record at the provider, and only then lets HQ forget its declaration | dropping the row alone would abandon the record |
-| **Rename** | works because the contract carries what the provider was last seen holding | without it a changed hostname would create a second record beside the one it meant to move |
+| **Rename** | works where the provider keeps an id of its own, which the contract carries as last seen | without one another name is another record, so the kind holds that field fixed (`fixed_fields`) |
 | **Adopt** | writes a record the provider holds into a new declaration with its live settings | the first reconciliation after adopting changes nothing |
 
 Two surfaces read those declarations and store nothing:

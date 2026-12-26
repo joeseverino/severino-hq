@@ -1,22 +1,6 @@
-"""Drift guards for the shared frontmatter schema.
+"""A document's record offers the canonical frontmatter's choices, and lists the documents beside it."""
 
-The MCP's schema.py is canonical; HQ commits its JSON emission as schema.json
-and validates the manifest against it. These tests make divergence fail loudly:
-
-- ``test_model_choices_cover_canonical_schema``: the DocumentationRecord choice
-  members (HQ's symbolic API + admin labels) must cover exactly the canonical
-  value sets. Runs everywhere; catches a model that lags the schema.
-- ``test_committed_schema_matches_mcp``: the committed schema.json must equal
-  the installed MCP's current emission. Skipped where the MCP CLI isn't present
-  (e.g. HQ's own container/CI); enforced on the dev machine and tools CI, where
-  schema changes are actually authored.
-"""
-
-import json
-import shutil
-import subprocess
-
-from django.test import SimpleTestCase, TestCase, tag
+from django.test import SimpleTestCase, TestCase
 
 from hq.domains.docs_index.services import related_documents
 from hq.domains.projects.models import Project
@@ -57,30 +41,6 @@ class ModelChoicesMatchSchemaTests(SimpleTestCase):
                 f"canonical schema. Update the TextChoices to match "
                 f"docs_index/schema.json.",
             )
-
-
-@tag("source")
-class CommittedSchemaMatchesMcpTests(SimpleTestCase):
-    def test_committed_schema_matches_mcp(self) -> None:
-        cli = shutil.which("severino-vault-mcp")
-        if not cli:
-            self.skipTest("severino-vault-mcp not on PATH")
-        proc = subprocess.run(
-            [cli, "schema", "--json"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            self.skipTest("installed severino-vault-mcp predates `schema`: run `site reinstall-mcp`")
-        emitted = json.loads(proc.stdout)
-        committed = json.loads(frontmatter_schema.SCHEMA_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(
-            emitted,
-            committed,
-            "docs_index/schema.json is stale. Regenerate it:\n"
-            "  severino-vault-mcp schema --json > docs_index/schema.json",
-        )
 
 
 class RelatedDocumentsTests(TestCase):

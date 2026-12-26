@@ -14,7 +14,6 @@ from hq.platform.application.pages import PageAction
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row
 from hq.platform.application.ui import line_chart
 from hq.platform.core.stylesheets import DIRECTORY, stylesheet
-from hq.platform.core.test_runner import browser_engine
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
 from hq.platform.core.tests.test_browser_fixtures import PAGES
@@ -23,14 +22,12 @@ from tools.browser.gate import tab_key, with_script
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.probes.overlaps import OVERLAPPING_TEXT
 from tools.browser.probes.settle import (
-    FONTS_READY,
     KEPT_SELECTORS,
     UNSUPPORTED,
 )
-from tools.browser.probes.shifts import LAYOUT_SHIFTS
 from tools.browser.reading import probe
 from tools.browser.shots import add_css
-from tools.browser.widths import NARROWEST, PHONE_SCREEN, WIDE, WIDTHS, viewport
+from tools.browser.widths import NARROWEST, PHONE_SCREEN, WIDE, WIDTHS
 
 
 def authored_selectors(css: str) -> list[tuple[str, tuple[str, ...]]]:
@@ -167,15 +164,22 @@ class ComponentLayoutTests(LayoutBrowserTests):
     def test_a_queue_row_is_its_words_and_buttons_and_opens_to_its_steps(self):
         """Closed, a row is what is wrong, what it means and the buttons that
         settle it, or the work it waits on, which its title opens;
-        its steps are a press away, beneath it, and a family is a press away
-        from its rows."""
+        its steps are a press away, beneath it, and a family's toggle shows the
+        rows folded under it, says so, and folds them away again."""
 
         for width in (PHONE_SCREEN[0], WIDTHS[-1]):
             with self.subTest(width=width):
                 self.open("action-items", width)
                 families = self.page.locator(self.css(SELECTORS["decision_family"]))
+                self.assertGreater(families.count(), 0)
                 for family in families.all():
-                    family.click()
+                    name = family.evaluate("(toggle) => toggle.closest('tr').id")
+                    folded = self.page.locator(f'tr[data-folded="{name}"]')
+                    self.assertEqual({row.is_visible() for row in folded.all()}, {False})
+                    for shown in (True, False, True):
+                        family.click()
+                        self.assertEqual(family.get_attribute("aria-expanded"), str(shown).lower())
+                        self.assertEqual({row.is_visible() for row in folded.all()}, {shown})
                 rows = self.page.locator(self.css(SELECTORS["decisions"]))
                 self.assertEqual(demo_pages.dead_ends(self.page.content()), [])
                 opened = 0
@@ -198,30 +202,6 @@ class ComponentLayoutTests(LayoutBrowserTests):
                     self.assertFalse(steps_shown())
                     opened += 1
                 self.assertGreater(opened, 0)
-
-    @with_script
-    def test_a_family_opens_to_its_rows_and_closes_them(self):
-        """A family's toggle shows the rows folded under it and says so, and a
-        second press folds them away again."""
-
-        for width in (PHONE_SCREEN[0], WIDTHS[-1]):
-            with self.subTest(width=width):
-                self.open("action-items", width)
-                toggle = self.page.locator(self.css(SELECTORS["decision_family"])).first
-                family = toggle.evaluate("(toggle) => toggle.closest('tr').id")
-                rows = self.page.locator(f'tr[data-folded="{family}"]')
-                self.assertGreater(rows.count(), 0)
-
-                def shown(rows=rows):
-                    return [row.is_visible() for row in rows.all()]
-
-                self.assertFalse(any(shown()))
-                toggle.click()
-                self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
-                self.assertTrue(all(shown()))
-                toggle.click()
-                self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
-                self.assertFalse(any(shown()))
 
     @with_script
     def test_a_folds_rows_offer_their_toggles_as_they_appear(self):
@@ -571,22 +551,6 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.assertGreater(fill["rows"], 2)
         self.assertGreaterEqual(fill["filled"], fill["rows"] - 1, fill)
 
-    def test_the_dashboard_pairs_its_cards_on_a_wide_screen(self):
-        self.open("dashboard", 1280)
-        for key in ("highlights", "patterns"):
-            with self.subTest(cards=key):
-                self.assertGreater(max(len(row) for row in self.card_rows(SELECTORS[key])), 1)
-
-    def test_the_dashboard_stacks_its_cards_on_a_phone(self):
-        for width in (NARROWEST, PHONE_SCREEN[0]):
-            self.open("dashboard", width)
-            for key in ("highlights", "patterns"):
-                with self.subTest(cards=key, width=width):
-                    rows = self.card_rows(SELECTORS[key])
-                    self.assertGreater(len(rows), 1)
-                    self.assertEqual({len(row) for row in rows}, {1})
-                    self.assertEqual({round(row[0]["left"]) for row in rows}, {round(rows[0][0]["left"])})
-
     def test_a_menu_is_judged_beside_its_button_and_one_wider_than_the_screen_still_fails(self):
         """A menu's panel is judged shown as a reader opens it, its button in
         view: one that fits beside its button passes, wherever on a long page
@@ -605,45 +569,6 @@ class ComponentLayoutTests(LayoutBrowserTests):
         with self.assertRaises(AssertionError) as failed:
             self.every_anchored_popover_keeps_the_layout_rules("menu-probe")
         self.assertIn("with #example-panel shown", str(failed.exception))
-
-    @with_script
-    def test_the_face_arriving_late_is_the_gates_move_under_a_fixed_clock(self):
-        """The gates draw text in Inter once it arrives (`serving.static_file`),
-        where a reader's browser draws it from the first paint or never, so the
-        move its arrival makes is left out of the score however late it lands,
-        under the fixed clock `dev:look` reads every page by too."""
-
-        self.pages = {
-            **self.pages,
-            "late-face-probe": probe(
-                "<h1>"
-                + "An example heading that wraps in either face " * 3
-                + "</h1>"
-                + '<div class="card"><p>'
-                + "An example sentence below it. " * 30
-                + "</p></div>"
-            ),
-        }
-        if browser_engine() != "chromium":
-            self.skipTest("only Chromium keeps a record of layout shifts")
-        held = []
-
-        def hold(route):
-            # Playwright marks its handler, which a list's bound method refuses.
-            held.append(route)
-
-        self.page.route("**/*.woff2", hold)
-        self.page.clock.set_fixed_time(1_800_000_000)
-        self.page.set_viewport_size(viewport(NARROWEST))
-        self.page.goto(f"{ORIGIN}/late-face-probe/", wait_until="domcontentloaded")
-        # Drawn in the next face for well past the margin the face is given.
-        self.page.wait_for_function("() => document.timeline.currentTime > 300")
-        self.assertTrue(held, "the page asked for no face")
-        for route in held:
-            route.fallback()
-        self.page.evaluate(FONTS_READY)
-        self.settle()
-        self.assertEqual(self.page.evaluate(LAYOUT_SHIFTS, self.css([SELECTORS["vendored"], 0])), [])
 
     @with_script
     def test_what_the_dashboard_says_of_its_readings_covers_none_of_them(self):

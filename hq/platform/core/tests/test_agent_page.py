@@ -6,18 +6,18 @@ import re
 from pathlib import Path
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase, override_settings, tag
+from django.test import SimpleTestCase, TestCase, tag
 from django.urls import reverse
 
 from hq.domains.control_plane.models import CapabilityRule
 from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
-from hq.platform.application import agent_access, denials, pocket_id_manager, roles
+from hq.platform.application import agent_access, denials, roles
 from hq.platform.application.capability_policy import Rule, field_name
 from hq.platform.application.markup_testing import all_elements, press, select, within
+from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Principal, agent_grant, agent_grantable
-from hq.platform.core import agent_guide
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 from hq.platform.core.testing import operator, person
@@ -43,16 +43,6 @@ class AgentPageTests(TestCase):
         access = within(page, "id", "agent-access")
         self.assertEqual([element for element in access if element.tag == "button"], [])
         self.assertEqual(select(page, "data-policy"), [])
-
-    def test_a_press_refuses_a_field_it_has_no_place_for_by_its_name(self):
-        AgentIdentity.objects.create(client_id=AGENT, interfaces=["mcp"], granted=["read"])
-        posted = {"__target": AGENT, "blocked": "true", "example_extra": "x"}
-
-        answer = self.client.post(reverse("agent_block"), posted, follow=True)
-
-        (said,) = [str(message) for message in answer.context["messages"]]
-        self.assertIn("example_extra", said)
-        self.assertIsNone(AgentIdentity.objects.get(client_id=AGENT).blocked_at)
 
     def test_a_save_with_the_fold_of_every_rule_never_opened_changes_no_rule(self):
         """It opens on the rules that differ from the default, so a save posts
@@ -114,22 +104,6 @@ class AgentPageTests(TestCase):
 
 
 class AddingAnAgentTests(SimpleTestCase):
-    def test_a_device_is_approved_only_where_calls_are_placed_on_one(self):
-        reading = mock.Mock()
-        reading.resource.spec = {}
-        reading.status = mock.Mock(registered=True, refused=False, allowlisted=())
-        for socket, placed in (("/example/tailscaled.sock", True), ("", False)):
-            with (
-                self.subTest(socket=socket),
-                override_settings(
-                    SEVERINO_TAILSCALED_SOCKET=socket, SEVERINO_API_RESOURCE="https://hq.example.com/api"
-                ),
-                mock.patch("hq.platform.application.pocket_id_manager.pocket_id_reading", return_value=reading),
-            ):
-                steps = " ".join(str(getattr(step, "text", "")) for step in pocket_id_manager.agent_steps())
-                for told in (agent_guide.lede(), steps):
-                    self.assertEqual("approve its device" in told.lower(), placed)
-
     @tag("source")
     def test_the_docs_point_at_the_steps_and_their_link_lands_on_a_heading(self):
         from hq.platform.application.agent_activity import CLIENT_SETUP
@@ -141,6 +115,20 @@ class AddingAnAgentTests(SimpleTestCase):
         }
         self.assertIn(CLIENT_SETUP.rpartition("#")[2], headings)
         self.assertIn(reverse("agent_add"), guide)
+
+
+class PolicyRefusalTests(TestCase):
+    def test_a_rule_that_could_not_change_is_said_beside_the_ones_that_did(self):
+        operator(self.client, "op")
+        AgentIdentity.objects.create(client_id=AGENT, granted=["read", "delete_projects"])
+        asked = {field_name(AGENT, name): Rule.DENY for name in ("project.delete", "example.retired")}
+
+        response = self.client.post(reverse("agent_policy"), form_keyed(asked))
+
+        self.assertEqual(response.status_code, 400)
+        (refused,) = response.context["form"].non_field_errors()
+        self.assertIn("example.retired", refused)
+        self.assertEqual(CapabilityRule.objects.get().rule, Rule.DENY)
 
 
 class AgentDeviceTests(TestCase):

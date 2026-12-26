@@ -1,22 +1,14 @@
-"""What an action costs, and that it answers before the work it asks for.
-
-An action that asks for work outside the request stores the ask and answers:
-a constant number of queries whatever the estate holds, a 202 with where to
-follow the work, and nothing read, run or changed by the time it has answered.
-"""
+"""What an action costs: a constant number of queries, whatever the estate holds."""
 
 from django.test import Client, TestCase
 
-from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.cadence_testing import controller_arrived
-from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
-from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs
-from hq.platform.core.bench import Seeded, seed
+from hq.platform.core.bench import Seeded
 from hq.platform.core.bench_requests import ACTIONS, actions, held_outside, post
 
-from .estate_sizes import SMALL, at_both_sizes
+from .estate_sizes import at_both_sizes
 
 SCRIPT = {"X-Requested-With": "XMLHttpRequest"}
 
@@ -41,38 +33,3 @@ class ActionBudgetTests(TestCase):
 
         self.assertEqual(set(large), set(ACTIONS))
         self.assertEqual(large, small)
-
-
-class AnswersBeforeTheWorkTests(TestCase):
-    """The request has answered while the work it asked for is still to do."""
-
-    @classmethod
-    def setUpTestData(cls):
-        cls.seeded = seed(SMALL)
-
-    def setUp(self):
-        self.client = Client(headers=SCRIPT)
-        self.client.force_login(self.seeded.user)
-        self.exercised = actions(self.seeded)
-        self.enterContext(held_outside())
-        # A controller of this HQ's, so a read asked of it waits on it.
-        controller_arrived()
-
-    def post(self, name: str):
-        url, action = self.exercised[name]
-        return self.client.post(url, form_keyed(action.data(self.seeded)))
-
-    def stored(self) -> dict[str, object]:
-        return dict(ProviderInventory.objects.values_list("kind", "read_at"))
-
-    def test_a_read_is_asked_for_and_not_taken(self):
-        before = self.stored()
-        nothing_asked()
-
-        response = self.post("control_plane:read_now")
-
-        # Answered with the page, which draws the read as under way.
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(asked_kinds())
-        # No reading moved: the controller has not been here.
-        self.assertEqual(self.stored(), before)

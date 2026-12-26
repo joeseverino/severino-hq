@@ -34,6 +34,7 @@ from .names import (
     ADGUARD,
     CLOUDFLARE,
     GITHUB_LOGIN,
+    HOME_NAME,
     HQ,
     LAN,
     LAN_SUBNET,
@@ -138,7 +139,7 @@ ZONE_KEY = ZONE.replace(".", "-")
 def declare_rewrites():
     """Each name resolves on the LAN and the tailnet through AdGuard."""
 
-    for hostname, container, _port, _image in SERVICES:
+    for hostname, container in (*((name, app) for name, app, _port, _image in SERVICES), (HOME_NAME, HOME_NAME)):
         # Declared as the rewrite AdGuard holds, which names the connection it was read through.
         spec = record_spec("adguard.rewrite", RewriteRecord(**_rewrite(hostname)))
         ManagedResource.objects.create(key=f"{container}-dns", kind="adguard.rewrite", spec=spec)
@@ -464,7 +465,7 @@ def subdomain_mail():
 def adguard():
     """The rewrites as AdGuard holds them, its settings, clients and lookups."""
 
-    store("adguard.rewrite", *(_rewrite(hostname) for hostname, *_rest in SERVICES))
+    store("adguard.rewrite", *(_rewrite(hostname) for hostname, *_rest in SERVICES), _rewrite(HOME_NAME))
     store(
         "adguard.dns",
         {

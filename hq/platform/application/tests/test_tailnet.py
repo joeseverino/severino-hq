@@ -20,7 +20,16 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..facts import readings
 from ..machines import machine
-from ..tailnet import device_at, may_reach, policy_allowing, proposed_grant
+from ..tailnet import (
+    Device,
+    alias_owners,
+    as_devices,
+    by_device,
+    device_at,
+    may_reach,
+    policy_allowing,
+    proposed_grant,
+)
 
 
 def a_tailnet(*devices):
@@ -41,129 +50,59 @@ def a_device(name, *, user="", tags=(), reach=()):
     }
 
 
-class AllowedTests(TestCase):
-    def test_the_rule_that_decided_it_comes_back_with_the_answer(self):
-        """An answer nobody can trace to a rule has to be taken on faith."""
+class MayReachTests(TestCase):
+    """Who a rule admits, who it leaves out, and what HQ was never told, which is no refusal."""
 
-        a_tailnet(
-            a_device("a-laptop", user="someone@example.test"),
-            a_device("a-server", reach=[(443, ["someone@example.test"])]),
-        )
-
-        self.assertEqual(len(may_reach("a-laptop", "a-server", 443).rules), 1)
-
-
-class RefusedTests(TestCase):
     def setUp(self):
         a_tailnet(
             a_device("a-laptop", user="someone@example.test", tags=["tag:office"]),
-            a_device("a-server", tags=["tag:server"], reach=[(22, ["tag:admin"])]),
-        )
-
-    def test_the_refusal_says_who_it_is_open_to_instead(self):
-        self.assertIn("tag:admin", may_reach("a-laptop", "a-server", 22).detail)
-
-    def test_it_offers_the_grant_that_would_allow_it(self):
-        """Nobody reads "not allowed" and stops there."""
-
-        self.assertEqual(
-            proposed_grant("a-laptop", "a-server", 22),
-            {"src": ["tag:office"], "dst": ["tag:server"], "ip": ["tcp:22"]},
-        )
-
-
-class CannotSayTests(TestCase):
-    """A gap in the sweep is not a decision the policy made."""
-
-    def setUp(self):
-        a_tailnet(
-            a_device("a-laptop", user="someone@example.test"),
-            a_device("a-server", reach=[(443, ["someone@example.test"])]),
-        )
-
-    def test_a_device_the_sweep_never_saw_is_not_reported_as_refused(self):
-        verdict = may_reach("a-ghost", "a-server", 443)
-
-        self.assertFalse(verdict.known)
-        self.assertIn("a-ghost", verdict.detail)
-
-    def test_a_device_carrying_no_identity_says_why(self):
-        """No user and no tag means no rule can name it, which is not a refusal."""
-
-        a_tailnet(
             a_device("a-nameless"),
-            a_device("a-server", reach=[(443, ["someone@example.test"])]),
+            a_device("a-server", tags=["tag:server"], reach=[(443, ["someone@example.test"]), (22, ["tag:admin"])]),
         )
 
-        verdict = may_reach("a-nameless", "a-server", 443)
+    def test_each_answer_says_what_it_rests_on(self):
+        for asker, port, known, allowed, said, rules in (
+            ("a-laptop", 443, True, True, "someone@example.test", 1),
+            # Refused, it says who the port is open to instead.
+            ("a-laptop", 22, True, False, "tag:admin", 1),
+            ("a-ghost", 443, False, False, "a-ghost", 0),
+            # No rule can name a device with neither, which refuses it nothing.
+            ("a-nameless", 443, False, False, "no user or tag", 0),
+        ):
+            with self.subTest(asker=asker, port=port):
+                verdict = may_reach(asker, "a-server", port)
+                self.assertEqual((verdict.known, verdict.allowed, len(verdict.rules)), (known, allowed, rules))
+                self.assertIn(said, verdict.detail)
 
-        self.assertFalse(verdict.known)
-        self.assertIn("no user or tag", verdict.detail)
-
-    def test_nothing_is_proposed_for_a_question_that_has_no_answer(self):
+    def test_a_refusal_offers_the_grant_that_would_allow_it_and_a_gap_none(self):
+        grant = {"src": ["tag:office"], "dst": ["tag:server"], "ip": ["tcp:22"]}
+        self.assertEqual(proposed_grant("a-laptop", "a-server", 22), grant)
         self.assertEqual(proposed_grant("a-ghost", "a-server", 443), {})
 
-
-class AliasPrincipalTests(TestCase):
-    """A policy may admit a device by an alias it gives that device's address.
-
-    Naming a machine rather than whoever is signed in on it is the stricter
-    thing to say, and it is how this tailnet's admin reach is written. Counted
-    as only a user and some tags, every such grant reads as no grant at all.
-    """
-
-    def _device(self, **overrides):
-        from hq.platform.application.tailnet import Device
-
-        return Device(
-            **{
-                "name": "a-laptop",
-                "user": "someone@example",
-                "addresses": ("100.64.0.9",),
-                **overrides,
-            }
-        )
-
-    def test_an_alias_is_a_name_a_rule_can_admit_by(self):
-        self.assertEqual(
-            self._device(aliases=("laptop", "laptop-v6")).principals,
-            frozenset({"someone@example", "laptop", "laptop-v6"}),
-        )
-
-    def test_a_device_the_policy_names_is_admitted_by_that_name(self):
-        from hq.platform.application.tailnet import Verdict, may_reach
+    def test_a_device_the_policy_names_by_an_alias_is_admitted_by_that_name(self):
+        """Naming a machine is stricter than naming whoever is signed in on it.
+        Read as a user and some tags alone, such a grant would be no grant at all."""
 
         known = {
-            "a-laptop": self._device(aliases=("laptop",)),
-            "a-server": self._device(
-                name="a-server",
-                user="",
-                addresses=("100.64.0.10",),
-                reach=({"port": 443, "who": ("laptop",)},),
-            ),
+            "a-laptop": Device(name="a-laptop", user="someone@example", aliases=("laptop", "laptop-v6")),
+            "a-server": Device(name="a-server", reach=({"port": 443, "who": ("laptop",)},)),
         }
 
         verdict = may_reach("a-laptop", "a-server", 443, known)
 
-        self.assertIsInstance(verdict, Verdict)
-        self.assertTrue(verdict.allowed, verdict.detail)
-        self.assertEqual(verdict.via, ("laptop",))
+        self.assertEqual((verdict.allowed, verdict.via), (True, ("laptop",)), verdict.detail)
 
 
 class SpokenAsDevicesTests(TestCase):
     """A person reads devices, not the policy's per-address aliases."""
 
     def _known(self):
-        from hq.platform.application.tailnet import Device
-
         return {
             "a-laptop": Device(name="a-laptop", addresses=("100.64.0.9",), aliases=("laptop", "laptop-v6")),
             "a-server": Device(name="a-server", addresses=("100.64.0.10",), aliases=("server", "server-v6")),
         }
 
     def test_both_aliases_of_a_device_are_that_device_once(self):
-        from hq.platform.application.tailnet import alias_owners, as_devices
-
         owners = alias_owners(self._known())
 
         self.assertEqual(
@@ -172,8 +111,6 @@ class SpokenAsDevicesTests(TestCase):
         )
 
     def test_destinations_become_one_port_list_per_device(self):
-        from hq.platform.application.tailnet import alias_owners, by_device
-
         owners = alias_owners(self._known())
 
         self.assertEqual(

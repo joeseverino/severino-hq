@@ -150,12 +150,6 @@ _S = Selector
 
 # Every class, id and attribute a check queries, CSS only (no `xpath=`).
 _DECLARED = {
-    # A device on the Agents page waiting for the reader's approval.
-    "device_prompt": _S("[data-prompt]"),
-    # An agent's update streams: a full set warned of in its row's cell, and
-    # the streams it holds open under the cap said in the row's detail.
-    "agent_streams": _S("tr[data-agent] > td [data-streams]"),
-    "agent_streams_detail": _S("tr[data-agent] + tr.row-detail .row-below [data-streams]"),
     # The fragment primitive: a placeholder's failure line, which comes only
     # once a load fails, the disclosure holding one, and the calendar it
     # pages in place.
@@ -218,18 +212,12 @@ _DECLARED = {
     # The Filters control a filter bar folds its choices behind, where its
     # row has no room for them.
     "filter_fold": _S("form.filter-bar [data-filter-bar-fold]", "filter_bar", optional=True),
-    # The queue's own filter: a choice of urgency, applied by its button.
-    "queue_urgency": _S("form.filter-bar select[name=severity]", "filter_bar"),
-    "queue_apply": _S("form.filter-bar button[type=submit]:not([inert] *)", "filter_bar"),
     # The header's menus, a group's button and the links it opens, and on a
     # phone the drawer that holds them.
     "nav_menu": _S(".primary-nav .nav-group > summary", "partials/_site_header.html"),
     "nav_menu_panel": _S(".primary-nav .nav-group > .nav-group-panel", "partials/_site_header.html"),
     "nav_drawer": _S(".primary-nav", "partials/_site_header.html"),
     "nav_toggle": _S("[popovertarget=primary-navigation]", "partials/_site_header.html"),
-    # The dashboard's domain overviews, and the row its calendar leads.
-    "highlights": _S(".section-flow > .section:has(> .section-body > .facts-band.is-lead)", "layout"),
-    "patterns": _S(".section-flow:has(> #calendar) > .section", "layout"),
     # A control a reader fills in or picks from, whose edge is what shows it.
     "fillable": _S(
         "input:not([type=checkbox], [type=radio], [type=hidden], [type=range], [type=color], [type=submit],"

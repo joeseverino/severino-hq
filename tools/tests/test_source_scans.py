@@ -13,8 +13,10 @@ class SourceScanCaseTests(SimpleTestCase):
                 "host = 93.184.215.14",
                 "key = ssh-ed25519 AAAA" + "C3NzaC1lZDI1NTE5AAAAIExampleExampleExample",
                 "url = https://nas.homelab/",
+                "peer = [2606:4700::6810:84e5]:41641",
                 "fixture = 192.0.2.10 203.0.113.5 10.0.0.1 nas.invalid config.homelab.toml",
+                "fixture = [2001:db8::24]:41641 fd7a:115c:a1e0::1 at 2026:12:30",
                 "version = 1.2.300.4, see section-3.1.3.7, short ssh-ed25519 AAAAC3Nza",
             )
         )
-        self.assertEqual([line for line, _ in endpoint_findings(text)], [1, 2, 3])
+        self.assertEqual([line for line, _ in endpoint_findings(text)], [1, 4, 2, 3])

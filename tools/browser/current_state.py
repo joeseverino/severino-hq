@@ -121,14 +121,10 @@ class CurrentStateBrowserTests(BrowserGate):
                 self.assert_marked(group)
         self.assert_marked(self.marks(SELECTORS["nav_entry"]))
 
-    def test_the_node_the_page_opens_on_is_marked_with_its_details_beside_it(self):
-        self.open_map()
-        self.assert_marked(self.marks(SELECTORS["map_node"]))
-        self.assertEqual(self.page.evaluate(_COLUMNS, self.css(SELECTORS["map_detail"])), 2)
-
     @with_script
     def test_the_mark_moves_with_the_node_selected_and_leaves_with_its_details(self):
         self.open_map()
+        self.assert_marked(self.marks(SELECTORS["map_node"]))
         select = self.page.locator(f'[data-topology-node="{self.neighbor}"]').locator(self.css(SELECTORS["map_select"]))
         select.click()
         self.page.wait_for_function(

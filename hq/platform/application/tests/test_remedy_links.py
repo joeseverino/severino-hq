@@ -1,45 +1,23 @@
-"""Every remedy link HQ emits opens its form ready: the target chosen, and only
-the notices that apply to what the form does.
-
-A remedy that opens a command with nothing selected looks like it worked and
-does nothing; one that opens the "replaces the whole record" trap turns a fix
-into a way to blank a record. Both happened. These tests make either
-impossible as a class: every command that takes a target preselects any target
-it acts on, however far down the catalog, and every link the findings, the
-action queue and the service pages emit is followed and checked.
-"""
+"""Every command that takes a target opens its form with the one a link names
+chosen, however far down the catalog, or says it does not act on it. What each
+finding's presses open is walked with its rule (``test_finding_examples``)."""
 
 from datetime import timedelta
-from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
-from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
-from hq.platform.application.command_routes import runs_at
-from hq.platform.application.markup_testing import all_elements, elements, text, texts
+from hq.platform.application.markup_testing import elements, text
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.core.command_views import SAVES_BLANKS
-from hq.platform.core.testing import connection, declare, operator
+from hq.platform.core.testing import operator
 
-from ..capabilities import capability_registry, capability_words
+from ..capabilities import capability_registry
 from ..command_routes import command_url
-from ..dashboard import readable_queue
-from ..findings.derived import estate_findings
 from ..instances import taken_by
-from ..paths import routed_names
-from ..projection import MAX_PAGE_SIZE, projection_scope
-from ..resource_capabilities import UPDATE_CAPABILITY
-from ..security import web_principal
-from .test_approvals import POLICY_KEY, declare_policy
-from .test_finding_fixes import document
-from .test_paths import PUBLIC_RANGE, estate, record, store
-from .test_tailnet_posture import policy as tailnet_policy
+from ..projection import MAX_PAGE_SIZE
 
-# The notice a form draws when a blank field would overwrite the record.
-TRAP = SAVES_BLANKS
 UNOFFERED = "cannot be used here"
 
 
@@ -99,139 +77,3 @@ class EveryTargetedCommandPreselectsTests(TestCase):
         response = self.client.get(command_url("tailnet.policy.remove_empty_groups", "no-such-thing"))
 
         self.assertIn(f"no-such-thing {UNOFFERED}", text(response))
-
-
-def _command_links(links) -> list[tuple[str, str]]:
-    """``(label, url)`` for each link that opens a command form: its own page,
-    or the route whose view runs it."""
-
-    found = []
-    for label, url, method in links:
-        if not url or method.upper() != "GET":
-            continue
-        try:
-            match = resolve(urlsplit(url).path)
-        except Resolver404:
-            found.append((label, url))  # kept, so the follow fails loudly
-            continue
-        if match.url_name == "command" or runs_at(url) is not None:
-            found.append((label, url))
-    return found
-
-
-@PUBLIC_RANGE
-class EveryEmittedRemedyOpensReadyTests(TestCase):
-    """The emitting side: follow what findings, the queue and the service pages offer."""
-
-    def setUp(self):
-        estate()
-        # Contradictions with a declaration to repoint.
-        store(
-            "cloudflare.dns_record",
-            record("shop.example.com", "A", "198.51.100.20"),
-            record("db.example.com", "A", "198.51.100.20", proxied=False),
-        )
-        store(
-            "adguard.rewrite",
-            {"domain": "app.example.com", "answer": "100.64.0.10", "connection_ref": "example-adguard"},
-            {"domain": "db.example.com", "answer": "100.64.0.10", "connection_ref": "example-adguard"},
-        )
-        declare(
-            "example-db-rewrite",
-            "adguard.rewrite",
-            {"domain": "db.example.com", "answer": "100.64.0.10", "connection_ref": "example-adguard"},
-        )
-        # A drifted tailnet policy with empty groups: keep-live and amend remedies.
-        declare_policy(document())
-        policy = ManagedResource.objects.get(key=POLICY_KEY)
-        policy.conditions = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "differs"}]
-        policy.generation, policy.observed_generation = 2, 1
-        policy.save(update_fields=["conditions", "generation", "observed_generation"])
-        # The names the DNS server answers are HQ's to change.
-        connection("adguard", "example-adguard", manages=True)
-        # The tailnet as read: an empty group and a tag no device wears, granted.
-        connection("tailscale", "example-tailnet")
-        tailnet_policy(
-            groups=[{"name": "group:empty", "members": []}],
-            grants=[{"src": ["group:empty"], "dst": ["tag:gone:443"]}],
-        )
-        store(
-            "tailscale.device",
-            {
-                "name": "example-device",
-                "tags": ["tag:server"],
-                "addresses": ["100.64.0.20"],
-            },
-        )
-        self.user = operator()
-        self.client.force_login(self.user)
-
-    def emitted(self) -> list[tuple[str, str, str]]:
-        principal = web_principal(self.user)
-        links: list[tuple[str, str, str]] = []
-        with projection_scope():
-            for finding in estate_findings(principal=principal):
-                links += [(action.label, action.url, action.method) for action in finding.offered]
-            for item in readable_queue(principal):
-                links += [(action["label"], action["url"], action["method"]) for action in item["presses"]]
-        return links + self.rendered()
-
-    def pages(self) -> list[str]:
-        """The pages that draw what findings and the queue offer."""
-
-        return [
-            reverse("control_plane:findings"),
-            reverse("action_items"),
-            *(reverse("control_plane:service", args=[name]) for name in routed_names()),
-            *(resource.get_absolute_url() for resource in ManagedResource.objects.all()),
-        ]
-
-    def rendered(self) -> list[tuple[str, str, str]]:
-        """Every command link the pages themselves render, as a person meets them."""
-
-        found = []
-        for page in self.pages():
-            found += [
-                (element.words, element.attrs["href"], "GET")
-                for element in all_elements(self.client.get(page))
-                if element.tag == "a" and runs_at(element.attrs.get("href", "")) is not None
-            ]
-        return found
-
-    def test_a_box_of_remedies_holds_a_control(self):
-        # A remedy left out because it leads to the page it is drawn on takes
-        # its box with it, never an empty band where controls would be: a row's
-        # actions left with none are a blank cell, which takes no room.
-        boxes = 0
-        for page in self.pages():
-            drawn = all_elements(self.client.get(page))
-            held = {id(box) for box in drawn if "row-actions" in box.classes and "data-blank" not in box.attrs}
-            boxes += len(held)
-            filled = {id(ancestor) for element in drawn if "btn" in element.classes for ancestor in element.ancestors}
-            with self.subTest(page=page):
-                self.assertLessEqual(held, filled)
-        self.assertTrue(boxes)
-
-    def test_every_command_remedy_opens_with_its_target_chosen_and_no_trap(self):
-        followed = _command_links(self.emitted())
-        # The estate is only worth following while it raises these.
-        self.assertLessEqual(
-            {
-                "Change internal record",
-                "Keep the live version",
-                "Remove empty groups",
-                capability_words(UPDATE_CAPABILITY),
-            },
-            {label for label, _url in followed},
-        )
-        for label, url in dict.fromkeys(followed):
-            with self.subTest(remedy=label, url=url):
-                response = self.client.get(url)
-
-                target = parse_qs(urlsplit(url).query).get("target", [""])[0]
-                self.assertEqual(response.status_code, 200)
-                if target:
-                    self.assertIn(target, chosen(response))
-                self.assertNotContains(response, UNOFFERED)
-                self.assertNotContains(response, TRAP)
-                self.assertNotIn("Destructive", texts(response, "strong"))

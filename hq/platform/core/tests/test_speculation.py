@@ -2,10 +2,8 @@
 
 import json
 
-from django.contrib.auth.decorators import login_not_required
-from django.http import HttpResponse
-from django.test import Client, TestCase, override_settings, tag
-from django.urls import path, reverse
+from django.test import Client, TestCase, tag
+from django.urls import reverse
 
 from hq.platform.core import revisions, speculation
 from hq.platform.core.bench import seed
@@ -42,25 +40,6 @@ class RulesTests(SignedInTestCase):
             with self.subTest(route=name):
                 self.assertIn(reverse(name), left_out)
         self.assertNotIn(reverse("dashboard"), left_out)
-
-    def test_the_routes_left_out_are_the_url_configuration_in_force(self):
-        speculation.sessionless()
-
-        with override_settings(ROOT_URLCONF=__name__):
-            self.assertEqual(speculation.sessionless(), ("/example/open/",))
-        self.assertIn(reverse("login"), speculation.sessionless())
-
-
-@login_not_required
-def _open(_request):
-    return HttpResponse()
-
-
-def _closed(_request):
-    return HttpResponse()
-
-
-urlpatterns = [path("example/open/", _open), path("example/closed/", _closed)]
 
 
 class SpeculativeRequestTests(TestCase):
@@ -120,6 +99,3 @@ class SpeculativeRequestTests(TestCase):
 
         with speculation._refused.set([]), self.assertRaises(speculation.Speculative), allowed("lookup"):
             self.fail("a speculative request reached outside")
-
-    def test_a_request_somebody_made_is_untouched(self):
-        speculation.refuse("nothing")

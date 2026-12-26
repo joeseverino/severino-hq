@@ -7,7 +7,7 @@ import (
 	"regexp"
 )
 
-var siteName = regexp.MustCompile("^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$")
+var siteName = regexp.MustCompile("^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$")
 var siteSnippet = regexp.MustCompile("^[a-z_]+$")
 var siteUpstream = regexp.MustCompile("^[1-9][0-9]{1,4}$")
 var siteNote = regexp.MustCompile("^[\\x20-\\x7a]*$")

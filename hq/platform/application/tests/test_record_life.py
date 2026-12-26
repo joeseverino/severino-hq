@@ -63,6 +63,66 @@ FAILED = {"ok": False, "records": [], "error": "unreachable"}
 # fails to stands for one pass; one that carries it or reads another kind
 # stands for a moment between two passes and takes no time.
 READ_EVERY = timedelta(minutes=20)
+# The record an order made last.
+KEY = object()
+APP, FIRST, OTHER = DOMAINS[0], *ANSWERS
+APPLIED = (("create", APP, FIRST), ("apply", KEY))
+# Orders the machine found, each replayed after it, so CI holds what one local run met.
+ORDERS = {
+    "HQ's own apply moves no read of the others while their kind cannot be read": (
+        ("changed_at_adguard", APP, FIRST),
+        ("sweep",),
+        *[("sweep_failing_read",)] * 4,
+        ("create", DOMAINS[1], OTHER),
+        ("apply", KEY),
+        ("look_at_findings",),
+    ),
+    "keeping a change made at AdGuard settles it at once, with no read to wait for": (
+        *APPLIED,
+        ("changed_at_adguard", APP, OTHER),
+        ("sweep",),
+        ("keep_what_is_live", KEY),
+        ("look_at_findings",),
+    ),
+    # The sweeps while it was off never moved when it was seen.
+    **{
+        f"a record switched on again is judged by the last read, which found {live}": (
+            *APPLIED,
+            ("switch_off", KEY),
+            ("changed_at_adguard", APP, live),
+            *[("sweep",)] * 4,
+            ("switch_on", KEY),
+            ("look_at_findings",),
+        )
+        for live in ANSWERS
+    },
+    "a read its removal overtook, which the controller carries, takes nothing back": (
+        *APPLIED,
+        ("sweep",),
+        ("remove", KEY),
+        ("the_same_sweep_again",),
+    ),
+    # The read before the apply lists what the apply replaced.
+    "keeping after HQ's own apply waits for the read after it": (
+        ("create", APP, FIRST),
+        ("changed_at_adguard", APP, OTHER),
+        ("sweep",),
+        ("apply", KEY),
+        ("keep_what_is_live", KEY),
+        ("still_answers", KEY, FIRST),
+        ("sweep",),
+        ("keep_what_is_live", KEY),
+        ("look_at_findings",),
+    ),
+    # A failed first read is no read; one after an empty read keeps that read's moment.
+    "a kind's read moment is only ever a read that answered": (
+        ("sweep_failing_read",),
+        ("look_at_findings",),
+        ("sweep",),
+        ("sweep_failing_read",),
+        ("look_at_findings",),
+    ),
+}
 # The rules a state HQ brought about itself must never raise.
 OWN_DOING = ("never-observed", "reconciled-but-still-wrong", "skipped-by-a-sweep", "reporting-a-fault")
 
@@ -321,6 +381,11 @@ if HYPOTHESIS:
         def _forget_removed(self, domain):
             self.removed = [other for other in self.removed if other != domain]
 
+        def still_answers(self, key, answer):
+            """An order's own step: ``key`` declares ``answer``."""
+
+            assert ManagedResource.objects.get(key=key).spec["answer"] == answer
+
         def _specs(self):
             return list(ManagedResource.objects.filter(kind=KIND).order_by("pk").values_list("spec", flat=True))
 
@@ -362,92 +427,14 @@ class RecordLifeTests(TestCase):
         # found is replayed below, so CI holds it too.
         run_state_machine_as_test(RecordLife, settings=settings(max_examples=25))
 
-    def test_applying_one_record_while_its_kind_cannot_be_read_leaves_the_others_settled(self):
-        """The shortest order the machine found: HQ's own apply moved no read."""
-
-        machine = RecordLife()
-        try:
-            machine.changed_at_adguard("app.example.com", "192.0.2.10")
-            machine.sweep()
-            for _ in range(4):
-                machine.sweep_failing_read()
-            machine.apply(machine.create("tool.example.com", "192.0.2.20"))
-            machine.look_at_findings()
-        finally:
-            machine.teardown()
-
-    def test_keeping_a_change_made_at_adguard_settles_it_at_once(self):
-        """The press copies what HQ read, so nothing waits for the next read."""
-
-        machine = RecordLife()
-        try:
-            key = machine.create("app.example.com", "192.0.2.10")
-            machine.apply(key)
-            machine.changed_at_adguard("app.example.com", "192.0.2.20")
-            machine.sweep()
-            machine.keep_what_is_live(key)
-            machine.look_at_findings()
-        finally:
-            machine.teardown()
-
-    def test_a_record_switched_on_again_is_judged_by_the_last_read(self):
-        """The order CI's run found: the sweeps while it was off never moved when it was seen."""
-
-        for answer in ANSWERS:
-            with self.subTest(live=answer):
-                machine = RecordLife()
+    def test_each_order_the_machine_once_broke_keeps_them(self):
+        for said, order in ORDERS.items():
+            with self.subTest(said):
+                machine, key = RecordLife(), ""
                 try:
-                    key = machine.create("app.example.com", "192.0.2.10")
-                    machine.apply(key)
-                    machine.switch_off(key)
-                    machine.changed_at_adguard("app.example.com", answer)
-                    for _ in range(4):
-                        machine.sweep()
-                    machine.switch_on(key)
-                    machine.look_at_findings()
+                    for step, *given in order:
+                        made = getattr(machine, step)(*(key if each is KEY else each for each in given))
+                        key = made if step == "create" else key
+                        machine.promises_hold()
                 finally:
                     machine.teardown()
-
-    def test_a_read_its_removal_overtook_takes_nothing_back(self):
-        """The order the machine found: the controller carries a read an act overtook."""
-
-        machine = RecordLife()
-        try:
-            key = machine.create("app.example.com", "192.0.2.10")
-            machine.apply(key)
-            machine.sweep()
-            machine.remove(key)
-            self.assertFalse(machine.the_same_sweep_again().values)
-            machine.promises_hold()
-        finally:
-            machine.teardown()
-
-    def test_keeping_after_hqs_own_apply_waits_for_the_read_after_it(self):
-        """The read before the apply lists what the apply replaced."""
-
-        machine = RecordLife()
-        try:
-            key = machine.create("app.example.com", "192.0.2.10")
-            machine.changed_at_adguard("app.example.com", "192.0.2.20")
-            machine.sweep()
-            machine.apply(key)
-            machine.keep_what_is_live(key)
-            self.assertEqual(ManagedResource.objects.get(key=key).spec["answer"], "192.0.2.10")
-            machine.sweep()
-            machine.keep_what_is_live(key)
-            machine.look_at_findings()
-        finally:
-            machine.teardown()
-
-    def test_a_kind_s_read_moment_is_only_ever_a_read_that_answered(self):
-        """A failed first read is no read; one after an empty read keeps that read's moment."""
-
-        machine = RecordLife()
-        try:
-            machine.sweep_failing_read()
-            machine.look_at_findings()
-            machine.sweep()
-            machine.sweep_failing_read()
-            machine.look_at_findings()
-        finally:
-            machine.teardown()

@@ -10,7 +10,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from django.test import SimpleTestCase, tag
@@ -70,29 +69,6 @@ def module_of(read: str) -> str:
     return read.partition(":")[0]
 
 
-PLANTED = {
-    "example_reads/__init__.py": "",
-    # Through a helper of its own, under a name no scan would look for.
-    "example_reads/helper.py": (
-        "from hq.platform.application.plugins import installed_plugins\n"
-        "def ids():\n"
-        "    return tuple(plugin.id for plugin in installed_plugins())\n"
-    ),
-    "example_reads/frozen.py": "from example_reads.helper import ids\nFROZEN = ids()\n",
-    # Two modules reading one cached graph, the second after importing the first: both are named.
-    "example_reads/graph_a.py": (
-        "from hq.platform.application.integrations import held_graph\nKINDS = held_graph().resources\n"
-    ),
-    "example_reads/graph_b.py": (
-        "from hq.platform.application.integrations import held_graph\n"
-        "from example_reads.graph_a import KINDS\n"
-        "CAPABILITIES = sorted(held_graph().capabilities)\n"
-    ),
-    # Read only at the call.
-    "example_reads/deferred.py": "from example_reads.helper import ids\ndef current():\n    return ids()\n",
-}
-
-
 @tag("source")
 class CompositionAtImportTests(SimpleTestCase):
     def test_no_module_reads_the_composition_as_it_loads(self):
@@ -102,19 +78,4 @@ class CompositionAtImportTests(SimpleTestCase):
             ONCE_PER_PROCESS - {module_of(read) for read in found},
             set(),
             "this module no longer reads the composition as it loads: drop it from ONCE_PER_PROCESS",
-        )
-
-    def test_a_planted_read_is_named_through_any_call_chain(self):
-        with tempfile.TemporaryDirectory() as root:
-            for name, source in PLANTED.items():
-                (Path(root) / name).parent.mkdir(parents=True, exist_ok=True)
-                (Path(root) / name).write_text(source, encoding="utf-8")
-            found = composition_reads(module_names(Path(root), ("example_reads",)), pythonpath=root)
-        self.assertEqual(
-            [read for read in found if module_of(read).startswith("example_reads")],
-            [
-                "example_reads.frozen:2 FROZEN = ids()",
-                "example_reads.graph_a:2 KINDS = held_graph().resources",
-                "example_reads.graph_b:3 CAPABILITIES = sorted(held_graph().capabilities)",
-            ],
         )

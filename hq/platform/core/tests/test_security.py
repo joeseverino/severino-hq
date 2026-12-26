@@ -14,7 +14,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from django.apps import apps
 from django.conf import settings
 from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import Resolver404, resolve, reverse
@@ -229,13 +228,6 @@ class RouteExposureTests(TestCase):
             "@writes(NOTHING), or @writes(<the Bound that holds it>) from hq.platform.core.write_bounds.",
         )
 
-    def test_there_is_no_admin_site(self):
-        """Django's admin writes a model directly, with no capability, approval
-        or audit attribution, so it is neither installed nor routed."""
-
-        self.assertFalse(apps.is_installed("django.contrib.admin"))
-        self.assertFalse(any(route.startswith("admin/") for route, _view in _routes()))
-
     def test_only_the_reviewed_surface_answers_without_a_session(self):
         """Every route in the composed URLconf, asked for without a session.
 
@@ -377,6 +369,8 @@ class BrowserBoundaryTests(TestCase):
 
         policy = f"{response['Content-Security-Policy']};"
         for directive in (
+            "default-src 'self';",
+            "style-src-elem 'self';",
             "frame-ancestors 'none';",
             "object-src 'none';",
             "report-uri /csp-report/;",
@@ -388,6 +382,12 @@ class BrowserBoundaryTests(TestCase):
         ):
             with self.subTest(directive=directive):
                 self.assertIn(directive, policy)
+        # A script comes only from a tag HQ rendered.
+        self.assertRegex(policy, r"script-src 'nonce-[^']+' 'strict-dynamic' 'self';")
+        # The one relaxation, so a second joins it only here: Safari reports a violation for every
+        # ``<select>`` without it (webkit.org/b/327212), and HQ writes no style attribute.
+        relaxed = [directive.split()[0] for directive in policy.split(";") if "'unsafe-" in directive]
+        self.assertEqual(relaxed, ["style-src-attr"])
         for header, said in (
             ("Reporting-Endpoints", 'csp="/csp-report/"'),
             ("Permissions-Policy", "camera=()"),

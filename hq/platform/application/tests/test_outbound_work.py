@@ -315,6 +315,8 @@ class DeclarationTests(SimpleTestCase):
             {"every": 3600},
             {"target": example.NOTE, "every": timedelta(days=1)},
             {"verb": "Check now", "every": timedelta(days=1)},
+            # The host's own, which HQ would never start.
+            {"offered": False},
         ):
             with self.subTest(changed), self.assertRaises(ImproperlyConfigured):
                 validate(self.work(**changed))
@@ -416,8 +418,8 @@ def offering_work(*works: OutboundWork):
     return installed((manifest, replace(contribution, outbound=lambda: works)))
 
 
-def own(name="example.work", run=lambda progress, *, subject, principal: {}, every=None) -> OutboundWork:
-    return OutboundWork(name, "Example work", "", "", run, every=every, offered=False)
+def own(name="example.work", run=lambda progress, *, subject, principal: {}) -> OutboundWork:
+    return OutboundWork(name, "Example work", "", "", run, every=timedelta(days=1), offered=False)
 
 
 class HostWorkTests(TestCase):
@@ -477,14 +479,6 @@ class HostWorkTests(TestCase):
         self.assertFalse(Job.objects.exists())
 
 
-class StartForHostTests(TransactionTestCase):
-    def test_hq_starts_work_on_a_thread_of_its_own(self):
-        with host_declares(own()), mock.patch("hq.domains.jobs.runner.threading.Thread") as thread:
-            self.assertTrue(outbound_work.start_for_host("example.work"))
-        thread.return_value.start.assert_called_once_with()
-        self.assertEqual(Job.objects.get().state, Job.State.QUEUED)
-
-
 class LeftByTheStartTests(TransactionTestCase):
     """What a boot leaves is done on jobs of its own, each started until it is done."""
 
@@ -527,39 +521,12 @@ class LeftByTheStartTests(TransactionTestCase):
         self.assertFalse(AuditLog.objects.filter(object_type=READ_REQUEST_AUDIT_TYPE).exists())
 
 
-class HostWorkStartsTests(TestCase):
-    def test_hq_starts_each_piece_of_the_hosts_own_work_itself(self):
-        """No unit asks for it, so each piece has a cadence, a reading an ask
-        starts it for, or a start it is due at."""
-
-        for work in outbound_work.host_work():
-            with self.subTest(work.name):
-                self.assertTrue(work.every or work.reads or work.due_at_start)
-
-
 @tag("source")
 class ShippedUnitTests(TestCase):
     def test_nothing_shipped_starts_a_process_in_the_web_container(self):
         for unit in UNITS.glob("*.service"):
             with self.subTest(unit=unit.name):
                 self.assertNotIn("manage.py", unit.read_text())
-
-
-class HostCadenceTests(TestCase):
-    def test_work_that_takes_readings_is_done_as_often_as_its_most_often_read_reading(self):
-        # Each reading read a clock of its own, none of them a day.
-        read = sorted({kind for work in host_work.outbound() for kind in work.reads if kind in host_work.OBSERVATIONS})
-        clocked = dict(host_work.OBSERVATIONS) | {
-            kind: replace(host_work.OBSERVATIONS[kind], every=timedelta(hours=index + 2))
-            for index, kind in enumerate(read)
-        }
-        with mock.patch.object(host_work, "OBSERVATIONS", clocked):
-            reading = [work for work in host_work.outbound() if work.reads and set(work.reads) <= set(clocked)]
-
-        self.assertTrue(reading)
-        for work in reading:
-            with self.subTest(work=work.name):
-                self.assertEqual(work.every, min(clocked[kind].every for kind in work.reads))
 
 
 class ARefusedCommandIsDrawnUnusableTests(ComposedExample):

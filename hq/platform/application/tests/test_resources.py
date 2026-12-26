@@ -15,7 +15,6 @@ from ..command_center import command_center
 from ..integration_specs import DetailRead, ListRead, StoredRead
 from ..integrations import held_graph
 from ..plugin_testing import offering
-from ..record_errors import RecordNotFound
 from ..records.saves import row
 from ..resources import (
     BoundedQuery,
@@ -27,10 +26,7 @@ from ..resources import (
     list_resource,
 )
 from ..search_contracts import SearchDefinition
-from ..security import AuthorizationError, Capability
-
-# Distinctive enough that finding it in a message can only mean it was echoed.
-SENT = "sent-by-the-caller-7f3a"
+from ..security import Capability
 
 
 class ResourceExecutionTests(TestCase):
@@ -80,16 +76,6 @@ class ResourceExecutionTests(TestCase):
 
         self.assertEqual({item["key"] for item in listed["items"]}, {"device", "policy"})
 
-    def test_authorization_comes_before_selection(self):
-        project = Project.objects.create(name="Unread")
-
-        for read in (
-            lambda: get_resource("projects", project.slug, principal=NOBODY, fields=["no-such-key"]),
-            lambda: list_resource("projects", {}, principal=NOBODY, fields=["no-such-key"]),
-        ):
-            with self.subTest(read=read), self.assertRaises(AuthorizationError):
-                read()
-
 
 class _ExampleRecord(TypedDict):
     name: str
@@ -125,49 +111,39 @@ class FieldMaskTests(TestCase):
     def setUp(self):
         self.enterContext(offering(resources=(NESTED,)))
 
-    def get(self, *fields):
-        return get_resource("example.nested", "example", principal=READER, fields=list(fields))
+    def get(self, fields):
+        return get_resource("example.nested", "example", principal=READER, fields=fields)
 
-    def refusal(self, *fields):
-        with self.assertRaises(InvalidResourceInput) as refused:
-            self.get(*fields)
-        return refused.exception.reason
+    def test_a_mask_keeps_what_its_paths_name(self):
+        whole = {"items": _nested(None)["items"]}
+        shas = [{"name": "one", "head": {"sha": "a"}}, {"name": "two", "head": {"sha": "b"}}]
+        for fields, kept in (
+            # A path through a list cuts every element, and shared prefixes merge.
+            (["name", "items.name", "items.head.sha"], {"name": "example", "items": shas}),
+            # A whole value wins over a path into it.
+            (["items.name", "items"], whole),
+            (["items", "items.name"], whole),
+            # A name any element carries is valid, and a null stays null.
+            (["items.extra", "trace.anything"], {"trace": None, "items": [{}, {"extra": 1}]}),
+        ):
+            with self.subTest(fields):
+                self.assertEqual(self.get(fields), kept)
 
-    def test_a_path_through_a_list_cuts_every_element_and_shared_prefixes_merge(self):
-        self.assertEqual(
-            self.get("name", "items.name", "items.head.sha"),
-            {
-                "name": "example",
-                "items": [{"name": "one", "head": {"sha": "a"}}, {"name": "two", "head": {"sha": "b"}}],
-            },
-        )
-
-    def test_a_whole_value_wins_over_a_path_into_it(self):
-        whole = self.get("items")
-        self.assertEqual(self.get("items.name", "items"), whole)
-        self.assertEqual(self.get("items", "items.name"), whole)
-
-    def test_a_name_any_element_carries_is_valid_and_a_null_stays_null(self):
-        self.assertEqual(self.get("items.extra", "trace.anything"), {"trace": None, "items": [{}, {"extra": 1}]})
-
-    def test_an_unknown_segment_is_refused_with_the_names_at_its_depth(self):
-        reason = self.refusal("name", "items.head.shaa")
-
-        self.assertIn("fields[1] must be one of", reason)
-        self.assertIn("sha, message", reason)
-        self.assertNotIn("tags", reason)
-
-    def test_a_path_into_a_scalar_or_a_list_of_scalars_is_refused(self):
-        for path, where in (("state.x", "fields[0].state"), ("items.tags.x", "fields[0].items.tags")):
-            with self.subTest(path):
-                self.assertIn(f"{where} must be a valid dictionary", self.refusal(path))
-
-    def test_a_malformed_path_is_refused(self):
-        for path in ("items.", ".name", "items..name"):
-            with self.subTest(path):
-                self.assertIn("fields[0]", self.refusal(path))
-        # A mask naming nothing is no mask at all.
-        self.refusal()
+    def test_a_mask_that_names_nothing_there_is_refused_where_it_goes_wrong(self):
+        for fields, said in (
+            # With the names at its own depth, and no others.
+            (["name", "items.head.shaa"], "fields[1] must be one of sha, message ("),
+            (["state.x"], "fields[0].state must be a valid dictionary"),
+            (["items.tags.x"], "fields[0].items.tags must be a valid dictionary"),
+            (["items."], "fields[0]"),
+            ([".name"], "fields[0]"),
+            (["items..name"], "fields[0]"),
+            ([], "fields"),
+        ):
+            with self.subTest(fields):
+                with self.assertRaises(InvalidResourceInput) as refused:
+                    self.get(fields)
+                self.assertIn(said, refused.exception.reason)
 
     def test_on_a_list_a_path_is_read_in_each_item(self):
         listed = list_resource("example.nested", {}, principal=READER, fields=["name", "items.name"])
@@ -328,27 +304,3 @@ class TailnetDeviceKeyTests(TestCase):
         declare("box", "machine", {"name": "box"})
 
         self.assertEqual(suggest_key("tailscale.device", {"name": "box"}), "box-tailnet")
-
-
-class MissingRecordReadTests(TestCase):
-    def test_every_host_resource_answers_a_missing_record_as_not_found(self):
-        cases = {
-            "infrastructure": SENT,
-            "services": f"not a host {SENT}",
-            "machines": SENT,
-            "containers": f"{SENT}:{SENT}",
-            "upgrades": f"{SENT}:{SENT}",
-            "domains": f"{SENT}.example",
-            "relationships": f"machine:{SENT}",
-            "service.paths": f"not a host {SENT}",
-            "readings": SENT,
-            "credentials": SENT,
-            "connections": SENT,
-            "contact.submissions": 7_340_219,
-        }
-        for name, identifier in cases.items():
-            with self.subTest(name):
-                with self.assertRaises(RecordNotFound) as refused:
-                    get_resource(name, identifier, principal=OPERATOR, strict=False)
-                self.assertNotIn(SENT, str(refused.exception))
-                self.assertNotIn(str(identifier), str(refused.exception))

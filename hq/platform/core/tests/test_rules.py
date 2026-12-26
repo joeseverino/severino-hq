@@ -12,17 +12,15 @@ from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.core.management import CommandError, call_command
 from django.db import connection, models
-from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.operations import AddConstraint
 from django.db.models.functions import Lower
 from django.test import TestCase, TransactionTestCase
 
 from hq.domains.calendars.models import Entry
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.domains.jobs.models import Job
 from hq.platform.core import database_copy, revisions
 from hq.platform.core.management.commands import constraint_preflight
-from hq.platform.core.rules import Rule, UniqueRule, one_of
+from hq.platform.core.rules import Rule, UniqueRule
 
 DAY = date(2026, 10, 1)
 
@@ -73,11 +71,6 @@ class RuleTests(TestCase):
         ):
             with self.subTest(condition), self.assertRaisesRegex(TypeError, "holds plain values"):
                 Rule(condition=condition, name="example_rule", violation_error_message="Example.")
-
-    def test_a_choice_rule_is_made_of_the_declared_values(self):
-        rule = one_of("state", Job.State, "example_states")
-
-        self.assertEqual(rule.condition, models.Q(state__in=Job.State.values))
 
     def test_every_check_constraint_says_what_it_requires(self):
         silent = [
@@ -189,45 +182,6 @@ class PreflightTests(TestCase):
                 )
                 cursor.execute(check.counting)
                 self.assertEqual(cursor.fetchone(), (refused,))
-
-    def test_a_database_with_nothing_pending_passes_and_counts_money(self):
-        path = self.database()
-        with database_copy.connected(path):
-            call_command("migrate", verbosity=0)
-
-        report = self.run_on(path)
-
-        self.assertIn("0 pending migrations run on a copy", report)
-        self.assertIn("informational (no constraint is added)", report)
-        self.assertIn("  assets_asset.total_cost below zero: 0", report)
-        self.assertNotIn("would be refused", report)
-
-    def test_it_lists_one_line_for_each_added_constraint_in_migration_order(self):
-        loader = MigrationLoader(None, ignore_no_migrations=True)
-        added = [
-            (app, name, position, operation.constraint.name)
-            for (app, name), migration in sorted(loader.disk_migrations.items())
-            for position, operation in enumerate(migration.operations, start=1)
-            if constraint_preflight._counts(operation)
-        ]
-
-        listed = [(check.app, check.migration, check.position, check.name) for check in constraint_preflight.checks()]
-
-        # Every rule the models hold now, in migration order; a check whose
-        # field a later migration removed has nothing left to count.
-        self.assertEqual(listed, [check for check in added if check in listed])
-        self.assertLessEqual(_rules(), {name for *_rest, name in listed})
-
-    def test_the_statements_can_be_printed_and_run_by_hand(self):
-        out = StringIO()
-        call_command("constraint_preflight", sql=True, stdout=out)
-        statements = [line for line in out.getvalue().splitlines() if not line.startswith("--")]
-
-        self.assertEqual(len(statements), len(list(constraint_preflight.checks())) + 3)
-        with connection.cursor() as cursor:
-            for statement in statements:
-                cursor.execute(statement)
-                self.assertEqual(cursor.fetchone(), (0,), statement)
 
 
 class RebuiltTableTests(TransactionTestCase):

@@ -349,11 +349,19 @@ def _builds() -> frozenset[tuple[str, str]]:
     )
 
 
+# The names Compose looks for by itself, its own first choice leading
+# (https://docs.docker.com/compose/intro/compose-application-model/#the-compose-file).
+_DEFAULT_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
+
+
 def _tail(path: str) -> str:
     """A Compose file as its app's directory and its name, ``<app>/<file>``:
-    where a repository's path and a machine's meet."""
+    where a repository's path and a machine's meet. Every name Compose looks
+    for by itself is one, since a machine keeps the old one until its app's
+    next release."""
 
-    return "/".join(path.rsplit("/", 2)[-2:])
+    *folder, name = path.rsplit("/", 2)[-2:]
+    return "/".join((*folder, _DEFAULT_FILES[0] if name in _DEFAULT_FILES else name))
 
 
 def _app(path: str) -> str:

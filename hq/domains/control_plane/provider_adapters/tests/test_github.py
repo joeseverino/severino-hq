@@ -58,12 +58,7 @@ class PipelineReportTests(SimpleTestCase):
         self.assertEqual(hosting, ["deploy.yml"])
         self.assertNotIn("pull_request", triggers)
 
-    def test_each_step_starts_the_next_and_names_the_commit(self):
-        from pathlib import Path
-
-        workflows = Path(__file__).resolve().parents[5] / ".github" / "workflows"
-        # workflow_run fires for any run of the workflow it watches, a pull
-        # request's included, so it can start a deploy of the wrong commit.
-        self.assertEqual([path.name for path in workflows.glob("*.yml") if "workflow_run:" in path.read_text()], [])
-        self.assertIn("gh workflow run deploy.yml", self.read(".github", "workflows", "ci.yml"))
-        self.assertIn('-f commit="$GITHUB_SHA"', self.read(".github", "workflows", "ci.yml"))
+    def test_the_release_starts_the_deploy_of_the_commit_it_proved(self):
+        ci = self.read(".github", "workflows", "ci.yml")
+        self.assertIn("gh workflow run deploy.yml", ci)
+        self.assertIn('-f commit="$GITHUB_SHA"', ci)

@@ -6,7 +6,6 @@ caller sent, says what it keeps, and so requires none of them."""
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
 from hq.domains.projects.models import Project
 from hq.platform.core.testing import SignedInTestCase
@@ -31,13 +30,6 @@ def _run(name, payload, target=None):
 
 
 class AnUpdateKeepsWhatItWasNotSentTests(TestCase):
-    def test_a_field_sent_is_set_even_to_its_default(self):
-        _run("asset.create", {"item_name": "Example box", "slug": "example-box", "business_use_percentage": 40})
-
-        _run("asset.update", {"business_use_percentage": 100}, target="example-box")
-
-        self.assertEqual(Asset.objects.get(slug="example-box").business_use_percentage, 100)
-
     def test_a_rule_across_two_fields_reads_the_entry_as_the_update_leaves_it(self):
         weekly = _run(
             "calendar.entry.create",

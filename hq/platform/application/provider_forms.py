@@ -155,12 +155,10 @@ def _words(kind: str, spec: dict[str, Any], held: dict[str, Any]) -> dict[str, A
 
 
 def identity_fields(kind: str) -> tuple[str, ...]:
-    """The spec fields that decide which record this is at the provider.
-
-    A provider matches its own records by hostname, never by HQ's key (AdGuard
-    a rewrite's ``domain``), so changing one
-    renames the record at the provider on the next pass, and the form warns
-    that the old name stops resolving.
+    """The spec fields a hostname decides, where changing one renames the live
+    record (Cloudflare keeps a record's id under any name), which the form
+    warns of. One that would make it another record is not asked again
+    (``ProviderSpec.fixed_fields``).
     """
 
     provider = PROVIDERS[kind]
@@ -215,15 +213,11 @@ def spec_form_class(
             field.widget.notes = notes
 
     if lock_identity:
-        for name in identity_fields(kind):
-            if name not in fields:
-                continue
-            # Editable. The controller is handed what the provider was
-            # last seen holding, so it finds the existing record by its old name
-            # and updates that one in place: a real rename rather than a
-            # second record beside the first. The warning stays because the
-            # change reaches a live name; when is the form's apply note.
-            fields[name].help_text = "Changing this renames the live record. The old name stops resolving."
+        for name in {*identity_fields(kind), *provider.fixed_fields} & fields.keys():
+            if name in provider.fixed_fields:
+                fields[name].disabled, fields[name].required = True, False
+            else:
+                fields[name].help_text = "Changing this renames the live record. The old name stops resolving."
     return type(
         f"{provider.spec_type.__name__}Form",
         (ProviderSpecForm,),

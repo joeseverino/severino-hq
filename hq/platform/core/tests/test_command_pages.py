@@ -30,7 +30,7 @@ from hq.platform.application.instances import stands
 from hq.platform.application.integration_specs import CapabilitySpec, command_schema
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import held_graph
-from hq.platform.application.markup_testing import text, texts, within
+from hq.platform.application.markup_testing import links, text, texts, within
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
 from hq.platform.application.tests.test_github_estate import kept, store
@@ -74,6 +74,14 @@ def pressed_as_words(spec) -> bool:
     return bool(switch_field(spec))
 
 
+# What a command's page leads back to: its records, or the home it declares.
+HOMES = {
+    "project.create": ("Projects", "projects:list"),
+    "automation.source.reject": ("Playbooks", "control_plane:playbooks"),
+    "lookup.name.read": ("Tools", "control_plane:tools"),
+}
+
+
 @tag("walk")
 class EveryCommandPageTests(TestCase):
     @classmethod
@@ -98,6 +106,14 @@ class EveryCommandPageTests(TestCase):
                     continue
                 self.assertEqual(page.status_code, 200)
                 self.assertTrue(stated(page, spec.effect), f"{spec.effect} is not said on the page")
+                trail = [
+                    (link.words, link.attrs["href"]) for link in within(page, "class", "page-trail") if link.tag == "a"
+                ]
+                if spec.name in HOMES:
+                    label, route = HOMES[spec.name]
+                    self.assertEqual(trail, [(label, reverse(route))])
+                leaves = [href for words, href in links(page) if words in ("Cancel", "Back")]
+                self.assertEqual(leaves, [trail[-1][1]])
                 if page.context["submit"].refusal:
                     # Refused whatever its form holds, so its button only says why.
                     self.assertFalse(buttons(page))
@@ -190,7 +206,10 @@ class EveryHeldRequestTests(TestCase):
 
 
 class SwitchPageTests(TestCase):
-    """The dependency update switch, as opened from a project."""
+    """A switch says where it stands and offers only the change, whether a
+    record's detail holds its state (a project's dependency updates) or its
+    command reads it: for a record (a machine's place on the dashboard) or for
+    none (the agents' pause)."""
 
     @classmethod
     def setUpTestData(cls):
@@ -199,77 +218,25 @@ class SwitchPageTests(TestCase):
             Project.objects.create(
                 name=slug, slug=slug, repository_url=f"https://github.com/example/{slug}", dependency_updates=on
             )
+            machine = declare(slug, "machine", {"name": slug}, enabled=True)
+            if on:
+                DashboardMachine.objects.create(machine=machine)
         off = {"repository": "example/example-off", "url": "https://github.com/example/example-off"}
         store(**off, access=kept(), pins=[], called_workflows=[])
 
-    def setUp(self):
+    def test_it_says_where_it_stands_and_offers_only_the_change(self):
         self.client.force_login(self.user)
+        for name in (DEPENDENCY_UPDATES, DASHBOARD_MACHINE, SET_AGENT_ACCESS):
+            spec = command_spec(name)
+            for on, state, offered in ((True, "On", spec.words("off")), (False, "Off", spec.words("on"))):
+                AgentAccess.objects.update_or_create(pk=1, defaults={"paused": on})
+                with self.subTest(command=name, on=on):
+                    target = f"example-{state.lower()}" if spec.target else ""
+                    page = self.client.get(command_url(name, target))
 
-    def test_it_says_where_the_project_stands_and_offers_only_the_change(self):
-        spec = command_spec(DEPENDENCY_UPDATES)
-        for slug, state, offered in (
-            ("example-on", "On", spec.words("off")),
-            ("example-off", "Off", spec.words("on")),
-        ):
-            with self.subTest(project=slug):
-                page = self.client.get(command_url(DEPENDENCY_UPDATES, slug))
-
-                self.assertEqual(standing(page, spec), [state])
-                self.assertEqual(buttons(page), [offered])
-                self.assertNotIn(SAVES_BLANKS, text(page))
-
-    def test_pressing_the_change_sets_it(self):
-        page = self.client.get(command_url(DEPENDENCY_UPDATES, "example-on"))
-        form = page.context["form"]
-
-        response = self.client.post(
-            command_url(DEPENDENCY_UPDATES),
-            {
-                "__target": "example-on",
-                RETRY_KEY_FIELD: drawn_key(page, "data-command-form"),
-                "expected_updated_at": form.initial["expected_updated_at"],
-                "dependency_updates": "false",
-            },
-        )
-
-        self.assertEqual(response.status_code, 302)
-        self.assertFalse(Project.objects.get(slug="example-on").dependency_updates)
-
-
-class DeclaredStateSwitchTests(TestCase):
-    """A switch whose state no record's detail holds says where it stands
-    from its command's own ``state``: the agents' pause, which takes no
-    record, and a machine's place on the dashboard, which takes one."""
-
-    @classmethod
-    def setUpTestData(cls):
-        cls.user = operator(email="operator@example.test")
-
-    def setUp(self):
-        self.client.force_login(self.user)
-
-    def test_the_agents_pause_says_where_it_stands(self):
-        spec = command_spec(SET_AGENT_ACCESS)
-        for paused, state, offered in ((True, "On", spec.words("off")), (False, "Off", spec.words("on"))):
-            AgentAccess.objects.update_or_create(pk=1, defaults={"paused": paused})
-            with self.subTest(paused=paused):
-                page = self.client.get(command_url(SET_AGENT_ACCESS))
-
-                self.assertEqual(standing(page, spec), [state])
-                self.assertEqual(buttons(page), [offered])
-
-    def test_a_machines_place_on_the_dashboard_says_where_it_stands(self):
-        spec = command_spec(DASHBOARD_MACHINE)
-        shown, hidden = (
-            declare(key, "machine", {"name": key}, enabled=True) for key in ("example-shown", "example-hidden")
-        )
-        DashboardMachine.objects.create(machine=shown)
-        for machine, state, offered in ((shown, "On", spec.words("off")), (hidden, "Off", spec.words("on"))):
-            with self.subTest(machine=machine.key):
-                page = self.client.get(command_url(DASHBOARD_MACHINE, machine.key))
-
-                self.assertEqual(standing(page, spec), [state])
-                self.assertEqual(buttons(page), [offered])
+                    self.assertEqual(standing(page, spec), [state])
+                    self.assertEqual(buttons(page), [offered])
+                    self.assertNotIn(SAVES_BLANKS, text(page))
 
 
 @dataclass(frozen=True, slots=True)

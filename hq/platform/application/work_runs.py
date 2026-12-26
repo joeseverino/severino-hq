@@ -256,7 +256,9 @@ def operation_name(operation: OperationRequest) -> str:
         )
     if operation.action == OperationRequest.Action.PUBLISH:
         was, now = asked.get("was"), asked.get("now")
-        return publish_title(str(asked.get("server", "")), (now or was or {}).get("name", ""), was=was, now=now)
+        name = (now or was or {}).get("name", "")
+        renames = was["name"] if was and was["name"] != name else ""
+        return publish_title(str(asked.get("server", "")), name, was=was, now=now, renames=renames)
     if operation.action == _TRIES and operation.resource is not None:
         return f"{operation.get_action_display()}{_BETWEEN}{run_profile(operation)}"
     if operation.action in _ITS_OWN or operation.resource is None:

@@ -500,14 +500,17 @@ func TestALineOfSitesIsASiteACommentOrNothing(t *testing.T) {
 		"# {$HOME}", "import app photos.example.com {$PORT}", "import app photos.example.com unix//run/caddy.sock",
 		"import app photos.example.com https://photos:2342", "import app photos.example.com photos:2342",
 		"import app photos.example.com 2342/admin", "import app *.example.com 2342", "respond hello",
+		"import app * 2342", "import app {$NAME} 2342", "import app :443 2342", "import app homelab:443 2342", "import app http://homelab 2342",
+		"import app homelab/admin 2342", "import app homelab,photos.example.com 2342", "import app 192.0.2.10 2342", "import app 2130706433 2342",
+		"import app ::1 2342", "import app homelab. 2342", "import app Homelab 2342", "import app ../homelab 2342", "import app (app) 2342", "import app -homelab 2342",
 		`import app photos.example.com 2342 \`, "# end\r", " import app photos.example.com 2342", "import app photos.example.com 2342 ",
 	} {
 		if sites, err := ReadSites([]byte("# first\n" + line + "\n")); err == nil || !strings.HasPrefix(err.Error(), "line 2 ") {
 			t.Errorf("%q reads as %v (%v)", line, sites, err)
 		}
 	}
-	sites, err := ReadSites([]byte("#\n# Kept for photos: see \"notes\" [1] \\\n\n" + photos + "#  Asks first\nimport signed_in a-1.b.example.com 80"))
-	if want := []Site{{"photos.example.com", "app", "2342", "", 4}, {"a-1.b.example.com", "signed_in", "80", "Asks first", 6}}; err != nil || !slices.Equal(sites, want) {
+	sites, err := ReadSites([]byte("#\n# Kept for photos: see \"notes\" [1] \\\n\n" + photos + "#  Asks first\nimport signed_in a-1.b.example.com 80\nimport home homelab 8081"))
+	if want := []Site{{"photos.example.com", "app", "2342", "", 4}, {"a-1.b.example.com", "signed_in", "80", "Asks first", 6}, {"homelab", "home", "8081", "", 7}}; err != nil || !slices.Equal(sites, want) {
 		t.Errorf("reads %v (%v), want %v", sites, err, want)
 	}
 }

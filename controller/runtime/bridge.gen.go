@@ -4407,7 +4407,7 @@ type PublishInput struct {
 	// Approved The Caddyfile an operator approved, by its git blob; blank where none was.
 	Approved string `json:"approved"`
 
-	// Now The site as git is to hold it; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds.
+	// Now The site as git is to hold it, ``was`` in its place under another name too; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds.
 	Now *CaddySite `json:"now"`
 
 	// Repository The repository that keeps the files, as owner/name.
@@ -4416,7 +4416,7 @@ type PublishInput struct {
 	// Server The machine whose folder holds them, by its name in HQ.
 	Server string `json:"server"`
 
-	// Was The site as whoever asked saw it in git; null where it held none of that name. Git holding another refuses it.
+	// Was The site as whoever asked saw it in git, under the name it had; null where it held none of that name. Git holding another refuses it.
 	Was *CaddySite `json:"was"`
 }
 

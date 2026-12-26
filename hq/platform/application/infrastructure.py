@@ -398,11 +398,9 @@ def controller_contract(resource: ManagedResource | None) -> dict[str, Any]:
             "generation": resource.generation,
             "enabled": resource.enabled,
             "spec": spec,
-            # What the provider was last seen holding for this resource. A
-            # provider finds its own record by hostname, so renaming one is
-            # only possible for a controller that knows the previous name,
-            # without this it searches for the new name, does not find it, and
-            # creates a second record beside the one it meant to move.
+            # What the provider was last seen holding for this resource, its
+            # own id for it among that, which finds a renamed record where the
+            # new name would not.
             "observed": serialize_public_status(resource.status),
         },
     }
