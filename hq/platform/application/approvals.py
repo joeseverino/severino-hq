@@ -57,7 +57,7 @@ from .titled import Titled
 from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import Press, offer, with_lead
-lazy from .approval_review import asked, ends, work
+lazy from .approval_review import asked, ends
 lazy from .automation_runs import CHECK
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
@@ -71,6 +71,7 @@ lazy from .resources import InvalidResourceInput
 lazy from .role_choices import Role
 lazy from .sequences import named
 lazy from .ui import counted, ended
+lazy from .work_runs import call_work
 
 if TYPE_CHECKING:
     from .integration_specs import CapabilitySpec
@@ -710,8 +711,8 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
             result = execute_approved(_seal(ready), asked_under=locked.asked_under)
         _record(locked, ApprovalRequest.State.APPROVED, result=result)
     # Work it queued is said as it stands now, the word its card draws.
-    queued = work(locked)
-    said = ended(f"Approved. {queued[1].label}") if queued is not None else "Approved and applied."
+    work = call_work(locked)
+    said = ended(f"Approved. {work.standing.label}") if work is not None else "Approved and applied."
     return {"ok": True, "approved": str(locked.id), "result": result, "message": said}
 
 

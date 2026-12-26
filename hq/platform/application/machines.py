@@ -20,7 +20,6 @@ from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
 from hq.platform.core.network import host_of, join_endpoint
 
-from .automation_adoption import generation
 from .containers.running import Running, container_watchers
 from .containers.state import ContainerCount
 from .derivations import derivation
@@ -214,7 +213,7 @@ def _own(address: str) -> bool:
 
 
 # Asked where a run is let through, so never served while refreshed (``ahead``).
-@derivation("estate.machines", reads=CATALOG_READS, vary=lambda: (*estate_variant(), generation()), ahead=0)
+@derivation("estate.machines", reads=CATALOG_READS, vary=estate_variant, ahead=0)
 def machine_catalog() -> tuple[Machine, ...]:
     """Every machine anything has reported, with what ties to it."""
 

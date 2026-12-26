@@ -13,18 +13,19 @@ from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare, managing_everything, operator
 
 from .. import restore
-from ..app_update_open import FIX
+from ..app_update_open import FIX, fixes_due
 from ..app_updates import app_updates, update_state
 from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import decision
 from ..github_estate_testing import check_runs
+from ..instance_rows import REFUSED, THEN
 from ..instances import instances
 from ..machines import Machine
 from ..report_testing import bridged
-from ..resource_operations import REFUSED, THEN
 from ..roles import Role, assign
+from ..work_runs import CANCEL, call_work
 from . import test_app_update_approval as approval
 from .inventory_records import a_sweep
 from .procedures import Supply
@@ -166,6 +167,36 @@ class ProposedFixTests(TestCase):
         self.assertEqual([each.spec.name for each in instances().values()], ["app_update"])
         # Every step is the person's who pressed Fix.
         self.assertEqual({each.requested_actor for each in OperationRequest.objects.all()}, {PERSON.actor})
+
+    def test_a_fix_waiting_for_its_checks_is_under_way_until_its_merge_a_refusal_or_its_cancel(self):
+        def closed():
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER)
+            fixes_due()
+
+        def moved():
+            self.read(PASSED, head="a" * 40)
+            opened = pull(moves=()) | {"branch": PROPOSED, "head": "a" * 40, "check_runs": PASSED}
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened])
+            self.read(PASSED, head="a" * 40)
+
+        def cancelled():
+            sent = {"operation_id": str(self.proposals().get().pk)}
+            self.assertTrue(
+                enveloped(run_capability(CANCEL, sent, principal=PERSON, idempotency_key="example-cancel"))["ok"]
+            )
+            self.read(PASSED)
+
+        for ends in (closed, moved, cancelled):
+            with self.subTest(ends.__name__), transaction.atomic():
+                self.propose()
+                self.opened()
+                self.read(check_runs(scan=""))
+                self.assertTrue(call_work(self.proposals().get()).standing.live)
+                ends()
+                work = call_work(self.proposals().get())
+                self.assertEqual((work.standing.state, work.cancelled), ("failed", ends is cancelled), work.said)
+                self.assertFalse(self.merges().exists())
+                transaction.set_rollback(True)
 
     def test_a_finding_is_the_row_of_the_fix_pressed_on_it(self):
         self.arrange(privileged=True)

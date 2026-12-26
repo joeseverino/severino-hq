@@ -30,7 +30,8 @@ lazy from django.db import connection
 lazy from django.test import Client
 lazy from django.utils import timezone
 
-lazy from hq.platform.application.derivations import DERIVATIONS, counting, storing
+lazy from hq.platform.application.derivations import DERIVATIONS, counting
+lazy from hq.platform.application.derived_store import storing
 lazy from hq.platform.application.pages import listed_routes
 lazy from hq.platform.application.plugins import installed_plugins
 lazy from hq.platform.application.request.identity import signed_in

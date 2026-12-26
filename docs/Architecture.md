@@ -405,8 +405,8 @@ A running HQ reports the same per request. Every response carries
 `Server-Timing: app;dur=<ms>`, and the access log line (`severino.request`,
 `duration_ms`) is written from the same measurement. A request at or over
 `SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning, which
-names the derivations it `ran`, `awaited` from another thread and was served
-while `refreshing`, as its `Server-Timing` does.
+names every derivation it `ran`, `awaited` from another thread and was served
+while `refreshing`.
 
 `hq/platform/core/tests/test_page_budgets.py` pins what each page's whole
 response costs against the same seed, at two sizes where a per-row read would
@@ -451,19 +451,21 @@ def _derive(principal): ...
 has it:
 
 1. the projection in progress;
-2. the `derived` cache, when the answer stored there stands;
+2. the answers held to be stored, then the `derived` cache, when the one there stands;
 3. another thread deriving the same answer, waited on (single flight);
 4. the answer stored there that the keeper is refreshing
    ([below](#served-while-refreshed));
-5. running the function, which stores the result.
+5. running the function, whose result is held.
 
 The cache is Django's database cache in the same SQLite file. So every process
-reads one copy, and a value stored inside a transaction commits or rolls back
-with the rows it came from. It deletes an entry only once it has expired
-(`revisions.DerivedDatabaseCache`), never to make room, so an answer stands
-until a write it reads moves it or its own moment passes. A page's own questions are remembered by its
-address, so its next visit reads all their stored answers in one statement
-before the first is needed (`page_seed`).
+reads one copy. What a request, a tool call or a pass derives is held in
+memory, where every thread finds it, and stored in one transaction as it ends
+(`derived_store.together`); a request that finds the write lock taken leaves
+it held for the next to store. An answer derived inside a transaction is
+stored in it, and commits or rolls back with the rows it came from. A read
+writes nothing, and only the keeper's pass deletes, only what has expired
+(`core.derived_cache`). A page's next visit reads its own
+questions' answers in one statement (`page_seed`).
 
 Each name and variant has one entry: its key is the derivation's name and what
 `vary` returns for the arguments. The entry is stamped with the revision of
@@ -494,8 +496,8 @@ derivations run on every call.
 
 **The clock.** A threshold is asked of `answer_clock.reached` (and through it
 `expiry.days_until`, `moments.today`), which records the moment the answer
-stops being true. The value is stored with Django's cache `timeout=` ending at
-the earliest such moment, so a certificate crosses its warning threshold on
+stops being true. The value is stored with the earliest such moment and is a
+miss from then on, so a certificate crosses its warning threshold on
 time, with no write. An age `when`, `since_when`, `length` or a container's
 uptime words is a `moments.Age`, and text that quotes ages (a finding's gist
 and why, `last_read`, `expiry_words`) is a `moments.Reworded`, which
@@ -709,10 +711,11 @@ reader from one process, web, API and MCP alike, and a change made in a
 request records its row there. A process started afresh knows nobody's writes,
 so no answer stamped before its keeper's first pass is served this way.
 
-Each response's `Server-Timing` names, beside `app`, every derivation the
-request ran itself, as `ran` with its time, every answer it waited for another
-thread to derive, as `awaited` with the time it waited, and every answer it was
-served while refreshed, as `refreshing`.
+Each response's `Server-Timing` names, beside `app`, the longest of the
+derivations the request ran itself, as `ran` with its time, the answers it
+waited for another thread to derive, as `awaited` with the time it waited, and
+those it was served while refreshed, as `refreshing`: ten at most
+(`middleware.TIMED_DERIVATIONS`), so the headers fit a reverse proxy's buffer.
 
 | Of the pass | Rule |
 |---|---|

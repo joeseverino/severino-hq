@@ -87,7 +87,7 @@ func waitingAnswer(profiles []string) string {
 }
 
 // A pass starts a worker only for a profile HQ holds a queued run or scan
-// for, so an idle pass starts no container and confines nothing; one HQ
+// for, so an idle pass copies no key, starts no container and confines nothing; one HQ
 // cannot answer starts every profile's, so no queued work is stranded.
 func TestAPassStartsOnlyTheWorkersHQHoldsWorkFor(t *testing.T) {
 	both := []string{change, connections.ReadProfile}
@@ -105,6 +105,9 @@ func TestAPassStartsOnlyTheWorkersHQHoldsWorkFor(t *testing.T) {
 			w.queued = func(asked []string) (string, int) {
 				if !slices.Equal(asked, both) {
 					t.Errorf("HQ was asked of %v", asked)
+				}
+				if lent, _ := filepath.Glob(filepath.Join(w.a.SecretDir, "automation.*")); len(lent) > 0 {
+					t.Errorf("keys were copied before HQ was asked: %v", lent)
 				}
 				return c.answer, c.code
 			}

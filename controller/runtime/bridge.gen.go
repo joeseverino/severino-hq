@@ -1211,7 +1211,6 @@ const (
 	ResourceKindGitHubRepository             ResourceKind = "github.repository"
 	ResourceKindGitHubWebhook                ResourceKind = "github.webhook"
 	ResourceKindGitHubWorkflowRun            ResourceKind = "github.workflow_run"
-	ResourceKindHQRequestPath                ResourceKind = "hq.request_path"
 	ResourceKindHostBoot                     ResourceKind = "host.boot"
 	ResourceKindHostEdgeReboot               ResourceKind = "host.edge_reboot"
 	ResourceKindHostFilesystem               ResourceKind = "host.filesystem"
@@ -1335,8 +1334,6 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubWebhook:
 		return true
 	case ResourceKindGitHubWorkflowRun:
-		return true
-	case ResourceKindHQRequestPath:
 		return true
 	case ResourceKindHostBoot:
 		return true
@@ -3721,6 +3718,9 @@ type InboundArrival struct {
 type InboundBatch struct {
 	Events []InboundArrival `json:"events"`
 
+	// LastEventID The id, in the source's own log, of the last event this batch brings HQ up to. HQ keeps it as it takes the batch, for the listener to resume after.
+	LastEventID int64 `json:"last_event_id,omitempty"`
+
 	// Reconnected The source has just reconnected and may have missed events, so HQ asks every reading they make due, at most once a minute.
 	Reconnected bool `json:"reconnected,omitempty"`
 
@@ -3788,6 +3788,12 @@ type KindReport struct {
 
 	// Unconnected True when nothing this controller holds can read the kind.
 	Unconnected bool `json:"unconnected,omitempty"`
+}
+
+// LastEvent The last event HQ took of a source's log, which its listener resumes after; 0 for none.
+type LastEvent struct {
+	LastEventID int64 `json:"last_event_id"`
+	OK          bool  `json:"ok"`
 }
 
 // LeaseSeconds How long a claimed operation is leased, in seconds. The controller sends the default; HQ applies it when none is sent.
@@ -5374,6 +5380,12 @@ type JobParams struct {
 	Name string `form:"name" json:"name"`
 }
 
+// LastEventParams defines parameters for LastEvent.
+type LastEventParams struct {
+	// Source The channel the listener hears on.
+	Source InboundSource `form:"source" json:"source"`
+}
+
 // RenewParams defines parameters for Renew.
 type RenewParams struct {
 	// ControllerID The reporting controller.
@@ -5886,6 +5898,11 @@ type ClientInterface interface {
 	// Corresponds with POST /job (the `Job` operationId).
 	Job(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// LastEvent Name the last event HQ took of a source's log.
+	//
+	// Corresponds with POST /last-event (the `LastEvent` operationId).
+	LastEvent(ctx context.Context, params *LastEventParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PassDue Say whether a controller pass would find anything to do now, and why.
 	//
 	// Corresponds with POST /pass-due (the `PassDue` operationId).
@@ -6208,6 +6225,21 @@ func (c *Client) Inventory(ctx context.Context, params *InventoryParams, body In
 // Corresponds with POST /job (the `Job` operationId).
 func (c *Client) Job(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewJobRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// LastEvent Name the last event HQ took of a source's log.
+//
+// Corresponds with POST /last-event (the `LastEvent` operationId).
+func (c *Client) LastEvent(ctx context.Context, params *LastEventParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewLastEventRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -6963,6 +6995,56 @@ func NewJobRequest(server string, params *JobParams) (*http.Request, error) {
 	return req, nil
 }
 
+// NewLastEventRequest constructs an http.Request for the LastEvent method
+func NewLastEventRequest(server string, params *LastEventParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/last-event"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewPassDueRequest constructs an http.Request for the PassDue method
 func NewPassDueRequest(server string) (*http.Request, error) {
 	var err error
@@ -7540,6 +7622,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /job (the `Job` operationId).
 	JobWithResponse(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*JobResponse, error)
 
+	// LastEventWithResponse Name the last event HQ took of a source's log.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /last-event (the `LastEvent` operationId).
+	LastEventWithResponse(ctx context.Context, params *LastEventParams, reqEditors ...RequestEditorFn) (*LastEventResponse, error)
+
 	// PassDueWithResponse Say whether a controller pass would find anything to do now, and why.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -8092,6 +8181,54 @@ func (r JobResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r JobResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type LastEventResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LastEvent
+	// ApplicationProblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationProblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r LastEventResponse) GetJSON200() *LastEvent {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r LastEventResponse) GetApplicationProblemJSONDefault() *Problem {
+	return r.ApplicationProblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r LastEventResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r LastEventResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r LastEventResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r LastEventResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -8690,6 +8827,19 @@ func (c *ClientWithResponses) JobWithResponse(ctx context.Context, params *JobPa
 	return ParseJobResponse(rsp)
 }
 
+// LastEventWithResponse Name the last event HQ took of a source's log.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /last-event (the `LastEvent` operationId).
+func (c *ClientWithResponses) LastEventWithResponse(ctx context.Context, params *LastEventParams, reqEditors ...RequestEditorFn) (*LastEventResponse, error) {
+	rsp, err := c.LastEvent(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseLastEventResponse(rsp)
+}
+
 // PassDueWithResponse Say whether a controller pass would find anything to do now, and why.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -9146,6 +9296,39 @@ func ParseJobResponse(rsp *http.Response) (*JobResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest JobOutcome
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseLastEventResponse parses an HTTP response from a LastEventWithResponse call
+func ParseLastEventResponse(rsp *http.Response) (*LastEventResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &LastEventResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LastEvent
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

@@ -1,7 +1,7 @@
 [Unit]
 Description=Severino HQ inbound-events listener
-# Stopped and started with HQ, so it runs the image HQ runs, and the release
-# that comes up is told it reconnected and reads again what it may have missed.
+# Stopped and started with HQ, so it runs the image HQ runs, and the one that
+# comes up hears what the Worker logged since the last event HQ took.
 PartOf=severino-hq-web.service
 After=network-online.target docker.service severino-hq-secrets.service severino-hq-web.service
 Wants=network-online.target
@@ -20,8 +20,9 @@ User=root
 WorkingDirectory=/usr/local/lib/severino-hq
 # Holds the Worker's socket until stopped, reconnecting on its own; with no
 # events connection it idles until stopped, holding nothing, so the unit runs
-# on every host. severino-hq-listener.path restarts it when a render changes
-# its connection. One that fails is started again after a short wait.
+# on every host. The secrets render restarts it when it changes the
+# connections document (controller/secrets/web.go). One that fails is started
+# again after a short wait.
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host controller --events
 Restart=on-failure
 RestartSec=5s

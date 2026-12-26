@@ -200,7 +200,7 @@ this engine:
 | `NOT <prop> CONTAINS "..."` returns **no rows at all** rather than the complement, so a negated filter reads as a clean bar when it measured nothing | filter positively, or return the rows and exclude test paths by eye |
 | `INHERITS` edges stop at the repository boundary, so the classes HQ extends from Django, pydantic or the standard library are not in the graph | `rg -o '^class \w+\(([A-Za-z_.]+)'` lists them |
 | Python's `.get()` on a dict resolves to any class method named `get`, so view classes turn up in cycles they have nothing to do with | confirm a cycle before believing it: read the function and check it really calls into the loop |
-| The engine reads every `lazy` import as a parse error, so about half the Python files are indexed as partial and their imports are missing | ask import questions of grimp: `mise run audit:layers` and `mise run audit:cycle` |
+| The engine reads every `lazy` import as a parse error, so about half the Python files are indexed as partial and their imports are missing | ask import questions of grimp: `mise run audit:cycle` |
 | `trace_path`'s first hop is exact, but deeper hops resolve generic names (`get`, `handle`, `search`) optimistically | use it for blast radius, and verify before acting on a three-hop claim |
 
 Re-index after a change and re-run them. A result that moved the wrong way is

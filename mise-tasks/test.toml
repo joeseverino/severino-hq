@@ -7,8 +7,8 @@ extends = "django"
 env = { SEVERINO_HQ_PLUGINS = "tests.fixtures.example_hq_plugin.plugin:plugin" }
 run = ["uv run python manage.py check", "uv run python manage.py plugins"]
 
-# The check Compose runs on every pinned extension (check-extensions.sh), on a package of the
-# host's own, so a host change that breaks it fails here whatever the pin holds.
+# Compose's Extensions job runs it beside the pinned extensions (check-extensions.sh), so CI's Test
+# job runs it only on a fork's pull request, which composes nothing.
 ["test:plugin-check"]
 description = "The extension check on a packaged example extension, as Compose runs it"
 hide = true

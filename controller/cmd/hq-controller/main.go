@@ -115,7 +115,7 @@ func load(entries []string) (runtime.Environment, runtime.Connections, error) {
 const BridgeSocket = "SEVERINO_BRIDGE_SOCKET"
 
 // EventsBridgeSocket names the variable holding the path of the bridge socket
-// that serves the events action alone, which `events` and `listen` reach HQ
+// that serves the event readers alone, which `events` and `listen` reach HQ
 // through.
 const EventsBridgeSocket = "SEVERINO_EVENTS_BRIDGE_SOCKET"
 
@@ -237,7 +237,7 @@ func listen(ctx context.Context, stdout io.Writer) int {
 	if err != nil {
 		return failed(stdout, err)
 	}
-	listeners, err := eventListeners(env, supplied, bridge.Events, mask.Logger(os.Stderr))
+	listeners, err := eventListeners(env, supplied, bridge, mask.Logger(os.Stderr))
 	if err != nil {
 		return failed(stdout, err)
 	}
@@ -251,7 +251,7 @@ func listen(ctx context.Context, stdout io.Writer) int {
 
 // eventListeners is a listener for each Worker the launcher lent a way to:
 // Cloudflare's, by the events connection, and this host's, by its socket.
-func eventListeners(env runtime.Environment, supplied runtime.Connections, post func(context.Context, runtime.InboundBatch) error, log *slog.Logger) ([]*runtime.Listener, error) {
+func eventListeners(env runtime.Environment, supplied runtime.Connections, hq runtime.EventsBridge, log *slog.Logger) ([]*runtime.Listener, error) {
 	var listeners []*runtime.Listener
 	if len(supplied.Refs(runtime.ConnectionProviderCloudflareEvents)) > 0 {
 		connection, err := supplied.For(runtime.ConnectionProviderCloudflareEvents, "")
@@ -264,7 +264,7 @@ func eventListeners(env runtime.Environment, supplied runtime.Connections, post 
 		}
 		transport := runtime.NewHTTPClient(roots)
 		client := &http.Client{Transport: transport.Transport, Timeout: transport.Timeout}
-		listener, err := runtime.NewListener(connection, client, post, log)
+		listener, err := runtime.NewListener(connection, client, hq, log)
 		if err != nil {
 			return nil, err
 		}
@@ -275,7 +275,7 @@ func eventListeners(env runtime.Environment, supplied runtime.Connections, post 
 		if err != nil {
 			return nil, err
 		}
-		listener, err := runtime.NewLocalListener(env.LocalEventsSocket, secret.New(strings.TrimSpace(string(token))), post, log)
+		listener, err := runtime.NewLocalListener(env.LocalEventsSocket, secret.New(strings.TrimSpace(string(token))), hq, log)
 		if err != nil {
 			return nil, err
 		}

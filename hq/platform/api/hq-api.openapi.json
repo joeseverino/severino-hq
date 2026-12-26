@@ -18683,7 +18683,7 @@
         "description": "A held request you asked for: what it asks, where it stands, and once done what the call answered.",
         "properties": {
           "answer": {
-            "description": "What the call answered once done: its command's own answer, carrying its work as it ended, or a refusal coded `operator_rejected`, `expired`, `stale`, `withdrawn` or `operation_failed`; empty until then.",
+            "description": "What the call answered once done: its command's own answer, carrying that work as it ended, or a refusal coded `operator_rejected`, `expired`, `stale`, `withdrawn` or `operation_failed`; empty until then.",
             "type": "object"
           },
           "asks": {
@@ -18699,7 +18699,7 @@
             "$ref": "#/components/schemas/HeldRequest/properties/content_fingerprint"
           },
           "done": {
-            "description": "Whether it is settled: rejected, lapsed, overtaken or withdrawn, or approved and its work ended.",
+            "description": "Whether it is settled: rejected, lapsed, overtaken or withdrawn, or approved and all its work ended.",
             "type": "boolean"
           },
           "expires_at": {
@@ -18712,7 +18712,7 @@
             "$ref": "#/components/schemas/FiledIn"
           },
           "operation": {
-            "description": "The id of the work its call queued once approved, which `runs` reads a playbook's run by; empty while it waits, or for a call that queued nothing.",
+            "description": "The id of the work its call queued first once approved, which `runs` reads a playbook's run by; empty while it waits, or for a call that queued nothing.",
             "type": "string"
           },
           "reason": {
@@ -29219,7 +29219,7 @@
             "type": "string"
           },
           "read_by": {
-            "description": "Who takes the reading, `controller`, `hq`, `request`, `runner` or `run`: a controller through a connection's credential, HQ from a public registry, HQ from the requests it serves, or HQ's playbook worker through its own logins.",
+            "description": "Who takes the reading, `controller`, `hq`, `runner` or `run`: a controller through a connection's credential, HQ from a public registry, or HQ's playbook worker through its own logins.",
             "type": "string"
           },
           "records": {
@@ -35614,7 +35614,6 @@
           "host.render_status",
           "host.tailnet_lock",
           "host.unit",
-          "hq.request_path",
           "machine",
           "machine.telemetry",
           "network",
@@ -35697,7 +35696,6 @@
           "host.render_status": "Credentials refresh",
           "host.tailnet_lock": "Tailnet lock",
           "host.unit": "HQ unit",
-          "hq.request_path": "Requests reaching HQ",
           "machine": "Machine",
           "machine.telemetry": "Machine figures",
           "network": "Network",
@@ -40108,7 +40106,7 @@
     },
     "/api/v2/capabilities/automation.run.cancel/": {
       "post": {
-        "description": "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing more. An agent may cancel only a run it asked for.",
+        "description": "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing more, or one that ended and waits for a check, an approval or another try before its next step. An agent may cancel only a run it asked for.",
         "operationId": "automationRunCancelV2",
         "parameters": [
           {
@@ -50702,7 +50700,6 @@
                 "host.boot",
                 "machine.telemetry",
                 "nws.forecast",
-                "hq.request_path",
                 "registry.address",
                 "dns.reverse",
                 "registry.domain",
@@ -50771,7 +50768,6 @@
                   "carried",
                   "certificate_authority",
                   "changed_files",
-                  "channel",
                   "checked",
                   "city",
                   "client_count",
@@ -50786,7 +50782,6 @@
                   "container",
                   "containers",
                   "copies",
-                  "count",
                   "country",
                   "cpu_limit",
                   "cpu_percent",
@@ -50797,7 +50792,6 @@
                   "default_branch",
                   "description",
                   "destinations",
-                  "device",
                   "devices",
                   "devices_approval_on",
                   "devices_auto_updates_on",
@@ -50829,12 +50823,10 @@
                   "filtering_enabled",
                   "fingerprint",
                   "firewall_unit",
-                  "first_seen",
                   "followers",
                   "following",
                   "foreign",
                   "foreign_interface_dropped",
-                  "forwarded_by",
                   "free_bytes",
                   "handle",
                   "head",
@@ -51007,7 +50999,6 @@
                   "website",
                   "whole",
                   "window_hours",
-                  "window_start",
                   "working_dir",
                   "zone"
                 ]
@@ -51108,7 +51099,6 @@
                 "github",
                 "github_app",
                 "host",
-                "hq",
                 "ical",
                 "image_registry",
                 "nws",

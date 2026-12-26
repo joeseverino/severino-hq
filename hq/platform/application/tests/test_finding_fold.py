@@ -158,18 +158,18 @@ class OneCauseTests(TestCase):
         self.assertEqual(told["count"], 1)
         self.assertNotIn(names[0], str(told["evidence"]))
 
-    def test_a_playbook_each_machine_runs_is_one_run_over_them_all_and_else_each_takes_its_own_step(self):
+    def test_a_playbook_each_machine_runs_is_one_run_over_them_all_and_two_steps_are_two_items(self):
         Supply(self, manifest(id="example.update", inputs={}, fixes=("example-release",)))
         name = capability_name("example.update")
         plays = Plays(Do("Example update.", label="Example update"))
 
+        # Each the row of a workflow instance of its own, as a restart is.
         (cause,) = one_per_cause(
-            [self.alike(host, steps=(Press(name, given={"hosts": (host,)}),), remedy=plays) for host in (APP, DB)]
+            self.alike(host, steps=(Press(name, given={"hosts": (host,)}),), remedy=plays, instance=f"example:{host}")
+            for host in (APP, DB)
         )
         (press,) = cause.presses
         self.assertEqual((press.capability, press.given["hosts"]), (name, (APP, DB)))
 
-        (apart,) = one_per_cause(
-            [self.alike(host, steps=(Do(f"Example step on {host}.", label="Example step"),)) for host in (APP, DB)]
-        )
-        self.assertEqual([step.text for step in apart.steps], ["Each machine has its own step."])
+        apart = [self.alike(host, steps=(Do(f"Example step on {host}.", label="Example step"),)) for host in (APP, DB)]
+        self.assertEqual(one_per_cause(apart), tuple(apart))

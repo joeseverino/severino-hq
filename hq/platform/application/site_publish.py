@@ -40,6 +40,7 @@ from .resource_operations import (
     OperationCommand,
     acting_for,
     asked_fields,
+    carry_on,
     declare_one,
     enqueue,
     queue_carried,
@@ -64,13 +65,15 @@ from .site_servers import (
     status_of,
     text_of,
     unfinished,
+    waiting_on,
 )
 lazy from . import sequences
 lazy from .cadence import ask
 lazy from .capabilities import Consented, consent
+lazy from .doors import is_hq
 lazy from .entity_links import entity_link
 lazy from .infrastructure import enabled_resources, save_carried
-lazy from .instance_rows import Carried, Move, Place, Weighed, carried, named_by, open_rows
+lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by, open_rows
 lazy from .sequence_steps import Flow
 
 # The workflow each is a step of (``site_flow``), by its name.
@@ -344,6 +347,10 @@ def publish_site(command: PublishCommand | RemoveSiteCommand, *, consented: Cons
     """Have the controller change the line and the server serve it."""
 
     publish = planned(command)
+    for work in waiting_on(publish.server):
+        # The change asked now takes the place of one that waits for another.
+        if work.instance is not None and work.instance.key == publish.name and work.input["now"] != publish.now:
+            go_on(work, {REFUSED: "Another change of that name was asked since."})
     return _asked(publish.names, publish.flow, consented=consented, was=publish.was, now=publish.now)
 
 
@@ -386,19 +393,24 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     """Once a publish ended, read again what it changed. Once its server
     applied what git holds, have each name lead where it is served, and ask
     again for each change that waited on that. The name it was to settle is
-    ``left`` where it was moved to since."""
+    ``left`` where it was moved to since. One its server has yet to apply
+    waits for that, however it ended, until git is read holding something else (``_settled``)."""
 
     if operation.completed_at is None:
         return {}
     names = named_by(operation)
     ask(reads=(ROUTE_KIND, SERVER_KIND))
     ask(reads=(REPOSITORY_KIND,), subject=names["repository"])
-    server = site_servers().get(names["server"])
-    if server is None or not status_of(operation).applied:
+    server, said = site_servers().get(names["server"]), status_of(operation)
+    if not said.applied:
+        if said.put_back or operation.state == OperationRequest.State.CANCELLED:
+            return {}
+        return {WAITS: "Waits for approval of its Caddyfile" if said.waits_for else "Waits for HQ to try again"}
+    if server is None:
         return {}
     left = _moved_since(names, server)
     named = _named(operation, {**names, "answer": "", "name": ""} if left else names, server)
-    _go_on(server)
+    _go_on(server, loaded=True)
     return {"names": [str(each.pk) for each in named], "left": left}
 
 
@@ -481,18 +493,27 @@ def _whole(work: OperationRequest, *, approved: str = "") -> tuple[Mapping[str, 
     return names, given, Flow(WORKFLOW, names["hostname"], carried(work.instance) if work.instance else None)
 
 
-def _go_on(server: SiteServer) -> bool:
-    """Ask again for each change of ``server`` that is unfinished, as who asked for it: whether there was any."""
+def _go_on(server: SiteServer, *, loaded: bool = False) -> bool:
+    """Ask again for each change of ``server`` that is unfinished, as who
+    asked for it, and, once it ``loaded`` its folder, for each load someone
+    asked that waits: whether there was any."""
 
     works = unfinished(server)
+    if loaded:
+        theirs = (each for each in waiting_on(server) if not is_hq(each.requested_actor, each.requested_interface))
+        works += tuple(each for each in theirs if each.instance is not None and each.instance.key == server.name)
     for work in works:
-        names, given, flow = _whole(work)
-        acting = acting_for(work)
-        with own_operation(work, operation=PUBLISH, principal=acting):
-            route = _route(names, acting, given["now"])
-        once = f"again:{work.pk}"
-        queue_carried(route, OperationRequest.Action.PUBLISH, asked=work, once=once, carries={**given}, flow=flow)
+        carry_on(work, _again)
     return bool(works)
+
+
+def _again(work: OperationRequest) -> dict[str, str]:
+    names, given, flow = _whole(work)
+    acting, once = acting_for(work), f"again:{work.pk}"
+    with own_operation(work, operation=PUBLISH, principal=acting):
+        route = _route(names, acting, given["now"])
+    again = queue_carried(route, OperationRequest.Action.PUBLISH, asked=work, once=once, carries={**given}, flow=flow)
+    return {"again": str(again.pk)}
 
 
 def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
@@ -504,9 +525,22 @@ def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
     if not {REPOSITORY_KIND, SERVER_KIND}.intersection(kinds):
         return
     for server in site_servers().values():
+        _settled(server)
         behind = Behind.of(server)
         if behind.due and not _go_on(server):
             _bring(behind, principal)
+        elif server.answers and server.caddy is not None and server.caddy.installed == server.files:
+            _go_on(server, loaded=True)
+
+
+def _settled(server: SiteServer) -> None:
+    """End the wait of each change git was read since holding something else for."""
+
+    for work in waiting_on(server):
+        key, now = work.instance.key if work.instance is not None else "", (work.input or {}).get("now")
+        read = work.completed_at and server.files_at and server.files_at > work.completed_at
+        if read and key != server.name and server.site(key) != now:
+            go_on(work, {REFUSED: "Git holds something else for it."})
 
 
 def _bring(behind: Behind, principal: Principal) -> None:

@@ -29,10 +29,11 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.providers import observed
 
-from . import workers
+from . import readings, workers
 from .cadence import WorkerStanding, WorkerState, heard
 from .card_items import Answer
 from .entity_links import provider_label
+from .json_schemas import Int64
 from .labels import capfirst
 from .projection import projected
 from .record_errors import worded
@@ -126,6 +127,16 @@ class InboundBatch(TypedDict):
             ),
         ]
     ]
+    last_event_id: NotRequired[
+        Annotated[
+            Int64,
+            Field(
+                ge=0,
+                description="The id, in the source's own log, of the last event this batch brings HQ up to. HQ keeps "
+                "it as it takes the batch, for the listener to resume after.",
+            ),
+        ]
+    ]
 
 
 def unheard(source: InboundSource) -> WorkerState:
@@ -152,6 +163,25 @@ def channel(source: InboundSource) -> str:
     """What ``source``'s heartbeat is noted as (``readings.note``)."""
 
     return f"inbound-{source}"
+
+
+_LAST_EVENT_ID = "last_event_id"
+
+
+def taken_through(batch: InboundBatch) -> dict[str, int] | None:
+    """What ``batch`` has its source's heartbeat hold: the last event HQ took
+    of the source's log. None leaves it, as a source with no log does; a
+    reconnect that names no event leaves nothing to resume after."""
+
+    last = batch.get("last_event_id", 0)
+    return {_LAST_EVENT_ID: last} if last or batch.get("reconnected") else None
+
+
+def last_event_id(source: InboundSource) -> int:
+    """The last event HQ took of ``source``'s log, 0 for none."""
+
+    reading = readings.stored(readings.heartbeat(channel(source)))
+    return 0 if reading is None else reading.value.get(_LAST_EVENT_ID, 0)
 
 
 def channel_standing(source: InboundSource) -> WorkerStanding:

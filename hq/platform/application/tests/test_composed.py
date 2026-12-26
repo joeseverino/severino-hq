@@ -54,7 +54,7 @@ from .test_derivations import MOMENT
 
 WINDOW = (date(2026, 1, 1), date(2026, 12, 31))
 # The tables a stored answer and its freshness are kept in.
-STORE = ('"hq_derived"', '"core_revision"')
+STORE = ("hq_derived", "core_revision")
 ITEM = Finding(
     rule="alpha-wrong",
     crossed=Level(Tone.SERIOUS),

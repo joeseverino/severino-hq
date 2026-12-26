@@ -365,7 +365,7 @@ EXAMPLES = (
     Examples(
         "skipped-by-a-sweep",
         fires=(
-            # Two skipped at different ages, said as one cause with each beneath it as it reads.
+            # Two skipped at different ages, each with a press of its own.
             estate(
                 held("skipped", seen=ago(hours=6)),
                 held("missed", seen=ago(hours=2)),

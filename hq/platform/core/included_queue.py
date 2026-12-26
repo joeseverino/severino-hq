@@ -124,7 +124,8 @@ WORK_QUEUE = _part(
     **A family folds.** A finding's family is its rule's title ("Image
     advisories"), in the words it would head a list with. Several open items of one family from one
     domain are one line in the queue (how bad, what kind, how many), a row that opens to theirs, and
-    can be dismissed whole. A family of one is the item alone.
+    can be dismissed whole. A family of one is the item alone, and what waits on a decision is never
+    folded: each is a row of its own, read before it is approved.
 
     **Dismissing a row costs a write, not a queue.** A row's button names the row itself (its revision
     and key), so dismissing or restoring one composes nothing. With script it happens in place, the

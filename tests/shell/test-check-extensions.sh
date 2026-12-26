@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Prove a host is checked against every pinned extension, each from a copy of
-# its package, that one failure fails the step only after every one ran, and
-# that the public log names none of them.
+# Prove a host is checked against every pinned extension and its own example,
+# each from a copy of its package, that one failure fails the step only after
+# every one ran, and that the public log names the example alone.
 set -euo pipefail
 
 repo_dir="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -27,12 +27,16 @@ while [ "$#" -gt 0 ]; do
 done
 [ -f "$src/${root#/src/}/pyproject.toml" ] || { echo "no package at $root" >&2; exit 3; }
 touch "$src/checked"
-echo "checking ${root##*/}"
-[ "$TEST_FAILING" != "${root##*/}" ]
+name=${root##*/}
+[ "$name" != . ] || name=example
+echo "checking $name"
+[ "$TEST_FAILING" != "$name" ]
 STUB
 chmod +x "$bin/docker"
 
 printf '#!/bin/sh\n' >"$checkout/tools/pipeline/check-plugin.sh"
+mkdir -p "$checkout/examples/extension"
+touch "$checkout/examples/extension/pyproject.toml"
 git -C "$checkout" init -q
 git -C "$checkout" add .
 git -C "$checkout" -c user.name=example -c user.email=ci@example.com -c commit.gpgsign=false \
@@ -63,13 +67,16 @@ check() {
   done
 }
 
-check passed 3 ""
+check passed 4 ""
 [ ! -e "$checkout/extensions/checked" ] || fail "a check ran in the fetched extensions, not a copy"
-check failed 3 beta
+check failed 4 example
+grep -q "checking example" "$work/out" || fail "the public log does not hold the example's output"
+check failed 4 beta
+grep -q "1 of 3 extensions fail" "$work/out" || fail "the count is not of the pinned extensions"
 for name in alpha beta gamma; do
   grep -q "checking $name" "$work/withheld/extension-check-example.$name.log" ||
     fail "the withheld logs do not hold $name's output"
 done
-rm -r "$checkout/extensions/packages"
-check passed 0 ""
+rm -r "$checkout/extensions"
+check passed 1 ""
 echo "extension check tests passed"

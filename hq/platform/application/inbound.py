@@ -45,7 +45,7 @@ from hq.platform.core.database import delete_by_rows
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import readings
-from .inbound_events import InboundArrival, InboundBatch, arrives_by, channel
+from .inbound_events import InboundArrival, InboundBatch, arrives_by, channel, taken_through
 from .moments import moment
 lazy from . import outbound_work, sessions
 lazy from .cadence import ask
@@ -77,12 +77,13 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
 
     One with no events says its
     source is listening and nothing happened. One that says its source
-    reconnected asks every reading that source's events make due, since a
-    gap is repaired by reading again, never by replaying what was missed.
+    reconnected asks every reading that source's events make due, since its
+    log no longer holds what it missed.
     """
 
     source = batch["source"]
-    readings.note(channel(source), every=_NOTED_EVERY)
+    # In the transaction that stores the events, so HQ never says it took one it did not.
+    readings.note(channel(source), every=_NOTED_EVERY, holds=taken_through(batch))
     # The kinds asked of each subject; "" is all of each kind.
     asked: dict[str, dict[str, None]] = {}
     if batch.get("reconnected"):

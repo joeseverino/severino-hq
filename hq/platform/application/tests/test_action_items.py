@@ -210,14 +210,16 @@ class GroupTests(SimpleTestCase):
         )
 
     def test_a_family_whose_items_each_press_one_command_offers_one_press_counting_those_it_runs(self):
-        def item(name, refusal=""):
-            asked = press("tailnet.routes.approve", f"/updates/{name}/approve/", refusal=refusal, recommended=True)
+        def item(name, refusal="", capability="example.thing.restart"):
+            asked = press(capability, f"/updates/{name}/approve/", refusal=refusal, recommended=True)
             return {**ITEM, "key": f"example:{name}", "family": "Updates", "presses": asked}
 
-        # A refused press is its own row's, and not one the family's runs.
-        (group,) = whole([item("a"), item("b"), item("c", refusal="Its checks are not passing.")])
-        (entry,) = group["entries"]
+        # A refused press is its own row's, and not one the family's runs; an approval is decided on a row of its own.
+        decided = item("d", capability="tailnet.routes.approve")
+        (group,) = whole([item("a"), item("b"), item("c", refusal="Its checks are not passing."), decided])
+        (entry, alone) = group["entries"]
         (lead,) = entry["lead"]
+        self.assertEqual((alone["folded"], alone["items"]), (False, [decided]))
 
         self.assertEqual((lead.label, lead.method), ("Do it 2", "POST"))
         self.assertEqual(parse_qs(urlsplit(lead.url).query), {"press": ["/updates/a/approve/", "/updates/b/approve/"]})

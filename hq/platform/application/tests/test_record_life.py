@@ -161,8 +161,11 @@ if HYPOTHESIS:
         @rule(key=consumes(declarations))
         def remove(self, key):
             request_removal(OperationCommand(), consented=consented(self.principal), current=managed().record(key))
+            asked = OperationRequest.objects.get(resource__key=key, action="delete", completed_at=None)
             self._controller("delete")
             assert not ManagedResource.objects.filter(key=key).exists(), "a confirmed removal kept its declaration"
+            left = OperationRequest.objects.filter(pk=asked.pk).values_list("state", "resource").first()
+            assert left == ("succeeded", None), f"the removal of {key} is answered as {left}"
 
         @rule(target=declarations, domain=sampled_from(DOMAINS))
         def adopt_by_hand(self, domain):

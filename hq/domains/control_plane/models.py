@@ -879,12 +879,6 @@ class ApprovalRequest(TimestampedModel):
         "WorkflowInstance", on_delete=models.SET_NULL, null=True, editable=False, related_name="approvals"
     )
 
-    @property
-    def queued(self) -> OperationRequest | None:
-        """The work its approved call queued first; None where it queued none."""
-
-        return self.operations.select_related("resource").order_by("created_at").first()
-
     class Meta:
         ordering = ("-created_at",)
         indexes = [

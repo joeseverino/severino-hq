@@ -15,11 +15,8 @@ from django.test import SimpleTestCase, tag
 from tests.mise_tasks import ROOT, body, mise_tasks, named
 
 # mise's task sandbox holds each read: the audit template denies writes but to
-# its temporary and cache paths. These run outside it, each for its reason.
-UNSANDBOXED = {
-    "audit:refusals": "it runs the suite, which makes its test databases",
-}
-# What a sandboxed task may write beyond the template's paths, each a path it keeps its run in.
+# its temporary and cache paths. What a task may write beyond them, each a path
+# it keeps its run in.
 ALSO_WRITES = {"audit:memory": ["var/perf"]}
 
 
@@ -93,12 +90,10 @@ def invoked(command: str, text: str, *, python: bool) -> bool:
 class AuditTaskTests(SimpleTestCase):
     def test_every_audit_task_runs_in_the_write_sandbox(self) -> None:
         self.assertTrue(audits(), "no audit: task found, so this test reads nothing")
-        self.assertEqual(sorted(set(UNSANDBOXED) - set(audits())), [], "an exception names no audit task")
         for name, task in audits().items():
             with self.subTest(task=name):
                 own = declared(task)
-                if name not in UNSANDBOXED:
-                    self.assertEqual(own.get("extends"), "audit")
+                self.assertEqual(own.get("extends"), "audit")
                 self.assertEqual(own.get("allow_write", []), ALSO_WRITES.get(name, []))
                 # mise runs a dependency outside the task's sandbox.
                 names = [dependency_name(each) for each in task["depends"]]
@@ -115,9 +110,8 @@ class AuditTaskTests(SimpleTestCase):
         made = declared(tasks["setup:sandbox"])["env"]["SANDBOX_WRITES"].split(":")
         self.assertEqual(sorted(made), sorted(allowed))
         for name, task in audits().items():
-            if name not in UNSANDBOXED:
-                with self.subTest(task=name):
-                    self.assertIn("setup:sandbox", [dependency_name(each) for each in task["depends"]])
+            with self.subTest(task=name):
+                self.assertIn("setup:sandbox", [dependency_name(each) for each in task["depends"]])
 
     def test_every_lazy_tool_a_sandboxed_audit_runs_is_installed_before_it_opens(self) -> None:
         """The sandbox refuses a lazy tool's install on its first use, so the
@@ -125,8 +119,6 @@ class AuditTaskTests(SimpleTestCase):
 
         commands = lazy_commands()
         for name, task in audits().items():
-            if name in UNSANDBOXED:
-                continue
             with self.subTest(task=name):
                 runs = {
                     tool
@@ -144,7 +136,7 @@ class AuditTaskTests(SimpleTestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / "var") as kept:
             environment = Path(kept) / "venv"
             run = subprocess.run(
-                ["mise", "run", "audit:layers"],
+                ["mise", "run", "audit:cycle"],
                 cwd=ROOT,
                 env=os.environ | {"UV_PROJECT_ENVIRONMENT": str(environment)},
                 capture_output=True,

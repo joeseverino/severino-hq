@@ -2,15 +2,16 @@
 
 A task is the record its call made: the hold, by its id, for a call held for
 a person, or the operation it queued, by its id, for a call that queued work.
-Its state is read from that record at each ``tasks/get``. A hold's task goes
-on to follow the operation its approved call queued, so a run held for
-approval is one task across the hold and the run. ``tasks/cancel`` runs the
+Its state is read from that record at each ``tasks/get``, and from all the
+work its call started (``call_work``), so a run held for approval is one
+task across the hold and every step after it. ``tasks/cancel`` runs the
 command the asker would: ``approval.withdraw`` while no person has decided,
 ``automation.run.cancel`` while no worker has started the run.
 docs/API.md states the properties.
 """
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
 from mcp import types
@@ -19,16 +20,16 @@ from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import Field
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
-from hq.domains.jobs.models import JobState
 from hq.platform.application import approval_review, approvals, askers
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.held_reads import ran, standing
 from hq.platform.application.record_errors import Refused
+from hq.platform.application.run_cancel import cancellable
 from hq.platform.application.security import Principal
 from hq.platform.application.ui import ended
 lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.resource_operations import operation_asked
-lazy from hq.platform.application.work_runs import CANCEL, run_rows, standing as run_standing, standing_of
+lazy from hq.platform.application.work_runs import CANCEL, CallWork, call_work
 
 IDENTIFIER = "io.modelcontextprotocol/tasks"
 # A person answers in minutes or hours, so a poll sooner than this only reads
@@ -85,7 +86,7 @@ def created(answer: dict[str, Any], principal: Principal) -> dict[str, Any] | No
         record: Record | None = askers.own(ApprovalRequest, str(answer["approval"]["id"]), principal=principal)
     else:
         record = askers.own(OperationRequest, _queued(answer) or "", principal=principal)
-        if record is not None and not run_standing(record).live:
+        if record is not None and not _started(record).standing.live:
             record = None
     if record is None:
         return None
@@ -110,8 +111,8 @@ def acknowledge(task_id: str, principal: Principal) -> dict[str, Any]:
 def cancel(task_id: str, principal: Principal) -> dict[str, Any]:
     """``tasks/cancel``: the asker takes back what it still may.
 
-    A hold no person has decided is withdrawn. A run nothing has started, the
-    task's own or the one its approved hold queued, is cancelled. Cancellation
+    A hold no person has decided is withdrawn. Each step of its work that
+    ``automation.run.cancel`` would still call off is cancelled. Cancellation
     is cooperative in the extension, so anything else goes on as it was and
     the request is acknowledged all the same, with the empty result the
     specification requires.
@@ -123,16 +124,17 @@ def cancel(task_id: str, principal: Principal) -> dict[str, Any]:
         if approvals.outcome(held) is None:
             _as_asker(approvals.WITHDRAW, "approval_id", held, principal, lambda: approvals.outcome(held) is None)
             return {}
-        queued = held.queued
-        if queued is None:
-            return {}
-        record = queued
-    operation = record
-    if operation.state == OperationRequest.State.QUEUED:
-        _as_asker(
-            CANCEL, "operation_id", operation, principal, lambda: operation.state == OperationRequest.State.QUEUED
-        )
+    work = call_work(record)
+    for step in work.steps if work is not None else ():
+        if cancellable(step):
+            _as_asker(CANCEL, "operation_id", step, principal, partial(cancellable, step))
     return {}
+
+
+def _started(operation: OperationRequest) -> CallWork:
+    work = call_work(operation)
+    assert work is not None  # noqa: S101 - a call that queued an operation started that one
+    return work
 
 
 def _as_asker(name: str, field: str, record: Record, principal: Principal, unsettled: Callable[[], bool]) -> None:
@@ -173,19 +175,18 @@ def _task(record: Record) -> tuple[dict[str, Any], Answer]:
 
 
 def _held(held: ApprovalRequest) -> tuple[dict[str, Any], Answer]:
-    """A hold's task: decided, and then the work its approved call queued, until that ends."""
+    """A hold's task: decided, and then all the work its approved call started, until that ends."""
 
     approval = approvals.serialize_approval(held)
     settled = approvals.outcome(held)
     now = standing(held)
-    cancelled = held.state == ApprovalRequest.State.WITHDRAWN or (
-        now.run is not None and now.run.word == JobState.CANCELLED
-    )
+    cancelled = held.state == ApprovalRequest.State.WITHDRAWN or (now.work is not None and now.work.cancelled)
+    moved = (held, *(now.work.steps if now.work is not None else ()))
     return {
         "taskId": approval["id"],
         "status": _status(cancelled, now.answer),
         "createdAt": approval["requested_at"],
-        "lastUpdatedAt": iso(held.updated_at),
+        "lastUpdatedAt": iso(max(each.updated_at for each in moved)),
         # Until a person decides, the request lapses at its expiry. HQ keeps a
         # settled hold, so its task stays readable however long applying takes.
         "ttlMs": None if settled else int((held.expires_at - held.created_at).total_seconds() * 1000),
@@ -196,21 +197,19 @@ def _held(held: ApprovalRequest) -> tuple[dict[str, Any], Answer]:
 
 
 def _run(operation: OperationRequest) -> tuple[dict[str, Any], Answer]:
-    """The task of work a call queued, said as Runs says it, until it ends."""
+    """The task of a call that queued ``operation``, until all the work it started ends."""
 
-    (run,) = run_rows((operation,))
-    now = standing_of(run)
-    asked = operation_asked(operation, queued=True, run=run)
-    answer = ran(asked, operation, run, failed=f"{ended(now.said)} `details` holds the work as it ended.")
+    work = _started(operation)
+    answer = ran(operation_asked(operation, queued=True), work, failed=ended(work.said))
     return {
         "taskId": str(operation.pk),
-        "status": _status(run.word == JobState.CANCELLED, answer),
+        "status": _status(work.cancelled, answer),
         "createdAt": iso(operation.created_at),
-        "lastUpdatedAt": iso(operation.updated_at),
+        "lastUpdatedAt": iso(max(step.updated_at for step in work.steps)),
         # HQ keeps every operation as long as the record it acts on.
         "ttlMs": None,
         "pollIntervalMs": RUNNING_POLL_INTERVAL_MS,
-        "statusMessage": now.said,
+        "statusMessage": work.said,
     }, answer
 
 

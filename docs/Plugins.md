@@ -213,7 +213,7 @@ underscores. It fails when the two disagree, before anything is built.
 The same checks run from an extension's checkout with nothing to pass:
 `../severino-hq/tools/pipeline/check-plugin.sh`, or `mise run plugin:check -- --plugin-root PATH`
 from the host checkout. The host runs it on `examples/extension`, a synthetic
-package of its own, in its own CI (`test:plugin-check`).
+package of its own, in its own CI (`mise run test:plugin-check` by hand).
 
 The check:
 
@@ -242,7 +242,8 @@ host's typed `hq_sdk`, with django-stubs pointed at
 installed.
 
 In CI, Compose's Extensions job runs it on every package at the pinned commit
-(`tools/pipeline/check-extensions.sh`), against the pull request's own host.
+and on the example (`tools/pipeline/check-extensions.sh`), against the pull
+request's own host.
 
 ### Renaming a capability
 
@@ -348,9 +349,10 @@ the pin.
 An extension's checks prove it on its own; the composed suite proves the set is
 one application. Duplicate routes or capabilities, missing host-owned runtime
 dependencies, migration conflicts and tests that assume no sibling exists fail
-before publication. The host's Test job also runs the check on
-`examples/extension`, a synthetic package of its own (`test:plugin-check`), so
-a host change that breaks the check itself fails on a fork's pull request too.
+before publication. The Extensions job also runs the check on
+`examples/extension`, a synthetic package of the host's own, whose output the
+public log shows. A fork's pull request is not composed, so its Test job runs
+that one check (`test:plugin-check`).
 
 What keeps the extensions private and the pipeline whole:
 

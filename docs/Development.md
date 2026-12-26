@@ -73,13 +73,12 @@ reads, so its pass runs once.
 
 The `audit:` tasks measure without writing anything tracked, so a read-only
 auditor may run any of them; `mise tasks --hidden` lists them, and
-`mise tasks info <task>` says what each takes. mise runs most in its OS
+`mise tasks info <task>` says what each takes. mise runs each in its OS
 sandbox (the `audit` template in `mise.toml`), where a write outside the
 temporary and Go build cache paths fails, and `setup:sandbox` syncs the
 `.venv` before it opens, since the sandbox refuses uv's write. `audit:findings --path`
 reads a real database only through a copy it makes in the temporary
-directory. `audit:memory` also writes `var/perf`. `audit:refusals` writes as
-it measures, so it runs outside it.
+directory. `audit:memory` also writes `var/perf`.
 
 ### Watching a resource
 
@@ -423,6 +422,9 @@ input from outside a privilege boundary has a `Fuzz` target in its package's
 tests that holds its promise: a refusal is the parser's own error, and what it
 reads round-trips or keeps the invariant it documents. An input a run finds
 failing is kept in that package's `testdata/fuzz` with its fix.
+That workflow also draws new orders of the events that move a workflow
+(`WorkflowTests` under `HYPOTHESIS_PROFILE=search`), where a pull request walks
+the openings and five fixed orders. One it finds failing is kept as an opening.
 
 A setting whose default follows `DEBUG` is held by a test that loads the
 settings both ways. The suite inside an image runs once, in the pull

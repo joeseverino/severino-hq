@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Final
 
-from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.db.models import Q, QuerySet
 
 from hq.domains.control_plane.models import UNENDED, OperationRequest, OperationState
 from hq.domains.control_plane.names import normalized_hostname
@@ -47,6 +47,7 @@ lazy from .facts import last_held, records_of, snapshots_of
 lazy from .github_estate import repositories
 lazy from .github_public import repository_key
 lazy from .infrastructure import enabled_resources
+lazy from .instance_rows import waiting
 lazy from .locate import machines_index
 lazy from .reading_due import RETRY_SOONEST, waited
 
@@ -328,24 +329,22 @@ def _asks(server: SiteServer) -> QuerySet[OperationRequest]:
     return OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH, hosts__host=server.name)
 
 
-_ENDED = (OperationState.SUCCEEDED, OperationState.FAILED)
+def waiting_on(server: SiteServer) -> tuple[OperationRequest, ...]:
+    """Each ask of ``server`` that waits to go on (``instance_rows.waits``), the first asked first."""
+
+    return tuple(waiting(_asks(server)).select_related("instance", "resource", "lease").order_by("created_at"))
 
 
 def unfinished(server: SiteServer) -> tuple[OperationRequest, ...]:
     """The last ask of each site whose change git holds and ``server`` has not
     applied, the first asked first: each is asked again whole once it can."""
 
-    later = _asks(server).filter(instance__key=OuterRef("instance__key"), created_at__gt=OuterRef("created_at"))
-    last = _asks(server).filter(~Exists(later), state__in=_ENDED).exclude(instance__key=server.name)
     return tuple(
-        [
-            work
-            for work in last.select_related("lease", "instance", "resource").order_by("created_at")
-            if work.instance is not None
-            and server.site(work.instance.key) == (work.input or {}).get("now")
-            and not (said := status_of(work)).applied
-            and not said.put_back
-        ]
+        work
+        for work in waiting_on(server)
+        if work.instance is not None
+        and work.instance.key != server.name
+        and server.site(work.instance.key) == (work.input or {}).get("now")
     )
 
 

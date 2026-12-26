@@ -13,7 +13,7 @@ from django.utils import timezone
 lazy from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, OperationRequest
 
 from . import askers
-from .checks import Need, Reading, require
+from .checks import Need, Reading, broken, require
 from .command_fields import Describe
 from .command_target import Addressed, stored
 from .contracts import Effect
@@ -23,6 +23,7 @@ from .security import Capability, Principal
 lazy from . import held_answer
 lazy from .automation_sources import PLAYBOOKS
 lazy from .controller import release_lapsed
+lazy from .instance_rows import CALLED_OFF, REFUSED, go_on, waits
 lazy from .resource_operations import RunAsked, end, operation_asked, serialize_operation
 lazy from .work_runs import CANCEL, cancel_authority
 
@@ -65,7 +66,7 @@ def _unclaimed(operation: OperationRequest) -> Reading:
 
 
 def _unended(operation: OperationRequest) -> Reading:
-    if operation.state in UNENDED:
+    if operation.state in UNENDED or waits(operation):
         return Reading.met()
     return Reading.unmet(
         detail=f"This run already ended: {operation.get_state_display().lower()}",
@@ -80,6 +81,12 @@ CANCELLABLE = (
     ),
     Need("run-unended", _unended, "This run already ended"),
 )
+
+
+def cancellable(operation: OperationRequest) -> bool:
+    """Whether a cancel would call ``operation`` off as it stands."""
+
+    return broken(CANCELLABLE, operation) is None
 
 
 @transaction.atomic
@@ -99,6 +106,10 @@ def cancel_run(_command: CancelRunCommand, *, principal: Principal, current: Ope
     operation.refresh_from_db()
     if operation.state in UNENDED:
         end(operation, OperationRequest.State.CANCELLED, {OUTCOME: ended_as(Ending.CANCELLED)})
+    elif waits(operation):
+        go_on(operation, {REFUSED: "Called off", CALLED_OFF: True})
+        # Its end was audited as it ended, so this is a change of the row like any other.
+        operation.save(update_fields=("result",))
     return operation_asked(operation, queued=False)
 
 
@@ -109,7 +120,7 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
         CapabilitySpec(
             CANCEL,
             "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing "
-            "more. An agent may cancel only a run it asked for.",
+            "more, or one that ended and waits for a check, an approval or another try before its next step. An agent may cancel only a run it asked for.",
             Effect.REMOTE_WRITE,
             # Held to the run's own authority by the handler, which reads the run.
             Capability.READ,

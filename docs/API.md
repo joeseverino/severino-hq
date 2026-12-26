@@ -1191,17 +1191,17 @@ call's answer.
 | Hold | `tasks/get` answers |
 |---|---|
 | Waiting for a person | `working` |
-| Approved, its operation queued or running | `working`, polled every 2,000 ms |
-| Approved and applied, or approved with no operation to run | `completed`, `result` the call's answer, carrying its operation as it ended |
-| Approved, and its operation failed | `completed`, `result` a tool error coded `operation_failed`, whose `details` is the call's answer with its operation as it ended |
-| Approved, and its run cancelled before it started | `cancelled`, with no `result` |
+| Approved, any of its work queued or running, or a step waiting to go on: for its pull request's checks, for a person to approve its server's Caddyfile, or for HQ to try its server again | `working`, polled every 2,000 ms |
+| Approved and applied, or approved with no operation to run | `completed`, `result` the call's answer, carrying the operation it names as it ended |
+| Approved, and a step of its work failed, or HQ refused to queue the next | `completed`, `result` a tool error coded `operation_failed`, whose `details` is the call's answer with its work as it ended, and the step that stopped it as `stopped_at` where that is a later one |
+| Approved, and a step of its work cancelled before it started or while it waited to go on | `cancelled`, with no `result` |
 | Rejected | `completed`, `result` a tool error coded `operator_rejected`, with the operator's note |
 | Lapsed unanswered, or overtaken by a change to what it acts on | `completed`, `result` a tool error coded `expired` or `stale` |
 | Withdrawn by its asker, through `tasks/cancel` or `approval.withdraw` | `cancelled`, with no `result` |
 
 | Queued work | `tasks/get` answers |
 |---|---|
-| Queued or running | `working`, polled every 2,000 ms |
+| Any of the call's work queued or running, or waiting to go on | `working`, polled every 2,000 ms |
 | Succeeded | `completed`, `result` the call's answer, carrying its operation as it ended |
 | Failed | `completed`, `result` a tool error coded `operation_failed`, whose `details` is that answer |
 | Cancelled before it started, through `tasks/cancel` or `automation.run.cancel` | `cancelled`, with no `result` |
@@ -1209,7 +1209,7 @@ call's answer.
 Every answer carries a `statusMessage`, since a client shows the last one it
 was sent. A hold's is the sentence the approval card and the audit log say the
 hold by (`approval_review.asked`), then where it stands. Queued work's is how
-Runs says it stands (`work_runs.standing_of`). While it waits, it adds the
+Runs says the step that decides it stands (`work_runs.call_work`). While it waits, it adds the
 review page's absolute address (`site.site_url`, built from the declared
 site host, never from the request).
 
@@ -1232,8 +1232,9 @@ Security properties:
 
 - The task is the hold, or the operation its call queued, read afresh at each
   `tasks/get`; no task state is kept apart from it. Its id is that record's
-  random UUID. A hold's task follows the operation its approved call queued,
-  so a run held for approval is one task across the hold and the run.
+  random UUID. Either's task follows every step of the work its call started
+  (`work_runs.call_work`), so a run held for approval is one task across the
+  hold and each step after it.
 - Nothing in the extension approves or rejects a hold. A hold asks for no
   input, so `tasks/update` acknowledges and changes nothing. `tasks/cancel` is
   the asker withdrawing its own hold while it waits: it runs `approval.withdraw`,

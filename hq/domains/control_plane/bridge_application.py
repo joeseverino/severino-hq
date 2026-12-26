@@ -30,6 +30,7 @@ from hq.domains.control_plane.bridge_actions import (
 )
 from hq.domains.control_plane.bridge_contract import declared_names
 from hq.domains.control_plane.secret_shapes import struck
+from hq.platform.application.derived_store import together
 from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.core import strict_json
 from hq.platform.core.outside_requests import thread_of_its_own
@@ -110,6 +111,7 @@ def _refuse_secrets(action: Action, parameters: dict[str, Any]) -> None:
         )
 
 
+@together()
 def _run(action: Action, parameters: dict[str, Any], payload: Any) -> bytes:
     try:
         return json.dumps(action.serve(parameters, payload), sort_keys=True).encode()

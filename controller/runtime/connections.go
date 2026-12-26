@@ -27,7 +27,7 @@ type Environment struct {
 	ID string `env:"HQ_CONTROLLER_ID"`
 	// BridgeSocket is HQ's bridge socket. There is no other way to reach HQ.
 	BridgeSocket string `env:"SEVERINO_BRIDGE_SOCKET"`
-	// EventsBridgeSocket is the listener's, which serves the events action
+	// EventsBridgeSocket is the listener's, which serves the event readers' actions
 	// alone.
 	EventsBridgeSocket string `env:"SEVERINO_EVENTS_BRIDGE_SOCKET"`
 	// LocalEventsSocket is the listener's socket to the events Worker on

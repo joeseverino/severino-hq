@@ -39,7 +39,6 @@ lazy from .host_sections import NAVIGATION_GROUPS
 lazy from .plugin_admission import enforce_plugin_admission
 lazy from .references import Kind
 lazy from .security import Capability, Principal, host_capabilities, web_principal
-lazy from .sequences import lines_of
 lazy from .tables import Fact
 
 if TYPE_CHECKING:
@@ -786,9 +785,7 @@ def gather_attention(
     # One cause across sources is one item, under the source of the first it reached.
     source_of = {id(item): (source_id, label) for source_id, label, item in asking}
     gathered = []
-    asked = [item for _, _, item in asking]
-    moving = {each.instance for each in asked if (lines := lines_of(each.instance)) and lines.under_way}
-    for item in one_per_cause(asked, moving):
+    for item in one_per_cause(item for _, _, item in asking):
         source_id, label = source_of[id(item.consequences[0] if id(item) not in source_of else item)]
         gathered.append({"finding": item, "source": label, "source_id": source_id})
     return ordered_attention(gathered)

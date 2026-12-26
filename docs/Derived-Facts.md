@@ -499,7 +499,7 @@ it, as that deploy's outcome in `deploy/outcomes.json` declares it
 (`Repository.verification_said`), in the words the container step says it.
 `request.path.request_path(request)` is the connection page's projection and
 the `request.path` read. HQ also records which devices reached it
-(`hq.request_path`, read by `request`: per source device, how it arrived, last
+(`core.Arrival`: per source device, how it arrived, last
 seen and a seven-day count, written at most once per source per
 `SEVERINO_REQUEST_PATH_SECONDS`); machine pages show it.
 

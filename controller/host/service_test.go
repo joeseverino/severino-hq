@@ -81,9 +81,8 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 			"LoadCredential=" + strings.Join([]string{key("POCKET_ID_WEBHOOK_SECRET", LocalEventsKeys+"/POCKET_ID_WEBHOOK_SECRET"),
 				key(LocalEventsTokenName, LocalEventsKeys+"/"+LocalEventsTokenName), key("TLS_KEY", LocalEventsKeys+"-tls/key.pem"), key("TLS_CHAIN", LocalEventsKeys+"-tls/chain.pem")}, " ")},
 		// The events watcher holds Docker's socket and the system bus.
-		eventsUnit:                             nil,
-		"severino-hq-listener-restart.service": nil,
-		"severino-hq-unit@.service":            nil,
+		eventsUnit:                  nil,
+		"severino-hq-unit@.service": nil,
 		// It is asked to hand over there.
 		hostcore.WebUnit: {"RuntimeDirectory=" + filepath.Base(WebAsksDir)},
 	}

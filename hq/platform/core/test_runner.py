@@ -255,7 +255,8 @@ def hypothesis_profiles() -> None:
     Hypothesis's own ``ci`` where it detects CI, ``HYPOTHESIS_PROFILE`` over both.
 
     ``ci`` keeps what Hypothesis's built-in one sets (derandomized, no database,
-    the failing blob printed) and runs more of each. ``dev`` stays light enough
+    the failing blob printed) and runs more of each. ``search`` is ``ci`` drawing
+    new examples every run, for the weekly Fuzz workflow. ``dev`` stays light enough
     for ``fast`` and replays a failure it found from its database.
     """
 
@@ -274,6 +275,7 @@ def hypothesis_profiles() -> None:
         database=DirectoryBasedExampleDatabase(HYPOTHESIS_HOME / "examples"),
     )
     hypothesis.register_profile("ci", hypothesis.get_profile("ci"), max_examples=200, stateful_step_count=50)
+    hypothesis.register_profile("search", hypothesis.get_profile("ci"), derandomize=False)
     ci = hypothesis.get_current_profile_name() == "ci"
     hypothesis.load_profile(os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if ci else "dev"))
 

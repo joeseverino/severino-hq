@@ -3,7 +3,7 @@
 Every action is declared once, in ``ACTIONS``: its name and the function that
 runs it. ``WORKER_ACTIONS`` are the four HQ's playbook worker's own socket
 serves, held to its lane as the controller's are to theirs, and
-``EVENTS_ACTIONS`` the one the event readers' socket serves. The contract (``bridge_contract``) states each action's parameters
+``EVENTS_ACTIONS`` the two the event readers' socket serves. The contract (``bridge_contract``) states each action's parameters
 and whether it carries a payload; the bridge application parses a request
 against that and calls the function with the result, so an action never reads
 a request itself.
@@ -26,7 +26,7 @@ from hq.domains.analytics.services import analytics_plan, record_analytics
 from hq.domains.control_plane.bridge_names import ConnectionProvider, ResourceKind
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePlan
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import InboundSource, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
@@ -57,7 +57,7 @@ from hq.platform.application.github_profile import GitHubProfilePlan
 from hq.platform.application.github_repositories import GitHubRepositoriesPlan
 from hq.platform.application.glance_refresh import dashboard_refresh_plan, record_dashboard_observations
 from hq.platform.application.inbound import apply_events
-from hq.platform.application.inbound_events import InboundBatch
+from hq.platform.application.inbound_events import InboundBatch, last_event_id
 from hq.platform.application.infrastructure import Contract, Resource, controller_contract
 from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.application.json_schemas import MESSAGE, OPEN_MESSAGE, POINTER, Int64
@@ -151,6 +151,10 @@ class Profiles(Query):
 
 class OneResource(Query):
     resource: str = Field(description="Managed resource key.")
+
+
+class Listening(Query):
+    source: InboundSource = Field(description="The channel the listener hears on.")
 
 
 class Job(Query):
@@ -342,6 +346,11 @@ def _events(parameters: Parameters, payload: Any) -> Any:
     return apply_events(payload, principal=internal_principal(CONTROLLER))
 
 
+def _last_event(parameters: Parameters, payload: Any) -> Any:
+    del payload
+    return {"ok": True, "last_event_id": last_event_id(InboundSource(parameters["source"]))}
+
+
 def _schedule(parameters: Parameters, payload: Any) -> Any:
     del payload
     return schedule_automatic_operations(parameters["controller-id"])
@@ -391,6 +400,14 @@ class PassDue(TypedDict):
     ok: bool
     due: bool
     reason: str
+
+
+@MESSAGE
+class LastEvent(TypedDict):
+    """The last event HQ took of a source's log, which its listener resumes after; 0 for none."""
+
+    ok: bool
+    last_event_id: Int64
 
 
 @OPEN_MESSAGE
@@ -812,7 +829,8 @@ WORKER_ACTIONS: tuple[Action, ...] = (
     ),
 )
 # The socket the listener and the Docker watcher tell HQ of events on, and
-# nothing else: what either can ask is that HQ read again.
+# nothing else: what either can ask is that HQ read again, and which event it
+# took last.
 EVENTS_ACTIONS: tuple[Action, ...] = (
     Action(
         "events",
@@ -821,6 +839,14 @@ EVENTS_ACTIONS: tuple[Action, ...] = (
         "Record the events a source reports, and ask for the readings they make due.",
         Acknowledgement,
         body=InboundBatch,
+    ),
+    Action(
+        "last-event",
+        "The listener asked which event HQ took last",
+        _last_event,
+        "Name the last event HQ took of a source's log.",
+        LastEvent,
+        Listening,
     ),
 )
 # Every action by name, whichever sockets serve it.

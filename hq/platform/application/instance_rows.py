@@ -13,7 +13,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from django.db.models import F, Prefetch, Q, QuerySet
+from django.db.models import Exists, F, OuterRef, Prefetch, Q, QuerySet
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.models import (
@@ -207,6 +207,67 @@ def handed(work: OperationRequest) -> Mapping[str, str | list[str]]:
     return carried(work.instance).hands.get(str(work.pk), {}) if work.instance is not None else {}
 
 
+# The key of an operation's result saying what HQ does after it: what it
+# queued, else why it refused to (``REFUSED``), else what it waits for before
+# it goes on (``WAITS``), which whatever is filed next in its workflow ends.
+THEN = "then"
+REFUSED = "refused"
+WAITS = "waits"
+# Set beside a refusal where its asker called off what was to follow.
+CALLED_OFF = "called_off"
+
+
+def go_on(work: OperationRequest, said: Mapping[str, Any]) -> None:
+    """Keep on ``work``, which ended or begins, what HQ does after it, as ``said``."""
+
+    work.result = {**(work.result or {}), THEN: dict(said)}
+    OperationRequest.objects.filter(pk=work.pk).update(result=work.result)
+
+
+def _then(work: OperationRequest | None, key: str) -> Any:
+    then = (work.result or {}).get(THEN) if work is not None else None
+    return then.get(key) if isinstance(then, dict) else None
+
+
+def refusal(work: OperationRequest | None) -> Standing | None:
+    """How what follows ``work`` stands where HQ refused to queue it: failed,
+    in the refusal's words, or called off; None where it did not."""
+
+    said = str(_then(work, REFUSED) or "")
+    return Standing(FAILED, said, word=JobState.CANCELLED if _then(work, CALLED_OFF) else "Refused") if said else None
+
+
+def filed_after(work: OperationRequest) -> QuerySet[OperationRequest]:
+    """What was filed under the workflow and key of ``work`` since it was asked, the first first."""
+
+    row = work.instance
+    if row is None:
+        return OperationRequest.objects.none()
+    at = {"instance__workflow": row.workflow, "instance__key": row.key}
+    return OperationRequest.objects.filter(**at, created_at__gt=work.created_at).order_by("created_at", "pk")
+
+
+def taken_on(work: OperationRequest) -> OperationRequest | None:
+    """The operation that ended the wait of ``work``, whoever asked it; None while it waits, or never did."""
+
+    return filed_after(work).first() if _then(work, WAITS) else None
+
+
+def waiting(among: QuerySet[OperationRequest]) -> QuerySet[OperationRequest]:
+    """Those of ``among`` that wait to go on (``waits``), in one query however many ever did."""
+
+    at = {each: OuterRef(each) for each in ("instance__workflow", "instance__key")}
+    later = OperationRequest.objects.filter(**at, created_at__gt=OuterRef("created_at"))
+    return among.filter(~Exists(later), **{f"result__{THEN}__has_key": WAITS})
+
+
+def waits(work: OperationRequest) -> str:
+    """What ``work``, which ended, waits for before HQ goes on from it, "" for nothing."""
+
+    said = str(_then(work, WAITS) or "")
+    return said if said and not filed_after(work).exists() else ""
+
+
 def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
     return _STEPS.validate_python(row.steps)
 
@@ -359,12 +420,14 @@ def _failures(step: Step, runs: tuple[OperationRequest, ...]) -> tuple[str, ...]
         return ()
     if not earlier:
         return ()
-    now, does = as_of(OPERATION_LAPSE, earlier), _does(runs[at])
-    failed = (run for run in earlier if _does(run) == does and seen_state(run, now) in (JobState.FAILED, JobState.LOST))
+    now, did = as_of(OPERATION_LAPSE, earlier), does(runs[at])
+    failed = (run for run in earlier if does(run) == did and seen_state(run, now) in (JobState.FAILED, JobState.LOST))
     return tuple(str(run.pk) for run in failed)
 
 
-def _does(run: OperationRequest) -> tuple[Any, ...]:
+def does(run: OperationRequest) -> tuple[Any, ...]:
+    """What ``run`` does and to what, the same for a run that tries it again."""
+
     return run.action, run.resource_id, CHECK in (run.input or {})
 
 

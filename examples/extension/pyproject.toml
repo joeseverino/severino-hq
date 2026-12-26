@@ -1,5 +1,5 @@
 # A packaged extension the host's own CI checks as an extension's CI does
-# (test:plugin-check), so a host change that breaks the check fails here.
+# (tools/pipeline/check-extensions.sh), so a host change that breaks the check fails here.
 # Outside the image: Dockerfile.dockerignore admits no examples/.
 [build-system]
 requires = ["uv_build==0.14.0"]

@@ -10,7 +10,7 @@ seed can ask for a run knowing only its id.
 import hashlib
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from itertools import count
 from typing import Any
@@ -588,6 +588,7 @@ def _freed(host: str) -> None:
 
 
 HOST_APPLY = "homelab.host_apply"
+FIREWALL_APPLY = "homelab.firewall_apply"
 HOST_REVISION = _commit("Preview host.yml at each head of main.")
 # The head of the example repository before its newest, its newest, which
 # changes a role the host's own unit plays, and one since that moves only the pin of
@@ -635,6 +636,24 @@ def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
         title="Apply host.yml at a commit",
         verification=["host.yml ends with no task failed."],
         words="Apply host.yml at one commit",
+    )
+
+
+def _firewall_apply() -> dict[str, Any]:
+    """Another procedure HQ previews at each head, on the edge machine."""
+
+    return _at_commit(
+        "firewall_apply",
+        "firewall",
+        (EDGE,),
+        id=FIREWALL_APPLY,
+        recovery=["Run it again at the same commit; each task converges."],
+        readings=["host.recap"],
+        previews_head=True,
+        paths=["**", "!compose/**"],
+        title="Apply the firewall",
+        verification=["firewall.yml ends with no task failed."],
+        words="Apply the firewall at one commit",
     )
 
 
@@ -709,21 +728,32 @@ def _release_ran(
     _asked(manifest, host, person, ago, ended, approver=person, parameters={"revision": revision})
 
 
-def _heads_previewed(person: Principal, ended: Ended, *, releases: bool = False, unread: tuple[str, ...] = ()) -> None:
+def _heads_previewed(
+    person: Principal,
+    ended: Ended,
+    *,
+    releases: bool = False,
+    unread: tuple[str, ...] = (),
+    beside: Ended | None = None,
+) -> None:
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, and HQ's own preview ended as ``ended`` at the head before the
     newest and again at the newest, which changed what its unit sets up and
-    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``."""
+    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``; given
+    ``beside``, the edge machine's firewall previewed at each too, ended so."""
 
-    also = (_apply((MACHINE, EDGE)),) if releases else ()
+    also = (*([_apply((MACHINE, EDGE))] if releases else ()), *([_firewall_apply()] if beside else ()))
+    ends = {HOST_APPLY: ended, **({FIREWALL_APPLY: beside} if beside else {})}
     found = _host_catalog(HOST_REVISION, *also)
     _adopt(_scanned("example-scan-host-apply", found, "Read the playbooks.", timedelta(days=1)), person)
     _freed(MACHINE)
+    if beside:
+        _freed(EDGE)
     _source_read()
     if releases:
         _apps_beside(person, *unread)
     previews = OperationRequest.objects.filter(
-        resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
+        resource__key__in=map(resource_key, ends), state=OperationRequest.State.QUEUED
     )
     for head, subject, ago, changed in (
         (EARLIER_HEAD, "Keep the journal for 30 days (#41)", timedelta(hours=6), {}),
@@ -733,9 +763,9 @@ def _heads_previewed(person: Principal, ended: Ended, *, releases: bool = False,
         scan = _scanned(f"example-scan-{head}", _host_catalog(head, *also, **changed), "Read the playbooks.", ago)
         if judged(scan.result["proposal"]).changes:
             raise RuntimeError("A commit that changes only what the host's unit plays waits to be adopted.")
-        run = previews.get()
-        OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
-        _carry_out(run, scan.created_at, _reported(ended))
+        for run in previews.order_by("created_at"):
+            OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
+            _carry_out(run, scan.created_at, _reported(ends[run.input["operation"]]))
 
 
 def head_applying(person: Principal, stand: str) -> None:
@@ -859,10 +889,12 @@ def head_unread(person: Principal) -> None:
 
 def head_untold(person: Principal) -> None:
     """HQ's preview of the newest head passed (``_heads_previewed``), its
-    recap left out of its worker's report, so nothing says what would change."""
+    recap left out of its worker's report, so nothing says what would change;
+    its preview of the edge machine's firewall passed with changes, so two
+    playbooks wait for ``person`` at once."""
 
     with numbered(_UNTOLD_HEAD):
-        _heads_previewed(person, HOST_UNTOLD)
+        _heads_previewed(person, HOST_UNTOLD, beside=FIREWALL_CHANGES)
 
 
 def head_superseded(person: Principal) -> None:
@@ -1393,6 +1425,11 @@ HOST_CHANGES = Ended(
             {"host": MACHINE, "ok": 37, "changed": 3, "unreachable": 0, "failed": 0, "changes": HOST_NAMED},
         ]
     },
+)
+# HQ's preview of the edge machine's firewall at a head that changes it, which names none of its changes.
+FIREWALL_CHANGES = replace(
+    HOST_CHANGES,
+    readings={"host.recap": [{"host": EDGE, "ok": 12, "changed": 2, "unreachable": 0, "failed": 0}]},
 )
 # HQ's preview of the host playbook that passed, what it stated past the bridge's bounds.
 HOST_UNTOLD = Ended(

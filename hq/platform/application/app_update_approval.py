@@ -479,13 +479,13 @@ def _merging(
     return pull, {"head_sha": head}, flow
 
 
-def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
+def merge_fix(asked: OperationRequest, *, head: str) -> dict[str, Any]:
     """Merge the fix HQ proposed (``app_update_open``) at ``head``, the
     commit HQ made, as the approval of the press ``asked`` is, once for that
     press and head: as its requester, handing on the apply on the machines and
-    with the playbook the press fixed (``handed``). None while its checks
-    run; refused once they fail, which ends the
-    press, where anything else would refuse an approval, or its requester may not run it."""
+    with the playbook the press fixed (``handed``). Nothing while its checks
+    run; refused once they fail, its pull request closed or its branch moved,
+    which ends the press, where anything else would refuse an approval, or its requester may not run it."""
 
     names, fixed = named_by(asked), handed(asked)
     updates = tuple(
@@ -493,8 +493,15 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
         for update in app_updates()
         if update.proposed and (update.repository, update.branch) == (names.get("repository"), names.get("branch"))
     )
-    if not updates or updates[0].head != head or _at_work(_moved(updates)) is not None:
-        return None
+    if not updates or updates[0].head != head:
+        repository = repository_for(names.get("repository", ""))
+        read_at = repository.observed_at if repository is not None else None
+        # Only a reading taken since says so.
+        if read_at is None or asked.completed_at is None or read_at < asked.completed_at:
+            return {}
+        raise PolicyError("Its branch has a commit HQ did not make." if updates else "GitHub lists it as open no more.")
+    if _at_work(_moved(updates)) is not None:
+        return {}
     for update in updates:
         # The one file HQ committed, and nothing beside it.
         if not update.whole or update.files != (fixed.get("path"),):
@@ -502,7 +509,7 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
         # A press is carried through one conclusion of its checks: a running
         # or unread one waits, and a failure ends it, never resumed on a pass.
         if update.checks.state in ("", "pending"):
-            return None
+            return {}
         if update.checks.state != "success":
             raise PolicyError("Its checks failed. Run them again, then press Fix again.")
         if reason := _unreviewed(update):
@@ -513,7 +520,8 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
     with own_operation(asked, operation=APPROVE, principal=acting):
         pull, carries, flow = _merging(updates, head, fixed, save)
     once = f"fix:{asked.pk}:{head}"
-    return queue_carried(pull, OperationRequest.Action.MERGE, asked=asked, once=once, carries=carries, flow=flow)
+    merge = queue_carried(pull, OperationRequest.Action.MERGE, asked=asked, once=once, carries=carries, flow=flow)
+    return {"merge": str(merge.pk)}
 
 
 def applies_on(items: tuple[Container, ...], *, consented: Consented) -> dict[str, Any]:

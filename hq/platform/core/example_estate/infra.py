@@ -30,7 +30,7 @@ from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.report_testing import certificate_served, report_connections
-from hq.platform.core.models import UpstreamReading
+from hq.platform.core.models import Arrival, UpstreamReading
 lazy from hq.platform.application.capabilities import run_capability
 lazy from hq.platform.application.connections.credential_sight import fed_kinds
 lazy from hq.platform.application.controller import (
@@ -578,19 +578,16 @@ def host():
         },
     )
     # Every request this week came from the laptop, through the proxy.
-    store(
-        "hq.request_path",
-        {
-            "address": LAPTOP,
-            "device": node_id(LAPTOP_NAME),
-            "channel": "tailnet",
-            "carried": "direct",
-            "forwarded_by": PROXY,
-            "first_seen": iso(timedelta(days=120)),
-            "last_seen": iso(),
-            "count": 1_284,
-            "window_start": iso(timedelta(days=7)),
-        },
+    Arrival.objects.create(
+        source=node_id(LAPTOP_NAME),
+        address=LAPTOP,
+        channel="tailnet",
+        carried="direct",
+        forwarded_by=PROXY,
+        first_seen=now() - timedelta(days=120),
+        last_seen=now(),
+        count=1_284,
+        window_start=now() - timedelta(days=6),
     )
     DashboardMachine.objects.create(machine=ManagedResource.objects.get(key=MACHINE), position=0)
     # The machine read through its Docker environment, as the controller

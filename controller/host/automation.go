@@ -139,24 +139,31 @@ func (a *Automation) Run(ctx context.Context) error {
 		return errors.Join(err, fmt.Errorf("the worker's journal directory %s is not a noexec mount: the automation unit requires the mount unit that makes it one", a.Journal))
 	}
 	a.pruneRuns()
+	// Asked before anything is lent, so an idle pass copies no key.
+	named, err := a.profiles(ctx)
+	if err != nil {
+		return err
+	}
+	waiting := a.waiting(ctx, named)
+	if len(waiting) == 0 {
+		fmt.Fprintln(a.Stdout, "HQ holds no queued run or scan, so no worker starts.")
+		return nil
+	}
 	run, err := os.MkdirTemp(a.SecretDir, "automation.")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(run)
 
-	lent, err := lendConnections(ctx, a.Lock, a.Connections, a.SecretDir, run, a.reaches)
+	lent, err := lendConnections(ctx, a.Lock, a.Connections, a.SecretDir, run, reachable)
 	if err != nil {
 		return err
 	}
-	profiles, err := lendByProfile(run, lent)
-	if err != nil {
+	if err := lendByProfile(run, lent); err != nil {
 		return err
 	}
-	if profiles = a.waiting(ctx, profiles); len(profiles) == 0 {
-		fmt.Fprintln(a.Stdout, "HQ holds no queued run or scan, so no worker starts.")
-		return nil
-	}
+	// A render may have dropped one since HQ was asked.
+	profiles := slices.DeleteFunc(profilesOf(lent), func(profile string) bool { return !slices.Contains(waiting, profile) })
 	token, err := a.grantToken()
 	if err != nil {
 		return err
@@ -220,62 +227,80 @@ func (a *Automation) waiting(ctx context.Context, profiles []string) []string {
 	return slices.DeleteFunc(profiles, func(profile string) bool { return !slices.Contains(answer.Profiles, profile) })
 }
 
-// lendByProfile moves each lent identity into the ssh directory of its
-// connection's privilege profile (profileSSH), beside the pinned host keys,
-// and answers the profiles, the read profile's always: it scans the
-// playbooks, which takes no login. An identity is moved, so it is in its own
-// profile's directory alone.
-func lendByProfile(run string, lent []connections.Connection) ([]string, error) {
-	profiles := []string{connections.ReadProfile}
-	of := map[string]string{}
-	for _, connection := range lent {
-		profile := connection.SSHTransport.Profile
-		of[connection.Ref] = profile
-		if !slices.Contains(profiles, profile) {
-			profiles = append(profiles, profile)
+// profiles is the privilege profiles of the connections the worker is lent, as
+// the rendered document names them. A runner's connection it is not lent is
+// said.
+func (a *Automation) profiles(ctx context.Context) ([]string, error) {
+	document, unlock, err := readConnections(ctx, a.Lock, a.Connections, a.SecretDir)
+	if err != nil {
+		return nil, err
+	}
+	unlock()
+	for _, connection := range document.Connections {
+		if runnerTransport(connection) && !reachable(connection) {
+			fmt.Fprintf(a.Stderr, "The automation worker is not lent %s: its host must be an IPv4 address and its port a number, which the egress table names.\n", connection)
 		}
 	}
+	return profilesOf(slices.DeleteFunc(document.Connections, func(connection connections.Connection) bool { return !reachable(connection) })), nil
+}
+
+// profilesOf is each privilege profile runner connections name, once and
+// sorted, and the read profile's always: it scans the playbooks, which takes
+// no login.
+func profilesOf(runners []connections.Connection) []string {
+	profiles := []string{connections.ReadProfile}
+	for _, connection := range runners {
+		profiles = append(profiles, connection.SSHTransport.Profile)
+	}
 	slices.Sort(profiles)
+	return slices.Compact(profiles)
+}
+
+// lendByProfile moves each lent identity into the ssh directory of its
+// connection's privilege profile (profileSSH), beside the pinned host keys. An
+// identity is moved, so it is in its own profile's directory alone.
+func lendByProfile(run string, lent []connections.Connection) error {
+	of := map[string]string{}
+	for _, connection := range lent {
+		of[connection.Ref] = connection.SSHTransport.Profile
+	}
 	shared := filepath.Join(run, "ssh")
-	for _, profile := range profiles {
+	for _, profile := range profilesOf(lent) {
 		dir := profileSSH(run, profile)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, err
+			return err
 		}
 		if err := os.Link(filepath.Join(shared, project.KnownHosts), filepath.Join(dir, project.KnownHosts)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
+			return err
 		}
 	}
 	entries, err := os.ReadDir(shared)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, entry := range entries {
 		if profile, ok := of[identityOf(entry.Name())]; ok {
 			if err := os.Rename(filepath.Join(shared, entry.Name()), filepath.Join(profileSSH(run, profile), entry.Name())); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
-	return profiles, os.RemoveAll(shared)
+	return os.RemoveAll(shared)
 }
 
 // profileSSH is the ssh directory of one profile's worker in run.
 func profileSSH(run, profile string) string { return filepath.Join(run, "profiles", profile, "ssh") }
 
-// reaches is whether the worker is lent a connection: a runner-role SSH
+// reachable is whether the worker is lent a connection: a runner-role SSH
 // transport whose host the egress table can name, an IPv4 address. One
-// named otherwise is said and left out, so a run that needs it is refused
-// as out of reach rather than dropped on the wire.
-func (a *Automation) reaches(connection connections.Connection) bool {
+// named otherwise is left out, so a run that needs it is refused as out of
+// reach rather than dropped on the wire.
+func reachable(connection connections.Connection) bool {
 	if !runnerTransport(connection) {
 		return false
 	}
-	if _, ok := destination(connection); !ok {
-		fmt.Fprintf(a.Stderr, "The automation worker is not lent %s: its host must be an IPv4 address and its port a number, which the egress table names.\n", connection)
-		return false
-	}
-	return true
+	_, ok := destination(connection)
+	return ok
 }
 
 // destination is where a runner connection's SSH transport dials.

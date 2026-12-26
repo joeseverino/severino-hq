@@ -15,7 +15,7 @@ from django.db import connection
 from django.test import AsyncClient, TestCase, modify_settings, override_settings
 
 from hq.domains.projects.models import Project
-from hq.platform.application import derivations
+from hq.platform.application import derivations, derived_store
 from hq.platform.application.findings import rules, rules_testing
 from hq.platform.application.plugin_testing import installed, sibling
 from hq.platform.core import page_costs, server_errors
@@ -123,7 +123,7 @@ class SettledTests(TestCase):
         failing = rules_testing.raising(rules.RULES[0], RuntimeError("An example check raised."))
         for fault, broken in (
             ("it writes what it reads", (failing, mock.patch.object(server_errors, "_DERIVING", never_seen))),
-            ("it cannot be stored", (mock.patch.object(derivations, "_pickled", return_value=None),)),
+            ("it cannot be stored", (mock.patch.object(derived_store, "pickled", return_value=None),)),
         ):
             derivations.forget()
             with self.subTest(fault), override_settings(SEVERINO_STRICT_PRINT=False), ExitStack() as held:

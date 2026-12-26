@@ -46,7 +46,7 @@ from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
 
-from .. import automation_adoption, automation_heads
+from .. import app_update_approval, automation_adoption, automation_heads
 from ..action_links import READ_NOW_CAPABILITY
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, capability_name, resource_key
@@ -62,7 +62,7 @@ from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..read_requests import ASKED_OF
 from ..record_errors import HostRefusal, RecordNotFound
-from ..resource_operations import follow, refusal
+from ..resource_operations import follow
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
 from ..sequence_reads import addressed, get_sequence, list_sequences
 from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
@@ -113,6 +113,12 @@ APPROVE = "app_update.approve"
 
 # Who asked work, through which door, by which held request, and the instance it is filed in.
 _asked = attrgetter("requested_actor", "requested_interface", "requested_person_key", "approval_id", "instance_id")
+
+
+def _refused(work: OperationRequest) -> str:
+    """Why HQ queued nothing after ``work``, as its row holds it, "" where it did."""
+
+    return ((work.result or {}).get("then") or {}).get("refused", "")
 
 
 def _usable(item):
@@ -176,6 +182,8 @@ if HYPOTHESIS:
             self.judged: tuple | None = None
             # How each run ended whose worker died before HQ heard, as its journal holds it.
             self.journal: dict[str, str] = {}
+            # Each call's task that read as ended, by its id, for good.
+            self.answered: set[str] = set()
             # Each run and how it stood when workers with no claim to it tried it.
             self.tried: set[tuple[UUID, str, bool]] = set()
 
@@ -304,27 +312,31 @@ if HYPOTHESIS:
             )
 
         @precondition(lambda self: self._held_runs(OperationRequest.Action.MERGE))
-        @rule(success=sampled_from((True, False)))
-        def controller_reports_the_merge(self, success):
+        @rule(success=sampled_from((True, False)), breaks=sampled_from((False, True)))
+        def controller_reports_the_merge(self, success, breaks=False):
             """The merge's end, followed twice: it queues once the run approved,
             at the commit GitHub made and as who asked, or says why it can't,
-            and queues none where GitHub merged nothing or the playbook moved."""
+            and queues none where GitHub merged nothing, the playbook moved or
+            an error of HQ's own ``breaks`` what follows, whose end is recorded all the same."""
 
             merge = self._held_runs(OperationRequest.Action.MERGE)[0]
-            applies = OperationRequest.objects.filter(input__operation=APPLY)
+            applies = OperationRequest.objects.filter(input__operation=APPLY, instance__workflow="app_update")
             before = set(applies.values_list("pk", flat=True))
             assert self.merged or not before, "an update was applied before GitHub merged it"
             revision = next(each.revision for each in self.test.supply.procedures if each.id == APPLY)
-            due = success and handed(merge)["revision"] == revision
+            due = success and handed(merge)["revision"] == revision and not breaks
             status = {"merge_sha": MERGED} if success else {"refused": "head_moved"}
             report = ControllerReport(success=success, observed_generation=merge.input["generation"], status=status)
-            self._acting(lambda: report_operation(str(merge.pk), report, controller_id=CONTROLLER))
-            self.merged = self.merged or success
-            merge.refresh_from_db()
-            self._acting(lambda: follow(merge))
+            stops = {"side_effect": RuntimeError("example")} if breaks else {"wraps": app_update_approval.release_after}
+            with mock.patch.object(app_update_approval, "release_after", **stops):
+                self._acting(lambda: report_operation(str(merge.pk), report, controller_id=CONTROLLER))
+                self.merged = self.merged or success
+                merge.refresh_from_db()
+                self._acting(lambda: follow(merge))
+            assert merge.completed_at, f"{merge} was reported, and its end is not recorded"
             queued = [run for run in applies if run.pk not in before]
             assert len(queued) <= due, f"a merge that was to queue {int(due)} runs queued {len(queued)}"
-            assert success == bool(queued or refusal(merge)), "a merge alone queues its apply or says why not"
+            assert success == bool(queued or _refused(merge)), "a merge alone queues its apply or says why not"
             of = {"operation": APPLY, "revision": revision, "hosts": [APP], "parameters": {"revision": MERGED}}
             for run in queued:
                 assert run.input | of == run.input, f"approved {of}, queued {run.input}"
@@ -607,6 +619,7 @@ if HYPOTHESIS:
                 self._presses_wait_their_turn()
                 self._a_head_is_applied_once()
                 self._holds_are_their_askers(listed)
+            self._calls_are_answered_once_their_work_ended()
             self._runs_are_their_claimants()
             self.judged = self._stands()
 
@@ -625,6 +638,28 @@ if HYPOTHESIS:
                     with suppress(ValueError):
                         run_ended(str(run.pk), worker)
                         raise AssertionError(f"{worker} reported a run it holds no claim to, {run.state}")
+
+        def _calls_are_answered_once_their_work_ended(self) -> None:
+            """A task reads as ended only once no work its call started is
+            under way, for good, and as its answer only where HQ refused none
+            of what follows it."""
+
+            from hq.platform.mcp import tasks
+
+            askers = {each.actor: each for each in (self.test.agent, self.test.other_agent)}
+            for held in ApprovalRequest.objects.filter(state=ApprovalState.APPROVED):
+                task, answer = tasks.state(str(held.pk), askers[held.requested_actor])
+                work = list(self._filed().filter(approval=held))
+                ended = task["status"] != "working"
+                left = [each for each in work if each.completed_at is None]
+                assert not (ended and left), f"the task of {held} reads {task['status']} while {left} is under way"
+                assert ended or str(held.pk) not in self.answered, f"the task of {held} ended, and reads working again"
+                refused = [each for each in work if _refused(each)]
+                assert not (ended and refused and isinstance(answer, dict)), (
+                    f"the task of {held} is answered as done, though HQ refused what follows {refused}"
+                )
+                if ended:
+                    self.answered.add(str(held.pk))
 
         def _holds_are_their_askers(self, listed) -> None:
             """No workflow, by its list, its record or its row, tells an agent
@@ -984,7 +1019,7 @@ if HYPOTHESIS:
             return self._acting(lambda: self.test.client.post(url, sent))
 
 
-@tag("walk", "heavy")
+@tag("walk")
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class WorkflowTests(TestCase):
     def setUp(self):
@@ -1028,7 +1063,7 @@ class WorkflowTests(TestCase):
                 walk.opens_on(opening)
             finally:
                 walk.teardown()
-        # CI's run is derandomized, so it replays the same orders every time. A
-        # mechanism only a drawn order breaks may pass them: what must always
-        # be caught has an opening.
-        stateful.run_state_machine_as_test(lambda: Workflows(self), settings=settings(max_examples=35, deadline=None))
+        # The weekly run searches (fuzz.yml); any other draws a few orders, the
+        # same ones on CI. What must always be caught has an opening.
+        drawn = settings(max_examples=200 if settings.get_current_profile_name() == "search" else 5, deadline=None)
+        stateful.run_state_machine_as_test(lambda: Workflows(self), settings=drawn)

@@ -176,7 +176,7 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 		h.webs = append(h.webs, web)
 		h.starts(web)
 		return web.id + "\n", nil, nil
-	case c.Is("docker logs ") || c.Is("docker wait "):
+	case c.Is("docker logs "):
 		if last == nil {
 			return "", nil, c.Fails("no such container")
 		}

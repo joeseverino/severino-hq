@@ -9,13 +9,15 @@ The commands that decide or withdraw one are declared here too, on the same doma
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import Annotated, Any
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest
+from hq.domains.jobs.models import JobState
 
 from . import approval_review, approvals, askers, held_answer
 from .answers.page import ResourceCollection
 from .approval_answer import ChangeAnswer, change_answer
+from .asks import FAILED
 from .call_envelope import FiledIn
 from .contracts import Effect
 from .describe import Describe
@@ -28,13 +30,9 @@ from .resource_operations import serialize_operation
 from .resources import EmptyQuery
 from .security import Capability, Principal
 from .ui import ended
-lazy from .asks import DONE
+from .work_runs import CallWork, call_work
 lazy from .history import asked_by
 lazy from .instances import filed_in
-lazy from .work_runs import JobState, run_rows, standing_of
-
-if TYPE_CHECKING:
-    from .work_runs import WorkRun
 
 
 class HeldRequestItem(HeldRequest):
@@ -49,19 +47,21 @@ class HeldRequestRecord(HeldRequestItem):
     said: Annotated[str, Describe("Where it stands, in a sentence.")]
     done: Annotated[
         bool,
-        Describe("Whether it is settled: rejected, lapsed, overtaken or withdrawn, or approved and its work ended."),
+        Describe(
+            "Whether it is settled: rejected, lapsed, overtaken or withdrawn, or approved and all its work ended."
+        ),
     ]
     operation: Annotated[
         str,
         Describe(
-            "The id of the work its call queued once approved, which `runs` reads a playbook's run by; "
+            "The id of the work its call queued first once approved, which `runs` reads a playbook's run by; "
             "empty while it waits, or for a call that queued nothing."
         ),
     ]
     answer: Annotated[
         dict[str, Any],
         Describe(
-            "What the call answered once done: its command's own answer, carrying its work as it ended, or a "
+            "What the call answered once done: its command's own answer, carrying that work as it ended, or a "
             "refusal coded `operator_rejected`, `expired`, `stale`, `withdrawn` or `operation_failed`; "
             "empty until then."
         ),
@@ -73,12 +73,11 @@ class HeldRequestRecord(HeldRequestItem):
 @dataclass(frozen=True, slots=True)
 class HoldStanding:
     """Where a held request stands: the call's answer once it is done, the
-    sentence saying so, and the work its approved call queued, if any, as
-    every list of work says it."""
+    sentence saying so, and the work its approved call started, if any."""
 
     answer: dict[str, Any] | Refused | None
     said: str
-    run: WorkRun | None = None
+    work: CallWork | None = None
 
 
 def standing(held: ApprovalRequest) -> HoldStanding:
@@ -90,44 +89,42 @@ def standing(held: ApprovalRequest) -> HoldStanding:
         return HoldStanding(None, ended(f"It waits for approval in HQ, at {review_url}"))
     if isinstance(settled, Refused):
         return HoldStanding(settled, settled.said)
-    operation = held.queued
-    if operation is None:
+    work = call_work(held)
+    if work is None:
         return HoldStanding(settled, "It was approved in HQ, and it is done.")
-    (run,) = run_rows((operation,))
-    answered = ran(settled, operation, run, failed=_APPLY_FAILED)
+    stood = ended(work.said)
+    not_done = f"in HQ, but not all of it was done. {stood}"
+    answered = ran(settled, work, failed=f"This change was approved {not_done}")
     if answered is None:
-        stands = f"and its work has not ended. {standing_of(run).said}"
-        return HoldStanding(None, ended(f"It was approved in HQ, at {review_url}, {stands}"), run)
-    if (stood := standing_of(run)).state == DONE:
-        # Work that ended with something still to do or to look at says so.
-        ends = "it is applied" if run.word == JobState.SUCCEEDED else f"its work ended. {stood.said}"
-        return HoldStanding(answered, ended(f"It was approved in HQ, and {ends}"), run)
-    return HoldStanding(answered, "It was approved in HQ, but applying it failed.", run)
+        return HoldStanding(None, f"It was approved in HQ, at {review_url}, and its work has not ended. {stood}", work)
+    if isinstance(answered, Refused):
+        return HoldStanding(answered, f"It was approved {not_done}", work)
+    # Work that ended with something still to do or to look at says so.
+    ends = "it is applied." if work.standing.word == JobState.SUCCEEDED else f"its work ended. {stood}"
+    return HoldStanding(answered, f"It was approved in HQ, and {ends}", work)
 
 
-_APPLY_FAILED = "This change was approved in HQ, but applying it failed. `details` holds the operation."
+def ran(answer: Mapping[str, Any], work: CallWork, *, failed: str) -> dict[str, Any] | Refused | None:
+    """What a call that started ``work`` answers once all of it ended: its own
+    answer, saying how the work ended and carrying the operation it names by its
+    id as that did, or else a refusal coded ``operation_failed`` saying ``failed``, with that answer as
+    its details, and the step that decided it as ``stopped_at`` where that is
+    another. None while any is still to end, so the call is not yet done."""
 
-
-def ran(
-    answer: Mapping[str, Any], operation: OperationRequest, run: WorkRun, *, failed: str
-) -> dict[str, Any] | Refused | None:
-    """What a call that queued ``operation``, standing as ``run``, answers
-    once that has ended: its own answer carrying the operation as it ended,
-    where it names it by its id, or else a refusal coded ``operation_failed``
-    saying ``failed``, with that answer as its details. None while the
-    operation is still to end, so the call is not yet done."""
-
-    standing = standing_of(run)
-    if standing.live:
+    if work.standing.live:
         return None
-    ended = serialize_operation(operation, run)
+    first = serialize_operation(work.first)
     answered: dict[str, Any] = {
-        name: ended if isinstance(value, dict) and value.get("id") == ended["id"] else value
+        name: first if isinstance(value, dict) and value.get("id") == first["id"] else value
         for name, value in answer.items()
     }
-    if standing.state == DONE:
+    if "standing" in answered:
+        answered["standing"] = work.standing.as_json()
+    if work.standing.state != FAILED:
         return answered
-    return Refused(failed, code=Code.OPERATION_FAILED, details=answered)
+    if work.at != work.first:
+        answered["stopped_at"] = serialize_operation(work.at)
+    return Refused(f"{failed} `details` holds the work as it ended.", code=Code.OPERATION_FAILED, details=answered)
 
 
 def list_held(*, principal: Principal) -> ResourceCollection:
@@ -156,7 +153,7 @@ def get_held(approval_id: str, *, principal: Principal) -> HeldRequestRecord:
         "asks": card["asks"],
         "said": now.said,
         "done": now.answer is not None,
-        "operation": now.run.id if now.run is not None else "",
+        "operation": str(now.work.first.pk) if now.work is not None else "",
         "answer": now.answer.envelope() if isinstance(now.answer, Refused) else now.answer or {},
         "instance": filed_in(held),
         "change": change_answer(held, card),

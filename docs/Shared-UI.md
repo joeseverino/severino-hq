@@ -1155,7 +1155,8 @@ left out, saying why among the row's facts.
 **A family folds.** A finding's family is its rule's title ("Image
 advisories"), in the words it would head a list with. Several open items of one family from one
 domain are one line in the queue (how bad, what kind, how many), a row that opens to theirs, and
-can be dismissed whole. A family of one is the item alone.
+can be dismissed whole. A family of one is the item alone, and what waits on a decision is never
+folded: each is a row of its own, read before it is approved.
 
 **Dismissing a row costs a write, not a queue.** A row's button names the row itself (its revision
 and key), so dismissing or restoring one composes nothing. With script it happens in place, the
@@ -1343,7 +1344,7 @@ titled by what was asked and where (`approval_review.title`). A warning no row
 of the change carries stands above the change, whose rows stand in the card with no head of their
 own (`{% change_table %}`). A change that compares says its state once, under its
 Status: what approving would do while it waits; once approved, how the work its call queued stands
-(`approval_review.work`), its kind of change once that work is done; else how the request ended
+(`work_runs.call_work`), its kind of change once that work is done; else how the request ended
 (`approval_review.settled`). Its facts follow: what it does beside the
 values it moves (`ChangePreview.facts`), who asked and when, who settled it and when (or when
 it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what

@@ -51,8 +51,18 @@ type fakeWeb struct {
 	env, loaded string
 	refuses     error
 	restarts    int
+	// relistens is how often the listener's restart was queued, and unheard why
+	// none is.
+	relistens int
+	unheard   error
 }
 
+func (w *fakeWeb) Relisten(context.Context) error {
+	if w.unheard == nil {
+		w.relistens++
+	}
+	return w.unheard
+}
 func (w *fakeWeb) Installed(context.Context) bool { return w.installed }
 func (w *fakeWeb) Restart(context.Context) error {
 	w.restarts++
@@ -723,6 +733,47 @@ func TestARestartIsOwedUntilTheContainerIsHealthy(t *testing.T) {
 	}
 }
 
+// The listener is restarted for a changed connections document and nothing
+// else. A run that ends as the document takes its place has queued the restart,
+// and one that could not queue it leaves the document for the next.
+func TestAChangedConnectionsDocumentRestartsTheListenerWhereverARunStops(t *testing.T) {
+	h := newHost(t, apiToken(1, "example", "EXAMPLE"))
+	h.ok()
+	settled := func(why string, relistens int) {
+		t.Helper()
+		h.ok()
+		if h.web.relistens != relistens || !strings.Contains(read(t, h.document()), "EXAMPLE-"+why) {
+			t.Fatalf("%s: the listener was restarted %d times, not %d", why, h.web.relistens, relistens)
+		}
+	}
+	change := func(why string) { h.hold(id(1), "EXAMPLE-"+why) }
+	change("changed")
+	settled("changed", 2)
+	h.rotate()
+	settled("changed", 2)
+
+	change("ended")
+	h.runner.fault = func(at string) error {
+		if at == "controller" {
+			return errors.New("injected failure")
+		}
+		return nil
+	}
+	if _, err := h.run(); err == nil || h.web.relistens != 3 {
+		t.Fatalf("a run ended with the document in place and %d restarts queued: %v", h.web.relistens, err)
+	}
+	h.runner.fault = nil
+	settled("ended", 3)
+
+	change("refused")
+	h.web.unheard = errors.New("no systemd")
+	if _, err := h.run(); Class(err) != RenderFailureHost || strings.Contains(read(t, h.document()), "EXAMPLE-refused") {
+		t.Fatalf("a document nothing was restarted for is in place: %v", err)
+	}
+	h.web.unheard = nil
+	settled("refused", 4)
+}
+
 // rotate changes one application variable in the vault.
 func (h *machine) rotate() {
 	h.fake.Edit(func(vault *connecttest.State) {
@@ -974,7 +1025,7 @@ case "$1" in show) cat "` + dir + `/state" ;; restart | reload) exit "$(cat "` +
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("CREDENTIALS_DIRECTORY", "/run/credentials/example")
 	t.Setenv("SEVERINO_SECRETS_VAULT", connecttest.VaultName)
-	web := UnitWeb{Unit: "severino-hq-web.service"}
+	web := UnitWeb{Unit: "severino-hq-web.service", Listener: ListenerUnit}
 	// One that serves goes on until another does; one still starting may have
 	// read the environment before this one.
 	for state, how := range map[string]string{"activating": "restart", "active": "reload", "reloading": "reload"} {
@@ -986,6 +1037,9 @@ case "$1" in show) cat "` + dir + `/state" ;; restart | reload) exit "$(cat "` +
 		}
 		if calls := read(t, filepath.Join(dir, "calls")); !strings.HasSuffix(calls, "\n"+how+" severino-hq-web.service\n") {
 			t.Fatalf("%s: called %s", state, calls)
+		}
+		if err := web.Relisten(context.Background()); err != nil || !strings.HasSuffix(read(t, filepath.Join(dir, "calls")), "\nrestart --no-block severino-hq-listener.service\n") {
+			t.Fatalf("%s: the listener's restart was not queued: %v", state, err)
 		}
 	}
 	if env := read(t, filepath.Join(dir, "env")); strings.Contains(env, "CREDENTIALS_DIRECTORY") || strings.Contains(env, "SEVERINO_") {

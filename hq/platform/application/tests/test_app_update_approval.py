@@ -21,9 +21,9 @@ from ..app_updates import update_said
 from ..approvals import APPROVE as APPROVE_HELD
 from ..capabilities import enveloped, refusal, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
+from ..instance_rows import REFUSED, THEN
 from ..machines import Machine
 from ..quoted import Quoted
-from ..resource_operations import REFUSED, THEN
 from ..security import Capability, Principal
 from .consent import decided, pressed
 from .procedures import APPROVER, AT_REVISION, Supply, manifest, text
@@ -679,17 +679,26 @@ class AheadOfSetupTests(TestCase):
     said so, until that setup applied it or found nothing to change, and never
     where HQ cannot tell."""
 
+    @classmethod
+    def setUpTestData(cls):
+        from hq.platform.core import seeds
+        from hq.platform.core.testing import operator
+
+        seeds.plant("app-update-ahead-of-setup", operator(username=PERSON.actor))
+
+    def setUp(self):
+        from ..automation_adoption import catch_up
+
+        catch_up()
+
     def test_a_commit_is_said_ahead_of_its_setup_only_while_hq_knows_the_machine_lacks_it(self):
         from hq.domains.control_plane.playbook_models import SourceProposal
-        from hq.platform.core import seeds
         from hq.platform.core.example_estate.automation import EARLIER_HEAD, NEWEST_HEAD
         from hq.platform.core.example_estate.names import MACHINE
-        from hq.platform.core.testing import operator
 
         from ..app_update_approval import reached
         from ..app_updates import app_updates
 
-        seeds.plant("app-update-ahead-of-setup", operator(username=PERSON.actor))
         setups = OperationRequest.objects.filter(resource__key__endswith="host_apply")
         applied, previewed = setups.exclude(input__has_key="check"), setups.filter(input__check=True)
         in_sync = {"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]}
@@ -719,14 +728,11 @@ class AheadOfSetupTests(TestCase):
         self.assertTrue(said())
 
     def test_only_a_setup_whose_paths_take_a_file_of_the_apps_folders_goes_on_to_release_them(self):
-        from hq.platform.core import seeds
         from hq.platform.core.example_estate.automation import HOST_APPLY, NEWEST_HEAD, SETUP_ROLE
-        from hq.platform.core.testing import operator
 
         from ..app_release_runs import release_of
         from ..automation_adoption import operation_registry
 
-        seeds.plant("app-update-ahead-of-setup", operator(username=PERSON.actor))
         setup = operation_registry()[HOST_APPLY]
         for paths, releases in ((setup.paths, True), (("**",), True), ((SETUP_ROLE,), False)):
             with self.subTest(paths):

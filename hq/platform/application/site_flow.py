@@ -52,8 +52,7 @@ from .site_servers import Behind, Reason, folder_of, line_url, resolves, site_se
 from .tone import Phrase, Tone
 from .ui import counted
 from .work_runs import NEEDS_YOU
-lazy from .instance_rows import carried
-lazy from .resource_operations import THEN, refusal
+lazy from .instance_rows import THEN, carried, refusal
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
@@ -234,7 +233,7 @@ def _name(publishing: Publishing) -> Read | None:
         return Read(standing(works[0]))
     if works:
         return Read(Standing(at, counted(len(parts), "name"), own=True), parts)
-    if (refused := refusal(work)) is not None:
+    if publishing.status.applied and (refused := refusal(work)) is not None:
         return Read(refused)
     names = publishing.names
     if publishing.loads or publishing.stopped_at:

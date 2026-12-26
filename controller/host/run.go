@@ -257,12 +257,14 @@ func (r *WebRunner) adopt(ctx context.Context, over Handover) (*serving, error) 
 }
 
 // follow writes web's output from since on, all of it where since is zero,
-// and closes web.exited once its container has stopped, as Docker reads it
-// rather than as its client does. A dockerd restart under live-restore leaves
-// the container running and ends its clients, so a client's exit is only a
-// sign to ask Docker: while it cannot answer the ask is repeated, a container
-// still running is followed again, and one that is gone or stopped is HQ
-// stopping.
+// and closes web.exited once its container has stopped and all it wrote is
+// written, as Docker reads it rather than as its client does. The output ends
+// as the container does, and also where a dockerd restart under live-restore
+// ends the client and leaves the container running, so its end is only a sign
+// to ask Docker: while it cannot answer the ask is repeated, a container still
+// listed as running is followed again, and one that is gone or stopped is HQ
+// stopping. One listed so for a moment after its output ended is followed once
+// more, which ends at once.
 func (r *WebRunner) follow(web *serving, since time.Time) *serving {
 	ctx, cancel := context.WithCancel(context.Background())
 	left := make(chan struct{})
@@ -271,14 +273,12 @@ func (r *WebRunner) follow(web *serving, since time.Time) *serving {
 	go func() {
 		defer close(left)
 		for {
-			quiet := r.output(ctx, web.id, since)
-			_ = r.Docker(ctx, "wait", web.id).Run()
+			r.output(ctx, web.id, since)
 			since = time.Now()
 			state, ended, read := r.containerState(ctx, web.id)
 			for ; !read && ctx.Err() == nil; state, ended, read = r.containerState(ctx, web.id) {
 				_ = clock.Sleep(ctx, r.Poll)
 			}
-			quiet(read && state != "running")
 			if ctx.Err() != nil {
 				return
 			}
@@ -287,7 +287,7 @@ func (r *WebRunner) follow(web *serving, since time.Time) *serving {
 				close(web.exited)
 				return
 			}
-			r.Log.Info("HQ's container outlived its Docker client; following it again.", slog.String("event", "host.web.followed"))
+			r.Log.Info("HQ's output ended with its container listed as running; following it again.", slog.String("event", "host.web.followed"))
 			// At most one client a poll, should following end at once.
 			_ = clock.Sleep(ctx, r.Poll)
 		}
@@ -295,28 +295,15 @@ func (r *WebRunner) follow(web *serving, since time.Time) *serving {
 	return web
 }
 
-// output writes the container's output from since on until quiet, which gives
-// one that has ended a moment to write its last.
-func (r *WebRunner) output(ctx context.Context, id string, since time.Time) (quiet func(ended bool)) {
-	ctx, cancel := context.WithCancel(ctx)
+// output writes the container's output from since on until it ends.
+func (r *WebRunner) output(ctx context.Context, id string, since time.Time) {
 	args := []string{"logs", "--follow"}
 	if !since.IsZero() {
 		args = append(args, "--since", since.UTC().Format(time.RFC3339Nano))
 	}
 	logs := r.Docker(ctx, append(args, id)...)
 	logs.Stdout, logs.Stderr = r.Stdout, r.Stderr
-	wrote := make(chan struct{})
-	go func() { defer close(wrote); _ = logs.Run() }()
-	return func(ended bool) {
-		if ended {
-			select {
-			case <-wrote:
-			case <-time.After(r.Poll):
-			}
-		}
-		cancel()
-		<-wrote
-	}
+	_ = logs.Run()
 }
 
 // containerState is a container's state as Docker lists it ("running",

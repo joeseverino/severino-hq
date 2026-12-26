@@ -23,6 +23,7 @@ from .projection import iso
 from .readings import HEARD, Heard, judged
 lazy from . import agent_access, first_seen, github_estate, github_findings, reading_due
 lazy from .answer_clock import reached
+lazy from .automation_adoption import generation
 lazy from .cadence import recently_used, silent_after
 lazy from .dependency_updates import updated_by
 lazy from .domains import composition
@@ -339,8 +340,9 @@ def estate_variant(principal: Principal | None = None) -> tuple[Any, ...]:
     """What an estate derivation depends on besides rows and the clock.
 
     Who is reading, since a projection is narrowed to what they may see; where
-    this process serves HQ, which places HQ's own service;
-    and whether HQ is in use, which sets the sweep interval a finding quotes.
+    this process serves HQ, which places HQ's own service; whether HQ is in
+    use, which sets the sweep interval a finding quotes; and the catalog this
+    process has read, which titles each playbook and says where it may run.
     """
 
     reader: tuple[Any, ...] = ()
@@ -350,7 +352,7 @@ def estate_variant(principal: Principal | None = None) -> tuple[Any, ...]:
             principal.interface,
             tuple(sorted(map(str, principal.held))),
         )
-    return (*reader, *listens_at(), recently_used())
+    return (*reader, *listens_at(), recently_used(), generation())
 
 
 # A part of a page names the read set it is drawn from, and the live stream

@@ -15,7 +15,7 @@ from hq.platform.application.automation_manifest import PLAYBOOK, PLAYBOOK_LONGE
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
 from hq.platform.application.ui import ended
-lazy from hq.platform.application.automation_adoption import operation_registry
+lazy from hq.platform.application.automation_adoption import operation_registry, playbook_titles
 lazy from hq.platform.application.automation_runs import (
     capability_name,
     manifest_of,
@@ -83,6 +83,13 @@ def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow,
     )
 
 
+def _title(spec: dict[str, Any]) -> str:
+    """A playbook by its title, as its page is headed; by its id once it is dropped."""
+
+    operation = str(spec.get("operation", ""))
+    return playbook_titles().get(operation, operation)
+
+
 def _named(resource: Any) -> str:
     """The adopted playbook whose record this is, or ""."""
 
@@ -114,11 +121,11 @@ OPERATION = ProviderSpec(
     # Written from the adopted catalog while it names the playbook.
     sourced=lambda resource: bool(_named(resource)),
     key_hint=lambda spec: str(spec.get("operation", "")),
-    name=lambda spec: str(spec.get("operation", "")),
+    name=_title,
     # It arrives with its adopted catalog, so nobody adds one from the picker.
     created_from="automation",
     removal_note=lambda spec: (
-        f"HQ deletes its record of {ended(spec.get('operation', 'this playbook'))} The next read records it again while it is adopted."
+        f"HQ deletes its record of {ended(_title(spec) or 'this playbook')} The next read records it again while it is adopted."
     ),
     unobserved_reason="Each run reports what it found.",
 )

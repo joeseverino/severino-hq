@@ -152,8 +152,9 @@ class AuthGateTests(TestCase):
 
         line = json.loads(LineFormatter().format(seen.records[-1]))
         timed = re.findall(r'ran;desc="([^"]+)"', response["Server-Timing"])
-        self.assertTrue(timed)
-        self.assertEqual(line["ran"], list(dict.fromkeys(timed)))
+        # The header is held to what a proxy's buffer takes; the line names them all.
+        self.assertEqual(len(timed), middleware.TIMED_DERIVATIONS)
+        self.assertLess(set(timed), set(line["ran"]))
         self.assertNotIn("2026-01", json.dumps(line))
 
     def test_style_attributes_are_the_only_relaxation_in_the_policy(self):

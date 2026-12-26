@@ -108,18 +108,25 @@ func newHub(t *testing.T, serve func(context.Context, *websocket.Conn)) *hub {
 // holding opens each connection and keeps it until the listener leaves.
 var holding = opened(unresumed, nil)
 
-// hq is the bridge as the listener reaches it, answering every events call
-// and handing each batch to the test.
+// hq is the bridge as the listener reaches it, which keeps the last event each
+// batch names, says it when asked, and hands each batch to the test.
 func hq(t *testing.T) (*SocketBridge, chan InboundBatch) {
 	t.Helper()
 	batches := make(chan InboundBatch, 64)
+	var last atomic.Int64
 	bridge := served(t, func(rw http.ResponseWriter, r *http.Request) {
 		var batch InboundBatch
+		if r.URL.Path == "/last-event" {
+			rw.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(rw).Encode(LastEvent{OK: true, LastEventID: last.Load()})
+			return
+		}
 		data, _ := io.ReadAll(r.Body)
 		if r.URL.Path != "/events" || json.Unmarshal(data, &batch) != nil {
 			http.Error(rw, "not an events call", http.StatusBadRequest)
 			return
 		}
+		last.Store(batch.LastEventID)
 		select {
 		case batches <- batch:
 		default:
@@ -134,7 +141,7 @@ func listenerFor(t *testing.T, w *hub, bridge *SocketBridge) *Listener {
 	t.Helper()
 	connection := connections.Connection{Ref: "events", Provider: string(ConnectionProviderCloudflareEvents),
 		APIToken: &connections.APIToken{URL: "wss" + strings.TrimPrefix(w.URL, "https"), APIToken: secret.New(socketToken)}}
-	listener, err := NewListener(connection, w.Client(), bridge.Events, slog.New(slog.DiscardHandler))
+	listener, err := NewListener(connection, w.Client(), bridge, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +420,7 @@ func TestAnEventFromThisHostsWorkerIsPostedFromItsOwnChannel(t *testing.T) {
 	bridge, batches := hq(t)
 	w, path := localHub(t, opened(unresumed, nil, asLogged(1, pushEvent)))
 	answeredBy(t, path, SocketActivator)
-	listener, err := NewLocalListener(path, secret.New(socketToken), bridge.Events, slog.New(slog.DiscardHandler))
+	listener, err := NewLocalListener(path, secret.New(socketToken), bridge, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +450,7 @@ func TestThisHostsWorkerIsReachedOnlyOnTheSocketSystemdBound(t *testing.T) {
 	w, path := localHub(t, holding)
 	answeredBy(t, path, os.Geteuid())
 	logged := make(lines, 64)
-	listener, err := NewLocalListener(path, secret.New(socketToken), bridge.Events, slog.New(slog.NewTextHandler(logged, nil)))
+	listener, err := NewLocalListener(path, secret.New(socketToken), bridge, slog.New(slog.NewTextHandler(logged, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

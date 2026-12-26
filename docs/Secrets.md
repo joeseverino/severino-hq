@@ -211,6 +211,11 @@ Each run pays an owed restart, whether the render succeeded, failed or found
 the vault unchanged, and only onto the file the mark names. A run that fails as
 `web_unhealthy` keeps failing that way, hourly, until HQ serves on it.
 
+A changed connections document restarts the event listener, which reads it as
+it starts. The restart is queued before the document takes its place, while the
+renderer holds the lock the listener's start waits for, so no run ends with the
+document changed and the restart unasked.
+
 An unchanged vault is not re-read item by item. The renderer keeps a root-only
 state file on the tmpfs with the vault's content version and a salted digest of
 every file it installed. When the version, the registry and the configuration

@@ -462,9 +462,9 @@ CACHES = {
     # every process sees one copy and a value stored inside a transaction
     # commits or rolls back with the rows and revisions it was derived from.
     "derived": {
-        "BACKEND": "hq.platform.core.revisions.DerivedDatabaseCache",
+        "BACKEND": "hq.platform.core.derived_cache.DerivedDatabaseCache",
         "LOCATION": "hq_derived",
-        # How long an entry no one asks for again is kept.
+        # How long an entry is kept once stored; one that stops standing sooner is not served.
         "TIMEOUT": 24 * 60 * 60,
         # A value is pickled, and the table outlives the process, so it is
         # served only to the code that stored it: every key starts with the
@@ -777,8 +777,7 @@ SEVERINO_AUDIT_ROUTINE_DAYS = 30
 SEVERINO_SSH_PROBE_INTERVAL_SECONDS = 60 * 60
 # How long a requested read stands before HQ stops forcing it.
 SEVERINO_READ_REQUEST_SECONDS = 15 * 60
-# How often each source's arrival is written to HQ's request-path reading, per
-# process. Every request is counted in memory; 0 records nothing. Nothing under
+# How often each source's arrival is written (``core.Arrival``), per process. Every request is counted in memory; 0 records nothing. Nothing under
 # test, so no test's query count depends on which request came first; the
 # tests of arrivals set their own.
 SEVERINO_REQUEST_PATH_SECONDS = 0 if RUNNING_TESTS else 300

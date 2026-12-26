@@ -50,9 +50,8 @@ lazy from .automation_runs import (
 )
 lazy from .automation_verdict import OUTDATED, outdated, told
 lazy from .github_estate import repositories
-lazy from .instance_rows import Carried, Weighed, close_replaced, handed
+lazy from .instance_rows import Carried, Weighed, close_replaced, handed, refusal
 lazy from .instances import flow_of
-lazy from .resource_operations import refusal
 lazy from .work_runs import run_url, standings
 
 # HQ's own ask for the previews of a new head.
@@ -430,6 +429,8 @@ HEAD = SequenceSpec(
         ),
         # HQ's preview passed and what it stated never reached HQ, so what would change is not known: yours to decide.
         "untold": Example("head-untold", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
+        # Another playbook's preview at that head, waiting at once: each is approved on a row of its own.
+        "beside": Example("head-untold", "automation-homelab-firewall_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # HQ's preview passed with changes, and an agent's apply of it, with the release after it, is held.
         "asked": Example("head-asked", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # HQ's preview passed with changes and ended, and the apply a person asked for from it runs.

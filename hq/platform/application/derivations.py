@@ -9,7 +9,6 @@ docs/Architecture.md#derived-once-per-change.
 
 import hashlib
 import logging
-import pickle
 import re
 import threading
 import time as monotonic_time
@@ -27,19 +26,17 @@ from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
-lazy from django.core.cache import caches
-lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
-lazy from django.db import OperationalError, connection, transaction
+lazy from django.db import connection
 
-from hq.platform.core.demo_mode import showing_demo, stored_values
+from hq.platform.core.demo_mode import showing_demo
 lazy from hq.platform.core import revisions
 lazy from hq.platform.core.attribution import bound
-lazy from hq.platform.core.database import holds_write_lock, reads_before_writing, without_waiting
+lazy from hq.platform.core.database import holds_write_lock
 lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
-lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
+lazy from hq.platform.core.revisions import _uncounted
 
-from . import derived_flight, passes
+from . import derived_flight, derived_store, passes
 from .answer_clock import FRAME, Frame, alone, note_asked, reached, within
 from .compared import asked_bare, comparable
 from .projection import answering, projection_scope, read_once, seeded, shared_reads
@@ -145,17 +142,6 @@ def written_with(table: str, records: frozenset[str]) -> Iterator[None]:
 
 _UNCACHED: ContextVar[bool] = ContextVar("hq_derivation_uncached", default=False)
 _AHEAD: ContextVar[bool] = ContextVar("hq_derivation_ahead", default=False)
-_STORES: ContextVar[bool] = ContextVar("hq_derivation_stores", default=False)
-
-
-@contextmanager
-def storing() -> Iterator[None]:
-    """Store what the block derives once its turn to write comes, waiting at
-    most the connection's timeout for each answer and holding no lock
-    meanwhile: for work no reader waits on."""
-
-    with _STORES.set(True):
-        yield
 
 
 def as_of(lapse: Lapse, rows: Any) -> datetime:
@@ -328,10 +314,6 @@ def every_revision() -> str | None:
     return None if counts is None else ".".join(map(str, counts))
 
 
-def _store():
-    return caches[CACHE_ALIAS]
-
-
 def _may_ask(declared: Derivation) -> None:
     """Refuse a derivation that asks another without declaring what it reads.
 
@@ -411,11 +393,11 @@ def _answer(
     until, found, stamp = None, False, key.stamp if key is not None else None
     if entry is not None and key is not None:
         if entry.stamp == key.stamp:
-            value, until, found = _opened(entry)
+            value, until, found = derived_store.opened(entry)
         elif _refreshing(declared, variant, key, entry):
             # Outdated only by writes the keeper has in hand: served while it
             # refreshes it, never waiting on the keeper's own derivation of it.
-            value, until, found = _opened(entry)
+            value, until, found = derived_store.opened(entry)
             if found:
                 derived_flight.note("refreshing", declared.name)
                 return value, until, None, True
@@ -426,6 +408,7 @@ def _answer(
         SERVED[declared.name] += 1
     else:
         with (
+            derived_store.together(),
             derived_flight.deriving(key) as derived,
             derived_flight.for_a_request(ahead=_AHEAD.get()),
             passes.PASSES.deriving(declared.name) as counted,
@@ -436,65 +419,19 @@ def _answer(
                 # request: served so too, never stored or handed on as current.
                 derived_flight.note("refreshing", declared.name)
                 return value, until, None, True
-            pickled = _pickled(value) if key is not None else None
+            pickled = derived_store.pickled(value) if key is not None else None
             counted.same = int(entry is not None and entry.value == pickled)
             derived(pickled, until)
             if learned and key is not None:
                 # Stored under a stamp that moves with what it was seen to read.
                 key = _key(declared, variant)
                 stamp = key.stamp if key is not None else None
-            found = _keep(key, pickled, until)
+            found = derived_store.keep(key, pickled, until)
     if found and key is not None:
         # What this projection was answered from, for asking ahead (``_again``).
         _answered()[key] = until
         return value, until, stamp, False
     return value, until, None, False
-
-
-@dataclass(frozen=True, slots=True)
-class _Key:
-    """Where a call's answer is stored (``slot``: its name and variant) and
-    what an answer stored there must be stamped with to stand now: the
-    revisions of its tables and the answers it is keyed on, and their sum
-    over every table (``Revisions.total``), which orders it among the others,
-    and the revisions of the tables that decide who may read what."""
-
-    slot: str
-    stamp: str
-    total: int
-    access: tuple[int, ...] | None
-
-
-@dataclass(frozen=True, slots=True)
-class _Entry:
-    """An answer as stored: the newest one for its name and variant."""
-
-    stamp: str
-    total: int
-    access: tuple[int, ...] | None
-    # The value pickled, so one read only to learn it no longer stands is never built.
-    value: bytes
-    until: datetime | None
-
-
-def _opened(entry: _Entry) -> tuple[Any, datetime | None, bool]:
-    """The value ``entry`` holds and its moment, and whether it could be read."""
-
-    try:
-        return pickle.loads(entry.value), entry.until, True  # noqa: S301 - pickled by this code, whose identity keys the cache
-    except Exception:  # an unreadable cache is a miss, never an error page
-        logger.exception("The derived cache could not be read; deriving instead.")
-        return None, None, False
-
-
-def _pickled(value: Any) -> bytes | None:
-    """``value`` as the threads waiting for it are handed it and as it is stored, None where it cannot be."""
-
-    try:
-        return pickle.dumps(value, pickle.HIGHEST_PROTOCOL)
-    except Exception:  # a value that cannot be stored is still the answer
-        logger.exception("A derived value could not be stored.")
-        return None
 
 
 # What decides who a reader is and what they may read: accounts and their
@@ -526,7 +463,7 @@ def _access_tables() -> tuple[str, ...]:
 _KEYING: ContextVar[bool] = ContextVar("hq_derivation_keying", default=False)
 
 
-def _refreshing(declared: Derivation, variant: str, key: _Key, entry: _Entry) -> bool:
+def _refreshing(declared: Derivation, variant: str, key: derived_store.Key, entry: derived_store.Entry) -> bool:
     """Whether a request may be served ``entry`` while the keeper refreshes it
     (``derived_flight.refreshing``): a question a request asks for itself,
     outside a transaction, which holds its own writes before they commit."""
@@ -574,13 +511,13 @@ def _slot(declared: Derivation, variant: str) -> str:
     return f"{declared.name}:{hashlib.sha256(variant.encode()).hexdigest()}"
 
 
-def _answered() -> dict[_Key, datetime | None]:
+def _answered() -> dict[derived_store.Key, datetime | None]:
     """What each projection was answered from under this scope, and until when it stands (``_again``)."""
 
-    return read_once("derivation.answered", dict[_Key, datetime | None])
+    return read_once("derivation.answered", dict[derived_store.Key, datetime | None])
 
 
-def _key(declared: Derivation, variant: str) -> _Key | None:
+def _key(declared: Derivation, variant: str) -> derived_store.Key | None:
     """Where this call's answer is stored, and the stamp it stands under at the
     tables' current revisions and the current answers it is keyed on."""
 
@@ -589,19 +526,7 @@ def _key(declared: Derivation, variant: str) -> _Key | None:
     if found is None or counts is None:
         return None
     stamp = hashlib.sha256(f"{counts}|{_keyed_on(declared)}".encode()).hexdigest()
-    return _Key(_slot(declared, variant), stamp, found.total, found.of(_access_tables()))
-
-
-def _entry(found: Any) -> _Entry | None:
-    return found if isinstance(found, _Entry) else None
-
-
-def _stored(slot: str) -> _Entry | None:
-    try:
-        return _entry(_store().get(slot))
-    except Exception:  # an unreadable cache is a miss, never an error page
-        logger.exception("The derived cache could not be read; deriving instead.")
-        return None
+    return derived_store.Key(_slot(declared, variant), stamp, found.total, found.of(_access_tables()))
 
 
 # ----- A page's stored answers, read in one statement ---------------------------
@@ -656,7 +581,7 @@ def _read_ahead(page: str) -> _PageRead:
         while len(_PAGE_ASKS) > PAGES_KEPT:
             _PAGE_ASKS.pop(next(iter(_PAGE_ASKS)))
     try:
-        found = _store().get_many(last) if last else {}
+        found = derived_store.store().get_many(last) if last else {}
     except Exception:  # an unreadable cache is a miss, never an error page
         logger.exception("The derived cache could not be read; deriving instead.")
         return _PageRead(asked, {})
@@ -673,18 +598,18 @@ def _page_read(page: str) -> _PageRead:
     return read_once("derivation.page_read", partial(_read_ahead, page))
 
 
-def _stored_for_the_page(key: _Key | None) -> _Entry | None:
-    """What ``_stored`` finds, read with every answer the page asked for
+def _stored_for_the_page(key: derived_store.Key | None) -> derived_store.Entry | None:
+    """What ``derived_store.stored`` finds, read with every answer the page asked for
     itself last time when this one is the page's own question."""
 
     if key is None:
         return None
     if not (page := _page()):
-        return _stored(key.slot)
+        return derived_store.stored(key.slot, key.stamp)
     # What was read ahead answers only while it stands: one outdated may have
     # been stored anew since, by another derivation that asked it.
-    entry = _entry(_page_read(page).found.get(key.slot))
-    return entry if entry is not None and entry.stamp == key.stamp else _stored(key.slot)
+    entry = derived_store.entry_of(_page_read(page).found.get(key.slot))
+    return entry if entry is not None and entry.stamp == key.stamp else derived_store.stored(key.slot, key.stamp)
 
 
 def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, datetime | None, bool, bool]:
@@ -720,49 +645,6 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
             ", ".join(sorted({*frame.undeclared, *(each.name for each in frame.unanswered)})),
         )
     return value, frame.until, learned, frame.refreshed
-
-
-def _keep(key: _Key | None, value: bytes | None, until: datetime | None) -> bool:
-    """Store the pickled value as the newest for its name and variant;
-    whether it is there to be served again."""
-
-    if key is None or value is None:
-        return False
-    if reads_before_writing():
-        # Stored once the transaction commits, never in it: storing would take
-        # the write lock for the rest of it, holding every writer back while it
-        # derives, and fail it as stale where another committed since it
-        # began. Its key is the revisions it read, so it stands after.
-        transaction.on_commit(partial(_keep, key, value, until), robust=True)
-        return False
-    # Stored until its own moment, or the cache's own timeout, which bounds how
-    # long a key no one asks for again is kept. Django serves an entry through
-    # its expiry and the answer ends at it, so it expires a step before.
-    timeout = DEFAULT_TIMEOUT
-    if until is not None and (timeout := (until - timezone.now()).total_seconds() - _STEP) <= 0:
-        return False
-
-    # The pass and a walk store what they ask. A request stores what it derived only if
-    # the write lock is free: waiting behind an import would hold the page for
-    # an answer it already has, and the pass stores it once the import commits.
-    waits = _AHEAD.get() or _STORES.get()
-    try:
-        # An answer made of a demo's stand-ins is kept under its own variant.
-        with nullcontext() if waits else without_waiting(), stored_values():
-            _store().set(key.slot, _Entry(key.stamp, key.total, key.access, value, until), timeout=timeout)
-    except OperationalError:
-        if waits:
-            logger.exception("A derived value could not be stored.")
-        return False
-    except Exception:  # an answer the cache refused is still the answer
-        logger.exception("A derived value could not be stored.")
-        return False
-    return True
-
-
-# How much sooner than its moment a stored answer expires, in seconds: well
-# above the float error of the timestamp Django stamps an expiry from.
-_STEP = 0.001
 
 
 # ----- Asking again, ahead of the next request ----------------------------------
@@ -857,6 +739,7 @@ def forget() -> None:
     for declared in list(DERIVATIONS.values()):
         declared._learned.clear()
         declared._learned_answers.clear()
+    derived_store.forget()
     with _ASKS_LOCK:
         _ASKS.clear()
     with _PAGE_ASKS_LOCK:
@@ -874,6 +757,8 @@ def _remembered() -> list[tuple[str, str, _Ask]]:
         return [(name, variant, ask) for name, asks in _ASKS.items() for variant, ask in asks.items()]
 
 
+@derived_store.storing()
+@derived_store.together()
 def derive_ahead(between: Callable[[], None] = lambda: None, *, written: Set[str] | None = None) -> list[str]:
     """Ask again every remembered question whose answer no longer stands; the
     derivations asked. ``written`` is every table written since the last pass,
@@ -884,7 +769,7 @@ def derive_ahead(between: Callable[[], None] = lambda: None, *, written: Set[str
     is told what went wrong. Between two questions the pass waits for requests
     in flight (``derived_flight.give_way``), and finds what they stored
     standing, and then runs ``between``, where the keeper settles what was
-    asked of it meanwhile.
+    asked of it meanwhile. What it derived is stored as it ends.
     """
 
     if (due := next_due()) is not None and due <= timezone.now():
@@ -924,7 +809,7 @@ def _again(ask: _Ask) -> tuple[bool, bool]:
     """Ask once more as it was first asked: whether there was anything to
     derive, and whether to go on asking. An answer whose moment came while it
     was derived is not kept, which is no error, and is left to the next
-    request; what could not be stored was logged as it failed (``_keep``)."""
+    request; what could not be stored was logged as it failed (``derived_store.keep``)."""
 
     declared: Derivation = ask.answer.derivation  # type: ignore[attr-defined]  # set by @derivation
     with _AHEAD.set(True), projection_scope(ask.seed, apart=True):
@@ -937,7 +822,7 @@ def _again(ask: _Ask) -> tuple[bool, bool]:
         if key.stamp == ask.stamp and (ask.until is None or ask.until > timezone.now()):
             # What it last stored stands, and is not read back to learn so.
             return False, True
-        if (entry := _stored(key.slot)) is not None and entry.stamp == key.stamp:
+        if (entry := derived_store.stored(key.slot, key.stamp)) is not None and entry.stamp == key.stamp:
             # Derived since by a request: learn how long it stands.
             ask.until, ask.stamp = entry.until, entry.stamp
             return False, True

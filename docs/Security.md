@@ -124,7 +124,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   code that writes is, with `hq.platform.core.write_bounds.writes`: each such
   route, and each of HQ's middleware, as writing nothing or under a named
   `Bound` (the sign-in throttle, the refused-credential coalescing, the
-  handshake's session expiry, the arrivals reading, the policy-report cap).
+  handshake's session expiry, the arrivals' rows, the policy-report cap).
   `test_security.py` fails on one that declares nothing.
 - A link leads only where its reader may go. `pages.offered` asks the rule the
   gate serves by, and every link asks it where its address is written: the
@@ -1142,7 +1142,8 @@ Worker run on the host ([below](#the-worker-on-hqs-host)). Setting it up is
   subject, delivery id, time, and a declared fact's values), what the socket
   already carries, never a body. It keeps a window of the newest by count and by age (`LOG_EVENTS`
   and `LOG_AGE_MS` in `worker/src/hub.ts`), cut from the oldest end, so an
-  id it holds has every event after it. A listener that reconnects presents the last id it handled (`Last-Event-ID`, a number) and
+  id it holds has every event after it. A listener presents the id of the last
+  event HQ took (`Last-Event-ID`, a number) and
   is sent exactly the events after it; one whose id the log no longer holds,
   or that holds none (0), is told so and HQ reads everything again. A
   listener that sends no header is sent each event without its id and
@@ -1227,18 +1228,22 @@ HQ's side of the socket is `severino-hq-listener.service`
 - Its container runs as the web account, with no capability, no new
   privileges and a `noexec` temporary directory. It is given only that
   connection, the host's roots and the events bridge
-  (`/run/hq-events-bridge/bridge.sock`), a socket of its own that serves the
-  `events` action alone, so a listener taken over can only tell HQ to read
-  again. Its network is a bridge whose egress table lets it reach public
+  (`/run/hq-events-bridge/bridge.sock`), a socket of its own that takes events
+  and names the last one HQ took, and nothing else, so a listener taken over
+  can only tell HQ to read again. Its network is a bridge whose egress table lets it reach public
   addresses alone, through public resolvers: nothing on the host, the LAN or
   the tailnet. The unit starting it holds no more than the controller's, to
   load that table.
 - It sends nothing on the socket but pings. What it hears is held to the
-  contract's `InboundArrival`; anything else is dropped. It holds the id of
-  the last event HQ took, in memory, and presents it on each reconnect. Only
-  when the Worker no longer holds every event after it, or the listener has
-  just started, does HQ read again every reading the Worker's providers
-  name, at most once a minute.
+  contract's `InboundArrival`; anything else is dropped. HQ keeps the id of
+  the last event it took of each channel, in the transaction that stores the
+  events, and the listener presents it on each connection, its first after a
+  release included. Only when the Worker no longer holds every event after it
+  does HQ read again every reading the Worker's providers name, at most once a
+  minute. An event sent again is dropped by its delivery id; after a restore
+  the id is as old as the backup, so what is sent again is what the restored
+  database lacks. A logout token is refused once its `exp` passes (Pocket ID's
+  is two minutes after it sends it), so one missed for longer ends no session.
 
 ### The Worker on HQ's host
 

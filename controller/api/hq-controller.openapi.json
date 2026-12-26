@@ -482,6 +482,45 @@
         }
       }
     },
+    "/last-event": {
+      "post": {
+        "operationId": "last-event",
+        "summary": "Name the last event HQ took of a source's log.",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "required": true,
+            "description": "The channel the listener hears on.",
+            "schema": {
+              "$ref": "#/components/schemas/InboundSource"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/pass-due": {
       "post": {
         "operationId": "pass-due",
@@ -7088,6 +7127,12 @@
           "reconnected": {
             "description": "The source has just reconnected and may have missed events, so HQ asks every reading they make due, at most once a minute.",
             "type": "boolean"
+          },
+          "last_event_id": {
+            "description": "The id, in the source's own log, of the last event this batch brings HQ up to. HQ keeps it as it takes the batch, for the listener to resume after.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -7286,6 +7331,24 @@
         "required": [
           "ok",
           "records"
+        ],
+        "type": "object"
+      },
+      "LastEvent": {
+        "additionalProperties": false,
+        "description": "The last event HQ took of a source's log, which its listener resumes after; 0 for none.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "last_event_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "last_event_id"
         ],
         "type": "object"
       },
@@ -10226,7 +10289,6 @@
           "host.render_status",
           "host.tailnet_lock",
           "host.unit",
-          "hq.request_path",
           "machine",
           "machine.telemetry",
           "network",
@@ -10308,7 +10370,6 @@
           "ResourceKindHostRenderStatus",
           "ResourceKindHostTailnetLock",
           "ResourceKindHostUnit",
-          "ResourceKindHQRequestPath",
           "ResourceKindMachine",
           "ResourceKindMachineTelemetry",
           "ResourceKindNetwork",

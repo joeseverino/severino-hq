@@ -20,7 +20,7 @@ from django.utils import timezone
 from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
-from hq.platform.application import answer_clock, derivations, expiry, moments, plugins
+from hq.platform.application import answer_clock, derivations, derived_store, expiry, moments, plugins
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.conditions import stamped
 from hq.platform.application.derivation_testing import frozen, uncached
@@ -31,8 +31,10 @@ from hq.platform.application.projection import projected, projection_scope
 from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.test_code_identity import FIRST, PACKAGE, SECOND, importable
-from hq.platform.core import revisions
+from hq.platform.core import derived_cache, revisions
 from hq.platform.core.bench import seed
+from hq.platform.core.demo_mode import demo_scope
+from hq.platform.core.derived_cache import CACHE_ALIAS
 from hq.platform.core.example_estate.names import HQ
 from hq.platform.core.models import ActionItemRead, Revision, UpstreamReading
 from hq.platform.core.testing import declare, operator
@@ -75,8 +77,8 @@ def _readings() -> int:
 def _running(code: str):
     """The derived cache as the process running ``code`` keys it."""
 
-    derived = {**settings.CACHES[revisions.CACHE_ALIAS], "KEY_PREFIX": code}
-    return override_settings(CACHES={**settings.CACHES, revisions.CACHE_ALIAS: derived})
+    derived = {**settings.CACHES[CACHE_ALIAS], "KEY_PREFIX": code}
+    return override_settings(CACHES={**settings.CACHES, CACHE_ALIAS: derived})
 
 
 class RevisionTests(TestCase):
@@ -171,50 +173,40 @@ class SerializedDerivationTests(TransactionTestCase):
 
 
 class ConcurrentDerivationTests(TransactionTestCase):
-    def test_a_thread_waiting_on_another_is_answered_before_that_one_has_stored(self):
-        """Storing waits for the write lock, which another writer may hold for
-        long; a request that wanted the same answer is handed it as soon as it
-        is derived, without deriving it again."""
-
+    def test_an_answer_a_taken_write_lock_kept_unstored_answers_every_thread_and_the_next_store_writes_it(self):
         import threading
 
-        derived, release = threading.Event(), threading.Event()
-        store = derivations._store()
-
-        class HeldStore:
-            def __getattr__(self, name):
-                return getattr(store, name)
-
-            def set(self, *args, **kwargs):
-                # The first deriver's store, behind a writer that holds the lock.
-                if threading.current_thread() is not threading.main_thread():
-                    derived.set()
-                    release.wait(30)
-                return store.set(*args, **kwargs)
-
-        with (
-            declared("test.handed", reads=("core.UpstreamReading",)) as (register, calls),
-            mock.patch.object(derivations, "_store", HeldStore),
-        ):
-            count = register(_readings)
-            UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
-
-            def derive():
-                try:
-                    count()
-                finally:
-                    connections.close_all()
-
-            first = threading.Thread(target=derive)
-            first.start()
+        def ask():
             try:
-                self.assertTrue(derived.wait(30))
-                self.assertEqual(count(), 1)
-                self.assertFalse(release.is_set())
-                self.assertEqual(len(calls), 1)
+                with derived_store.together():
+                    found.append(count())
             finally:
-                release.set()
-                first.join(30)
+                connections.close_all()
+
+        def in_another_thread():
+            thread = threading.Thread(target=ask)
+            thread.start()
+            thread.join(30)
+
+        found: list[int] = []
+        with (
+            declared("test.held", reads=("core.UpstreamReading",)) as (register, calls),
+            declared("test.next", reads=("core.UpstreamReading",)) as (register_next, _),
+        ):
+            count, following = register(_readings), register_next(_readings)
+            with transaction.atomic():
+                # This thread holds the lock: neither request waits for it.
+                in_another_thread()
+                in_another_thread()
+                self.assertIsNone(derived_store.store().get(self._slot("test.held")))
+            self.assertEqual((found, len(calls)), ([0, 0], 1))
+
+            following()
+
+            self.assertIsNotNone(derived_store.store().get(self._slot("test.held")))
+
+    def _slot(self, name: str) -> str:
+        return derivations._slot(DERIVATIONS[name], DERIVATIONS[name].variant((), {}))
 
 
 class DerivationTests(TestCase):
@@ -255,11 +247,25 @@ class DerivationTests(TestCase):
             count = register(_readings)
             count()
             others = {f"test.later:{n}": n for n in range(300)}
-            caches[revisions.CACHE_ALIAS].set_many(others)
+            caches[CACHE_ALIAS].keep(others)
             with _running("f" * 16):
-                caches[revisions.CACHE_ALIAS].set_many(others)
+                caches[CACHE_ALIAS].keep(others)
 
             self.assertEqual((count(), len(calls)), (0, 1))
+
+    def test_an_expired_answer_is_a_miss_and_its_read_writes_nothing(self):
+        # A demo refuses every write, so a read that deletes what it finds is an error there.
+        with (
+            declared("test.expired", reads=("core.UpstreamReading",)) as (register, calls),
+            frozen(MOMENT) as clock,
+            demo_scope(True),
+        ):
+            count = register(_readings)
+            count()
+            clock.shift(timedelta(days=2))
+
+            with self.assertNoLogs("severino.derivations", "ERROR"):
+                self.assertEqual((count(), len(calls)), (0, 2))
 
     def test_a_page_derives_its_own_question_once_after_another_derivation_asked_it(self):
         # After a change, the page reads both answers ahead and misses; the outer
@@ -343,7 +349,8 @@ class DerivationTests(TestCase):
 
             self.assertEqual((both(), len(calls)), ((False,), 1))
             # Answered from the cache, the inner one still passes its deadline on.
-            caches[revisions.CACHE_ALIAS].delete_many([key for key in self._keys() if key.startswith("test.outer")])
+            with connection.cursor() as cursor:
+                cursor.execute("DELETE FROM hq_derived WHERE cache_key LIKE %s", ["%test.outer%"])
             self.assertEqual((both(), len(calls)), ((False,), 2))
             with frozen(deadline):
                 self.assertEqual((both(), len(calls)), ((True,), 3))
@@ -392,11 +399,6 @@ class DerivationTests(TestCase):
             self.assertRaisesMessage(ImproperlyConfigured, "is compared but answered dict"),
         ):
             light(lambda: {"one": 1})()
-
-    def _keys(self) -> list[str]:
-        with connection.cursor() as cursor:
-            cursor.execute('SELECT cache_key FROM "hq_derived"')
-            return [key.split(":", 2)[2] for (key,) in cursor.fetchall()]
 
     def test_a_refusal_caught_on_its_way_out_still_fails_the_one_asking(self):
         """A misdeclaration is the host's defect, so a source that stands in for
@@ -478,11 +480,11 @@ class DerivationTests(TestCase):
     def test_an_unreadable_or_unwritable_cache_means_deriving(self):
         with declared("test.cache", reads=("core.UpstreamReading",)) as (register, calls):
             count = register(_readings)
-            store = caches[revisions.CACHE_ALIAS]
+            store = caches[CACHE_ALIAS]
 
             with (
                 mock.patch.object(store, "get", side_effect=RuntimeError("down")),
-                mock.patch.object(store, "set", side_effect=RuntimeError("down")),
+                mock.patch.object(store, "keep", side_effect=RuntimeError("down")),
                 self.assertLogs("severino.derivations", "ERROR"),
             ):
                 self.assertEqual((count(), count(), len(calls)), (0, 0, 2))
@@ -685,7 +687,10 @@ class DeclaredDerivationTests(TestCase):
         """Each holds what it reads: ``reached``, ``as_of``, ``today``, an ``Age``, ``expiry.days_until``."""
 
         now, host = timezone.now, str(settings.BASE_DIR / "hq")
-        primitives, direct = (answer_clock.__file__, derivations.__file__, moments.__file__, expiry.__file__), set()
+        primitives = {
+            each.__file__ for each in (answer_clock, derivations, derived_store, derived_cache, moments, expiry)
+        }
+        direct = set()
 
         def read():
             caller = sys._getframe(1)
