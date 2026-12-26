@@ -15,6 +15,7 @@ from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
 from . import approval_review, approvals, askers, held_answer
 from .answers.page import ResourceCollection
+from .approval_answer import ChangeAnswer, change_answer
 from .call_envelope import FiledIn
 from .contracts import Effect
 from .describe import Describe
@@ -28,7 +29,6 @@ from .resources import EmptyQuery
 from .security import Capability, Principal
 from .ui import ended
 lazy from .asks import DONE
-lazy from .doors import Attribution
 lazy from .history import asked_by
 lazy from .instances import filed_in
 lazy from .work_runs import run_rows, standing_of
@@ -67,6 +67,7 @@ class HeldRequestRecord(HeldRequestItem):
         ),
     ]
     instance: FiledIn
+    change: ChangeAnswer
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,16 +128,17 @@ def ran(
     return Refused(failed, code=Code.OPERATION_FAILED, details=answered)
 
 
-def _item(held: ApprovalRequest, principal: Principal, who: Attribution | None = None) -> HeldRequestItem:
-    return {**approvals.serialize_approval(held), "asks": str(approval_review.asked(held, principal, who=who))}
-
-
 def list_held(*, principal: Principal) -> ResourceCollection:
     """The changes waiting for a person that ``principal`` may read: an agent's own, or every one for a person."""
 
     held = held_answer.pending(principal=principal)
     askers = asked_by(ApprovalRequest, held)
-    return page_of(held, each=lambda each: _item(each, principal, askers.get(str(each.pk))))
+
+    def item(each: ApprovalRequest) -> HeldRequestItem:
+        asks = approval_review.asked(each, principal, who=askers.get(str(each.pk)))
+        return {**approvals.serialize_approval(each), "asks": str(asks)}
+
+    return page_of(held, each=item)
 
 
 def get_held(approval_id: str, *, principal: Principal) -> HeldRequestRecord:
@@ -146,14 +148,16 @@ def get_held(approval_id: str, *, principal: Principal) -> HeldRequestRecord:
     if held is None:
         # The same answer for another caller's request as for none at all.
         raise RecordNotFound(approvals.OWN_REQUEST.missing)
-    now = standing(held)
+    now, card = standing(held), approval_review.review(held, principal)
     return {
-        **_item(held, principal),
+        **approvals.serialize_approval(held),
+        "asks": card["asks"],
         "said": now.said,
         "done": now.answer is not None,
         "operation": now.run.id if now.run is not None else "",
         "answer": now.answer.envelope() if isinstance(now.answer, Refused) else now.answer or {},
         "instance": filed_in(held),
+        "change": change_answer(held, card),
     }
 
 

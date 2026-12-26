@@ -2197,13 +2197,19 @@ worker on the host. It says only that a run waits; the worker claims it over
 the bridge, so a forged or replayed ring starts a worker that finds nothing.
 A refused run, or an ask answered with a run already queued, rings nothing.
 
+A server's publish (`caddy.route:publish`) is in the same queue
+(`models.TAKES_ITS_TURN`), since a release of the server's apps locks the
+receiver out. It and a run wait for each other only where both change the
+machine: a preview, or a playbook that only reads, holds up no publish and
+waits for none.
+
 A queued run waits its turn (`automation_verdict.waits_its_turn`): while a
 claimed run, or one queued before it, shares its playbook or one of its
 machines, a machine its playbook delegates to included
 (`OperationHost.delegated`). The oldest goes first, whoever asked, and a run
 whose agent is paused or blocked neither starts nor holds another's. Its note
 on every surface names the run it is behind. As a run ends while another waits,
-HQ rings the worker again (`resource_operations.ring_next_run`), since the host
+HQ rings what takes it (`resource_operations.ring_next_run`), since the host
 asks which profiles have work once a pass. The security properties:
 
 - Two claimed runs never share a playbook or a machine. The turn is part of the

@@ -36,6 +36,7 @@ from hq.platform.application.facts import part_refusals
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.findings.read import findings
+from hq.platform.application.front_doors import door_of
 from hq.platform.application.infrastructure import serialize_resource
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.linked_accounts import linked_login
@@ -312,7 +313,7 @@ class ExampleEstateTests(TestCase):
                     self.assertNotEqual(found.removal, "unavailable", found.removal_reason)
         unmanaged = adoption.unmanaged()
         self.assertTrue(unmanaged)
-        self.assertEqual([item.identity for item in unmanaged if item.observed_only], [])
+        self.assertEqual([item.identity for item in unmanaged if item.observed_only and not door_of(item.hostname)], [])
         inbox_through = {"connection_ref": inbox.current().database.connection_ref}
         self.assertFalse(adoption.observes_only(inbox.DECLARATION, inbox_through))
         connected = {row.provider for row in connection_rows()}

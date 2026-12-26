@@ -9,13 +9,16 @@ from typing import Any
 from hq.domains.control_plane.models import ApprovalState, WorkflowInstance
 from hq.domains.jobs.models import JobState
 
+from . import approval_subjects
 from .action_links import READ_NOW_CAPABILITY, Press, offer
+from .approval_review import compare
 from .decisions import Doing, decision, doing
 from .entity_links import EntityLink, declared_link, entity_link, record_link
 from .history import ENTRIES, chains_made
 from .instance_rows import Carried, asker, carried, reads
 from .labels import Listed
-from .page_body import History, Section, Steps
+from .moments import Span
+from .page_body import Change, History, Section, Steps
 from .pages import PageAction, offered
 from .projection import projection_scope
 from .quoted import Quoted
@@ -57,12 +60,16 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         )
         if sequence.unread and (read := offer(Press(READ_NOW_CAPABILITY), principal)) is not None:
             actions = (PageAction.of(read),)
+        if spec.once_ended is not None and row is not None and row.ended_at is not None:
+            again = spec.once_ended(row)
+            actions = tuple(filter(None, (PageAction.of(again) if again is not None else None,)))
         # Of its requests, those its reader may read.
         asked = [each for each in row.requests if reads(str(each.pk), principal)] if row else []
         log = chains_made(*asked, *row.runs) if row and offered(user, reverse("core:audit_list")) else ()
         return WorkflowPage(
             (
                 Section("Workflow", _facts(held, row, asker(row, principal) if row else "")),
+                *_shown(spec.shows(subject) if spec.shows is not None and subject is not None else None),
                 Section("Steps", Steps(sequence, actions)),
                 Section(ENTRIES, History(log), folded=True),
             ),
@@ -71,6 +78,18 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
             sequence.follows or "estate",
             sequence.live,
         )
+
+
+def _shown(change: approval_subjects.Change | None) -> tuple[Section, ...]:
+    """What the press the page offers would change, which is read before it is pressed."""
+
+    if change is None:
+        return ()
+    return (
+        Section(
+            "Change", Change(compare(dict(change.before or {}), dict(change.after or {}), label="")), aside=change.label
+        ),
+    )
 
 
 def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:
@@ -85,15 +104,18 @@ def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:
         Fact("Acts on", Listed(*on)),
         Fact("Asked by", Quoted(asked_by)),
         Fact("Opened", row.opened_at if row else None),
+        Fact("Took", Span(row.ended_at - row.opened_at) if row and row.ended_at else None),
     )
 
 
-def _changes(held: Carried) -> tuple[EntityLink, ...]:
+def _changes(held: Carried) -> tuple[EntityLink | str, ...]:
     """What it moves, linked to the release it moves to, each named where it moves several, as its title names one."""
 
     named = len(held.moves) > 1
     return tuple(
-        declared_link(f"{each.what} {each.said}" if named else each.said, each.url) for each in held.moves if each.said
+        declared_link(f"{each.what} {each.said}" if named else each.said, each.url) if each.url else each.said
+        for each in held.moves
+        if each.said
     )
 
 

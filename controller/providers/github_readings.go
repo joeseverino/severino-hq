@@ -276,8 +276,10 @@ type githubRepository struct {
 	// is refused whole, so HQ's last reading is kept and the plan, ranking it
 	// by that reading, leads the next round with it.
 	stopped error
-	// token is the one api sends, for a request outside the generated client.
+	// token is the one api sends, for a request outside the generated client,
+	// and grant what it holds where writesAs minted it.
 	token string
+	grant githubapi.AppPermissions
 	// checksAt is each commit's check runs, read once in a repository's read.
 	checksAt map[string][]githubapi.CheckRun
 	// failed is why each failing check run failed, by its id, read once: a
@@ -447,7 +449,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	if g.optedIn() {
 		if apps, ok := part(ctx, g, runtime.PartCompose, func() (githubLayout, error) { return g.apps(ctx, branch, commit.Sha) }); ok {
 			record.Compose, record.Updater, layout = apps.compose, apps.updater, apps.compose
-			record.ComposeImages, record.History = apps.images, apps.history
+			record.ComposeImages, record.FrontDoors, record.History = apps.images, &apps.doors, apps.history
 		}
 	}
 	workflows, err := json200(g.api.ActionsListRepoWorkflowsWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoWorkflowsParams{PerPage: new(githubListPage)}))

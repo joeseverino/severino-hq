@@ -92,22 +92,24 @@ _PART_NOUNS = {"dns": "DNS record", "proxy": "proxy", "certificate": "certificat
 
 
 def _in_place(service: Any) -> Health:
-    """Every part HQ set up is in place: which parts those are, and what answers
-    behind the proxy where HQ reads it.
+    """Every part HQ set up is in place, and the proxy where its route was
+    read: which parts those are, and what answers behind it where HQ reads that.
 
     HQ checks records, never a request. So the word is what was checked, and
     green only for something read running: records in place are configured, not
     healthy. A proxy forwarding to a port nothing publishes says that instead.
     """
 
+    route = service.path.primary
+    routed = route is not None and any(hop.step == "ingress" and hop.source for hop in route.hops)
     parts = [
         _PART_NOUNS.get(facet.id, facet.label.lower())
         for facet in service.facets
-        if facet.state and any(claim in service.declared_claims for claim in facet.claims)
+        if (facet.state and any(claim in service.declared_claims for claim in facet.claims))
+        or (facet.id == "proxy" and routed)
     ]
     checked = f"{get_text_list(parts, 'and')} {agreed(len(parts), 'is', 'are')} in place" if parts else ""
     checked = capfirst(checked)
-    route = service.path.primary
     end = route.forwards[-1] if route is not None and route.forwards else None
     if end is None:
         if parts == [_PART_NOUNS["dns"]]:
@@ -116,7 +118,10 @@ def _in_place(service: Any) -> Health:
             )
         return Health(None, "In place", ended(checked))
     if end.container:
-        return _running(service.container, ended(f"{checked} and forward to {end.container} on {end.machine}"))
+        return _running(
+            service.container,
+            ended(f"{checked} and {agreed(len(parts), 'forwards', 'forward')} to {end.container} on {end.machine}"),
+        )
     if end.machine and reads_containers_on(end.machine):
         return Health(
             Tone.ATTENTION,
@@ -165,7 +170,7 @@ def _undeclared(service: Any) -> Health:
 
     path = service.path
     if not path.observed_line:
-        return Health(None, "Nothing set up in HQ", answers=False)
+        return _in_place(service) if path.primary else Health(None, "Nothing set up in HQ", answers=False)
     said: list[str | Listed[str]] = [path.observed_line]
     if not path.routes and path.gaps:
         said.append(_dns_state(path.gaps[0]))

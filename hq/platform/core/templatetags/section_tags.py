@@ -287,7 +287,8 @@ def _section(section: Section, context: Context) -> SafeString:
         # Asked for by its own name, which a record's page answers with it alone.
         data={"fragment_live": section.follows, "fragment_name": section.follows and section.id}
         | ({section.hook: True} if section.hook else {})
-        | (_turned(section.id) if section.turns else {}),
+        | (_turned(section.id) if section.turns else {})
+        | ({"fragment": True, "fragment_name": section.id, "fragment_asks": True} if section.asks else {}),
     )
 
 

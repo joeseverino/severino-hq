@@ -28,6 +28,7 @@ from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePlan
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
@@ -237,6 +238,7 @@ def _renew(lane: Lane) -> Run:
             controller_id=parameters["controller-id"],
             lease_seconds=parameters["lease-seconds"],
             events=payload.get("events"),
+            status=payload.get("status"),
         )
 
     return run
@@ -427,8 +429,9 @@ class Pending(TypedDict, total=False):
     resource: Resource
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
-    input: Annotated[RunInput | LoginsInput | RoutesInput, POINTER]
-    """What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.
+    input: Annotated[RunInput | LoginsInput | RoutesInput | PublishInput, POINTER]
+    """What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other
+    work carries none.
     """
 
 
@@ -682,7 +685,7 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
             "renew",
             "A worker said how far it is on queued work",
             _renew(lane),
-            "Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.",
+            "Extend a claimed operation's lease, say whether to go on, and hold what it did so far.",
             Renewal,
             Renewing,
             RunProgress,

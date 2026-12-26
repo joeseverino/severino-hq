@@ -21,10 +21,11 @@ APP_REWRITE = {"domain": "app.example.com", "answer": "100.64.0.10", "connection
 SPLIT = {"cloudflare.dns_record": (OLD[0], DB), "adguard.rewrite": (APP_REWRITE, DB_REWRITE)}
 CHANGE = "infrastructure.resource.update"
 WATCHED = {"connection_ref": "example-portainer"}
-STOPPED = "shop.example.com: Leads to shop on edge-1, which is stopped"
 UNPUBLISHED = "app.example.com: Forwards to an unpublished port on lab-1"
 UNPUBLISHED_ROUTE = {"domain_names": ["app.example.com"], "forward_host": "100.64.0.10", "forward_port": 8099}
 # Said with its name away from the name's own page.
+STOPPED_HERE = "Leads to shop on edge-1, which is stopped"
+STOPPED = (f"shop.example.com: {STOPPED_HERE}", STOPPED_HERE)
 SPLIT_HERE = "Goes to edge-1 from the internet and lab-1 from home"
 SPLIT_SAID = f"db.example.com: {SPLIT_HERE}"
 

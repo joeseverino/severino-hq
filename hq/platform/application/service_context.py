@@ -550,6 +550,12 @@ def _machine_health(hops, index: int) -> tuple[str, Tone] | None:
     return (capfirst(found.state), found.state.tone) if found else None
 
 
+def _route_health(hops, index: int) -> tuple[str, Tone] | None:
+    """A route read from the proxy that serves it."""
+
+    return ("In place", Tone.NEUTRAL) if hops[index].source else None
+
+
 def _on_the_tailnet(hop) -> bool:
     """Whether a network hop is the tailnet, the one link HQ reads: the
     machine's tailnet device says nothing of its home-network link."""
@@ -592,6 +598,7 @@ def _container_health(hops, index: int) -> tuple[str, Tone] | None:
 _HEALTH_READERS: dict[str, Callable[[Any, int], tuple[str, Tone] | None]] = {
     "machine": _machine_health,
     "network": _link_health,
+    "ingress": _route_health,
     "upstream": _container_health,
     "container": _container_health,
 }

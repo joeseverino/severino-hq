@@ -42,6 +42,7 @@ from hq.platform.application.json_schemas import POINTER, Int64
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
+lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.secret_shapes import struck
 
@@ -248,11 +249,13 @@ def _pending(operation: OperationRequest) -> dict[str, Any]:
     # A worker learns what to do from its claim alone: its declared input
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
-    # logins the machines it was asked to try, an approval of routes the routes.
+    # logins the machines it was asked to try, an approval of routes the routes,
+    # a publish what it changes in git.
     inputs: dict[str, Any] = {
         OperationRequest.Action.RUN: RunInput,
         OperationRequest.Action.TRY_LOGINS: LoginsInput,
         OperationRequest.Action.APPROVE_ROUTES: RoutesInput,
+        OperationRequest.Action.PUBLISH: PublishInput,
     }
     if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
@@ -714,6 +717,7 @@ def renew_operation(
     controller_id: str,
     lease_seconds: int = LEASE_SECONDS,
     events: list[RunEvent] | None = None,
+    status: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Extend the lease the claimant holds, hold a run's tasks so far, and say whether it may go on.
 
@@ -727,8 +731,9 @@ def renew_operation(
     held of them, so a renewal sent twice holds the same. They are the
     run's one record of its tasks: only the claimant writes them, while its
     lease holds, within the contract's bounds and struck at the bridge's door,
-    and each carries only the four fields the worker keeps of a task. A
-    renewal writes the lease alone (``OperationLease``).
+    and each carries only the four fields the worker keeps of a task.
+    ``status``, what any other action reached so far as its report will say
+    it, replaces what the lease held of it. A renewal writes the lease alone (``OperationLease``).
     """
 
     _check_lease(lease_seconds)
@@ -742,7 +747,9 @@ def renew_operation(
     if events is not None and operation.action != OperationRequest.Action.RUN:
         raise ValueError("Only a run reports events.")
     OperationLease.objects.filter(operation=operation).update(
-        expires_at=expires, **({} if events is None else {"events": events})
+        expires_at=expires,
+        **({} if events is None else {"events": events}),
+        **({} if status is None else {"status": status}),
     )
     held = OperationRequest.objects.filter(pk=operation.pk).filter(agent_access.held_askers()).exists()
     if held:

@@ -192,7 +192,7 @@ func HTTPRefusal(code int) *ProviderError {
 type Bridge interface {
 	Claim(ctx context.Context, controllerID string, capabilities []string) (Pending, error)
 	Material(ctx context.Context, resource string) (Material, error)
-	Renew(ctx context.Context, controllerID, operation string) error
+	Renew(ctx context.Context, controllerID, operation string, progress RunProgress) error
 	Report(ctx context.Context, controllerID, operation string, report ControllerReport) error
 	Schedule(ctx context.Context, controllerID string) error
 	SweepDue(ctx context.Context, controllerID string) (SweepVerdict, error)

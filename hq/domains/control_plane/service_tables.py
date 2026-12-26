@@ -82,10 +82,12 @@ def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[
 
 def _facet(service: Any, facet: Any) -> Cell:
     """A facet's declarations, then the certificate the path presents (named
-    by its issuer, by its own name only where no declaration names it) or a
-    line per kind of reading."""
+    by its issuer, by its own name only where no declaration names it), where
+    a route HQ only reads forwards to, or a line per kind of reading."""
 
     lines = [replace(Cell.of(claim.within_service), readout=True) for claim in facet.claims]
+    if facet.id == "proxy" and not lines and (route := service.path.primary) and route.forwards:
+        lines.append(Cell(route.forwards[-1].address, readout=True))
     if facet.id == CERTIFICATE_FACET:
         certificate = service.path.certificate
         if certificate:

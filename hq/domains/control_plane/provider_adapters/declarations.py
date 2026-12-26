@@ -31,7 +31,6 @@ from ..provider_spec import (
     locked,
     named_page,
 )
-from .caddy import DIRECTORY
 
 NETWORK_KIND = "network"
 AUTHORITY_KIND = "pki.authority"
@@ -202,13 +201,6 @@ class TLSDeliveryTargetSpec(ProviderModel):
             "HQ connects to each name to confirm it serves the new certificate. Leave empty to check every name it covers."
         ),
     )
-    certificate_directory: str = Field(
-        default="",
-        max_length=500,
-        pattern=rf"^(?:|{DIRECTORY[1:-1]})$",
-        title="Certificate directory",
-        description=("Caddy only. The directory the certificate and key are written to."),
-    )
     discover_covered_hosts: Annotated[
         bool, Describe("Nginx Proxy Manager only.", api="Also check every proxy host this certificate covers.")
     ] = Field(
@@ -239,7 +231,7 @@ class TLSDeliveryTargetSpec(ProviderModel):
     @model_validator(mode="after")
     @checked
     def kind_decides_which_settings_apply(self) -> TLSDeliveryTargetSpec:
-        # Refused rather than ignored. A directory typed against an NPM target
+        # Refused rather than ignored. A vault typed against an NPM target
         # would sit there looking configured while nothing ever read it.
         for field_name, kind in _ONLY_FOR:
             if getattr(self, field_name) and self.kind != kind:
@@ -265,13 +257,12 @@ class TLSDeliveryTargetSpec(ProviderModel):
 # Each setting that applies to one kind of target alone, what each kind needs
 # filled, and the kinds that serve nothing to check.
 _ONLY_FOR = (
-    ("certificate_directory", "caddy"),
     ("discover_covered_hosts", "npm"),
     ("install_domains", "cpanel"),
     ("vault", "onepassword"),
     ("item", "onepassword"),
 )
-_NEEDS = {"caddy": ("certificate_directory",), "onepassword": ("vault", "item")}
+_NEEDS = {"onepassword": ("vault", "item")}
 _SERVES_NOTHING = ("onepassword",)
 _KIND_LABELS = {"npm": "Nginx Proxy Manager", "caddy": "Caddy", "cpanel": "cPanel", "onepassword": "1Password"}
 
@@ -388,7 +379,6 @@ def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> t
     """
 
     settings = {
-        "caddy": ("Certificate directory", spec.get("certificate_directory", ""), ("certificate_directory",)),
         "npm": (
             "Checks all covered hosts",
             "Yes" if spec.get("discover_covered_hosts") else "No",

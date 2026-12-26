@@ -94,6 +94,10 @@ replaces:
 
 ![The held request: the ops agent asks to change where photos.example.com points, its address shown before and after, with Approve and Reject](images/ai/approvals.png)
 
+The agent that asked reads the same card as data: `get_resource` of
+`approvals` answers it as `change`. From a workflow, each step's `request`
+leads to it, and `list_resource` of `sequences` lists the workflows under way.
+
 A client sees each call allowed, held or refused;
 [What policy can do to a call](API.md#what-policy-can-do-to-a-call) says how
 each is answered.
@@ -160,6 +164,11 @@ token or the host's shell holds (`declaring` in `record_needs.py`):
   on any kind that says where its names lead (`ProviderSpec.origin`, by the
   fields in `leads_by`). Every other field of those records stays an agent's
   to change.
+
+An agent publishes a service with one command, `service.publish`: the name, the
+port and, where there are several, the server. `service.remove` takes the name,
+and the site away. Each call waits for a person,
+who sees the lines it writes in git, and `workflows` reads each step it is at.
 
 It cannot approve its own held request, change capability policy, or pause
 and resume agents. MCP serves none of what

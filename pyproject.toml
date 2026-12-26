@@ -620,7 +620,7 @@ check-typed-exception = true
 "tools/lint/vulture-whitelist.py" = ["B018"]
 # Django's declarative class bodies: Meta options, form fields and migration operations are lists by contract.
 "**/migrations/*.py" = ["RUF012"]
-"**/models.py" = ["RUF012"]
+"**/*models.py" = ["RUF012"]
 "**/forms.py" = ["RUF012"]
 # Test classes hold fixtures as plain class attributes. A test's credentials,
 # addresses, temporary paths and seeded randomness are synthetic fixtures; it

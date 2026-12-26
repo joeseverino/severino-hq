@@ -11,7 +11,8 @@ from django.utils import timezone
 from hq.domains.calendars import feeds
 from hq.domains.calendars.models import FeedEvent
 from hq.domains.calendars.services import list_agenda
-from hq.domains.control_plane.models import ManagedResource, SealedSecret
+from hq.domains.control_plane.material_models import SealedSecret
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.calendar import FEED_KIND
 from hq.domains.projects.models import Project
 from hq.platform.application import references

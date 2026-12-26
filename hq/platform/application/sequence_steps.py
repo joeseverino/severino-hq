@@ -15,6 +15,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .entity_links import EntityLink, declared_link
 from .findings.steps import Do
 from .labels import Listed, capfirst, dotted, lower_first, prose, restates
+from .tone import Phrase, Tone
 from .ui import ended, unended
 lazy from .moments import Span, when
 lazy from .projection import iso
@@ -47,6 +48,13 @@ class Step:
     held: str = ""
     # Whether it may still move by itself once it failed, so its failure ends no instance.
     retried: bool = False
+    # The held request it waits on or was settled by, by id, which its answer
+    # names and its words never tell of; "" for none.
+    approval: str = ""
+    # The run that failed here before one of another instance settled it, by id; "" for none.
+    instead: str = ""
+    # Its runs that failed before the one it stands on, newest first, by id.
+    failures: tuple[str, ...] = ()
 
     @property
     def done(self) -> bool:
@@ -60,7 +68,18 @@ class Step:
 
     @property
     def mark(self) -> str:
-        return _MARKS[self.standing.state]
+        """The icon of how it stands; one that waits on its reader is at work, never yet to be reached."""
+
+        waited = self.standing.state == IDLE and self.standing.tone
+        return _MARKS[RUNNING if waited else self.standing.state]
+
+    @property
+    def awaited(self) -> Step:
+        """It as the step the person is waited on for: its own word, in the tone that asks."""
+
+        if self.standing.state != IDLE or self.standing.tone:
+            return self
+        return replace(self, standing=replace(self.standing, word=Phrase(self.standing.label, Tone.ATTENTION)))
 
     @property
     def opens(self) -> bool:
@@ -118,6 +137,15 @@ class Step:
         return self.standing.ended if self.standing.state in (DONE, FAILED) else None
 
     @property
+    def took(self) -> Span | None:
+        """How long its work ran, where both of its ends are known and tell a second apart."""
+
+        since, ended = self.standing.since, self.ended
+        if since is None or ended is None or ended - since < timedelta(seconds=1):
+            return None
+        return Span(ended - since)
+
+    @property
     def link(self) -> EntityLink | None:
         """Its title as a link to the page that holds it, None where none does."""
 
@@ -139,7 +167,13 @@ class Step:
     def as_json(self) -> StepAnswer:
         """It as the API and MCP answer it, the same the page draws."""
 
-        return {**self.part, "parts": [part.part for part in self.parts]}
+        return {
+            **self.part,
+            "parts": [part.part for part in self.parts],
+            "request": self.held or self.approval,
+            "failed_before": len(self.failures),
+            "last_failed": next(iter(self.failures), ""),
+        }
 
 
 @dataclass(frozen=True, slots=True)

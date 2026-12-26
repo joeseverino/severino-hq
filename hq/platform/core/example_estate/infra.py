@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from django.db.models import Q
 from django.utils import timezone
 from django.utils.timezone import localtime
 
@@ -55,6 +54,7 @@ from .names import (
     EDGE,
     EDGE_CONTAINER,
     EDGE_CONTAINERS,
+    EDGE_NAME,
     EDGE_PORT,
     GITHUB,
     HQ,
@@ -126,7 +126,7 @@ def declare():
     # machine reached over SSH, and a vault item.
     for ref, place in (
         (PROXY_REF, {"kind": "npm", "verify_domains": [HQ]}),
-        (SSH, {"kind": "caddy", "certificate_directory": "/etc/caddy/certificates"}),
+        (SSH, {"kind": "caddy"}),
         ("onepassword", {"kind": "onepassword", "vault": "Certificates", "item": CERTIFICATE}),
     ):
         ManagedResource.objects.create(
@@ -289,31 +289,26 @@ def unreached():
     )
 
 
-# The name the edge machine's Caddy hands to what it runs.
-EDGE_NAME = f"uptime.{ZONE}"
-
-
 def _edge_login():
     return answering(EDGE, "ssh", f"{tailnet_v4(EDGE)}:22", "Host key matches.", [EDGE])
 
 
 def edge():
     """An edge machine on the tailnet, approved as an exit node, whose Caddy
-    hands ``uptime`` to a container by its name, declared: its page, its
+    hands ``uptime`` to a container by its name: its page, its
     container's and the topology place the name on it, from the path the
     name's request takes."""
 
     address = tailnet_v4(EDGE)
     connections(_edge_login())
     route = {"connection_ref": EDGE, "domain": EDGE_NAME, "upstream": f"{EDGE_CONTAINER}:{EDGE_PORT}"}
-    ManagedResource.objects.create(key="uptime-caddy", kind="caddy.route", spec=route)
     for name, _ports, _image in EDGE_CONTAINERS:
         ManagedResource.objects.create(
             key=f"{name}-container",
             kind="portainer.container",
             spec={"connection_ref": PORTAINER, "host": EDGE, "name": name},
         )
-    observe(ManagedResource.objects.filter(Q(kind="caddy.route", spec__connection_ref=EDGE) | Q(spec__host=EDGE)))
+    observe(ManagedResource.objects.filter(spec__host=EDGE))
     store("caddy.route", {**route, "to_requested_host": False})
     amend(
         "tailscale.device",

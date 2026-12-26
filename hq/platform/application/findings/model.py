@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Annotated, NamedTuple, TypedDict, cast
 
 from .. import references
 from ..action_links import ActionLink, Press, read_link
+from ..answer_fields import NamedPage
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
 from ..effects import Effect
@@ -44,7 +45,7 @@ class FindingEvidence(TypedDict):
     label: Annotated[str, Describe("What this line of evidence is, as a problem card labels it.")]
     value: Annotated[str, Describe("What was found, most often a name or a sentence.")]
     code: Annotated[bool, Describe("Whether the value is what a machine wrote (a digest, a path), to read exactly.")]
-    url: Annotated[str, Describe("The page of what it names: a path in HQ, or an outside address. Empty for none.")]
+    url: NamedPage
 
 
 def matter_key(rule: str, about: str, part: str = "") -> str:

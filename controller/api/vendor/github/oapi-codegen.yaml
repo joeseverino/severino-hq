@@ -45,6 +45,7 @@ output-options:
     - code-scanning/list-alerts-for-repo
     - dependabot/list-alerts-for-repo
     - git/create-ref
+    - git/delete-ref
     - git/get-tree
     - git/update-ref
     - issues/create-comment
@@ -54,10 +55,10 @@ output-options:
     - pulls/create
     - pulls/list
     - pulls/merge
+    - pulls/update
     - rate-limit/get
     - repos/check-vulnerability-alerts
     - repos/create-deployment
-    - repos/create-or-update-file-contents
     - repos/create-deployment-status
     - repos/get
     - repos/get-all-environments

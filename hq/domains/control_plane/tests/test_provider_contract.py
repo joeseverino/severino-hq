@@ -105,7 +105,7 @@ class ResolvedCertificateTests(TestCase):
 
         def save():
             edge = managed().record("edge-certificate-target")
-            spec = {**edge.spec, "certificate_directory": "/srv/certs"}
+            spec = {**edge.spec, "verify_domains": ["shop.example.com"]}
             command = ManagedResourceCommand(key=edge.key, kind=edge.kind, spec=spec)
             save_managed_resource(command, consented=consent, current=edge)
 

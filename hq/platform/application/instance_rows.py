@@ -22,6 +22,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     WorkflowInstance,
 )
+from hq.domains.jobs.models import JobState
 from hq.platform.core.database import ROWS, serialized
 
 from . import askers
@@ -36,11 +37,13 @@ from .sequence_steps import PERSON, Flow, Sequence, Step
 from .sequences import SequenceSpec, named
 from .tone import Phrase, words_and_tone
 lazy from .approval_review import change_said
+lazy from .automation_runs import CHECK
 lazy from .derivations import as_of
 lazy from .finding_flow import said_of
-lazy from .held_answer import reads_every_hold, unread_since
+lazy from .held_answer import held_in, reads_every_hold, unread_since
 lazy from .moments import as_yesterday_began
 lazy from .tables import Cell
+lazy from .work_runs import run_url, seen_state
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -65,6 +68,8 @@ class Said(_Stored):
     ended: datetime | None = None
     url: str = ""
     held: str = ""
+    approval: str = ""
+    instead: str = ""
     parts: tuple[Said, ...] = ()
 
     @classmethod
@@ -83,6 +88,8 @@ class Said(_Stored):
             ended=said.ended,
             url=said.url,
             held=step.held,
+            approval=step.approval,
+            instead=step.instead,
             parts=tuple(map(cls.of, step.parts)),
         )
 
@@ -90,7 +97,15 @@ class Said(_Stored):
         word = Phrase(self.word, self.tone) if self.tone else self.word
         stated = Quoted(self.stated)
         standing = Standing(self.state, self.note, self.since, word=word, url=self.url, stated=stated, ended=self.ended)
-        return Step(self.title, standing, tuple(part.step() for part in self.parts), self.by, held=self.held)
+        return Step(
+            self.title,
+            standing,
+            tuple(part.step() for part in self.parts),
+            self.by,
+            held=self.held,
+            approval=self.approval,
+            instead=self.instead,
+        )
 
 
 class Move(_Stored):
@@ -302,8 +317,51 @@ def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None
         sequence = spec.live(row, reader)
     else:
         sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)), ended=True)
-    asked = {str(held.pk): held for held in row.requests}
-    return replace(sequence, steps=tuple(_told(step, reader, asked.get(step.held)) for step in sequence.steps))
+    return named_to(sequence, reader, row)
+
+
+def named_to(sequence: Sequence, reader: Principal | None, row: WorkflowInstance | None = None) -> Sequence:
+    """``sequence``, the way of ``row`` or of a subject with none, as ``reader``
+    may be told of each step (``_told``), each naming the held request it
+    waits on or was settled by, where they may read that, and its runs that
+    failed before the one it stands on."""
+
+    asked = {str(held.pk): held for held in row.requests} if row is not None else {}
+    runs = row.runs if row is not None else ()
+    waits = held_in(reader).get(row.name, ()) if row is not None and reader is not None else ()
+
+    def named(step: Step) -> Step:
+        approval = str(waits[0].pk) if waits and step is sequence.next else step.approval
+        told = replace(step, approval=approval if approval and reads(approval, reader) else "")
+        return _told(replace(told, failures=_failures(step, runs)), reader, asked.get(step.held))
+
+    return replace(sequence, steps=tuple(map(named, sequence.steps)))
+
+
+def _failures(step: Step, runs: tuple[OperationRequest, ...]) -> tuple[str, ...]:
+    """The runs among ``runs``, newest first, that failed at what ``step``
+    does before the one it stands on: the same act on the same record."""
+
+    if step.standing.state == IDLE or step.by == PERSON:
+        return ()
+    ids = [str(run.pk) for run in runs]
+    stands = next((at for at, each in enumerate(ids) if step.standing.url == run_url(each)), None)
+    if stands is not None:
+        at, earlier = stands, runs[stands + 1 :]
+    elif step.instead in ids:
+        at = ids.index(step.instead)
+        earlier = runs[at:]
+    else:
+        return ()
+    if not earlier:
+        return ()
+    now, does = as_of(OPERATION_LAPSE, earlier), _does(runs[at])
+    failed = (run for run in earlier if _does(run) == does and seen_state(run, now) in (JobState.FAILED, JobState.LOST))
+    return tuple(str(run.pk) for run in failed)
+
+
+def _does(run: OperationRequest) -> tuple[Any, ...]:
+    return run.action, run.resource_id, CHECK in (run.input or {})
 
 
 def _told(step: Step, reader: Principal | None, held: ApprovalRequest | None) -> Step:

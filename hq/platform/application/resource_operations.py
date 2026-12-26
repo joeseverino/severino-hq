@@ -17,7 +17,15 @@ from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
-from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationLease, OperationRequest
+from hq.domains.control_plane.models import (
+    TAKES_ITS_TURN,
+    UNENDED,
+    Applied,
+    ManagedResource,
+    OperationHost,
+    OperationLease,
+    OperationRequest,
+)
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
@@ -317,6 +325,8 @@ def enqueue(
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
+    if created and action == OperationRequest.Action.PUBLISH:
+        OperationHost.objects.create(operation=operation, host=operation.input["server"])
     if created and filed:
         file_in(operation, flow)
     return operation, created
@@ -432,14 +442,16 @@ def call_off(operation: OperationRequest) -> None:
 
 
 def ring_next_run(ended: OperationRequest) -> None:
-    """Ring the playbook worker as the run ``ended`` leaves its playbook and
-    machines free, where another waits: the host asks which profiles have work
-    once a pass, so the pass under way starts no worker for one that another
+    """Ring whoever takes the work that waits as the run ``ended`` leaves its
+    playbook and machines free: the host asks which profiles have work once a
+    pass, so the pass under way starts no worker for one that another
     profile's run held."""
 
-    waiting = OperationRequest.objects.filter(action=OperationRequest.Action.RUN, state=OperationRequest.State.QUEUED)
-    if ended.action == OperationRequest.Action.RUN and waiting.exists():
-        ask(doorbell="automation")
+    if ended.action not in TAKES_ITS_TURN:
+        return
+    waiting = OperationRequest.objects.filter(action__in=TAKES_ITS_TURN, state=OperationRequest.State.QUEUED)
+    for action in waiting.values_list("action", flat=True).distinct():
+        ask(doorbell="automation" if action == OperationRequest.Action.RUN else "controller")
 
 
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
@@ -824,11 +836,16 @@ ACTION_CAPABILITY: dict[OperationRequest.Action, str] = {
     OperationRequest.Action.APPROVE_ROUTES: "tailnet.routes.approve",
     OperationRequest.Action.MERGE: "app_update.approve",
     OperationRequest.Action.PROPOSE: "container.hardening.apply",
+    OperationRequest.Action.PUBLISH: "service.publish",
 }
 # The verbs whose press follows the operation it asked for (``asks.operation_ask``)
 # until the read its end asks for is in (``controller._read_back``). A merge,
-# and the proposal of a pull request, are followed by its update's own steps.
-FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE, OperationRequest.Action.PROPOSE}
+# a proposed pull request and a published site are followed by their own steps.
+FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {
+    OperationRequest.Action.MERGE,
+    OperationRequest.Action.PROPOSE,
+    OperationRequest.Action.PUBLISH,
+}
 # The verb each followed command asks for.
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 

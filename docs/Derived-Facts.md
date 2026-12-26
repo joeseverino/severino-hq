@@ -493,8 +493,8 @@ loads, and each route names the one covering it, an exact name before a
 wildcard. A
 Caddy route whose upstream is a placeholder (`{http.request.host}:443`)
 forwards to whichever host the request names: its record keeps the placeholder
-and has no origin, so its path ends at the proxy. A route no declaration
-accounts for is in the edge's own Caddyfile and is observed, never adopted. A
+and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted
+([Sites from git](Deployment.md#sites-from-git)). A
 container name an ingress forwards to resolves on the ingress's own machine
 first.
 

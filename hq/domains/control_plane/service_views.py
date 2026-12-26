@@ -16,6 +16,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.exposure import OPEN
 from hq.platform.application.exposure_fixes import gate_links
+from hq.platform.application.front_doors import door_of, front_doors
 from hq.platform.application.hq_self import hq_service
 from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed, capfirst
@@ -43,6 +44,8 @@ from hq.platform.application.service_context import (
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
+from hq.platform.application.site_flow import putting
+from hq.platform.application.site_publish import CHANGE, PUBLISH
 from hq.platform.application.tables import Cell, DataTable, Fact
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
@@ -51,7 +54,7 @@ lazy from hq.platform.application.page_relations import for_service, relations
 from .forms import ServiceStartForm
 from .models import ManagedResource
 from .observations.portainer import CONTAINER_KIND
-from .providers import service_facets
+from .providers import PROVIDERS, service_facets
 from .service_tables import aliases_table, missing_part, parts_table, services_table, summary_fact, unmanaged_table
 from .views import verb_action
 
@@ -82,13 +85,10 @@ class ServiceListView(PageMixin, TemplateView):
     @override
     def get_page_actions(self):
         # "Add" on the services board starts a service, not the resource picker.
-        return (
-            PageAction(
-                "Publish a service",
-                reverse("control_plane:service_start"),
-                primary=True,
-            ),
-        )
+        words = "Publish a service"
+        if front_doors():
+            return (PageAction.of(Press(PUBLISH, intent=words), primary=True),)
+        return (PageAction(words, reverse("control_plane:service_start"), primary=True),)
 
     @override
     def body(self):
@@ -131,7 +131,8 @@ class ServiceListView(PageMixin, TemplateView):
 
         rows = [
             # A name read through a connection that manages can be taken under
-            # HQ's management from its row; one only observed cannot.
+            # HQ's management from its row; one only observed cannot, and one
+            # HQ never holds a record of is a service already.
             (
                 service,
                 ()
@@ -139,6 +140,7 @@ class ServiceListView(PageMixin, TemplateView):
                 else tuple(filter(None, (PageAction.of(Press(ADOPT_SERVICE, service.hostname)),))),
             )
             for service in unmanaged_services()
+            if any(not PROVIDERS[item.kind].adoption_gap for item in service.items)
         ]
         return Section(
             "Unmanaged names",
@@ -209,6 +211,12 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             return ()
         container = self.service.container
         actions: list[PageAction | None] = []
+        if (door := door_of(self.service.hostname)) is not None:
+            name = self.service.hostname
+            actions += (
+                PageAction.of(Press(PUBLISH, given={"hostname": name}, variant=CHANGE)),
+                PageAction.of(putting(name, door.server, None)),
+            )
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
         )

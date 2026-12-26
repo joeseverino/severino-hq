@@ -300,7 +300,9 @@ func githubQuery[T any](ctx context.Context, r *Registry, token, query string, v
 	}
 	var answer envelope
 	headers := githubHeaders(token)
-	headers[runtime.OnlyReads] = ""
+	if !strings.HasPrefix(query, "mutation") {
+		headers[runtime.OnlyReads] = ""
+	}
 	reply, err := r.githubExchange(token)(ctx, githubAPI+githubGraphQL, http.MethodPost, headers, struct {
 		Query     string         `json:"query"`
 		Variables map[string]any `json:"variables"`
@@ -314,7 +316,7 @@ func githubQuery[T any](ctx context.Context, r *Registry, token, query string, v
 // queried is what one query for the repository answers of it, under a token
 // for it alone; one that answers with an error, or nothing, is refused.
 func queried[T any](ctx context.Context, g *githubRepository, permissions githubapi.AppPermissions, query string, variables map[string]any, what string) (T, error) {
-	token, err := g.r.githubToken(ctx, g.c, []string{g.name}, permissions)
+	token, err := g.tokenFor(ctx, permissions)
 	if err != nil {
 		var nothing T
 		return nothing, err

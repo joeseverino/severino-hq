@@ -127,10 +127,12 @@ def committed() -> Iterator[None]:
         waiting.pop(held)[1]()
 
 
-def settled(claims: tuple[str, str], status: dict[str, Any], *, works: Callable[[], None] = lambda: None) -> bool:
+def settled(
+    claims: tuple[str, str], status: dict[str, Any], *, works: Callable[[], None] = lambda: None, refused: str = ""
+) -> bool:
     """The controller's claim of the operation ``claims`` names, reported done
-    with ``status``, once it ``works``, through its real report, which queues
-    what follows it; whether one waited."""
+    with ``status``, once it ``works``, or ``refused`` in those words, through
+    its real report, which queues what follows it; whether one waited."""
 
     from hq.domains.control_plane.models import OperationRequest
     from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
@@ -144,7 +146,7 @@ def settled(claims: tuple[str, str], status: dict[str, Any], *, works: Callable[
     with controller("report"):
         report_operation(
             claimed["id"],
-            ControllerReport(success=True, observed_generation=generation, status=status),
+            ControllerReport(success=not refused, observed_generation=generation, status=status, message=refused),
             controller_id=CONTROLLER,
         )
     return True

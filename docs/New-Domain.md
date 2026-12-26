@@ -24,6 +24,8 @@ the app. The descriptor carries:
   the machine, service and topology pages read through `domains.host_traffic`.
 - `swept`, for a domain that derives records from what a controller sweep
   stores: called with the reading kinds the sweep held.
+- `moved`, for a domain with work that waits on a machine: called with the
+  connections HQ reads the machines through, as a run that changed them ends.
 
 The `expenses` descriptor is the worked example.
 

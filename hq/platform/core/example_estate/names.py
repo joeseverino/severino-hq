@@ -179,6 +179,8 @@ CONTAINERS = (*((c, p, i) for _h, c, p, i in SERVICES), *SUPPORT)
 # What the edge machine runs behind its proxy, and the proxy: name, ports, image.
 EDGE_CONTAINER, EDGE_PORT = "uptime-kuma", 3001
 EDGE_PROXY = "caddy"
+# The name its Caddy hands to it.
+EDGE_NAME = f"uptime.{ZONE}"
 EDGE_CONTAINERS = (
     (EDGE_CONTAINER, (EDGE_PORT,), "louislam/uptime-kuma:1.23.16"),
     (EDGE_PROXY, (80, 443), "caddy:2.8.4"),

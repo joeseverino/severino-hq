@@ -86,6 +86,63 @@ func (e AutomationLoginRecordOutcome) Valid() bool {
 	}
 }
 
+// Defines values for CaddyPublishChange.
+const (
+	CaddyPublishChangePut    CaddyPublishChange = "put"
+	CaddyPublishChangeRemove CaddyPublishChange = "remove"
+)
+
+// Valid indicates whether the value is a known member of the CaddyPublishChange enum.
+func (e CaddyPublishChange) Valid() bool {
+	switch e {
+	case CaddyPublishChangePut:
+		return true
+	case CaddyPublishChangeRemove:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CaddyPublishRefusal.
+const (
+	CaddyPublishRefusalMoved            CaddyPublishRefusal = "moved"
+	CaddyPublishRefusalNameTaken        CaddyPublishRefusal = "name_taken"
+	CaddyPublishRefusalNoServer         CaddyPublishRefusal = "no_server"
+	CaddyPublishRefusalNotASite         CaddyPublishRefusal = "not_a_site"
+	CaddyPublishRefusalNotInstalled     CaddyPublishRefusal = "not_installed"
+	CaddyPublishRefusalNotMerged        CaddyPublishRefusal = "not_merged"
+	CaddyPublishRefusalNotPlanned       CaddyPublishRefusal = "not_planned"
+	CaddyPublishRefusalServer           CaddyPublishRefusal = "server"
+	CaddyPublishRefusalWaitsForApproval CaddyPublishRefusal = "waits_for_approval"
+)
+
+// Valid indicates whether the value is a known member of the CaddyPublishRefusal enum.
+func (e CaddyPublishRefusal) Valid() bool {
+	switch e {
+	case CaddyPublishRefusalMoved:
+		return true
+	case CaddyPublishRefusalNameTaken:
+		return true
+	case CaddyPublishRefusalNoServer:
+		return true
+	case CaddyPublishRefusalNotASite:
+		return true
+	case CaddyPublishRefusalNotInstalled:
+		return true
+	case CaddyPublishRefusalNotMerged:
+		return true
+	case CaddyPublishRefusalNotPlanned:
+		return true
+	case CaddyPublishRefusalServer:
+		return true
+	case CaddyPublishRefusalWaitsForApproval:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CloudflareDNSRecordSpecRecordType.
 const (
 	A     CloudflareDNSRecordSpecRecordType = "A"
@@ -1116,7 +1173,7 @@ func (e RepositoryAccessToken) Valid() bool {
 const (
 	ActionAdGuardRewriteDelete            ResourceAction = "adguard.rewrite:delete"
 	ActionAdGuardRewriteReconcile         ResourceAction = "adguard.rewrite:reconcile"
-	ActionCaddyRouteReconcile             ResourceAction = "caddy.route:reconcile"
+	ActionCaddyRoutePublish               ResourceAction = "caddy.route:publish"
 	ActionCloudflareAccessNamesReconcile  ResourceAction = "cloudflare.access_names:reconcile"
 	ActionCloudflareContactInboxReconcile ResourceAction = "cloudflare.contact_inbox:reconcile"
 	ActionCloudflareDNSRecordDelete       ResourceAction = "cloudflare.dns_record:delete"
@@ -1153,7 +1210,7 @@ func (e ResourceAction) Valid() bool {
 		return true
 	case ActionAdGuardRewriteReconcile:
 		return true
-	case ActionCaddyRouteReconcile:
+	case ActionCaddyRoutePublish:
 		return true
 	case ActionCloudflareAccessNamesReconcile:
 		return true
@@ -2348,17 +2405,37 @@ type BranchRules struct {
 // BridgeBody One bridge message as sent: maxLength is the most bytes either side accepts as a request or an answer.
 type BridgeBody = string
 
-// CaddyCertificateDirectory The directory a Caddy edge loads delivered certificates from: one plain absolute path.
-type CaddyCertificateDirectory = string
+// CaddyAnswered Every site of the server, as each answered.
+type CaddyAnswered struct {
+	At    string            `json:"at"`
+	Sites []CaddySiteAnswer `json:"sites"`
+}
+
+// CaddyMerge A pull request the controller merged, and the commit its merge made.
+type CaddyMerge struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+}
+
+// CaddyPublishChange What a publish does to a route's line in git.
+type CaddyPublishChange string
+
+// CaddyPublishRefusal Why a publish did not end with the server at the change, as its status says it.
+type CaddyPublishRefusal string
+
+// CaddyPutBack The merge that undid the change in git, and why the server refused it.
+type CaddyPutBack struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
+	Number int    `json:"number"`
+	Reason string `json:"reason"`
+	URL    string `json:"url"`
+}
 
 // CaddyRequestedHost An upstream that names the host each request names, with an optional fixed port (the captured group).
 type CaddyRequestedHost = string
-
-// CaddyRouteInFile One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token, which the controller checks again on the line that writes it.
-type CaddyRouteInFile struct {
-	Domain   string `json:"domain"`
-	Upstream string `json:"upstream"`
-}
 
 // CaddyRouteRecord One hostname an edge answers for.
 type CaddyRouteRecord struct {
@@ -2370,24 +2447,53 @@ type CaddyRouteRecord struct {
 	Upstream          string            `json:"upstream"`
 }
 
-// CaddyRouteSpec defines model for CaddyRouteSpec.
+// CaddyRouteSpec One name Caddy serves, and where it hands each request off to.
 type CaddyRouteSpec struct {
-	CertificateDirectory string `json:"certificate_directory"`
-
 	// ConnectionRef The connection to the host that serves this route.
 	ConnectionRef string `json:"connection_ref"`
 
 	// Domain The hostname this route serves.
-	Domain string             `json:"domain"`
-	Routes []CaddyRouteInFile `json:"routes"`
+	Domain string `json:"domain"`
 
 	// Upstream Where Caddy sends the request, usually a container and port.
 	Upstream string `json:"upstream"`
 }
 
-// CaddyRouteStatus How many routes the file HQ wrote on the edge holds.
+// CaddyRouteStatus Each step a publish reached and when it ended. One it did not reach is absent, and one asked again names what an earlier try did.
 type CaddyRouteStatus struct {
-	Routes int `json:"routes"`
+	Answered  *CaddyAnswered       `json:"answered,omitempty"`
+	Caddyfile *CaddyfileChange     `json:"caddyfile,omitempty"`
+	Folder    string               `json:"folder,omitempty"`
+	Merged    *CaddyMerge          `json:"merged,omitempty"`
+	PutBack   *CaddyPutBack        `json:"put_back,omitempty"`
+	Refused   *CaddyPublishRefusal `json:"refused,omitempty"`
+	Served    *CaddyServed         `json:"served,omitempty"`
+	WaitsFor  string               `json:"waits_for,omitempty"`
+	Written   *CaddyWritten        `json:"written,omitempty"`
+}
+
+// CaddyServed The commit whose files the server's Caddy loaded.
+type CaddyServed struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
+}
+
+// CaddySiteAnswer Whether a site's own service answered through Caddy.
+type CaddySiteAnswer struct {
+	Answers bool   `json:"answers"`
+	Name    string `json:"name"`
+}
+
+// CaddyWritten The commit on the change's own branch.
+type CaddyWritten struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
+}
+
+// CaddyfileChange A server's Caddyfile as it last served it, blank for never, and as the commit that waits holds it.
+type CaddyfileChange struct {
+	Now string `json:"now"`
+	Was string `json:"was"`
 }
 
 // CalendarFeed One subscribed calendar: its record's key, and its feed's address sealed to the controller for that record.
@@ -3002,6 +3108,22 @@ type DomainRegistration struct {
 // FailureClass Why a read got no usable answer: refused, the wrong service answered, or nothing answered. Empty when unclassified.
 type FailureClass string
 
+// FrontDoor A folder “front-door/<server>/“ of the default branch: the Caddy of the machine it is named for.
+type FrontDoor struct {
+	Server   string          `json:"server"`
+	Sites    []FrontDoorSite `json:"sites"`
+	Snippets []string        `json:"snippets"`
+	Tree     string          `json:"tree"`
+}
+
+// FrontDoorSite One site of a server's Caddy as its line in git holds it.
+type FrontDoorSite struct {
+	Name     string `json:"name"`
+	Note     string `json:"note"`
+	Snippet  string `json:"snippet"`
+	Upstream string `json:"upstream"`
+}
+
 // GitHubAllowanceRecord One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.
 type GitHubAllowanceRecord struct {
 	Account       string `json:"account"`
@@ -3019,6 +3141,7 @@ type GitHubAllowanceRecord struct {
 type GitHubAppsHeld struct {
 	Compose       []string       `json:"compose"`
 	ComposeImages []ComposeImage `json:"compose_images"`
+	FrontDoors    []FrontDoor    `json:"front_doors"`
 	Head          string         `json:"head"`
 	History       []MainCommit   `json:"history"`
 }
@@ -3272,6 +3395,7 @@ type GitHubRepositoryRecord struct {
 	Environments      []DeployEnvironment       `json:"environments"`
 	Failures          map[string]JobFailure     `json:"failures"`
 	Fingerprint       string                    `json:"fingerprint"`
+	FrontDoors        *[]FrontDoor              `json:"front_doors,omitempty"`
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
 	Pins              *[]WorkflowPin            `json:"pins,omitempty"`
@@ -4073,7 +4197,7 @@ type PassPhases struct {
 
 // Pending The operation a claim leased, with the contract version and resource it is of. verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.
+	// Input What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other work carries none.
 	Input         *Pending_Input `json:"input,omitempty"`
 	OK            bool           `json:"ok"`
 	Operation     *Operation     `json:"operation"`
@@ -4084,7 +4208,7 @@ type Pending struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run, try of the logins or approval of routes binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -4597,6 +4721,30 @@ type ProxyCertificate struct {
 	Provider  string   `json:"provider"`
 }
 
+// PublishInput What a claimed publish of a route changes in git, as it was asked for. The files are a server's own (“controller/providers/caddy_publish.go“ says where), so nothing here names a path or a branch.
+type PublishInput struct {
+	// Approved The commit whose Caddyfile an operator approved; blank where none was.
+	Approved string `json:"approved"`
+
+	// Change Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the default branch holds.
+	Change *CaddyPublishChange `json:"change"`
+
+	// Note The comment kept above a line put there; blank for none.
+	Note string `json:"note"`
+
+	// Repository The repository that keeps the files, as owner/name.
+	Repository string `json:"repository"`
+
+	// Served The commit the server last served, which a Caddyfile that waits is compared with; blank for none.
+	Served string `json:"served"`
+
+	// Server The machine whose folder holds them, by its name in HQ.
+	Server string `json:"server"`
+
+	// Snippet The snippet of the server's Caddyfile a line put there imports.
+	Snippet string `json:"snippet"`
+}
+
 // PublishedFact What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason “detail“ says.
 type PublishedFact struct {
 	Detail   string    `json:"detail,omitempty"`
@@ -4876,10 +5024,13 @@ type RunOutcomeEnding string
 // RunPreview Each machine's file its playbook wrote in the worker's preview directory, keyed by the machines of its run alone, each whole.
 type RunPreview = map[string]string
 
-// RunProgress What a claimant says of its work as it renews the lease: a run's tasks so far.
+// RunProgress What a claimant says of its work as it renews the lease: a run's tasks so far, or what an action reached.
 type RunProgress struct {
 	// Events A run's tasks so far, in start order, replacing those HQ holds; left out, HQ's stand. An operation other than a run sends none.
 	Events []RunEvent `json:"events,omitempty"`
+
+	// Status What the action reached so far, in the shape its report says it, replacing what HQ holds; left out, HQ's stands.
+	Status map[string]any `json:"status,omitempty"`
 }
 
 // RunStated What a playbook stated with set_stats beside its result, keyed by the machines of its run alone. Its compact JSON is at most StatedBytes' maxLength bytes.
@@ -5151,7 +5302,6 @@ type TLSCertificateStatus struct {
 
 // TLSConsumer defines model for TLSConsumer.
 type TLSConsumer struct {
-	CertificateDirectory string   `json:"certificate_directory,omitempty"`
 	ConnectionRef        string   `json:"connection_ref"`
 	DiscoverCoveredHosts bool     `json:"discover_covered_hosts,omitempty"`
 	InstallDomains       []string `json:"install_domains,omitempty"`
@@ -5885,6 +6035,32 @@ func (t *Pending_Input) MergeRoutesInput(v RoutesInput) error {
 	return err
 }
 
+// AsPublishInput returns the union data inside the Pending_Input as a PublishInput
+func (t Pending_Input) AsPublishInput() (PublishInput, error) {
+	var body PublishInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPublishInput overwrites any union data inside the Pending_Input as the provided PublishInput
+func (t *Pending_Input) FromPublishInput(v PublishInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergePublishInput performs a merge with any union data inside the Pending_Input, using the provided PublishInput
+func (t *Pending_Input) MergePublishInput(v PublishInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t Pending_Input) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
@@ -6088,14 +6264,14 @@ type ClientInterface interface {
 	// Corresponds with POST /registry (the `Registry` operationId).
 	Registry(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// RenewWithBody Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.
+	// RenewWithBody Extend a claimed operation's lease, say whether to go on, and hold what it did so far.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /renew (the `Renew` operationId).
 	RenewWithBody(ctx context.Context, params *RenewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// Renew Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.
+	// Renew Extend a claimed operation's lease, say whether to go on, and hold what it did so far.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -6455,7 +6631,7 @@ func (c *Client) Registry(ctx context.Context, reqEditors ...RequestEditorFn) (*
 	return c.Client.Do(req)
 }
 
-// RenewWithBody Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.
+// RenewWithBody Extend a claimed operation's lease, say whether to go on, and hold what it did so far.
 //
 // Takes any type of body and a specified content type.
 //
@@ -6472,7 +6648,7 @@ func (c *Client) RenewWithBody(ctx context.Context, params *RenewParams, content
 	return c.Client.Do(req)
 }
 
-// Renew Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.
+// Renew Extend a claimed operation's lease, say whether to go on, and hold what it did so far.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -7818,14 +7994,14 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /registry (the `Registry` operationId).
 	RegistryWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RegistryResponse, error)
 
-	// RenewWithBodyWithResponse Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.
+	// RenewWithBodyWithResponse Extend a claimed operation's lease, say whether to go on, and hold what it did so far.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /renew (the `Renew` operationId).
 	RenewWithBodyWithResponse(ctx context.Context, params *RenewParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RenewResponse, error)
 
-	// RenewWithResponse Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.
+	// RenewWithResponse Extend a claimed operation's lease, say whether to go on, and hold what it did so far.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9041,7 +9217,7 @@ func (c *ClientWithResponses) RegistryWithResponse(ctx context.Context, reqEdito
 	return ParseRegistryResponse(rsp)
 }
 
-// RenewWithBodyWithResponse Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.
+// RenewWithBodyWithResponse Extend a claimed operation's lease, say whether to go on, and hold what it did so far.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9054,7 +9230,7 @@ func (c *ClientWithResponses) RenewWithBodyWithResponse(ctx context.Context, par
 	return ParseRenewResponse(rsp)
 }
 
-// RenewWithResponse Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.
+// RenewWithResponse Extend a claimed operation's lease, say whether to go on, and hold what it did so far.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

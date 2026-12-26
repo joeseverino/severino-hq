@@ -126,6 +126,7 @@ UNIT_WAY = SequenceSpec(
     subject=lambda filed: _way(filed.record),
     stands_on=lambda way: (way.unit.age, way.started.age if way.started is not None else None),
     finds=STALLED_RULE,
+    clocked=True,
     examples={
         "due": Example("standard", "severino-hq-backup-timer", SCHEDULE, IDLE),
         "failed": Example("worker-image-missing", "severino-hq-automation-timer", RUN, FAILED),

@@ -4,19 +4,24 @@ instance is on Needs you as its reader reads it (``instances``): the one
 answer the API, MCP and each page that draws a workflow share."""
 
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
+
+from pydantic import Field
 
 from . import run_reads
 from .answers.page import ResourceCollection
 from .asks import StandingAnswer
 from .call_envelope import InstanceName
 from .describe import Describe
-from .instance_rows import by_id, newest, open_row, way
+from .held_answer import HELD
+from .instance_rows import by_id, named_to, newest, open_row, way
 from .integration_specs import DetailRead, ListRead, Named, ResourceSpec
 from .projection import page_of, projected, projection_scope
 from .record_errors import RecordNotFound
+from .resources import BoundedQuery
 from .security import Capability, Principal
 from .sequence_steps import Sequence
 from .sequences import SequenceSpec, declared, named
@@ -41,6 +46,17 @@ class PartAnswer(TypedDict):
 
 class StepAnswer(PartAnswer):
     parts: Annotated[list[PartAnswer], Describe("What it is made of, such as each check; empty for none.")]
+    request: Annotated[
+        str,
+        Describe(
+            f"The id of the held request it waits on or was settled by, which `{HELD}` reads what it does by; "
+            "empty for none, or for none you may read."
+        ),
+    ]
+    failed_before: Annotated[int, Describe("How many runs of it failed before the one it stands on.")]
+    last_failed: Annotated[
+        str, Describe(f"The id of the newest of those, which `{run_reads.RUNS}` reads why by; empty for none.")
+    ]
 
 
 class SequenceAnswer(TypedDict):
@@ -117,17 +133,43 @@ class Addressed:
     def name(self) -> str:
         return f"{self.spec.name}:{self.key}"
 
+    @property
+    def current(self) -> bool:
+        """Whether it is under way or waits for someone: its row is on Needs
+        you, or a step of it is live. One that runs on a clock of its own
+        (``SequenceSpec.clocked``) is at rest while it runs, and current once
+        it failed, whose row may be folded under what caused it."""
 
-def list_sequences(*, principal: Principal, limit: int = 50) -> ResourceCollection:
-    """Every subject of every declared workflow ``principal`` may read (``SequenceSpec.now``), workflow by workflow."""
+        moving = self.way.at is not None and not self.way.under_way if self.spec.clocked else self.way.live
+        return bool(self.way.steps) and (self.item is not None or moving)
+
+
+class SequenceQuery(BoundedQuery):
+    all: bool = Field(
+        default=False,
+        description="True for every subject, those at rest and those that never ran too; absent, only the "
+        "subjects under way or waiting for you or an operator.",
+    )
+
+
+def list_sequences(*, principal: Principal, limit: int = 50, all: bool = False) -> ResourceCollection:
+    """The subjects of every declared workflow ``principal`` may read
+    (``SequenceSpec.now``) that are ``current``, workflow by workflow, or ``all`` of them."""
 
     with projection_scope():
         rows = {item["instance"]: item for item in reversed(readable_queue(principal))}
-        return page_of(
-            [(spec, *each) for spec in declared() for each in spec.now(principal).items()],
-            limit,
-            each=lambda one: _said(_of_subject(one[0], one[1], one[2], one[0].open().get, rows.get, principal)),
-        )
+        found = [
+            _of_subject(spec, *each, spec.open().get, rows.get, principal)
+            for spec in declared()
+            for each in spec.now(principal).items()
+        ]
+        # A time through whose subject has gone on to another still waits while its row does.
+        behind = rows.keys() - {each.name for each in found} - {None}
+        for name in sorted(behind):
+            # One whose row they may read and whose way they may not.
+            with suppress(RecordNotFound):
+                found.append(addressed(name, principal))
+        return page_of([each for each in found if all or each.current], limit, each=_said)
 
 
 def get_sequence(key: str, *, principal: Principal) -> InstanceAnswer:
@@ -180,7 +222,9 @@ def _of_subject(
     row = row_of(filed := spec.instance(key, subject))
     told = way(spec, row, reader) if row is not None else None
     item = drawn(f"{spec.name}:{filed}")
-    return Addressed(spec, filed, told or spec.of(subject, key), row if told else None, item, (key, subject))
+    return Addressed(
+        spec, filed, told or named_to(spec.of(subject, key), reader), row if told else None, item, (key, subject)
+    )
 
 
 def _said(found: Addressed) -> InstanceAnswer:
@@ -236,12 +280,14 @@ def resources() -> tuple[ResourceSpec, ...]:
         ResourceSpec(
             SEQUENCES,
             "Workflows",
-            "Each workflow that crosses outside systems, such as an app update or a deploy, for each subject in "
-            "progress: every step in order, with the state its record gives, linked to its run, the row it is on "
-            "Needs you, and whether its next press is offered. Read one by its own key or by its `instance`. "
-            "Read-only.",
+            "Each workflow that crosses outside systems, such as an app update or a deploy: every step in order, "
+            "with the state its record gives, linked to its run, the held request it waits on, the row it is on "
+            "Needs you, and whether its next press is offered. The list answers the subjects under way or waiting "
+            "for you or an operator, and a unit on a timer only once it failed, so an empty list says nothing is under way; "
+            "`all=true` answers every subject, those at rest too. Read one, at rest or not, by its own key or by "
+            "its `instance`. Read-only.",
             Capability.READ,
-            listing=ListRead(list_sequences, item=InstanceAnswer),
+            listing=ListRead(list_sequences, SequenceQuery, item=InstanceAnswer),
             detail=DetailRead(get_sequence, example="certificate_renewal:wildcard-example-com"),
             identifier="key",
             pass_principal=True,

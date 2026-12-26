@@ -81,14 +81,14 @@ lazy from .automation_runs import (
     queue_run,
 )
 lazy from .automation_verdict import runnable
-lazy from .capabilities import Consented
+lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
 lazy from .containers.running import Container
 lazy from .entity_links import EntityLink, declared_link
 lazy from .findings.model import opens
 lazy from .github_estate import repository_for
 lazy from .images import ImageRef
-lazy from .infrastructure import save_carried, save_managed_resource
+lazy from .infrastructure import save_carried
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
 lazy from .labels import dotted, lower_first, short_commit
 lazy from .machines import served_by
@@ -459,7 +459,7 @@ def approve_update(
         return repeated
     hands = applies_on(items, consented=consented)
 
-    save = partial(save_managed_resource, consented=consented)
+    save = partial(save_carried, principal=consent(consented).principal)
     pull, carries, flow = _merging(current, command.head_sha, hands, save)
     return request_step(pull, OperationRequest.Action.MERGE, consented=consented, carries=carries, flow=flow)
 

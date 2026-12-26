@@ -247,14 +247,16 @@ def by_doing(items: list[Told]) -> list[dict[str, Any]]:
 
 def at_a_glance(items: list[Told], short: int) -> list[Told]:
     """What a glance at the queue reads of ``items``, what waits: the held
-    requests and the work a person set going, at any length, which stays from
+    requests, what else is yours to approve (``decisions.doing``) and the
+    work a person set going, at any length, which stays from
     their press until its outcome was shown (``instances.OUTCOME_SHOWN``),
     then what is urgent while the whole stays ``short``; each in the order
     its page lists them (``by_doing``)."""
 
     listed = [item for group in by_doing(items) for item in group["items"]]
     going = dashboard.going()
-    kept = [item for item in listed if item["held"] or item["instance"] in going]
+    # A held request stands while its Approve is refused too, when it only waits.
+    kept = [item for item in listed if item["held"] or doing(item) is Doing.APPROVE or item["instance"] in going]
     urgent = [item for item in listed if item["severity"] == Tone.SERIOUS and item not in kept]
     return [*kept, *urgent] if len(kept) + len(urgent) <= short else kept
 

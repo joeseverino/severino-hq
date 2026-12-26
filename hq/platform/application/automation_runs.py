@@ -38,7 +38,7 @@ from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
 from .record_errors import HostRefusal
 from .security import Capability, Principal
-lazy from . import automation_adoption, pages
+lazy from . import automation_adoption, host_sections, pages
 lazy from .action_links import Press
 lazy from .app_release_runs import applier_for, carries, release_of, releases_apps
 lazy from .approval_subjects import Change, every_call
@@ -502,8 +502,9 @@ def _enqueue_run(
 
 def read_moved(run: OperationRequest) -> None:
     """Ask once, as ``run`` ends however it ended, for all HQ reads through
-    the machines it ran on, those it delegated to included, where its playbook
-    changes something and it was no preview. A read starts no such run, so an
+    the machines it ran on, those it delegated to included, and what waits on
+    one (``host_sections``'s ``moved``), where its playbook changes something
+    and it was no preview. A read starts no such run, so an
     ask made here never leads to another."""
 
     if run.action != OperationRequest.Action.RUN or CHECK in (run.input or {}):
@@ -513,6 +514,9 @@ def read_moved(run: OperationRequest) -> None:
     refs, kinds = read_through(OperationHost.objects.filter(operation=run).values_list("host", flat=True))
     if refs or kinds:
         ask(reads=kinds, connections=refs)
+    for section in host_sections.HOST_DOMAINS:
+        if section.moved:
+            host_sections.load(section.moved)(refs)
 
 
 def run_authority(effect: str) -> Capability:

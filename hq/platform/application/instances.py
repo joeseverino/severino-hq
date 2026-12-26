@@ -50,6 +50,7 @@ from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, change_said, ends, title
+lazy from .capabilities import command_spec
 lazy from .finding_flow import opened_from, unread
 lazy from .held_answer import held_in
 lazy from .history import asked_by
@@ -98,13 +99,22 @@ def composer() -> Principal:
 
 @projected
 def instances() -> dict[str, Instance]:
-    """Each instance a person or an agent asked in, by its name, while it is
-    open and has a step left, then until ``OUTCOME_SHOWN`` after its work ended."""
+    """Each instance a person or an agent asked in, or whose press waits for
+    one, by its name, while it is open and has a step left, then until
+    ``OUTCOME_SHOWN`` after its work ended."""
 
-    asked = [row for row in recent_rows() if row.asked_by]
+    asked = [row for row in recent_rows() if row.asked_by or _offers(row)]
     # What ended first, and what is open last, so an open instance is the one its name finds.
     asked.sort(key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
     return {row.name: found for row in asked if (found := _listed(row)) is not None}
+
+
+def _offers(row: WorkflowInstance) -> bool:
+    """Whether the workflow of ``row``, which HQ alone asked in, stands at a person's press."""
+
+    spec = named(row.workflow)
+    found = spec.being(row) if spec is not None and row.ended_at is None else None
+    return spec is not None and found is not None and spec.press(found) is not None
 
 
 def _listed(row: WorkflowInstance) -> Instance | None:
@@ -336,17 +346,22 @@ def _asked_first(work: OperationRequest | ApprovalRequest) -> str:
 
 
 def row(instance: Instance) -> Finding | None:
-    """The row of ``instance`` where no finding is: its way's, by the step it stands at."""
+    """The row of ``instance`` where no finding is: its way's, by the step it
+    stands at, with the press that takes that step where it is the person's."""
 
-    if (lines := instance.spec.lines(instance.sequence)) is None:
+    spec = instance.spec
+    if (lines := spec.lines(instance.sequence)) is None:
         return None
+    found = spec.subject_of(instance.key) if instance.sequence.yours else None
+    press = spec.press(found[1]) if found is not None else None
     return Finding(
-        rule=instance.spec.name,
+        rule=spec.name,
         subject=instance.key,
         crossed=Level(Tone.SERIOUS if lines.failed else Tone.ATTENTION),
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
-        primary=instance.spec.opens(instance.row),
+        steps=(spec.pressing(instance.key, press.capability, press.target, posted=True),) if press is not None else (),
+        primary=spec.opens(instance.row),
         since=lines.step.standing.since,
         instance=instance.name,
     )
@@ -509,12 +524,17 @@ def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None
     it ``reader`` now: in the words of the step that takes it, on the instance
     the call names. Every door and every drawing of the press asks this
     (``capabilities.refusal``), so a record's page offers it only where its
-    instance does. None where one offers it, no step takes it, or the call
-    names no subject of its workflow."""
+    instance does. A call that names nothing is no instance's: it is
+    pressed from its step. None where one offers it, no step takes it, or
+    the call names no subject of its workflow."""
 
     spec = taken_by(capability)
     if spec is None:
         return None
+    if not call:
+        step = next(step for step in spec.steps if step.takes == capability)
+        said = f"{command_spec(capability).label} is pressed from its {lower_first(step.title)} step."
+        return Refused(said)
     if spec.offering is not None:
         offered = any(each.takes(call) for offers in spec.offers(capability, reader).values() for each in offers)
         return None if offered else Refused(NOT_OFFERED)

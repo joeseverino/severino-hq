@@ -22,6 +22,7 @@ from django.utils import timezone
 from pydantic import ValidationError
 
 from hq.domains.assets.models import Asset
+from hq.domains.calendars.feeds import ADD
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects.models import Project
@@ -44,9 +45,11 @@ from hq.platform.application.resources import list_resource
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import subject_of, web_principal
 from hq.platform.application.tests import sentinel
+from hq.platform.application.tests.command_examples import EDGE, front_door
 from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
+from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import database
 from hq.platform.core.models import AgentAccess, AuditLog, IdempotencyRecord
 from hq.platform.core.network import host_of
@@ -70,6 +73,7 @@ ASKER = Caller("example-automation", "read manage_infrastructure")
 OTHER = Caller("example-other", "read manage_infrastructure")
 READER = Caller("example-automation", "read")
 AUDITOR = Caller("example-automation", "read read_audit_log")
+SUBSCRIBER = Caller("example-agent", "read write_calendar manage_infrastructure")
 PERSON = "3f1c2b7e-5a4d-4e8b-9c1a-0d2e3f4a5b6c"
 PROJECT = {"name": "Once", "slug": "once", "status": "active"}
 WORKER = "example-worker"
@@ -666,6 +670,19 @@ class WithheldTests(TestCase):
                     self.assertIn(sentinel.CONNECTION, said)
                     self.assertIn(sentinel.REWRITE, said)
 
+    @override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
+    def test_no_read_of_a_held_request_answers_with_a_value_its_command_only_takes(self):
+        address = f"https://calendar.example.com/{sentinel.SENTINEL}.ics"
+        CapabilityRule.objects.create(subject=SUBSCRIBER.client, capability=ADD, rule="approve")
+        sent = {"name": "Example", "address": address, "idempotency_key": "example-feed"}
+        for door in each_door(self, SUBSCRIBER, "execute_capability", "get_resource"):
+            with door:
+                held = door.capability(ADD, sent)["approval"]
+                read = door("get_resource", name="approvals", identifier=held["id"])
+                self.assertNotIn(sentinel.SENTINEL, json.dumps(read))
+                withheld = [row["label"] for row in read["change"]["rows"] if row.get("redacted")]
+                self.assertEqual(withheld, ["Feed address"])
+
     def test_no_read_names_a_doc_past_its_readers_level(self):
         levels = DocumentationRecord.Sensitivity
         project = Project.objects.create(name="Example", slug="example")
@@ -796,7 +813,7 @@ class WithheldTests(TestCase):
 
     @override_settings(SEVERINO_SITE_HOST="hq.example.com")
     def test_only_a_person_changes_where_hqs_own_names_go(self):
-        managing_everything()
+        front_door()
         update, create = "infrastructure.resource.update", "infrastructure.resource.create"
         remove = "infrastructure.resource.remove"
         sign_in = host_of(settings.OIDC_ISSUER)
@@ -808,7 +825,6 @@ class WithheldTests(TestCase):
         declare("example-sign-in", "adguard.rewrite", {"domain": sign_in, "answer": "192.0.2.10"})
         declare("example-app", "npm.proxy_host", theirs)
         moved = {"domain": sign_in, "answer": "198.51.100.10"}
-        route = {"connection_ref": "example-edge", "upstream": "https://app.example.net"}
         wildcard = f"*.{sign_in.partition('.')[2]}"
         refused = (
             *(
@@ -827,9 +843,9 @@ class WithheldTests(TestCase):
             (remove, "example-sign-in", {}),
             (update, "example-sign-in", {"spec": moved}),
             (update, "example-app", {"spec": theirs | {"domain_names": ["app.example.com", "HQ.example.com."]}}),
-            (create, None, {"key": "a", "kind": "caddy.route", "spec": route | {"domain": "hq.example.com"}}),
-            (create, None, {"key": "b", "kind": "caddy.route", "spec": route | {"domain": sign_in}}),
             (create, None, {"key": "c", "kind": "adguard.rewrite", "spec": moved | {"domain": wildcard}}),
+            ("service.publish", None, {"hostname": "hq.example.com", "server": EDGE, "upstream": "9000"}),
+            ("service.publish", None, {"hostname": sign_in, "server": EDGE, "upstream": "9000"}),
         )
         allowed = (
             (update, "example-hq", {"spec": ours | {"hsts_enabled": True, "client_max_body_size": 64}}),

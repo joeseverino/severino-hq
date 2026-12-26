@@ -33,13 +33,14 @@ from hq.platform.application.domains import all_domains
 from hq.platform.application.integration_specs import (
     ON_ITS_PAGE,
     answer_type,
+    capability_fields,
     capability_schema,
     requested,
 )
 from hq.platform.application.integration_validation import required_capability_names
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import LOCAL, fields, json_schema
-from hq.platform.application.labels import Listed, field_label, lower_first
+from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.linked import Linked
 from hq.platform.application.page_body import Form, Notice, Readout, Section, listed as as_table
 from hq.platform.application.pages import PAGE, PageAction, page_context
@@ -55,7 +56,7 @@ from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.web_writes import posted_answer, said, scripted
 from hq.platform.core.writes import CapabilityCommandMixin
 lazy from hq.platform.application.automation_verdict import run_again
-lazy from hq.platform.application.instances import opened, started, taken_by
+lazy from hq.platform.application.instances import opened, started, taken_by, unoffered as withheld
 lazy from hq.platform.application.sequence_steps import INSTANCE
 
 if TYPE_CHECKING:
@@ -190,6 +191,13 @@ def _named_records(form, query) -> dict[str, Any]:
     return named
 
 
+def _given(query, fields) -> dict[str, str | tuple[str, ...]]:
+    """What ``query``, an address or a post, gives a press of the command whose ``fields`` these are."""
+
+    held = {name: tuple(query.getlist(name)) for name in fields if name in query}
+    return {name: values[0] if len(values) == 1 else values for name, values in held.items()}
+
+
 def _declaring_page(name: str) -> str:
     """The route of the first nav item of the domain that declares the
     command ``name``, so its form's trail says what the navigation says;
@@ -280,12 +288,15 @@ class CommandView(CapabilityCommandMixin, FormView):
         schema = capability_schema(self.spec)
         resource_url = route_url(resource.web_route) if resource else ""
         trail = self._trail()
-        # A workflow's press opened from no step of its starts where its steps are listed.
-        start = starting_page(self.spec) or (page_named("action_items") if press.answered else None)
         chosen, (field, state, choices) = self._chosen_target(form), self._switch(form)
         # The record it was opened for is the page's, so what refuses its press refuses the form.
-        press = replace(press, target=form["__target"].value() if chosen else "")
+        named = chosen is not None or (self.spec.target is not None and taken_by(self.spec.name) is not None)
+        given = press.given or _given(self.request.POST or self.request.GET, capability_fields(self.spec))
+        press = replace(press, target=(form["__target"].value() or "") if named else "", given=given)
         submit = PageAction.of(press, primary=True)
+        # A workflow's press none of its steps offers starts where its steps are listed.
+        waits = press.answered or withheld(self.spec.name, press.target or press.given, self.principal)
+        start = starting_page(self.spec) or (page_named("action_items") if waits else None)
         # What the page was opened for and where a switch stands, facts the form names.
         form.stands = (*filter(None, (chosen, state and Fact(self.spec.title, state))), *self._beside())
         form.opened_for_one = chosen is not None
@@ -463,8 +474,8 @@ class CommandView(CapabilityCommandMixin, FormView):
     def opened(self) -> tuple[dict[str, Any], Press]:
         """What the form opens holding from the link that opened it, the run
         it asks again or what the workflow instance it names knows of its
-        press, and that press, answered as refused where it is a workflow's
-        opened from no step that offers it."""
+        press, and that press, answered as refused where that instance no
+        longer offers it."""
 
         press = Press(self.spec.name, confirms=True)
         if again := self.request.GET.get("again", ""):
@@ -476,13 +487,8 @@ class CommandView(CapabilityCommandMixin, FormView):
                 refused = replace(refusal.refused, code=Code.CONFLICT)
             else:
                 return start, replace(press, given=start)
-        elif (way := taken_by(self.spec.name)) is not None:
-            step = next(step for step in way.steps if step.takes == self.spec.name)
-            said = f"{self.spec.label} is pressed from its {lower_first(step.title)} step."
-            refused = Refused(said, code=Code.CONFLICT)
-        else:
-            return {}, press
-        return {}, replace(press, answered=(refused,))
+            return {}, replace(press, answered=(refused,))
+        return {}, press
 
     def _held(self, target: str) -> dict:
         """The record a form edits, where the form may offer it, and what it

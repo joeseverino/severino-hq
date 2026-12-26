@@ -40,6 +40,8 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
+from hq.platform.core.example_estate import site_steps
+from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.models import AgentIdentity, UpstreamReading
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
@@ -57,6 +59,7 @@ from ..inventory_testing import store
 from ..report_testing import certificate_served
 from ..resource_operations import ACTION_CAPABILITY
 from ..security import Capability, Principal, agent_subject, mcp_principal, web_principal
+from ..site_publish import APPROVE, LOAD, PUBLISH, REMOVE
 from ..tailnet import POLICY_KIND
 from ..uploads import proxy_body_mib
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
@@ -426,6 +429,37 @@ def shut_path() -> str:
     return KEY
 
 
+def front_door() -> dict[str, str]:
+    """A server whose Caddy takes its sites from a repository a project has HQ update."""
+
+    Project.objects.create(
+        name="Example", slug="example", repository_url="https://github.com/example/homelab", dependency_updates=True
+    )
+    managing_everything()
+    connection("ssh", EDGE, manages=True, endpoint=EDGE)
+    door = {"server": EDGE, "tree": "a" * 40, "snippets": ["app", "signed_in"], "sites": []}
+    github(repository="example/homelab", front_doors=[door])
+    return {"server": EDGE}
+
+
+def site_served() -> dict[str, str]:
+    """A site there that a line in git holds."""
+
+    front_door()
+    site = {"name": site_steps.SITE, "snippet": "app", "upstream": "3001", "note": ""}
+    door = {"server": EDGE, "tree": "a" * 40, "snippets": ["app"], "sites": [site]}
+    github(repository="example/homelab", front_doors=[door])
+    return {"hostname": site_steps.SITE}
+
+
+def caddyfile_waits() -> dict[str, str]:
+    """A site published there, whose server waits on the Caddyfile merged with it."""
+
+    front_door()
+    site_steps.publishing(operator(username="publisher"), site_steps.WAITS)
+    return {"server": EDGE, "commit": site_steps.MERGED}
+
+
 def update_open(**changed: Any) -> dict[str, Any]:
     """The open pull request of an app's update, by the fields that name it."""
 
@@ -514,7 +548,7 @@ EXAMPLES = (
     CommandExample(
         command="infrastructure.resource.remove",
         kept=partial(record, DNS_RECORD_KIND, DNS),
-        breaks={"takes-verb": changed(ManagedResource, kind="caddy.route")},
+        breaks={"takes-verb": changed(ManagedResource, kind=CERTIFICATE_KIND)},
     ),
     CommandExample(
         command="infrastructure.resource.accept_observed",
@@ -658,6 +692,15 @@ EXAMPLES = (
         payload={"name": "Example school", "address": "https://feeds.example.com/user/42.ics"},
         breaks={"seals": no_seal, "subscription-room": every_calendar},
     ),
+    CommandExample(
+        command=PUBLISH,
+        kept=front_door,
+        payload={"hostname": site_steps.SITE, "upstream": "3001"},
+        breaks={},
+    ),
+    CommandExample(command=REMOVE, kept=site_served, breaks={}),
+    CommandExample(command=LOAD, kept=front_door, breaks={MISSING: gone(Project)}),
+    CommandExample(command=APPROVE, kept=caddyfile_waits, breaks={MISSING: gone(OperationRequest)}),
     CommandExample(
         command="app_update.approve",
         kept=update_open,

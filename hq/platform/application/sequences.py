@@ -21,7 +21,7 @@ lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND
 
 from .action_links import Press
 from .answer_clock import reached
-from .asks import FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
 from .labels import dotted
@@ -48,6 +48,7 @@ lazy from .work_runs import standing
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, WorkflowInstance
 
+    from .approval_subjects import Change
     from .findings.model import Finding, FindingEstate, FindingRule, Held
     from .freshness import Freshness
     from .instance_rows import Carried
@@ -88,6 +89,10 @@ class Read:
     # The provider that moves the step for this subject, where that varies by
     # subject (the provider that sent an event); "" for the step's declared one.
     by: str = ""
+    # The held request that was approved for it, by id, which it only names; "" for none.
+    approval: str = ""
+    # The run that failed here before one of another instance settled it, by id; "" for none.
+    instead: str = ""
 
     def __post_init__(self) -> None:
         if self.by and not _admitted(self.by):
@@ -98,6 +103,14 @@ class Read:
         """A step that stands as the request ``held`` for it does."""
 
         return cls(approval_of(held), held=str(held.pk))
+
+    @classmethod
+    def approved(cls, work: OperationRequest, by: str = "") -> Read:
+        """The person's step as ``work``, which their approval queued, settled
+        it: who took it, where that is known, and the held request they approved, if any."""
+
+        at = work.created_at
+        return cls(Standing(DONE, by, since=at, word="Approved", ended=at), approval=str(work.approval_id or ""))
 
     def reached(self, moment: datetime) -> bool:
         """Whether ``moment`` had come when the record was read: a fact of the
@@ -215,7 +228,7 @@ class StepSpec[Subject]:
         yours = read.yours and self.takes == press
         mover = PERSON if yours else read.by or self.by
         retried = self.retried or standing.word == STALLED
-        return Step(self.title, standing, read.parts, mover, until, read.held, retried)
+        return Step(self.title, standing, read.parts, mover, until, read.held, retried, read.approval, read.instead)
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +339,8 @@ class SequenceSpec[Subject]:
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
     # A field's default, never a bare class attribute, which reads as a method.
     press: Callable[[Subject], Press | None] = field(default=_no_press)
+    # What that press would change, compared, which its page draws before it.
+    shows: Callable[[Subject], Change | None] | None = None
     # The read set (``core.live``) a page asks again on while a step is under way.
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
@@ -356,6 +371,11 @@ class SequenceSpec[Subject]:
     # explains (a renewal, ``ExpiringSoon``): while it stands at a step its
     # finding speaks for them, and its health reads under way while that is.
     explains: frozenset[str] = frozenset()
+    # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
+    once_ended: Callable[[WorkflowInstance], Press | None] | None = None
+    # Whether its subjects run on a clock of their own (a timer's unit), so one
+    # that runs or is due is at rest, and only one that failed is news.
+    clocked: bool = False
 
     def __post_init__(self) -> None:
         if bare := [step.title for step in self.steps if not self._asks(step)]:
@@ -404,7 +424,9 @@ class SequenceSpec[Subject]:
             )
         live = any(step.live for step in unread or steps)
         follows = self.follows if live else ""
-        return Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
+        found = Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
+        yours = found.yours
+        return replace(found, steps=tuple(step.awaited if step is yours else step for step in found.steps))
 
     def now(self, reader: Principal | None = None) -> Mapping[str, Subject]:
         """Each subject by its key, as ``reader`` may read it: with the held

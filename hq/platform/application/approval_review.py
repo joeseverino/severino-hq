@@ -196,7 +196,7 @@ def compare(
     rows = changed_words(structural_before, structural_after, schema=schema)
     lines: list[str] = []
     for field in text:
-        lines.extend(
+        diff = tuple(
             unified_diff(
                 str(before.get(field, "")).splitlines(),
                 str(after.get(field, "")).splitlines(),
@@ -206,6 +206,8 @@ def compare(
                 n=2,
             )
         )
+        # What a lone text is, and where it moves first, its heading and its lines say.
+        lines.extend(diff[3:] if len(text) == 1 else diff)
     return ChangePreview(label=label, rows=rows, lines=tuple(lines), amends=amends, nothing=NO_CHANGE)
 
 
@@ -740,6 +742,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         # A settled request offers nothing, and its facts say how it ended.
         "offer": offers(principal, (held,))[held.pk] if state == ApprovalState.PENDING else NO_OFFER,
         "preview": shown,
+        "asks": str(sentence),
         "warnings": warnings,
         "ends": ends(held) if state == ApprovalState.PENDING else "",
         "resource_url": url,

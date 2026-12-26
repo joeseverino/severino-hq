@@ -16,7 +16,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtensionOID, NameOID
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from hq.domains.control_plane.models import ApprovalRequest, CertificateMaterial, SealedSecret
+from hq.domains.control_plane.material_models import CertificateMaterial, SealedSecret
+from hq.domains.control_plane.models import ApprovalRequest
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import readout_rows
 from hq.platform.application.markup_testing import all_elements
