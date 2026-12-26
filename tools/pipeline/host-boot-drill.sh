@@ -208,7 +208,12 @@ EOF
   local_registry_pin "severino-hq:$1" "severino-hq:$1"
 }
 adds() { echo "migrations.CreateModel(\"$1\", [(\"id\", models.BigAutoField(primary_key=True))])"; }
-broken='HEALTHCHECK --interval=2s --timeout=2s --retries=1 CMD ["false"]'
+# An image without its collected assets starts and answers that it is not ready
+# (health_ready), whoever asks: the supervisor, or Docker, soon enough to wait for.
+broken='USER root
+RUN rm /static/staticfiles.json
+USER severino
+HEALTHCHECK --interval=2s --timeout=2s --retries=1 CMD ["false"]'
 
 host=/usr/local/lib/severino-hq/deploy/bin/hq-host
 migrated() { [ "$(query "SELECT count(*) FROM sqlite_master WHERE name = 'core_$1'")" = 1 ]; }
