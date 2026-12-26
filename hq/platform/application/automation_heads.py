@@ -164,7 +164,7 @@ def _approve(way: HeadWay) -> Read | None:
     if isinstance(way.told, InSync):
         return Read(Standing(DONE, word="Nothing to approve", ended=preview.completed_at))
     if apply is not None:
-        return Read(Standing(DONE, word="Approved", ended=apply.created_at))
+        return Read.approved(apply)
     # Its preview's page shows what would change, or all it left, beside the press that applies it.
     return Read(Standing(IDLE, way.told.said, url=run_url(str(preview.pk))), yours=True)
 
@@ -183,10 +183,11 @@ def _apply(way: HeadWay) -> Read | None:
 def _release(way: HeadWay) -> Read | None:
     if not way.release:
         return None
-    apply = way.asked[1]
+    _ran, apply, release = way.asked
     stands = way.stands[2] or refusal(apply) or Standing(IDLE)
     if apply is not None and stands.state == FAILED and (since := released_since(apply, way.head)) is not None:
         (stands,) = standings((since,))
+        return Read(stands, instead=str(release.pk) if release is not None else "")
     return Read(stands)
 
 

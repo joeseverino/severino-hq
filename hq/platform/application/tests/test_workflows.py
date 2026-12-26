@@ -635,6 +635,8 @@ if HYPOTHESIS:
                 for address in (str(row.pk), row.name):
                     with suppress(RecordNotFound):
                         told.append(read := get_sequence(address, principal=other))
+                        named = {step["request"] for step in read["steps"]} & {str(held.pk) for held in theirs}
+                        assert not named, f"{other.actor} is named {named}, which it did not ask for"
                         if again and address == row.name:
                             continue
                         words = {step["standing"]["label"] for step in read["steps"] if step["title"] in as_asked}

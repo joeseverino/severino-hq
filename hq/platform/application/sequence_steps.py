@@ -47,6 +47,13 @@ class Step:
     held: str = ""
     # Whether it may still move by itself once it failed, so its failure ends no instance.
     retried: bool = False
+    # The held request it waits on or was settled by, by id, which its answer
+    # names and its words never tell of; "" for none.
+    approval: str = ""
+    # The run that failed here before one of another instance settled it, by id; "" for none.
+    instead: str = ""
+    # Its runs that failed before the one it stands on, newest first, by id.
+    failures: tuple[str, ...] = ()
 
     @property
     def done(self) -> bool:
@@ -139,7 +146,13 @@ class Step:
     def as_json(self) -> StepAnswer:
         """It as the API and MCP answer it, the same the page draws."""
 
-        return {**self.part, "parts": [part.part for part in self.parts]}
+        return {
+            **self.part,
+            "parts": [part.part for part in self.parts],
+            "request": self.held or self.approval,
+            "failed_before": len(self.failures),
+            "last_failed": next(iter(self.failures), ""),
+        }
 
 
 @dataclass(frozen=True, slots=True)

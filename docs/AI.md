@@ -94,6 +94,10 @@ replaces:
 
 ![The held request: the ops agent asks to change where photos.example.com points, its address shown before and after, with Approve and Reject](images/ai/approvals.png)
 
+The agent that asked reads the same card as data: `get_resource` of
+`approvals` answers it as `change`. From a workflow, each step's `request`
+leads to it, and `list_resource` of `sequences` lists the workflows under way.
+
 A client sees each call allowed, held or refused;
 [What policy can do to a call](API.md#what-policy-can-do-to-a-call) says how
 each is answered.

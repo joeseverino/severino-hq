@@ -740,6 +740,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         # A settled request offers nothing, and its facts say how it ended.
         "offer": offers(principal, (held,))[held.pk] if state == ApprovalState.PENDING else NO_OFFER,
         "preview": shown,
+        "asks": str(sentence),
         "warnings": warnings,
         "ends": ends(held) if state == ApprovalState.PENDING else "",
         "resource_url": url,

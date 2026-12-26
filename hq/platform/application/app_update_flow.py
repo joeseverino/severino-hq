@@ -207,14 +207,12 @@ def _checks(state: UpdateState) -> Read:
 def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if asked.merge is not None and (state.action is None or not _ended_badly(asked)):
-        at = asked.merge.created_at
-        by = say(t"By {Phrase(asked.approver)}") if asked.approver else ""
-        return Read(Standing(DONE, by, since=at, word="Approved", ended=at))
+        return Read.approved(asked.merge, say(t"By {Phrase(asked.approver)}") if asked.approver else "")
     if asked.merge is None and (fixed := _fixed(state)) is not None:
         return fixed
     if state.update is None and asked.proposal is not None:
         # Its press of Fix is its approval.
-        return Read(Standing(DONE, word="Approved", ended=asked.proposal.created_at))
+        return Read.approved(asked.proposal)
     if state.kind != UpdateKind.OPEN:
         return Read(Standing(IDLE), yours=True)
     return _held(state)
@@ -233,7 +231,7 @@ def _fixed(state: UpdateState) -> Read | None:
         return Read(Standing(FAILED, MOVED, word="Stopped"), yours=True)
     if fix.refused is not None:
         return Read(fix.refused, yours=True)
-    return Read(Standing(DONE, word="Approved", ended=fix.asked.created_at))
+    return Read.approved(fix.asked)
 
 
 # Why a fix's press merges nothing more, once its branch moved.

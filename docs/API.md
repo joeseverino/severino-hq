@@ -174,7 +174,12 @@ A held call's `approval.id` reads where it stands at
 `GET /v2/resources/approvals/<id>/` (MCP: `get_resource` of `approvals`, or
 `hq://approvals/{id}`): `done`, `said`, the `operation` its approved call
 queued, and once done the call's `answer`, as a task's `result` reads it
-([below](#calls-as-mcp-tasks)). A playbook's run reads at
+([below](#calls-as-mcp-tasks)). Its `change` is what the request's card in HQ
+shows, from the same object (`approval_review.review`): `rows`, each value
+before and after; `records`, where it changes several; `warnings`; and
+`facts`, such as what a preview found, the commits it applies and what it
+interrupts, each `said` apart from what stands `beside` it, with its page. A
+value HQ withholds is `redacted`, with neither side. A playbook's run reads at
 `GET /v2/resources/runs/<operation_id>/` by the `operation.id` its answer
 carried, and over MCP a client of the tasks extension waits on it as a task
 instead ([below](#calls-as-mcp-tasks)). Runs list with HQ's jobs at `/v2/resources/work/`, by `kind` (a
@@ -884,7 +889,11 @@ resource that takes it as the target, sending its `updated_at` as
 change links to its `approvals` read, and a playbook's run to its `runs`
 read. A held request's read, a run's and each finding name the workflow
 instance they were filed in, or are the row of, as `instance`, and link to its
-`sequences` read. An operation whose answer has links writes its own response beside the
+`sequences` read. There, each step names as `request` the held request it
+waits on or was settled by, to its asker alone, and `failed_before` and
+`last_failed` count its runs that failed first and name the newest. The
+`sequences` list answers what is under way or waits for someone, and
+`all=true` every subject. An operation whose answer has links writes its own response beside the
 answer's schema component, since a `$ref` response takes no other field.
 `tests.fuzz.api_links` walks these links with Schemathesis's stateful phase.
 

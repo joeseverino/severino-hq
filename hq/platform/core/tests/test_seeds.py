@@ -24,6 +24,7 @@ from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
 from hq.platform.application.action_items import row_value
 from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
+from hq.platform.application.asks import FAILED
 from hq.platform.application.automation_adoption import operation_registry
 from hq.platform.application.automation_runs import capability_name
 from hq.platform.application.dashboard import readable_queue
@@ -39,7 +40,7 @@ from hq.platform.application.record_ways import way_here
 from hq.platform.application.resources import list_resource
 from hq.platform.application.restart_flow import RESTART
 from hq.platform.application.security import WEB_INTERFACE, web_principal
-from hq.platform.application.sequence_reads import addressed, get_sequence
+from hq.platform.application.sequence_reads import addressed, get_sequence, list_sequences
 from hq.platform.application.sequences import SequenceSpec, declared
 from hq.platform.application.tests.finding_offers import every_door_offers_one_answer
 from hq.platform.application.workflow_pages import workflow_page
@@ -132,6 +133,8 @@ class BuiltTests(TestCase):
                 # A row carries a held request only while it waits (``held_answer.held_in``), so
                 # a set where none waits and no example stands has nothing on Needs you to hold.
                 queue = readable_queue(web_principal(owner)) if waiting or seed in examples else []
+                listed_now = list_sequences(principal=web_principal(owner), limit=100) if seed in examples else {}
+                current = {each["instance"] for each in listed_now.get("items", ())}
                 # One piece of work is one instance of a workflow, however many keys it is filed under.
                 filed = [(each.spec.name, work.pk) for each in instances().values() for work in each.row.runs]
                 raised = raised_findings(principal=web_principal(owner))
@@ -204,6 +207,11 @@ class BuiltTests(TestCase):
                         )
                     # An agent reads the same row in the workflow's answer.
                     self.assertEqual(read["row"], example.row, f"{name}: the answer of {instance}")
+                    # Its list answers it unasked while its row waits, and one on a clock of its own
+                    # once it failed too, whose row its cause's may fold.
+                    if example.row or spec.clocked:
+                        waits = bool(example.row) or example.state == FAILED
+                        self.assertEqual(instance in current, waits, f"{name}: {instance} in the list")
                     # Its own page, and each step's: HQ's own, a provider's (a pull request on GitHub)
                     # being no press of HQ's.
                     pages[read["url"]] = None

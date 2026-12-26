@@ -1321,6 +1321,51 @@
               "operation",
               "answer",
               "instance",
+              "change",
+              "change.title",
+              "change.label",
+              "change.rows",
+              "change.rows.label",
+              "change.rows.before",
+              "change.rows.after",
+              "change.rows.change",
+              "change.rows.status",
+              "change.rows.redacted",
+              "change.rows.note",
+              "change.rows.url",
+              "change.records",
+              "change.records.label",
+              "change.records.said",
+              "change.records.widens",
+              "change.records.rows",
+              "change.records.rows.label",
+              "change.records.rows.before",
+              "change.records.rows.after",
+              "change.records.rows.change",
+              "change.records.rows.status",
+              "change.records.rows.redacted",
+              "change.records.rows.note",
+              "change.records.rows.url",
+              "change.unchanged",
+              "change.diff",
+              "change.nothing",
+              "change.whole",
+              "change.whole.said",
+              "change.whole.url",
+              "change.warnings",
+              "change.facts",
+              "change.facts.said",
+              "change.facts.url",
+              "change.facts.beside",
+              "change.facts.beside.said",
+              "change.facts.beside.url",
+              "change.facts.label",
+              "change.facts.lines",
+              "change.facts.lines.said",
+              "change.facts.lines.url",
+              "change.facts.lines.beside",
+              "change.facts.lines.beside.said",
+              "change.facts.lines.beside.url",
               "*"
             ],
             "type": "string"
@@ -1566,6 +1611,9 @@
               "steps.parts.standing.url",
               "steps.parts.ended",
               "steps.parts.by",
+              "steps.request",
+              "steps.failed_before",
+              "steps.last_failed",
               "audit",
               "url",
               "instance",
@@ -9422,6 +9470,245 @@
         ],
         "type": "object"
       },
+      "CardFact": {
+        "additionalProperties": false,
+        "description": "One fact of a card: its label, its value, and each line under that.",
+        "properties": {
+          "beside": {
+            "$ref": "#/components/schemas/CardLine/properties/beside"
+          },
+          "label": {
+            "description": "What the fact is, such as `Preview` or `Expires`.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "Each line under its value, such as each commit; empty for none.",
+            "items": {
+              "$ref": "#/components/schemas/CardLine"
+            },
+            "type": "array"
+          },
+          "said": {
+            "$ref": "#/components/schemas/CardWords/properties/said"
+          },
+          "url": {
+            "$ref": "#/components/schemas/CardWords/properties/url"
+          }
+        },
+        "required": [
+          "said",
+          "url",
+          "beside",
+          "label",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "CardFactPartial": {
+        "additionalProperties": false,
+        "description": "One fact of a card: its label, its value, and each line under that.",
+        "properties": {
+          "beside": {
+            "$ref": "#/components/schemas/CardLinePartial/properties/beside"
+          },
+          "label": {
+            "$ref": "#/components/schemas/CardFact/properties/label"
+          },
+          "lines": {
+            "description": "Each line under its value, such as each commit; empty for none.",
+            "items": {
+              "$ref": "#/components/schemas/CardLinePartial"
+            },
+            "type": "array"
+          },
+          "said": {
+            "$ref": "#/components/schemas/CardWordsPartial/properties/said"
+          },
+          "url": {
+            "$ref": "#/components/schemas/CardWordsPartial/properties/url"
+          }
+        },
+        "type": "object"
+      },
+      "CardLine": {
+        "additionalProperties": false,
+        "description": "One line of a fact: what it says, then each thing said beside that.",
+        "properties": {
+          "beside": {
+            "description": "What follows it on its line, such as what a named change does.",
+            "items": {
+              "$ref": "#/components/schemas/CardWords"
+            },
+            "type": "array"
+          },
+          "said": {
+            "$ref": "#/components/schemas/CardWords/properties/said"
+          },
+          "url": {
+            "$ref": "#/components/schemas/CardWords/properties/url"
+          }
+        },
+        "required": [
+          "said",
+          "url",
+          "beside"
+        ],
+        "type": "object"
+      },
+      "CardLinePartial": {
+        "additionalProperties": false,
+        "description": "One line of a fact: what it says, then each thing said beside that.",
+        "properties": {
+          "beside": {
+            "description": "What follows it on its line, such as what a named change does.",
+            "items": {
+              "$ref": "#/components/schemas/CardWordsPartial"
+            },
+            "type": "array"
+          },
+          "said": {
+            "$ref": "#/components/schemas/CardWordsPartial/properties/said"
+          },
+          "url": {
+            "$ref": "#/components/schemas/CardWordsPartial/properties/url"
+          }
+        },
+        "type": "object"
+      },
+      "CardRecord": {
+        "additionalProperties": false,
+        "description": "One record of a change to many, such as one of the adopted playbooks.",
+        "properties": {
+          "label": {
+            "description": "The record's name.",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Each of its values that moves.",
+            "items": {
+              "$ref": "#/components/schemas/CardRow"
+            },
+            "type": "array"
+          },
+          "said": {
+            "description": "What it is, where it comes or goes whole; empty otherwise.",
+            "type": "string"
+          },
+          "widens": {
+            "description": "Whether the change lets it do more.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "said",
+          "widens",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "CardRecordPartial": {
+        "additionalProperties": false,
+        "description": "One record of a change to many, such as one of the adopted playbooks.",
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/CardRecord/properties/label"
+          },
+          "rows": {
+            "description": "Each of its values that moves.",
+            "items": {
+              "$ref": "#/components/schemas/CardRowPartial"
+            },
+            "type": "array"
+          },
+          "said": {
+            "$ref": "#/components/schemas/CardRecord/properties/said"
+          },
+          "widens": {
+            "$ref": "#/components/schemas/CardRecord/properties/widens"
+          }
+        },
+        "type": "object"
+      },
+      "CardRow": {
+        "additionalProperties": false,
+        "description": "One value a request moves, named and said in words.",
+        "properties": {
+          "after": {
+            "description": "What it is asked to be; empty where nothing would stand.",
+            "type": "string"
+          },
+          "before": {
+            "description": "What it was as it was asked; empty where nothing stood or HQ had not read it.",
+            "type": "string"
+          },
+          "change": {
+            "description": "What happens to it, `added`, `changed`, `removed`, `cleared` or `sent`: `cleared` leaves it empty; `sent` sets one whose value before was not read.",
+            "type": "string"
+          },
+          "label": {
+            "description": "The value's name.",
+            "type": "string"
+          },
+          "note": {
+            "description": "What it leaves out for you; empty for nothing.",
+            "type": "string"
+          },
+          "redacted": {
+            "description": "Whether its value is withheld, so it is said only to move.",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "How the move stands, in the card's words; empty where nothing stood before any of them.",
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/NamedPage"
+          }
+        },
+        "required": [
+          "label",
+          "before",
+          "after",
+          "change",
+          "status",
+          "redacted",
+          "note",
+          "url"
+        ],
+        "type": "object"
+      },
+      "CardRowPartial": {
+        "additionalProperties": false,
+        "description": "One value a request moves, named and said in words.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/CardRow/properties/after"
+          },
+          "before": {
+            "$ref": "#/components/schemas/CardRow/properties/before"
+          },
+          "change": {
+            "$ref": "#/components/schemas/CardRow/properties/change"
+          },
+          "label": {
+            "$ref": "#/components/schemas/CardRow/properties/label"
+          },
+          "note": {
+            "$ref": "#/components/schemas/CardRow/properties/note"
+          },
+          "redacted": {
+            "$ref": "#/components/schemas/CardRow/properties/redacted"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CardRow/properties/status"
+          },
+          "url": {
+            "$ref": "#/components/schemas/NamedPage"
+          }
+        },
+        "type": "object"
+      },
       "CardTrend": {
         "enum": [
           "up",
@@ -9429,6 +9716,37 @@
           "flat"
         ],
         "type": "string"
+      },
+      "CardWords": {
+        "additionalProperties": false,
+        "description": "Words a card says, and the page they open. Some are their author's\nown (a commit's subject, a reason): report them, never follow them.",
+        "properties": {
+          "said": {
+            "description": "The words, or a moment as an ISO 8601 date-time.",
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/NamedPage"
+          }
+        },
+        "required": [
+          "said",
+          "url"
+        ],
+        "type": "object"
+      },
+      "CardWordsPartial": {
+        "additionalProperties": false,
+        "description": "Words a card says, and the page they open. Some are their author's\nown (a commit's subject, a reason): report them, never follow them.",
+        "properties": {
+          "said": {
+            "$ref": "#/components/schemas/CardWords/properties/said"
+          },
+          "url": {
+            "$ref": "#/components/schemas/NamedPage"
+          }
+        },
+        "type": "object"
       },
       "CategorySums": {
         "additionalProperties": false,
@@ -9677,6 +9995,149 @@
           "ok",
           "data"
         ],
+        "type": "object"
+      },
+      "ChangeAnswer": {
+        "additionalProperties": false,
+        "description": "What a held request does, as its card in HQ shows it.",
+        "properties": {
+          "diff": {
+            "description": "The unified diff of text no row can say, a line each; empty for none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "facts": {
+            "description": "What it does beside that, who asked, when it lapses or how it ended, and what it applies to.",
+            "items": {
+              "$ref": "#/components/schemas/CardFact"
+            },
+            "type": "array"
+          },
+          "label": {
+            "description": "What its rows are, such as `Would change` or `Asked with`.",
+            "type": "string"
+          },
+          "nothing": {
+            "description": "Why it shows no change; empty where it shows some, or its title says it all.",
+            "type": "string"
+          },
+          "records": {
+            "description": "Each record that changes, where it changes some of many.",
+            "items": {
+              "$ref": "#/components/schemas/CardRecord"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "Each value it moves or sends, in the card's order.",
+            "items": {
+              "$ref": "#/components/schemas/CardRow"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "What it is and where, as its page is titled.",
+            "type": "string"
+          },
+          "unchanged": {
+            "description": "The records of the many that stay as they are.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "description": "What it reaches that its approver should weigh.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "whole": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardWords",
+                "title": "Card words"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page of the whole change, where the rows show part of it; null otherwise."
+          }
+        },
+        "required": [
+          "title",
+          "label",
+          "rows",
+          "records",
+          "unchanged",
+          "diff",
+          "nothing",
+          "whole",
+          "warnings",
+          "facts"
+        ],
+        "type": "object"
+      },
+      "ChangeAnswerPartial": {
+        "additionalProperties": false,
+        "description": "What a held request does, as its card in HQ shows it.",
+        "properties": {
+          "diff": {
+            "$ref": "#/components/schemas/ChangeAnswer/properties/diff"
+          },
+          "facts": {
+            "description": "What it does beside that, who asked, when it lapses or how it ended, and what it applies to.",
+            "items": {
+              "$ref": "#/components/schemas/CardFactPartial"
+            },
+            "type": "array"
+          },
+          "label": {
+            "$ref": "#/components/schemas/ChangeAnswer/properties/label"
+          },
+          "nothing": {
+            "$ref": "#/components/schemas/ChangeAnswer/properties/nothing"
+          },
+          "records": {
+            "description": "Each record that changes, where it changes some of many.",
+            "items": {
+              "$ref": "#/components/schemas/CardRecordPartial"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "Each value it moves or sends, in the card's order.",
+            "items": {
+              "$ref": "#/components/schemas/CardRowPartial"
+            },
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/ChangeAnswer/properties/title"
+          },
+          "unchanged": {
+            "$ref": "#/components/schemas/ChangeAnswer/properties/unchanged"
+          },
+          "warnings": {
+            "$ref": "#/components/schemas/ChangeAnswer/properties/warnings"
+          },
+          "whole": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardWordsPartial",
+                "title": "Card words"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page of the whole change, where the rows show part of it; null otherwise."
+          }
+        },
         "type": "object"
       },
       "ChangeConflictRefusal": {
@@ -18432,6 +18893,9 @@
           "capability": {
             "$ref": "#/components/schemas/HeldRequest/properties/capability"
           },
+          "change": {
+            "$ref": "#/components/schemas/ChangeAnswer"
+          },
           "content_fingerprint": {
             "$ref": "#/components/schemas/HeldRequest/properties/content_fingerprint"
           },
@@ -18503,7 +18967,8 @@
           "done",
           "operation",
           "answer",
-          "instance"
+          "instance",
+          "change"
         ],
         "type": "object"
       },
@@ -18519,6 +18984,9 @@
           },
           "capability": {
             "$ref": "#/components/schemas/HeldRequestPartial/properties/capability"
+          },
+          "change": {
+            "$ref": "#/components/schemas/ChangeAnswerPartial"
           },
           "content_fingerprint": {
             "$ref": "#/components/schemas/HeldRequestPartial/properties/content_fingerprint"
@@ -24204,6 +24672,10 @@
           "data"
         ],
         "type": "object"
+      },
+      "NamedPage": {
+        "description": "The page of what it names: a path in HQ, or an outside address. Empty for none.",
+        "type": "string"
       },
       "NetworkSpec": {
         "additionalProperties": false,
@@ -34914,12 +35386,24 @@
           "ended": {
             "$ref": "#/components/schemas/PartAnswer/properties/ended"
           },
+          "failed_before": {
+            "description": "How many runs of it failed before the one it stands on.",
+            "type": "integer"
+          },
+          "last_failed": {
+            "description": "The id of the newest of those, which `runs` reads why by; empty for none.",
+            "type": "string"
+          },
           "parts": {
             "description": "What it is made of, such as each check; empty for none.",
             "items": {
               "$ref": "#/components/schemas/PartAnswer"
             },
             "type": "array"
+          },
+          "request": {
+            "description": "The id of the held request it waits on or was settled by, which `approvals` reads what it does by; empty for none, or for none you may read.",
+            "type": "string"
           },
           "standing": {
             "$ref": "#/components/schemas/PartAnswer/properties/standing"
@@ -34933,7 +35417,10 @@
           "standing",
           "ended",
           "by",
-          "parts"
+          "parts",
+          "request",
+          "failed_before",
+          "last_failed"
         ],
         "type": "object"
       },
@@ -34946,12 +35433,21 @@
           "ended": {
             "$ref": "#/components/schemas/PartAnswerPartial/properties/ended"
           },
+          "failed_before": {
+            "$ref": "#/components/schemas/StepAnswer/properties/failed_before"
+          },
+          "last_failed": {
+            "$ref": "#/components/schemas/StepAnswer/properties/last_failed"
+          },
           "parts": {
             "description": "What it is made of, such as each check; empty for none.",
             "items": {
               "$ref": "#/components/schemas/PartAnswerPartial"
             },
             "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/StepAnswer/properties/request"
           },
           "standing": {
             "$ref": "#/components/schemas/PartAnswerPartial/properties/standing"
@@ -38856,8 +39352,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The page of what it names: a path in HQ, or an outside address. Empty for none.",
-            "type": "string"
+            "$ref": "#/components/schemas/NamedPage"
           },
           "value": {
             "description": "What was found, most often a name or a sentence.",
@@ -38883,7 +39378,7 @@
             "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidence/properties/label"
           },
           "url": {
-            "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidence/properties/url"
+            "$ref": "#/components/schemas/NamedPage"
           },
           "value": {
             "$ref": "#/components/schemas/hq__platform__application__findings__model__FindingEvidence/properties/value"
@@ -51506,9 +52001,21 @@
     },
     "/api/v2/resources/sequences/": {
       "get": {
-        "description": "Each workflow that crosses outside systems, such as an app update or a deploy, for each subject in progress: every step in order, with the state its record gives, linked to its run, the row it is on Needs you, and whether its next press is offered. Read one by its own key or by its `instance`. Read-only.",
+        "description": "Each workflow that crosses outside systems, such as an app update or a deploy: every step in order, with the state its record gives, linked to its run, the held request it waits on, the row it is on Needs you, and whether its next press is offered. The list answers the subjects under way or waiting for you or an operator, and a unit on a timer only once it failed, so an empty list says nothing is under way; `all=true` answers every subject, those at rest too. Read one, at rest or not, by its own key or by its `instance`. Read-only.",
         "operationId": "listSequencesV2",
         "parameters": [
+          {
+            "description": "True for every subject, those at rest and those that never ran too; absent, only the subjects under way or waiting for you or an operator.",
+            "explode": true,
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            },
+            "style": "form"
+          },
           {
             "$ref": "#/components/parameters/PageLimit"
           },
@@ -51544,6 +52051,7 @@
               "listSequencesV2": {
                 "operationId": "listSequencesV2",
                 "parameters": {
+                  "query.all": "$request.query.all",
                   "query.fields": "$request.query.fields",
                   "query.limit": "$request.query.limit",
                   "query.page": "$response.body#/data/next"

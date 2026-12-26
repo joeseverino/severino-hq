@@ -21,7 +21,7 @@ lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND
 
 from .action_links import Press
 from .answer_clock import reached
-from .asks import FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
 from .labels import dotted
@@ -88,6 +88,10 @@ class Read:
     # The provider that moves the step for this subject, where that varies by
     # subject (the provider that sent an event); "" for the step's declared one.
     by: str = ""
+    # The held request that was approved for it, by id, which it only names; "" for none.
+    approval: str = ""
+    # The run that failed here before one of another instance settled it, by id; "" for none.
+    instead: str = ""
 
     def __post_init__(self) -> None:
         if self.by and not _admitted(self.by):
@@ -98,6 +102,14 @@ class Read:
         """A step that stands as the request ``held`` for it does."""
 
         return cls(approval_of(held), held=str(held.pk))
+
+    @classmethod
+    def approved(cls, work: OperationRequest, by: str = "") -> Read:
+        """The person's step as ``work``, which their approval queued, settled
+        it: who took it, where that is known, and the held request they approved, if any."""
+
+        at = work.created_at
+        return cls(Standing(DONE, by, since=at, word="Approved", ended=at), approval=str(work.approval_id or ""))
 
     def reached(self, moment: datetime) -> bool:
         """Whether ``moment`` had come when the record was read: a fact of the
@@ -215,7 +227,7 @@ class StepSpec[Subject]:
         yours = read.yours and self.takes == press
         mover = PERSON if yours else read.by or self.by
         retried = self.retried or standing.word == STALLED
-        return Step(self.title, standing, read.parts, mover, until, read.held, retried)
+        return Step(self.title, standing, read.parts, mover, until, read.held, retried, read.approval, read.instead)
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,6 +368,9 @@ class SequenceSpec[Subject]:
     # explains (a renewal, ``ExpiringSoon``): while it stands at a step its
     # finding speaks for them, and its health reads under way while that is.
     explains: frozenset[str] = frozenset()
+    # Whether its subjects run on a clock of their own (a timer's unit), so one
+    # that runs or is due is at rest, and only one that failed is news.
+    clocked: bool = False
 
     def __post_init__(self) -> None:
         if bare := [step.title for step in self.steps if not self._asks(step)]:
