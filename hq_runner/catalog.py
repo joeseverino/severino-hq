@@ -246,11 +246,11 @@ def unpinned(files: Iterable[str]) -> list[dict[str, str]]:
 
 
 @cache
-def shipped() -> dict[str, str]:
-    """Each collection the worker ships, by name, with the release it pins."""
+def shipped() -> frozenset[str]:
+    """The name of each collection the worker ships."""
 
     listed = yaml.safe_load(COLLECTIONS.read_text(encoding="utf-8"))["collections"]
-    return {entry["name"]: str(entry["version"]) for entry in listed}
+    return frozenset(entry["name"] for entry in listed)
 
 
 def _each_task(node: Any) -> Iterator[Mapping[str, Any]]:

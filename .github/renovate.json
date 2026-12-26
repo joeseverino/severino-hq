@@ -25,10 +25,6 @@
     "groupName": "security fixes"
   },
   "osvVulnerabilityAlerts": true,
-  "ansible-galaxy": {
-    "description": "The Ansible collections the worker image ships, in ansible-galaxy's requirements format under a name the manager's default patterns miss.",
-    "managerFilePatterns": ["/^hq_runner/collections\\.yml$/"]
-  },
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
@@ -201,6 +197,14 @@
       "matchStrings": ["package: (?<depName>\\S+)\\nversion: (?<currentValue>\\S+)"],
       "datasourceTemplate": "npm",
       "versioningTemplate": "npm"
+    },
+    {
+      "description": "The Ansible collections the worker image ships: the commit it installs, and the release it is.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^hq_runner/collections\\.yml$/"],
+      "matchStrings": ["source: https://github\\.com/(?<depName>\\S+)\\.git\\s+type: git\\s+version: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>\\S+)"],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
     },
     {
       "description": "The Renovate image the workflow and the host both run, by version and digest.",

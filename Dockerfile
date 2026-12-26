@@ -135,11 +135,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && uv pip install --python /usr/local/bin/python --prefix /install \
         --require-hashes --no-deps --only-binary :all: -r /tmp/runner.txt
 # The Ansible collections hq_runner/collections.yml pins, by the ansible-galaxy
-# just installed: each from the tag of its release, with no dependency resolved
-# (the file names them all, and resolving asks Galaxy). They land in the prefix
-# the runner stage copies whole, where the worker alone looks
-# (hq_runner/ansible.py, COLLECTIONS). So the image's signature and SBOM cover
-# them, and a run fetches nothing.
+# just installed: each at its commit, with no dependency resolved (the file
+# names them all, and resolving asks Galaxy). They land in the prefix the
+# runner stage copies whole, where the worker alone looks (hq_runner/ansible.py,
+# COLLECTIONS). So the image's signature and SBOM cover them, and a run fetches
+# nothing.
 COPY hq_runner/collections.yml /build/
 RUN purelib=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={"base": "/install"}))') \
     && ANSIBLE_HOME=/tmp/ansible PYTHONPATH="$purelib" /install/bin/ansible-galaxy collection install \

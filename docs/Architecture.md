@@ -2667,12 +2667,12 @@ never a project's `ansible.cfg`, and every plugin and module path is pinned
 to a directory that does not exist; roles come from the project's `roles/`.
 Collections come from one directory of the worker's own Python environment
 (`ansible.COLLECTIONS`), never a home directory or Python's path. The image
-installs there the collections `hq_runner/collections.yml` pins, each to the tag
-of one release in its own repository, in ansible-galaxy's requirements format:
-its runner-build stage runs `ansible-galaxy collection install -r` on that file,
-as AWX bakes collections into its execution environment, and no build waits on
-Galaxy. So the image's signature and SBOM cover them, and a run
-fetches nothing. Renovate's ansible-galaxy manager moves each pin, and the
+installs there the collections `hq_runner/collections.yml` pins, each to one
+commit of its own repository, in ansible-galaxy's requirements format: its
+runner-build stage runs `ansible-galaxy collection install -r` on that file, as
+AWX bakes collections into its execution environment, and no build waits on
+Galaxy. So the image's signature and SBOM cover them, and a run fetches
+nothing. Renovate moves each commit with the release its comment names, and the
 smoke holds what is installed to the file.
 What Ansible loads from beside a playbook or inside a role, no setting turns
 off, so a scan reports each such directory. While it runs the worker renews
