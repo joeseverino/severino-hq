@@ -231,13 +231,17 @@ def _resolved(resource) -> tuple[dict[str, Any] | None, dict[str, list[str]], st
         resolved = controller_contract(resource)["resource"]["spec"]
     except (KeyError, ValueError) as exc:
         return resource.spec, {}, str(exc)
+    held = served(resource)
+    # Nothing was checked at one whose Caddy is not running.
+    waiting = held.not_running if held else ()
     observed: dict[str, set[str]] = {}
-    for observation in held.consumers if (held := served(resource)) else ():
+    for observation in held.consumers if held else ():
         observed.setdefault(observation.consumer, set()).add(observation.domain)
     checked = {
         consumer["connection_ref"]: sorted(domain for domain in observed.get(consumer["name"], set()) if domain)
         or consumer.get("verify_domains", [])
         for consumer in resolved.get("consumers", ())
+        if consumer["name"] not in waiting
     }
     return resolved, checked, ""
 

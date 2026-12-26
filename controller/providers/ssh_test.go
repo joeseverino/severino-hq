@@ -30,7 +30,8 @@ func signer(t *testing.T, key connecttest.Key) ssh.Signer {
 }
 
 // sshHost is an SSH host on loopback, which runs each command it is sent and
-// answers its port and what it has run so far. One that hangs calls hung.
+// answers its port and what it has run so far. One that hangs calls hung, and
+// one with no config resets each connection once its caller has spoken.
 func sshHost(t *testing.T, config *ssh.ServerConfig, hung func()) (port int, ran func() []string) {
 	t.Helper()
 	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -44,6 +45,12 @@ func sshHost(t *testing.T, config *ssh.ServerConfig, hung func()) (port int, ran
 			conn, err := listener.Accept()
 			if err != nil {
 				return
+			}
+			if config == nil {
+				_, _ = conn.Read(make([]byte, 1))
+				_ = conn.(*net.TCPConn).SetLinger(0)
+				_ = conn.Close()
+				continue
 			}
 			_, channels, requests, err := ssh.NewServerConn(conn, config)
 			if err != nil {
@@ -112,6 +119,8 @@ func TestSSHRunsAnOperationOnThePinnedHostAlone(t *testing.T) {
 		// failed is why the call fails; ran is whether the host was reached.
 		failed string
 		ran    bool
+		// resets is that the host drops the connection, whose addresses are not said.
+		resets bool
 	}{
 		"the forced operation":            {command: "python3 -", ran: true},
 		"an identity that is an RSA key":  {command: "status", identity: rsaKey, ran: true},
@@ -120,6 +129,7 @@ func TestSSHRunsAnOperationOnThePinnedHostAlone(t *testing.T) {
 		"output past the limit":           {command: "flood stdout", ran: true, failed: "output over limit"},
 		"error output past the limit":     {command: "flood stderr", ran: true, failed: "output over limit"},
 		"a run that ends first":           {command: "hang", ran: true, failed: "timed out"},
+		"a connection it resets":          {resets: true, failed: "exit 255: read: connection reset by peer"},
 		"another identity":                {identity: connecttest.Ed25519Key(t), failed: "exit 255: ssh: handshake failed: ssh: unable to authenticate"},
 		"a key exchange known insecure":   {offers: ssh.Config{KeyExchanges: insecure.KeyExchanges}, failed: "exit 255: ssh: handshake failed: ssh: no common algorithm for key exchange"},
 		"a MAC known insecure":            {offers: ssh.Config{Ciphers: []string{ssh.CipherAES128CTR}, MACs: insecure.MACs}, failed: "exit 255: ssh: handshake failed: ssh: no common algorithm for client to server MAC"},
@@ -139,6 +149,9 @@ func TestSSHRunsAnOperationOnThePinnedHostAlone(t *testing.T) {
 			}}
 			for _, key := range append(test.holds, host) {
 				config.AddHostKey(key)
+			}
+			if test.resets {
+				config = nil
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

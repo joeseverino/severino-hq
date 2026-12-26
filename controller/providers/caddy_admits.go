@@ -69,12 +69,12 @@ type admission struct {
 	unread bool
 }
 
-// caddyAdmits is the addresses the sites named host answer, on every server
-// that names it: empty where all are refused, and nil where one was not read.
+// caddyAdmits is the addresses the sites that cover host answer, on every
+// server that has one: empty where all are refused, and nil where one was not read.
 func caddyAdmits(config caddyConfig, host string) *[]string {
 	ranges, read := []string{}, false
 	for _, server := range config.Apps.HTTP.Servers {
-		if !slices.ContainsFunc(server.Routes, func(route caddyRoute) bool { return slices.Contains(route.hosts(), host) }) {
+		if !slices.ContainsFunc(server.Routes, func(route caddyRoute) bool { return certificateCovers(host, nameSet(route.hosts())) }) {
 			continue
 		}
 		found := admittedBy(host, server.Routes)

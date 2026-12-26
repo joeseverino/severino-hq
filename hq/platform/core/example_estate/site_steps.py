@@ -21,12 +21,15 @@ from .update_steps import Passes
 from .work import APPS
 
 GOING, WAITS, PUT_BACK, DONE = "going", "waits", "put-back", "done"
-# Served, but its name led elsewhere, is not HQ's to write, or shows a certificate its server does not trust.
-MOVES, UNWRITTEN, UNTRUSTED = "moves", "unwritten", "untrusted"
+# Served, but its name led elsewhere, was moved again since, is not HQ's to
+# write, or shows a certificate its server does not trust.
+MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
 # The edge machine's own folder: its load waits or is refused, it never loaded, or its file cannot be read.
 LOAD_WAITS, LOAD_REFUSED, NEVER_LOADED, UNREADABLE = "load-waits", "load-refused", "never-loaded", "unreadable"
 STANDS = (LOAD_WAITS, LOAD_REFUSED, NEVER_LOADED, UNREADABLE)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
+# Where the site's name was moved to, an address of no machine of the estate's.
+MOVED_TO = "198.51.100.77"
 _NUMBER = 71
 _SNIPPET, _NOTE = "signed_in", "The uptime page, once signed in"
 _UPSTREAM = str(EDGE_PORT)
@@ -136,12 +139,14 @@ def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     from hq.platform.application.site_publish import PUBLISH
 
     name = ELSEWHERE if at == UNWRITTEN else SITE
-    if at == MOVES:
-        _led_elsewhere()
+    if at in (MOVES, LEFT):
+        _leads(LAN)
     site = {"snippet": _SNIPPET, "upstream": _UPSTREAM, "note": _NOTE}
     automation.pressed(
         PUBLISH, {"hostname": name, "server": EDGE, **site}, person=web_principal(owner), key="example-site"
     )
+    if at == LEFT:
+        _leads(MOVED_TO)
     said: dict[str, Any] = {}
     if at == GOING:
         _under_way(said, passes)
@@ -157,14 +162,14 @@ def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
         doors.settled(("adguard.rewrite", "reconcile"), {}, works=partial(passes, timedelta(seconds=1)))
 
 
-def _led_elsewhere() -> None:
-    """The site's name led to the main machine, which HQ wrote and serves nothing at it."""
+def _leads(answer: str) -> None:
+    """The site's name leads to ``answer``, which HQ wrote and serves nothing at it."""
 
     from hq.domains.control_plane.models import ManagedResource
 
-    rewrite = {"domain": SITE, "answer": LAN}
-    ManagedResource.objects.create(key="monitor-dns", kind="adguard.rewrite", spec=rewrite)
-    amend("adguard.rewrite", {"connection_ref": ADGUARD, **rewrite})
+    rewrite = {"domain": SITE, "answer": answer}
+    ManagedResource.objects.update_or_create(key="monitor-dns", defaults={"kind": "adguard.rewrite", "spec": rewrite})
+    amend("adguard.rewrite", {"connection_ref": ADGUARD, **rewrite}, change=lambda _record: None, domain=SITE)
 
 
 def _edge(change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:

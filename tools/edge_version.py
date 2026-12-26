@@ -3,8 +3,7 @@
 A push to main releases the receiver under the version it prints, once
 (``.github/workflows/hq-edge.yml``), so code that changed under a released
 version would reach no server. Its code is the packages of this module its
-binary is built from and the files released beside it. ``controller/api`` is
-left out: it embeds HQ's whole contract, which changes for every provider."""
+binary is built from and the files released beside it."""
 
 import re
 import subprocess
@@ -14,7 +13,6 @@ from pathlib import Path
 from tools.gate.forks import ROOT, answered, merge_base, released_fork
 
 EDGE = "controller/edge/edge.go"
-_CONTRACT = "controller/api"
 _VERSION = re.compile(r'^const Version = "(\d+)"$', re.MULTILINE)
 
 
@@ -25,7 +23,7 @@ def sources() -> list[str]:
         ["go", "list", "-deps", "-f", "{{with .Module}}{{if .Main}}{{$.Dir}}{{end}}{{end}}", "./controller/cmd/hq-edge"],
         cwd=ROOT, capture_output=True, text=True, check=True,
     )  # fmt: skip
-    folders = {Path(each).relative_to(ROOT.resolve()).as_posix() for each in built.stdout.split()} - {_CONTRACT}
+    folders = {Path(each).relative_to(ROOT.resolve()).as_posix() for each in built.stdout.split()}
     return [f":(glob){folder}/*.go" for folder in sorted(folders)] + ["deploy/targets/severino-hq-edge-*"]
 
 

@@ -26,7 +26,7 @@ from hq.platform.core.testing import READER, claimed, connection, declare, manag
 from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.cloudflare import _dns_record_readout
 from ..providers import validate_spec
-from .certificate_cases import certificate_spec
+from .certificate_cases import certificate_spec, declare_targets
 
 ON_BOX = {"host": "example-box", "host_address": "192.0.2.10", "connection_ref": "example-portainer"}
 MARK = "Mark as intended"
@@ -68,10 +68,15 @@ class CertificatePageTests(TestCase):
         self.assertIn("attachment", download["Content-Disposition"])
 
     def test_a_server_whose_caddy_is_not_running_is_named_as_not_serving_yet(self):
-        self.resource.status = certificate_served(not_running=["example-edge"])
+        managing_everything()
+        declare_targets()
+        self.resource.status = certificate_served(not_running=["edge-caddy"])
         self.resource.save(update_fields=("status",))
 
-        self.assertIn("example-edge", text(self.page()))
+        self.assertIn("edge-caddy", text(self.page()))
+        # Nor as checked at its name, where something else may answer.
+        read = get_resource(INFRASTRUCTURE, self.resource.key, principal=READER)
+        self.assertEqual(set(read["checked"]), {"a-shared-host"})
 
     def test_history_names_each_consumer_that_serves_another_certificate_and_none_that_gave_no_answer(self):
         served = {"consumer": "caddy", "domain": "hq.example.test", "fingerprint_sha256": "observed"}

@@ -115,7 +115,7 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
             "ROLE",
             label="role",
             optional=True,
-            holds="What HQ does there: caddy on a server whose Caddy HQ manages, which needs manages set too, "
+            holds="What HQ does there: caddy on a server whose Caddy HQ manages, "
             "or runner for a login playbooks run through.",
         ),
         Setting(
@@ -126,6 +126,10 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
     ),
     # A transport is a way in to a machine; what is read through it says so.
     default_provider="ssh",
+    reaches="On a server HQ gives certificates or sites, the login is held to the receiver's operations. "
+    "Anywhere else it reaches the whole account, since SSH offers nothing narrower.",
+    manages="Needed with the role caddy, else optional.",
+    guide=("Connecting a Caddy server", "Deployment.md", "connecting-a-caddy-server"),
 )
 
 # A connection's name, as its vault item gives it and the renderer files it: a

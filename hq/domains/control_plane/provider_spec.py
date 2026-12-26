@@ -133,12 +133,18 @@ class ConnectionShape:
     A vault item names its shape. The renderer projects the item into these
     settings, and the controller is handed them as one typed value.
     ``default_provider`` is the provider of an item that names none; without
-    it, such an item is for the provider its ``env_prefix`` spells.
+    it, such an item is for the provider its ``env_prefix`` spells. A setup
+    guide says what the credential ``reaches`` where that is not the whole
+    account, whether the item ``manages``, and links ``guide``, what else the
+    other end needs: its name, one of HQ's docs and the section.
     """
 
     name: str
     settings: tuple[Setting, ...]
     default_provider: str = ""
+    reaches: str = ""
+    manages: str = "Optional."
+    guide: tuple[str, str, str] | None = None
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9_]*", self.name):

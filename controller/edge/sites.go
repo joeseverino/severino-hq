@@ -26,7 +26,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
@@ -171,19 +170,13 @@ func (s Site) Lines() []string {
 	return []string{"# " + s.Note, s.String()}
 }
 
-// The one form each part of a line has. An upstream is a port, so no line
-// reaches another machine, a Unix socket, another scheme or a path. A note
-// holds no brace, since Caddy replaces {$VAR} before it knows a comment.
-var (
-	siteName     = api.MustPattern("CaddySiteName")
-	siteSnippet  = api.MustPattern("CaddySnippet")
-	siteUpstream = api.MustPattern("CaddySiteUpstream")
-	siteNote     = api.MustPattern("CaddySiteNote")
-)
-
 // Holds is whether a sites.caddy may hold the site: each part is what its one
-// form admits, so none ends its line and starts another. A name is in the one
-// spelling it is compared by.
+// form admits (contract.gen.go), so none ends its line and starts another. An
+// upstream is a port, so no line reaches another machine, a Unix socket,
+// another scheme or a path. A note holds no brace, since Caddy replaces {$VAR}
+// before it knows a comment. A name is in the one spelling it is compared by.
+//
+//go:generate yq --input-format json --output-format yaml --split-exp "\"contract.gen.go\"" --from-file contract.yq ../api/hq-controller.openapi.json
 func (s Site) Holds() bool {
 	return siteName.MatchString(s.Name) && s.Name == strings.ToLower(strings.TrimSuffix(s.Name, ".")) && siteSnippet.MatchString(s.Snippet) &&
 		siteUpstream.MatchString(s.Upstream) && siteNote.MatchString(s.Note)
@@ -269,10 +262,9 @@ type source struct {
 }
 
 var (
-	repositoryShape = api.MustPattern("Repository")
-	folderShape     = regexp.MustCompile(`^[a-z0-9-]+(/[a-z0-9-]+)*$`)
-	objectShape     = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	tokenShape      = regexp.MustCompile(`^[\x21-\x7e]{1,512}$`)
+	folderShape = regexp.MustCompile(`^[a-z0-9-]+(/[a-z0-9-]+)*$`)
+	objectShape = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	tokenShape  = regexp.MustCompile(`^[\x21-\x7e]{1,512}$`)
 )
 
 func (r Receiver) source() (source, error) {
@@ -393,7 +385,8 @@ func (r Receiver) standing() (stood pair, err error) {
 func (r Receiver) mark() string { return r.Caddyfile + ".replaced" }
 
 // restore puts back what a run replaced and was cut off before it judged, so
-// what stands was always judged.
+// what stands was always judged. Files Caddy does not load, or a Caddy that is
+// stopped, stop nothing: the mark stays, and what is asked next goes on.
 func (r Receiver) restore(ctx context.Context) error {
 	data, err := standing(r.mark())
 	if err != nil || data == nil {
@@ -406,10 +399,17 @@ func (r Receiver) restore(ctx context.Context) error {
 	if err := r.put(r.files(stood)...); err != nil {
 		return err
 	}
+	_ = r.settled(ctx)
+	return ctx.Err()
+}
+
+// settled has Caddy load installed files that were judged, and takes the mark
+// away once it runs them.
+func (r Receiver) settled(ctx context.Context) error {
 	if err := r.reload(ctx); err != nil {
-		return refuse("The files a load cut off had replaced were put back, and %v.", err)
+		return err
 	}
-	return os.Remove(r.mark())
+	return r.install(installation{path: r.mark()})
 }
 
 // toHead judges the default branch's commit, and loads it where it differs
@@ -434,9 +434,6 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, answer *SitesA
 	}
 	if !state.Running {
 		return refuse("Caddy is not running on this server.")
-	}
-	if err := r.restore(ctx); err != nil {
-		return err
 	}
 	stood, err := r.standing()
 	if err != nil {
@@ -481,7 +478,7 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, answer *SitesA
 	if err != nil {
 		return err
 	}
-	if err := r.reload(ctx); err != nil {
+	if err := r.settled(ctx); err != nil {
 		return err
 	}
 	return r.judge(ctx, hosts, nil, asked.Must, answer)
@@ -521,8 +518,7 @@ func (r Receiver) load(ctx context.Context, must string, stood, next pair, sites
 	if err != nil {
 		return err
 	}
-	unmarked := installation{path: r.mark()}
-	if err := r.exchange(ctx, append(r.files(stood), unmarked), append([]installation{r.file(r.mark(), replaced)}, r.files(next)...), func() error {
+	if err := r.exchange(ctx, r.files(stood), append([]installation{r.file(r.mark(), replaced)}, r.files(next)...), func() error {
 		if err := r.take(ctx, judged); err != nil {
 			return err
 		}
@@ -531,7 +527,7 @@ func (r Receiver) load(ctx context.Context, must string, stood, next pair, sites
 		return err
 	}
 	answer.Changed = true
-	return r.install(unmarked)
+	return r.install(installation{path: r.mark()})
 }
 
 // judge asks every name of the files Caddy has just loaded, into answer, and

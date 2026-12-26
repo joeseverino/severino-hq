@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Final
 
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 
 from hq.domains.control_plane.models import UNENDED, OperationRequest, OperationState
 from hq.domains.control_plane.names import normalized_hostname
@@ -376,9 +376,10 @@ class Behind:
             return cls(server)
         if (stopped := server.stopped) is not None:
             return cls(server, *stopped, server.fault)
-        last = (
-            _asks(server).filter(state__in=_ENDED).select_related("lease", "instance").order_by("-completed_at").first()
-        )
+        # A load someone cancelled is one that has not loaded, and waits as one that failed does.
+        unloaded = Q(state=OperationState.FAILED) | Q(state=OperationState.CANCELLED, instance__key=server.name)
+        ended_asks = _asks(server).filter(Q(state=OperationState.SUCCEEDED) | unloaded)
+        last = ended_asks.select_related("lease", "instance").order_by("-completed_at").first()
         said, at = status_of(last), last.completed_at if last else None
         # Each side by the newer of its reading and what the last ask was told.
         held, holds = server.files, server.caddy.installed if server.caddy else None
@@ -398,7 +399,7 @@ class Behind:
             return cls(server, last=last, again=at)
         if said.waits_for:
             return cls(server, Reason.WAITS, last=last)
-        failed = _asks(server).filter(state=OperationState.FAILED)
+        failed = _asks(server).filter(unloaded)
         if (
             stood := _asks(server).filter(state=OperationState.SUCCEEDED).order_by("-completed_at").first()
         ) is not None:

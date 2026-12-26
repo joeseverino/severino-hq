@@ -361,7 +361,7 @@
           },
           "role": {
             "default": "",
-            "description": "What HQ does there: caddy on a server whose Caddy HQ manages, which needs manages set too, or runner for a login playbooks run through.",
+            "description": "What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through.",
             "type": "string",
             "x-go-name": "Role",
             "x-oapi-codegen-extra-tags": {

@@ -1166,9 +1166,23 @@ What the server trusts is its administrator and this repository's main, as
 GitHub attests it. The controller's key reaches only the receiver's operations,
 so no deploy can replace the receiver.
 
-A server can be connected and given its certificate before its Caddy first
-starts: the receiver says Caddy is not running, and a deploy installs the pair
-and reloads nothing.
+### Connecting a Caddy server
+
+1. Give its Caddy a Docker container named `caddy`, with two folders of the
+   server mounted: `/opt/apps/caddy/front-door` at `/etc/caddy`, and
+   `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
+   `privkey.pem`. It need not have started yet.
+2. [Install the receiver](#installing-the-receiver) and set up its login.
+3. Store the connection as [Connections](Connections.md#ssh) says.
+4. Under Infrastructure, add a **Certificate target** of the type Caddy that
+   names the connection, the server and the certificate.
+5. Edit the certificate and add the target to **Install it on**. A server is
+   given a certificate only once it is there, and is given it as that change is
+   saved.
+
+Until Caddy starts, a deploy installs the pair and reloads nothing, and the
+certificate's page names the server under "Not serving yet". Once it has
+started, **Apply HQ's config** on that page checks it at once.
 
 ### Sites from git
 
@@ -1218,8 +1232,8 @@ server read the default branch for itself. Where git holds the site another way
 by then, nothing is written and the run says so. One change of a name is made
 at a time, and what a change leaves out (a snippet, a note) stays as git has it.
 
-The server installs both files in `/opt/apps/caddy/front-door`, which Caddy's
-container mounts at `/etc/caddy`, reloads Caddy and asks every name through it,
+The server installs both files in `/opt/apps/caddy/front-door`,
+reloads Caddy and asks every name through it,
 those of the `Caddyfile` as well. A name that stops answering, or the site the
 change is of where it never does, puts the old files back, and HQ then takes the
 change out of git by a merge that names the site that did not answer. Another

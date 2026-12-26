@@ -1682,17 +1682,20 @@ against its names and key. `fullchain.pem` and `privkey.pem` are written beside
 old pair or the new one.
 
 A certificate goes to Caddy servers and cPanel accounts, and its facts to
-1Password. The controller asks each Caddy server for the pair it holds, and
-gives the certificate to each that holds another, none, or a chain and key that
-do not match. What answers at a server's names never stands in for that, since
-another proxy may still answer there. A server that holds the certificate is
-given it again only where its running Caddy serves another, which reloads it.
+1Password. The controller first asks each Caddy server whether its Caddy runs
+and which pair it holds, and gives the certificate to each that holds another,
+none, or a chain and key that do not match. What answers at a server's names
+never stands in for either, since another proxy may still answer there. A server
+that holds the certificate is given it again only where its running Caddy serves
+another, which reloads it. One whose receiver is older than HQ needs is given
+none, and the error says which release to install.
 
 Each place stands alone. One that cannot be asked, refuses the certificate or
 does not come to serve it is put back to the pair it held and named in the
 certificate's status, as degraded, and the others keep the certificate. HQ
-offers it there again on each later pass, from the saved certificate, so one
-place out of reach neither stops a renewal nor has another issued. A deploy
+offers it there again at once, then at least every 12 hours, as the certificate
+falls due to be checked. It offers the saved certificate, so one place out of
+reach neither stops a renewal nor has another issued. A deploy
 fails only where no place has the certificate, and none is issued where no place
 can be asked.
 
@@ -2664,11 +2667,11 @@ never a project's `ansible.cfg`, and every plugin and module path is pinned
 to a directory that does not exist; roles come from the project's `roles/`.
 Collections come from one directory of the worker's own Python environment
 (`ansible.COLLECTIONS`), never a home directory or Python's path. The image
-installs there the collections `hq_runner/collections.yml` pins, each to one
-release, in ansible-galaxy's requirements format: its runner-build stage runs
-`ansible-galaxy collection install -r` on that file, which checks each archive
-against the SHA-256 Galaxy publishes, as AWX bakes collections into its
-execution environment. So the image's signature and SBOM cover them, and a run
+installs there the collections `hq_runner/collections.yml` pins, each to the tag
+of one release in its own repository, in ansible-galaxy's requirements format:
+its runner-build stage runs `ansible-galaxy collection install -r` on that file,
+as AWX bakes collections into its execution environment, and no build waits on
+Galaxy. So the image's signature and SBOM cover them, and a run
 fetches nothing. Renovate's ansible-galaxy manager moves each pin, and the
 smoke holds what is installed to the file.
 What Ansible loads from beside a playbook or inside a role, no setting turns

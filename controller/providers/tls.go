@@ -111,7 +111,8 @@ type placement struct {
 	// previous is that certificate, what the consumer is put back to; nil
 	// where HQ can read no key for it.
 	previous *heldPair
-	// waits is that it holds the certificate and its Caddy is not running.
+	// waits is that its Caddy is not running, so it serves nothing it holds,
+	// whatever answers at its names.
 	waits bool
 	// failed is why it does not have the certificate, and missed that it
 	// could not be asked what it holds.
@@ -130,10 +131,7 @@ func (r *Registry) placements(ctx context.Context, consumers []runtime.TLSConsum
 		at := placement{TLSConsumer: consumer}
 		switch consumer.Kind {
 		case runtime.TLSConsumerKindCaddy:
-			var err error
-			if at.previous, at.holds, err = r.caddySnapshot(ctx, consumer); err != nil {
-				r.unasked(&at, err)
-			}
+			r.askCaddy(ctx, &at)
 			pairs[at.holds] = at.previous
 		case runtime.TLSConsumerKindCPanel:
 			if at.sites, at.failed = r.cpanelSitesFor(ctx, consumer); at.failed == nil {
@@ -148,8 +146,25 @@ func (r *Registry) placements(ctx context.Context, consumers []runtime.TLSConsum
 	return placed
 }
 
-// unasked records that a Caddy server did not say what it holds.
-func (r *Registry) unasked(at *placement, err error) {
+// askCaddy asks a Caddy server of itself, once, for all a deploy goes by:
+// whether its receiver is new enough to be given a certificate, whether its
+// Caddy runs, and the pair it holds.
+func (r *Registry) askCaddy(ctx context.Context, at *placement) {
+	raw, err := r.Commands.SSH(ctx, at.ConnectionRef, edge.OperationPreflight, nil)
+	if err == nil {
+		// A receiver too old to answer prints nothing, which names no version.
+		var caddy edge.Caddy
+		_ = json.Unmarshal(raw, &caddy)
+		if update := outdated(caddy.Version); update != "" {
+			at.failed = &ProviderError{Message: at.Name + "'s receiver is older than HQ needs: " + update}
+			return
+		}
+		at.waits = !caddy.Running
+		at.previous, at.holds, err = r.caddySnapshot(ctx, at.TLSConsumer)
+	}
+	if err == nil {
+		return
+	}
 	at.failed = fmt.Errorf("%s could not be asked: %w", at.Name, err)
 	at.missed = &runtime.TLSUnreachable{Consumer: at.Name, Reason: err.Error()}
 	if target, err := r.Supplied.SSH(at.ConnectionRef); err == nil {
@@ -176,26 +191,14 @@ func (r *Registry) caddySnapshot(ctx context.Context, caddy runtime.TLSConsumer)
 	return &heldPair{fullchain, privateKey}, fingerprint, nil
 }
 
-// caddyLags is whether a Caddy server that holds the certificate runs and
-// serves another, which installing it again reloads. Whatever answers at the
-// names of one that is not running is not that Caddy, so it waits.
-func (r *Registry) caddyLags(ctx context.Context, at *placement, expected string) bool {
-	only := []runtime.TLSConsumer{at.TLSConsumer}
-	status := r.servedTLS(ctx, only)
-	if len(unserved(only, status, expected)) == 0 {
+// lags is whether a running Caddy that holds the certificate serves another,
+// which installing it again reloads.
+func (r *Registry) lags(ctx context.Context, at placement, expected string) bool {
+	if at.Kind != runtime.TLSConsumerKindCaddy || at.waits {
 		return false
 	}
-	var caddy edge.Caddy
-	raw, err := r.Commands.SSH(ctx, at.ConnectionRef, edge.OperationPreflight, nil)
-	if err == nil {
-		err = json.Unmarshal(raw, &caddy)
-	}
-	if err != nil {
-		r.unasked(at, err)
-		return false
-	}
-	at.waits = !caddy.Running
-	return caddy.Running && slices.ContainsFunc(status.Consumers, func(item runtime.TLSObservation) bool { return item.FingerprintSha256 != expected })
+	readings, _ := r.readTLSConsumer(ctx, at.TLSConsumer)
+	return slices.ContainsFunc(readings, func(item tlsReading) bool { return item.FingerprintSha256 != expected })
 }
 
 // servedAlike is the fingerprint of the one certificate a consumer serves at
@@ -230,8 +233,8 @@ func (r *Registry) install(ctx context.Context, at placement, pair heldPair) (bo
 			return false, err
 		}
 		var deployed edge.Deployed
-		if err := json.Unmarshal(raw, &deployed); err != nil || deployed.Version == "" {
-			return false, &ProviderError{Message: "the receiver's answer was unreadable; update the receiver there", Err: err}
+		if err := json.Unmarshal(raw, &deployed); err != nil {
+			return false, &ProviderError{Message: "the receiver's answer was unreadable", Err: err}
 		}
 		return deployed.Reloaded, nil
 	}
@@ -277,18 +280,16 @@ func (r *Registry) deliver(ctx context.Context, spec runtime.TLSCertificateSpec,
 	changed, given := false, []runtime.TLSConsumer{}
 	for i := range placed {
 		at := &placed[i]
-		if at.failed != nil || at.holds == expected && (at.Kind != runtime.TLSConsumerKindCaddy || !r.caddyLags(ctx, at, expected)) {
+		if at.failed != nil || at.holds == expected && !r.lags(ctx, *at, expected) {
 			continue
 		}
-		running, err := r.install(ctx, *at, pair)
-		switch {
-		case err != nil:
+		took, err := r.install(ctx, *at, pair)
+		if err != nil {
 			at.failed = r.putBack(ctx, *at, err)
 			continue
-		case running:
+		}
+		if at.waits = !took; took {
 			given = append(given, at.TLSConsumer)
-		default:
-			at.waits = true
 		}
 		changed = true
 	}
@@ -348,7 +349,7 @@ func (r *Registry) deliver(ctx context.Context, spec runtime.TLSCertificateSpec,
 		detail := "Not in place everywhere: " + strings.Join(lacking, "; ")
 		return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "NotEverywhere", detail)}, Message: detail}, nil
 	case len(waiting) > 0:
-		detail := "Installed. Caddy is not running on " + strings.Join(waiting, ", ") + ", so nothing is served there yet."
+		detail := "Installed. Caddy is not running on " + strings.Join(waiting, ", ") + ", which serves it once it starts."
 		return result(changed, status, reason, detail, detail), nil
 	case !changed:
 		return result(false, status, "Verified", servedEverywhere, "Every site already serves this certificate."), nil

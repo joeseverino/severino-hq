@@ -229,7 +229,8 @@ def form_payload(form: BaseForm, spec: CapabilitySpec, *, pressed: bool = False)
     a value, is left out, as a caller leaves it out: it takes its default, or
     an update keeps it. So is one the command cannot hold empty (an amount). A
     form ``pressed`` posts only what its control sends, so a field that leaves
-    out is no blank.
+    out is no blank, and one it names as blank is sent as blank, as its page
+    showed it.
 
     A field the command does not take is left out when it holds what the form
     was drawn with, and refused when it changed, since its value would be lost.
@@ -257,9 +258,9 @@ def form_payload(form: BaseForm, spec: CapabilitySpec, *, pressed: bool = False)
         for name, asked, nullable in children:
             path = f"{within}{name}"
             value = filled(f"{path}{INSIDE}", nested[path]) if path in nested else _as_sent(form.cleaned_data.get(path))
-            if value in _BLANK and not asked and not (path in held if path in form.fields else made):
+            if value in _BLANK and not (asked or pressed or (path in held if path in form.fields else made)):
                 continue
-            if value == "" and nullable:
+            if value == "" and nullable and not pressed:
                 value = None
             if value is not None or nullable:
                 found[name] = value

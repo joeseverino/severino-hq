@@ -262,24 +262,24 @@ def _pending(operation: OperationRequest) -> dict[str, Any]:
 
 
 def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple[bool, str, str]:
+    # No sweep reads it, so the reconcile is what reads it again, once for
+    # each time it was last read, whatever else it is asked for.
+    row = rechecks.get((resource.kind, resource.key))
+    again = f"recheck-{iso(row.tried_at)}" if row and row.tried_at else ""
     if (held := served(resource)) and held.not_after and certificate_expires(resource) is None:
-        return True, "Automatic: the certificate's expiry could not be read.", "invalid-expiry"
+        return True, "Automatic: the certificate's expiry could not be read.", again or "invalid-expiry"
     if resource.applied is Applied.BEHIND:
-        return True, "Automatic: HQ's config for it changed.", "generation"
-    problems = holding(resource.conditions, *PROBLEMS)
-    if problems:
+        return True, "Automatic: HQ's config for it changed.", again or "generation"
+    if problems := holding(resource.conditions, *PROBLEMS):
         # Keyed on what drifted, so a new difference is new work the same day
-        # and the same one is acted on once.
+        # and the same one is acted on once until it is due to be read again.
         said = "|".join(str(item.get("message", "")) for item in problems)
         digest = hashlib.sha256(said.encode()).hexdigest()[:16]
-        return True, "Automatic: it was changed outside HQ.", f"drift-{digest}"
-    # No sweep reads it, so the reconcile is what reads it again, once for each time it was last read.
-    if (row := rechecks.get((resource.kind, resource.key))) is not None:
-        why = (
-            "Automatic: an event said it changed." if row.asked_at else "Automatic: HQ checks it again on its schedule."
-        )
-        return True, why, f"recheck-{iso(row.tried_at)}"
-    return False, "", ""
+        return True, "Automatic: it was changed outside HQ.", again or f"drift-{digest}"
+    if row is None:
+        return False, "", ""
+    why = "Automatic: an event said it changed." if row.asked_at else "Automatic: HQ checks it again on its schedule."
+    return True, why, again or "recheck"
 
 
 def _automatic_renewal(resource: ManagedResource, now) -> tuple[bool, str, str]:

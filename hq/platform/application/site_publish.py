@@ -16,6 +16,7 @@ from functools import partial
 from typing import Annotated, Any, Final, cast
 
 from django.db import transaction
+from django.utils import timezone
 from pydantic import Field, StringConstraints
 
 from hq.domains.control_plane.models import OperationRequest
@@ -384,7 +385,8 @@ def _input(
 def site_answers(operation: OperationRequest) -> dict[str, Any]:
     """Once a publish ended, read again what it changed. Once its server
     applied what git holds, have each name lead where it is served, and ask
-    again for each change that waited on that."""
+    again for each change that waited on that. The name it was to settle is
+    ``left`` where it was moved to since."""
 
     if operation.completed_at is None:
         return {}
@@ -394,9 +396,20 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     server = site_servers().get(names["server"])
     if server is None or not status_of(operation).applied:
         return {}
-    named = _named(operation, names, server)
+    left = _moved_since(names, server)
+    named = _named(operation, {**names, "answer": "", "name": ""} if left else names, server)
     _go_on(server)
-    return {"names": [str(each.pk) for each in named]}
+    return {"names": [str(each.pk) for each in named], "left": left}
+
+
+def _moved_since(names: Mapping[str, str], server: SiteServer) -> str:
+    """Where the name a change was to settle leads, once that is not the
+    change's to touch: one it takes away leads to another server, or one it
+    writes is neither where the change saw it nor where it is to be."""
+
+    found = resolves(names["hostname"], server)
+    its = (found.now,) if names["name"] else (names["led"], names["answer"] or found.was)
+    return "" if found.was in ("", *its) else found.was
 
 
 def _named(operation: OperationRequest, names: Mapping[str, str], server: SiteServer) -> list[OperationRequest]:
@@ -442,13 +455,22 @@ class ApproveCaddyfileCommand(OperationCommand):
     ] = field(kw_only=True)
 
 
-def waits_on(named: Mapping[str, Any]) -> OperationRequest | None:
-    """The work that waits first for the Caddyfile ``named`` names by its server and content."""
+def waiting(server: str) -> Any:
+    """The change its approval is asked under where ``server`` waits for one,
+    None where it waits for none: the one judged last, whose difference is
+    the whole of what an approval loads. The others follow it (``_go_on``)."""
 
     spec = sequences.named(WORKFLOW)
     each_open = spec.now().values() if spec is not None else ()
-    waits = (each.work for each in each_open if each.waits_for == named.get("caddyfile"))
-    return next((work for work in waits if (work.input or {})["server"] == named.get("server")), None)
+    waits = (each for each in each_open if each.waits_for and each.names["server"] == server)
+    return max(waits, key=lambda each: each.work.completed_at or timezone.now(), default=None)
+
+
+def waits_on(named: Mapping[str, Any]) -> OperationRequest | None:
+    """The work that waits for the Caddyfile ``named`` names by its server and content."""
+
+    waits = waiting(str(named.get("server")))
+    return waits.work if waits is not None and waits.waits_for == named.get("caddyfile") else None
 
 
 def _whole(work: OperationRequest, *, approved: str = "") -> tuple[Mapping[str, str], PublishInput, Flow]:

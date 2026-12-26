@@ -43,7 +43,7 @@ Store it as an API Credential item:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `cloudflare-api` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `cloudflare-api` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `api_token` | The shape HQ reads the item as. |
 | `env_prefix` | `CLOUDFLARE_API` | Says which service it is for. |
 | `credential` | the secret | The item's own credential field. |
@@ -62,7 +62,7 @@ Store it as an API Credential item:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `portainer` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `portainer` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `api_token` | The shape HQ reads the item as. |
 | `env_prefix` | `PORTAINER` | Says which service it is for. |
 | `credential` | the secret | The item's own credential field. |
@@ -96,7 +96,7 @@ Store it as an API Credential item:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `tailscale` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `tailscale` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `oauth_client` | The shape HQ reads the item as. |
 | `env_prefix` | `TAILSCALE` | Says which service it is for. |
 | `username` | yours | The item's own username field. |
@@ -107,15 +107,17 @@ Store it as an API Credential item:
 
 Proxy hosts and certificates on your machines, and which of their ports answer.
 
-An SSH key made in 1Password, its public half in the machine's authorized_keys. [Setup page](https://developer.1password.com/docs/ssh/manage-keys/)
+An SSH key made in 1Password for HQ alone, its public half in the machine's authorized_keys. A server HQ gives certificates or sites takes it as its forced-command line, never as a plain key. [Setup page](https://developer.1password.com/docs/ssh/manage-keys/)
 
-This credential reaches the whole account, since SSH offers nothing narrower. Make one for HQ alone.
+On a server HQ gives certificates or sites, the login is held to the receiver's operations. Anywhere else it reaches the whole account, since SSH offers nothing narrower.
+
+[Connecting a Caddy server](Deployment.md#connecting-a-caddy-server)
 
 Store it as an item of any type:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `ssh` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `ssh` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `ssh_transport` | The shape HQ reads the item as. |
 | `env_prefix` | `SSH` | Says which service it is for. |
 | `host` | yours | The machine's address, or a name the controller's machine resolves. |
@@ -124,9 +126,9 @@ Store it as an item of any type:
 | `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
 | `port` | yours | The port its SSH answers on, such as 22. |
 | `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
-| `role` | yours | What HQ does there: caddy on a server whose Caddy HQ manages, which needs manages set too, or runner for a login playbooks run through. Optional. |
+| `role` | yours | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
 | `user` | yours | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
-| `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
+| `manages` | `1` | Needed with the role caddy, else optional. Lets HQ make changes through it, not only read. |
 
 ## AdGuard Home
 
@@ -140,7 +142,7 @@ Store it as a Login item:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `adguard` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `adguard` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `login` | The shape HQ reads the item as. |
 | `env_prefix` | `ADGUARD` | Says which service it is for. |
 | `password` | the secret | The item's own password field. |
@@ -181,7 +183,7 @@ Store it as an item of any type:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `github-app` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `github-app` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `github_app` | The shape HQ reads the item as. |
 | `env_prefix` | `GITHUB_APP` | Says which service it is for. |
 | `app_id` | yours | A field labeled app_id. |
@@ -199,7 +201,7 @@ Store it as an API Credential item:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `onepassword` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `onepassword` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `service_account` | The shape HQ reads the item as. |
 | `env_prefix` | `ONEPASSWORD` | Says which service it is for. |
 | `credential` | the secret | The item's own credential field. |
@@ -217,7 +219,7 @@ Store it as an item of any type:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `acme` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `acme` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `acme` | The shape HQ reads the item as. |
 | `env_prefix` | `ACME` | Says which service it is for. |
 | `website` | yours | A field labeled website. |
@@ -238,7 +240,7 @@ Store it as an API Credential item:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `r2` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `r2` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `s3_bucket` | The shape HQ reads the item as. |
 | `env_prefix` | `R2` | Says which service it is for. |
 | `username` | yours | The item's own username field. |
@@ -257,7 +259,7 @@ Store it as an API Credential item:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `cloudflare-events` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `cloudflare-events` | A name no other connection has; how HQ refers to this one. |
 | `projection` | `api_token` | The shape HQ reads the item as. |
 | `env_prefix` | `CLOUDFLARE_EVENTS` | Says which service it is for. |
 | `credential` | the secret | The item's own credential field. |

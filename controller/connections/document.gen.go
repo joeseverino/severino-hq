@@ -110,7 +110,7 @@ type SSHTransport struct {
 	// Profile The privilege profile a runner transport's login is: read, or a procedure's privilege.
 	Profile string `json:"profile,omitempty" setting:"PROFILE"`
 
-	// Role What HQ does there: caddy on a server whose Caddy HQ manages, which needs manages set too, or runner for a login playbooks run through.
+	// Role What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through.
 	Role string `json:"role,omitempty" setting:"ROLE"`
 
 	// User The account to sign in as: hq-controller on a server HQ gives certificates and sites.

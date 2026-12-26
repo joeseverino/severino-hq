@@ -165,8 +165,8 @@ func (s *server) program(c hosttest.Call) error {
 	case c.Is("docker exec -i caddy tar -x -C /tmp"):
 		s.candidate = c.Given()
 		return nil
-	case c.Line == asksState:
-		return c.Says("4c01db0b339c\n")
+	case c.Line == asksState || s.stopped:
+		return s.answer(c)
 	case !c.Is("docker exec caddy caddy "):
 		s.t.Errorf("ran %s", c.Line)
 		return nil
@@ -348,25 +348,64 @@ func (s *server) installed() *Files {
 }
 
 // Files a run installed and never judged are told of by no reading and served
-// by no later run: the ones they replaced come back first.
+// by no later run: whichever takes the lock first puts back the ones they
+// replaced, and they are told of again once Caddy runs them.
 func TestFilesNobodyJudgedAreNotServed(t *testing.T) {
 	t.Parallel()
-	s := newServer(t)
-	want := s.stands()
-	replaced, _ := json.Marshal(pair{[]byte(reviewed), []byte(photos)})
+	const note = "notes.example.com"
+	stood := [2]string{reviewed, photos}
+	fresh := issue(t, "new.example.test", now.Add(24*time.Hour))
+	for name, c := range map[string]struct {
+		change  func(*server)
+		deploys bool
+		outcome string
+		holds   [2]string
+		told    bool
+	}{
+		"asked again":                    {nil, false, SitesRefused, stood, true},
+		"a certificate delivered first":  {nil, true, "", stood, true},
+		"Caddy stopped by them":          {func(s *server) { s.stopped = true }, false, SitesFailed, stood, false},
+		"put back and not loaded either": {func(s *server) { s.breaks["reload"] = "busy" }, false, SitesFailed, stood, false},
+		"what they replaced loads no more": {func(s *server) {
+			s.sites = photos
+			s.cutOff(moved, photos)
+		}, false, SitesApplied, stood, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newServer(t)
+			s.write(SitesName, photos+notes)
+			s.running[1], s.sites, s.down, s.must = photos+notes, photos+notes, []string{"8080"}, note
+			s.cutOff(stood[0], stood[1])
+			if c.change != nil {
+				c.change(s)
+			}
+			if held := s.installed(); held != nil {
+				t.Errorf("says it holds %v", held)
+			}
+			var answer SitesAnswer
+			var code int
+			var said string
+			if c.deploys {
+				code, _, said = s.run(fresh.bundle(), OperationDeploy)
+			} else {
+				code, answer, said = s.apply(t.Context(), sitesRequest(blob([]byte(reviewed)), map[bool]string{false: s.must}[c.outcome == SitesApplied]))
+			}
+			if code != 0 || answer.Outcome != c.outcome || [2]string{s.read(s.Caddyfile), s.read(s.SitesFile)} != c.holds || c.told != (s.running == c.holds) {
+				t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
+			}
+			if held := s.installed(); (held != nil) != c.told || held != nil && *held != named(c.holds[0], c.holds[1]) {
+				t.Errorf("says it holds %v", held)
+			}
+		})
+	}
+}
+
+// cutOff leaves the server as a run does that was cut off before it judged
+// the files that replaced these.
+func (s *server) cutOff(caddyfile, sites string) {
+	replaced, _ := json.Marshal(pair{[]byte(caddyfile), []byte(sites)})
 	s.write(CaddyfileName+".replaced", string(replaced))
-	s.write(SitesName, photos+notes)
-	s.running[1], s.sites, s.down, s.must = photos+notes, photos+notes, []string{"8080"}, "notes.example.com"
-	if held := s.installed(); held != nil {
-		t.Errorf("says it holds %v", held)
-	}
-	code, answer, said := s.apply(t.Context(), sitesRequest("", s.must))
-	if code != 0 || answer.Outcome != SitesRefused || !maps.Equal(s.stands(), want) || s.running[1] != photos {
-		t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
-	}
-	if held := s.installed(); held == nil || *held != named(reviewed, photos) {
-		t.Errorf("says it holds %v", held)
-	}
 }
 
 // A site's line takes a name and a port, and imports what stands above it, as
@@ -400,6 +439,22 @@ func TestAStoppedRunLeavesNothingHalfDone(t *testing.T) {
 	s.loaded = stop
 	if code, answer, said := s.apply(ctx, sitesRequest(blob([]byte(newer)), "")); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [2]string{reviewed, photos} {
 		t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
+	}
+}
+
+// Files put back that Caddy has yet to run are told of once it does.
+func TestFilesPutBackAreHeldOnceCaddyRunsThem(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	s.sites, s.down, s.must = photos+notes, []string{"8080"}, "notes.example.com"
+	s.loaded = func() { s.breaks["reload"] = "busy" }
+	for _, runs := range []string{photos + notes, photos} {
+		_, answer, said := s.apply(t.Context(), sitesRequest("", s.must))
+		if held := s.installed(); answer.Outcome == SitesApplied || s.read(s.SitesFile) != photos || s.running[1] != runs || (held != nil) != (runs == photos) {
+			t.Errorf("answered %+v, says it holds %v and runs %q: %s", answer, held, s.running[1], said)
+		}
+		delete(s.breaks, "reload")
+		s.loaded = func() {}
 	}
 }
 

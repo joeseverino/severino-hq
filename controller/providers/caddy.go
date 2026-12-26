@@ -31,6 +31,15 @@ const (
 // receiverNeeded is edge.Needed as a number to compare one with.
 var receiverNeeded, _ = strconv.Atoi(edge.Needed)
 
+// outdated is what to do about a receiver of version, "" where it is new
+// enough. One that says none is older than those that do.
+func outdated(version string) string {
+	if runs, _ := strconv.Atoi(version); runs < receiverNeeded {
+		return edge.Redeploy
+	}
+	return ""
+}
+
 // caddyConfig is the part of a receiver's routes answer a reading needs: its
 // version, whether Caddy runs, the files installed, and Caddy's JSON config,
 // which is there while it does.
@@ -113,10 +122,7 @@ func (r *Registry) caddyConfig(ctx context.Context, ref string) (caddyConfig, er
 func (r *Registry) caddyServers(ctx context.Context) ([]runtime.CaddyServerRecord, error) {
 	return eachConnection(ctx, r.Supplied.RoleRefs(caddyRole), oneRecord(ctx, func(ctx context.Context, ref string) (runtime.CaddyServerRecord, error) {
 		config, err := r.caddyConfig(ctx, ref)
-		record := runtime.CaddyServerRecord{ConnectionRef: ref, Running: config.Running == nil || *config.Running, Installed: config.Installed}
-		if runs, _ := strconv.Atoi(config.Version); runs < receiverNeeded {
-			record.Outdated = edge.Redeploy
-		}
+		record := runtime.CaddyServerRecord{ConnectionRef: ref, Running: config.Running == nil || *config.Running, Installed: config.Installed, Outdated: outdated(config.Version)}
 		return record, err
 	}))
 }
@@ -303,14 +309,16 @@ func coveringCertificate(domain string, certificates []runtime.ProxyCertificate)
 	return &chosen
 }
 
-// certificateCovers is TLS wildcard matching: a wildcard covers one label.
+// certificateCovers is whether one of names covers domain, as TLS and Caddy's
+// host matcher both read a wildcard: a * stands for any one label.
 func certificateCovers(domain string, names map[string]bool) bool {
-	normalized := hostname(domain)
-	if names[normalized] {
-		return true
+	labels := strings.Split(hostname(domain), ".")
+	for name := range names {
+		if slices.EqualFunc(strings.Split(name, "."), labels, func(each, label string) bool { return each == "*" || each == label }) {
+			return true
+		}
 	}
-	_, parent, found := strings.Cut(normalized, ".")
-	return found && names["*."+parent]
+	return false
 }
 
 func nameSet(names []string) map[string]bool {

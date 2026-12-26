@@ -36,7 +36,7 @@ lazy from hq.platform.core.audit import stamped
 lazy from hq.platform.core.example_estate import doors, new_records, small
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
-_SITES = ("going", "waits", "put-back", "done", "moves", "unwritten", "untrusted")
+_SITES = ("going", "waits", "put-back", "done", "moves", "left", "unwritten", "untrusted")
 _SERVERS = ("load-waits", "load-refused", "never-loaded", "unreadable")
 # The owner of the set whose extension demo is being written, set only while one is.
 _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)

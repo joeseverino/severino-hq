@@ -7,9 +7,8 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
-
-	"github.com/joeseverino/severino-hq/controller/api"
 )
 
 // perimeterReading is what this machine relies on to stay shut, as it is now.
@@ -48,7 +47,7 @@ func (r Receiver) perimeter(ctx context.Context, stdout io.Writer) error {
 	})
 }
 
-// publicAddresses is every public IPv4 address (api.PublicAddress) on an
+// publicAddresses is every public IPv4 address (PublicAddress) on an
 // interface: derived, so a machine renumbered or given a second address is
 // still described correctly.
 func publicAddresses(addresses []net.Addr) []string {
@@ -59,9 +58,18 @@ func publicAddresses(addresses []net.Addr) []string {
 			continue
 		}
 		ip, _ := netip.AddrFromSlice(network.IP)
-		if ip = ip.Unmap(); ip.Is4() && api.PublicAddress(ip) {
+		if ip = ip.Unmap(); ip.Is4() && PublicAddress(ip) {
 			public = append(public, ip.String())
 		}
 	}
 	return public
+}
+
+// PublicAddress is whether ip is one the internet routes: none of this
+// machine's own, a private network's or a tailnet's, an IPv4 address written
+// as IPv6 included.
+func PublicAddress(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() &&
+		!slices.ContainsFunc(tailnetRanges, func(p netip.Prefix) bool { return p.Contains(ip) })
 }

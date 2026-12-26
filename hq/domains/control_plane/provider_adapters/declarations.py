@@ -521,7 +521,10 @@ CONNECTIONS = {
         "SSH",
         "coarse",
         SSH_TRANSPORT,
-        create="An SSH key made in 1Password, its public half in the machine's authorized_keys.",
+        create=(
+            "An SSH key made in 1Password for HQ alone, its public half in the machine's authorized_keys. "
+            "A server HQ gives certificates or sites takes it as its forced-command line, never as a plain key."
+        ),
         create_url="https://developer.1password.com/docs/ssh/manage-keys/",
         gives="Proxy hosts and certificates on your machines, and which of their ports answer.",
         logs_in=True,

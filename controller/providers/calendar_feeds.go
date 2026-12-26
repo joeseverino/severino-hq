@@ -23,6 +23,7 @@ import (
 	"github.com/emersion/go-ical"
 
 	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -178,7 +179,7 @@ var (
 // name pointing inward nor a redirect reaches this host, the LAN or the tailnet.
 func calendarPublic(_, address string, _ syscall.RawConn) error {
 	found, err := netip.ParseAddrPort(address)
-	if err != nil || !api.PublicAddress(found.Addr()) {
+	if err != nil || !edge.PublicAddress(found.Addr()) {
 		return errCalendarPrivate
 	}
 	return nil

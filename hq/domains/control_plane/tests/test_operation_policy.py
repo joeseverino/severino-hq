@@ -67,6 +67,19 @@ class QueueTests(TestCase):
                 self.assertEqual(OperationRequest.objects.count(), queued)
             OperationRequest.objects.update(state=OperationRequest.State.FAILED, completed_at=now)
 
+    def test_a_certificate_missing_somewhere_is_offered_again_each_time_its_check_falls_due(self):
+        """The reason said is the same each time, and the server may answer by then."""
+
+        start = timezone.localtime().replace(hour=1)
+        self.served(days=89, read_at=start)
+        lacking = {"type": "Degraded", "status": True, "reason": "NotEverywhere", "message": "edge: timed out"}
+        ManagedResource.objects.filter(pk=self.resource.pk).update(conditions=[lacking])
+        for later, queued in ((timedelta(), 1), (timedelta(hours=6), 1), (timedelta(hours=13), 2)):
+            with self.subTest(later=later), frozen(start + later):
+                schedule_automatic_operations("example-controller")
+                self.assertEqual(OperationRequest.objects.count(), queued)
+            OperationRequest.objects.update(state=OperationRequest.State.SUCCEEDED, completed_at=start + later)
+
     def test_an_automatic_reconcile_refused_for_a_limit_is_tried_again_the_next_round(self):
         """A refusal only for an allowance spent ends nothing: the work waits
         for the next round of reads and is claimed again then, under the key

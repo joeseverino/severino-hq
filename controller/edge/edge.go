@@ -41,8 +41,8 @@
 //     and mode set before the rename. One operation writes at a time
 //     (LockFile). A failed reload, or a site that stops answering, restores
 //     what stood, an absent file as absent. What the two Caddy files replaced is
-//     kept beside them (mark) until the new ones are judged, so the next run
-//     undoes one cut off in between. Root owns each; the
+//     kept beside them (mark) until the new ones are judged, so the next
+//     operation that writes undoes one cut off in between. Root owns each; the
 //     private key is also readable by the group a host gives its directory
 //     (keyAccess), and by no other account.
 //   - Besides what it installs it reads only whether the machine waits on a
@@ -505,7 +505,7 @@ func (r Receiver) deploy(ctx context.Context, body []byte, stdout, stderr io.Wri
 			if !state.Running {
 				return nil
 			}
-			return r.reload(ctx)
+			return r.settled(ctx)
 		}); err != nil {
 		if ruled, ok := errors.AsType[*ruling](err); ok {
 			return refuse("%s: %s", ruled.Said, ruled.caddys)
@@ -516,9 +516,17 @@ func (r Receiver) deploy(ctx context.Context, body []byte, stdout, stderr io.Wri
 }
 
 // alone holds the lock every operation that writes takes, until the returned
-// release.
+// release, over files that were judged (restore).
 func (r Receiver) alone(ctx context.Context) (func(), error) {
-	return flock.Lock{Path: r.LockFile, Wait: lockWait}.Exclusive(ctx)
+	release, err := flock.Lock{Path: r.LockFile, Wait: lockWait}.Exclusive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.restore(ctx); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 // access is who owns a file, and its mode.
@@ -614,7 +622,7 @@ func (r Receiver) exchange(ctx context.Context, stood, next []installation, take
 	defer stop()
 	err := r.put(stood...)
 	if err == nil {
-		err = r.reload(ctx)
+		err = r.settled(ctx)
 	}
 	if err != nil {
 		return refuse("%v. The previous files could not be put back: %v.", failed, err)

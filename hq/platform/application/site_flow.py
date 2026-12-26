@@ -46,13 +46,14 @@ from .site_publish import (
     UNDO,
     WORKFLOW,
     site_answers,
+    waiting,
 )
 from .site_servers import Behind, Reason, folder_of, line_url, resolves, site_servers, status_of
 from .tone import Phrase, Tone
 from .ui import counted
 from .work_runs import NEEDS_YOU
 lazy from .instance_rows import carried
-lazy from .resource_operations import refusal
+lazy from .resource_operations import THEN, refusal
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
@@ -212,12 +213,10 @@ def _approval(publishing: Publishing) -> Read | None:
 def _caddyfile(publishing: Publishing) -> Read | None:
     if publishing.waits_for:
         # One approval of a server's Caddyfile lets through all that waits for it.
-        server = publishing.names["server"]
-        each_waits = (each for each in SITE.now().values() if each.waits_for and each.names["server"] == server)
-        first = next(each_waits, publishing)
-        if first.filed.key != publishing.filed.key:
-            url = SITE.url(first.filed.row or first.filed.key)
-            return Read(Standing(IDLE, f"Approved with {first.about}", url=url))
+        asked = waiting(publishing.names["server"]) or publishing
+        if asked.filed.key != publishing.filed.key:
+            url = SITE.url(asked.filed.row or asked.filed.key)
+            return Read(Standing(IDLE, f"Approved with {asked.about}", url=url))
         press = _press(publishing)
         url = press.reach[0] if press is not None else ""
         return Read(Standing(IDLE, f"Caddyfile changed in {publishing.names['repository']}", url=url), yours=True)
@@ -226,13 +225,16 @@ def _caddyfile(publishing: Publishing) -> Read | None:
 
 
 def _name(publishing: Publishing) -> Read | None:
-    if works := [run for run in publishing.filed.runs if run.action != OperationRequest.Action.PUBLISH]:
-        if len(works) == 1:
-            return Read(standing(works[0]))
-        parts = tuple(Step(each.title, standing(each), by="adguard") for each in reversed(works))
-        at = next((part.standing.state for part in parts if not part.done), DONE)
+    works = [run for run in publishing.filed.runs if run.action != OperationRequest.Action.PUBLISH]
+    parts = tuple(Step(each.title, standing(each), by="adguard") for each in reversed(works))
+    at, work = next((part.standing.state for part in parts if not part.done), DONE), publishing.work
+    if left := ((work.result or {}).get(THEN) or {}).get("left") if work is not None else "":
+        return Read(Standing(at, f"Moved to {left} since, and left there", own=True), parts)
+    if len(works) == 1:
+        return Read(standing(works[0]))
+    if works:
         return Read(Standing(at, counted(len(parts), "name"), own=True), parts)
-    if (refused := refusal(publishing.work)) is not None:
+    if (refused := refusal(work)) is not None:
         return Read(refused)
     names = publishing.names
     if publishing.loads or publishing.stopped_at:
@@ -240,7 +242,6 @@ def _name(publishing: Publishing) -> Read | None:
     if names.get("name") or names.get("answer"):
         return Read(Standing(IDLE))
     server = site_servers().get(names.get("server", ""))
-    work = publishing.work
     if server is None or work is None or not publishing.status.answered or not (work.input or {}).get("now"):
         return None
     left = resolves(names["hostname"], server).unwritten
@@ -257,7 +258,9 @@ def _press(publishing: Publishing) -> Press | None:
 
     if not publishing.waits_for:
         return None
-    return Press(APPROVE, {"server": publishing.names["server"], "caddyfile": publishing.waits_for}, variant=REVIEW)
+    server = publishing.names["server"]
+    asked = waiting(server) or publishing
+    return Press(APPROVE, {"server": server, "caddyfile": asked.waits_for}, variant=REVIEW)
 
 
 def _once_ended(row: WorkflowInstance) -> Press | None:
@@ -274,15 +277,13 @@ def _once_ended(row: WorkflowInstance) -> Press | None:
     if publishing.loads:
         # HQ has it load again by itself, or its finding says what settles it.
         return None
-    # What was asked, which the first ask alone carries: one sent again finds the line in git.
-    asked = publishing.publishes[-1]
-    was, now = ((asked.input or {}).get(at) for at in ("was", "now"))
+    was, now = ((work.input or {}).get(at) for at in ("was", "now"))
     held = server.site(row.key)
     if held not in (was, now):
         return None
     if done:
         moved = was != now or (names["answer"] and names["led"])
-        return putting(row.key, server.name, was, UNDO, undoes=str(asked.pk)) if held == now and moved else None
+        return putting(row.key, server.name, was, UNDO, undoes=str(work.pk)) if held == now and moved else None
     return putting(row.key, server.name, now, RETRY if now and publishing.status.put_back else AGAIN)
 
 
@@ -336,6 +337,7 @@ SITE = SequenceSpec(
         "put-back": Example("site-put-back", _MONITOR, ANSWERS, FAILED, row="yours"),
         "done": Example("site-done", _MONITOR, row="yours"),
         "moves": Example("site-moves", _MONITOR, row="yours"),
+        "left": Example("site-left", _MONITOR, row="yours"),
         "unwritten": Example("site-unwritten", "monitor.example.org", row="yours"),
         "untrusted": Example("site-untrusted", _MONITOR, row="yours"),
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
@@ -352,12 +354,12 @@ def sequences() -> tuple[SequenceSpec[Any], ...]:
 
 def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
-    # What was asked first of each server whose Caddyfile waits: one item with its workflow, which offers the press.
-    waits = {each.names["server"]: key for key, each in reversed(tuple(SITE.now().items())) if each.waits_for}
     for server in site_servers().values():
-        behind, key = Behind.of(server), waits.get(server.name, "")
+        behind = Behind.of(server)
         if behind.reason is None:
             continue
+        # One item with the workflow its approval is asked in, which offers the press.
+        key = asked.filed.key if (asked := waiting(server.name)) is not None else ""
         last, settles = behind.last.instance if behind.last is not None else None, behind.settles
         found.append(
             Finding(
