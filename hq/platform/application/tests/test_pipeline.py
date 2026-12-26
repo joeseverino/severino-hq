@@ -295,7 +295,7 @@ class LeastPrivilegeTests(SimpleTestCase):
     def test_only_a_job_that_signs_or_publishes_or_deploys_holds_an_identity_token(self):
         # The deploy itself is the approval root takes the token for, so no other job of its workflow has one.
         # The actions whose only work is to present the job's OIDC identity.
-        presenters = ("actions/deploy-pages@", "ossf/scorecard-action@")
+        presenters = ("actions/attest@", "actions/deploy-pages@", "ossf/scorecard-action@")
         holders = [each for each in all_jobs() if each[2].get("permissions", {}).get("id-token") == "write"]
         self.assertTrue(holders)
         for path, name, job in holders:

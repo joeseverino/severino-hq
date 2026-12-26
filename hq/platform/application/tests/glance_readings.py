@@ -11,18 +11,6 @@ from hq.domains.control_plane.observations.glance import MACHINE_KIND, WEATHER_K
 from ..facts import kept_by
 from ..inventory import keep
 
-# A machine read over SSH: 9% of its CPU, a quarter of its memory and half its
-# disk in use.
-HOST = {
-    "cpu_percent": 9.2,
-    "cores": 8,
-    "load_1m": 0.3,
-    "memory_used": 4_294_967_296,
-    "memory_total": 17_179_869_184,
-    "storage_used": 53_687_091_200,
-    "storage_total": 107_374_182_400,
-}
-
 # A machine read through Docker: its containers using 37% of its CPU.
 DOCKER = {
     "cpu_percent": 37.0,
@@ -34,7 +22,7 @@ DOCKER = {
 
 
 def reported_machine(key: str, **parts: Any) -> dict[str, Any]:
-    """One machine's reading: ``host=``, ``docker=`` or ``refresh_failed=``."""
+    """One machine's reading: ``docker=`` or ``refresh_failed=``."""
 
     return {"key": key, **parts}
 

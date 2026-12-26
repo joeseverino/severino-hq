@@ -17,6 +17,7 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     ProviderConnection,
 )
+from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.glance import (
     MACHINE_KIND,
     NWS,
@@ -53,6 +54,7 @@ from .ui import counted, measured
 lazy from . import reading_due
 lazy from .answer_clock import reached
 lazy from .answers.machine import MetricPart
+lazy from .connections.rows import connection_rows
 lazy from .entity_links import record_name
 lazy from .facts import kept_by
 lazy from .glance_refresh import refresh_ask
@@ -183,8 +185,7 @@ def panel_specs(
             icon="server",
             short_labels=(("Containers", "containers"), ("Docker storage", "Storage")),
             lead=("Containers", "CPU"),
-            # Storage under either name: Docker's own, or the host's disk.
-            caption=("CPU", "Memory", "Docker storage", "Storage"),
+            caption=("CPU", "Memory", "Docker storage"),
             link=("Containers", reverse("control_plane:containers")),
         )
     ]
@@ -228,14 +229,16 @@ def chosen_machines() -> tuple[ManagedResource, ...]:
 def machine_routes(
     resources: tuple[ManagedResource, ...],
 ) -> dict[UUID, tuple[str, ...]]:
+    provider = OBSERVATIONS[MACHINE_KIND].provider
+    readers = {row.connection_ref for row in connection_rows() if row.provider == provider}
     controller_ids = set(ProviderConnection.objects.filter(reachable=True).values_list("controller_id", flat=True))
     routes = {}
     for resource in resources:
         found = machine(str(resource.spec.get("name") or resource.key))
-        # Telemetry is read through a credential that opens the machine.
-        opened_by = tuple(found.opened_by) if found else ()
-        if opened_by or resource.key in controller_ids:
-            routes[resource.pk] = opened_by
+        # Opening the machine is not enough: the connection's provider reads the kind.
+        read_by = tuple(ref for ref in found.opened_by if ref in readers) if found else ()
+        if read_by or resource.key in controller_ids:
+            routes[resource.pk] = read_by
     return routes
 
 
@@ -453,25 +456,6 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
         if containers is not None and not containers.unread
         else []
     )
-    if (host := machine.host) is not MISSING:
-        return {
-            "summary": f"Host load {measured(host.load_1m, '', 2)}",
-            "metrics": [
-                *counted_here,
-                _metric("CPU", measured(host.cpu_percent, "%", 0), counted(host.cores, "core")),
-                _metric(
-                    "Memory",
-                    _used(host.memory_used, host.memory_total),
-                    f"{human_bytes(host.memory_used)} of {human_bytes(host.memory_total)} used",
-                ),
-                _metric(
-                    "Storage",
-                    _used(host.storage_used, host.storage_total),
-                    f"{human_bytes(host.storage_used)} of {human_bytes(host.storage_total)} used on /",
-                ),
-            ],
-            **failed,
-        }
     if (docker := machine.docker) is not MISSING:
         return {
             "summary": str(dotted(counted(docker.cores, "core"), f"{human_bytes(docker.memory_total)} memory")),
@@ -490,7 +474,7 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
     if failed:
         return _failed(machine.refresh_failed)
     return {
-        "summary": "No host telemetry connection is available.",
+        "summary": "No connection reads its load.",
         "metrics": [],
     }
 

@@ -51,16 +51,8 @@ class ServiceHealthTests(TestCase):
             "tls.certificate",
             {"certificate_name": "example", "domains": ["*.example.com"]},
         )
-        in_place(
-            "app-proxy",
-            "npm.proxy_host",
-            {
-                "domain_names": ["app.example.com"],
-                "forward_scheme": "http",
-                "forward_host": "198.51.100.10",
-                "forward_port": port,
-            },
-        )
+        route = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": f"198.51.100.10:{port}"}
+        store("caddy.route", route)
 
     def test_a_state_says_what_was_checked_and_never_that_a_service_is_healthy(self):
         def says(label, state, *details):

@@ -289,7 +289,7 @@ class Unmanaged:
     """One record a provider holds that no HQ declaration accounts for.
 
     ``identity`` is what makes it that record; ``hostnames`` is what it serves.
-    They are the same for a rewrite or a proxy host and deliberately different
+    They are the same for a rewrite and deliberately different
     for a DNS record, which may be one of nine on a single name and may serve
     nothing at all.
     """
@@ -524,9 +524,9 @@ def adopt_service(
     """Adopt every unmanaged record behind one hostname, or none of them.
 
     A hostname is the unit an operator is thinking about: its DNS record and
-    the proxy host in front of it are one decision, not two. Atomic because a
+    the rewrite beside it are one decision, not two. Atomic because a
     half-adopted service is worse than an unadopted one: HQ would manage the
-    name's ingress while its DNS answer stayed outside, and the service page
+    name's public answer while its private one stayed outside, and the service page
     would show a gap that is not really there.
     """
 

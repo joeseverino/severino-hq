@@ -427,7 +427,7 @@ and read from there, so a page and the button it describes cannot disagree.
   refused in the same words. A page passes no reason of its own.
 - A finding's press says its command's words too, or the `intent` of the
   `Press` or `Runs` that names its command where the command's name would not
-  say what this press does ("Add an access list")
+  say what this press does ("Change internal record")
   (`hq/platform/application/findings/steps.py`). Whether it is offered is its
   command's, as every press's is. An intent names no value: the row it stands
   in names the thing, and a name would stretch the button past a phone's

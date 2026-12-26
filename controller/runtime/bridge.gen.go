@@ -249,7 +249,6 @@ const (
 	ConnectionProviderCloudflareAPI    ConnectionProvider = "cloudflare_api"
 	ConnectionProviderCloudflareEvents ConnectionProvider = "cloudflare_events"
 	ConnectionProviderGitHubApp        ConnectionProvider = "github_app"
-	ConnectionProviderNPM              ConnectionProvider = "npm"
 	ConnectionProviderOnePassword      ConnectionProvider = "onepassword"
 	ConnectionProviderPortainer        ConnectionProvider = "portainer"
 	ConnectionProviderR2               ConnectionProvider = "r2"
@@ -269,8 +268,6 @@ func (e ConnectionProvider) Valid() bool {
 	case ConnectionProviderCloudflareEvents:
 		return true
 	case ConnectionProviderGitHubApp:
-		return true
-	case ConnectionProviderNPM:
 		return true
 	case ConnectionProviderOnePassword:
 		return true
@@ -758,24 +755,6 @@ func (e JobState) Valid() bool {
 	}
 }
 
-// Defines values for NPMProxyHostSpecForwardScheme.
-const (
-	HTTP  NPMProxyHostSpecForwardScheme = "http"
-	HTTPS NPMProxyHostSpecForwardScheme = "https"
-)
-
-// Valid indicates whether the value is a known member of the NPMProxyHostSpecForwardScheme enum.
-func (e NPMProxyHostSpecForwardScheme) Valid() bool {
-	switch e {
-	case HTTP:
-		return true
-	case HTTPS:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for OnePasswordPublicationKind.
 const (
 	Onepassword OnePasswordPublicationKind = "onepassword"
@@ -892,7 +871,6 @@ const (
 	PartConfiguration     ReadingPartName = "configuration"
 	PartConnections       ReadingPartName = "connections"
 	PartDNS               ReadingPartName = "dns"
-	PartDeadHosts         ReadingPartName = "dead_hosts"
 	PartDependabot        ReadingPartName = "dependabot"
 	PartEnvironments      ReadingPartName = "environments"
 	PartFileSize          ReadingPartName = "file_size"
@@ -903,17 +881,14 @@ const (
 	PartLeakedCredentials ReadingPartName = "leaked_credentials"
 	PartPageRules         ReadingPartName = "page_rules"
 	PartPosture           ReadingPartName = "posture"
-	PartProxyHosts        ReadingPartName = "proxy_hosts"
 	PartPullStates        ReadingPartName = "pull_states"
 	PartQueryLog          ReadingPartName = "querylog"
-	PartRedirectionHosts  ReadingPartName = "redirection_hosts"
 	PartRegistration      ReadingPartName = "registration"
 	PartRewrites          ReadingPartName = "rewrites"
 	PartRules             ReadingPartName = "rules"
 	PartRunners           ReadingPartName = "runners"
 	PartServices          ReadingPartName = "services"
 	PartSettings          ReadingPartName = "settings"
-	PartStreams           ReadingPartName = "streams"
 	PartUpstreams         ReadingPartName = "upstreams"
 	PartVariables         ReadingPartName = "variables"
 	PartWhole             ReadingPartName = ""
@@ -947,8 +922,6 @@ func (e ReadingPartName) Valid() bool {
 		return true
 	case PartDNS:
 		return true
-	case PartDeadHosts:
-		return true
 	case PartDependabot:
 		return true
 	case PartEnvironments:
@@ -969,13 +942,9 @@ func (e ReadingPartName) Valid() bool {
 		return true
 	case PartPosture:
 		return true
-	case PartProxyHosts:
-		return true
 	case PartPullStates:
 		return true
 	case PartQueryLog:
-		return true
-	case PartRedirectionHosts:
 		return true
 	case PartRegistration:
 		return true
@@ -988,8 +957,6 @@ func (e ReadingPartName) Valid() bool {
 	case PartServices:
 		return true
 	case PartSettings:
-		return true
-	case PartStreams:
 		return true
 	case PartUpstreams:
 		return true
@@ -1188,16 +1155,12 @@ const (
 	ActionHostUnitResetFailed             ResourceAction = "host.unit:reset-failed"
 	ActionHostUnitRestart                 ResourceAction = "host.unit:restart"
 	ActionHostUnitStart                   ResourceAction = "host.unit:start"
-	ActionNPMProxyHostDelete              ResourceAction = "npm.proxy_host:delete"
-	ActionNPMProxyHostReconcile           ResourceAction = "npm.proxy_host:reconcile"
 	ActionPocketIDAPIReconcile            ResourceAction = "pocket_id.api:reconcile"
 	ActionPortainerContainerRestart       ResourceAction = "portainer.container:restart"
 	ActionPortainerContainerStart         ResourceAction = "portainer.container:start"
 	ActionPortainerContainerStop          ResourceAction = "portainer.container:stop"
 	ActionTLSCertificateReconcile         ResourceAction = "tls.certificate:reconcile"
 	ActionTLSCertificateRenew             ResourceAction = "tls.certificate:renew"
-	ActionTLSUploadedCertificateDelete    ResourceAction = "tls.uploaded_certificate:delete"
-	ActionTLSUploadedCertificateReconcile ResourceAction = "tls.uploaded_certificate:reconcile"
 	ActionTailscaleDeviceApproveRoutes    ResourceAction = "tailscale.device:approve-routes"
 	ActionTailscaleDeviceReconcile        ResourceAction = "tailscale.device:reconcile"
 	ActionTailscalePolicyReconcile        ResourceAction = "tailscale.policy:reconcile"
@@ -1240,10 +1203,6 @@ func (e ResourceAction) Valid() bool {
 		return true
 	case ActionHostUnitStart:
 		return true
-	case ActionNPMProxyHostDelete:
-		return true
-	case ActionNPMProxyHostReconcile:
-		return true
 	case ActionPocketIDAPIReconcile:
 		return true
 	case ActionPortainerContainerRestart:
@@ -1255,10 +1214,6 @@ func (e ResourceAction) Valid() bool {
 	case ActionTLSCertificateReconcile:
 		return true
 	case ActionTLSCertificateRenew:
-		return true
-	case ActionTLSUploadedCertificateDelete:
-		return true
-	case ActionTLSUploadedCertificateReconcile:
 		return true
 	case ActionTailscaleDeviceApproveRoutes:
 		return true
@@ -1326,12 +1281,6 @@ const (
 	ResourceKindHostUnit                     ResourceKind = "host.unit"
 	ResourceKindMachine                      ResourceKind = "machine"
 	ResourceKindMachineTelemetry             ResourceKind = "machine.telemetry"
-	ResourceKindNPMAccessList                ResourceKind = "npm.access_list"
-	ResourceKindNPMCertificate               ResourceKind = "npm.certificate"
-	ResourceKindNPMDeadHost                  ResourceKind = "npm.dead_host"
-	ResourceKindNPMProxyHost                 ResourceKind = "npm.proxy_host"
-	ResourceKindNPMRedirect                  ResourceKind = "npm.redirect"
-	ResourceKindNPMStream                    ResourceKind = "npm.stream"
 	ResourceKindNetwork                      ResourceKind = "network"
 	ResourceKindNwsForecast                  ResourceKind = "nws.forecast"
 	ResourceKindPKIAuthority                 ResourceKind = "pki.authority"
@@ -1352,7 +1301,6 @@ const (
 	ResourceKindRegistryVulnerabilities      ResourceKind = "registry.vulnerabilities"
 	ResourceKindTLSCertificate               ResourceKind = "tls.certificate"
 	ResourceKindTLSDeliveryTarget            ResourceKind = "tls.delivery_target"
-	ResourceKindTLSUploadedCertificate       ResourceKind = "tls.uploaded_certificate"
 	ResourceKindTailscaleDNS                 ResourceKind = "tailscale.dns"
 	ResourceKindTailscaleDevice              ResourceKind = "tailscale.device"
 	ResourceKindTailscaleOAuthClient         ResourceKind = "tailscale.oauth_client"
@@ -1470,18 +1418,6 @@ func (e ResourceKind) Valid() bool {
 		return true
 	case ResourceKindMachineTelemetry:
 		return true
-	case ResourceKindNPMAccessList:
-		return true
-	case ResourceKindNPMCertificate:
-		return true
-	case ResourceKindNPMDeadHost:
-		return true
-	case ResourceKindNPMProxyHost:
-		return true
-	case ResourceKindNPMRedirect:
-		return true
-	case ResourceKindNPMStream:
-		return true
 	case ResourceKindNetwork:
 		return true
 	case ResourceKindNwsForecast:
@@ -1521,8 +1457,6 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindTLSCertificate:
 		return true
 	case ResourceKindTLSDeliveryTarget:
-		return true
-	case ResourceKindTLSUploadedCertificate:
 		return true
 	case ResourceKindTailscaleDNS:
 		return true
@@ -1885,12 +1819,6 @@ const (
 	SweptHostRenderStatus             SweptKind = "host.render_status"
 	SweptHostTailnetLock              SweptKind = "host.tailnet_lock"
 	SweptHostUnit                     SweptKind = "host.unit"
-	SweptNPMAccessList                SweptKind = "npm.access_list"
-	SweptNPMCertificate               SweptKind = "npm.certificate"
-	SweptNPMDeadHost                  SweptKind = "npm.dead_host"
-	SweptNPMProxyHost                 SweptKind = "npm.proxy_host"
-	SweptNPMRedirect                  SweptKind = "npm.redirect"
-	SweptNPMStream                    SweptKind = "npm.stream"
 	SweptPortainerComposeProject      SweptKind = "portainer.compose_project"
 	SweptPortainerContainer           SweptKind = "portainer.container"
 	SweptPortainerEnvironment         SweptKind = "portainer.environment"
@@ -1982,18 +1910,6 @@ func (e SweptKind) Valid() bool {
 		return true
 	case SweptHostUnit:
 		return true
-	case SweptNPMAccessList:
-		return true
-	case SweptNPMCertificate:
-		return true
-	case SweptNPMDeadHost:
-		return true
-	case SweptNPMProxyHost:
-		return true
-	case SweptNPMRedirect:
-		return true
-	case SweptNPMStream:
-		return true
 	case SweptPortainerComposeProject:
 		return true
 	case SweptPortainerContainer:
@@ -2031,7 +1947,6 @@ func (e SweptKind) Valid() bool {
 const (
 	TLSConsumerKindCPanel TLSConsumerKind = "cpanel"
 	TLSConsumerKindCaddy  TLSConsumerKind = "caddy"
-	TLSConsumerKindNPM    TLSConsumerKind = "npm"
 )
 
 // Valid indicates whether the value is a known member of the TLSConsumerKind enum.
@@ -2040,8 +1955,6 @@ func (e TLSConsumerKind) Valid() bool {
 	case TLSConsumerKindCPanel:
 		return true
 	case TLSConsumerKindCaddy:
-		return true
-	case TLSConsumerKindNPM:
 		return true
 	default:
 		return false
@@ -2160,12 +2073,6 @@ type AccessAppRef struct {
 type AccessPolicyRecord struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-}
-
-// AccessRule defines model for AccessRule.
-type AccessRule struct {
-	Address   string `json:"address"`
-	Directive string `json:"directive"`
 }
 
 // Acknowledgement Django's answer to a report; the controller reads only ok.
@@ -2437,8 +2344,9 @@ type CaddyPutBack struct {
 // CaddyRequestedHost An upstream that names the host each request names, with an optional fixed port (the captured group).
 type CaddyRequestedHost = string
 
-// CaddyRouteRecord One hostname an edge answers for.
+// CaddyRouteRecord One hostname a server's Caddy answers for.
 type CaddyRouteRecord struct {
+	Admits            *[]string         `json:"admits,omitempty"`
 	Certificate       *ProxyCertificate `json:"certificate,omitempty"`
 	CertificateUnread string            `json:"certificate_unread"`
 	ConnectionRef     string            `json:"connection_ref"`
@@ -2483,6 +2391,15 @@ type CaddySiteAnswer struct {
 	Answers bool   `json:"answers"`
 	Name    string `json:"name"`
 }
+
+// CaddySiteNote The comment kept above a site's line: printable, and with no brace, since Caddy replaces {$VAR} before it knows a comment.
+type CaddySiteNote = string
+
+// CaddySiteUpstream Where a site's line forwards: a port of the server itself.
+type CaddySiteUpstream = string
+
+// CaddySnippet A snippet of a server's Caddyfile, as a site's line imports it.
+type CaddySnippet = string
 
 // CaddyWritten The commit on the change's own branch.
 type CaddyWritten struct {
@@ -2968,9 +2885,6 @@ type ControllerRegistry struct {
 	// LoggingIn Kinds read by logging in to a machine: the only readers the controller lets open a shell.
 	LoggingIn []ResourceKind `json:"logging_in"`
 
-	// MaterialKinds Kinds whose work needs material HQ holds.
-	MaterialKinds []ResourceKind `json:"material_kinds"`
-
 	// Observations Each reading kind's provider.
 	Observations map[string]string `json:"observations"`
 	OK           bool              `json:"ok"`
@@ -3451,9 +3365,8 @@ type GitHubWorkflowRunRecord struct {
 
 // GlanceMachineTarget defines model for GlanceMachineTarget.
 type GlanceMachineTarget struct {
-	Connections []string `json:"connections"`
-	Key         string   `json:"key"`
-	RequestID   string   `json:"request_id"`
+	Key       string `json:"key"`
+	RequestID string `json:"request_id"`
 }
 
 // GlanceObservation One dashboard panel the controller read (record_dashboard_observations), carrying the as_of of the plan it answers. Numbers, instants and states only: HQ words them.
@@ -3487,17 +3400,6 @@ type GlanceObservationDocker struct {
 	Storage     int     `json:"storage"`
 }
 
-// GlanceObservationHost A machine read over SSH, as the controller's host script prints it.
-type GlanceObservationHost struct {
-	Cores        int     `json:"cores"`
-	CPUPercent   float64 `json:"cpu_percent"`
-	Load1M       float64 `json:"load_1m"`
-	MemoryTotal  int     `json:"memory_total"`
-	MemoryUsed   int     `json:"memory_used"`
-	StorageTotal int     `json:"storage_total"`
-	StorageUsed  int     `json:"storage_used"`
-}
-
 // GlanceObservationHour One hour of the Weather Service's hourly forecast.
 type GlanceObservationHour struct {
 	Chance          int       `json:"chance,omitempty"`
@@ -3510,18 +3412,15 @@ type GlanceObservationHour struct {
 	WindSpeed       string    `json:"wind_speed,omitempty"`
 }
 
-// GlanceObservationMachine One machine on the infrastructure panel. A machine with neither part
+// GlanceObservationMachine One machine on the infrastructure panel. A machine with no reading
 // and no failure is one the controller had no way to read.
 type GlanceObservationMachine struct {
 	// Docker A machine read through its Docker environment: what its running
 	// containers take of it. ``cpu_percent`` is a share of the whole machine.
 	// How many there are is the sweep's to count (``ContainerCount``).
-	Docker *GlanceObservationDocker `json:"docker,omitempty"`
-
-	// Host A machine read over SSH, as the controller's host script prints it.
-	Host          *GlanceObservationHost `json:"host,omitempty"`
-	Key           string                 `json:"key"`
-	RefreshFailed string                 `json:"refresh_failed,omitempty"`
+	Docker        *GlanceObservationDocker `json:"docker,omitempty"`
+	Key           string                   `json:"key"`
+	RefreshFailed string                   `json:"refresh_failed,omitempty"`
 }
 
 // GlanceObservationWeather The forecast at the configured point: the hours ahead, the first of
@@ -3572,9 +3471,9 @@ type HeadCommit struct {
 	URL     string `json:"url"`
 }
 
-// HostEdgeRebootRecord Whether an edge waits on a restart: the host.edge_reboot reading's record for each edge, read the same way by its receiver's reboot operation and handed over its SSH transport.
+// HostEdgeRebootRecord Whether another server waits on a restart: the host.edge_reboot reading's record for each server but the controller's own, read the same way by its receiver's reboot operation and handed over its SSH transport.
 type HostEdgeRebootRecord struct {
-	// ConnectionRef The edge's SSH transport, which names the machine it reads.
+	// ConnectionRef The server's SSH transport, which names the machine it reads.
 	ConnectionRef string `json:"connection_ref"`
 
 	// Packages The packages /run/reboot-required.pkgs names as waiting on it, each once.
@@ -3971,190 +3870,11 @@ type MainCommit struct {
 	Subject string   `json:"subject"`
 }
 
-// Material A stored certificate's material, released only to the controller applying it. Its secrets cross sealed.
-type Material struct {
-	Domains []string `json:"domains"`
-
-	// Fullchain The certificate and its chain, PEM-encoded, which are public.
-	Fullchain string `json:"fullchain"`
-
-	// Slots Each secret the resource holds, by slot, sealed to the controller: only the controller opens one, and only for this resource and slot.
-	Slots map[string]string `json:"slots"`
-}
-
 // MountUser defines model for MountUser.
 type MountUser struct {
 	Container   string `json:"container"`
 	Destination string `json:"destination"`
 	ReadOnly    bool   `json:"read_only"`
-}
-
-// NPMAccessListRecord One npm.access_list record: NPM access list.
-type NPMAccessListRecord struct {
-	Clients       []AccessRule `json:"clients"`
-	ConnectionRef string       `json:"connection_ref"`
-	ID            int          `json:"id"`
-	Logins        []string     `json:"logins"`
-	Name          string       `json:"name"`
-	PassAuth      bool         `json:"pass_auth"`
-	Protects      []string     `json:"protects"`
-	SatisfyAny    bool         `json:"satisfy_any"`
-}
-
-// NPMAccessPolicy The access list a proxy host sits behind.
-type NPMAccessPolicy struct {
-	AuthorizationCount int          `json:"authorization_count"`
-	Clients            []AccessRule `json:"clients"`
-	ImplicitDeny       bool         `json:"implicit_deny"`
-	Name               string       `json:"name"`
-	PassAuth           bool         `json:"pass_auth"`
-	SatisfyAny         bool         `json:"satisfy_any"`
-}
-
-// NPMCertificateIdentity The certificate HQ installed in Nginx Proxy Manager, by its name there.
-type NPMCertificateIdentity struct {
-	NiceName string `json:"nice_name"`
-}
-
-// NPMCertificateRecord One npm.certificate record: NPM certificate.
-type NPMCertificateRecord struct {
-	ConnectionRef string   `json:"connection_ref"`
-	Domains       []string `json:"domains"`
-	ExpiresOn     string   `json:"expires_on"`
-	ID            int      `json:"id"`
-	Name          string   `json:"name"`
-	Provider      string   `json:"provider"`
-	Serves        []string `json:"serves"`
-	StreamPorts   []int    `json:"stream_ports"`
-}
-
-// NPMDeadHostRecord One npm.dead_host record: NPM dead host.
-type NPMDeadHostRecord struct {
-	Certificate   string   `json:"certificate"`
-	ConnectionRef string   `json:"connection_ref"`
-	Enabled       bool     `json:"enabled"`
-	Hostnames     []string `json:"hostnames"`
-	ID            int      `json:"id"`
-	SslForced     bool     `json:"ssl_forced"`
-}
-
-// NPMProxyHostDeleteStatus The names Nginx Proxy Manager no longer serves.
-type NPMProxyHostDeleteStatus struct {
-	DomainNames []string `json:"domain_names"`
-	Removed     bool     `json:"removed"`
-}
-
-// NPMProxyHostRecord One proxy host, by the names NPM gives its settings.
-type NPMProxyHostRecord struct {
-	AccessListID          int               `json:"access_list_id"`
-	AccessPolicy          *NPMAccessPolicy  `json:"access_policy,omitempty"`
-	AdvancedConfig        string            `json:"advanced_config"`
-	AllowWebsocketUpgrade bool              `json:"allow_websocket_upgrade"`
-	BlockExploits         bool              `json:"block_exploits"`
-	CachingEnabled        bool              `json:"caching_enabled"`
-	Certificate           *ProxyCertificate `json:"certificate,omitempty"`
-	ClientMaxBodySize     *int              `json:"client_max_body_size,omitempty"`
-	ConnectionRef         string            `json:"connection_ref"`
-	DomainNames           []string          `json:"domain_names"`
-	Enabled               bool              `json:"enabled"`
-	ForwardHost           string            `json:"forward_host"`
-	ForwardPort           int               `json:"forward_port"`
-	ForwardScheme         string            `json:"forward_scheme"`
-	HstsEnabled           bool              `json:"hsts_enabled"`
-	HstsSubdomains        bool              `json:"hsts_subdomains"`
-	Http2Support          bool              `json:"http2_support"`
-	SslForced             bool              `json:"ssl_forced"`
-	TrustForwardedProto   bool              `json:"trust_forwarded_proto"`
-}
-
-// NPMProxyHostSpec defines model for NPMProxyHostSpec.
-type NPMProxyHostSpec struct {
-	// AccessListID An Nginx Proxy Manager access list id. 0 means none.
-	AccessListID int `json:"access_list_id"`
-
-	// AdvancedConfig Passed through as-is. Usually blank. Only a signed-in person changes it. Leave it out to keep what is there.
-	AdvancedConfig string `json:"advanced_config"`
-
-	// BlockExploits Nginx Proxy Manager's built-in request filtering.
-	BlockExploits bool `json:"block_exploits"`
-
-	// CachingEnabled Whether the proxy caches static assets.
-	CachingEnabled bool `json:"caching_enabled"`
-	CertificateID  *int `json:"certificate_id,omitempty"`
-
-	// CertificateResource Required when Force HTTPS is on. The certificate for these names.
-	CertificateResource string `json:"certificate_resource"`
-
-	// ClientMaxBodySize In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.
-	ClientMaxBodySize *int `json:"client_max_body_size,omitempty"`
-
-	// DomainNames One per line.
-	DomainNames []string `json:"domain_names"`
-
-	// ForceSsl Redirect HTTP to HTTPS.
-	ForceSsl bool `json:"force_ssl"`
-
-	// ForwardHost The service's address, usually an internal IP.
-	ForwardHost string `json:"forward_host"`
-
-	// ForwardPort The port the service listens on at that address.
-	ForwardPort int `json:"forward_port"`
-
-	// ForwardScheme How the proxy connects to your service.
-	ForwardScheme NPMProxyHostSpecForwardScheme `json:"forward_scheme"`
-
-	// HstsEnabled Whether the proxy sends Strict-Transport-Security.
-	HstsEnabled bool `json:"hsts_enabled"`
-
-	// HstsSubdomains Whether that header covers every subdomain.
-	HstsSubdomains bool `json:"hsts_subdomains"`
-
-	// Http2 Whether the proxy serves these names over HTTP/2.
-	Http2 bool `json:"http2"`
-
-	// Serving Whether Nginx Proxy Manager has the host switched on.
-	Serving bool `json:"serving"`
-
-	// TrustForwardedProto Whether the proxy trusts the X-Forwarded-Proto header sent to it.
-	TrustForwardedProto bool `json:"trust_forwarded_proto"`
-
-	// Websocket Needed for live updates, terminals and chat.
-	Websocket bool `json:"websocket"`
-}
-
-// NPMProxyHostSpecForwardScheme How the proxy connects to your service.
-type NPMProxyHostSpecForwardScheme string
-
-// NPMProxyHostStatus A proxy host as its reconcile left it: its names, and where it forwards them.
-type NPMProxyHostStatus struct {
-	DomainNames []string `json:"domain_names"`
-	Forward     string   `json:"forward"`
-}
-
-// NPMRedirectRecord One npm.redirect record: NPM redirect.
-type NPMRedirectRecord struct {
-	Certificate   string   `json:"certificate"`
-	ConnectionRef string   `json:"connection_ref"`
-	Enabled       bool     `json:"enabled"`
-	Hostnames     []string `json:"hostnames"`
-	ID            int      `json:"id"`
-	PreservePath  bool     `json:"preserve_path"`
-	SslForced     bool     `json:"ssl_forced"`
-	StatusCode    *int     `json:"status_code,omitempty"`
-	Target        string   `json:"target"`
-	TargetHost    string   `json:"target_host"`
-}
-
-// NPMStreamRecord One npm.stream record: NPM stream.
-type NPMStreamRecord struct {
-	ConnectionRef  string `json:"connection_ref"`
-	Enabled        bool   `json:"enabled"`
-	ForwardingHost string `json:"forwarding_host"`
-	ForwardingPort *int   `json:"forwarding_port,omitempty"`
-	ID             int    `json:"id"`
-	IncomingPort   int    `json:"incoming_port"`
-	TCP            bool   `json:"tcp"`
-	UDP            bool   `json:"udp"`
 }
 
 // OnePasswordPublication Where one certificate's facts get written, and nothing about what. The item and the vault are the whole of it. Which facts are published is decided by the adapter that publishes them and cannot be stated here: a declaration that could name a field could name a field worth stealing, and this is the one target reached with a credential that can write.
@@ -5282,29 +5002,26 @@ type TLSCertificateSpec struct {
 
 // TLSCertificateStatus What every consumer of a certificate HQ issues served when last read.
 type TLSCertificateStatus struct {
-	ArtifactNotAfter          string                  `json:"artifact_not_after"`
-	ArtifactSource            string                  `json:"artifact_source,omitempty"`
-	CertificatePem            string                  `json:"certificate_pem"`
-	Consumers                 []TLSObservation        `json:"consumers"`
-	CpanelSites               map[string][]string     `json:"cpanel_sites,omitempty"`
-	ExpectedFingerprintSha256 string                  `json:"expected_fingerprint_sha256,omitempty"`
-	Issuer                    string                  `json:"issuer"`
-	NotAfter                  string                  `json:"not_after"`
-	NotBefore                 string                  `json:"not_before,omitempty"`
-	NpmCertificateID          *int                    `json:"npm_certificate_id,omitempty"`
-	NpmCertificateIdentity    *NPMCertificateIdentity `json:"npm_certificate_identity,omitempty"`
-	NpmCertificateIds         map[string]int          `json:"npm_certificate_ids,omitempty"`
-	PublishedFacts            []PublishedFact         `json:"published_facts,omitempty"`
-	RenewedFingerprintSha256  string                  `json:"renewed_fingerprint_sha256,omitempty"`
-	UnreachableConsumers      []TLSUnreachable        `json:"unreachable_consumers"`
-	VerifiedDomains           []string                `json:"verified_domains"`
+	ArtifactNotAfter          string              `json:"artifact_not_after"`
+	ArtifactSource            string              `json:"artifact_source,omitempty"`
+	CertificatePem            string              `json:"certificate_pem"`
+	Consumers                 []TLSObservation    `json:"consumers"`
+	CpanelSites               map[string][]string `json:"cpanel_sites,omitempty"`
+	ExpectedFingerprintSha256 string              `json:"expected_fingerprint_sha256,omitempty"`
+	Issuer                    string              `json:"issuer"`
+	NotAfter                  string              `json:"not_after"`
+	NotBefore                 string              `json:"not_before,omitempty"`
+	NotRunning                []string            `json:"not_running,omitempty"`
+	PublishedFacts            []PublishedFact     `json:"published_facts,omitempty"`
+	RenewedFingerprintSha256  string              `json:"renewed_fingerprint_sha256,omitempty"`
+	UnreachableConsumers      []TLSUnreachable    `json:"unreachable_consumers"`
+	VerifiedDomains           []string            `json:"verified_domains"`
 }
 
 // TLSConsumer defines model for TLSConsumer.
 type TLSConsumer struct {
-	ConnectionRef        string   `json:"connection_ref"`
-	DiscoverCoveredHosts bool     `json:"discover_covered_hosts,omitempty"`
-	InstallDomains       []string `json:"install_domains,omitempty"`
+	ConnectionRef  string   `json:"connection_ref"`
+	InstallDomains []string `json:"install_domains,omitempty"`
 
 	// Kind Which TLSConsumer it is.
 	Kind          TLSConsumerKind `json:"kind"`
@@ -5334,29 +5051,6 @@ type TLSUnreachable struct {
 	Endpoint string `json:"endpoint"`
 	Port     string `json:"port"`
 	Reason   string `json:"reason"`
-}
-
-// TLSUploadedCertificateDeleteStatus That Nginx Proxy Manager no longer holds it.
-type TLSUploadedCertificateDeleteStatus struct {
-	Removed bool `json:"removed"`
-}
-
-// TLSUploadedCertificateSpec defines model for TLSUploadedCertificateSpec.
-type TLSUploadedCertificateSpec struct {
-	CertificateName string        `json:"certificate_name"`
-	Consumers       []TLSConsumer `json:"consumers"`
-	Domains         []string      `json:"domains"`
-	InstallOn       []string      `json:"install_on"`
-}
-
-// TLSUploadedCertificateStatus An uploaded certificate as installed: its name, and the names it covers.
-type TLSUploadedCertificateStatus struct {
-	CertificateName        string                  `json:"certificate_name"`
-	CpanelSites            map[string][]string     `json:"cpanel_sites,omitempty"`
-	Domains                []string                `json:"domains"`
-	NpmCertificateID       *int                    `json:"npm_certificate_id,omitempty"`
-	NpmCertificateIdentity *NPMCertificateIdentity `json:"npm_certificate_identity,omitempty"`
-	NpmCertificateIds      map[string]int          `json:"npm_certificate_ids,omitempty"`
 }
 
 // TLSVerificationEvidence What each consumer served when a certificate was installed and not every one took it up, as the failed action's status.
@@ -5729,12 +5423,6 @@ type InventoryParams struct {
 type JobParams struct {
 	// Name The scheduled work, as HQ declares it.
 	Name string `form:"name" json:"name"`
-}
-
-// MaterialParams defines parameters for Material.
-type MaterialParams struct {
-	// Resource Managed resource key.
-	Resource string `form:"resource" json:"resource"`
 }
 
 // RenewParams defines parameters for Renew.
@@ -6249,11 +5937,6 @@ type ClientInterface interface {
 	// Corresponds with POST /job (the `Job` operationId).
 	Job(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// Material Certificate material for one resource, its key sealed.
-	//
-	// Corresponds with POST /material (the `Material` operationId).
-	Material(ctx context.Context, params *MaterialParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// PassDue Say whether a controller pass would find anything to do now, and why.
 	//
 	// Corresponds with POST /pass-due (the `PassDue` operationId).
@@ -6576,21 +6259,6 @@ func (c *Client) Inventory(ctx context.Context, params *InventoryParams, body In
 // Corresponds with POST /job (the `Job` operationId).
 func (c *Client) Job(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewJobRequest(c.Server, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// Material Certificate material for one resource, its key sealed.
-//
-// Corresponds with POST /material (the `Material` operationId).
-func (c *Client) Material(ctx context.Context, params *MaterialParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewMaterialRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -7346,56 +7014,6 @@ func NewJobRequest(server string, params *JobParams) (*http.Request, error) {
 	return req, nil
 }
 
-// NewMaterialRequest constructs an http.Request for the Material method
-func NewMaterialRequest(server string, params *MaterialParams) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/material"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource", params.Resource, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewPassDueRequest constructs an http.Request for the PassDue method
 func NewPassDueRequest(server string) (*http.Request, error) {
 	var err error
@@ -7973,13 +7591,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /job (the `Job` operationId).
 	JobWithResponse(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*JobResponse, error)
 
-	// MaterialWithResponse Certificate material for one resource, its key sealed.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /material (the `Material` operationId).
-	MaterialWithResponse(ctx context.Context, params *MaterialParams, reqEditors ...RequestEditorFn) (*MaterialResponse, error)
-
 	// PassDueWithResponse Say whether a controller pass would find anything to do now, and why.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -8532,54 +8143,6 @@ func (r JobResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r JobResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type MaterialResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *Material
-	// ApplicationProblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationProblemJSONDefault *Problem
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r MaterialResponse) GetJSON200() *Material {
-	return r.JSON200
-}
-
-// GetApplicationProblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r MaterialResponse) GetApplicationProblemJSONDefault() *Problem {
-	return r.ApplicationProblemJSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r MaterialResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r MaterialResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r MaterialResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r MaterialResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -9178,19 +8741,6 @@ func (c *ClientWithResponses) JobWithResponse(ctx context.Context, params *JobPa
 	return ParseJobResponse(rsp)
 }
 
-// MaterialWithResponse Certificate material for one resource, its key sealed.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /material (the `Material` operationId).
-func (c *ClientWithResponses) MaterialWithResponse(ctx context.Context, params *MaterialParams, reqEditors ...RequestEditorFn) (*MaterialResponse, error) {
-	rsp, err := c.Material(ctx, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseMaterialResponse(rsp)
-}
-
 // PassDueWithResponse Say whether a controller pass would find anything to do now, and why.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -9647,39 +9197,6 @@ func ParseJobResponse(rsp *http.Response) (*JobResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest JobOutcome
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseMaterialResponse parses an HTTP response from a MaterialWithResponse call
-func ParseMaterialResponse(rsp *http.Response) (*MaterialResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &MaterialResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest Material
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

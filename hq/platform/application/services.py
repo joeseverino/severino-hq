@@ -333,7 +333,7 @@ def certificates_serving(hostname: str) -> tuple[str, ...]:
     service = find_service(wanted)
     if service is not None and not service.served_here:
         return ()
-    return declared_names().serving(wanted)
+    return declared_names().covering(wanted)
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,7 +394,7 @@ def _assemble(hostname: str) -> Service:
     address = names.origins.get(hostname, "")
     origin = replace(locate(address), routed=hostname in names.routed, serving=_serving(address)) if address else None
     context = name_context(hostname)
-    certificates = names.serving(hostname) if served_here(origin, by_name) else ()
+    certificates = names.covering(hostname) if served_here(origin, by_name) else ()
     declared = found.declared.get(hostname, {})
     # A container declaration names a machine and a container, not a hostname,
     # so nothing else ties it to the name it serves. The origin resolves both
@@ -498,7 +498,7 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
         return tuple(faults)
 
     if _without_tls(by_id, hostname):
-        faults.append("Served without TLS. No certificate in HQ covers this name, and the proxy host uses none.")
+        faults.append("Served without TLS. No certificate in HQ covers this name, and its route is served with none.")
     if proxy.present and origin is not None and not origin.known:
         faults.append(
             f"The proxy forwards to {origin.address}, which matches no known machine."

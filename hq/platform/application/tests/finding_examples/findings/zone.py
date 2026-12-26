@@ -27,13 +27,13 @@ def caa(issuer: str, tag: str = "issue") -> dict:
     return record("example.com", "CAA", f'0 {tag} "{issuer}"', proxied=False)
 
 
-def certificate(kind: str = "tls.certificate"):
-    """A certificate covering example.com, which HQ renews unless it was uploaded."""
+def certificate():
+    """A certificate covering example.com, which HQ renews."""
 
     def given() -> None:
         declare(
             "example-wildcard",
-            kind,
+            "tls.certificate",
             {
                 "certificate_name": "example-wildcard",
                 "domains": ["example.com", "*.example.com"],
@@ -161,8 +161,6 @@ EXAMPLES = (
         quiet=(
             # iodef names where to report a violation, never who may issue.
             records(caa("letsencrypt.org"), caa("mailto:security@example.com", "iodef"), given=certificate()),
-            # HQ never chose who signed an uploaded certificate, so it cannot predict its renewal.
-            records(caa("digicert.com"), given=certificate("tls.uploaded_certificate")),
         ),
     ),
     Examples(

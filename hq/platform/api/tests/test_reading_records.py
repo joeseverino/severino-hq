@@ -6,7 +6,6 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.github import WORKFLOW_RUN_KIND
-from hq.domains.control_plane.observations.npm import REDIRECT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.host_only import host_only
 
@@ -14,6 +13,7 @@ from .doors import Caller, at_the_door, each_door
 
 READER = Caller("example-automation", "read")
 RECORDS = "reading.records"
+REDIRECT_KIND = "cloudflare.redirect"
 RUNS = (
     {"connection_ref": "github", "repository": "example/hq", "branch": "main", "id": 7, "name": "CI"},
     {"connection_ref": "github", "repository": "example/hq", "branch": "dev", "id": 8, "name": "CI"},
@@ -22,8 +22,8 @@ RUNS = (
     {"connection_ref": "github", "repository": "example/site", "id": 10, "name": "Scan"},
 )
 REDIRECTS = (
-    {"id": 1, "hostnames": ["old.example.com", "older.example.com"], "enabled": False},
-    {"id": 2, "hostnames": ["www.example.com"]},
+    {"id": "one", "zone": "example.com", "hostnames": ["old.example.com", "older.example.com"], "enabled": False},
+    {"id": "two", "zone": "example.com", "hostnames": ["www.example.com"]},
 )
 
 
@@ -74,11 +74,13 @@ class ReadingRecordsEachDoorTests(TestCase):
                 where = {"repository": "example/hq", "branch": "main"}
                 self.assertEqual(self._listed(door, kind=runs, where=where), [(runs, 7)])
                 self.assertEqual(self._listed(door, kind=runs, where={"id": 9}), [(runs, 9)])
-                self.assertEqual(self._listed(door, kind=REDIRECT_KIND, where={"enabled": True}), [(REDIRECT_KIND, 2)])
+                self.assertEqual(
+                    self._listed(door, kind=REDIRECT_KIND, where={"enabled": True}), [(REDIRECT_KIND, "two")]
+                )
                 # A field that lists values keeps the records holding the one given.
                 self.assertEqual(
                     self._listed(door, kind=REDIRECT_KIND, where={"hostnames": "older.example.com"}),
-                    [(REDIRECT_KIND, 1)],
+                    [(REDIRECT_KIND, "one")],
                 )
                 self.assertEqual(len(self._listed(door, kind=runs)), len(RUNS))
                 self.assertEqual(len(self._listed(door)), len(RUNS) + len(REDIRECTS))

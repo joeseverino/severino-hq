@@ -51,7 +51,7 @@ func TestTheKeyIsReadByTheGroupItsDirectoryIsGiven(t *testing.T) {
 				if err := errors.Join(os.Chown(e.dir, -1, c.gid), os.Chmod(e.dir, c.mode), os.Chown(key, -1, readers), os.Chmod(key, 0o640)); err != nil {
 					t.Fatal(err)
 				}
-				e.fail[0] = reloadFails
+				e.fail[1] = reloadFails
 				code, _, said := e.run(fresh.bundle(), OperationDeploy)
 				want := c.want
 				if reloadFails {

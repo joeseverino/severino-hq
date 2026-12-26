@@ -202,17 +202,21 @@ class ApproveUpdateTests(TestCase):
 
         from ..approval_review import preview
 
-        # The app's container is the DNS server and the proxy, through the
-        # connections whose endpoints are in it, and the origin of one name.
+        # The app's container is the DNS server, through the connection whose
+        # endpoint is in it, and the origin of one name.
         declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
-        spec = {"host": APP, "name": "app", "connection_ref": "example-portainer", "serves_ports": [81, 3000, 8080]}
+        spec = {
+            "host": APP,
+            "name": "app",
+            "connection_ref": "example-portainer",
+            "serves_ports": [3000, 8080],
+        }
         declare("example-box-app", "portainer.container", spec)
         connection("adguard", endpoint="http://192.0.2.5:3000")
-        connection("npm", endpoint="http://192.0.2.5:81")
         spec = {"domain": "hq.example.com", "answer": "192.0.2.10", "connection_ref": "example-adguard"}
         declare("example-hq-dns", "adguard.rewrite", spec)
-        spec = {"domain_names": ["wiki.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.5"}
-        declare("example-wiki-proxy", "npm.proxy_host", {**spec, "forward_port": 8080})
+        route = {"connection_ref": "example-caddy", "domain": "wiki.example.com", "upstream": "192.0.2.5:8080"}
+        store("caddy.route", route)
         # A second DNS server elsewhere resolves what it holds.
         connection("adguard", "example-adguard-2", endpoint="http://192.0.2.99:3000")
         spec = {"domain": "other.example.com", "answer": "192.0.2.20", "connection_ref": "example-adguard-2"}
@@ -228,7 +232,6 @@ class ApproveUpdateTests(TestCase):
             {
                 "Commits unknown": "Every app on example-box",
                 "Interrupts resolving": "hq.example.com",
-                "Interrupts routing": "wiki.example.com",
                 "Interrupts serving": "wiki.example.com",
             },
         )
@@ -238,17 +241,19 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("Interrupts resolving hq.example.com", page.context["view"].container.state.approval.said)
 
     def test_a_card_names_every_other_app_its_pull_releases_and_a_merge_of_one_more_stales_it(self):
-        from hq.platform.core.testing import declare, operator
+        from hq.platform.core.testing import connection, declare, operator
 
         from ..approval_review import change_said, preview
         from ..attention import INFRASTRUCTURE, raised
 
         # Two apps run beside the update's own, and the machine states it releases web, never kuma.
+        # Web is the machine's proxy, whose routes HQ reads through its login, and serves one name itself.
         declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
-        spec = {"host": APP, "name": "web", "connection_ref": "example-portainer", "serves_ports": [8080]}
+        spec = {"host": APP, "name": "web", "connection_ref": "example-portainer", "serves_ports": [443, 8080]}
         declare("example-box-web", "portainer.container", spec)
-        spec = {"domain_names": ["web.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.5"}
-        declare("example-web-proxy", "npm.proxy_host", {**spec, "forward_port": 8080})
+        connection("ssh", "example-caddy", endpoint="192.0.2.5:22")
+        route = {"connection_ref": "example-caddy", "domain": "web.example.com", "upstream": "192.0.2.5:8080"}
+        store("caddy.route", route)
         names = ("app", "web", "kuma")
         files = [{"host": APP, "name": name, "config_files": [f"/srv/apps/{name}/compose.yaml"]} for name in names]
         store("portainer.compose_project", *files)
@@ -282,7 +287,11 @@ class ApproveUpdateTests(TestCase):
         on_main(pulls=opened, **others)
         self.assertEqual(decided(ApprovalRequest.objects.get()), ApprovalRequest.State.STALE)
         self.press(principal=AGENT, key="example-approve-again")
-        reached = {"Also releases": "web 1.1.0", "Interrupts serving": "web.example.com"}
+        reached = {
+            "Also releases": "web 1.1.0",
+            "Interrupts routing": "web.example.com",
+            "Interrupts serving": "web.example.com",
+        }
         self.assertEqual(facts(), reached)
         self.assertIn("also releases web", change_said(held()))
 

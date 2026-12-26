@@ -31,7 +31,6 @@ from .channel import Channel, encryption, forwarding_of
 from .identity import Identity, identity_of
 from .standard import RequestFacts, ServingDeviceResolution, measure_request
 lazy from ..entity_links import entity_link
-lazy from ..facts import Subject, readings
 lazy from ..hq_self import hq_machine, own_addresses, own_machine, served_at
 lazy from ..locate import machines_index
 lazy from ..machines import machine_index
@@ -482,7 +481,6 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
         names=names,
         edge=edge,
         firewall=firewall,
-        proxy=_proxy_kind(name),
         tailnet_here=asked(TAILNET_TOOLS),
     )
 
@@ -492,15 +490,6 @@ def _name_read(name: str) -> bool:
 
     wanted = normalized_hostname(name)
     return any(in_zone(wanted, zone) for zone in zone_names()) and reads_whole((DNS_RECORD_KIND,), name=wanted)
-
-
-def _proxy_kind(name: str) -> str:
-    """The kind of the proxy record that carries ``name``, "" where HQ read none."""
-
-    if not is_hostname(name):
-        return ""
-    about = readings().about(Subject.of(hostnames=(normalized_hostname(name),)))
-    return next((joined.spec.kind for joined in about if joined.spec.facet == "proxy"), "")
 
 
 def connection(request, *, edge=None, firewall=None, principal=None) -> Connection:

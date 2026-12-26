@@ -29,7 +29,6 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
-    UPLOADED_CERTIFICATE_KIND,
 )
 from hq.domains.control_plane.providers import (
     LOGGING_IN,
@@ -138,12 +137,11 @@ def _confirm_delivery_targets(resource: ManagedResource) -> None:
     """Mark the places a certificate was just verified at as observed.
 
     No sweep reports a delivery target, so ``confirm_observed`` skips it.
-    Reconciling the certificate observes it, a stronger check than any sweep:
-    one HQ issues names each consumer that answered, and one uploaded succeeds
-    only once every place its spec names was reached.
+    Reconciling the certificate observes it, a stronger check than any sweep,
+    and names each consumer that answered.
     """
 
-    if resource.kind not in (CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND):
+    if resource.kind != CERTIFICATE_KIND:
         return
     held = served(resource)
     answered = {item.consumer for item in held.consumers} if held else set()
@@ -155,7 +153,7 @@ def _confirm_delivery_targets(resource: ManagedResource) -> None:
     reached = {
         consumer.get("connection_ref")
         for consumer in resolved_spec(resource).get("consumers", ())
-        if consumer.get("connection_ref") and (held is None or consumer.get("name") in answered)
+        if consumer.get("connection_ref") and consumer.get("name") in answered
     }
     if not reached:
         return
@@ -975,7 +973,6 @@ def controller_registry() -> dict[str, Any]:
             for action, policy in sorted(capability.actions.items())
             if policy.mode == "locked"
         ],
-        "material_kinds": sorted(kind for kind, provider in PROVIDERS.items() if provider.material_capability),
         "connection_providers": {
             kind: list(provider.connection_providers) for kind, provider in sorted(PROVIDERS.items())
         },

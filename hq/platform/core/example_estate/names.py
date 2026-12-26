@@ -41,15 +41,14 @@ GITHUB_LOGIN = "joeseverino"
 
 PORTAINER = "portainer"
 CLOUDFLARE = "cloudflare"
-PROXY_REF = "npm"
 ADGUARD = "adguard"
 TAILSCALE = "tailscale"
 # A shell connection is named for the machine it opens, which is what makes it
 # that machine rather than a fifth one.
 SSH = MACHINE
 # The machine the controller runs on, beside HQ, and so the id it reports as,
-# as production's falls back to its machine's hostname. It is the estate's
-# edge too, which a controller may run on.
+# as production's falls back to its machine's hostname. It has a Caddy HQ
+# manages too, as the edge machine does.
 CONTROLLER = MACHINE
 GITHUB = "github"
 BACKUPS = "r2"
@@ -163,7 +162,7 @@ SOCKET_PROXY = "socket-proxy"
 # Containers that run the estate rather than serve a name.
 SUPPORT = (
     ("adguard", 3080, "adguard/adguardhome:v0.107.55"),
-    ("nginx-proxy-manager", 81, "jc21/nginx-proxy-manager:2.12.1"),
+    ("caddy", 2019, "caddy:2.10.0"),
     ("portainer", 9443, "portainer/portainer-ce:2.24.0"),
     (SOCKET_PROXY, 2375, "tecnativa/docker-socket-proxy:0.3.0"),
     ("portainer-agent", 9001, "portainer/agent:2.24.0"),
@@ -178,7 +177,7 @@ APPLY_REVISION = hexed("applied", "homelab", length=40)
 CONTAINERS = (*((c, p, i) for _h, c, p, i in SERVICES), *SUPPORT)
 # What the edge machine runs behind its proxy, and the proxy: name, ports, image.
 EDGE_CONTAINER, EDGE_PORT = "uptime-kuma", 3001
-EDGE_PROXY = "caddy"
+EDGE_PROXY = "edge-caddy"
 # The name its Caddy hands to it.
 EDGE_NAME = f"uptime.{ZONE}"
 EDGE_CONTAINERS = (
@@ -193,7 +192,7 @@ SOURCES = {
     "home-automation": "https://github.com/homelab-builds/home-automation",
     "forgejo": "https://github.com/forgejo/forgejo",
     "adguard": "https://github.com/AdguardTeam/AdGuardHome",
-    "nginx-proxy-manager": "https://github.com/NginxProxyManager/nginx-proxy-manager",
+    "caddy": "https://github.com/caddyserver/caddy",
     "portainer": "https://github.com/portainer/portainer",
     SOCKET_PROXY: "https://github.com/Tecnativa/docker-socket-proxy",
     "portainer-agent": "https://github.com/portainer/agent",

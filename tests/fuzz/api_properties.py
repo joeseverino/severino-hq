@@ -51,9 +51,9 @@ from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subjec
 from hq.platform.application.outward_links import offered_links
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.resources import resource_registry
+from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
 from hq.platform.application.security import API_INTERFACE, cli_principal, host_capabilities
 from hq.platform.application.stored_columns import ROW_RULES
-from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import agents
 from hq.platform.core.example_estate.testing import throwaway_media

@@ -25,12 +25,6 @@ from hq.platform.core.testing import declare, managing_everything, operator
 from ..provider_forms import spec_form_class
 
 REWRITE = {"domain": "app.example.com", "answer": "10.0.0.10"}
-PROXY = {
-    "domain_names": "app.example.com\nwww.example.com",
-    "forward_scheme": "http",
-    "forward_host": "10.0.0.10",
-    "forward_port": "8000",
-}
 
 
 def _as_posted(page: str) -> dict[str, list[str]]:
@@ -76,10 +70,10 @@ class ValidationOwnershipTests(TestCase):
         payload the same code rejects, which is the drift these tests exist to
         prevent.
         """
-        form = spec_form_class("npm.proxy_host")({**PROXY, "forward_port": "70000"})
+        form = spec_form_class("network")({"name": "Example", "cidr": "192.0.2.300/24"})
 
         self.assertFalse(form.is_valid())
-        self.assertIn("forward_port", form.errors)
+        self.assertEqual([*form.errors], ["cidr"])
 
 
 class ResourceFormViewTests(TestCase):
@@ -200,22 +194,6 @@ class ResourceFormViewTests(TestCase):
         self.assertGreaterEqual(response.status_code, 400)
         self.assertContains(response, gap.refusal, status_code=response.status_code)
         self.assertFalse(ManagedResource.objects.exists())
-
-    def test_creating_a_kind_that_needs_material_goes_on_to_upload_it(self):
-        declare(
-            "example-npm-target",
-            "tls.delivery_target",
-            {"kind": "npm", "connection_ref": "example-npm", "name": "example-proxy"},
-        )
-        response = self.client.post(
-            reverse("control_plane:create") + "?kind=tls.uploaded_certificate",
-            form_keyed({"certificate_name": "app.example.com", "install_on": ["example-npm"]}),
-        )
-
-        key = ManagedResource.objects.get(kind="tls.uploaded_certificate").key
-        self.assertRedirects(
-            response, reverse("control_plane:upload_certificate", kwargs={"key": key}), fetch_redirect_response=False
-        )
 
 
 class HeldChoiceTests(TestCase):

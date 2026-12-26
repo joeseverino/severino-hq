@@ -59,10 +59,11 @@ func issuedUntil(notAfter time.Time, names ...string) (string, string) {
 }
 
 // certificates puts a certificate made for the run where a table names one:
-// {{chain old}} is the one about to expire, {{key new}} the key of its successor.
+// {{chain old}} is the one about to expire, {{key new}} the key of its successor,
+// {{bundle other}} a pair another server holds.
 var certificates = sync.OnceValue(func() *strings.Replacer {
 	pairs := []string{}
-	for name, days := range map[string]int{"old": 5, "new": 90} {
+	for name, days := range map[string]int{"old": 5, "other": 40, "new": 90} {
 		chain, key := issuedUntil(estateNow.AddDate(0, 0, days), "app.example.com", "b.example.com")
 		leaf, root, err := splitChain([]byte(chain))
 		for part, text := range map[string]string{"chain": chain, "key": key, "leaf": string(must(leaf, err)), "ca": string(root), "bundle": string(edge.Bundle([]byte(chain), []byte(key)))} {
@@ -138,6 +139,41 @@ func TestACertificatesFactsAreRecordedOnce(t *testing.T) {
 	}
 	if fact := reconcile(); fact.Written || fact.Material != "current" || len(e.wrote(0)) != 2 {
 		t.Errorf("recorded already: %+v, %+v", fact, e.wrote(0))
+	}
+}
+
+// A server that serves the certificate is left alone while another is given it.
+func TestOnlyAServerNotServingTheCertificateIsInstalledOn(t *testing.T) {
+	saved := certificates().Replace
+	e := newEstate(t, replies{
+		"lineage a": json.RawMessage(saved(`["{{chain new}}","{{key new}}"]`)), "TLS 192.0.2.9 app.example.com": json.RawMessage(saved(`"{{chain new}}"`)),
+		"TLS 192.0.2.8 b.example.com": json.RawMessage(saved(`"{{chain old}}"`)), "ssh hq snapshot": json.RawMessage(`""`),
+		"ssh hq deploy": json.RawMessage(saved(`{"$body":{"version":"5","reloaded":true},"$then":{"TLS 192.0.2.8 b.example.com":"{{chain new}}"}}`)),
+	})
+	ctx := runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5})
+	_, err := e.controller().reconcileTLS(ctx, runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"app.example.com", "b.example.com"}, Consumers: []runtime.TLSConsumer{
+		{Kind: runtime.TLSConsumerKindCaddy, Name: "edge", ConnectionRef: "edge", VerifyDomains: []string{"app.example.com"}},
+		{Kind: runtime.TLSConsumerKindCaddy, Name: "hq", ConnectionRef: "hq", VerifyDomains: []string{"b.example.com"}},
+	}})
+	if wrote := e.wrote(0); err != nil || len(wrote) != 1 || wrote[0].request != "ssh hq deploy" {
+		t.Fatalf("%v, wrote %v", err, wrote)
+	}
+}
+
+// A name added to a certificate is issued for: the saved one lacks it, so it is
+// not installed again in its place.
+func TestASavedCertificateThatLacksANameIsNotInstalledAgain(t *testing.T) {
+	c := newEstate(t).controller()
+	spec := runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"app.example.com"}, RenewalWindowDays: 30}
+	chain, key := issuedUntil(estateNow.AddDate(0, 0, 90), spec.Domains...)
+	if err := saveLineage(must(c.lineagePath(spec)), []byte(chain), []byte(key)); err != nil {
+		t.Fatal(err)
+	}
+	for _, names := range [][]string{{"app.example.com"}, {"app.example.com", "b.example.com"}} {
+		spec.Domains = names
+		if pair, err := c.resumableLineage(spec, []placement{{}}); err != nil || (pair != nil) != (len(names) == 1) {
+			t.Errorf("%v: %v, %v", names, pair, err)
+		}
 	}
 }
 

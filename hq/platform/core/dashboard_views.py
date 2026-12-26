@@ -118,7 +118,7 @@ class DashboardView(PageMixin, TemplateView):
     page_tab = "Dashboard"
     # What its estate figures count (``application.page_reads``): connecting
     # these first fills the page HQ opens on.
-    page_reads = ("tailscale.device", "portainer.container", "cloudflare.dns_record", "npm.proxy_host", "machine")
+    page_reads = ("tailscale.device", "portainer.container", "cloudflare.dns_record", "caddy.route", "machine")
 
     @cached_property
     def principal(self) -> Principal:

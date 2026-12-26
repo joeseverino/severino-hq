@@ -14,13 +14,11 @@ from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE, unmanaged_ser
 from hq.platform.application.command_routes import Runs
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link, page_url
-from hq.platform.application.exposure import OPEN
-from hq.platform.application.exposure_fixes import gate_links
 from hq.platform.application.front_doors import door_of, front_doors
 from hq.platform.application.hq_self import hq_service
 from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed, capfirst
-from hq.platform.application.page_body import Band, Body, Form, Notice, Section, Way
+from hq.platform.application.page_body import Band, Body, Form, Section, Way
 from hq.platform.application.pages import PageAction, PageMixin, RowMark, RowOrder
 from hq.platform.application.path_model import Route
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
@@ -80,7 +78,7 @@ class ServiceListView(PageMixin, TemplateView):
     """The hostname view of the same declarations the resource list shows."""
 
     page_title = "Services"
-    page_reads = ("cloudflare.dns_record", "npm.proxy_host", "adguard.rewrite", "caddy.route", "machine")
+    page_reads = ("cloudflare.dns_record", "adguard.rewrite", "caddy.route", "machine")
 
     @override
     def get_page_actions(self):
@@ -289,7 +287,6 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         """Each route to it over the table of its parts; with none to walk, what is declared and what was read."""
 
         exposure, service, here = self.record["exposure"], self.service, self.request.get_full_path()
-        gates = tuple(map(PageAction.of, gate_links(service))) if exposure["level"] == OPEN and not read_only else ()
         routes = routes_for(service, self.request)
         held: list[Body] = []
         for route in routes:
@@ -309,12 +306,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         gated = Listed("login only at", Listed(*map(Code, exposure["path_gates"])), join="spaced")
         return Section(
             "Path",
-            (
-                Notice("No sign-in", "Anyone on the internet can open this without signing in.", gates)
-                if gates
-                else Cell(),
-                *held,
-            ),
+            tuple(held),
             aside=Listed(
                 Cell.toned(exposure["label"], exposure["tone"]),
                 gated if exposure["path_gates"] else None,

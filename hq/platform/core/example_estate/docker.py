@@ -67,7 +67,7 @@ HOST_NETWORK = "adguard"
 DNS_PORT = 53
 # The front door's ports, which the proxy publishes and AdGuard's image
 # exposes too, though only one process can hold each.
-FRONT_DOOR, FRONT_DOOR_PORTS = "nginx-proxy-manager", (80, 443)
+FRONT_DOOR, FRONT_DOOR_PORTS = "caddy", (80, 443)
 
 
 def _published(name, port):
@@ -379,7 +379,7 @@ UPDATES = {
     "home-automation": "2024.12.2",
     "immich": "v1.120.1",
     "adguard": "v1.0.0",
-    "nginx-proxy-manager": "2.12.2",
+    "caddy": "2.10.2",
     "portainer": "2.24.1",
 }
 

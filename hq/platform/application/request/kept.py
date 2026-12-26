@@ -63,17 +63,14 @@ def via_proxy(
     *,
     proxy_reach: tuple[str, ...] = ("someone@example.test",),
     hq_reach: tuple[str, ...] = ("tag:proxy",),
-    real_ip: str = LAPTOP,
-    scheme: str = "https",
 ) -> dict[str, Any]:
     """The kept request forwarded by a trusted proxy on the tailnet, which the
-    policy lets the caller reach on 443 and lets reach HQ on 8000, with the
-    headers its kind declares."""
+    policy lets the caller reach on 443 and lets reach HQ on 8000."""
 
     return {
         "hops": ((LAPTOP, JUDGED), (_PROXY_DEVICE, PROXY)),
         "forwarder": "a-proxy",
-        "meta": {"SERVER_PORT": "8000", "HTTP_X_REAL_IP": real_ip, "HTTP_X_FORWARDED_SCHEME": scheme},
+        "meta": {"SERVER_PORT": "8000"},
         "devices": {
             "a-proxy": {"tags": ("tag:proxy",), "addresses": (_PROXY_DEVICE,), "reach": {443: proxy_reach}},
             "hq-host": {"reach": {8000: hq_reach}},

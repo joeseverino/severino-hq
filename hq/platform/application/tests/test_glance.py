@@ -37,7 +37,6 @@ from ..report_testing import bridged
 from ..security import web_principal
 from .glance_readings import (
     DOCKER,
-    HOST,
     keep_machine,
     keep_weather,
     kept_machine,
@@ -77,7 +76,9 @@ class GlanceCase(TestCase):
         self.machine = declare(
             "app-server", "machine", {"name": "app", "addresses": ["100.64.0.10"]}, status={"kept": True}
         )
-        connection("ssh", "app-ssh", controller_id="app-server", endpoint="100.64.0.10", reaches=["app"])
+        connection("portainer", "app-docker", controller_id="app-server", reaches=["app"])
+        # A server HQ manages Caddy on is opened over SSH too, which measures nothing.
+        connection("ssh", "app-ssh", controller_id="app-server", endpoint="100.64.0.10:22", reaches=["app"])
         DashboardConfiguration.objects.create(weather_point=POINT)
         DashboardMachine.objects.create(machine=self.machine)
         self.panel_id = f"machine-{self.machine.pk}"
@@ -120,7 +121,7 @@ class PanelTests(GlanceCase):
         other = declare("db-server", "machine", {"name": "db"})
         DashboardMachine.objects.create(machine=other, position=1)
         for machine in (self.machine, other):
-            keep_machine(reported_machine(machine.key, host=HOST))
+            keep_machine(reported_machine(machine.key, docker=DOCKER))
         html = drawn(*dashboard_panels())
 
         for machine, name in ((self.machine, "app"), (other, "db")):
@@ -215,7 +216,7 @@ class ReportedTests(GlanceCase):
         return bridged("glance", [{"panel_id": panel_id, "as_of": planned, **reading}], controller_id=self.machine.key)
 
     def report_machine(self, key="app-server", as_of=None):
-        return self.report("infrastructure", as_of=as_of, machines=[reported_machine(key, host=HOST)])
+        return self.report("infrastructure", as_of=as_of, machines=[reported_machine(key, docker=DOCKER)])
 
     def weather(self, reading):
         self.ask("weather")
@@ -227,7 +228,7 @@ class ReportedTests(GlanceCase):
 
         self.assertEqual(
             dashboard_refresh_plan("app-server")["targets"]["infrastructure"],
-            [{"key": "app-server", "connections": ["app-ssh"], "request_id": self.panel_id}],
+            [{"key": "app-server", "request_id": self.panel_id}],
         )
         other = dashboard_refresh_plan("another-controller")
         self.assertEqual((other["panels"], other["targets"]["infrastructure"]), ([], []))
@@ -239,7 +240,7 @@ class ReportedTests(GlanceCase):
 
         self.machine.refresh_from_db()
         self.assertEqual(self.machine.status, {"kept": True})
-        self.assertLessEqual(reported_machine("app-server", host=HOST).items(), kept_machine("app-server").items())
+        self.assertLessEqual(reported_machine("app-server", docker=DOCKER).items(), kept_machine("app-server").items())
         self.assertFalse(AuditLog.objects.filter(object_id=self.machine.pk, action=AuditLog.Action.UPDATED).exists())
         self.assertIsNone(self.asked_at())
 
@@ -297,7 +298,7 @@ class DueReadingTests(GlanceCase):
 
     def kept(self, ago=timedelta(0)):
         read = timezone.now() - ago
-        keep_machine(reported_machine("app-server", host=HOST), at=read)
+        keep_machine(reported_machine("app-server", docker=DOCKER), at=read)
         reading_due.ask_once(MACHINE_KIND, "app-server", read)
         reading_due.settle(reading_due.of(MACHINE_KIND, ("app-server",)), read, read + cadence(MACHINE_KIND).every)
 

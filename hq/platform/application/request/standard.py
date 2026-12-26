@@ -17,11 +17,9 @@ from django.utils.csp import CSP
 
 from hq.domains.control_plane.names import is_hostname
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD
-from hq.domains.control_plane.provider_adapters.npm import DEFINITION as NPM_HOST, FORWARDING_HEADERS
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.platform.application.labels import capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port, trusted_as_proxy_by
-lazy from hq.domains.control_plane.providers import operator_label
 
 from .. import tailnet
 from ..checks import Break, Check, Examples, Reading, Standing
@@ -43,7 +41,7 @@ from .channel import (
     encryption,
 )
 from .identity import SSO_LINK, Identity
-from .kept import HQ_HOST, KEPT, LAPTOP, PERSON, STRANGER, via_proxy
+from .kept import HQ_HOST, KEPT, LAPTOP, PERSON, via_proxy
 
 # A request whose Host is an address names nothing public DNS could answer for.
 ADDRESS_HOST = "This request used an address."
@@ -104,8 +102,6 @@ class RequestFacts:
     # (``connections.security``); None where nothing asked for them.
     edge: Reading | None = None
     firewall: Reading | None = None
-    # The kind of the proxy record that carries HQ's name, "" where HQ read none.
-    proxy: str = ""
     # Whether the install has a tailnet a request could come by instead.
     tailnet_here: bool = True
 
@@ -408,44 +404,6 @@ def _forwarder(facts: RequestFacts) -> Reading:
     return Reading.met(facts.named(device), detail=ended(f"{facts.named(device)} holds this address, {trusted}"))
 
 
-def _proxy_headers_apply(facts: RequestFacts) -> bool:
-    """Whether the proxy the headers are read of may have forwarded this: HQ
-    reads HQ's name on it, or on no proxy at all."""
-
-    return facts.forwarding.trusted and facts.proxy in {"", NPM_HOST.kind}
-
-
-def _proxy_headers(facts: RequestFacts) -> Reading:
-    """A proxy's redundant forwarding headers, cross-checked without granting
-    them authority: the ones its kind declares as ``forwarding_headers``."""
-
-    client_header, scheme_header = FORWARDING_HEADERS
-    proxy = operator_label(NPM_HOST.kind)
-
-    def header(name: str) -> str:
-        return str(facts.request.META.get(f"HTTP_{name.upper().replace('-', '_')}", "") or "").strip()
-
-    real = header(client_header)
-    scheme = header(scheme_header).lower()
-    if not real or not scheme:
-        return Reading.unavailable(
-            "Headers incomplete", detail=ended(f"The proxy did not send both {client_header} and {scheme_header}")
-        )
-    real_host = split_host_port(real)[0]
-    expected_scheme = "https" if facts.secure else "http"
-    agrees = real_host == facts.address and scheme == expected_scheme
-    return Reading.judged(
-        agrees,
-        evidence=dotted(f"{client_header}={real_host or 'missing'}", f"{scheme_header}={scheme or 'missing'}"),
-        note=(
-            f"{proxy}'s {client_header} and {scheme_header} headers match the address and scheme HQ used."
-            if agrees
-            else f"{proxy}'s {client_header} or {scheme_header} header differs "
-            "from the address or scheme HQ used. Check the proxy's forwarding settings."
-        ),
-    )
-
-
 def _observer(facts: RequestFacts) -> Reading:
     """Whether observer-relative link data is evidence about HQ."""
 
@@ -631,23 +589,6 @@ FORWARDER = Check(
     keeps=(via_proxy(),),
 )
 
-# Read again by the proxy's hop, whose check the headers settle.
-PROXY_HEADERS = Check(
-    "proxy-evidence",
-    "The proxy's headers agree",
-    _proxy_headers,
-    "",
-    None,
-    applies=_proxy_headers_apply,
-    unmet="The proxy's headers disagree",
-    tools=NPM_HOST.connection_providers,
-    hop="ingress",
-    boundary="Forwarding evidence",
-    mechanism="The proxy's forwarding headers",
-    breaks=(via_proxy(real_ip=STRANGER), via_proxy(scheme="http")),
-    keeps=(via_proxy(),),
-)
-
 # Each check as a request meets it rather than by importance, so reading down
 # is reading the path in: no single one is the reason HQ is not on the
 # internet. A check of every HQ (its hop is HQ's own) says what it stops, which
@@ -828,7 +769,6 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         ),
     ),
     FORWARDER,
-    PROXY_HEADERS,
     Check(
         "tailnet-observer",
         "HQ's own machine measured this link",

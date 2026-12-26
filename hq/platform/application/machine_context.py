@@ -1,7 +1,7 @@
 """Everything else HQ holds about a machine, gathered by what it already knows.
 
 The machine page is where the estate is most densely related. Behind each name
-a machine answers on sit a DNS record, a proxy host, a certificate and something
+a machine answers on sit a DNS record, a route, a certificate and something
 running, which HQ already resolves for the service page; this asks the service
 catalog for them, so the two cannot disagree, and draws them with the service
 page's sections and cells, so a band renders identically on both.

@@ -92,7 +92,7 @@ class RebootState(ReadingRow):
 
 @dataclass(frozen=True, slots=True)
 class EdgeRebootState(RebootState):
-    """An edge's restart state, with the connection its receiver answered through."""
+    """Another server's restart state, with the connection its receiver answered through."""
 
     KIND = EDGE_REBOOT_KIND
 
@@ -167,14 +167,14 @@ _flagged = OnEachMachine(
     remedy=lambda rows: _ON_ITS_OWN if rows[0].scheduled else None,
     until=lambda rows: moment(rows[0].scheduled_at) if rows[0].scheduled else None,
 )
-# The same, of each edge.
+# The same, of each server read through its receiver.
 _edge_flagged = replace(_flagged, row=EdgeRebootState)
 
 
 @projected
 def states() -> dict[str, RebootState]:
-    """Each machine's restart state by its node. A controller can run on an
-    edge of its own, so one machine can hold both readings: the newer says it."""
+    """Each machine's restart state by its node. A machine one controller runs
+    on may be read by another's too: the newer says it."""
 
     found: dict[str, RebootState] = {}
     for row in (RebootState, EdgeRebootState):

@@ -7,7 +7,6 @@ rather than a text box that needs the exact slug. Kept out of
 these late-bound, as a domain names its providers.
 """
 
-from collections.abc import Set as AbstractSet
 from operator import itemgetter
 
 from hq.domains.control_plane.dns_record_types import DNS_RECORD_TYPES
@@ -21,11 +20,7 @@ from hq.domains.control_plane.provider_adapters.declarations import (
     MACHINE_KIND,
 )
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
-from hq.domains.control_plane.provider_adapters.tls import (
-    CERTIFICATE_KIND,
-    UPLOADED_CERTIFICATE_KIND,
-    UPLOADED_CERTIFICATE_REFUSALS,
-)
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_spec import NameContext
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.labels import dotted
@@ -38,61 +33,13 @@ lazy from .facts import last_held
 lazy from .tailnet import observed_addresses
 
 
-def proxy_choices(context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
-    """Certificates HQ manages, for a proxy host that needs one bound.
-
-    ``certificate_resource`` names an HQ key, which an operator should pick
-    rather than type from memory of another page. Blank stays first and
-    means "keep whichever certificate the proxy already uses", which is what the
-    reconciler does with an empty value.
-    """
-
-    # Both kinds. A name no public authority will issue for is served by a
-    # certificate HQ was given rather than one it issued, so an uploaded
-    # certificate must be offered for the proxy that needs it.
-    managed = ManagedResource.objects.filter(
-        kind__in=(CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND), enabled=True
-    ).order_by("key")
-    covering = set(context.certificates)
-    # The ones that answer for this name first, and marked: binding a proxy
-    # to a certificate that does not cover its names is a browser warning
-    # rather than an error anything reports.
-    options = [
-        (resource.key, str(dotted(_named(resource), f"covers {context.hostname}")))
-        for resource in managed
-        if resource.key in covering
-    ]
-    options.extend((resource.key, _named(resource)) for resource in managed if resource.key not in covering)
-    # No blank option here. Whether "leave it as it is" is even a coherent
-    # answer depends on whether the thing exists yet, and only the form knows
-    # that: on a create page there is no existing certificate to keep.
-    return {"certificate_resource": tuple(options)}
-
-
-def _named(resource: ManagedResource) -> str:
-    return record_name(resource.kind, resource.spec or {}, resource.key)
-
-
 def certificate_choices(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
-    """Where a certificate can be installed."""
-
-    return {"install_on": tuple(_install_targets())}
-
-
-def _install_targets(exclude: AbstractSet[str] = frozenset()):
-    """Every declared delivery target, as the thing an operator picks.
-
-    Offered as the targets themselves rather than as deployment settings: an
-    operator picks "the edge Caddy", and the directory it wants a certificate in
-    is stated once on the target.
-    """
+    """Where a certificate can be installed: every declared delivery target."""
 
     targets = ManagedResource.objects.filter(kind=DELIVERY_TARGET_KIND, enabled=True).values_list("spec", flat=True)
-    return sorted(
-        (spec["connection_ref"], f"{spec['name']} ({spec['kind']})")
-        for spec in targets
-        if spec.get("connection_ref") and spec.get("kind") not in exclude
-    )
+    return {
+        "install_on": tuple(sorted((spec["connection_ref"], f"{spec['name']} ({spec['kind']})") for spec in targets))
+    }
 
 
 def tailnet_device(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
@@ -122,26 +69,13 @@ def delivery_target(_context: NameContext) -> dict[str, tuple[tuple[str, str], .
             ("", "None"),
             *sorted(
                 (
-                    (resource.key, _named(resource))
+                    (resource.key, record_name(resource.kind, resource.spec or {}, resource.key))
                     for resource in ManagedResource.objects.filter(kind=CERTIFICATE_KIND, enabled=True)
                 ),
                 key=lambda option: option[1].casefold(),
             ),
         ),
     }
-
-
-def uploaded_certificate_choices(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
-    """The same install targets an issued certificate can go to, less cPanel.
-
-    Deploying is deploying: a proxy does not care which authority signed the
-    thing it is asked to serve. Shared hosting does: cPanel will not accept a
-    certificate signed by a private CA, and resolution refuses one, so offering
-    it would put an answer in the menu that fails only after being chosen.
-    """
-
-    # The targets resolution refuses an uploaded certificate are not offered.
-    return {"install_on": tuple(_install_targets(exclude=UPLOADED_CERTIFICATE_REFUSALS.keys()))}
 
 
 def dns_record(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:

@@ -12,8 +12,7 @@ from typing import Any, NotRequired, TypedDict
 from django.utils.text import Truncator
 
 from hq.domains.control_plane.providers import PROVIDERS
-lazy from hq.domains.control_plane.observations import OBSERVATIONS
-lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND
+lazy from hq.domains.control_plane.observations.cloudflare import AccessAppRecord
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 
 from ..action_links import Press
@@ -199,7 +198,6 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
     for name in routed_names():
         for route in path_to(name).routes:
             for machine, container, state in _dead_ends(route, states):
-                proxies = _declared(name, (kind for kind, provider in PROVIDERS.items() if provider.facet == "proxy"))
                 if container:
                     claim = f"Leads to {container} on {machine}, which is {_said(state)}"
                     shown = ("Container", _said(state))
@@ -213,7 +211,7 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
                         claim=claim,
                         crossed=_STOPPED if container else _UNPUBLISHED,
                         evidence=(("Name", entity_link("service", name)), ("Path", route.line), shown),
-                        steps=(*(_update(key, intent="Change target") for key in proxies), *steps),
+                        steps=steps,
                     )
                 )
     return distinct(found)
@@ -222,44 +220,36 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
 # ----- An Access application guarding a name nothing answers -----------------
 
 
-# A Cloudflare Access application HQ takes the name off; another list keeps the step by hand.
 def _the_name(finding: Finding, _node: object) -> str:
     return finding.part_label
 
 
-_OFF_ACCESS = Runs("infrastructure.access_name.remove", target_of=_the_name)
-
-
 def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
-    for spec in OBSERVATIONS.values():
-        if not spec.restricts:
-            continue
-        for joined in readings().of(spec.record):
-            title = Quoted(joined.title)
-            for name in sorted(joined.keys.hostnames):
-                if unanswered(name).standing is not Standing.MET:
-                    continue
-                console = spec.console(joined.record)
-                found.append(
-                    Finding(
-                        subject=Kind.SERVICE.of(name),
-                        part_label=name,
-                        gist=say(t"Named by {Phrase(joined.label)} {title}."),
-                        evidence=(
-                            ("Access rule", say(t"{Phrase(joined.label)} {title}")),
-                            ("Name", entity_link("service", name)),
+    for joined in readings().of(AccessAppRecord):
+        title = Quoted(joined.title)
+        console = joined.spec.console(joined.record)
+        for name in sorted(joined.keys.hostnames):
+            if unanswered(name).standing is not Standing.MET:
+                continue
+            found.append(
+                Finding(
+                    subject=Kind.SERVICE.of(name),
+                    part_label=name,
+                    gist=say(t"Named by {Phrase(joined.label)} {title}."),
+                    evidence=(
+                        ("Access rule", say(t"{Phrase(joined.label)} {title}")),
+                        ("Name", entity_link("service", name)),
+                    ),
+                    steps=(
+                        Do(
+                            say(t"Remove {Code(name)} from {title}"),
+                            notes=((console,) if console else ()),
+                            label="Remove name",
                         ),
-                        steps=(
-                            Do(
-                                say(t"Remove {Code(name)} from {title}"),
-                                notes=((console,) if console else ()),
-                                label="Remove name",
-                            ),
-                        ),
-                        remedy=_OFF_ACCESS if spec.kind == ACCESS_APP_KIND else None,
-                    )
+                    ),
                 )
+            )
     return distinct(found)
 
 
@@ -501,10 +491,7 @@ RULES: tuple[FindingRule, ...] = (
         _gates_guarding_nothing,
         gathered=True,
         claim="Has an access rule but no DNS record",
-        remedy=Yours(
-            Do("Remove the name from the rule.", label="Remove name"),
-            "HQ edits Cloudflare Access applications, and no other access list.",
-        ),
+        remedy=Runs("infrastructure.access_name.remove", target_of=_the_name),
         unserved_names=True,
         tools=("cloudflare_api",),
     ),

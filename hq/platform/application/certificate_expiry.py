@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.certificate_authorities import UPLOADED
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_adapters.contracts import ServedCertificate
@@ -20,10 +19,10 @@ lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from .entity_links import node_link
 from .expiry import days_until
-from .facts import Joined, part_refusals, readings, stands, stored_snapshots
+from .facts import Joined, readings, stands, stored_snapshots
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import Do, Runs, Yours
-from .labels import capfirst, lower_first, prose
+from .labels import lower_first, prose
 from .moments import expiry_words, moment
 from .projection import projected
 from .thresholds import Threshold
@@ -103,8 +102,8 @@ def served_by_proxies() -> dict[str, list[ProxyServed]]:
     """By name, what each proxy that routes it serves it with, a failed read's
     last held records included.
 
-    HQ never holds an internally signed certificate, whose CA is air-gapped,
-    so for one of those this is all HQ knows of it.
+    HQ never holds a certificate it did not issue, so for one of those this
+    is all HQ knows of it.
     """
 
     found: dict[str, list[ProxyServed]] = {}
@@ -225,9 +224,7 @@ def _reads_as(certificate: HeldCertificate) -> tuple[str, str, str]:
 
 
 def _issued(_node, certificate: HeldCertificate) -> tuple[str, str]:
-    issuer = certificate.issuer
-    # An uploaded one has no issuer to name, so the word leads the title.
-    return (capfirst(UPLOADED), "") if issuer == UPLOADED else ("", f"from {issuer or 'an unnamed issuer'}")
+    return "", f"from {certificate.issuer or 'an unnamed issuer'}"
 
 
 # What tells two certificates of one title apart, in the order tried: two for
@@ -260,8 +257,6 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
     label, _title, said = _reads_as(certificate)
     lead, tail = apart
     label = f"{lead} {lower_first(label)}" if lead else label
-    # A list of what uses it that was refused may hold the name it serves.
-    unread = not names and bool(part_refusals((kind,)))
     day = expires.date().isoformat()
     return Finding(
         subject=node.id,
@@ -272,12 +267,8 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
         part="|".join((kind, title, day, issuer, names)),
         # One that serves no name breaks nothing when it lapses: it is left
         # over, and the advice is to remove it, not renew it.
-        crossed=IN_USE if (names or unread) and days <= SERIOUS_DAYS.value else NEAR,
-        gist=ended(f"Serves {get_text_list(list(certificate.names), 'and')}")
-        if names
-        else "What it serves was not read."
-        if unread
-        else "It serves no name.",
+        crossed=IN_USE if names and days <= SERIOUS_DAYS.value else NEAR,
+        gist=ended(f"Serves {get_text_list(list(certificate.names), 'and')}") if names else "It serves no name.",
         evidence=(
             ("Certificate", title),
             ("Held in", node_link(node)),

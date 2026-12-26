@@ -29,7 +29,6 @@ func glanced(t *testing.T) *estate {
 		dockerAPI + "info": []byte(`{"NCPU":4,"MemTotal":8589934592}`),
 		dockerAPI + strings.TrimPrefix(glanceDiskUsage, "/"): []byte(`{"LayersSize":1073741824,"Volumes":[{"UsageData":{"Size":1073741824}},{"UsageData":{"Size":-1}},{}],"BuildCache":[{"Size":1073741824}]}`),
 		dockerAPI + "containers/json?all=false":              []byte(`[{"Id":"a"},{"Id":"b"}]`),
-		"ssh edge python3 -":                                 []byte(`{"cpu_percent":12.6,"cores":8,"load_1m":0.42,"memory_used":1,"memory_total":2,"storage_used":3,"storage_total":4}`),
 		"GET weather.example.com/points/40.0000,-75.0000":    []byte(`{"properties":{"forecastHourly":"https://weather.example.com/hourly","relativeLocation":{"properties":{"city":"Example","state":"PA"}}}}`),
 		"GET weather.example.com/hourly": []byte(`{"properties":{"periods":[
 			{"startTime":"2026-07-01T14:00:00-04:00","temperature":70.5,"temperatureUnit":"F","probabilityOfPrecipitation":{"value":60}},
@@ -48,7 +47,7 @@ func (e *estate) glance(t *testing.T) (map[string]runtime.GlanceObservationMachi
 	found, err := e.controller().Glance(t.Context(), runtime.GlancePlan{
 		Panels: []runtime.GlancePanelID{runtime.GlancePanelIDInfrastructure, runtime.GlancePanelIDWeather},
 		Targets: runtime.GlancePlanTargets{
-			Infrastructure: []runtime.GlanceMachineTarget{{Key: "edge", Connections: []string{"edge"}}, {Key: estateMachine}, {Key: "down"}},
+			Infrastructure: []runtime.GlanceMachineTarget{{Key: "elsewhere"}, {Key: estateMachine}, {Key: "down"}},
 			Weather:        runtime.GlanceWeatherTarget{Point: " 40, -75 ", Endpoint: "https://weather.example.com"},
 		},
 	})
@@ -82,8 +81,8 @@ func TestTheGlanceReadsEachMachineAndTheWeather(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		machines, weather := e.glance(t)
-		if host := machines["edge"].Host; host == nil || *host != (runtime.GlanceObservationHost{CPUPercent: 12.6, Cores: 8, Load1M: 0.42, MemoryUsed: 1, MemoryTotal: 2, StorageUsed: 3, StorageTotal: 4}) {
-			t.Errorf("%+v", machines["edge"])
+		if machine, read := machines["elsewhere"]; !read || machine.Docker != nil || machine.RefreshFailed != "" {
+			t.Errorf("%+v", machine)
 		}
 		// Two cores busy of four is half the machine; the storage is the
 		// layers, the measured volume and the build cache.

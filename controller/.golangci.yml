@@ -13,7 +13,7 @@ linters:
   default: standard
   # nilerr stays off: each place the controller returns nil beside an error is
   # a read whose absence is the answer (a missing directory left out of a
-  # backup, an optional NPM list, an ACME account not yet made) or a stop on
+  # backup, an ACME account not yet made) or a stop on
   # cancellation, and each says so where it does it.
   enable:
     - bodyclose

@@ -287,37 +287,20 @@ class OfferTests(TestCase):
                 self.assertEqual("tls.certificate" in dict(certificate.declarable), offered)
                 # What works is offered in its place, and why it is not is said.
                 self.assertIn("adguard.rewrite", dict(dns.declarable))
-                self.assertIn("tls.uploaded_certificate", dict(certificate.declarable))
                 refused = dict(certificate.unavailable)
                 self.assertEqual(bool(refused.get(PROVIDERS["tls.certificate"].label)), not offered)
 
 
 class SeedTests(TestCase):
-    """A form opens knowing what already serves the name and which zone holds it."""
+    """A form opens knowing the name and which zone holds it."""
 
-    def test_a_form_opens_on_what_already_serves_the_name(self):
-        declare("a-docker-host", "machine", {"name": "a-docker-host", "role": "", "addresses": ["10.0.0.9"]})
-        declare(
-            "probe-route",
-            "caddy.route",
-            {"connection_ref": "an-edge", "domain": "probe.invalid", "upstream": "a-docker-host:8099"},
-        )
+    def test_a_form_opens_on_the_name_and_the_zone_that_holds_it(self):
         sweep({**A_CLOUDFLARE_TOKEN, "reaches": ["dev.example.com"]})
 
         def seeded(kind, hostname):
             return PROVIDERS[kind].seed(name_context(hostname))
 
-        proxy = seeded("npm.proxy_host", "probe.invalid")
-        # An address, since Nginx has never heard of the machine's name.
-        self.assertEqual((proxy["forward_host"], proxy["forward_port"]), ("10.0.0.9", 8099))
-        self.assertNotIn("forward_host", seeded("npm.proxy_host", "nowhere.invalid"))
-        # Where the proxy forwards, though the record that names the proxy came first.
-        record = {"zone": "example.com", "record_type": "A", "content": "192.0.2.10", "ttl": 1}
-        declare("a-record", "cloudflare.dns_record", {**record, "name": "probe.example.com"})
-        upstream = {"forward_scheme": "http", "forward_host": "192.0.2.20", "forward_port": 8080}
-        declare("b-proxy", "npm.proxy_host", {**upstream, "domain_names": ["Probe.example.com"]})
-        proxy = seeded("npm.proxy_host", "probe.example.com")
-        self.assertEqual((proxy.get("forward_host"), proxy.get("forward_port")), ("192.0.2.20", 8080))
+        self.assertEqual(seeded("adguard.rewrite", "probe.invalid")["domain"], "probe.invalid")
         # The zone the credential holds, never a guess at the last two labels.
         self.assertEqual(seeded("cloudflare.dns_record", "probe.dev.example.com")["zone"], "dev.example.com")
 

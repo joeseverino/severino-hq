@@ -43,6 +43,8 @@ type repository struct {
 	// expected is how many merges are refused before GitHub registers the check
 	// the branch requires.
 	expected int
+	// note is the note asked for.
+	note string
 }
 
 type pull struct {
@@ -219,7 +221,7 @@ func (g *repository) publishes(change runtime.CaddyPublishChange) (status runtim
 	g.t.Helper()
 	spec := runtime.CaddyRouteSpec{ConnectionRef: "edge", Domain: "photos.example.com", Upstream: "2342"}
 	var input runtime.Pending_Input
-	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Change: &change, Snippet: "app"}); err != nil {
+	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Change: &change, Snippet: "app", Note: g.note}); err != nil {
 		g.t.Fatal(err)
 	}
 	var result Result
@@ -322,8 +324,8 @@ func TestAPublishWaitsForTheCheckGitHubExpects(t *testing.T) {
 	}
 }
 
-// A server that waits for a person, or a name another server holds, is not
-// the change's fault to undo or its place to take.
+// A server that waits for a person, a name another server holds or a second
+// line is not the change's fault to undo or its place to take.
 func TestAPublishThatWaitsOrIsTakenSaysSo(t *testing.T) {
 	t.Parallel()
 	g := newRepository(t, notesLine)
@@ -339,25 +341,35 @@ func TestAPublishThatWaitsOrIsTakenSaysSo(t *testing.T) {
 	if err == nil || *status.Refused != runtime.CaddyPublishRefusalNameTaken || g.main != at || len(g.branches) != 0 {
 		t.Errorf("taken: %v, told %+v", err, status)
 	}
+	// A note that ends its line and adds a site of its own, each a line the file could hold.
+	g = newRepository(t, notesLine)
+	g.note, at = "Album\n"+strings.TrimSpace(wikiLine), g.main
+	status, err = g.publishes(runtime.CaddyPublishChangePut)
+	if err == nil || *status.Refused != runtime.CaddyPublishRefusalNotASite || g.main != at || len(g.branches) != 0 {
+		t.Errorf("a note of two lines: %v, told %+v", err, status)
+	}
 }
 
 // Only the site asked for changes, and the comment directly above it. Any
 // other comment stays, and becomes no other site's.
 func TestOnlyTheSiteAskedForChanges(t *testing.T) {
 	t.Parallel()
-	put := []string{"# Album", strings.TrimSpace(albumLine)}
+	noted := edge.Site{Name: "photos.example.com", Snippet: "app", Upstream: "2342", Note: "Album"}
+	bare := noted
+	bare.Note = ""
 	for name, c := range map[string]struct {
 		text string
-		put  []string
+		put  *edge.Site
 		want string
 	}{
-		"new, after a comment apart": {"# Apart\n", put[1:], "# Apart\n\n" + albumLine},
-		"moved, its note with it":    {notesLine + "# Old\nimport app photos.example.com 1111\n" + wikiLine, put, notesLine + "# Album\n" + albumLine + wikiLine},
+		"new, after a comment apart": {"# Apart\n", &bare, "# Apart\n\n" + albumLine},
+		"moved, its note with it":    {notesLine + "# Old\nimport app photos.example.com 1111\n" + wikiLine, &noted, notesLine + "# Album\n" + albumLine + wikiLine},
 		"gone, its note with it":     {"# Apart\n# Album\n" + albumLine + notesLine, nil, "# Apart\n\n" + notesLine},
 		"gone, the last one":         {albumLine, nil, ""},
 	} {
-		if got := withSite(c.text, "photos.example.com", c.put); got != c.want {
-			t.Errorf("%s: %q, want %q", name, got, c.want)
+		was, err := siteOf(c.text, noted.Name)
+		if got := withSite(c.text, was, c.put); err != nil || got != c.want {
+			t.Errorf("%s: %q, want %q: %v", name, got, c.want, err)
 		}
 	}
 }

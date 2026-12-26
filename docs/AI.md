@@ -154,16 +154,11 @@ keeps (a theme, calendar choices, pins and set-asides) is that person's, and a
 machine's own token keeps none ([Security](Security.md#agents),
 [API](API.md#what-each-surface-exposes)).
 
-Two things about a managed record are a signed-in person's alone, whatever a
+One thing about a managed record is a signed-in person's alone, whatever a
 token or the host's shell holds (`declaring` in `record_needs.py`):
-
-- text a provider writes into a configuration as it stands, which a field says
-  with `WRITTEN_AS_IS` (a proxy host's `advanced_config`). An edit that leaves
-  it out keeps it;
-- where HQ's own names and its identity provider's go, and whom they let in,
-  on any kind that says where its names lead (`ProviderSpec.origin`, by the
-  fields in `leads_by`). Every other field of those records stays an agent's
-  to change.
+where HQ's own names and its identity provider's go, on any kind that says
+where its names lead (`ProviderSpec.origin`, by the fields in `leads_by`).
+Every other field of those records stays an agent's to change.
 
 An agent publishes a service with one command, `service.publish`: the name, the
 port and, where there are several, the server. `service.remove` takes the name,

@@ -22,12 +22,7 @@ from ..provider_inventory import ProviderInventory
 from . import bridge_client
 from .certificate_cases import certificate_spec, declare_targets
 
-PROXY = {
-    "domain_names": ["app.example.com"],
-    "forward_scheme": "http",
-    "forward_host": "192.0.2.10",
-    "forward_port": 8000,
-}
+REWRITE = {"domain": "app.example.com", "answer": "192.0.2.10"}
 
 
 class QueueTests(TestCase):
@@ -140,22 +135,22 @@ class SaveAppliesTests(TestCase):
 
     def setUp(self):
         managing_everything()
-        declare("example-proxy", "npm.proxy_host", dict(PROXY))
+        declare("example-rewrite", "adguard.rewrite", dict(REWRITE))
 
-    def run_on_proxy(self, capability: str, payload: dict) -> dict:
+    def run_on_rewrite(self, capability: str, payload: dict) -> dict:
         with (
             patch("hq.platform.application.cadence._ring") as self.doorbell,
             self.captureOnCommitCallbacks(execute=True),
         ):
-            result = execute_capability(capability, payload, principal=cli_principal(), target="example-proxy")
+            result = execute_capability(capability, payload, principal=cli_principal(), target="example-rewrite")
         self.assertTrue(result["ok"], result)
         return result
 
     def test_an_update_queues_the_reconcile_of_its_new_generation(self):
-        update = {"key": "example-proxy", "kind": "npm.proxy_host", "spec": {**PROXY, "forward_port": 8080}}
-        result = self.run_on_proxy("infrastructure.resource.update", update)
+        update = {"key": "example-rewrite", "kind": "adguard.rewrite", "spec": {**REWRITE, "answer": "192.0.2.11"}}
+        result = self.run_on_rewrite("infrastructure.resource.update", update)
 
-        resource = managed().record("example-proxy")
+        resource = managed().record("example-rewrite")
         operation = OperationRequest.objects.get()
         self.assertEqual((operation.resource, operation.action), (resource, OperationRequest.Action.RECONCILE))
         self.assertEqual(operation.input["generation"], resource.generation)
@@ -163,12 +158,12 @@ class SaveAppliesTests(TestCase):
         self.doorbell.assert_called_once_with("controller")
 
     def test_a_write_that_leaves_nothing_to_apply_queues_nothing(self):
-        store("npm.proxy_host", {**PROXY, "forward_port": 8080})
-        self.run_on_proxy("infrastructure.resource.accept_observed", {"reason": "Kept the live port."})
-        self.assertEqual(managed().record("example-proxy").spec["forward_port"], 8080)
+        store("adguard.rewrite", {**REWRITE, "answer": "192.0.2.11"})
+        self.run_on_rewrite("infrastructure.resource.accept_observed", {"reason": "Kept the live answer."})
+        self.assertEqual(managed().record("example-rewrite").spec["answer"], "192.0.2.11")
 
-        off = ManagedResourceCommand(key="example-proxy", kind="npm.proxy_host", spec=dict(PROXY), enabled=False)
-        save_managed_resource(off, consented=consented(cli_principal()), current=managed().record("example-proxy"))
+        off = ManagedResourceCommand(key="example-rewrite", kind="adguard.rewrite", spec=dict(REWRITE), enabled=False)
+        save_managed_resource(off, consented=consented(cli_principal()), current=managed().record("example-rewrite"))
         # A kind applied only when someone asks.
         zone = ManagedResourceCommand(key="a-domain", kind="cloudflare.zone", spec={"zone": "example.com"})
         save_managed_resource(zone, consented=consented(cli_principal()))

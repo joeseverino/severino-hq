@@ -41,7 +41,6 @@ lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
 lazy from .held_answer import reads_every_hold
 lazy from .infrastructure import ResourceState
-lazy from .npm_sections import access
 lazy from .pages import PageBadge, page_reader, reads_page
 lazy from .path_dependencies import consequence_of
 lazy from .reach import network_of
@@ -627,10 +626,6 @@ def routes_for(service, request) -> tuple:
 # what HQ knows next is one function and one entry, and the page renders it
 # without learning anything. A section that has nothing to say returns nothing
 # and does not appear, so the page grows a band only when HQ has one.
-def _access(service, project) -> Section | None:
-    return access(service, project)
-
-
 def _worker(service, project) -> Section | None:
     return worker_sections.worker(service, project)
 
@@ -641,7 +636,6 @@ def _deployments(service, project) -> Section | None:
 
 SECTIONS: tuple[Callable[[object, object], Section | None], ...] = (
     _deployments,
-    _access,
     _activity,
     _worker,
 )

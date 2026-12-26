@@ -43,13 +43,13 @@ from hq.platform.application.plugin_testing import offering
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.resources import list_resource
 from hq.platform.application.role_choices import Role
+from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
 from hq.platform.application.security import subject_of, web_principal
 from hq.platform.application.tests import sentinel
 from hq.platform.application.tests.command_examples import EDGE, front_door
 from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
-from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import database
 from hq.platform.core.models import AgentAccess, AuditLog, IdempotencyRecord
 from hq.platform.core.network import host_of
@@ -765,91 +765,42 @@ class WithheldTests(TestCase):
                     self.assertNotIn("error", answer)
                     self.assertEqual(command in json.dumps(answer), offered)
 
-    def test_only_a_person_changes_what_a_configuration_takes_as_written(self):
-        managing_everything()
-        update, create = "infrastructure.resource.update", "infrastructure.resource.create"
-        proxy = {"domain_names": ["app.example.com"], "forward_scheme": "http", "forward_host": "192.0.2.10"}
-        proxy |= {"forward_port": 8000, "certificate_resource": "example-certificate"}
-        written = proxy | {"advanced_config": "gzip on;"}
-
-        def stored():
-            return ManagedResource.objects.get(key="example-proxy").spec
-
-        someone = web_principal(operator())
-
-        def save(spec):
-            key = f"person-{len(spec['advanced_config'])}"
-            return run_capability(
-                update, {"spec": spec}, principal=someone, target="example-proxy", idempotency_key=key
-            )
-
-        declare("example-proxy", "npm.proxy_host", proxy)
-        self.assertTrue(save(written).answer["ok"])
-        for port, asker in enumerate((ASKER, OPERATOR), 9000):
-            for number, door in enumerate(each_door(self, asker)):
-                with door:
-                    asked = f"{port}-{number}"
-                    for name, target, sent in (
-                        (update, "example-proxy", written | {"advanced_config": "gzip off;"}),
-                        (update, "example-proxy", written | {"advanced_config": ""}),
-                        (create, None, {**written, "domain_names": ["new.example.com"]}),
-                    ):
-                        payload = {"spec": sent, "idempotency_key": f"{asked}-{name}-{len(sent['advanced_config'])}"}
-                        if name == create:
-                            payload |= {"key": "example-new", "kind": "npm.proxy_host"}
-                        refused = door.capability(name, payload, **({"target": target} if target else {}))
-                        self.assertEqual(refused["error"]["details"]["field"], "advanced_config")
-                    self.assertEqual(stored()["advanced_config"], "gzip on;")
-                    # Its other fields are its own to change, and one left out is kept.
-                    kept = proxy | {"forward_port": port * 2 + number}
-                    answer = door.capability(update, {"spec": kept, "idempotency_key": asked}, target="example-proxy")
-                    self.assertTrue(answer["ok"], answer)
-                    self.assertEqual(
-                        (stored()["forward_port"], stored()["advanced_config"]), (kept["forward_port"], "gzip on;")
-                    )
-        self.assertFalse(ManagedResource.objects.filter(key="example-new").exists())
-        self.assertTrue(save(proxy | {"advanced_config": ""}).answer["ok"])
-        self.assertEqual(stored()["advanced_config"], "")
-
-    @override_settings(SEVERINO_SITE_HOST="hq.example.com")
+    @override_settings(SEVERINO_SITE_HOST="hq.example.com", SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
     def test_only_a_person_changes_where_hqs_own_names_go(self):
         front_door()
         update, create = "infrastructure.resource.update", "infrastructure.resource.create"
         remove = "infrastructure.resource.remove"
         sign_in = host_of(settings.OIDC_ISSUER)
-        proxy = {"forward_scheme": "http", "forward_host": "192.0.2.10", "forward_port": 8000, "access_list_id": 1}
-        proxy |= {"certificate_resource": "example-certificate"}
-        ours = proxy | {"domain_names": ["hq.example.com"]}
-        theirs = proxy | {"domain_names": ["app.example.com"]}
-        declare("example-hq", "npm.proxy_host", ours)
+        record = {"zone": "example.com", "record_type": "A", "content": "192.0.2.10", "ttl": 300, "proxied": False}
+        ours = record | {"name": "hq.example.com"}
+        theirs = record | {"name": "app.example.com"}
+        declare("example-hq", "cloudflare.dns_record", ours)
         declare("example-sign-in", "adguard.rewrite", {"domain": sign_in, "answer": "192.0.2.10"})
-        declare("example-app", "npm.proxy_host", theirs)
+        declare("example-app", "cloudflare.dns_record", theirs)
         moved = {"domain": sign_in, "answer": "198.51.100.10"}
         wildcard = f"*.{sign_in.partition('.')[2]}"
         refused = (
             *(
                 (update, "example-hq", {"spec": ours | changed})
                 for changed in (
-                    {"forward_host": "198.51.100.10"},
-                    {"forward_port": 9000},
-                    {"forward_scheme": "https"},
-                    {"domain_names": ["app2.example.com"]},
-                    {"access_list_id": 0},
-                    {"serving": False},
+                    {"content": "198.51.100.10"},
+                    {"record_type": "CNAME", "content": "elsewhere.example.net"},
+                    {"name": "app2.example.com"},
+                    {"proxied": True, "ttl": 1},
                 )
             ),
             (update, "example-hq", {"enabled": False}),
             (remove, "example-hq", {}),
             (remove, "example-sign-in", {}),
             (update, "example-sign-in", {"spec": moved}),
-            (update, "example-app", {"spec": theirs | {"domain_names": ["app.example.com", "HQ.example.com."]}}),
+            (update, "example-app", {"spec": theirs | {"name": "HQ.example.com."}}),
             (create, None, {"key": "c", "kind": "adguard.rewrite", "spec": moved | {"domain": wildcard}}),
             ("service.publish", None, {"hostname": "hq.example.com", "server": EDGE, "upstream": "9000"}),
             ("service.publish", None, {"hostname": sign_in, "server": EDGE, "upstream": "9000"}),
         )
         allowed = (
-            (update, "example-hq", {"spec": ours | {"hsts_enabled": True, "client_max_body_size": 64}}),
-            (update, "example-app", {"spec": theirs | {"forward_host": "198.51.100.10"}}),
+            (update, "example-hq", {"spec": ours | {"ttl": 600}}),
+            (update, "example-app", {"spec": theirs | {"content": "198.51.100.10"}}),
             (remove, "example-app", {}),
         )
         for asker in (ASKER, OPERATOR):
@@ -866,7 +817,7 @@ class WithheldTests(TestCase):
         someone = web_principal(operator())
         ran = run_capability(
             update,
-            {"spec": ours | {"forward_port": 9000}},
+            {"spec": ours | {"content": "198.51.100.10"}},
             principal=someone,
             target="example-hq",
             idempotency_key="person",

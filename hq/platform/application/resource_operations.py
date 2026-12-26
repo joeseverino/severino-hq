@@ -54,7 +54,6 @@ from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
-lazy from . import uploads
 lazy from .approvals import baseline_of
 lazy from .automation_runs import read_moved
 lazy from .capabilities import Consent, Consented, capability_words, consent
@@ -818,8 +817,6 @@ def supervision(resource: ManagedResource) -> Supervision | None:
 
 # The variant of reconcile that a record only reporting on itself offers: reading it again.
 READS_AGAIN = "reads_again"
-# Sets a proxy's body limit to the largest request HQ takes (``lets_uploads_through``).
-ALLOW_UPLOADS = "infrastructure.resource.uploads.allow"
 
 # The capability that asks for each verb, so a page asks for one by its verb
 # and runs it through the capability runner like every other caller. A run is
@@ -915,22 +912,6 @@ def accept_observed(
         current=resource,
     )
     return {**result, "reason": command.reason}
-
-
-def lets_uploads_through(_command: object, current: ManagedResource) -> Change:
-    """The body limit of a proxy in front of HQ as the largest request HQ
-    takes, derived from every file field composed (``uploads``), so an upload
-    HQ accepts is never refused by the proxy in front of it."""
-
-    limit = uploads.refuses_over(current)
-    if limit is None:
-        raise PolicyError("This record is no proxy in front of HQ.")
-    spec = {**current.spec, **({PROVIDERS[current.kind].body_limit: uploads.proxy_body_mib()} if limit else {})}
-    return Change(
-        kind=current.kind,
-        key=current.key,
-        declares=(Declaration(kind=current.kind, key=current.key, spec=spec, enabled=current.enabled, was=current),),
-    )
 
 
 @transaction.atomic

@@ -200,12 +200,6 @@ func (b *SocketBridge) Claim(ctx context.Context, controllerID string, capabilit
 	})
 }
 
-func (b *SocketBridge) Material(ctx context.Context, resource string) (Material, error) {
-	return fetch[Material](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
-		return b.client.Material(ctx, &MaterialParams{Resource: resource})
-	})
-}
-
 // Renew extends the lease on an operation this controller claimed, and says
 // what it did so far where progress does.
 func (b *SocketBridge) Renew(ctx context.Context, controllerID, operation string, progress RunProgress) error {

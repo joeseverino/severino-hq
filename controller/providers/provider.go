@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"reflect"
 	"strings"
@@ -147,6 +148,8 @@ type Registry struct {
 	Resolve func(ctx context.Context, host string) (string, error)
 	// Dial reports whether a TCP connection to address:port is accepted.
 	Dial func(ctx context.Context, address string, port int) bool
+	// Addresses are this machine's own interface addresses; nil asks the kernel.
+	Addresses func() ([]net.Addr, error)
 	// Units acts on the systemd unit a container's label names; nil reaches
 	// no machine, and a container a unit runs is then left alone.
 	Units UnitControl
@@ -212,7 +215,6 @@ func New(env runtime.Environment, held runtime.Connections, transport Transport,
 		actions: map[actionKey]Action{}, readers: map[string]Reader{}, turns: map[string]readTurn{}, held: map[string]heldSource{}, probes: map[runtime.ConnectionProvider]Probe{}, zoneIDs: map[string]string{},
 	}
 	r.admitAdGuard()
-	r.admitNPM()
 	r.admitTailscale()
 	r.admitHostReadings()
 	r.admitPortainer()

@@ -54,11 +54,8 @@ class Capability(StrEnum):
     DELETE_CALENDAR = "delete_calendar"
     MANAGE_INFRASTRUCTURE = "manage_infrastructure"
     REQUEST_CERTIFICATE_RENEWAL = "request_certificate_renewal"
-    # Hands HQ a private key. Held only at the operator's own interfaces
-    # (``HELD_ONLY_AT``), so no token carries one in, whatever its grant says.
-    UPLOAD_CERTIFICATE = "upload_certificate"
-    # Hands HQ a receipt's file. Held at the operator's own interfaces as a
-    # certificate is: a file arrives through a person, never a token.
+    # Hands HQ a receipt's file. Held only at the operator's own interfaces
+    # (``HELD_ONLY_AT``): a file arrives through a person, never a token.
     UPLOAD_RECEIPT = "upload_receipt"
     # Makes a scanned commit the playbooks HQ runs, or sets it aside. Held at
     # the operator's own interfaces: an agent may refresh, and a person decides
@@ -150,14 +147,13 @@ AGENT_SURFACES = frozenset({MCP_INTERFACE, API_INTERFACE})
 
 # Capabilities held only at these interfaces, whatever a grant says: the two
 # that would let an agent lift its own limits, HQ's own back-channel logout,
-# the uploads, whose bytes this keeps out of a hold, the audit log and an
+# the upload, whose bytes this keeps out of a hold, the audit log and an
 # answer, adopting playbooks, which decides what code HQ runs, and reading
 # a sensitive doc, which the AI-export rule keeps from agents. An agent's
 # token that names one is refused it in ``Principal.require``, the first
 # thing the capability runner asks, so nothing it sends is held for
 # approval, stored or logged.
 HELD_ONLY_AT: dict[str, frozenset[str]] = {
-    Capability.UPLOAD_CERTIFICATE: OPERATOR_INTERFACES,
     Capability.UPLOAD_RECEIPT: OPERATOR_INTERFACES,
     Capability.ADOPT_PLAYBOOKS: OPERATOR_INTERFACES,
     Capability.DECIDE_APPROVALS: INTERACTIVE_INTERFACES,

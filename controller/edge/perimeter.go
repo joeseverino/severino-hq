@@ -18,6 +18,7 @@ import (
 // the container chain's rules is answered from outside instead, by whether
 // the public addresses answer.
 type perimeterReading struct {
+	Version         string `json:"version"`
 	Record          string `json:"record"`
 	FirewallUnit    string `json:"firewall_unit"`
 	PublicAddresses string `json:"public_addresses"`
@@ -39,6 +40,7 @@ func (r Receiver) perimeter(ctx context.Context, stdout io.Writer) error {
 		addresses = nil
 	}
 	return json.NewEncoder(stdout).Encode(perimeterReading{
+		Version:         Version,
 		Record:          "perimeter",
 		FirewallUnit:    unit,
 		PublicAddresses: strings.Join(publicAddresses(addresses), ","),

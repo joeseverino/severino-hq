@@ -63,7 +63,7 @@ connection panel, the findings and the connections API read it.
 
 | Check | Stops | Enforced by |
 | --- | --- | --- |
-| The proxy lets in tailnet addresses only | the proxy exposing HQ beyond the tailnet | The proxy's access list |
+| The proxy lets in tailnet addresses only | the proxy exposing HQ beyond the tailnet | The proxy's address rule |
 | The firewall requires the tailnet interface | a forged tailnet address arriving another way | The host firewall's rule for HQ's port |
 | The tailnet policy has no allow-all rule | any device on the tailnet opening HQ | The tailnet policy |
 | Tailnet lock is on | a device added to your tailnet without your key | Tailnet lock, read by the host's own daemon |
@@ -72,7 +72,7 @@ connection panel, the findings and the connections API read it.
 | Deploys wait for your approval | a merge reaching production before you see it | The production environment's reviewers, read by the GitHub App |
 
 A check with no reading yet is shown as not read, never as met. A login, such
-as Nginx Proxy Manager's, has no scoped form, so it meets the token check
+as AdGuard Home's, has no scoped form, so it meets the token check
 with its full account access named.
 
 The proxy and firewall checks are drawn on the connection panel too, from

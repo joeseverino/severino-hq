@@ -76,7 +76,7 @@ func newCheckHost(t *testing.T) *checkHost {
 		h.dir(filepath.Join(root, "keys", caller), 0o700)
 		h.dir(filepath.Join(root, "sockets", caller), 0o750)
 	}
-	for _, path := range []string{"deploy/bin/hq-host", "deploy/bin/hq-edge", ".source"} {
+	for _, path := range []string{"deploy/bin/hq-host", ".source"} {
 		h.file(filepath.Join(lib, path), 0o755)
 	}
 	return h
@@ -191,7 +191,7 @@ func TestACurrentHostIsReady(t *testing.T) {
 	out := h.check(CheckReady)
 
 	for _, line := range []string{"the host is the release it runs, the runner's sudo rules with it",
-		h.lib("deploy/bin/hq-host") + " is root's alone", h.lib("deploy/bin/hq-edge") + " is root's alone",
+		h.lib("deploy/bin/hq-host") + " is root's alone",
 		h.checker.Workerd + " is workerd " + WorkerdVersion, "the Renovate egress table is the one hq-host renders",
 		SignerOf(SignWeb) + " is in signer, " + TPMGroup, SignerOf(SignController) + " is in signer, " + TPMGroup,
 		h.signKeys() + " is " + SignerOf(SignWeb) + "'s alone (0700)", h.signSockets() + " is root's, entered by " + SignGroupOf(SignWeb) + " alone (0750)"} {
@@ -243,9 +243,7 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 		"a runner sudo rule verify finds":    {verify("drift: deployer may run any command through sudo\n"), CheckFailed, "FAIL    deployer may run any command through sudo"},
 		"a sudo target others can write":     {open("deploy/bin/hq-host", 0o775), CheckFailed, "hq-host is writable by its group or others"},
 		"a way to it others can write":       {open("deploy/bin", 0o777), CheckFailed, "bin is writable by its group or others; a sudo rule runs <lib>/deploy/bin/hq-host"},
-		"an edge receiver others can write":  {open("deploy/bin/hq-edge", 0o757), CheckFailed, "hq-edge is writable by its group or others"},
 		"a sudo target that is missing":      {func(h *checkHost) { os.Remove(h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host cannot be read"},
-		"no edge receiver to install":        {func(h *checkHost) { os.Remove(h.lib("deploy/bin/hq-edge")) }, CheckFailed, "hq-edge cannot be read; an edge installs <lib>/deploy/bin/hq-edge as its root receiver"},
 		"a sudo target that is a link":       {func(h *checkHost) { h.link("/bin/sh", h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host is a symlink"},
 		"a sudo target that is not root's":   {func(h *checkHost) { h.checker.RootUID++ }, CheckFailed, "hq-host is not owned by root"},
 		"a workerd the install did not make": {func(h *checkHost) { put(h.t, h.checker.Workerd, "another program") }, CheckFailed, "workerd is not the program the install verified"},

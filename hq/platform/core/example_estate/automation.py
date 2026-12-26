@@ -1901,7 +1901,7 @@ UNIT_MISSING = Ended(
         ),
     ),
 )
-_RESTART_KINDS = ("host.reboot", "host.edge_reboot")
+_RESTART_KIND = "host.reboot"
 WAITING_SINCE = "2026-12-01T03:00:00Z"
 SCHEDULED_AT = Ended(Ending.SUCCEEDED, "restarts at 03:00 (03:00 on its clock), with 1 delaying shutdown locks")
 
@@ -1938,11 +1938,10 @@ def restarting(owner, stand: str) -> None:
         if stand == "cleared":
             _restart_read(pending=False, since="", packages=[])
             with doors.controller("sweep"):
-                ask_due(("host.reboot",), principal=internal_principal(doors.CONTROLLER))
+                ask_due((_RESTART_KIND,), principal=internal_principal(doors.CONTROLLER))
         return
     if stand == "unread-since":
-        for kind in _RESTART_KINDS:
-            late_reading(kind)
+        late_reading(_RESTART_KIND)
     if stand in ("ready", "unread-since", "blocked"):
         return
     ended = UNIT_MISSING if stand == "refused" else SCHEDULED_AT
@@ -1961,7 +1960,7 @@ def restarting(owner, stand: str) -> None:
         return
     if stand == "scheduled":
         _restart_read(scheduled_action="reboot", scheduled_at=stamp(-timedelta(hours=7)))
-        ProviderInventory.objects.filter(kind__in=_RESTART_KINDS).update(reachable=False, error="No answer in time.")
+        ProviderInventory.objects.filter(kind=_RESTART_KIND).update(reachable=False, error="No answer in time.")
     elif stand == "cancelled":
         _restart_read()
     else:
@@ -1974,8 +1973,7 @@ def restarting(owner, stand: str) -> None:
 def _restart_read(**change: Any) -> None:
     """The machine's restart read again now, as ``change`` says it stands."""
 
-    for kind in _RESTART_KINDS:
-        amend(kind, change={"read_at": stamp(), **change})
+    amend(_RESTART_KIND, change={"read_at": stamp(), **change})
 
 
 def _checked(ended: Ended, ago: timedelta, *, working: bool = False) -> None:
@@ -1984,7 +1982,7 @@ def _checked(ended: Ended, ago: timedelta, *, working: bool = False) -> None:
 
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"):
-        ask_due(("host.reboot",), principal=hq)
+        ask_due((_RESTART_KIND,), principal=hq)
     for run in OperationRequest.objects.filter(instance__workflow=RESTART.name, state=OperationRequest.State.QUEUED):
         at = timezone.now() - ago
         OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)

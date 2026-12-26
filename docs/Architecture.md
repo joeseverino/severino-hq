@@ -106,8 +106,8 @@ provider credentials.
 
 ### The dashboard glance
 
-The page-head glance is a projection, never an owner. Whole-host CPU, memory
-and storage are the machine's record of the `machine.telemetry` reading, so the
+The page-head glance is a projection, never an owner. A machine's CPU, memory
+and storage are its record of the `machine.telemetry` reading, so the
 machine page, the resource API and the dashboard summarize one timestamped
 fact. The operator picks the machine with "Show on dashboard" on its edit form;
 the choice lives in `DashboardConfiguration`. Weather is the configured point's
@@ -132,8 +132,10 @@ panel ([Units](Deployment.md#units)), and the controller derives target and
 connection from the machine graph. The browser follows that one request for a
 bounded interval and keeps no page-lifetime polling loop.
 
-An SSH-capable connection yields whole-host readings. A Portainer fallback is
-labeled as container and Docker scope, not machine utilization.
+A machine is measured through the Portainer environment that is it, and its
+figures are labeled as container and Docker scope, not machine utilization. An
+SSH connection is to a receiver, which answers its own operations and measures
+nothing, so one beside it changes no reading.
 
 Machine and weather readings show their observation time in their panel; the
 glance itself says nothing of it while it is current. A
@@ -1043,9 +1045,9 @@ nothing else is the authority for.
 | Provider authored and resolved contracts | Provider definition registry | No parallel resolver schema |
 | Controller actions and automation | Validated controller capability document | Queued operations and observations |
 
-The exception is a certificate an operator generated and asked HQ to install,
-its key sealed to the controller ([Secrets](Secrets.md#sealing-to-the-controller))
-and opened only there, after its own bridge action hands it over sealed. The vault emits
+The exception is a secret a person hands HQ, such as a calendar feed's address,
+sealed to the controller ([Secrets](Secrets.md#sealing-to-the-controller))
+and opened only there. The vault emits
 a validated manifest; HQ never walks the vault or stores Markdown bodies.
 
 ## Record use cases
@@ -1112,7 +1114,7 @@ management commands are break-glass recovery, not a second transport.
    record domain declares `records` instead ([New Domain](New-Domain.md)).
 2. Implement validation, authorization, locking, persistence and audit there.
    It refuses by raising a host refusal from `record_errors.py` (`not_found`,
-   `conflict`, `precondition`, `invalid_material`, `invalid_input`), which
+   `conflict`, `precondition`, `invalid_input`), which
    carries the one typed value of a refusal, `Refused`: its code, its words,
    what gets past it and how long to wait. The runner answers that value, and
    each door turns it into its own answer once. The words are a `Sentence`,
@@ -1453,8 +1455,8 @@ action. It claims only declared actions it has a handler for, and refuses a
 locked action with the registry's reason.
 
 Vendor responses decode into types generated from each vendor's OpenAPI
-description (`controller/api/vendor/`). AdGuard, NPM, Cloudflare, GitHub,
-Pocket ID and Tailscale are called through clients generated from it too, so a
+description (`controller/api/vendor/`). AdGuard, Cloudflare, GitHub, Pocket
+ID and Tailscale are called through clients generated from it too, so a
 path or query the description does not hold cannot be written. Each client
 sends through `vendorDoer`, which hands every request to the registry's
 transport with the vendor's own rules around it (Cloudflare's refusals and
@@ -1650,9 +1652,8 @@ through one kind-and-action map.
 | Provider | In apply mode |
 |---|---|
 | AdGuard | reconciles |
-| NPM | reconciles. One managed certificate is uploaded once, and every enabled proxy host its SANs cover is found, rebound, reloaded and live-verified |
-| TLS reconciliation | reuses the existing lineage without contacting ACME |
-| TLS renewal | issues through DNS-01 only when needed, snapshots the rollback artifact, deploys to every consumer, and verifies one fingerprint everywhere before reporting success |
+| TLS reconciliation | installs the saved certificate wherever it is not served, without contacting ACME |
+| TLS renewal | issues through DNS-01 only when needed, deploys to every consumer, and verifies one fingerprint everywhere before reporting success |
 | Tailnet policy | writes the approved document over the version it read (`If-Match`); Tailscale runs the document's own tests on that write and refuses one that fails them |
 
 The tailnet policy's security property is consent: every change to its
@@ -1680,9 +1681,18 @@ against its names and key. `fullchain.pem` and `privkey.pem` are written beside
 `certificate/<name>/` and exchanged with it in one rename, so a reader sees the
 old pair or the new one.
 
+A certificate goes to Caddy servers and cPanel accounts, and its facts to
+1Password. Before a deploy, the controller reads the pair each Caddy server
+holds, and a deploy that fails puts each server back to its own. A cPanel
+account gives no key back, so it is put back only where one of those pairs is
+the certificate it was serving; otherwise it keeps the new one, and the error
+names it. A server whose Caddy is not running takes the pair and serves it once
+it starts: the deploy succeeds, and the certificate's page names the server as
+not serving yet.
+
 Public DNS records reconcile and delete; their zone is declaration-only,
 because changing a zone's settings needs a credential the controller does not
-hold. Short-lived NPM tokens stay in memory. Before an action reads a payload,
+hold. Before an action reads a payload,
 the bridge strikes every secret in it to `[redacted]` and logs where. A secret
 is a string shaped like a credential the controller handles, or the value of a
 member named as one where the contract leaves the shape open

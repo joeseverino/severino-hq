@@ -1,5 +1,5 @@
 """The ways a use case refuses: not there, a clash, forbidden by policy or
-state, unusable material, or a value HQ cannot act on.
+state, or a value HQ cannot act on.
 
 An adapter answers each one way, by its ``code``. A ``reason`` is a
 ``Sentence``, written by the host and never taken from a request or a
@@ -137,12 +137,6 @@ class PolicyError(HostRefusal, ValueError):
     """The request is valid in shape, and HQ's settings or the record's state refuse it."""
 
     code = Code.PRECONDITION
-
-
-class CertificateError(HostRefusal, ValueError):
-    """The uploaded material is not a usable certificate and key pair."""
-
-    code = Code.INVALID_MATERIAL
 
 
 class InputError(HostRefusal, ValueError):

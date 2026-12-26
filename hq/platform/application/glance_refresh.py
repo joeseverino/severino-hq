@@ -139,14 +139,12 @@ def dashboard_refresh_plan(controller_id: str) -> dict[str, Any]:
     machines = []
     controller_owns_machine = False
     for target in targets:
-        owned_connections = [ref for ref in routes.get(target.pk, ()) if ref in owned]
-        if owned_connections or target.key == controller_id:
+        if owned.intersection(routes.get(target.pk, ())) or target.key == controller_id:
             controller_owns_machine = True
             if (MACHINE_KIND, target.key) in asked:
                 machines.append(
                     {
                         "key": target.key,
-                        "connections": owned_connections,
                         "request_id": f"machine-{target.pk}",
                     }
                 )
@@ -194,7 +192,7 @@ def _record_machine_readings(
             MachineReading,
             "key",
             machine,
-            worked=lambda kept: kept.host is not MISSING or kept.docker is not MISSING,
+            worked=lambda kept: kept.docker is not MISSING,
             now=observed_at,
         )
         _answer(MACHINE_KIND, resource.key, as_of=as_of, failed=machine.refresh_failed)

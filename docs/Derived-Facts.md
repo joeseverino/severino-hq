@@ -172,8 +172,7 @@ Rules:
   (a Pages custom domain, an Access application, a tunnel ingress, a redirect).
   `redirects_to` reads the host a record sends its names to, which becomes a
   `redirects_to` edge between the two services. `upstream` reads where a record
-  hands one hostname on (a tunnel's ingress service). `restricts` marks a gate
-  in front of what it names (Cloudflare Access, an NPM access list).
+  hands one hostname on (a tunnel's ingress service).
 - **A reading no subject joins is shown on its connection.** One that declares
   no join key (`ObservationSpec.joins_by` is empty) reaches no other page, so the
   connection's row names its newest record on its open line, with its
@@ -209,7 +208,7 @@ refuses the `clients` part; a disabled log is a refused read. A posture
 endpoint `adguard.dns` cannot read is that part refused (`upstreams`,
 `filtering`, `querylog`, `rewrites`), the rest kept.
 
-### Docker and proxy readings
+### Docker readings
 
 The Portainer credential feeds `portainer.environment` (each environment as a
 machine: type, status, agent and Docker versions). Per reachable environment it
@@ -223,15 +222,6 @@ environment feeds all of them within a sweep
 (`controller/providers/portainer_readings.go`). An environment that cannot be
 read is the whole reading refused on that machine (`scope` the machine,
 `address` its address), shown on its page; every environment refusing raises.
-
-The NPM login feeds `npm.certificate` (joined to the names NPM serves with it,
-not every name it covers), `npm.redirect` (the same `redirects_to` as
-`cloudflare.redirect`, answered at the ingress: `facet` `proxy`), `npm.stream`,
-`npm.access_list` (address rules and login names, never passwords) and
-`npm.dead_host` (`controller/providers/npm.go`). `requires` names NPM's own
-permission areas (`certificates: view`). A host list the login may not see is a
-refused part of `npm.certificate` and of `npm.access_list`. A 401 is a refused
-credential and a 403 a missing permission (`runtime.StatusFailure`).
 
 ### The controller's own machine
 
@@ -377,16 +367,18 @@ reads both, sending no path or file contents beyond the package names, which
 the contract admits only as dpkg spells them, at most 64. A logind that
 did not answer is a failed read that keeps the last one.
 
-`host.edge_reboot` is the same of each Caddy edge, one record each: its
+`host.edge_reboot` is the same of each server whose Caddy HQ manages but the
+controller's own, whose restart root reads (`Registry.elsewhere`,
+`controller/providers/host_readings.go`), one record each: its
 receiver answers the document to its `reboot` operation (`controller/edge`,
 version 5 on) over the edge's SSH transport, which the record names as
-`connection_ref`. Since it logs in, a page visit never asks for it. An edge
+`connection_ref`. Since it logs in, a page visit never asks for it. A server
 that does not answer, one older than version 5 included, is a refused part
-scoped to that connection, so every other edge's record still stands; the
-read fails only when no edge answered.
+scoped to that connection, so every other server's record still stands; the
+read fails only when none answered.
 
 `hq/platform/application/restart_flow.py` raises `reboot-pending` on the
-controller's machine node for `host.reboot` and on the machine an edge's
+controller's machine node for `host.reboot` and on the machine a server's
 connection reaches for `host.edge_reboot`.
 It says since when, for which packages, and when the restart is scheduled.
 Its step schedules the restart with `shutdown -r 03:00`, or, when one is
@@ -453,11 +445,6 @@ readable (`unreadable_labels`), with its reason. A kind no connection could
 read (`connected` false on its inventory row) yields nothing, since it is not a
 failed read.
 
-A covering certificate declaration applies to a name only where the ingress
-serving the name names it (`ProviderSpec.certificate`, a proxy host's
-`certificate_resource`). An ingress that names none leaves every covering
-certificate.
-
 A machine in the tailnet device reading is reached through the tailnet
 connection that read it: the record's `connection_ref`, else the tailnet
 connections of the controller that took the reading. `machine_catalog` derives
@@ -468,20 +455,13 @@ this once; the machine list, the machine page and the connections page read it.
 `paths.path_to(hostname)` walks what a request for a name meets, one route per
 DNS answer that names it. A route starts at the public record (proxied or not),
 a name a reading is `fronted_as` a record, or the internal rewrite. It then meets the provider edge, a redirect, a Pages
-project or a tunnel, the proxy host or Caddy route, and the machine and
+project or a tunnel, the Caddy route, and the machine and
 container behind it. Which kinds
 answer each hop is read from the registries (a provider's `facet`, `origin`,
 `fronts` and `served_certificate`; a reading's `facet`, `fronted_by`, `fronted_as`,
 `redirects_to` and `upstream`). Each hop names the reading and connection it
 came from; a kind no connection reads falls back to its declarations, marked
 declared. A hop HQ cannot see reads "not read: <kind>, because <reason>".
-
-A redirect reading with the `proxy` facet (NPM) answers at the machine's
-ingress; one with no facet (Cloudflare) at the edge. A `proxy` reading that
-neither redirects nor forwards (an NPM 404 host) ends the path at "Answers
-404". A reading with `upstream` and no facet (an NPM stream) is a route of its
-own beside the web route, one per forward on the same connection's ingress,
-with its `port`.
 
 The certificate is per hop: a proxied name shows the edge certificate, then the
 origin certificate the proxy behind it serves; a tailnet name shows the
@@ -535,15 +515,18 @@ says who it admits, worst first:
 - **open**: the internet reaches it and nothing in front asks who is asking.
   The route starts at a record a public provider holds (`public_effect`) and
   meets the edge, or its answer is a public address.
-- **gated**: reachable from the internet, but a reading that `restricts` names
-  it. HQ reads that the gate exists, not what its policy admits.
+- **gated**: reachable from the internet, but an Access application covers all
+  of it. HQ reads that the gate exists, not what its policy admits.
 - **private**: the answer is on the tailnet or the home network, or a proxy on
   the route admits only those. A private route says who it admits as its reach
   (`reach.Reach`): tailnet only, or the home network when any answer is a
-  local address. A proxy's access list whose rules HQ read narrows
+  local address. A proxy whose address rule HQ read narrows
   that and never widens it (`reach.admitted_network`): a local or public answer
-  behind a list admitting only tailnet ranges reads tailnet only, and the
-  detail names the list. That wording is the one the service page's header,
+  behind one admitting only tailnet ranges reads tailnet only, and the
+  detail names the proxy. A Caddy route's rule is read from its server's
+  configuration (`controller/providers/caddy_admits.go`): a refusal of
+  everyone outside a set of addresses (`not remote_ip`). A route whose rule
+  HQ cannot read is said as not read, never as open or closed. That wording is the one the service page's header,
   its path and the services list all show.
 - **unrouted**: nothing HQ reads routes a name to it.
 - **unknown**: nothing HQ saw routes to it, but HQ has not read every kind that
@@ -569,8 +552,7 @@ about (`exposure.status_at`):
 This applies to container advisories and container posture failures, and the
 item says which container is most exposed and how. Information stays off the
 action queue. The services list gives each name its reach in a few words, with the
-route as its title. A name open to the internet offers on its page the fix
-HQ can run: an access list on the proxy host it declares.
+route as its title.
 
 ## History
 
@@ -645,7 +627,7 @@ certificate its own record and each record of where it is installed, with an
 between the two. A finding about an
 attached record sits on the node, naming the record as its part. A record
 whose provider declares nothing is a node of its own: a service is served
-through its DNS records, proxy hosts and routes, which may serve several
+through its DNS records and routes, which may serve several
 names. A machine
 is reached through the connections the machine catalog names. A domain's join
 keys are every name under it. HQ's own service is a service node, running on
@@ -716,10 +698,8 @@ read it and when.
 A declared container is a subject keyed by `join_keys.container_key`, so every
 Docker reading that names it (its networks, mounts, image, runtime and compose
 project) joins to it as it joins to its machine. The machine page's Docker
-bands (environment, compose projects, networks, where data lives, images) and
-the service page's "Access" band read the same joined records
-(`hq/platform/application/docker_sections.py`,
-`hq/platform/application/npm_sections.py`).
+bands (environment, compose projects, networks, where data lives, images) read
+the same joined records (`hq/platform/application/docker_sections.py`).
 
 Findings from these readings:
 

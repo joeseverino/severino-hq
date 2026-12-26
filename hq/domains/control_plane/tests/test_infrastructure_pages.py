@@ -67,11 +67,17 @@ class CertificatePageTests(TestCase):
         self.assertIn(download.request["PATH_INFO"], hrefs(self.page()))
         self.assertIn("attachment", download["Content-Disposition"])
 
+    def test_a_server_whose_caddy_is_not_running_is_named_as_not_serving_yet(self):
+        self.resource.status = certificate_served(not_running=["example-edge"])
+        self.resource.save(update_fields=("status",))
+
+        self.assertIn("example-edge", text(self.page()))
+
     def test_history_names_each_consumer_that_serves_another_certificate_and_none_that_gave_no_answer(self):
-        served = {"consumer": "npm", "domain": "hq.example.test", "fingerprint_sha256": "observed"}
+        served = {"consumer": "caddy", "domain": "hq.example.test", "fingerprint_sha256": "observed"}
         for state, consumer, affected in (
             (OperationRequest.State.SUCCEEDED, served, []),
-            (OperationRequest.State.FAILED, served | {"matches_expected": False}, [("npm", "hq.example.test")]),
+            (OperationRequest.State.FAILED, served | {"matches_expected": False}, [("caddy", "hq.example.test")]),
         ):
             with self.subTest(state=state):
                 OperationRequest.objects.all().delete()
@@ -106,30 +112,21 @@ class CertificatePageTests(TestCase):
 
 
 class PageTests(TestCase):
-    def test_a_proxy_names_the_machine_it_runs_on_and_the_one_it_forwards_to(self):
+    def test_a_record_names_the_machine_its_provider_runs_on_and_the_one_it_leads_to(self):
         declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.9"]})
         declare("app-server", "machine", {"name": "app-server", "addresses": ["192.0.2.10"]})
         declare("a-controller", "machine", {"name": "a-controller", "addresses": ["192.0.2.11"]})
-        proxy = declare(
-            "an-app-proxy",
-            "npm.proxy_host",
-            {
-                "domain_names": ["app.example.test"],
-                "forward_scheme": "http",
-                "forward_host": "192.0.2.10",
-                "forward_port": 8000,
-            },
-        )
+        rewrite = declare("an-app-dns", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"})
 
         for endpoint, runs_on in (
-            ("https://192.0.2.9:81", "example-host"),
+            ("https://192.0.2.9:3000", "example-host"),
             # Loopback is the machine of the controller that reads through it.
-            ("http://127.0.0.1:81", "a-controller"),
+            ("http://127.0.0.1:3000", "a-controller"),
         ):
             with self.subTest(endpoint):
-                connection("npm", "an-npm", controller_id="a-controller", endpoint=endpoint)
+                connection("adguard", "an-adguard", controller_id="a-controller", endpoint=endpoint)
 
-                read = get_resource(INFRASTRUCTURE, proxy.key, principal=READER)
+                read = get_resource(INFRASTRUCTURE, rewrite.key, principal=READER)
 
                 named = {edge: read[edge]["name"] for edge in ("provider_machine", "origin_machine")}
                 self.assertEqual(named, {"provider_machine": runs_on, "origin_machine": "app-server"})

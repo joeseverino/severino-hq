@@ -60,7 +60,7 @@ class OneNodePerThingTests(TestCase):
     def test_each_real_thing_is_one_node_holding_every_record_of_it(self):
         declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.10"]})
         declare("example-host-device", "tailscale.device", {"node_id": "example-host", "name": "example-host"})
-        places = {"example-npm": "npm", "example-ssh": "ssh", "example-vault": "onepassword"}
+        places = {"example-ssh": "ssh", "example-vault": "onepassword"}
         declare(
             "example-wildcard",
             "tls.certificate",
@@ -71,7 +71,12 @@ class OneNodePerThingTests(TestCase):
             declare(
                 f"{ref}-target",
                 "tls.delivery_target",
-                {"kind": provider, "connection_ref": ref, "name": ref, "certificate_resource": "example-wildcard"},
+                {
+                    "kind": {"ssh": "caddy"}.get(provider, provider),
+                    "connection_ref": ref,
+                    "name": ref,
+                    "certificate_resource": "example-wildcard",
+                },
             )
 
         topology = derive_topology(principal=READER)

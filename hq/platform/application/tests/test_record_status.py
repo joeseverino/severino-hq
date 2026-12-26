@@ -38,11 +38,6 @@ class RecordNameTests(TestCase):
         for kind, spec, name in (
             ("adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.10"}, "app.example.com at 192.0.2.10"),
             (
-                "npm.proxy_host",
-                {"domain_names": ["app.example.com"], "forward_host": "127.0.0.1", "forward_port": 8000},
-                "app.example.com at 127.0.0.1:8000",
-            ),
-            (
                 "cloudflare.dns_record",
                 {"zone": "example.com", "name": "www.example.com", "record_type": "A", "content": "203.0.113.10"},
                 "www.example.com at 203.0.113.10",
@@ -63,7 +58,7 @@ class RecordNameTests(TestCase):
             # A unit named for a path is said with its escapes read back.
             ("host.unit", {"unit": "run-example\\x2dsecrets.mount"}, "run-example-secrets.mount"),
             # What cannot be read keeps its key.
-            ("npm.proxy_host", {"domain_names": 7}, "the-key"),
+            ("cloudflare.zone", {"zone": []}, "the-key"),
             ("unknown.kind", {}, "the-key"),
         ):
             with self.subTest(kind=kind):

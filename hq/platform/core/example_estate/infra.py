@@ -64,7 +64,6 @@ from .names import (
     MACHINE,
     PORTAINER,
     PROXY,
-    PROXY_REF,
     PUBLIC,
     SERVICES,
     SOCKET_PROXY,
@@ -88,6 +87,8 @@ CERTIFICATE = "wildcard-example-com"
 CERTIFICATE_EXPIRES = timedelta(days=68)
 # How long a silent connection has gone unread, short of every kind's tolerance.
 UNREAD_FOR = timedelta(hours=8)
+# Whom each route lets in: the tailnet, and the machine itself.
+TAILNET_ONLY = ["100.64.0.0/10", "127.0.0.0/8"]
 
 
 def declare():
@@ -97,8 +98,6 @@ def declare():
         spec={"name": MACHINE, "role": "Docker host", "addresses": [LAN, TAILNET, TAILNET6]},
     )
     network.declare_rewrites()
-    for hostname, container, port, _image in SERVICES:
-        ManagedResource.objects.create(key=f"{container}-proxy", kind="npm.proxy_host", spec=_route(hostname, port))
     for container, port, _image in CONTAINERS:
         spec: dict[str, Any] = {"connection_ref": PORTAINER, "host": MACHINE, "name": container}
         if container == docker.HOST_NETWORK:
@@ -112,7 +111,7 @@ def declare():
         spec={
             "certificate_name": CERTIFICATE,
             "domains": [f"*.{ZONE}"],
-            "install_on": [PROXY_REF, SSH, "onepassword"],
+            "install_on": [SSH, "onepassword"],
             "renewal_window_days": 30,
         },
     )
@@ -122,11 +121,10 @@ def declare():
         kind="tailscale.device",
         spec={"connection_ref": TAILSCALE, "node_id": node_id(MACHINE), "name": MACHINE},
     )
-    # One certificate installed in three places: the proxy, a Caddy on the
-    # machine reached over SSH, and a vault item.
+    # One certificate installed in two places: the Caddy on the machine,
+    # reached over SSH, and a vault item.
     for ref, place in (
-        (PROXY_REF, {"kind": "npm", "verify_domains": [HQ]}),
-        (SSH, {"kind": "caddy"}),
+        (SSH, {"kind": "caddy", "verify_domains": [HQ]}),
         ("onepassword", {"kind": "onepassword", "vault": "Certificates", "item": CERTIFICATE}),
     ):
         ManagedResource.objects.create(
@@ -136,10 +134,6 @@ def declare():
         )
     network.declare_zone()
     observe(ManagedResource.objects.all())
-
-
-def _route(hostname, port):
-    return {"domain_names": [hostname], "forward_scheme": "http", "forward_host": LAN, "forward_port": port}
 
 
 def observe(declared):
@@ -239,7 +233,6 @@ def connections(*more):
                 **answering(CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]),
                 "expires_at": (timezone.now() + timedelta(days=310)).isoformat(),
             },
-            answering(PROXY_REF, "npm", f"http://{LAN}:81", f"{len(SERVICES)} proxy hosts."),
             answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES)} rewrites."),
             answering(TAILSCALE, "tailscale", "https://api.tailscale.com", "3 devices."),
             answering(SSH, "ssh", f"{MACHINE}:22", "Host key matches.", [MACHINE]),
@@ -276,17 +269,13 @@ WEB_HOST = "web-host"
 def unreached():
     """A printer on the LAN the playbook worker has no login to, so no
     playbook is offered or said to run there; and two shell connections, the
-    machine's serving a Caddy route and the web host's serving none, so each
+    machine's serving Caddy routes and the web host's serving none, so each
     is said to change only what it does."""
 
     ManagedResource.objects.create(
         key=PRINTER, kind="machine", spec={"name": PRINTER, "role": "Printer", "addresses": ["10.100.200.50"]}
     )
     connections(answering(WEB_HOST, "ssh", "203.0.113.20:22", "Host key matches.", [WEB_HOST]))
-    store(
-        "caddy.route",
-        {"connection_ref": SSH, "domain": f"status.{ZONE}", "upstream": "localhost:3001", "to_requested_host": False},
-    )
 
 
 def _edge_login():
@@ -294,10 +283,11 @@ def _edge_login():
 
 
 def edge():
-    """An edge machine on the tailnet, approved as an exit node, whose Caddy
-    hands ``uptime`` to a container by its name: its page, its
-    container's and the topology place the name on it, from the path the
-    name's request takes."""
+    """A second server whose Caddy HQ manages, on the tailnet with no public
+    address and approved as an exit node, handing ``uptime`` to a container by
+    its name and to the tailnet alone: its page, its container's and the
+    topology place the name on it, from the path the name's request takes. It
+    has no perimeter to test, and its receiver says it waits on no restart."""
 
     address = tailnet_v4(EDGE)
     connections(_edge_login())
@@ -309,7 +299,20 @@ def edge():
             spec={"connection_ref": PORTAINER, "host": EDGE, "name": name},
         )
     observe(ManagedResource.objects.filter(spec__host=EDGE))
-    store("caddy.route", {**route, "to_requested_host": False})
+    amend("caddy.route", {**route, "to_requested_host": False, "admits": TAILNET_ONLY})
+    store("host.edge_reboot", {"connection_ref": EDGE, **NO_RESTART, "read_at": stamp()})
+    amend(
+        "host.perimeter",
+        {
+            "record": "perimeter",
+            "connection_ref": EDGE,
+            "firewall_unit": "inactive",
+            "public_addresses": [],
+            "ports_checked": [22, 80, 443],
+            "answered_publicly": [],
+            "read_at": stamp(timedelta(minutes=9)),
+        },
+    )
     amend(
         "tailscale.device",
         {
@@ -400,10 +403,11 @@ ON_DEMAND = {"log-viewer": (f"logs.{ZONE}", 8098, "exited"), "dns-report": (f"dn
 def retired(person: Principal):
     """The machine with an on-demand container stopped and another removed,
     each still proxied: the stopped one goes on serving its name, and the
-    removed one's name lands on the machine alone, until its proxy host,
-    whose removal ``person`` asked for, is gone too."""
+    removed one's name lands on the machine alone, until its record, whose
+    removal ``person`` asked for, is gone too."""
 
-    for name, (hostname, port, _state) in ON_DEMAND.items():
+    record = "dns-report-dns"
+    for name, (_hostname, port, _state) in ON_DEMAND.items():
         ManagedResource.objects.create(
             key=f"{name}-container",
             kind="portainer.container",
@@ -415,7 +419,9 @@ def retired(person: Principal):
                 "serves_ports": [port],
             },
         )
-        ManagedResource.objects.create(key=f"{name}-proxy", kind="npm.proxy_host", spec=_route(hostname, port))
+    ManagedResource.objects.create(
+        key=record, kind="adguard.rewrite", spec={"domain": ON_DEMAND["dns-report"][0], "answer": LAN}
+    )
     amend(
         "portainer.container",
         *(
@@ -437,66 +443,49 @@ def retired(person: Principal):
             if state
         ),
     )
-    amend(
-        "npm.proxy_host",
-        *({**_route(hostname, port), "access_list_id": 1} for hostname, port, _state in ON_DEMAND.values()),
-    )
+    amend("caddy.route", *(_route(hostname, port) for hostname, port, _state in ON_DEMAND.values()))
     amend(
         "adguard.rewrite",
         *({"connection_ref": ADGUARD, "domain": hostname, "answer": LAN} for hostname, _p, _s in ON_DEMAND.values()),
     )
-    route = "dns-report-proxy"
-    with doors.page("control_plane:detail", key=route):
-        ran = run_capability(REMOVAL_CAPABILITY, {}, principal=person, target=route, idempotency_key="example-removal")
+    with doors.page("control_plane:detail", key=record):
+        ran = run_capability(REMOVAL_CAPABILITY, {}, principal=person, target=record, idempotency_key="example-removal")
     doors.done(ran)
 
 
-def proxy():
-    """Nginx Proxy Manager: the routes, the certificate it serves and who may pass."""
+def _route(hostname, port):
+    """A route of the machine's Caddy, served with the certificate HQ installs there."""
 
-    hosts = [hostname for hostname, *_rest in SERVICES]
-    store(
-        "npm.proxy_host",
-        *({**_route(h, p), "access_list_id": 1, "access_policy": network.TAILNET_ONLY} for h, _c, p, _i in SERVICES),
-    )
-    store(
-        "npm.certificate",
-        {
-            "connection_ref": PROXY_REF,
-            "id": 1,
-            "name": CERTIFICATE,
-            "provider": "other",
+    return {
+        "connection_ref": SSH,
+        "domain": hostname,
+        "upstream": f"{LAN}:{port}",
+        "to_requested_host": False,
+        "admits": TAILNET_ONLY,
+        "certificate": {
+            "name": f"*.{ZONE}",
+            "provider": "Let's Encrypt",
             "domains": [f"*.{ZONE}"],
             "expires_on": (now() + CERTIFICATE_EXPIRES).isoformat(),
-            "serves": hosts,
         },
-    )
-    store(
-        "npm.access_list",
-        {
-            "connection_ref": PROXY_REF,
-            "id": 1,
-            "name": "tailnet only",
-            "satisfy_any": False,
-            "pass_auth": False,
-            "clients": network.TAILNET_ONLY["clients"],
-            "logins": [],
-            "protects": hosts,
-        },
-    )
-    for kind in ("npm.redirect", "npm.stream", "npm.dead_host"):
-        store(kind)
+    }
+
+
+def proxy():
+    """The machine's Caddy: a route for each name it serves."""
+
+    store("caddy.route", *(_route(hostname, port) for hostname, _container, port, _image in SERVICES))
+
+
+NO_RESTART = {"pending": False, "since": "", "packages": [], "scheduled_action": "", "scheduled_at": ""}
 
 
 def _restart(**said):
     """What the machine says of a restart, as ``said`` adds to one that waits
-    for nothing. The controller runs on the edge, so its own reading and the
-    edge receiver's are of one machine, and say the same."""
+    for nothing. The controller runs on it, so root's reading is the one taken
+    of it: its receiver is asked of no restart."""
 
-    waits = {"pending": False, "since": "", "packages": [], "scheduled_action": "", "scheduled_at": ""}
-    restart = {**waits, **said, "read_at": stamp()}
-    store("host.reboot", restart)
-    store("host.edge_reboot", {"connection_ref": SSH, **restart})
+    store("host.reboot", {**NO_RESTART, **said, "read_at": stamp()})
 
 
 def restart_waiting():
@@ -587,7 +576,6 @@ def host():
             "copies": 90,
         },
     )
-    store("caddy.route")
     # Every request this week came from the laptop, through the proxy.
     store(
         "hq.request_path",

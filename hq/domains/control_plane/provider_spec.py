@@ -36,7 +36,7 @@ from .observations.contract import ObservationRecord, ReadingPart, ServiceFacet
 from .permissions import Permission
 
 if TYPE_CHECKING:
-    from .provider_adapters.contracts import IngressPolicy, ServedCertificate
+    from .provider_adapters.contracts import ServedCertificate
 
 
 @cache
@@ -50,20 +50,6 @@ def connection_fields(spec_type: type) -> frozenset[str]:
         for name, hint in hints.items()
         if (names := names_of(hint)) is not None and names.resource == "connections"
     )
-
-
-# Marks a field whose text goes into a configuration as written, so it is that
-# program's own directives and only a signed-in person changes it
-# (``record_needs.PERSONS_WORDS``): ``config: Annotated[str, WRITTEN_AS_IS]``.
-# Any other text a configuration takes has a pattern that makes it one value.
-WRITTEN_AS_IS = "written as is"
-
-
-@cache
-def written_as_is(spec_type: type[BaseModel]) -> tuple[str, ...]:
-    """The fields of ``spec_type`` marked ``WRITTEN_AS_IS``."""
-
-    return tuple(name for name, field in spec_type.model_fields.items() if WRITTEN_AS_IS in field.metadata)
 
 
 @cache
@@ -368,16 +354,6 @@ class NameContext:
     # reachable, so an empty tuple must never be read as a prohibition.
     public_zones: tuple[str, ...] = ()
     swept: bool = False
-    # Where this name is already served, as "host:port", declared or observed.
-    # The host half is whatever the provider calls the machine, which for a
-    # route can be the machine's name rather than an address.
-    origin: str = ""
-    # The same place, as something on the network can actually reach it. A
-    # proxy seeded with a machine name is seeded with something nginx cannot
-    # resolve, which is a worse answer than an empty box: it looks considered.
-    origin_address: str = ""
-    # Resource keys of certificates that already cover this name.
-    certificates: tuple[str, ...] = ()
 
     @property
     def public_zone(self) -> str:
@@ -437,11 +413,6 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # rather than once per resource, and a provider added later joins that
     # flow by saying which of its fields the name fills in.
     seed: Callable[[NameContext], dict[str, Any]] | None = None
-    # Some resources are not complete without material the operator has to
-    # supply: an uploaded certificate is only a name and a list of targets
-    # until the certificate itself arrives. The capability that takes it, whose
-    # page a create goes straight on to, so making one is one path.
-    material_capability: str = ""
     # Fields that are routine tuning rather than part of the question being
     # asked. Split on required-ness instead, a spec whose validity comes from a
     # cross-field rule has no required fields at all, and its form rendered
@@ -463,19 +434,12 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # nothing needs saying ahead of the field-by-field change. It heads that
     # change wherever a held request is shown.
     change_words: Callable[[Mapping[str, Any], Mapping[str, Any]], str] | None = None
-    # Fields that are optional to the model but unanswerable-by-default when
-    # the record does not exist yet. An NPM proxy keeps whatever certificate it
-    # already has when this is blank, which is a sensible default for an edit
-    # and a guaranteed failure on create: the reconciler refuses to create an
-    # HTTPS host with no certificate to bind, a minute later, in a job result.
-    required_on_create: tuple[str, ...] = ()
     # Fields the provider structurally cannot report back, so a sweep must not
     # be read as disagreeing about them.
     #
     # ``_from_record`` serves two callers with opposite readings of a blank. To
     # adoption it means "say nothing and keep what is there"; to the drift
-    # comparison it means "the live record says empty". An NPM proxy host is
-    # the case: NPM holds a numeric certificate id, not an HQ resource key.
+    # comparison it means "the live record says empty".
     unobservable_fields: tuple[str, ...] = ()
     # Fields that only say in words what ``identity`` finds the record by, as
     # the provider names it: a form reads them from the record picked, and a
@@ -544,23 +508,12 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # side by side (dual stack), so a DNS kind answers its record type or
     # address family. Unset: one record of the kind per name.
     slot: Callable[[dict[str, Any]], str] | None = None
-    # From an observed record: the source policy it applies to its names, as a
-    # ``provider_adapters.contracts.IngressPolicy``.
-    ingress_policy: Callable[[R], IngressPolicy] | None = None
+    # From an observed record: the address ranges it lets in to its names,
+    # everyone else refused; None where whom it lets in was not read.
+    admits: Callable[[R], tuple[str, ...] | None] | None = None
     # From an observed record: the certificate it serves its names with, as a
     # ``provider_adapters.contracts.ServedCertificate``, or None.
     served_certificate: Callable[[R], ServedCertificate | None] | None = None
-    # Headers a proxy of this kind adds to corroborate the forwarded client
-    # and scheme, in that order.
-    forwarding_headers: tuple[str, str] | tuple[()] = ()
-    # The spec field holding the largest request body a proxy of this kind
-    # lets through, in MiB, 0 for the proxy's own limit. A proxy serving HQ
-    # is held to the largest request HQ takes (``findings.proxy``).
-    body_limit: str = ""
-    # The certificate declaration an ingress serves its names with, by
-    # resource key, or "" when it names none. A covering certificate applies
-    # to a name only where the ingress that serves it names that certificate.
-    certificate: Callable[[dict[str, Any]], str] | None = None
     # Whether a sweep may take on a record it found without asking. None: every
     # record, the default for any kind whose records only exist because a
     # connection HQ was given created them. A kind that can also see things
@@ -630,7 +583,7 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # ----- Identity ----------------------------------------------------------
     # How to tell that a live record and a declaration are the same thing.
     # Unset, it is ``hostnames``, right where a name has one record (an AdGuard
-    # rewrite, an NPM proxy host). A provider holding several records for one
+    # rewrite). A provider holding several records for one
     # name (a zone apex's TXT, CAA and MX records), or records of policy that
     # name no host, says its own, so none collapse into another or go unadopted.
     identity: Callable[[dict[str, Any]], tuple[str, ...]] | None = None
@@ -663,8 +616,8 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # Whether this declaration describes something HQ made at a provider, or
     # only records a responsibility HQ was given.
     #
-    # Removal assumes the first, correctly for almost everything: a rewrite, a
-    # proxy host and a DNS record all exist somewhere else, so forgetting the
+    # Removal assumes the first, correctly for almost everything: a rewrite
+    # and a DNS record both exist somewhere else, so forgetting the
     # row alone would abandon them. A domain is the exception. HQ did not create
     # the zone and deleting it would be absurd; being responsible for it is the
     # entire content of the declaration, so removing it is ceasing to be
@@ -845,10 +798,6 @@ class ProviderResolutionContext:
     # rather than queried here so this module stays free of the database and a
     # projection resolving many resources pays for one read.
     delivery_targets: tuple[dict[str, Any], ...] = ()
-    # ``(key, kinds)`` to what its last apply reported. Kinds rather than one kind because a proxy
-    # host can be bound to a certificate HQ issued or one it was given, and it
-    # names the resource without saying which it is.
-    resource_status: Callable[[str, tuple[str, ...]], Any] | None = None
     # The key of the resource being resolved, where resolution depends on which
     # resource is asking: a target's name belongs to one certificate, and the
     # rest are named after themselves.

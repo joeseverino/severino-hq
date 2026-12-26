@@ -2,19 +2,15 @@
 
 A rewrite to a LAN address and one to a tailnet address look identical and
 differ only in who can reach what is behind them, so reach follows the
-address's network, narrowed by any proxy access list, never widened.
+address's network, narrowed by whom any proxy admits, never widened.
 """
 
 import socket
 from dataclasses import dataclass
 from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from hq.config.networks import TAILNET_RANGES
-
-if TYPE_CHECKING:
-    from hq.domains.control_plane.provider_adapters.contracts import IngressPolicy
 
 TAILNET = tuple(ip_network(network) for network in TAILNET_RANGES)
 PRIVATE = (
@@ -136,18 +132,18 @@ PUBLIC = Reach(
 UNKNOWN = Reach("unknown", "", "")
 # Widest audience first: the order a ranking compares.
 WIDEST_FIRST = (PUBLIC, LOCAL_NETWORK, TAILNET_ONLY, UNKNOWN)
-# The same audiences when a proxy's access list is what narrowed them, by the
-# network the list admits.
+# The same audiences when a proxy is what narrowed them, by the network it
+# admits.
 LISTED = {
     "tailnet": Reach(
         "tailnet",
         TAILNET_ONLY.label,
-        "Its proxy's access list admits only tailnet addresses, so only tailnet devices can connect.",
+        "Its proxy admits only tailnet addresses, so only tailnet devices can connect.",
     ),
     "network": Reach(
         "network",
         LOCAL_NETWORK.label,
-        "Its proxy's access list admits only private addresses.",
+        "Its proxy admits only private addresses.",
     ),
 }
 
@@ -164,39 +160,21 @@ def reach_of(answers: tuple[str, ...]) -> Reach:
     return next(candidate for candidate in WIDEST_FIRST if candidate in found or candidate is UNKNOWN)
 
 
-def admitted_network(policy: IngressPolicy) -> str:
-    """The widest network a proxy's access list admits requests from, when the
-    list alone decides who gets in.
+def admitted_network(admits: tuple[str, ...] | None) -> str:
+    """The widest network the ranges a proxy ``admits`` are in.
 
-    "" when it narrows nothing HQ can name: no list, rules HQ has not read, a
-    rule admitting the internet, a password that admits anyone from anywhere,
-    or no refusal of everyone else.
+    "" when they narrow nothing HQ can name: not read, open to the internet,
+    or admitting nobody. The proxy's own machine is no network.
     """
 
-    if not policy.restricted or policy.rules is None:
-        return ""
-    if policy.satisfy_any and policy.authorizations != 0:
-        return ""
-    allowed = []
-    for directive, address in policy.rules:
-        # The first rule a source matches decides, so nothing after "deny all"
-        # admits anyone.
-        if (directive, address) == ("deny", "all"):
-            break
-        if directive == "allow":
-            allowed.append(address)
-    else:
-        if not policy.implicit_deny:
-            return ""
-    networks = {_range_network(address) for address in allowed}
-    # A list that admits nobody has no audience to name, so it claims none.
+    networks = {_range_network(address) for address in admits or () if not _loopback(address)}
     if not networks or "public" in networks:
         return ""
     return "network" if "network" in networks else "tailnet"
 
 
 def narrowed(reach: Reach, admitted: str) -> Reach:
-    """``reach``, or the narrower audience a proxy's access list admits."""
+    """``reach``, or the narrower audience a proxy admits."""
 
     listed = LISTED.get(admitted)
     if listed is None or (reach.id != UNKNOWN.id and listed.rank <= reach.rank):
@@ -208,6 +186,13 @@ def _inside(found: IPv4Network | IPv6Network, network: IPv4Network | IPv6Network
     if isinstance(found, IPv4Network):
         return isinstance(network, IPv4Network) and found.subnet_of(network)
     return isinstance(network, IPv6Network) and found.subnet_of(network)
+
+
+def _loopback(address: str) -> bool:
+    try:
+        return ip_network(address, strict=False).is_loopback
+    except ValueError:
+        return False
 
 
 def _range_network(address: str) -> str:

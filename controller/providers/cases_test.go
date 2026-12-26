@@ -32,7 +32,8 @@ type actionCase struct {
 	Sends [][]json.RawMessage `json:"sends"`
 	// Unchanged is a write that found nothing to change.
 	Unchanged bool `json:"unchanged"`
-	// Undone is what puts it back when a later request is refused.
+	// Undone is what puts it back when a later request is refused, alone or
+	// after all it sends where the refusal is told only once that is sent.
 	Undone [][]json.RawMessage `json:"undone"`
 	// Without is each request it goes on without when refused, and why, or
 	// refuses in its own words.
@@ -171,8 +172,13 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 			if class, _ := runtime.Classify(err); err == nil || bad.classes != nil && !slices.Contains(bad.classes, class) {
 				t.Errorf("%s of %s is %q: %v", bad.how, request, class, err)
 			}
-			for i, wrote := range own.wrote(len(own.asked) - len(after)) {
-				if i >= len(c.Undone) || !sends(c.Undone[i], wrote) {
+			wrote := own.wrote(len(own.asked) - len(after))
+			undone := c.Undone
+			if len(undone) > 0 && len(wrote) > len(undone) {
+				undone = slices.Concat(c.Sends, undone)
+			}
+			for i, wrote := range wrote {
+				if i >= len(undone) || !sends(undone[i], wrote) {
 					t.Errorf("%s of %s, and it wrote %v", bad.how, request, wrote)
 				}
 			}

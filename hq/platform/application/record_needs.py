@@ -16,7 +16,6 @@ from django.conf import settings
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.provider_spec import written_as_is
 from hq.domains.control_plane.providers import (
     PROVIDERS,
     controller_action_policy,
@@ -113,23 +112,6 @@ OF_ITS_SOURCE = Need(
 )
 
 
-def _persons_words_kept(each: Declaration) -> Reading:
-    held = each.was.spec if each.was is not None and each.was.kind == each.kind else {}
-    for name in written_as_is(PROVIDERS[each.kind].spec_type):
-        if (each.spec.get(name) or "") != (held.get(name) or ""):
-            return Reading.unmet(details={"field": name})
-    return Reading.met()
-
-
-# What a program reads as its own directives is a person's to write.
-PERSONS_WORDS = Need(
-    "a-persons-words",
-    _persons_words_kept,
-    "Only a signed-in person changes text HQ writes into a configuration as it stands. "
-    "Leave that field out to keep what is there",
-)
-
-
 def _own_names_lead(kind: str, spec: Mapping[str, Any], enabled: bool) -> tuple[Any, ...] | None:
     """Where a declaration sends the names HQ and its sign-in are reached at,
     a wildcard's too, or None where it answers for neither."""
@@ -201,5 +183,5 @@ def declaring(each: Declaration, author: Principal | None) -> tuple[Need, ...]:
     drawn before anyone asks: one HQ would act on, saved switched on, needs
     what acting on it does."""
 
-    own = () if author is None or is_interactive(author) else (PERSONS_WORDS, OWN_NAMES)
+    own = () if author is None or is_interactive(author) else (OWN_NAMES,)
     return (OF_ITS_SOURCE, *own, *((STAYS, PUBLIC_DNS, WRITABLE) if each.enabled else ()))

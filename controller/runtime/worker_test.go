@@ -70,10 +70,6 @@ func (b *fakeBridge) Claim(context.Context, string, []string) (pending Pending, 
 	err = b.call("claim", nil, &pending)
 	return pending, err
 }
-func (b *fakeBridge) Material(context.Context, string) (material Material, err error) {
-	err = b.call("material", nil, &material)
-	return material, err
-}
 func (b *fakeBridge) Renew(context.Context, string, string, RunProgress) error {
 	return b.call("renew", nil, nil)
 }
@@ -132,7 +128,6 @@ type fakeProviders struct {
 	Sites          []AnalyticsSiteIdentity
 	AnalyticsCalls int
 	SnapshotOpen   bool
-	Material       bool
 	Executed       []Resource
 	// InSweep is, for each operation executed, whether its context carried
 	// the sweep's snapshot.
@@ -143,8 +138,7 @@ type fakeProviders struct {
 
 type sweepKey struct{}
 
-func (*fakeProviders) Capabilities() []Capability        { return []Capability{{"example.kind", "reconcile"}} }
-func (p *fakeProviders) NeedsMaterial(ResourceKind) bool { return p.Material }
+func (*fakeProviders) Capabilities() []Capability { return []Capability{{"example.kind", "reconcile"}} }
 func (p *fakeProviders) Execute(ctx context.Context, resource Resource, _ string) (Result, error) {
 	p.InSweep = append(p.InSweep, ctx.Value(sweepKey{}) != nil)
 	p.Executed = append(p.Executed, resource)
@@ -403,74 +397,6 @@ func TestOnlyAPartialNetworkOutageIsForgiven(t *testing.T) {
 			code, err := w.Probe(t.Context())
 			if err != nil || code != tc.code {
 				t.Fatalf("%d %v", code, err)
-			}
-		})
-	}
-}
-
-// sealedPending is a claimed action on the vector's resource, whose kind
-// needs material carrying the vector's sealed value.
-func sealedPending(t *testing.T) (*Worker, *fakeBridge, *fakeProviders, vector) {
-	t.Helper()
-	v := readVector(t)
-	w, b, p := newWorker()
-	p.Material = true
-	claimed := pending("first")
-	claimed.Resource.Key = v.ResourceKey
-	b.Pending = []Pending{claimed}
-	b.Responses["material"] = Material{Fullchain: "example chain", Domains: []string{"a.example"}, Slots: map[string]string{v.Slot: v.Sealed}}
-	return w, b, p, v
-}
-
-// The run's keys open each sealed slot, and the action is handed the
-// plaintext with the public parts of its material.
-func TestMaterialIsOpenedForTheActionThatNeedsIt(t *testing.T) {
-	w, _, p, v := sealedPending(t)
-	w.Opener = vectorOpener(t)
-
-	if _, refusal, err := w.queue().applyOne(t.Context()); err != nil || refusal != nil {
-		t.Fatalf("%v %v", refusal, err)
-	}
-	opened, ok := p.Executed[0].Spec["material"].(OpenedMaterial)
-	if !ok || opened.Secrets[v.Slot] != v.Plaintext || opened.Fullchain != "example chain" || !slices.Equal(opened.Domains, []string{"a.example"}) {
-		t.Fatalf("the action was handed %#v", p.Executed[0].Spec["material"])
-	}
-}
-
-// A sealed value this run cannot open refuses its action, says which slot,
-// and the pass goes on to sweep.
-func TestASealedValueThatDoesNotOpenFailsOnlyItsAction(t *testing.T) {
-	empty, err := NewOpener(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	unlent, err := NewOpener("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, opener := range map[string]Unsealer{
-		"no directory of keys": unlent,
-		"no seed for its key":  empty,
-		"no keys lent":         nil,
-		"keys unreadable":      Unopenable{Err: errors.New("the sealing keys could not be read")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w, b, p, v := sealedPending(t)
-			w.Opener = opener
-
-			code, err := w.Run(t.Context())
-
-			if err != nil || code != 1 || len(p.Executed) != 0 {
-				t.Fatalf("%d %v executed %d", code, err, len(p.Executed))
-			}
-			reported := false
-			for _, call := range b.Calls {
-				if report, ok := call.Payload.(ControllerReport); ok && call.Action == "report" {
-					reported = !report.Success && strings.Contains(report.Message, v.Slot)
-				}
-			}
-			if !reported || !slices.Contains(b.actions(), "schedule") {
-				t.Fatalf("calls %v", b.Calls)
 			}
 		})
 	}

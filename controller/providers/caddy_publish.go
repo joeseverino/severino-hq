@@ -20,13 +20,14 @@ import (
 )
 
 // A site on a server's Caddy as a line in git, published: the line is
-// committed, merged and served by one action. No check judges it, so what it may touch is fixed here, whatever HQ asks:
+// committed, merged and served by one action. No check judges it, so what it
+// may touch is fixed here, whatever HQ asks:
 //
 //   - only a repository HQ's update plan names;
 //   - only the sites file of a server that has one there (sitesFile);
 //   - only the one site its spec names, and the note above it (withSite);
-//   - only a file edge.ReadSites accepts, which is what the server judges it
-//     by again;
+//   - only a site edge.Site.Holds admits, in a file edge.ReadSites accepts,
+//     which is what the server judges it by again;
 //   - only from a branch under sitesBranch, onto the head it read.
 //
 // The server reads the repository for itself (edge's sites:apply), so nothing
@@ -38,11 +39,8 @@ const sitesBranch = "hq/sites/"
 // putBackVerb names the branch that undoes a change.
 const putBackVerb = "back"
 
-// frontDoor holds a folder for each server, under the machine's name in HQ.
-const frontDoor = "front-door"
-
 // sitesFile is a server's file of sites.
-func sitesFile(server string) string { return frontDoor + "/" + server + "/" + edge.SitesName }
+func sitesFile(server string) string { return edge.FrontDoor + "/" + server + "/" + edge.SitesName }
 
 // mergeWait is how long GitHub is asked to merge a change it answers 405.
 const mergeWait = 30 * time.Second
@@ -163,34 +161,31 @@ func (f front) madeLast() (*runtime.CaddyWritten, *runtime.CaddyMerge) {
 		&runtime.CaddyMerge{At: pull.MergedAt, Number: pull.Number, URL: pull.URL, Commit: pull.MergeCommit.Oid}
 }
 
-// siteAt is where a site stands in lines, its note with it: the comment
-// directly above its line.
-func siteAt(lines []string, name string) (start, end int, found bool) {
-	for i, line := range lines {
-		if words := strings.Fields(line); len(words) > 2 && words[0] == "import" && words[2] == name {
-			if i > 0 && strings.HasPrefix(lines[i-1], "#") {
-				return i - 1, i + 1, true
-			}
-			return i, i + 1, true
-		}
+// siteOf is a site of a server's file of sites, nil where it holds none of
+// that name.
+func siteOf(text, name string) (*edge.Site, error) {
+	sites, err := edge.ReadSites([]byte(text))
+	if at := slices.IndexFunc(sites, func(site edge.Site) bool { return site.Name == name }); at >= 0 {
+		return &sites[at], nil
 	}
-	return len(lines), len(lines), false
+	return nil, err
 }
 
-func siteLines(text string) []string {
-	if text = strings.TrimSuffix(text, "\n"); text == "" {
-		return nil
+// withSite is text with now's lines in place of was's, last where it held
+// none and gone where now is nil, and every other line as it was. A comment
+// left directly above another site would become that site's note, so an empty
+// line keeps it apart.
+func withSite(text string, was, now *edge.Site) string {
+	var before, after []string
+	if text != "" {
+		before = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	}
-	return strings.Split(text, "\n")
-}
-
-// withSite is text with the site's lines replaced by put, or taken out where
-// put is none, and every other line as it was. A comment left directly above
-// another site would become that site's note, so an empty line keeps it apart.
-func withSite(text, name string, put []string) string {
-	lines := siteLines(text)
-	start, end, _ := siteAt(lines, name)
-	before, after := lines[:start], slices.Concat(put, lines[end:])
+	if was != nil {
+		before, after = before[:was.Line-len(was.Lines())], before[was.Line:]
+	}
+	if now != nil {
+		after = slices.Concat(now.Lines(), after)
+	}
 	if len(before) > 0 && len(after) > 0 && strings.HasPrefix(before[len(before)-1], "#") && strings.HasPrefix(after[0], "import ") {
 		after = slices.Insert(after, 0, "")
 	}
@@ -258,14 +253,14 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
 		return false, "", err
 	}
-	var put []string
+	var put *edge.Site
 	verb, title := string(*asked.Change), "Stop serving "+p.name+" on "+p.server
 	if *asked.Change == runtime.CaddyPublishChangePut {
 		title = "Serve " + p.name + " on " + p.server
-		if asked.Note != "" {
-			put = append(put, "# "+asked.Note)
+		put = &edge.Site{Name: p.name, Snippet: asked.Snippet, Upstream: upstream, Note: strings.TrimSpace(asked.Note)}
+		if !put.Holds() {
+			return false, "", p.refused(runtime.CaddyPublishRefusalNotASite, "%q is not a site %s takes.", strings.Join(put.Lines(), "\n"), sitesFile(p.server))
 		}
-		put = append(put, "import "+asked.Snippet+" "+p.name+" "+upstream)
 	}
 	written, merged, at, err := p.land(ctx, verb, title, "", put)
 	if err != nil {
@@ -292,7 +287,7 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 // them. Where the branch holds them already it writes nothing, and answers the
 // commit and the merge that put them there when those are this change's own. A
 // branch that moved under it is read again, once.
-func (p *publishing) land(ctx context.Context, verb, title, body string, put []string) (written *runtime.CaddyWritten, merged *runtime.CaddyMerge, at string, err error) {
+func (p *publishing) land(ctx context.Context, verb, title, body string, put *edge.Site) (written *runtime.CaddyWritten, merged *runtime.CaddyMerge, at string, err error) {
 	g, path := p.g, sitesFile(p.server)
 	branch := sitesBranch + p.server + "/" + verb + "/" + p.name
 	for again := false; ; again = true {
@@ -402,7 +397,7 @@ func (p *publishing) front(ctx context.Context, branch string) (front, error) {
 
 // edited is the server's file with the site's lines as put, or nil where it
 // holds them already.
-func (p *publishing) edited(now front, put []string) (*string, error) {
+func (p *publishing) edited(now front, put *edge.Site) (*string, error) {
 	held, err := now.sites()
 	if err != nil {
 		return nil, err
@@ -411,20 +406,26 @@ func (p *publishing) edited(now front, put []string) (*string, error) {
 	if !kept {
 		return nil, p.refused(runtime.CaddyPublishRefusalNoServer, "%s keeps no %s.", p.g.name, sitesFile(p.server))
 	}
+	was, err := siteOf(text, p.name)
+	if err != nil {
+		return nil, p.refused(runtime.CaddyPublishRefusalNotASite, "%s is not a file %s takes: %v.", sitesFile(p.server), p.server, err)
+	}
 	for server, other := range held {
-		if _, _, taken := siteAt(siteLines(other), p.name); taken && server != p.server && put != nil {
+		if server == p.server || put == nil {
+			continue
+		}
+		taken, err := siteOf(other, p.name)
+		if err != nil {
+			return nil, p.refused(runtime.CaddyPublishRefusalNotASite, "%s could already hold %s: %v.", sitesFile(server), p.name, err)
+		}
+		if taken != nil {
 			return nil, p.refused(runtime.CaddyPublishRefusalNameTaken, "%s is on %s already.", p.name, server)
 		}
 	}
-	lines := siteLines(text)
-	if start, end, _ := siteAt(lines, p.name); slices.Equal(lines[start:end], put) {
+	if was == nil && put == nil || was != nil && put != nil && slices.Equal(was.Lines(), put.Lines()) {
 		return nil, nil
 	}
-	edited := withSite(text, p.name, put)
-	if _, err := edge.ReadSites([]byte(edited)); err != nil {
-		return nil, p.refused(runtime.CaddyPublishRefusalNotASite, "%s would not be a file %s takes: %v.", sitesFile(p.server), p.server, err)
-	}
-	return &edited, nil
+	return new(withSite(text, was, put)), nil
 }
 
 // serve has the server bring itself to the default branch and is its answer.
@@ -502,7 +503,7 @@ func (p *publishing) caddyfile(ctx context.Context, now front, served string) (*
 	if served == "" {
 		return change, nil
 	}
-	was, err := p.before(ctx, served+":"+frontDoor+"/"+p.server+"/"+edge.CaddyfileName)
+	was, err := p.before(ctx, served+":"+edge.FrontDoor+"/"+p.server+"/"+edge.CaddyfileName)
 	change.Was = was
 	return change, err
 }
@@ -554,8 +555,10 @@ func (p *publishing) undone(ctx context.Context, commit, title, why string) (*ru
 	if err != nil {
 		return nil, err
 	}
-	lines := siteLines(text)
-	start, end, _ := siteAt(lines, p.name)
-	_, merged, _, err := p.land(ctx, putBackVerb, title, why, lines[start:end])
+	was, err := siteOf(text, p.name)
+	if err != nil {
+		return nil, err
+	}
+	_, merged, _, err := p.land(ctx, putBackVerb, title, why, was)
 	return merged, err
 }

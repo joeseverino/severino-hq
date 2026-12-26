@@ -1648,7 +1648,7 @@
       },
       "KindIdentifier": {
         "description": "The record's `kind`, as each item of the list carries it.",
-        "example": "npm.certificate",
+        "example": "cloudflare.edge_certificate",
         "in": "path",
         "name": "identifier",
         "required": true,
@@ -2069,7 +2069,6 @@
               "observed.source.label",
               "routes",
               "routes.via",
-              "routes.port",
               "routes.line",
               "routes.hops",
               "routes.hops.step",
@@ -3103,7 +3102,6 @@
               "path.observed.source.label",
               "path.routes",
               "path.routes.via",
-              "path.routes.port",
               "path.routes.line",
               "path.routes.hops",
               "path.routes.hops.step",
@@ -6359,7 +6357,6 @@
                   "invalid_idempotency_key",
                   "invalid_input",
                   "invalid_json",
-                  "invalid_material",
                   "target_not_allowed",
                   "target_required"
                 ]
@@ -9748,7 +9745,7 @@
           },
           "issuer": {
             "default": "",
-            "description": "Who issued it, or 'uploaded' for one uploaded to the proxy that serves it; empty when not read.",
+            "description": "Who issued it; empty when not read.",
             "type": "string"
           },
           "name": {
@@ -14390,19 +14387,6 @@
         },
         "type": "object"
       },
-      "DeclaredNPMProxyHostSpec": {
-        "properties": {
-          "kind": {
-            "const": "npm.proxy_host",
-            "description": "What type of record it is.",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/NPMProxyHostSpec"
-          }
-        },
-        "type": "object"
-      },
       "DeclaredNetworkSpec": {
         "properties": {
           "kind": {
@@ -14477,19 +14461,6 @@
           },
           "spec": {
             "$ref": "#/components/schemas/TailnetPolicySpec"
-          }
-        },
-        "type": "object"
-      },
-      "DeclaredUploadedCertificateSpec": {
-        "properties": {
-          "kind": {
-            "const": "tls.uploaded_certificate",
-            "description": "What type of record it is.",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/UploadedCertificateSpec"
           }
         },
         "type": "object"
@@ -20345,14 +20316,6 @@
                 "title": "Declared tlscertificate spec"
               },
               {
-                "$ref": "#/components/schemas/DeclaredUploadedCertificateSpec",
-                "title": "Declared uploaded certificate spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredNPMProxyHostSpec",
-                "title": "Declared npmproxy host spec"
-              },
-              {
                 "$ref": "#/components/schemas/DeclaredGitHubDeliverySpec",
                 "title": "Declared git hub delivery spec"
               },
@@ -20573,14 +20536,6 @@
                 "title": "Declared tlscertificate spec"
               },
               {
-                "$ref": "#/components/schemas/DeclaredUploadedCertificateSpec",
-                "title": "Declared uploaded certificate spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredNPMProxyHostSpec",
-                "title": "Declared npmproxy host spec"
-              },
-              {
                 "$ref": "#/components/schemas/DeclaredGitHubDeliverySpec",
                 "title": "Declared git hub delivery spec"
               },
@@ -20688,9 +20643,6 @@
         ],
         "minLength": 1,
         "type": "string"
-      },
-      "InfrastructureResourceUploadsAllowRequest": {
-        "$ref": "#/components/schemas/InfrastructureResourceAcceptObservedRequest"
       },
       "InfrastructureServiceAdoptRequest": {
         "additionalProperties": false,
@@ -22565,8 +22517,6 @@
         "description": "What type of record it is.",
         "enum": [
           "tls.certificate",
-          "tls.uploaded_certificate",
-          "npm.proxy_host",
           "github.delivery",
           "github.pull_request",
           "github.proposal",
@@ -22608,15 +22558,13 @@
           "host.unit": "HQ unit",
           "machine": "Machine",
           "network": "Network",
-          "npm.proxy_host": "Proxy host",
           "pki.authority": "Certificate authority",
           "pocket_id.api": "Pocket ID API",
           "portainer.container": "Container",
           "tailscale.device": "Tailnet device",
           "tailscale.policy": "Tailnet policy",
           "tls.certificate": "TLS certificate",
-          "tls.delivery_target": "Certificate target",
-          "tls.uploaded_certificate": "Uploaded certificate"
+          "tls.delivery_target": "Certificate target"
         }
       },
       "ManagedResourceListed": {
@@ -24261,147 +24209,6 @@
             "$ref": "#/components/schemas/MovedRecord/properties/worse"
           }
         },
-        "type": "object"
-      },
-      "NPMProxyHostSpec": {
-        "additionalProperties": false,
-        "description": "A proxy host in Nginx Proxy Manager: the names it serves and the service behind them.",
-        "properties": {
-          "access_list_id": {
-            "default": 0,
-            "description": "An Nginx Proxy Manager access list id. 0 means none.",
-            "maximum": 9223372036854775807,
-            "minimum": 0,
-            "title": "Access list",
-            "type": "integer",
-            "x-enumDescriptions": {
-              "0": "none"
-            }
-          },
-          "advanced_config": {
-            "contentMediaType": "text/x-nginx-conf",
-            "default": "",
-            "description": "Passed through as-is. Usually blank. Only a signed-in person changes it. Leave it out to keep what is there.",
-            "title": "Extra nginx configuration",
-            "type": "string"
-          },
-          "block_exploits": {
-            "default": true,
-            "description": "Nginx Proxy Manager's built-in request filtering.",
-            "title": "Block common exploits",
-            "type": "boolean"
-          },
-          "caching_enabled": {
-            "default": false,
-            "description": "Whether the proxy caches static assets.",
-            "title": "Cache assets",
-            "type": "boolean"
-          },
-          "certificate_resource": {
-            "default": "",
-            "description": "Required when Force HTTPS is on. The certificate for these names.",
-            "title": "Certificate",
-            "type": "string"
-          },
-          "client_max_body_size": {
-            "anyOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.",
-            "title": "Largest request",
-            "x-enumDescriptions": {
-              "0": "any size"
-            }
-          },
-          "domain_names": {
-            "description": "One per line.",
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Hostnames",
-            "type": "array"
-          },
-          "force_ssl": {
-            "default": true,
-            "description": "Redirect HTTP to HTTPS.",
-            "title": "Force HTTPS",
-            "type": "boolean"
-          },
-          "forward_host": {
-            "description": "The service's address, usually an internal IP.",
-            "maxLength": 253,
-            "minLength": 1,
-            "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+|\\[[0-9A-Fa-f]*:[0-9A-Fa-f:.]+\\])$",
-            "title": "Send traffic to",
-            "type": "string"
-          },
-          "forward_port": {
-            "description": "The port the service listens on at that address.",
-            "maximum": 65535,
-            "minimum": 1,
-            "title": "Port",
-            "type": "integer"
-          },
-          "forward_scheme": {
-            "description": "How the proxy connects to your service.",
-            "enum": [
-              "http",
-              "https"
-            ],
-            "title": "Reach it over",
-            "type": "string"
-          },
-          "hsts_enabled": {
-            "default": false,
-            "description": "Whether the proxy sends Strict-Transport-Security.",
-            "title": "HSTS",
-            "type": "boolean"
-          },
-          "hsts_subdomains": {
-            "default": false,
-            "description": "Whether that header covers every subdomain.",
-            "title": "HSTS on subdomains",
-            "type": "boolean"
-          },
-          "http2": {
-            "default": true,
-            "description": "Whether the proxy serves these names over HTTP/2.",
-            "title": "HTTP/2",
-            "type": "boolean"
-          },
-          "serving": {
-            "default": true,
-            "description": "Whether Nginx Proxy Manager has the host switched on.",
-            "type": "boolean"
-          },
-          "trust_forwarded_proto": {
-            "default": false,
-            "description": "Whether the proxy trusts the X-Forwarded-Proto header sent to it.",
-            "title": "Trust X-Forwarded-Proto",
-            "type": "boolean"
-          },
-          "websocket": {
-            "default": false,
-            "description": "Needed for live updates, terminals and chat.",
-            "title": "Allow websockets",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "domain_names",
-          "forward_scheme",
-          "forward_host",
-          "forward_port"
-        ],
         "type": "object"
       },
       "NameAnswer": {
@@ -32675,17 +32482,6 @@
             "description": "The route in one line, hop to hop.",
             "type": "string"
           },
-          "port": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The port a TCP or UDP forward listens on; null for any other route."
-          },
           "via": {
             "description": "What the route starts from, such as one DNS answer.",
             "type": "string"
@@ -32693,7 +32489,6 @@
         },
         "required": [
           "via",
-          "port",
           "line",
           "hops"
         ],
@@ -32711,9 +32506,6 @@
           },
           "line": {
             "$ref": "#/components/schemas/RoutePart/properties/line"
-          },
-          "port": {
-            "$ref": "#/components/schemas/RoutePart/properties/port"
           },
           "via": {
             "$ref": "#/components/schemas/RoutePart/properties/via"
@@ -34415,9 +34207,9 @@
                 "type": "string"
               },
               "upstream": {
-                "description": "The port on that server it forwards to. Or `container:port`, where that server's Caddy runs in a container beside it.",
+                "description": "The port on that server it forwards to.",
                 "maxLength": 120,
-                "pattern": "^([a-z0-9-]+:)?[1-9][0-9]{1,4}$",
+                "pattern": "^[1-9][0-9]{1,4}$",
                 "title": "Port",
                 "type": "string"
               }
@@ -35800,12 +35592,6 @@
           "machine",
           "machine.telemetry",
           "network",
-          "npm.access_list",
-          "npm.certificate",
-          "npm.dead_host",
-          "npm.proxy_host",
-          "npm.redirect",
-          "npm.stream",
           "nws.forecast",
           "pki.authority",
           "pocket_id.api",
@@ -35830,8 +35616,7 @@
           "tailscale.settings",
           "tailscale.user",
           "tls.certificate",
-          "tls.delivery_target",
-          "tls.uploaded_certificate"
+          "tls.delivery_target"
         ],
         "type": "string",
         "x-enumDescriptions": {
@@ -35875,7 +35660,7 @@
           "github.webhook": "GitHub App webhook",
           "github.workflow_run": "GitHub workflow run",
           "host.boot": "Restart check",
-          "host.edge_reboot": "Pending restart on an edge",
+          "host.edge_reboot": "Pending restart on a server",
           "host.filesystem": "Disk space",
           "host.firewall": "Host firewall",
           "host.health": "Host health",
@@ -35889,12 +35674,6 @@
           "machine": "Machine",
           "machine.telemetry": "Machine figures",
           "network": "Network",
-          "npm.access_list": "NPM access list",
-          "npm.certificate": "NPM certificate",
-          "npm.dead_host": "NPM dead host",
-          "npm.proxy_host": "Proxy host",
-          "npm.redirect": "NPM redirect",
-          "npm.stream": "NPM stream",
           "nws.forecast": "Weather forecast",
           "pki.authority": "Certificate authority",
           "pocket_id.api": "Pocket ID API",
@@ -35919,8 +35698,7 @@
           "tailscale.settings": "Tailnet settings",
           "tailscale.user": "Tailnet user",
           "tls.certificate": "TLS certificate",
-          "tls.delivery_target": "Certificate target",
-          "tls.uploaded_certificate": "Uploaded certificate"
+          "tls.delivery_target": "Certificate target"
         }
       },
       "SyncStats": {
@@ -35989,28 +35767,6 @@
                 "maxLength": 0
               },
               "kind": {
-                "const": "npm"
-              },
-              "vault": {
-                "maxLength": 0
-              }
-            },
-            "required": [
-              "kind"
-            ]
-          },
-          {
-            "properties": {
-              "discover_covered_hosts": {
-                "const": false
-              },
-              "install_domains": {
-                "maxItems": 0
-              },
-              "item": {
-                "maxLength": 0
-              },
-              "kind": {
                 "const": "caddy"
               },
               "vault": {
@@ -36023,9 +35779,6 @@
           },
           {
             "properties": {
-              "discover_covered_hosts": {
-                "const": false
-              },
               "item": {
                 "maxLength": 0
               },
@@ -36042,9 +35795,6 @@
           },
           {
             "properties": {
-              "discover_covered_hosts": {
-                "const": false
-              },
               "install_domains": {
                 "maxItems": 0
               },
@@ -36068,7 +35818,7 @@
             ]
           }
         ],
-        "description": "One place a certificate can be installed, and how it arrives there.\n\nWhat a target needs (a Caddy host's directory, the names a cPanel account\nhosts) is true of every certificate it will ever serve, so it is stated\nonce here instead of on each certificate that installs there.",
+        "description": "One place a certificate can be installed, and how it arrives there.\n\nWhat a target needs (the names a cPanel account hosts, the item a\npassword manager keeps it in) is true of every certificate it will ever serve, so it is stated\nonce here instead of on each certificate that installs there.",
         "properties": {
           "certificate_resource": {
             "default": "",
@@ -36090,12 +35840,6 @@
               "resource": "connections"
             }
           },
-          "discover_covered_hosts": {
-            "default": false,
-            "description": "Nginx Proxy Manager only. Also check every proxy host this certificate covers.",
-            "title": "Check every proxy host it covers",
-            "type": "boolean"
-          },
           "install_domains": {
             "description": "cPanel only. A site and its aliases share one certificate. Leave empty to install on every site that serves a checked name.",
             "items": {
@@ -36114,7 +35858,6 @@
           "kind": {
             "description": "Sets how the certificate is delivered and verified.",
             "enum": [
-              "npm",
               "caddy",
               "cpanel",
               "onepassword"
@@ -36729,7 +36472,6 @@
                   "invalid_idempotency_key",
                   "invalid_input",
                   "invalid_json",
-                  "invalid_material",
                   "target_required"
                 ]
               },
@@ -37859,7 +37601,6 @@
                   "invalid_idempotency_key",
                   "invalid_input",
                   "invalid_json",
-                  "invalid_material",
                   "target_not_allowed"
                 ]
               },
@@ -37899,7 +37640,6 @@
                 "enum": [
                   "invalid_input",
                   "invalid_json",
-                  "invalid_material",
                   "target_not_allowed"
                 ]
               },
@@ -38427,47 +38167,6 @@
             "$ref": "#/components/schemas/UpgradeRow/properties/viable"
           }
         },
-        "type": "object"
-      },
-      "UploadedCertificateSpec": {
-        "additionalProperties": false,
-        "description": "A certificate generated elsewhere, that HQ installs and keeps.\n\nSeparate from ``tls.certificate`` because the lifecycle is different, not\nbecause the certificate is. This one cannot be renewed by HQ (the CA that\nsigns it is deliberately air-gapped) so it has no renewal window and no\nautomatic renew action, and pretending otherwise would put a countdown on a\nthing HQ cannot act on.",
-        "properties": {
-          "certificate_name": {
-            "description": "The certificate's name where it is installed.",
-            "maxLength": 160,
-            "minLength": 1,
-            "pattern": "^[a-z0-9][a-z0-9.-]*$",
-            "title": "Name",
-            "type": "string"
-          },
-          "domains": {
-            "description": "Read from the certificate on each upload. Remove names HQ should not treat as covered.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Names it covers",
-            "type": "array"
-          },
-          "install_on": {
-            "description": "Where to deploy it. You can add more later.",
-            "items": {
-              "maxLength": 160,
-              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
-              "type": "string",
-              "x-hq-records": {
-                "resource": "connections"
-              }
-            },
-            "minItems": 1,
-            "title": "Install it on",
-            "type": "array"
-          }
-        },
-        "required": [
-          "certificate_name",
-          "install_on"
-        ],
         "type": "object"
       },
       "Upstreams": {
@@ -43453,81 +43152,6 @@
         "x-hq-effect": "remote_write"
       }
     },
-    "/api/v2/capabilities/infrastructure.resource.uploads.allow/": {
-      "post": {
-        "description": "Set a proxy in front of HQ to let through the largest upload HQ takes, then apply it.",
-        "operationId": "infrastructureResourceUploadsAllowV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InfrastructureResourceUploadsAllowRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
-          },
-          "202": {
-            "$ref": "#/components/responses/AwaitingApprovalAccepted"
-          },
-          "400": {
-            "$ref": "#/components/responses/TargetedChangeBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/ChangeForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ChangeNotFound"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "409": {
-            "$ref": "#/components/responses/ChangeConflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/ChangeTooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "manage_infrastructure"
-            ]
-          }
-        ],
-        "summary": "Let HQ's uploads through",
-        "tags": [
-          "hq.infrastructure"
-        ],
-        "x-hq-capability": "infrastructure.resource.uploads.allow",
-        "x-hq-effect": "remote_write"
-      }
-    },
     "/api/v2/capabilities/infrastructure.service.adopt/": {
       "post": {
         "description": "Manage every record HQ found live behind one hostname, or none of them.",
@@ -45594,7 +45218,6 @@
                 "infrastructure.resource.start",
                 "infrastructure.resource.stop",
                 "infrastructure.resource.update",
-                "infrastructure.resource.uploads.allow",
                 "infrastructure.service.adopt",
                 "infrastructure.worker.workers_dev.close",
                 "infrastructure.zone.adopt",
@@ -49620,8 +49243,6 @@
             "schema": {
               "enum": [
                 "tls.certificate",
-                "tls.uploaded_certificate",
-                "npm.proxy_host",
                 "github.delivery",
                 "github.pull_request",
                 "github.proposal",
@@ -49664,8 +49285,6 @@
               "items": {
                 "enum": [
                   "tls.certificate",
-                  "tls.uploaded_certificate",
-                  "npm.proxy_host",
                   "github.delivery",
                   "github.pull_request",
                   "github.proposal",
@@ -49693,7 +49312,7 @@
                 ],
                 "type": "string"
               },
-              "maxItems": 27,
+              "maxItems": 25,
               "minItems": 1,
               "title": "Type",
               "type": "array"
@@ -49801,12 +49420,6 @@
               },
               "infrastructureResourceUpdateV2": {
                 "operationId": "infrastructureResourceUpdateV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceUploadsAllowV2": {
-                "operationId": "infrastructureResourceUploadsAllowV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
                 }
@@ -50009,13 +49622,6 @@
               },
               "infrastructureResourceUpdateV2": {
                 "operationId": "infrastructureResourceUpdateV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceUploadsAllowV2": {
-                "operationId": "infrastructureResourceUploadsAllowV2",
                 "requestBody": {
                   "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
@@ -51015,11 +50621,6 @@
             "required": false,
             "schema": {
               "enum": [
-                "npm.certificate",
-                "npm.redirect",
-                "npm.stream",
-                "npm.access_list",
-                "npm.dead_host",
                 "github.repository",
                 "github.workflow_run",
                 "github.open_pull_request",
@@ -51133,7 +50734,6 @@
                   "cap_add",
                   "cap_drop",
                   "carried",
-                  "certificate",
                   "certificate_authority",
                   "changed_files",
                   "channel",
@@ -51200,8 +50800,6 @@
                   "foreign",
                   "foreign_interface_dropped",
                   "forwarded_by",
-                  "forwarding_host",
-                  "forwarding_port",
                   "free_bytes",
                   "handle",
                   "head",
@@ -51218,7 +50816,6 @@
                   "ids",
                   "image",
                   "image_id",
-                  "incoming_port",
                   "installation",
                   "interface",
                   "internal",
@@ -51235,7 +50832,6 @@
                   "location",
                   "login",
                   "login_name",
-                  "logins",
                   "logs",
                   "machine",
                   "magic_dns",
@@ -51268,7 +50864,6 @@
                   "override_local_dns",
                   "owner",
                   "packages",
-                  "pass_auth",
                   "pending",
                   "pid_mode",
                   "pids_limit",
@@ -51278,15 +50873,12 @@
                   "ports_checked",
                   "posture_identity_collection_on",
                   "prefixes",
-                  "preserve_path",
                   "preserve_query_string",
                   "previews",
                   "private",
                   "privileged",
                   "profile",
                   "protection_enabled",
-                  "protects",
-                  "provider",
                   "public_addresses",
                   "public_gists",
                   "public_repos",
@@ -51322,7 +50914,6 @@
                   "role",
                   "running",
                   "said",
-                  "satisfy_any",
                   "sbom",
                   "scheduled_action",
                   "scheduled_at",
@@ -51332,7 +50923,6 @@
                   "security_since",
                   "security_upgrades",
                   "selection",
-                  "serves",
                   "service",
                   "session_duration",
                   "sha",
@@ -51343,7 +50933,6 @@
                   "source",
                   "sources_disabled",
                   "spent",
-                  "ssl_forced",
                   "stack",
                   "starred",
                   "started_at",
@@ -51351,7 +50940,6 @@
                   "state",
                   "status",
                   "status_code",
-                  "stream_ports",
                   "sub",
                   "subdomain",
                   "subnets",
@@ -51360,12 +50948,10 @@
                   "tags",
                   "target",
                   "target_host",
-                  "tcp",
                   "title",
                   "total_bytes",
                   "traces",
                   "type",
-                  "udp",
                   "uid",
                   "unit",
                   "units_failed",
@@ -51489,7 +51075,6 @@
                 "hq",
                 "ical",
                 "image_registry",
-                "npm",
                 "nws",
                 "osv",
                 "portainer",

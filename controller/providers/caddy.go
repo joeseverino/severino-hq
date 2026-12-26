@@ -15,21 +15,22 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// Caddy routes: read from each edge's running config over SSH. What an edge
-// serves changes in git alone (caddy_publish.go).
+// Caddy routes: read from each server's Caddy config over SSH. What a
+// server serves changes in git alone (caddy_publish.go).
 
 const caddyRole = "caddy"
 
-// Why a route carries no certificate, when the edge could not say.
+// Why a route carries no certificate, when the server could not say.
 const (
-	caddySomeUnreported     = "the edge loads %d certificates from files and its target reports %d"
-	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the edge reports only the certificate it loads from a file"
+	caddySomeUnreported     = "the server loads %d certificates from files and its receiver reports %d"
+	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the server reports only the certificate it loads from a file"
 )
 
-// caddyConfig is the part of Caddy's JSON config (GET /config/ on its admin
-// API) a route reading needs.
+// caddyConfig is the part of a receiver's routes answer a reading needs:
+// whether Caddy runs, and its JSON config, which is there while it does.
 type caddyConfig struct {
-	Apps struct {
+	Running *bool `json:"running"`
+	Apps    struct {
 		HTTP struct {
 			Servers map[string]caddyServer `json:"servers"`
 		} `json:"http"`
@@ -51,17 +52,16 @@ type caddyRoute struct {
 	Handle []caddyHandler `json:"handle"`
 }
 
-type caddyMatch struct {
-	Host []string `json:"host"`
-}
-
 // caddyHandler is one handler module. A subroute nests routes; a reverse
-// proxy names upstreams and may route its responses again.
+// proxy names upstreams and may route its responses again. A fixed answer has
+// a status, or closes the connection.
 type caddyHandler struct {
 	Handler        string                `json:"handler"`
 	Upstreams      []caddyUpstream       `json:"upstreams"`
 	Routes         []caddyRoute          `json:"routes"`
 	HandleResponse []caddyResponseRoutes `json:"handle_response"`
+	StatusCode     json.RawMessage       `json:"status_code"`
+	Abort          bool                  `json:"abort"`
 }
 
 type caddyUpstream struct {
@@ -85,9 +85,9 @@ func (r *Registry) admitCaddy() {
 
 // caddyRoutes reads the SSH connections declared as Caddy hosts. Only while no
 // connection declares a role is every SSH connection asked, so a fleet that
-// never declared one still discovers its edges; a declared fleet never logs in
-// to a machine to find out it is not an edge. A host that does not answer is
-// skipped, its failure recorded as a step, so one down edge is not a blackout.
+// never declared one still discovers its servers; a declared fleet never logs in
+// to a machine to find out it runs no Caddy. A host that does not answer is
+// skipped, its failure recorded as a step, so one down server is not a blackout.
 func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord, error) {
 	refs := r.Supplied.RoleRefs(caddyRole)
 	declared := len(refs) > 0
@@ -107,6 +107,11 @@ func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord,
 			r.Commands.record("SSH "+edge.OperationRoutes+" for "+ref, ref, "config did not decode")
 			return nil, &ProviderError{Message: "Caddy's config did not decode", Err: err}
 		}
+		// Refused, so the routes read before are kept and said as last read: a
+		// stopped Caddy is no server with none.
+		if config.Running != nil && !*config.Running {
+			return nil, &ProviderError{Message: "Caddy is not running"}
+		}
 		certificates, unread := r.caddyServed(ctx, ref, config)
 		routes := caddyRouteRecords(config, ref)
 		for i := range routes {
@@ -125,14 +130,7 @@ func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecor
 	seen := map[string]bool{}
 	for _, name := range sortedKeys(config.Apps.HTTP.Servers) {
 		for _, route := range config.Apps.HTTP.Servers[name].Routes {
-			hosts := []string{}
-			for _, match := range route.Match {
-				for _, host := range match.Host {
-					if strings.TrimSpace(host) != "" {
-						hosts = append(hosts, hostname(host))
-					}
-				}
-			}
+			hosts := route.hosts()
 			if len(hosts) == 0 {
 				continue
 			}
@@ -147,7 +145,7 @@ func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecor
 				}
 				seen[host] = true
 				records = append(records, runtime.CaddyRouteRecord{
-					ConnectionRef: ref, Domain: host, Upstream: upstream, ToRequestedHost: toRequestedHost(upstream),
+					ConnectionRef: ref, Domain: host, Upstream: upstream, ToRequestedHost: toRequestedHost(upstream), Admits: caddyAdmits(config, host),
 				})
 			}
 		}
@@ -186,7 +184,7 @@ func toRequestedHost(upstream string) bool {
 	return requestedHost.MatchString(strings.TrimSpace(upstream))
 }
 
-// caddyServed is every certificate this edge loads from a file, and why a
+// caddyServed is every certificate this server loads from a file, and why a
 // route none of them covers names no certificate.
 func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConfig) ([]runtime.ProxyCertificate, string) {
 	loaded := map[string]bool{}
@@ -268,4 +266,22 @@ func coveringCertificate(domain string, certificates []runtime.ProxyCertificate)
 	}
 	chosen := *best
 	return &chosen
+}
+
+// certificateCovers is TLS wildcard matching: a wildcard covers one label.
+func certificateCovers(domain string, names map[string]bool) bool {
+	normalized := hostname(domain)
+	if names[normalized] {
+		return true
+	}
+	_, parent, found := strings.Cut(normalized, ".")
+	return found && names["*."+parent]
+}
+
+func nameSet(names []string) map[string]bool {
+	set := map[string]bool{}
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
 }

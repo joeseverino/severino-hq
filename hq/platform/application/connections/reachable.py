@@ -546,7 +546,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Each type of reading, when it was last read, and the records it holds.",
             Capability.READ,
             listing=ListRead(derived_reads.list_readings, ReadingQuery, ReadingItem, fields=typed_keys(ReadingRow)),
-            detail=DetailRead(derived_reads.get_reading, example="npm.certificate"),
+            detail=DetailRead(derived_reads.get_reading, example="cloudflare.edge_certificate"),
             identifier="kind",
             web_route="control_plane:connections",
         ),

@@ -112,7 +112,7 @@ WAITS_PAST, CEILING = 75, 150
 # GitHub's hour for an installation, less what HQ leaves its other users.
 HOURLY = 5000 - 1000
 MANY = tuple(f"example/many-{number}" for number in range(8))
-DOWN, LIMITED = "adguard.rewrite", "npm.proxy_host"
+DOWN, LIMITED = "adguard.rewrite", "tailscale.device"
 SSH_UP, SSH_DOWN = "docker-host-01", "edge-01"
 CONTROLLER = "example-controller"
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)

@@ -28,7 +28,7 @@ from .test_rendered import Crawl, _Page
 # The words that name each tool the install lacks.
 ABSENT = re.compile(
     r"tailnet|tailscale|magicdns|wireguard|\bderp\b|1password(?! · \d+ need no key)|cloudflare|\br2\b|github|docker|portainer"
-    r"|\bcontainers?\b|nginx proxy manager",
+    r"|\bcontainers?\b",
     re.IGNORECASE,
 )
 # What the Connections page offers to add, the one place that offers a tool.

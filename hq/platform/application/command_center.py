@@ -53,7 +53,7 @@ def _matches(item: DiscoveryItem, query: str) -> bool:
 def _own_name(item: DiscoveryItem) -> str:
     """The name an item goes by: a connection's without the controller that
     holds it, which is where it is read and never what it is. Searching
-    `example` finds `example-npm`, never every credential a controller
+    `example` finds `example-dns`, never every credential a controller
     named `example-host` holds."""
 
     return item.name.rpartition(":")[2] if item.kind == "connection" else item.name

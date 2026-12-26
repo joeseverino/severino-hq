@@ -21,7 +21,6 @@ from . import (
     declarations,
     github,
     host,
-    npm,
     pocket_id,
     portainer,
     r2,
@@ -35,7 +34,6 @@ from . import (
 # adapter, so its readings module is admitted alone.
 ADMITTED = (
     tls,
-    npm,
     github,
     portainer,
     tailscale,

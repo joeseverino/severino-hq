@@ -143,11 +143,6 @@ urlpatterns = [
     path("<slug:key>/edit/", resource_form_views.ResourceFormView.as_view(submits=UPDATE_CAPABILITY), name="edit"),
     path("<slug:key>/remove/", views.ResourceRemoveView.as_view(), name="remove"),
     path(
-        "<slug:key>/certificate/",
-        resource_form_views.CertificateUploadView.as_view(),
-        name="upload_certificate",
-    ),
-    path(
         "<slug:key>/reconcile/",
         views.OperationView.as_view(action=OperationRequest.Action.RECONCILE),
         name="reconcile",

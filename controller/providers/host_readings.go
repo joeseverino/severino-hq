@@ -17,10 +17,10 @@ import (
 )
 
 // Readings of the host the controller runs on: those root takes for the pass
-// (host.Readings), each edge's perimeter and in host_edge_reboot.go whether
-// each edge waits on a restart.
+// (host.Readings), and of each other server whose Caddy HQ manages: its
+// perimeter, and in host_edge_reboot.go whether it waits on a restart.
 
-// perimeterReading is what the perimeter operation prints on the edge.
+// perimeterReading is what the perimeter operation prints on the server.
 type perimeterReading struct {
 	PublicAddresses string `json:"public_addresses"`
 	FirewallUnit    string `json:"firewall_unit"`
@@ -39,12 +39,38 @@ func (r *Registry) admitHostReadings() {
 	read(r, runtime.ResourceKindHostEdgeReboot, r.hostEdgeReboot)
 }
 
-// hostPerimeter asks each Caddy host for its firewall unit and public addresses,
+// elsewhere is each server whose Caddy HQ manages but the controller's own
+// machine, known by the address its connection dials. Root reads that one's
+// restart, and a machine that dials its own public address is always answered,
+// so its receiver is asked for neither.
+func (r *Registry) elsewhere(ctx context.Context) []string {
+	own := r.Addresses
+	if own == nil {
+		own = net.InterfaceAddrs
+	}
+	here := map[string]bool{}
+	addresses, _ := own()
+	for _, address := range addresses {
+		if network, ok := address.(*net.IPNet); ok {
+			here[network.IP.String()] = true
+		}
+	}
+	return slices.DeleteFunc(r.Supplied.RoleRefs(caddyRole), func(ref string) bool {
+		target, err := r.Supplied.SSH(ref)
+		if err != nil {
+			return false
+		}
+		dialed, _ := net.DefaultResolver.LookupHost(ctx, target.Host)
+		return slices.ContainsFunc(dialed, func(address string) bool { return here[address] })
+	})
+}
+
+// hostPerimeter asks each such server for its firewall unit and public addresses,
 // then connects to those addresses from here on the ports its containers
 // publish and on SSH, which must answer only on the tailnet. The containers are
 // listed first, so a Portainer that refuses is the one named, never the host.
 func (r *Registry) hostPerimeter(ctx context.Context) ([]runtime.HostPerimeterRecord, error) {
-	refs := r.Supplied.RoleRefs(caddyRole)
+	refs := r.elsewhere(ctx)
 	if len(refs) == 0 {
 		return []runtime.HostPerimeterRecord{}, nil
 	}

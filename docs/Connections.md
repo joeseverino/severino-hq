@@ -103,24 +103,29 @@ Store it as an API Credential item:
 | `credential` | the secret | The item's own credential field. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
 
-## Nginx Proxy Manager
+## SSH
 
-Your proxy hosts, their certificates, and whom each one lets in.
+Caddy routes and certificates on your machines, and which of their ports answer.
 
-A user in Nginx Proxy Manager, under Users, allowed to manage proxy hosts and certificates. [Setup page](https://nginxproxymanager.com/guide/)
+An SSH key made in 1Password, its public half in the machine's authorized_keys. [Setup page](https://developer.1password.com/docs/ssh/manage-keys/)
 
-This credential reaches the whole account, since Nginx Proxy Manager offers nothing narrower. Make one for HQ alone.
+This credential reaches the whole account, since SSH offers nothing narrower. Make one for HQ alone.
 
-Store it as a Login item:
+Store it as an item of any type:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `npm` | Any name; how HQ refers to this connection. |
-| `projection` | `login` | The shape HQ reads the item as. |
-| `env_prefix` | `NPM` | Says which service it is for. |
-| `password` | the secret | The item's own password field. |
-| `website` | yours | The item's website: the service's address. |
-| `username` | yours | The item's own username field. |
+| `connection_ref` | `ssh` | Any name; how HQ refers to this connection. |
+| `projection` | `ssh_transport` | The shape HQ reads the item as. |
+| `env_prefix` | `SSH` | Says which service it is for. |
+| `host` | yours | A field labeled host. |
+| `host_key` | yours | A field labeled host_key. |
+| `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
+| `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
+| `port` | yours | A field labeled port. |
+| `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
+| `role` | yours | A field labeled role. Optional. |
+| `user` | yours | A field labeled user. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
 
 ## AdGuard Home
@@ -182,31 +187,6 @@ Store it as an item of any type:
 | `app_id` | yours | A field labeled app_id. |
 | `failure_log_identity` | the secret | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. |
 | `signing_key` | yours | The ID or title of the SSH key item holding the app's private key, never the key itself. |
-| `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
-
-## SSH
-
-Caddy routes and certificates on your machines, and which of their ports answer.
-
-An SSH key made in 1Password, its public half in the machine's authorized_keys. [Setup page](https://developer.1password.com/docs/ssh/manage-keys/)
-
-This credential reaches the whole account, since SSH offers nothing narrower. Make one for HQ alone.
-
-Store it as an item of any type:
-
-| Field | Value | What it is |
-| --- | --- | --- |
-| `connection_ref` | `ssh` | Any name; how HQ refers to this connection. |
-| `projection` | `ssh_transport` | The shape HQ reads the item as. |
-| `env_prefix` | `SSH` | Says which service it is for. |
-| `host` | yours | A field labeled host. |
-| `host_key` | yours | A field labeled host_key. |
-| `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
-| `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
-| `port` | yours | A field labeled port. |
-| `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
-| `role` | yours | A field labeled role. Optional. |
-| `user` | yours | A field labeled user. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
 
 ## 1Password

@@ -88,8 +88,8 @@ exception and stay out of that vault; see
   cloud access.
 - The controller reaches HQ over one Unix socket, the bridge
   ([Architecture](Architecture.md#infrastructure-control-plane)). No provider
-  credential crosses it in either direction. The one secret that does is an
-  uploaded certificate's private key, sealed to the controller
+  credential crosses it in either direction. The one secret that does is a
+  calendar feed's address, sealed to the controller
   ([Sealing to the controller](#sealing-to-the-controller)).
 - The controller's container is given neither HQ's database nor its
   application environment. So the process that holds every provider credential
@@ -433,12 +433,11 @@ connection's `identity` at it.
 
 The write-only form of a held secret: HQ seals a value with the controller's
 public key, so once it is stored only the controller can read it. With no
-public key, HQ refuses the upload and says so.
+public key, HQ refuses the secret and says so.
 
-An uploaded certificate's private key is sealed this way, into a
-`SealedSecret` row for its record and slot, which only `set_secret` writes.
-The bridge's `material` action carries it still sealed, and the web never reads
-it back.
+A calendar feed's address is sealed this way, into a `SealedSecret` row for its
+record and slot, which only `set_secret` writes. The controller's registry
+answer carries it still sealed, and the web never reads it back.
 
 - **The key.** HPKE (RFC 9180) with ML-KEM-768+X25519, HKDF-SHA256 and
   AES-256-GCM.

@@ -12,7 +12,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest
-from hq.domains.control_plane.tests.test_moved_settings_apply import PROXY, _Estate
+from hq.domains.control_plane.tests.test_moved_settings_apply import REWRITE, _Estate
 from hq.platform.application import cadence
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.inventory_testing import whole_sweep
@@ -49,7 +49,7 @@ class AWriteAsksOffTheRequestThreadTests(_Estate):
         ):
             result = execute_capability(
                 "infrastructure.resource.create",
-                {"key": "example-proxy", "kind": "npm.proxy_host", "spec": dict(PROXY)},
+                {"key": "example-rewrite", "kind": "adguard.rewrite", "spec": dict(REWRITE)},
                 principal=cli_principal(),
             )
         self.addCleanup(cadence.RINGS._asked.clear)
@@ -70,7 +70,7 @@ class AWriteAsksOffTheRequestThreadTests(_Estate):
             for index in range(3):
                 result = execute_capability(
                     "infrastructure.resource.create",
-                    {"key": f"example-proxy-{index}", "kind": "npm.proxy_host", "spec": dict(PROXY)},
+                    {"key": f"example-rewrite-{index}", "kind": "adguard.rewrite", "spec": dict(REWRITE)},
                     principal=cli_principal(),
                 )
                 self.assertTrue(result["ok"], result)

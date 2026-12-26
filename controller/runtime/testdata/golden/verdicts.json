@@ -2,7 +2,7 @@
   "nothing swept yet": {
     "ok": true,
     "due": true,
-    "reason": "58 reads are due.",
+    "reason": "52 reads are due.",
     "read": {
       "kinds": [
         "adguard.client",
@@ -41,12 +41,6 @@
         "host.render_status",
         "host.tailnet_lock",
         "host.unit",
-        "npm.access_list",
-        "npm.certificate",
-        "npm.dead_host",
-        "npm.proxy_host",
-        "npm.redirect",
-        "npm.stream",
         "portainer.compose_project",
         "portainer.container",
         "portainer.environment",
@@ -151,7 +145,7 @@
   "one kind due brings each nearly due, beside a repository asked for": {
     "ok": true,
     "due": true,
-    "reason": "55 reads are due. A refresh was asked for github.repository example/app.",
+    "reason": "49 reads are due. A refresh was asked for github.repository example/app.",
     "read": {
       "kinds": [
         "adguard.client",
@@ -187,12 +181,6 @@
         "host.render_status",
         "host.tailnet_lock",
         "host.unit",
-        "npm.access_list",
-        "npm.certificate",
-        "npm.dead_host",
-        "npm.proxy_host",
-        "npm.redirect",
-        "npm.stream",
         "portainer.compose_project",
         "portainer.container",
         "portainer.environment",

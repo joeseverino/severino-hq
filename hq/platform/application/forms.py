@@ -52,24 +52,17 @@ def at_most(count: int) -> str:
     return f"Choose at most {counted(count, 'file')}."
 
 
-class FileField(forms.FileField):
+class FileField(forms.FileField):  # noqa: TID251 - the one field every form takes a file by
     """A file a person picks, and the largest it takes (``max_bytes``).
 
     The limit is the form's one declaration of its largest upload. Its input
     carries it, so the page refuses a larger file before sending it (app.js),
-    the field refuses one sent anyway, and ``uploads`` derives from every
-    form's the largest request the proxy in front of HQ must let through.
+    and the field refuses one sent anyway.
     """
 
     def __init__(self, *, max_bytes: int, **kwargs: Any) -> None:
         self.max_bytes = max_bytes
         super().__init__(**kwargs)
-
-    @property
-    def largest_body(self) -> int:
-        """The most bytes of files one post of the field sends."""
-
-        return self.max_bytes
 
     @override
     def widget_attrs(self, widget: forms.Widget) -> dict[str, Any]:
@@ -101,11 +94,6 @@ class MultipleFileField(FileField):
     def __init__(self, *, max_bytes: int, max_files: int, **kwargs: Any) -> None:
         self.max_files = max_files
         super().__init__(max_bytes=max_bytes, **kwargs)
-
-    @property
-    @override
-    def largest_body(self) -> int:
-        return self.max_bytes * self.max_files
 
     @override
     def widget_attrs(self, widget: forms.Widget) -> dict[str, Any]:

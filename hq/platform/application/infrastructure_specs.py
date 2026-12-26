@@ -8,7 +8,7 @@ from pydantic import Field, create_model
 
 from hq.domains.control_plane.models import REFERENCE_COLUMNS, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, spec_withheld
 
 from . import (
@@ -31,7 +31,6 @@ from .adoption import (
 )
 from .answers.managed import ManagedResourceListed, ManagedResourceRow
 from .cadence import CONTROLLER_REFRESH
-from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
 from .command_fields import named_records
 from .contracts import Effect
 from .entity_links import kind_label, page_url, record_name
@@ -46,7 +45,6 @@ from .references import Reference
 from .resource_capabilities import MACHINE_DETAILS
 from .resource_refusals import INFRASTRUCTURE
 from .resources import BoundedQuery, one_of
-from .sealed_secrets import SEALS
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability, Principal
 from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, ROUTES_WAITING, TAILNET_KIND
@@ -135,18 +133,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             change=operations.kept_live,
             label="Keep the live version",
             wants="keep the live version of {target}",
-        ),
-        CapabilitySpec(
-            operations.ALLOW_UPLOADS,
-            "Set a proxy in front of HQ to let through the largest upload HQ takes, then apply it.",
-            Effect.REMOTE_WRITE,
-            Capability.MANAGE_INFRASTRUCTURE,
-            operations.OperationCommand,
-            operations.declare,
-            RECORD,
-            change=operations.lets_uploads_through,
-            label="Let HQ's uploads through",
-            wants="let HQ's uploads through {target}",
         ),
         CapabilitySpec(
             operations.ACTION_CAPABILITY[OperationRequest.Action.RECONCILE],
@@ -326,25 +312,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Renew a certificate",
             verb=OperationRequest.Action.RENEW.label,
-        ),
-        CapabilitySpec(
-            UPLOAD,
-            "Hold a certificate and key you generated elsewhere, for HQ to install.",
-            Effect.INFRASTRUCTURE_CHANGE,
-            # Held only by an operator in the browser or at the host: a private key
-            # never arrives with a token (security.HELD_ONLY_AT).
-            Capability.UPLOAD_CERTIFICATE,
-            UploadCertificateCommand,
-            store_certificate,
-            managed(UPLOADED_CERTIFICATE_KIND),
-            needs=(SEALS,),
-            execution_notes=(
-                "Refuse a certificate that has expired or a key that does not match it.",
-                "Seal the key to the controller.",
-                "Record the names it covers and queue its install.",
-            ),
-            label="Upload a certificate",
-            variants=(("replace", "Replace certificate"),),
         ),
         *app_update_approval.capabilities(),
         *app_update_open.capabilities(),

@@ -192,7 +192,7 @@ class ConnectionRegistrationTests(TestCase):
     def test_command_center_finds_a_connection_by_the_abilities_its_terms_match(self):
         for query, matched in (
             ("tailscale", {"Tailnet device", "Tailnet policy"}),
-            ("tailnet proxy", {"Proxy host", "Tailnet device"}),
+            ("tailnet rewrite", {"Internal DNS record", "Tailnet device"}),
         ):
             with self.subTest(query), host_only():
                 discovered = command_center(query, principal=READER)

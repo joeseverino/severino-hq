@@ -38,19 +38,14 @@ class ControllerContractTests(TestCase):
         mid-reconcile."""
 
         resource = ManagedResource.objects.create(
-            key="legacy-proxy",
-            kind="npm.proxy_host",
-            spec={
-                "domain_names": ["app.example.com"],
-                "forward_scheme": "http",
-                "forward_host": "192.0.2.10",
-                "forward_port": 8000,
-            },
+            key="legacy-record",
+            kind="cloudflare.dns_record",
+            spec={"zone": "example.com", "name": "app.example.com", "record_type": "A", "content": "192.0.2.10"},
         )
 
         spec = controller_contract(resource)["resource"]["spec"]
 
-        self.assertLessEqual(set(PROVIDERS["npm.proxy_host"].spec_type.model_fields), set(spec))
+        self.assertLessEqual(set(PROVIDERS["cloudflare.dns_record"].spec_type.model_fields), set(spec))
 
 
 class ResolvedCertificateTests(TestCase):
@@ -98,8 +93,8 @@ class ResolvedCertificateTests(TestCase):
             advance_dependents()
 
         def edit():
-            target = managed().record("example-npm-certificate-target")
-            target.spec = {**target.spec, "discover_covered_hosts": True}
+            target = managed().record("a-shared-host-certificate-target")
+            target.spec = {**target.spec, "install_domains": ["example.com"]}
             target.save(update_fields=["spec"])
             settle()
 

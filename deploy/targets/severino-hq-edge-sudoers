@@ -1,0 +1,3 @@
+# The account HQ's controller signs in as may run the receiver as root, and
+# nothing else. The receiver itself takes one argument of a fixed list.
+hq-controller ALL=(root) NOPASSWD: /usr/local/sbin/severino-hq-edge-controller

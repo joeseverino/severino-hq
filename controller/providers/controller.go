@@ -72,10 +72,6 @@ func (c *Controller) Uncovered() []string {
 	return found
 }
 
-func (c *Controller) NeedsMaterial(kind runtime.ResourceKind) bool {
-	return slices.Contains(c.Declared.MaterialKinds, kind)
-}
-
 func (c *Controller) locked(kind runtime.ResourceKind, action string) (string, bool) {
 	for _, entry := range c.Declared.Locked {
 		if entry.Kind == kind && entry.Action == action {

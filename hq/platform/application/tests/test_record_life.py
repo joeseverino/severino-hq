@@ -201,7 +201,7 @@ if HYPOTHESIS:
 
         @rule(target=declarations)
         def sweep_of_another_kind(self):
-            return self._sweep(a_sweep(**{"npm.proxy_host": []}))
+            return self._sweep(a_sweep(**{"cloudflare.dns_record": []}))
 
         @precondition(lambda self: self.last_sweep is not None)
         @rule(target=declarations)

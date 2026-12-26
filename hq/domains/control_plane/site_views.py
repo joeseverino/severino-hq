@@ -38,15 +38,11 @@ HTTPS = 443
 
 def _apps(door: FrontDoor) -> dict[str, str]:
     """What runs on a server with a port, but what takes its web traffic, by
-    the choice that names it. Where that is a container it reaches the others
-    by name; where none is, its Caddy reaches each at its port."""
+    the choice that names it."""
 
     running = containers_by_host().get(door.server, ())
-    named = any(HTTPS in each.ports for each in running)
     return {
-        f"{door.server} {each.name}:{port}"
-        if named
-        else f"{door.server} {port}": f"{each.name} · {door.server}, port {port}"
+        f"{door.server} {port}": f"{each.name} · {door.server}, port {port}"
         for each in sorted(running, key=lambda each: each.name)
         if HTTPS not in each.ports
         for port in each.ports[:1]
@@ -62,7 +58,7 @@ class SiteForm(ServiceStartForm):
         SITE_UPSTREAM,
         label="Port",
         required=False,
-        widget=forms.TextInput(attrs={"placeholder": "8080 or container:8080"}),
+        widget=forms.TextInput(attrs={"placeholder": "8080"}),
     )
     signed_in = forms.BooleanField(label="Require sign-in", required=False)
     note = forms.RegexField(NOTE, label="Note", required=False, max_length=200)

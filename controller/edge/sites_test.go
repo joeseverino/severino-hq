@@ -25,15 +25,15 @@ import (
 )
 
 const (
-	sitesToken  = "ghs_QZXJexampletoken"
-	reviewed    = "admin localhost:2019\nimport sites.caddy\n"
-	newer       = reviewed + "# newer\n"
-	moved       = "admin unix//run/caddy.sock\nimport sites.caddy\n"
-	photos      = "import app photos.example.com photos:2342\n"
-	notes       = "import app notes.example.com 8080\n"
-	asksCaddy   = "docker inspect --format {{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}} caddy"
-	firstCommit = "1111111111111111111111111111111111111111"
-	nextCommit  = "2222222222222222222222222222222222222222"
+	sitesToken = "ghs_QZXJexampletoken"
+	reviewed   = "admin localhost:2019\nimport sites.caddy\nresponds health.example.com\n"
+	newer      = reviewed + "# newer\n"
+	moved      = "admin unix//run/caddy.sock\nimport sites.caddy\n"
+	broken     = "admin localhost:2019\nimport sites.caddy\nimport app health.example.com 9999\n"
+	photos     = "import app photos.example.com 2342\n"
+	notes      = "import app notes.example.com 8080\n"
+	private    = "import app wiki.example.home 8081\n"
+	nextCommit = "2222222222222222222222222222222222222222"
 )
 
 // server is an edge whose Caddy serves the sites it was last reloaded with,
@@ -70,16 +70,19 @@ func newServer(t *testing.T) *server {
 	s.host.Answer = s.program
 
 	served := issue(t, "*.example.com", time.Now().Add(time.Hour))
-	certificate, err := tls.X509KeyPair([]byte(served.chain), []byte(served.key))
-	if err != nil {
-		t.Fatal(err)
-	}
 	caddy := httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
-	caddy.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
+	caddy.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
+	for _, each := range []certificatePair{served, issue(t, "*.example.home", time.Now().Add(time.Hour))} {
+		certificate, err := tls.X509KeyPair([]byte(each.chain), []byte(each.key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		caddy.TLS.Certificates = append(caddy.TLS.Certificates, certificate)
+	}
 	caddy.StartTLS()
 	t.Cleanup(caddy.Close)
 	s.Caddyfile, s.SitesFile = filepath.Join(s.dir, CaddyfileName), filepath.Join(s.dir, SitesName)
-	s.SourceFile, s.LockFile = filepath.Join(s.dir, "source.json"), filepath.Join(t.TempDir(), "lock")
+	s.SourceFile = filepath.Join(s.dir, "source.json")
 	s.GitHub, s.Roots, s.SiteWait = s, x509.NewCertPool(), time.Second
 	s.Roots.AppendCertsFromPEM([]byte(served.chain))
 	_, s.Port, _ = net.SplitHostPort(caddy.Listener.Addr().String())
@@ -95,9 +98,7 @@ func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
 	status, body := http.StatusOK, ""
 	const repository = "https://api.github.com/repos/example/apps"
 	switch strings.TrimPrefix(request.URL.String(), repository) {
-	case "":
-		body = `{"full_name":"example/apps","default_branch":"main"}`
-	case "/commits/heads/main?per_page=1":
+	case "/commits/HEAD?per_page=1":
 		body = fmt.Sprintf(`{"sha":%q,"commit":{"message":"m","verification":{"verified":%t,"reason":%q}},"files":[]}`,
 			s.head, s.unverified == "", s.unverified)
 	case "/contents/front-door/example-edge/Caddyfile?ref=" + s.head:
@@ -111,28 +112,49 @@ func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
 		Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
 }
 
-// serve is Caddy answering a site: a service's own answer carries Via, and
+// serve is Caddy answering a name: a service's own answer carries Via, and
 // what Caddy says itself does not.
 func (s *server) serve(w http.ResponseWriter, request *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w.Header().Set("Server", "Caddy")
-	for line := range strings.Lines(s.running[1]) {
-		if words := strings.Fields(line); words[0] == "import" && words[2] == request.Host {
-			if slices.ContainsFunc(s.down, func(port string) bool { return strings.HasSuffix(words[3], port) }) {
-				w.WriteHeader(http.StatusBadGateway)
-				return
-			}
-			w.Header().Set("Via", "1.1 Caddy")
-			// A service that fails on its own is one Caddy reaches.
-			w.WriteHeader(http.StatusInternalServerError)
+	for line := range strings.Lines(s.running[0] + s.running[1]) {
+		words := strings.Fields(line)
+		if len(words) != 4 || words[2] != request.Host {
+			continue
+		}
+		if slices.Contains(s.down, words[3]) {
+			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
+		w.Header().Set("Via", "1.1 Caddy")
+		// A service that fails on its own is one Caddy reaches.
+		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
 }
 
-func adapted(files [2]string) string {
-	config, _ := json.Marshal(files)
+// adapted is the files as Caddy's adapter shapes them: a route for each line
+// that names a host, the path a file server at them hides, and here the text
+// itself, so no two files read alike.
+func (s *server) adapted(at string, files [2]string) string {
+	type o = map[string]any
+	routes := []o{}
+	for line := range strings.Lines(files[0] + files[1]) {
+		words := strings.Fields(line)
+		handler, name := "reverse_proxy", ""
+		switch {
+		case len(words) == 4:
+			name = words[2]
+		case words[0] == "responds":
+			handler, name = "static_response", words[1]
+		default:
+			continue
+		}
+		routes = append(routes, o{"match": []o{{"host": []string{name}}},
+			"handle": []o{{"handler": "subroute", "routes": []o{{"handle": []o{{"handler": handler}}}}}}})
+	}
+	config, _ := json.Marshal(o{"text": files, "hide": at + "/Caddyfile", "apps": o{"http": o{"servers": o{"srv0": o{"listen": []string{"127.0.0.1:" + s.Port}, "routes": routes}}}}})
 	return string(config)
 }
 
@@ -141,9 +163,8 @@ func (s *server) program(c hosttest.Call) error {
 	case c.Is("docker exec -i caddy tar -x -C /tmp"):
 		s.candidate = c.Given()
 		return nil
-	case c.Line == asksCaddy:
-		// What docker prints of a container on the machine's own network.
-		return c.Says("invalid IP\n")
+	case c.Line == asksState:
+		return c.Says("4c01db0b339c\n")
 	case !c.Is("docker exec caddy caddy "):
 		s.t.Errorf("ran %s", c.Line)
 		return nil
@@ -158,12 +179,11 @@ func (s *server) program(c hosttest.Call) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch line := strings.TrimPrefix(c.Line, "docker exec caddy caddy "); line {
-	case "validate --adapter caddyfile --config /tmp/Caddyfile":
-	case "adapt --adapter caddyfile --config /tmp/Caddyfile":
-		return c.Says(adapted(s.staged()))
+	case "adapt --validate --config /tmp/Caddyfile":
+		return c.Says(s.adapted("/tmp", s.staged()))
 	case "adapt --config /etc/caddy/Caddyfile":
-		return c.Says(adapted(files))
-	case "reload --config /etc/caddy/Caddyfile":
+		return c.Says(s.adapted("/etc/caddy", files))
+	case "reload --config /etc/caddy/Caddyfile --force":
 		// Caddy is asked where the file says it listens.
 		if asked, _, _ := strings.Cut(files[0], "\n"); !strings.HasPrefix(s.running[0], asked) {
 			return c.Fails("Error: no answer at " + asked)
@@ -220,7 +240,8 @@ func sitesRequest(approved string) string {
 // fails.
 func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 	t.Parallel()
-	both := []SiteAnswer{{"photos.example.com", true}, {"notes.example.com", true}}
+	const photo, note, wiki, health = "photos.example.com", "notes.example.com", "wiki.example.home", "health.example.com"
+	both := []SiteAnswer{{photo, true, false}, {note, true, false}, {health, true, false}}
 	for name, c := range map[string]struct {
 		change   func(*server)
 		approved string
@@ -228,33 +249,38 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 		reason   string
 		sites    []SiteAnswer
 	}{
-		"a new site":             {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
-		"an approved Caddyfile":  {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, nextCommit, SitesApplied, "", both},
-		"one approved elsewhere": {func(s *server) { s.caddyfile = newer }, firstCommit, SitesWait, "waits for approval", nil},
-		"an unsigned commit":     {func(s *server) { s.unverified, s.sites = "unsigned", notes }, "", SitesRefused, "unsigned", nil},
-		"a name twice":           {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
-		"what Caddy refuses": {
-			func(s *server) { s.sites, s.breaks["validate"] = notes, "no snippet app" },
-			"", SitesRefused, "caddy validate: no snippet app", nil,
-		},
-		"an admin endpoint moved": {func(s *server) { s.caddyfile = moved }, nextCommit, SitesRefused, "caddy reload", nil},
+		"a new site":              {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
+		"an approved Caddyfile":   {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, blob([]byte(newer)), SitesApplied, "", both},
+		"another one approved":    {func(s *server) { s.caddyfile = newer }, blob([]byte(moved)), SitesWait, "waits for approval", nil},
+		"an unsigned commit":      {func(s *server) { s.unverified, s.sites = "unsigned", notes }, "", SitesRefused, "unsigned", nil},
+		"a name twice":            {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
+		"what Caddy refuses":      {func(s *server) { s.sites, s.breaks["adapt"] = notes, "no snippet app" }, "", SitesRefused, "caddy adapt: no snippet app", nil},
+		"an admin endpoint moved": {func(s *server) { s.caddyfile = moved }, blob([]byte(moved)), SitesRefused, "caddy reload: Error: no answer", nil},
 		"another file mounted": {
 			func(s *server) { s.caddyfile, s.mounted = newer, reviewed },
-			nextCommit, SitesRefused, "does not read the installed files", nil,
+			blob([]byte(newer)), SitesRefused, "does not read the installed files", nil,
 		},
 		"a new site that is down": {
 			func(s *server) { s.sites, s.down = photos+notes, []string{"8080"} },
-			"", SitesRefused, "from notes.example.com", []SiteAnswer{{"photos.example.com", true}, {"notes.example.com", false}},
+			"", SitesRefused, "from " + note, []SiteAnswer{{photo, true, false}, {note, false, false}, {health, true, false}},
 		},
 		"a site moved to where nothing answers, its Caddyfile with it": {
 			func(s *server) {
 				s.caddyfile, s.sites, s.down = newer, "import app photos.example.com 9999\n", []string{"9999"}
 			},
-			nextCommit, SitesRefused, "from photos.example.com", []SiteAnswer{{"photos.example.com", false}},
+			blob([]byte(newer)), SitesRefused, "from " + photo, []SiteAnswer{{photo, false, false}, {health, true, false}},
+		},
+		"a name of the Caddyfile's own that stops": {
+			func(s *server) { s.caddyfile, s.down = broken, []string{"9999"} },
+			blob([]byte(broken)), SitesRefused, "from " + health, []SiteAnswer{{photo, true, false}, {health, false, false}},
 		},
 		"a site that was down already": {
 			func(s *server) { s.sites, s.down = photos+notes, []string{"2342"} },
-			"", SitesApplied, "", []SiteAnswer{{"photos.example.com", false}, {"notes.example.com", true}},
+			"", SitesApplied, "", []SiteAnswer{{photo, false, false}, {note, true, false}, {health, true, false}},
+		},
+		"a site whose authority this server does not trust": {
+			func(s *server) { s.sites = photos + private },
+			"", SitesApplied, "", []SiteAnswer{{photo, true, false}, {wiki, false, true}, {health, true, false}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -269,7 +295,8 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			// Asked again it ends the same, and changes nothing more.
 			for range 2 {
 				code, answer, said := s.apply(t.Context(), sitesRequest(c.approved))
-				if code != 0 || answer.Commit != nextCommit || answer.Outcome != c.outcome || !slices.Equal(answer.Sites, c.sites) ||
+				if code != 0 || answer.Commit != nextCommit || answer.Version != Version || c.outcome == SitesWait && answer.Caddyfile != blob([]byte(s.caddyfile)) ||
+					(answer.ServedAt == "") != (c.outcome != SitesApplied) || answer.Outcome != c.outcome || !slices.Equal(answer.Sites, c.sites) ||
 					!strings.Contains(answer.Reason, c.reason) || (answer.Reason == "") != (c.outcome == SitesApplied) {
 					t.Fatalf("exit %d, answered %+v: %s", code, answer, said)
 				}
@@ -296,7 +323,7 @@ func TestAStoppedRunLeavesNothingHalfDone(t *testing.T) {
 	want := s.stands()
 	ctx, stop := context.WithCancel(t.Context())
 	s.loaded = stop
-	if code, answer, said := s.apply(ctx, sitesRequest(nextCommit)); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [2]string{reviewed, photos} {
+	if code, answer, said := s.apply(ctx, sitesRequest(blob([]byte(newer)))); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [2]string{reviewed, photos} {
 		t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
 	}
 }
@@ -337,16 +364,47 @@ func TestALineOfSitesIsASiteACommentOrNothing(t *testing.T) {
 	t.Parallel()
 	for _, line := range []string{
 		"# {$HOME}", "import app photos.example.com {$PORT}", "import app photos.example.com unix//run/caddy.sock",
-		"import app photos.example.com https://photos:2342", "import app photos.example.com 10.0.0.1:2342",
-		"import app photos.example.com photos:2342/admin", "import app *.example.com 2342", "respond hello",
+		"import app photos.example.com https://photos:2342", "import app photos.example.com photos:2342",
+		"import app photos.example.com 2342/admin", "import app *.example.com 2342", "respond hello",
 		`import app photos.example.com 2342 \`, "# end\r", " import app photos.example.com 2342", "import app photos.example.com 2342 ",
 	} {
 		if sites, err := ReadSites([]byte("# first\n" + line + "\n")); err == nil || !strings.HasPrefix(err.Error(), "line 2 ") {
 			t.Errorf("%q reads as %v (%v)", line, sites, err)
 		}
 	}
-	sites, err := ReadSites([]byte("#\n# Kept for photos: see \"notes\" [1] \\\n\n" + photos + "import signed_in a-1.b.example.com 80"))
-	if want := []Site{{"photos.example.com", strings.TrimSpace(photos)}, {"a-1.b.example.com", "import signed_in a-1.b.example.com 80"}}; err != nil || !slices.Equal(sites, want) {
+	sites, err := ReadSites([]byte("#\n# Kept for photos: see \"notes\" [1] \\\n\n" + photos + "#  Asks first\nimport signed_in a-1.b.example.com 80"))
+	if want := []Site{{"photos.example.com", "app", "2342", "", 4}, {"a-1.b.example.com", "signed_in", "80", "Asks first", 6}}; err != nil || !slices.Equal(sites, want) {
 		t.Errorf("reads %v (%v), want %v", sites, err, want)
+	}
+}
+
+// What a lint asks of a folder is what the receiver asks of its line, and a
+// folder without its Caddyfile is none.
+func TestAFolderIsJudgedWithoutAServer(t *testing.T) {
+	t.Parallel()
+	e := newEdge(t)
+	e.write(SitesName, photos)
+	if code, _, said := e.run("", CheckSites, e.dir); code == 0 || !strings.Contains(said, CaddyfileName) {
+		t.Errorf("no Caddyfile exits %d: %s", code, said)
+	}
+	e.write(CaddyfileName, reviewed)
+	for sites, want := range map[string]string{photos: "", photos + "respond hello\n": "line 2 of sites.caddy"} {
+		e.write(SitesName, sites)
+		if code, out, said := e.run("", CheckSites, e.dir); (code == 0) != (want == "") || out != "" || !strings.Contains(said, want) || len(e.host.Lines()) != 0 {
+			t.Errorf("%q exits %d, printed %q: %s", sites, code, out, said)
+		}
+	}
+}
+
+// The names asked are those of what Caddy 2.11.9's adapter prints: each one
+// named at the port asked, a wildcard's own among them, and by whether it
+// forwards.
+func TestTheNamesAskedAreThoseCaddyServes(t *testing.T) {
+	t.Parallel()
+	config := `{"apps":{"http":{"servers":{"srv0":{"listen":["127.0.0.1:443"],"routes":[{"match":[{"host":["photos.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","status_code":403}],"match":[{"not":[{"remote_ip":{"ranges":["127.0.0.0/8"]}}]}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:2342"}]}]}]}],"terminal":true},{"match":[{"host":["health.example.com"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"body":"ok","handler":"static_response"}]}]}],"terminal":true},{"match":[{"host":["homelab"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:81"}]}]}]}],"terminal":true},{"match":[{"host":["*.example.net"]}],"handle":[{"handler":"subroute","routes":[{"group":"group5","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:82"}]}]}]}],"match":[{"host":["in.example.net"]}]},{"group":"group5","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"file_server","hide":["./Caddyfile"]}]}]}]}]}],"terminal":true},{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","status_code":404}]}]}],"terminal":true}],"tls_connection_policies":[{}],"automatic_https":{"disable_certificates":true}},"srv1":{"listen":["127.0.0.1:80"],"routes":[{"match":[{"host":["127.0.0.1"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"body":"ok","handler":"static_response"}]}]}],"terminal":true}],"automatic_https":{"disable_certificates":true}}}}}}`
+	r := Receiver{Port: "443"}
+	hosts, err := r.hosts([]byte(config), []Site{{Name: "photos.example.com"}, {Name: "left-out.example.com"}})
+	if want := []host{{"photos.example.com", true}, {"left-out.example.com", true}, {"health.example.com", false}, {"homelab", true}, {"in.example.net", true}}; err != nil || !slices.Equal(hosts, want) {
+		t.Errorf("asks %v (%v), want %v", hosts, err, want)
 	}
 }

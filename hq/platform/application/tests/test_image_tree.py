@@ -23,7 +23,6 @@ SHIPPED = (
     "deploy/unit.sh",
     "deploy/bin/hq-host",
     "deploy/bin/hq-secrets",
-    "deploy/bin/hq-edge",
     "deploy/workerd/index.js",
     "hq/__pycache__/app.cpython-315.pyc",
 )

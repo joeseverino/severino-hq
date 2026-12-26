@@ -61,7 +61,6 @@ from ..resource_operations import ACTION_CAPABILITY
 from ..security import Capability, Principal, agent_subject, mcp_principal, web_principal
 from ..site_publish import APPROVE, LOAD, PUBLISH, REMOVE
 from ..tailnet import POLICY_KIND
-from ..uploads import proxy_body_mib
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
@@ -321,18 +320,6 @@ def changed_live() -> str:
     )
 
 
-def proxy(mib: int = 1, name: str = "hq.example.com") -> str:
-    managing_everything()
-    spec = {"domain_names": [name], "forward_scheme": "http", "forward_host": "192.0.2.10"}
-    declare(KEY, "npm.proxy_host", {**spec, "forward_port": 8000, "force_ssl": False, "client_max_body_size": mib})
-    return KEY
-
-
-def proxy_now(mib: int = 1, **said: str) -> None:
-    ManagedResource.objects.all().delete()
-    proxy(mib, **said)
-
-
 def postures(mine: str, other: str) -> None:
     """The encryption mode of the domain and of another, as the sweep read them."""
 
@@ -554,16 +541,6 @@ EXAMPLES = (
         command="infrastructure.resource.accept_observed",
         kept=changed_live,
         breaks={"nothing seen": gone(ProviderInventory)},
-    ),
-    CommandExample(
-        command="infrastructure.resource.uploads.allow",
-        kept=proxy,
-        breaks={
-            ALREADY: partial(proxy_now, proxy_body_mib()),
-            "takes any size": partial(proxy_now, 0),
-            "takes more than HQ": partial(proxy_now, 100_000),
-            "in front of something else": partial(proxy_now, name="app.example.com"),
-        },
     ),
     CommandExample(command="infrastructure.resource.adopt", kept=one_found, breaks=FOUND_LIVE),
     CommandExample(command="infrastructure.zone.adopt", kept=domain_found, breaks={MISSING: gone(ProviderInventory)}),

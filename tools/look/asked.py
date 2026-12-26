@@ -248,7 +248,6 @@ DRAWN_BY_NOTHING = {
     "500.html": "Django draws it for a request that raised, which no page of the estate does",
     "auth/login.html": "drawn for a reader signed out, and the look signs in as the estate's owner",
     "control_plane/zone_index.html": "drawn only where no zone is managed, and the estate manages one",
-    "control_plane/certificate_upload.html": "the estate holds no certificate to upload one for",
 }
 
 

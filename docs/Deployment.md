@@ -454,8 +454,7 @@ no argument, it prints them. A test holds the first column here to it.
 | `backup` | snapshots and archives HQ's volumes, where docker says they are, with no network; the next applying controller pass copies the archive off-site ([Backup](Backup.md)) |
 | `restore ARCHIVE` | puts HQ back as a decrypted archive, or the directory it was extracted to, holds it, or changes nothing and says why ([Backup](Backup.md#restore)) |
 | `unit --serve` | answers one request on the unit socket: stops, starts or restarts the systemd unit a container names in its `severino-hq.unit` label, once that unit's own start commands are found to run the container ([Architecture](Architecture.md#a-container-its-unit-runs)); or starts, restarts, clears or enables a unit the installed release ships, unless a deploy holds the deploy lock ([Architecture](Architecture.md#hqs-own-units)) |
-| `edge-receiver` | as any account, writes to a pipe a tar of the tree's `hq-edge` and its `SHA256SUMS` line, for an administrator to install on an edge, once the tree is proven to be the release ([Remote targets](#remote-targets)) |
-| `check` | the host's half of `mise run check --release`, as any account and read-only. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that every program a sudo rule names, and the edge receiver, is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
+| `check` | the host's half of `mise run check --release`, as any account and read-only. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
 | `events` | tells HQ of each container change and each start job systemd ends on the host (`severino-hq-events.service`, [Security](Security.md#the-worker-on-hqs-host)) |
 | `sign --provision CLIENT`, `sign --renew CLIENT`, `sign --serve CLIENT`, `sign --probe CLIENT` | makes (`--provision`), replaces (`--renew`) and serves (`--serve`) a client's key in the host's TPM, and proves the TPM still signs (`--probe`) ([TPM](Security.md#tpm)) |
 | `mint-keys DIR LIST` | mints once each secret the events Worker on the host shares with its senders and the listener (`severino-hq-workerd-keys.service`) |
@@ -1061,15 +1060,22 @@ with the reason (`controller/host/handover.go`). A release other than
 the one that serves is refused unless a deploy found that both may run on its
 schema. The renderer reloads HQ this way when its environment changes.
 
-With Nginx Proxy Manager, attach an access list whose client rules allow
-exactly Tailscale's two ranges, `100.64.0.0/10` then `fd7a:115c:a1e0::/48`
-(`reach.TAILNET`), and keep `satisfy_any` off. NPM generates the final
-`deny all` itself. HQ declares only the list's id on the proxy host
-(`access_list_id`). It reads the list's rules and judges them against those two
-ranges whatever `SEVERINO_TRUSTED_NETWORKS` holds, so a list that allows
-anything more reads as "Other sources allowed", one that takes a password as
-"Password accepted", and one that passes the request's authorization on as
-"Authorization passed on". The checklist is in
+In the server's Caddyfile, HQ's site imports a snippet that answers 403 to
+everything outside Tailscale's two ranges, `100.64.0.0/10` and
+`fd7a:115c:a1e0::/48` (`reach.TAILNET`), and the server itself:
+
+```caddyfile
+(tailnet) {
+	@outside not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.0/8 ::1
+	respond @outside 403
+}
+```
+
+HQ reads whom the route lets in from the configuration Caddy runs
+(`controller/providers/caddy_admits.go`) and judges it against those two ranges
+whatever `SEVERINO_TRUSTED_NETWORKS` holds. A route that refuses nobody reads as
+"Every address allowed", one that lets in anything more as "Other sources
+allowed", and a shape HQ cannot read as "Not read". The checklist is in
 [Security](Security.md#production-checklist).
 
 ## Remote targets
@@ -1078,14 +1084,15 @@ The controller deploys certificates and sites to two kinds of receiver. Each
 rejects every operation outside its allowlist. An administrator installs them;
 a deploy cannot rewrite its own remote authorization.
 
-- A Caddy edge runs `hq-edge` ([`controller/edge`](../controller/edge), which
-  states what it trusts), installed root-owned as
-  `/usr/local/sbin/severino-hq-edge-controller`. The edge key is forced to
+- A server whose Caddy HQ manages runs `hq-edge`
+  ([`controller/edge`](../controller/edge), which states what it trusts),
+  installed root-owned as `/usr/local/sbin/severino-hq-edge-controller`. The
+  controller's key there is forced to
   [`deploy/targets/severino-hq-edge-dispatch`](../deploy/targets/severino-hq-edge-dispatch),
-  also root-owned, and that account may sudo only the receiver. `version`
-  prints the version the controller's messages name (`edge.Version`), and
-  `edge.Operations` is every operation it answers. `reboot` says whether the
-  edge waits on a restart; when an edge refuses it, HQ says to redeploy it.
+  and its account may sudo only the receiver
+  ([`severino-hq-edge-sudoers`](../deploy/targets/severino-hq-edge-sudoers)).
+  Every JSON answer carries the receiver's version, and `edge.Operations` is
+  every operation it answers.
   The certificate's private key belongs to root, which alone reads it (0600). A
   Caddy that does not run as root reads it once its group is given the
   certificate directory (`chgrp <group> /opt/apps/caddy/certs`), root still its
@@ -1096,40 +1103,69 @@ a deploy cannot rewrite its own remote authorization.
   [`deploy/targets/severino-hq-cpanel-controller`](../deploy/targets/severino-hq-cpanel-controller),
   installed as that account, with its key forced to the script.
 
-`hq-edge` ships in the composed image at `/app/deploy/bin/hq-edge`, and so in
-HQ's host tree at `/usr/local/lib/severino-hq/deploy/bin/hq-edge`. The HQ
-host already holds it verified, so the edge needs nothing but the account
-that installed it: SSH, `sudo`, `tar` and coreutils. To install or update it,
-run this from a machine with SSH to both, as an account on HQ's host and an
-administrator on the edge, with `hq` and `edge` set to those two:
+### Installing the receiver
+
+`hq-edge` is a release of this repository, tagged `hq-edge-v<n>` by the version
+it prints, which appears when that version moves on main
+([`hq-edge.yml`](../.github/workflows/hq-edge.yml)). It holds:
+
+| File | Installed as |
+| --- | --- |
+| `hq-edge-linux-amd64` | `/usr/local/sbin/severino-hq-edge-controller`, root's, 0755 |
+| `hq-edge-dispatch` | `/usr/local/sbin/severino-hq-edge-dispatch`, root's, 0755: the forced command |
+| `hq-edge-sudoers` | `/etc/sudoers.d/severino-hq-edge`, root's, 0440 |
+| `hq-edge-darwin-arm64` | nowhere: it checks a folder on a Mac (`sites:check`) |
+| `SHA256SUMS` | nowhere: the digest of each file above |
+
+GitHub attests that the workflow built each file from main. The builds are
+reproducible: `mise run edge:build` at the release's commit gives the same
+bytes. To install or update it, run this from a machine with `gh` and SSH to an
+administrator of the server:
 
 ```sh
-hq=admin@hq.example.com && edge=admin@edge.example.com && ssh "$hq" /usr/local/lib/severino-hq/deploy/bin/hq-host edge-receiver | ssh "$edge" 'rm -rf hq-edge.new && mkdir -m 0700 hq-edge.new && tar -x -C hq-edge.new' && ssh -t "$edge" 'cd hq-edge.new && sha256sum -c SHA256SUMS && ./hq-edge version && sudo install -o root -g root -m 0755 hq-edge /usr/local/sbin/severino-hq-edge-controller && cd && rm -r hq-edge.new && sudo /usr/local/sbin/severino-hq-edge-controller version'
+(set -e; tag=hq-edge-v7; server=admin@server.example.com; mkdir "$tag"; cd "$tag"; gh release download "$tag" --repo OWNER/REPO; for file in hq-edge-*; do gh attestation verify "$file" --repo OWNER/REPO --signer-workflow OWNER/REPO/.github/workflows/hq-edge.yml --source-ref refs/heads/main; done; scp hq-edge-linux-amd64 hq-edge-dispatch hq-edge-sudoers "$server":; ssh -t "$server" 'sudo install -o root -g root -m 0755 hq-edge-linux-amd64 /usr/local/sbin/severino-hq-edge-controller && sudo install -o root -g root -m 0755 hq-edge-dispatch /usr/local/sbin/severino-hq-edge-dispatch && sudo install -o root -g root -m 0440 hq-edge-sudoers /etc/sudoers.d/severino-hq-edge && sudo /usr/local/sbin/severino-hq-edge-controller version && rm hq-edge-linux-amd64 hq-edge-dispatch hq-edge-sudoers')
 ```
 
-`hq-host edge-receiver` writes a tar of `hq-edge` and its `SHA256SUMS` line,
-and only when the two verdicts `hq-host check` reports for it hold: the tree
-is the release HQ runs, and the receiver is root's alone. A check that fails
-either names what is wrong; `edge-receiver` prints the same finding and writes
-nothing. On the edge, `sha256sum -c` refuses bytes that are not the ones the
-tree holds, a partial or missing transfer included, and running the
-unpacked receiver's `version` unprivileged stops a binary built for another
-platform before `sudo` installs it. The line prints the version it unpacked,
-then the version installed. The dispatcher and the sudo rule name the same
-path, so neither changes.
+A repository that manages its servers with Ansible installs it as a role
+instead. mise's `github` backend finds and verifies the binary there, and
+Renovate proposes the next one, with no rule of its own:
+
+```toml
+[tools]
+"github:OWNER/REPO" = { version = "7", version_prefix = "hq-edge-v", bin = "hq-edge", attestations_since = "7" }
+```
+
+The login the controller uses, the account `hq-controller`, is the server's own
+to set. It must hold:
+
+- **A key file only root writes** (`AuthorizedKeysFile /etc/ssh/authorized_keys/%u`
+  in its `Match User` block), so the account cannot loosen its own key.
+- **No user CA** (`TrustedUserCAKeys none` in that block), so a certificate made
+  for a person never opens it.
+- **The forced command**, on the key's own line:
+  `restrict,command="/usr/local/sbin/severino-hq-edge-dispatch" ssh-ed25519 …`.
+
+What the server trusts is its administrator and this repository's main, as
+GitHub attests it. The controller's key reaches only the receiver's operations,
+so no deploy can replace the receiver.
+
+A server can be connected and given its certificate before its Caddy first
+starts: the receiver says Caddy is not running, and a deploy installs the pair
+and reloads nothing.
 
 ### Sites from git
 
-An edge can take its Caddy files from a repository. The repository keeps a
+A server can take its Caddy files from a repository. The repository keeps a
 folder for each server, `front-door/<machine>/`, by the machine's name in HQ,
 with two files:
 
 - `Caddyfile`, the reviewed text: the snippets, any site that needs more than
   one, and the line `import sites.caddy`.
 - `sites.caddy`, a line for each site, `import app photos.example.com 2342`:
-  a snippet, a hostname, and a port or `name:port`. A comment directly above a
+  a snippet, a hostname, and a port of the server. A comment directly above a
   line is that site's note, and moves and goes with it. Nothing else is
-  accepted (`edge.ReadSites`).
+  accepted (`edge.ReadSites`), and the repository's lint asks the same of a
+  folder before it merges: `hq-edge sites:check front-door/<machine>`.
 
 It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
@@ -1148,20 +1184,23 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    `Caddyfile`, and the run shows it whole.
 5. Read it, then press **Approve**. The server loads both files and asks each
    site.
-6. Delete any file of the server's `config` folder the new `Caddyfile` no
+6. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
    longer imports.
 
 From then on, HQ brings the server to each change of its folder by itself.
 
-Without that file the edge refuses `sites:apply` and answers everything else.
+Without that file the server refuses `sites:apply` and answers everything else.
 
 `caddy.route:publish` puts or removes one site: HQ commits the line, merges it
-unreviewed, and has the edge read the default branch for itself. The edge
-installs both files, reloads Caddy and asks each site through it. A site that
-stops answering, or a new one that never does, puts the old files back, and HQ
-then takes the change out of git by a merge that says why.
+unreviewed, and has the server read the default branch for itself. The server
+installs both files in `/opt/apps/caddy/front-door`, which Caddy's container
+mounts at `/etc/caddy`, reloads Caddy and asks every name through it, those of
+the `Caddyfile` as well. A name that stops answering, or a new line that never
+does, puts the old files back, and HQ then takes the change out of git by a
+merge that says why. A new line whose certificate comes from an authority the
+server does not trust is told as such and puts nothing back.
 
-With no change named, the action brings the edge to what the default branch
+With no change named, the action brings the server to what the default branch
 holds. HQ asks for that once a push moved the server's folder from the one the
 server last ruled on (its git tree), so a folder the server refused is asked
 for again only when it moves again. A publish asked while a playbook changes the
@@ -1175,43 +1214,28 @@ skipped check as passed, and HQ asks again for 30 seconds while GitHub has yet
 to register it. A merge GitHub still refuses then is closed, and the run says
 GitHub's reason.
 
-A changed `Caddyfile` waits until its commit is approved, and every change to
-`sites.caddy` waits with it, since the two load together. The approval covers
-the whole commit, and only while that commit heads the default branch. The run
+A changed `Caddyfile` waits until its content is approved, and every change to
+`sites.caddy` waits with it, since the two load together. The approval is of the
+file's git blob, so it holds while the default branch has that content, whatever
+else is committed. The run
 shows the `Caddyfile`'s own change since the commit the server last served.
 Once a playbook that changes the machine ends, HQ asks again with no approval,
 so a release that installs the same files ends the wait. The reviewer looks for
-what the edge does not check:
+what the server does not check:
 
-- **The sites it declares itself.** The edge asks only the names in
-  `sites.caddy`, so a site of the `Caddyfile` that loads and no longer answers
-  is not put back.
+- **A name it adds.** A name of the `Caddyfile` that is new, or that did not
+  answer before, is asked and told but puts nothing back.
 - **What a snippet lets a line reach.** A line may name any port, never a
   socket. Caddy's admin endpoint belongs on a Unix socket, in a folder only
   Caddy's own user enters; on a loopback address it refuses a site forwarded
   to it, whose name is not that address. A snippet that forwards to a Unix
   address, one that rewrites `Host`, or an `admin` option that listens on every
   interface takes that away.
-- **What a snippet admits.** The edge asks its sites from the machine itself,
-  so a snippet that turns that address away fails every new site.
+- **What a snippet admits.** The server asks its names from its own
+  loopback, so a snippet that turns that address away fails every new site.
 - **The `Via` header.** An answer counts when it carries the one Caddy adds to
   what it forwards, so a snippet that removes it fails every new site.
-
-What the edge trusts, and what proves the binary is the image's:
-
-- The edge trusts its administrator's SSH and the HQ host's tree, nothing
-  more. It needs no Docker, cosign, registry sign-in or credential it did not
-  already have, and the controller's key still reaches only the receiver's
-  operations, so no deploy can replace the receiver.
-- The deploy verifies the image's signature against the compose workflow's
-  identity before it pulls it, and `hq-host verify` holds the tree to that
-  image byte for byte. `edge-receiver` reads that verdict through `sudo -n`,
-  or, where sudo asks for a password, from the drift unit's run since the
-  release was installed, as `check` does.
-- The receiver in the tree is root's and writable by no one else, nor is any
-  directory above it, so the bytes `edge-receiver` reads are the bytes verify
-  compared. The `SHA256SUMS` line is their digest, and the edge installs only
-  bytes that match it, from a directory only the administrator can write.
+  A name that forwards to nothing answers with any status under 500.
 
 ## Verifying
 

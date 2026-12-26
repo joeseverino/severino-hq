@@ -1,4 +1,4 @@
-"""What a Caddy edge's running configuration is read as."""
+"""What a server's Caddy configuration is read as."""
 
 import re
 from typing import Any
@@ -21,7 +21,7 @@ def decided_per_request(upstream: Any) -> bool:
 
 
 class CaddyRouteRecord(ObservationRecord):
-    """One hostname an edge answers for."""
+    """One hostname a server's Caddy answers for."""
 
     connection_ref: str
     domain: Hostname
@@ -33,6 +33,10 @@ class CaddyRouteRecord(ObservationRecord):
     # What it is served with, or why that could not be read.
     certificate: ProxyCertificate | None = None
     certificate_unread: str = ""
+    # The addresses it answers, as ranges: every address where it refuses
+    # none, empty where it refuses all, and None where HQ could not read whom
+    # its configuration lets in.
+    admits: tuple[str, ...] | None = None
 
     @property
     def forwards_to(self) -> Upstream:

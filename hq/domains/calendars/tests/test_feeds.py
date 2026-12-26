@@ -21,8 +21,8 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.inventory import record_inventory
 from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
 from hq.platform.application.references import Referable, Target, referenced_by_row
+from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY, opened
 from hq.platform.application.security import cli_principal
-from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, opened
 from hq.platform.application.tests.writers import keyed
 from hq.platform.core import seeds
 from hq.platform.core.attribution import outside_every_door

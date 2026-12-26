@@ -11,6 +11,7 @@ from pydantic import ConfigDict
 
 from ..glance_shapes import Machine, Weather
 from .contract import ObservationRecord, ObservationSpec, Stamp
+from .portainer import PROVIDER as PORTAINER
 
 MACHINE_KIND = "machine.telemetry"
 WEATHER_KIND = "nws.forecast"
@@ -38,12 +39,12 @@ class WeatherReading(ObservationRecord, Weather):
 
 OBSERVATIONS = (
     # A reading, not resource state: stored on the resource it made every
-    # refresh a status change, and every status change an audit row. The
-    # controller reads a machine through its host agent or its Docker
-    # environment, so no one connection reads the kind.
+    # refresh a status change, and every status change an audit row. It
+    # is what a machine's Docker environment measures of it, read through the
+    # connection that holds the environment.
     ObservationSpec(
         MACHINE_KIND,
-        None,
+        PORTAINER,
         "Machine figures",
         MachineReading,
         title=lambda record: record.key,

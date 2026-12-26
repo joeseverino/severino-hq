@@ -152,14 +152,14 @@ EXAMPLES: dict[str, Any] = {
     },
     "connections": [
         {
-            "connection_ref": "example-npm",
-            "provider": "npm",
-            "endpoint": "https://proxy.example.com",
+            "connection_ref": "example-dns",
+            "provider": "adguard",
+            "endpoint": "https://dns.example.com",
             "manages": True,
             "probed": True,
             "ok": True,
             "detail": "Authenticated.",
-            "reaches": ["proxy.example.com"],
+            "reaches": [],
         }
     ],
     "inventory": {
@@ -168,7 +168,7 @@ EXAMPLES: dict[str, Any] = {
             "records": [{"domain": "app.example.com", "answer": "192.0.2.10", "enabled": True}],
         }
     },
-    "steps": [{"subject": "example-npm", "step": "npm.proxy_host:reconcile", "reason": "refused"}],
+    "steps": [{"subject": "example-dns", "step": "adguard.rewrite:reconcile", "reason": "refused"}],
     "analytics-plan": [{"site_tag": "tag", "connection_ref": "example-api"}],
     "events": {
         "source": "worker",

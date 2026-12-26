@@ -11,7 +11,7 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.provider_adapters.tls import TLSUnreachable
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.host import HostPerimeterRecord
-lazy from hq.platform.core.network import parse_ip
+lazy from hq.platform.core.network import host_of, parse_ip
 
 from .connections.lifecycle import Lifecycle
 from .labels import say
@@ -31,7 +31,9 @@ lazy from .estate import zone_read
 lazy from .facts import connection_facts, last_held
 lazy from .history import near
 lazy from .infrastructure import declared_resources
+lazy from .machines import machine_index
 lazy from .moments import when
+lazy from .reach import network_of
 lazy from .tailnet import device_at, may_reach, observer, posture_facts
 lazy from .zones import ZONE_KIND
 
@@ -56,13 +58,23 @@ def perimeter_unchecked(record: HostPerimeterRecord) -> str:
     return ""
 
 
+def _on_the_internet(record: HostPerimeterRecord) -> bool:
+    """Whether its machine holds a public address, by its own word or by what
+    else HQ knows of it: one with none has no perimeter to test."""
+
+    machine = machine_index().of(record.connection_ref)
+    return bool(record.public_addresses) or any(
+        network_of(host_of(address)) == "public" for address in (machine.addresses if machine else ())
+    )
+
+
 def _perimeter_facts() -> dict[str, tuple[tuple[str, str], ...]]:
     """Each machine's perimeter reading, keyed by the connection that took it."""
 
     found: dict[str, tuple[tuple[str, str], ...]] = {}
 
     for _snapshot, record in last_held(HostPerimeterRecord, connected=True):
-        if not record.connection_ref:
+        if not record.connection_ref or not _on_the_internet(record):
             continue
         entries: list[tuple[str, str]] = []
         if unchecked := perimeter_unchecked(record):
@@ -265,7 +277,7 @@ def _own_bookkeeping(item, key: str) -> bool:
 def add_connection_facts(nodes: dict[str, TopologyNode]) -> None:
     """Facts a connection node carries for the findings that read them.
 
-    What each edge relies on to stay shut (joined on the connection's ref), a
+    What each server on the internet relies on to stay shut (joined on the connection's ref), a
     credential its provider refused, work the last pass could not finish, the
     tailnet's own readings on the connections of the tailnet's providers, and
     what each reading's ``facts`` say about the connection that took it.

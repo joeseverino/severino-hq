@@ -4,7 +4,6 @@ machine (``front-door/<machine>/``) is the one place that says so. HQ keeps
 no copy of a site; a change to one is its line in that file
 (``site_publish``)."""
 
-import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,7 +27,6 @@ lazy from .locate import machines_index
 
 # The snippet that forwards a site as it is, and the one that asks for sign-in first.
 PLAIN, SIGNED_IN = "app", "signed_in"
-_LINE = re.compile(r"import (?P<snippet>\S+) (?P<name>\S+) (?P<upstream>\S+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,8 +53,10 @@ class Site:
         """The site ``text`` holds, as ``text`` said it; None for none."""
 
         note, _, line = text.rpartition("\n")
-        found = _LINE.fullmatch(line)
-        return cls(note=note.removeprefix("#").strip(), **found.groupdict()) if found else None
+        if not line:
+            return None
+        _, snippet, name, upstream = line.split()
+        return cls(name, snippet, upstream, note.removeprefix("#").strip())
 
 
 @dataclass(frozen=True, slots=True)

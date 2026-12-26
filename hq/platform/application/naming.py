@@ -1,21 +1,17 @@
 """What HQ already knows about a hostname, gathered once for whatever asks next.
 
-Every fact here is work done elsewhere (the sweep's editable zones, where a name
-is already served, what certificate covers it), brought to where it is needed so
-a form does not ask for an address HQ already shows, or offer a certificate for
-a name no credential can prove. Kept out of ``control_plane.providers``, which
+Every fact here is work done elsewhere (the sweep's editable zones), brought to
+where it is needed so a form does not offer a certificate for a name no
+credential can prove. Kept out of ``control_plane.providers``, which
 declares what it would do with each fact; this is the half that queries.
 """
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_spec import NameContext
 from hq.domains.control_plane.providers import PROVIDERS
-from hq.platform.core.network import join_endpoint, split_endpoint
 
-from .infrastructure import declared_machines, enabled_resources
-from .locate import index_of
-from .projection import projected, projection_scope, read_once
-from .service_declarations import declared_names
+from .infrastructure import enabled_resources
+from .projection import projected, projection_scope
 lazy from .connections.lifecycle import WORKING, connection_standing
 lazy from .connections.rows import connection_rows
 
@@ -38,14 +34,10 @@ def name_context(hostname: str) -> NameContext:
     # its own, so even a single ask resolves each resource once.
     with projection_scope():
         zones, swept = _reported_zones()
-        names = declared_names()
         return NameContext(
             hostname=hostname,
             public_zones=zones,
             swept=swept,
-            origin=(origin := names.origin(hostname)),
-            origin_address=_reachable(origin),
-            certificates=tuple(sorted(names.covering(hostname))),
         )
 
 
@@ -86,25 +78,3 @@ def _reported_zones() -> tuple[tuple[str, ...], bool]:
     ]
     zones = {normalized_hostname(zone) for connection in reported for zone in connection.reaches if zone}
     return tuple(sorted(zones)), bool(reported)
-
-
-def _reachable(origin: str) -> str:
-    """The same origin, with the machine named as the network reaches it.
-
-    A route may name its machine by name, which everything inside HQ matches on;
-    a proxy is not HQ, and nginx has never heard the name. Unchanged when HQ knows
-    no address for the machine, which leaves the operator a wrong-looking value
-    to correct rather than a plausible one to trust.
-    """
-
-    host, port = split_endpoint(origin)
-    if not host or not port:
-        return origin
-    # The inverse of what every other surface asks, of the same index, so the
-    # two directions cannot disagree about which pair belongs together. From
-    # declarations alone: this fills in a form field, whose address should be
-    # the one somebody wrote down, not one inferred from where a credential
-    # points; and it is one query on a path that runs once per service.
-    index = read_once("naming.declared_index", lambda: index_of(declared=declared_machines()))
-    address = index.address_for(host)
-    return join_endpoint(address, port) if address else origin

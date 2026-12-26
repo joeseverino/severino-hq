@@ -10,10 +10,14 @@ PERIMETER = "host.perimeter"
 
 
 def an_edge() -> None:
-    connection("ssh", "example-edge")
+    connection("ssh", "example-edge", endpoint="203.0.113.5:22")
 
 
-def perimeter(raises: tuple[Says, ...] = (), **record) -> Example:
+def a_home_server() -> None:
+    connection("ssh", "example-edge", endpoint="10.100.200.50:22")
+
+
+def perimeter(raises: tuple[Says, ...] = (), *, given=an_edge, **record) -> Example:
     """The edge's perimeter as its controller tested it: shut, by default."""
 
     return Example(
@@ -30,7 +34,7 @@ def perimeter(raises: tuple[Says, ...] = (), **record) -> Example:
                 },
             )
         },
-        given=an_edge,
+        given=given,
         raises=raises,
     )
 
@@ -82,7 +86,12 @@ EXAMPLES = (
             # No public address checked nothing either.
             perimeter(public_addresses=[], raises=(on("SSH"),)),
         ),
-        quiet=(perimeter(), perimeter(answered_publicly=[443])),
+        quiet=(
+            perimeter(),
+            perimeter(answered_publicly=[443]),
+            # A machine with no public address has no perimeter to test.
+            perimeter(given=a_home_server, public_addresses=[]),
+        ),
     ),
     Examples(
         "firewall-stopped",

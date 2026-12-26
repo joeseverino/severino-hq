@@ -1,4 +1,4 @@
-"""Declaring a resource: the generated create-and-edit form, adoption, and uploaded certificate material."""
+"""Declaring a resource: the generated create-and-edit form, and adoption."""
 
 import json
 import logging
@@ -12,17 +12,14 @@ from django.views.generic import FormView, TemplateView
 
 from hq.platform.application.adoption import ADOPT_SERVICE
 from hq.platform.application.asks import APPLIES_SHORTLY
-from hq.platform.application.certificates import UPLOAD
-from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import kind_label, page_url, record_name
 from hq.platform.application.infrastructure import AUTHORED_KINDS, resolved_spec, suggest_key
 from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
 from hq.platform.application.naming import name_context
-from hq.platform.application.page_body import Form, Notice, Section
+from hq.platform.application.page_body import Form
 from hq.platform.application.page_reads import here
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.provider_forms import (
-    CertificateUploadForm,
     ResourceIdentityForm,
     spec_form_class,
 )
@@ -31,14 +28,13 @@ from hq.platform.application.resource_capabilities import CREATE_CAPABILITY
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
 from hq.platform.application.short_lists import short_list
-from hq.platform.application.tables import Cell, Fact, codes
+from hq.platform.application.tables import Cell
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.url_query import with_query
-from hq.platform.core import secrets
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from .models import ManagedResource, OperationRequest
-from .provider_spec import NameContext, expiry_phrase
+from .provider_spec import NameContext
 from .providers import (
     PROVIDERS,
     controller_action_policy,
@@ -89,8 +85,7 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
     The write is the ``infrastructure.resource.create`` or ``.update``
     capability the API and the MCP run, so its authority, validation and audit
     are theirs. This view supplies a form and a redirect and decides nothing
-    else. A kind that needs material (a certificate's files) goes on from its
-    create to the page that takes them.
+    else.
     """
 
     page_trail = (("All records", reverse_lazy("control_plane:list")),)
@@ -170,10 +165,6 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
     @override
     def went_to(self, answer):
         saved = answer["resource"]["key"]
-        # The declaration needs its material to work, so making one goes on
-        # to the page that takes it.
-        if self.resource is None and PROVIDERS[self.kind].material_capability:
-            return reverse("control_plane:upload_certificate", kwargs={"key": saved})
         # Back where the operator was working. Publishing a service takes
         # two or three declarations, and landing on each one's own page
         # after saving would make the next step a navigation problem.
@@ -374,52 +365,3 @@ class AdoptView(CommandPress):
 
     def went_to(self, answer):
         return page_url(Kind.SERVICE, answer["hostname"])
-
-
-class CertificateUploadView(PageMixin, CapabilityCommandMixin, FormView):
-    """Take a certificate generated elsewhere and hold it for installation."""
-
-    page_trail = (("All records", reverse_lazy("control_plane:list")),)
-    form_class = CertificateUploadForm
-    submits = UPLOAD
-    target_argument = "key"
-    success_url_name = "control_plane:detail"
-    page_lede = (
-        "A certificate and key issued by your offline CA. HQ installs it "
-        "wherever this certificate is used and keeps it for reuse."
-    )
-
-    @cached_property
-    def resource(self) -> ManagedResource:
-        return get_object_or_404(ManagedResource, key=self.kwargs["key"])
-
-    @override
-    def get_page_title(self):
-        return f"Certificate for {self.resource.key}"
-
-    @override
-    def body(self):
-        held = getattr(self.resource, "material", None)
-        return (
-            Section(
-                "Current certificate",
-                (
-                    (
-                        Fact("Covers", codes(held.domains)),
-                        Fact("Expiry", expiry_phrase(held.not_after)),
-                        Fact("Fingerprint", Code(f"{held.fingerprint_sha256[:16]}…")),
-                    ),
-                    Cell("Uploading again replaces it. The key is never shown.", muted=True),
-                ),
-            )
-            if held
-            else None,
-            Form(self.form, "Upload", cancel=self.resource.get_absolute_url())
-            if secrets.sealing_available()
-            # A private key is never kept in the clear because a setting is missing.
-            else Notice(
-                "Can't take a private key",
-                "HQ has no sealing key from its controller. A release of HQ's host gives it one.",
-                tone="error",
-            ),
-        )

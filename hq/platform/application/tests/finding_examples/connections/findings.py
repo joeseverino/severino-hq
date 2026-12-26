@@ -36,15 +36,15 @@ def ssh(*, reachable: bool, raises: tuple[Says, ...] = ()) -> Example:
     )
 
 
-def npm(detail: str, failure: str) -> None:
-    """A Nginx Proxy Manager connection whose last probe failed for ``failure``."""
+def adguard(detail: str, failure: str) -> None:
+    """An AdGuard connection whose last probe failed for ``failure``."""
 
     report_connections(
         [
             {
-                "connection_ref": "example-npm",
-                "provider": "npm",
-                "endpoint": "https://proxy.example.com",
+                "connection_ref": "example-adguard",
+                "provider": "adguard",
+                "endpoint": "https://dns.example.com",
                 "ok": False,
                 "detail": detail,
                 "failure": failure,
@@ -57,7 +57,7 @@ def npm(detail: str, failure: str) -> None:
 def signed_in() -> None:
     """A connection whose address answered with a sign-in page, not the API."""
 
-    npm("The address answered with a sign-in page at sso.example.com, not the API.", "address")
+    adguard("The address answered with a sign-in page at sso.example.com, not the API.", "address")
 
 
 def certificate(*consumers: dict, claim: str = "", presses=(RECONCILE,), readings=None) -> Example:
@@ -94,13 +94,13 @@ EXAMPLES = (
                 ),
             ),
             Example(
-                given=lambda: npm("Provider request failed: URLError.", "network"),
+                given=lambda: adguard("Provider request failed: URLError.", "network"),
                 raises=(
                     Raised(
-                        on("Nginx Proxy Manager", "Not answering"),
+                        on("AdGuard Home", "Not answering"),
                         steps=(
                             Do(
-                                "Check that proxy.example.com is up and the controller can reach it",
+                                "Check that dns.example.com is up and the controller can reach it",
                                 label="Check service",
                             ),
                         ),
@@ -132,7 +132,7 @@ EXAMPLES = (
             # An address that is not the API is said to be one.
             Example(
                 given=signed_in,
-                raises=(on("Nginx Proxy Manager", "The address is not Nginx Proxy Manager's API"), LEFT_OUT),
+                raises=(on("AdGuard Home", "The address is not AdGuard Home's API"), LEFT_OUT),
             ),
         ),
         quiet=(ssh(reachable=True),),

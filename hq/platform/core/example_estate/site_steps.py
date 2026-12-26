@@ -12,7 +12,7 @@ from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 
 from . import automation, doors
-from .names import EDGE, EDGE_CONTAINER, EDGE_NAME, EDGE_PORT, ZONE, hexed
+from .names import EDGE, EDGE_NAME, EDGE_PORT, ZONE, hexed
 from .sweep import amend
 from .update_steps import Passes
 from .work import APPS
@@ -21,7 +21,7 @@ GOING, WAITS, PUT_BACK, DONE = "going", "waits", "put-back", "done"
 SITE = f"monitor.{ZONE}"
 _NUMBER = 71
 _SNIPPET, _NOTE = "signed_in", "The uptime page, once signed in"
-_UPSTREAM = f"{EDGE_CONTAINER}:{EDGE_PORT}"
+_UPSTREAM = str(EDGE_PORT)
 _COMMITTED, MERGED = hexed("site", SITE, length=40), hexed("site-merged", SITE, length=40)
 _CLAIMS = ("caddy.route", "publish")
 _REASON = f"{SITE} answers 502."

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"maps"
-	"slices"
 	"time"
 )
 
@@ -18,11 +16,8 @@ type Worker struct {
 	ID        string
 	Bridge    Bridge
 	Providers Providers
-	// Opener opens the sealed secrets an action's material carries; nil
-	// opens none.
-	Opener Unsealer
-	Output io.Writer
-	Log    *slog.Logger
+	Output    io.Writer
+	Log       *slog.Logger
 	// Bell receives each time HQ rings this controller's doorbell (Rings),
 	// so work queued while a pass sweeps is claimed at once; nil hears
 	// nothing, and that work waits for the claim after the sweep.
@@ -223,7 +218,7 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		if data, err := json.Marshal(status); err == nil && json.Unmarshal(data, &progress.Status) == nil {
 			_ = w.Bridge.Renew(ctx, w.ID, pending.Operation.ID, progress)
 		}
-	}), pending, &resource)
+	}), pending, resource)
 	release()
 	var refusal *ProviderError
 	if err != nil && !errors.As(err, &refusal) {
@@ -308,40 +303,8 @@ func pause(ctx context.Context, wait time.Duration) bool {
 	}
 }
 
-// execute applies a claimed action, first opening the material its kind
-// needs. A sealed value that does not open refuses this action alone.
-func (w *Worker) execute(ctx context.Context, pending Pending, resource *Resource) (Result, error) {
-	if w.Providers.NeedsMaterial(resource.Kind) {
-		material, err := w.Bridge.Material(ctx, resource.Key)
-		if err != nil {
-			return Result{}, err
-		}
-		opened, err := w.open(resource.Key, material)
-		if err != nil {
-			return Result{}, err
-		}
-		if resource.Spec == nil {
-			resource.Spec = Object{}
-		}
-		resource.Spec["material"] = opened
-	}
+// execute applies a claimed action.
+func (w *Worker) execute(ctx context.Context, pending Pending, resource Resource) (Result, error) {
 	ctx = WithInput(WithVerification(ctx, pending.Verification), pending.Input)
-	return w.Providers.Execute(ctx, *resource, pending.Operation.Action)
-}
-
-// open is material with every sealed slot opened for resourceKey.
-func (w *Worker) open(resourceKey string, material Material) (OpenedMaterial, error) {
-	opener := w.Opener
-	if opener == nil {
-		opener = Unopenable{Err: errors.New("no sealing keys were lent to this run")}
-	}
-	opened := OpenedMaterial{Fullchain: material.Fullchain, Domains: material.Domains, Secrets: map[string]string{}}
-	for _, slot := range slices.Sorted(maps.Keys(material.Slots)) {
-		plaintext, err := opener.Open(material.Slots[slot], resourceKey, slot)
-		if err != nil {
-			return OpenedMaterial{}, &ProviderError{Message: "HQ's sealed " + slot + " does not open on this machine", Err: err}
-		}
-		opened.Secrets[slot] = string(plaintext)
-	}
-	return opened, nil
+	return w.Providers.Execute(ctx, resource, pending.Operation.Action)
 }

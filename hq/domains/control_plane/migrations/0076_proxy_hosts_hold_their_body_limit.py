@@ -5,21 +5,31 @@ controller now writes the field as that directive. The comment lines just
 above a moved directive say what it was for, so they go with it.
 """
 
+import math
+import re
+
 from django.db import migrations
 
-from hq.domains.control_plane.provider_adapters.npm import body_limit
-
 KIND = "npm.proxy_host"
+DIRECTIVE = re.compile(
+    r"(?:^[ \t]*#.*\n)*^[ \t]*client_max_body_size[ \t]+(\d+)([kmg]?)[ \t]*;[ \t]*(?:\n|\Z)",
+    re.IGNORECASE | re.MULTILINE,
+)
+# Bytes in each of nginx's units.
+UNITS = {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
 
 
 def _move(apps, schema_editor):
     ManagedResource = apps.get_model("control_plane", "ManagedResource")
     for resource in ManagedResource.objects.filter(kind=KIND):
         spec = dict(resource.spec or {})
-        moved = body_limit(str(spec.get("advanced_config") or ""))
-        if moved is None:
+        config = str(spec.get("advanced_config") or "")
+        found = DIRECTIVE.search(config)
+        if found is None:
             continue
-        spec["client_max_body_size"], spec["advanced_config"] = moved
+        # In MiB, rounded up.
+        spec["client_max_body_size"] = math.ceil(int(found[1]) * UNITS[found[2].lower()] / 1024**2)
+        spec["advanced_config"] = (config[: found.start()] + config[found.end() :]).strip("\n")
         resource.spec = spec
         resource.save(update_fields=["spec"])
 

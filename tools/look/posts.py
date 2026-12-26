@@ -119,13 +119,13 @@ POSTS = {
     # command did said over it.
     "project-update-answered": Posted("command", ("project.update",), _a_project_renamed, status=200),
     # A record its type's own rule refuses: the rule's declared reason over the form.
-    "target-vault-on-proxy": Posted(
+    "target-vault-on-caddy": Posted(
         "command",
         ("infrastructure.resource.create",),
         lambda: {
             "key": "example-target",
             "kind": "tls.delivery_target",
-            "spec": '{"kind": "npm", "connection_ref": "example-proxy", "name": "example", "vault": "Example"}',
+            "spec": '{"kind": "caddy", "connection_ref": "example-edge", "name": "example", "vault": "Example"}',
         },
     ),
     # The one question that starts publishing a service, answered with no name.

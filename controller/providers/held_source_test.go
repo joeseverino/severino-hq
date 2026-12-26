@@ -93,7 +93,7 @@ func TestEachDeclarationIsMadeOnce(t *testing.T) {
 		"held source":       func() { r.readsHeld(runtime.ResourceKindHostFirewall) },
 		"reader":            func() { read[runtime.HostFirewallRecord](r, runtime.ResourceKindHostFirewall, nil) },
 		"action":            func() { r.action(runtime.ResourceKindAdGuardRewrite, "reconcile", nil) },
-		"probe":             func() { r.probe(runtime.ConnectionProviderNPM, nil) },
+		"probe":             func() { r.probe(runtime.ConnectionProviderAdGuard, nil) },
 	} {
 		func() {
 			defer func() {

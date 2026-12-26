@@ -1,0 +1,21 @@
+#!/bin/sh
+#MISE description="Build the receiver's release into var/hq-edge, as its workflow publishes it: both platforms' hq-edge, its sudo rule and dispatcher, and their SHA256SUMS; the same commit and Go give the same bytes anywhere, so a release is checked by building it again"
+#MISE hide=true
+
+set -eu
+
+out=var/hq-edge
+rm -rf "${out}"
+mkdir -p "${out}"
+
+# The image's flags. A checkout's git state is left out of the binary too,
+# which the image's build, given no .git, never sees.
+for platform in linux/amd64 darwin/arm64; do
+    CGO_ENABLED=0 GOOS="${platform%/*}" GOARCH="${platform#*/}" go build \
+        -trimpath -buildvcs=false -ldflags='-s -w -buildid=' \
+        -o "${out}/hq-edge-${platform%/*}-${platform#*/}" ./controller/cmd/hq-edge
+done
+cp deploy/targets/severino-hq-edge-dispatch "${out}/hq-edge-dispatch"
+cp deploy/targets/severino-hq-edge-sudoers "${out}/hq-edge-sudoers"
+cd "${out}"
+shasum -a 256 hq-edge-* >SHA256SUMS

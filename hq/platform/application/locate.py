@@ -86,17 +86,6 @@ class Machines:
         # declaration made elsewhere.
         return self.named(text) or self.named(host_of(text)) or self.at(text)
 
-    def address_for(self, name: Any) -> str:
-        """Where the network reaches the machine called this.
-
-        The inverse question, and the same index answers it, which is the
-        point: a page that turns a name into an address and a page that turns
-        an address into a name cannot disagree about the pair.
-        """
-
-        found = self.addresses.get(self.named(name), ())
-        return found[0] if found else ""
-
 
 def index_of(
     declared: Iterable[Mapping[str, Any]] = (),

@@ -59,13 +59,12 @@ def write_desired(
     key: str | None = None,
     kind: str | None = None,
     enabled: bool | None = None,
-    new_material: bool = False,
 ) -> bool:
     """Save ``record``, new or as locked, holding what is given, and say
     whether that is new work.
 
-    The generation moves when what it asks for moved: a field, what the spec
-    resolves to, or ``new_material`` behind the same spec. A record never
+    The generation moves when what it asks for moved: a field, or what the
+    spec resolves to. A record never
     fingerprinted takes its first without moving, since HQ is adopting it, or
     every existing one would queue a reconcile. What moved only through
     something else it names is HQ's to note, not a change to the record.
@@ -79,7 +78,7 @@ def write_desired(
         record.spec = validate_spec(record.kind, spec)
     record.desired_fingerprint = _fingerprint(record)
     created = record._state.adding
-    changed = created or new_material or _authored(record) != was
+    changed = created or _authored(record) != was
     moved = changed or fingerprinted not in ("", record.desired_fingerprint)
     if moved and not created:
         record.generation += 1

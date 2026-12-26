@@ -43,8 +43,8 @@ _SHAPES = {
     "a Portainer access token": r"\bptr_[A-Za-z0-9+/=]{40,}",
     "an age identity": r"AGE-SECRET-KEY-1[0-9A-Z]{50,}",
     # A JSON Web Token: a header and claims, each a base64url JSON object
-    # (``eyJ`` is ``{"``), and a signature. A 1Password Connect token and
-    # Nginx Proxy Manager's session token are both one.
+    # (``eyJ`` is ``{"``), and a signature. A 1Password Connect token is
+    # one.
     "a JSON Web Token": r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*",
 }
 _SHAPE = re.compile("|".join(f"(?P<s{index}>{pattern})" for index, pattern in enumerate(_SHAPES.values())))

@@ -15,7 +15,7 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
-from hq.domains.control_plane.providers import PROVIDERS, operator_label
+from hq.domains.control_plane.providers import operator_label
 from hq.platform.application.labels import Listed, capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
@@ -32,7 +32,7 @@ from .addresses import Address, addresses_of, addresses_of_hq
 from .channel import UNTRUSTED_FORWARDER, Forwarding
 from .connection import Connection, connection, machine_at
 from .headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, headers_of, redacted
-from .standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
+from .standard import ADDRESS_HOST, owned_by
 lazy from .. import machines
 lazy from ..answers.path import CallerAddressPart, CallerPart, HeaderPart, RequestPathPage
 lazy from ..connections.security import estate_readings
@@ -166,7 +166,6 @@ def joined(walked: ServicePath | None, request, found: Connection) -> ServicePat
     route = Route(
         primary.via if primary is not None else "HQ",
         tuple(_joined_hop(hop, context, tuple(placed.get(index, ()))) for index, hop in enumerate(walk)),
-        port=primary.port if primary is not None else None,
     )
     if walked is None:
         return ServicePath(normalized_hostname(host) if is_hostname(host) else host, (route,))
@@ -364,8 +363,8 @@ def _machine(hop: Hop, context: _Context):
             Standing.UNMET,
             ended(f"HQ's records put it behind {hop.name}, but this request reached HQ on {own}"),
             Do(
-                "Correct the proxy host's forward address, or the machine HQ is recorded on.",
-                label="Fix forward address",
+                "Correct where its route forwards, or the machine HQ is recorded on.",
+                label="Fix the route",
             ),
         )
     if own:
@@ -381,8 +380,7 @@ def _machine(hop: Hop, context: _Context):
 def _ingress(hop: Hop, context: _Context):
     forwarding = context.found.facts.forwarding
     peer = forwarding.peer
-    chain = tuple(item for item in address_chain(forwarding) if item.role == PROXY)
-    evidence = chain + _forwarding_headers(hop, context)
+    evidence = tuple(item for item in address_chain(forwarding) if item.role == PROXY)
     if hop.unread:
         return evidence, HopCheck(Standing.UNAVAILABLE, ended(capfirst(hop.unread)))
     proxy = _proxy_name(hop)
@@ -401,47 +399,11 @@ def _ingress(hop: Hop, context: _Context):
                 label="Trust proxy",
             ),
         )
-    return evidence, _forwarder_check(hop, context, peer, proxy)
-
-
-def _forwarder_check(hop: Hop, context: _Context, peer: str, proxy: str) -> HopCheck:
-    headers = _declared_headers(hop)
-    if not headers:
-        return HopCheck(Standing.MET, f"A trusted proxy at {peer} forwarded this request.")
-    agrees = next((result for result in context.found.checks.results if result.check is PROXY_HEADERS), None)
-    if agrees is None or agrees.state == Standing.UNAVAILABLE:
-        return HopCheck(
-            Standing.UNAVAILABLE,
-            f"A trusted proxy at {peer} forwarded this request without {proxy}'s {' and '.join(headers)} headers.",
-        )
-    if not agrees.met:
-        return HopCheck(
-            Standing.UNMET,
-            f"{proxy}'s own headers differ from the address HQ used.",
-            Do("Check the proxy host's forwarding settings.", label="Check forwarding"),
-        )
-    return HopCheck(
-        Standing.MET,
-        f"{peer} forwarded this request with {proxy}'s own headers, and they match the address HQ used.",
-    )
+    return evidence, HopCheck(Standing.MET, f"A trusted proxy at {peer} forwarded this request.")
 
 
 def _proxy_name(hop: Hop) -> str:
     return operator_label(hop.source.kind if hop.source is not None else "") or hop.label
-
-
-def _declared_headers(hop: Hop) -> tuple[str, ...]:
-    kind = hop.source.kind if hop.source is not None else ""
-    spec = PROVIDERS.get(kind)
-    return tuple(spec.forwarding_headers) if spec is not None else ()
-
-
-def _forwarding_headers(hop: Hop, context: _Context) -> tuple[Evidence, ...]:
-    return tuple(
-        Evidence(name, value, ended(f"Set by {_proxy_name(hop)}"))
-        for name in _declared_headers(hop)
-        if (value := context.header(name))
-    )
 
 
 def _edge(_hop: Hop, context: _Context):

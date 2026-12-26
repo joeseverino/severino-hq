@@ -104,10 +104,7 @@ class PublishCommand:
     upstream: Annotated[
         str,
         Field(max_length=120, pattern=SITE_UPSTREAM, title="Port"),
-        Describe(
-            "The port on that server it forwards to.",
-            api="Or `container:port`, where that server's Caddy runs in a container beside it.",
-        ),
+        Describe("The port on that server it forwards to."),
     ]
     server: SiteServer = ""
     snippet: Annotated[

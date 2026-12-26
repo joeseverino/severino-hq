@@ -1,7 +1,0 @@
-repository: https://github.com/NginxProxyManager/nginx-proxy-manager
-file: backend/schema/swagger.json (multi-file refs under backend/schema)
-tag: v2.17.1
-commit: 89c43f564422a78bd0732046b636cbcd5e566b03
-bundle: npx @redocly/cli bundle backend/schema/swagger.json -o openapi.bundled.json
-sha256: 27b5bf34d72e450aecea21cfb221f65da616fa440fc24398035542d29e1d6110
-overlay: overlay.yaml corrects the bundle to NPM's wire types (flags, ids, opaque meta and locations)

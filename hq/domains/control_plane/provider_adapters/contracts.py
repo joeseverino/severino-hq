@@ -24,23 +24,6 @@ FAILURES = (*REFUSALS, ADDRESS_FAILURE, NETWORK_FAILURE, UNOFFERED)
 
 
 @dataclass(frozen=True, slots=True)
-class IngressPolicy:
-    """The source policy an observed proxy record applies to its names.
-
-    ``rules`` are ``(directive, address)`` in order, lowercased; None when the
-    record carries no rule-level reading. ``authorizations`` is None when unknown.
-    """
-
-    hostnames: tuple[str, ...]
-    restricted: bool
-    rules: tuple[tuple[str, str], ...] | None = None
-    implicit_deny: bool = False
-    satisfy_any: bool = True
-    passes_auth: bool = True
-    authorizations: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class ServedCertificate:
     """The certificate an observed record serves its names with.
 

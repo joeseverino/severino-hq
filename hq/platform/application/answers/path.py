@@ -26,7 +26,6 @@ class ObservedPart(TypedDict):
 
 class RoutePart(TypedDict):
     via: Annotated[str, Describe("What the route starts from, such as one DNS answer.")]
-    port: Annotated[int | None, Describe("The port a TCP or UDP forward listens on; null for any other route.")]
     line: Annotated[str, Describe("The route in one line, hop to hop.")]
     hops: Annotated[list[HopRow], Describe("The route's hops, in the order a request takes them.")]
 

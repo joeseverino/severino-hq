@@ -1,4 +1,4 @@
-"""Caddy: the routes an edge serves, as its config says them, and what puts one there or takes it out."""
+"""Caddy: the routes a server serves, as its config says them, and what puts one there or takes it out."""
 
 import re
 from typing import Annotated, Any, Literal, TypedDict, get_args
@@ -9,7 +9,6 @@ from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import MESSAGE
 
-from ..certificate_authorities import authority_name
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import normalized_hostname
 from ..observations.caddy import CaddyRouteRecord, decided_per_request
@@ -44,7 +43,7 @@ def served_certificate(record: CaddyRouteRecord) -> ServedCertificate | None:
 
     names, held = (record.domain,), record.certificate
     if held is not None and held.name:
-        return ServedCertificate(names, held.name, held.expires_on, issuer=authority_name(held.provider))
+        return ServedCertificate(names, held.name, held.expires_on, issuer=held.provider)
     unread = record.certificate_unread
     return ServedCertificate(names, unread=unread) if unread else None
 
@@ -87,14 +86,12 @@ PUBLISH = "publish"
 type CaddyPublishChange = Literal["put", "remove"]
 
 
-# A machine's folder in the repository, and a snippet of its Caddyfile, as a
-# line names them.
+# A machine's folder in the repository, and what a site's line there holds
+# (``SHARED``).
 SERVER = r"^[a-z0-9-]+$"
 SNIPPET = r"^[a-z_]+$"
-# A site's note: printable and with no brace, since Caddy reads {$VAR} before it knows a comment.
 NOTE = r"^[\x20-\x7a]*$"
-# A port of the server itself, or a container there and its port.
-SITE_UPSTREAM = r"^([a-z0-9-]+:)?[1-9][0-9]{1,4}$"
+SITE_UPSTREAM = r"^[1-9][0-9]{1,4}$"
 
 
 @MESSAGE
@@ -227,7 +224,7 @@ def _identity(spec: dict[str, Any]) -> tuple[str, ...]:
 
 DEFINITION = ProviderSpec(
     CADDY_ROUTE_KIND,
-    "A hostname an edge Caddy serves, and where it sends requests.",
+    "A hostname a server's Caddy serves, and where it sends requests.",
     CaddyRouteSpec,
     actions={"reconcile": locked("Nothing to apply. Publish it from Services."), PUBLISH: applies()},
     reports={PUBLISH: CaddyPublishStatus},
@@ -240,6 +237,7 @@ DEFINITION = ProviderSpec(
     facet="proxy",
     hostnames=lambda spec: (spec["domain"],),
     origin=_origin,
+    admits=lambda record: record.admits,
     served_certificate=served_certificate,
     identity=_identity,
     _from_record=lambda record: {
@@ -252,7 +250,7 @@ DEFINITION = ProviderSpec(
         ReadoutRow(
             "Served by",
             "",
-            f"caddy on {spec.get('connection_ref', '') or 'the edge'}",
+            f"caddy on {spec.get('connection_ref', '') or 'the server'}",
             ("connection_ref",),
         ),
         ReadoutRow(
@@ -275,6 +273,22 @@ SHARED = (
         "CaddyRequestedHost",
         Annotated[str, Field(pattern=REQUESTED_HOST)],
         "An upstream that names the host each request names, with an optional fixed port (the captured group).",
+    ),
+    SharedValue(
+        "CaddySnippet",
+        Annotated[str, Field(pattern=SNIPPET)],
+        "A snippet of a server's Caddyfile, as a site's line imports it.",
+    ),
+    SharedValue(
+        "CaddySiteUpstream",
+        Annotated[str, Field(pattern=SITE_UPSTREAM)],
+        "Where a site's line forwards: a port of the server itself.",
+    ),
+    SharedValue(
+        "CaddySiteNote",
+        Annotated[str, Field(pattern=NOTE)],
+        "The comment kept above a site's line: printable, and with no brace, since Caddy replaces {$VAR} before it "
+        "knows a comment.",
     ),
     SharedValue(
         "CaddyPublishChange", get_args(CaddyPublishChange.__value__), "What a publish does to a route's line in git."

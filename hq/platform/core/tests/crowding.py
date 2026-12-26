@@ -78,12 +78,12 @@ PORTAINER = "an-example-portainer-connection-with-a-long-name"
 AGENT = "an-example-agent-with-a-long-name"
 # A record whose history and queued work fill the records list, its own page
 # and the controller's: on its own record, so no other page changes.
-OPERATED = "an-example-proxy-host-whose-operations-are-recorded"
-# The proxy host an agent asks to remove (`_held`).
+OPERATED = "an-example-rewrite-whose-operations-are-recorded"
+# The rewrite an agent asks to remove (`_held`).
 REMOVED = f"{OPERATED}-and-queued"
 # The declared tailnet policy an agent asks to amend (`_held_policy_insert`).
 POLICY = "an-example-tailnet-policy-with-a-long-name"
-AUDITED = "an-example-proxy-host-with-a-deliberately-long-name"
+AUDITED = "an-example-rewrite-with-a-deliberately-long-name"
 # A browser's own User-Agent, the longest header value the connection page shows.
 USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
@@ -100,12 +100,12 @@ def _healthy(key, kind, spec):
     return declare(key, kind, spec, conditions=[{"type": "Ready", "status": True, "reason": "", "message": ""}])
 
 
-def _proxy(key, domain, forward_host, port):
-    return _healthy(
-        key,
-        "npm.proxy_host",
-        {"domain_names": [domain], "forward_scheme": "http", "forward_host": forward_host, "forward_port": port},
-    )
+def _rewrite(key, domain):
+    return _healthy(key, "adguard.rewrite", {"domain": domain, "answer": ADDRESS})
+
+
+def _route(domain, forward_host, port):
+    return {"connection_ref": EDGE_MACHINE, "domain": domain, "upstream": f"{forward_host}:{port}"}
 
 
 def _beside(kind, *records):
@@ -241,8 +241,12 @@ def _routes():
 
     _healthy("crowded-service-dns", "adguard.rewrite", {"domain": SERVICE, "answer": ALIAS})
     _healthy("crowded-alias-dns", "adguard.rewrite", {"domain": ALIAS, "answer": TAILNET_ADDRESS})
-    _proxy("crowded-service-proxy", SERVICE, FRONTEND, 8080)
-    _proxy("crowded-alias-proxy", ALIAS, FRONTEND, 8080)
+    _beside(
+        "caddy.route",
+        _route(SERVICE, FRONTEND, 8080),
+        _route(ALIAS, FRONTEND, 8080),
+        *(_route(_hostname(index), ADDRESS, 9000 + index) for index in range(HOSTNAMES)),
+    )
     # Other names for the service: each answers with the service's own name.
     for index in range(2):
         _healthy(
@@ -258,7 +262,6 @@ def _routes():
             },
         )
     for index in range(HOSTNAMES):
-        _proxy(f"crowded-host-{index:02d}", _hostname(index), ADDRESS, 9000 + index)
         _healthy(
             f"crowded-host-dns-{index:02d}",
             "adguard.rewrite",
@@ -270,7 +273,7 @@ def _routes():
         {
             "certificate_name": "example-wildcard-certificate-with-a-long-name",
             "domains": ["example.com", "*.example.com"],
-            "install_on": ["crowded-service-proxy"],
+            "install_on": ["crowded-service-edge"],
             "renewal_window_days": 30,
         },
     )
@@ -497,17 +500,17 @@ def _connections():
                 "detail": "2 of 2 environments reachable.",
             },
             {
-                "connection_ref": "an-example-proxy-connection-with-a-long-name",
-                "provider": "npm",
+                "connection_ref": "an-example-dns-connection-with-a-long-name",
+                "provider": "adguard",
                 # As long as a real API path runs: an account, a resource, an id.
                 "endpoint": (
-                    "https://a-proxy-manager-endpoint-with-a-long-name.example.com/client/v4/accounts/"
+                    "https://a-dns-server-endpoint-with-a-long-name.example.com/client/v4/accounts/"
                     "0123456789abcdef0123456789abcdef/databases/01234567-89ab-cdef-0123-456789abcdef"
                 ),
                 "reaches": [EDGE_MACHINE],
                 "ok": True,
                 "probed": True,
-                "detail": f"{HOSTNAMES + 4} proxy hosts.",
+                "detail": f"{HOSTNAMES + 4} rewrites.",
             },
             {
                 # On a catalogd machine: the row says which, as a link in
@@ -532,9 +535,9 @@ def _connections():
                 "detail": "4 zones.",
             },
             {
-                "connection_ref": "an-example-proxy-behind-single-sign-on",
-                "provider": "npm",
-                "endpoint": "https://proxy.example.com",
+                "connection_ref": "an-example-dns-server-behind-single-sign-on",
+                "provider": "adguard",
+                "endpoint": "https://dns.example.com",
                 "ok": False,
                 "probed": True,
                 "detail": "The address answered with a sign-in page at sso.example.com, "
@@ -555,8 +558,8 @@ def _connections():
 
 def _operations():
     now = timezone.now()
-    operated = _proxy(OPERATED, f"{OPERATED}.example.com", ADDRESS, 9100)
-    queued = _proxy(REMOVED, f"{REMOVED}.example.com", ADDRESS, 9101)
+    operated = _rewrite(OPERATED, f"{OPERATED}.example.com")
+    queued = _rewrite(REMOVED, f"{REMOVED}.example.com")
 
     def asked(resource, action, state, message, interface="web", **fields):
         return OperationRequest.objects.create(
@@ -573,7 +576,7 @@ def _operations():
     for index, (state, message) in enumerate(
         (
             ("succeeded", f"Applied the forward host {ADDRESS} to {_hostname(HOSTNAMES - 1)} and read it back"),
-            ("failed", "The proxy manager refused the change: the certificate named is not one it holds"),
+            ("failed", "The DNS server refused the change: the name given is one it already answers"),
             ("succeeded", "Reconciled with nothing to change"),
         )
     ):
@@ -640,7 +643,7 @@ def _tailnet_policy():
 def _held():
     """An agent's docs import waiting for a person: a list of records and a
     flag, the payload a held request most often carries. Beside it the same
-    agent's removal of a proxy host, whose decision card lists every field
+    agent's removal of a rewrite, whose decision card lists every field
     the removal would take."""
 
     CapabilityRule.objects.create(subject=AGENT, capability="documentation.sync", rule="approve")
@@ -664,7 +667,7 @@ def _held():
     remover = Principal(AGENT, "mcp", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
     answer = execute_capability(
         "infrastructure.resource.remove",
-        keyed({"reason": "An example reason for removing the proxy host, long enough to wrap"}),
+        keyed({"reason": "An example reason for removing the rewrite, long enough to wrap"}),
         principal=remover,
         target=REMOVED,
     )
@@ -745,11 +748,11 @@ def _starred():
 
 
 def _audit_trail(owner):
-    """One change to a proxy host, among the rest of its operation and the
+    """One change to a rewrite, among the rest of its operation and the
     object's history: the audit page's every table, with long words in it."""
 
     def logged(action, message, **fields):
-        defaults = {"user": owner, "object_type": "proxy_host", "object_repr": AUDITED}
+        defaults = {"user": owner, "object_type": "rewrite", "object_repr": AUDITED}
         return AuditLog.objects.create(action=action, message=message, **(defaults | fields))
 
     # The last thing a connection did names a resource as long as a real
@@ -761,7 +764,7 @@ def _audit_trail(owner):
         connection=PORTAINER,
     )
     operation = "an-example-operation-0123456789abcdef"
-    # Two locations of its advanced config, each known by its path.
+    # Two entries of one field, each known by its path.
     root, api = {"path": "/", "allowed_sources": ["group:example"]}, {"path": "/api", "forward_host": ""}
     moved = [{**root, "allowed_sources": ["group:example", "group:elsewhere"]}, {**api, "forward_host": "203.0.113.30"}]
     for index in range(3):
@@ -775,16 +778,16 @@ def _audit_trail(owner):
         logged(AuditLog.Action.CREATED, f"Created {AUDITED} from a request on {_hostname(index)}", object_id="7")
     logged(
         AuditLog.Action.UPDATED,
-        f"Pointed {AUDITED} at a new upstream",
+        f"Pointed {AUDITED} at a new address",
         object_id="7",
         operation_id=operation,
         metadata={
             "changes": {
-                "forward_host": [ADDRESS, EDGE_ADDRESS],
-                "domain_names": [[_hostname(0)], [_hostname(0), _hostname(1)]],
+                "answer": [ADDRESS, EDGE_ADDRESS],
+                "names": [[_hostname(0)], [_hostname(0), _hostname(1)]],
                 "certificate": ["an-example-wildcard-certificate", "an-example-certificate-with-a-long-name"],
                 # A record field, as each value in it that moved, by where it is, as the log writes it.
-                "advanced_config": {
+                "locations": {
                     row.label: [row.before, row.after]
                     for row in changed_words({"locations": [root, api]}, {"locations": moved})
                 },

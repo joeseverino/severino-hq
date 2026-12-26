@@ -262,15 +262,15 @@ EDGE = Check(
     _edge,
     "the proxy exposing HQ beyond the tailnet",
     Do(
-        "Give HQ's proxy host an access list that allows the two tailnet ranges and denies everything else.",
-        label="Give the proxy an access list",
+        "Have the proxy answer HQ's name to the two tailnet ranges and refuse every other address.",
+        label="Admit the tailnet only",
     ),
     applies=lambda subject: subject.edge is not None,
     unmet="The proxy lets in more than the tailnet",
     tools=TAILNET_TOOLS,
     hop="ingress",
     boundary="Reverse proxy edge",
-    mechanism="The proxy's access list",
+    mechanism="The proxy's address rule",
     breaks=({"edge": Reading.unmet("Any address")},),
 )
 FIREWALL = Check(

@@ -1,4 +1,4 @@
-"""Readings a controller takes of the machine it runs on and the edges it can see."""
+"""Readings a controller takes of the machine it runs on and the servers it can see."""
 
 import re
 from collections.abc import Iterable, Mapping
@@ -418,12 +418,12 @@ class HostRebootRecord(ObservationRecord):
 
 
 class HostEdgeRebootRecord(HostRebootRecord):
-    """Whether an edge waits on a restart: the host.edge_reboot reading's
-    record for each edge, read the same way by its receiver's reboot
+    """Whether another server waits on a restart: the host.edge_reboot reading's
+    record for each server but the controller's own, read the same way by its receiver's reboot
     operation and handed over its SSH transport.
     """
 
-    connection_ref: str = Field(description="The edge's SSH transport, which names the machine it reads.")
+    connection_ref: str = Field(description="The server's SSH transport, which names the machine it reads.")
 
 
 # A file under /etc/apt/sources.list.d by its name alone, as run-parts names one.
@@ -712,7 +712,7 @@ OBSERVATIONS = (
     ObservationSpec(
         EDGE_REBOOT_KIND,
         "ssh",
-        "Pending restart on an edge",
+        "Pending restart on a server",
         HostEdgeRebootRecord,
         title=lambda record: "Waiting on a restart" if record.pending else "No restart waiting",
         relation="Restart state of",

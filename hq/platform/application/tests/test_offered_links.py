@@ -65,4 +65,4 @@ class OfferedReachTests(TestCase):
         edge, web_host = changes(SSH), changes(WEB_HOST)
         self.assertIn("caddy.route", edge)
         self.assertNotIn("caddy.route", web_host)
-        self.assertIn("tls.uploaded_certificate", web_host)
+        self.assertIn("tls.certificate", web_host)

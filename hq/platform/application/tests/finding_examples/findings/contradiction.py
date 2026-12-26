@@ -21,9 +21,10 @@ APP_REWRITE = {"domain": "app.example.com", "answer": "100.64.0.10", "connection
 SPLIT = {"cloudflare.dns_record": (OLD[0], DB), "adguard.rewrite": (APP_REWRITE, DB_REWRITE)}
 CHANGE = "infrastructure.resource.update"
 WATCHED = {"connection_ref": "example-portainer"}
-UNPUBLISHED = "app.example.com: Forwards to an unpublished port on lab-1"
-UNPUBLISHED_ROUTE = {"domain_names": ["app.example.com"], "forward_host": "100.64.0.10", "forward_port": 8099}
 # Said with its name away from the name's own page.
+UNPUBLISHED_HERE = "Forwards to an unpublished port on lab-1"
+UNPUBLISHED = (f"app.example.com: {UNPUBLISHED_HERE}", UNPUBLISHED_HERE)
+UNPUBLISHED_ROUTE = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": "100.64.0.10:8099"}
 STOPPED_HERE = "Leads to shop on edge-1, which is stopped"
 STOPPED = (f"shop.example.com: {STOPPED_HERE}", STOPPED_HERE)
 SPLIT_HERE = "Goes to edge-1 from the internet and lab-1 from home"
@@ -162,12 +163,12 @@ EXAMPLES = (
                 raises=(Raised(STOPPED, presses=("infrastructure.resource.start",)),),
             ),
             on_estate(
-                {"npm.proxy_host": ({**UNPUBLISHED_ROUTE, "forward_scheme": "http", "connection_ref": "example-npm"},)},
+                {"caddy.route": (UNPUBLISHED_ROUTE,)},
                 raises=(Raised(UNPUBLISHED, severity=Tone.ATTENTION),),
             ),
             # A declaration of the port, for a container the reading no longer lists.
             on_estate(
-                {"npm.proxy_host": ({**UNPUBLISHED_ROUTE, "forward_scheme": "http", "connection_ref": "example-npm"},)},
+                {"caddy.route": (UNPUBLISHED_ROUTE,)},
                 (
                     "lab-1-report",
                     "portainer.container",
