@@ -70,6 +70,19 @@ def _rules(count: int) -> str:
 
 _FOLDERS = _diff(_JOURNAL, '    "state": "absent"', '    "state": "directory"')
 
+# What the firewall's preview wrote on the edge machine, which names none of its changes.
+FIREWALL_PREVIEW = (
+    "PLAY [Each host's firewall] ***\n"
+    "\n"
+    "TASK [host_firewall : Write the rules] ***\n"
+    f"{_diff('/etc/nftables.conf', 'tcp dport 8088 accept', 'tcp dport 9100 accept')}{_changed(EDGE)}"
+    "\n"
+    "RUNNING HANDLER [host_firewall : Load the rules] ***\n"
+    f"{_changed(EDGE)}"
+    "\n"
+    "PLAY RECAP ***\n"
+    f"{EDGE} : ok=12 changed=2 unreachable=0 failed=0 skipped=0 rescued=0 ignored=0\n"
+)
 PREVIEW = (
     "example-admit: admitted a8e5f85dc2d2, 6 signed commits past f6d092a030f3\n"
     "/usr/lib/python3/dist-packages/example/ciphers.py:12: ExampleDeprecationWarning: ExampleCipher has moved"

@@ -92,7 +92,7 @@ from .names import (
     share,
     stamp,
 )
-from .preview import PREVIEW
+from .preview import FIREWALL_PREVIEW, PREVIEW
 from .sweep import amend, answered
 from .work import landed, late_reading
 
@@ -1383,8 +1383,7 @@ ENDS_WELL = {
     "homelab.reboot_verify": _came_back(timedelta(days=40)),
 }
 HOST_TASK = "Start the host unit for the revision and wait for it to end"
-# An apply of the host playbook that changed the server, and one whose unit failed there.
-HOST_APPLIED = Ended(Ending.SUCCEEDED, events=((HOST_TASK, "changed", ""),))
+# An apply of the host playbook whose unit failed on the server.
 HOST_FAILED = Ended(
     Ending.TASK_FAILED,
     events=((HOST_TASK, "failed", "The unit ended with exit code 2."),),
@@ -1407,7 +1406,12 @@ HOST_IN_SYNC = Ended(
 )
 # What the host playbook names as what changes on the machine (``host_recap.NamedChange``).
 HOST_NAMED = [
-    {"change": "added", "name": "example-metrics", "said": "Port 9100 opens to the example monitoring network"},
+    {
+        "change": "added",
+        "name": "example-metrics",
+        "said": "The dashboards read the machine's own metrics. "
+        "Now: monitoring (192.0.2.0/28) to node-exporter (198.51.100.7), TCP 9100.",
+    },
     {
         "change": "changed",
         "name": "example-relay-edge",
@@ -1426,9 +1430,12 @@ HOST_CHANGES = Ended(
         ]
     },
 )
+# The apply of that head, which states what it changed as its preview did.
+HOST_APPLIED = replace(HOST_CHANGES, events=((HOST_TASK, "changed", ""),))
 # HQ's preview of the edge machine's firewall at a head that changes it, which names none of its changes.
 FIREWALL_CHANGES = replace(
     HOST_CHANGES,
+    preview=FIREWALL_PREVIEW,
     readings={"host.recap": [{"host": EDGE, "ok": 12, "changed": 2, "unreachable": 0, "failed": 0}]},
 )
 # HQ's preview of the host playbook that passed, what it stated past the bridge's bounds.

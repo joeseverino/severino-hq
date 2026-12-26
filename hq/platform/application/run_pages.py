@@ -2,7 +2,7 @@
 shows for itself, how long it has run and the chain of the audit log it ran in."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
@@ -17,7 +17,7 @@ from .instance_rows import way
 from .labels import Listed
 from .linked import Linked
 from .moments import moment
-from .page_body import History, Readout, Section
+from .page_body import Body, History, Readout, Section
 from .pages import offered
 from .pieces import Partial
 from .playbook_about import reading_words
@@ -104,15 +104,38 @@ def _changes(host: str, lines: tuple[str, ...], *, named: bool) -> Section:
     and the rest says why."""
 
     wrote = MachinePreview(lines)
-    machine = Cell(parts=Listed(Cell.of(entity_link("machine", host))), fit=True) if named else Cell()
     around = Readout(wrote.around)
     if not (wrote.plays or wrote.recap):
-        return Section("Changes", (machine, around))
+        return Section("Changes", (_machine(host, named=named), around))
+    whole = (Section("Other output", around, folded=True), Section("Recap", Readout(wrote.recap), folded=True))
+    return _steps(host, wrote, *whole, named=named)
+
+
+def steps_changed(runs: Iterable[OperationRequest]) -> tuple[Section, ...]:
+    """The steps that change something or failed in what the first of ``runs``
+    whose playbook wrote any wrote, a section for each machine; the rest it
+    wrote is on that run's page (``changes``)."""
+
+    for run in runs:
+        written = run.hosts.exclude(preview="").order_by("host").values_list("host", "preview")
+        wrote = {host: MachinePreview(tuple(text.splitlines())) for host, text in written}
+        if wrote:
+            return tuple(_steps(host, each, named=len(wrote) > 1) for host, each in wrote.items() if each.plays)
+    return ()
+
+
+def _machine(host: str, *, named: bool) -> Cell:
+    return Cell(parts=Listed(Cell.of(entity_link("machine", host))), fit=True) if named else Cell()
+
+
+def _steps(host: str, wrote: MachinePreview, *also: Body, named: bool) -> Section:
+    """A row for each step of ``wrote`` that changes something on ``host`` or failed, then ``also``."""
+
     several = len(wrote.machines) > 1
     return Section(
         "Changes",
         (
-            machine,
+            _machine(host, named=named),
             DataTable(
                 "Changes",
                 (Field("Step"), Field("Outcome", kind="status")),
@@ -120,8 +143,7 @@ def _changes(host: str, lines: tuple[str, ...], *, named: bool) -> Section:
                 headed=False,
                 region={"empty": "No changes."},
             ),
-            Section("Other output", around, folded=True),
-            Section("Recap", Readout(wrote.recap), folded=True),
+            *also,
         ),
         counted=tuple(step for step in wrote.steps if step.changes),
     )

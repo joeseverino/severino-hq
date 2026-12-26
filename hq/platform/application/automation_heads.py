@@ -37,7 +37,7 @@ from .titled import Titled
 lazy from . import automation_adoption
 lazy from .action_links import Press
 lazy from .app_releases import APPLIES
-lazy from .app_update_approval import release_said
+lazy from .app_update_approval import carried_said, release_said
 lazy from .automation_adoption import operation_registry, scanned_files
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
@@ -109,6 +109,16 @@ class HeadWay:
             return handed(apply)
         manifest = None if isinstance(self.told, InSync) else self.manifest
         return release_of(manifest, self.head) if manifest is not None and self.head else {}
+
+    @cached_property
+    def commits(self) -> Mapping[str, Any]:
+        """The commits its apply brings to its preview's machines or takes
+        back there, as its approval binds them; {} until that passed with something to apply."""
+
+        preview, manifest = self.asked[0], self.manifest
+        if preview is None or manifest is None or not isinstance(self.told, Changes | NotTold):
+            return {}
+        return commits_applied(manifest, self.head, (preview.input or {}).get("hosts") or ())
 
     @cached_property
     def outdated(self) -> bool:
@@ -191,12 +201,13 @@ def _release(way: HeadWay) -> Read | None:
 
 
 def _carries(way: HeadWay) -> Carried | None:
-    """What its reader weighs before they approve it: the release its apply
-    goes on to, kept as approved once applied."""
+    """What its reader weighs before they approve it: the commits its apply
+    brings and the release it goes on to, kept as approved once applied."""
 
     if way.asked[1] is not None:
         return None
-    return Carried(weighed=tuple(Weighed.of(label, answer) for label, answer in release_said(way.release)))
+    said = (*carried_said(way.commits), *release_said(way.release))
+    return Carried(weighed=tuple(Weighed.of(label, answer) for label, answer in said))
 
 
 def _about(way: HeadWay) -> str:

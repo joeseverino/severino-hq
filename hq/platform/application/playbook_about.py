@@ -163,19 +163,24 @@ def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
     return CommandAbout(label="Playbook", facts=facts, sections=tuple(section for section in sections if section))
 
 
-# The most changes a card draws of those its preview names, before it counts the rest, which the run's page lists.
+# The most changes a card draws of those its preview names, before it counts the rest, which its workflow's page lists.
 _CHANGES_SHOWN: Final = 8
+
+
+def change_lines(run: OperationRequest) -> tuple[Cell, ...]:
+    """Each change the playbook of ``run`` names, a line each, as every page says it."""
+
+    return tuple(
+        Cell(lead, name=bool(said), parts=Listed(Cell(said) if said else None, join="spaced"))
+        for lead, said in named_changes(stated(run.result or {}))
+    )
 
 
 def _previewed(preview: OperationRequest) -> Fact:
     """What the preview a held run was asked from found: how many tasks
     change, by Ansible's count, then each change its playbook names."""
 
-    found, url = told(preview), run_url(str(preview.pk))
-    lines = [
-        Cell(lead, name=bool(said), parts=Listed(Cell(said) if said else None, join="spaced"))
-        for lead, said in named_changes(stated(preview.result or {}))
-    ]
+    found, url, lines = told(preview), run_url(str(preview.pk)), change_lines(preview)
     rest = len(lines) - _CHANGES_SHOWN
     more = (Linked(counted(rest, "more change", "more changes"), url),) if rest > 0 else ()
     return Fact("Preview", "" if isinstance(found, InSync) else found.said, (*lines[:_CHANGES_SHOWN], *more), url=url)

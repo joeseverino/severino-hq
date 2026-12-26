@@ -118,6 +118,16 @@ def named_changes(readings: Iterable[StatedReading]) -> tuple[tuple[Phrase, str]
     )
 
 
+def names_every_change(readings: Iterable[StatedReading]) -> bool:
+    """Whether each machine the recaps in ``readings`` tell of is in sync, or
+    ran to its end with what changes there named (``named_changes``)."""
+
+    return all(
+        (changed := _changed(record)) == 0 or (changed is not None and any(said for _lead, said in _named(record)))
+        for record in _recaps(readings)
+    )
+
+
 def would_change(machines: Collection[str], readings: Iterable[StatedReading]) -> InSync | Changes | NotTold:
     """What a passed preview of ``machines`` says would change, from the
     ``readings`` it stated. A recap may name a machine beyond them, which its

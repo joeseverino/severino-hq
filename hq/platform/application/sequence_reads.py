@@ -190,9 +190,12 @@ def addressed(address: str, reader: Principal) -> Addressed:
     drawn = partial(_row, reader)
     if (spec := named(name)) is not None:
         if row is None or row.ended_at is None:
-            if (found := spec.subject_of(own, reader)) is not None:
-                return _of_subject(spec, *found, partial(open_row, spec.name), drawn, reader)
-            row = newest(spec.name, own)
+            found = spec.subject_of(own, reader)
+            filed = spec.instance(*found) if found is not None else own
+            # A key its own work alone is filed under (``filed_as``) names that work once it ended too.
+            row = (open_row if found is not None and filed == found[0] else newest)(spec.name, filed)
+            if found is not None and (row is None or row.ended_at is None):
+                return _of_subject(spec, *found, lambda _filed: row, drawn, reader)
         if row is not None and (told := way(spec, row, reader)) is not None:
             return Addressed(spec, row.key, told, row, drawn(row.name))
     raise RecordNotFound(NO_WAY)

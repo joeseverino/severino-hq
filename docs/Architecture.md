@@ -1954,7 +1954,10 @@ that found nothing to change, that a newer one replaced, or whose playbook was
 adopted anew since is refused, wherever it is drawn or asked; one that could
 not tell is offered. The preview's page draws what each machine would change,
 and so does a held apply's, beside the commits it brings since the playbook
-last succeeded there (`automation_heads.commits_applied`).
+last succeeded there (`automation_heads.commits_applied`). The way's own page
+says the same at every step and once it ended (`workflow_pages`): each change
+the playbook names, from its newest run to state a `host.recap` (the preview,
+then the apply), or the steps that change something where it leaves one unnamed.
 
 The press approves the release of the commit's apps too, where the playbook sets
 up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file
