@@ -166,7 +166,8 @@ token or the host's shell holds (`declaring` in `record_needs.py`):
   to change.
 
 An agent publishes a service with one command, `service.publish`: the name, the
-port and, where there are several, the server. Each call waits for a person,
+port and, where there are several, the server. `service.remove` takes the name,
+and the site away. Each call waits for a person,
 who sees the lines it writes in git, and `workflows` reads each step it is at.
 
 It cannot approve its own held request, change capability policy, or pause

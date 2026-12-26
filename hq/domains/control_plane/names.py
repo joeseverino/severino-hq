@@ -11,6 +11,9 @@ from typing import Any
 # ``is_hostname`` tells the two apart.
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 HOSTNAME_PATTERN = rf"^{_LABEL}(?:\.{_LABEL})*\.?$"
+# One with a domain of its own, as a site is served at: no lone label, and no
+# address, whose last label is a number.
+FULL_HOSTNAME_PATTERN = rf"^(?:{_LABEL}\.)+[A-Za-z](?:[A-Za-z0-9-]{{0,61}}[A-Za-z0-9])?\.?$"
 HOSTNAME_LENGTH = 253
 # Where something answers: a DNS name or an address, an IPv6 one bare or in brackets.
 HOST_PATTERN = rf"^(?:{HOSTNAME_PATTERN[1:-1]}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+|\[[0-9A-Fa-f]*:[0-9A-Fa-f:.]+\])$"

@@ -12,14 +12,14 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import reduce
 from operator import or_
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 lazy from django.db.models import Q
 
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, ObservationSpec
 from hq.domains.control_plane.observations.join_keys import JOIN_KEYS, JoinKey, Keys, joins_by, keys_of, spelled
-from hq.domains.control_plane.provider_spec import expiry_phrase
+from hq.domains.control_plane.provider_spec import ProviderSpec, expiry_phrase
 from hq.domains.control_plane.providers import KIND_OF_RECORD, PROVIDERS, observed, record_spec, record_type
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_connections, refused_parts
 lazy from hq.domains.control_plane import models, provider_inventory
@@ -616,6 +616,23 @@ def stored_snapshots() -> Mapping[str, tuple[ProviderInventory, ...]]:
     """Every stored snapshot by kind, connected or not, from the same read."""
 
     return _stored()
+
+
+@projected
+def routes_read() -> tuple[tuple[ProviderSpec, dict[str, Any]], ...]:
+    """Each route in a proxy's own files, as its kind's settings say it, for a
+    kind HQ never holds a record of (``adoption_gap``): what an enabled record
+    says of any other. The last read stands where a newer one failed."""
+
+    held = ((PROVIDERS.get(kind), kind, snapshots) for kind, snapshots in _stored().items())
+    return tuple(
+        (provider, spec)
+        for provider, kind, snapshots in held
+        if provider is not None and provider.adoption_gap
+        for snapshot in snapshots
+        for record in snapshot.loaded
+        if (spec := record_spec(kind, record)) is not None
+    )
 
 
 def stored_snapshot(kind: str) -> ProviderInventory | None:

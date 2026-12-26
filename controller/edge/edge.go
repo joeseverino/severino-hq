@@ -1,6 +1,6 @@
 // Package edge is the receiver on a Caddy edge that HQ's controller deploys
-// certificates to and has load its sites over SSH, and the wire the two share: the
-// version, the operation names and the certificate bundle.
+// certificates to and has load its sites over SSH, and the wire the two share:
+// the version, the operation names and the certificate bundle.
 //
 // The receiver runs as root. The edge key's forced command is
 // deploy/targets/severino-hq-edge-dispatch, which hands the client's command
@@ -33,11 +33,12 @@
 //   - It asks GitHub over TLS, follows no redirect and reads no proxy from its
 //     environment. It asks each site of this machine's own Caddy, and verifies
 //     the certificate it is shown.
-//   - It writes only the two certificate files and the server's Caddyfile and sites.caddy, each put in place whole through
-//     atomicfile with its owner and mode set before the rename, and restores
-//     the previous contents when Caddy's reload fails or a site stops
-//     answering. Root owns each; the private key is also readable by the group
-//     a host gives its directory (keyAccess), and by no other account.
+//   - It writes only the two certificate files and the server's Caddyfile and
+//     sites.caddy, each put in place whole through atomicfile with its owner
+//     and mode set before the rename, and restores the previous contents when
+//     Caddy's reload fails or a site stops answering. Root owns each; the
+//     private key is also readable by the group a host gives its directory
+//     (keyAccess), and by no other account.
 //   - Besides what it installs it reads only whether the machine waits on a
 //     restart: the flag at RebootRequired and its package list, which are
 //     world-readable, through hostcore.ReadReboot.

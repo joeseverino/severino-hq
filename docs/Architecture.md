@@ -2197,9 +2197,11 @@ worker on the host. It says only that a run waits; the worker claims it over
 the bridge, so a forged or replayed ring starts a worker that finds nothing.
 A refused run, or an ask answered with a run already queued, rings nothing.
 
-A server's publish (`caddy.route:publish`) waits and holds its machine as a run
-does (`models.TAKES_ITS_TURN`), since a release of the server's apps locks the
-receiver out.
+A server's publish (`caddy.route:publish`) is in the same queue
+(`models.TAKES_ITS_TURN`), since a release of the server's apps locks the
+receiver out. It and a run wait for each other only where both change the
+machine: a preview, or a playbook that only reads, holds up no publish and
+waits for none.
 
 A queued run waits its turn (`automation_verdict.waits_its_turn`): while a
 claimed run, or one queued before it, shares its playbook or one of its

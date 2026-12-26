@@ -106,6 +106,16 @@ class ServiceHealthTests(TestCase):
         running("app", 8080, status="Up 2 hours (healthy)")
         says("Health check passing", "good")
 
+    def test_a_name_only_a_route_hq_reads_serves_is_a_service_on_its_container(self):
+        """Its route is in a server's own files, so no declaration of HQ's names it."""
+
+        route = {"connection_ref": "lab-1", "upstream": "198.51.100.10:8080", "domain": "git.example.com"}
+        store("caddy.route", dict(route, to_requested_host=False))
+        store("portainer.container", {"host": "lab-1", "name": "app", "ports": [8080], "state": "running"})
+        with projection_scope():
+            service = find_service("git.example.com")
+        self.assertEqual((service.origin.container, service.container.name), ("app", "app"))
+
     def test_a_health_read_from_an_out_of_date_reading_says_so_and_asserts_nothing_live(self):
         self.proxy(8080)
         store(

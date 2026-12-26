@@ -34392,11 +34392,7 @@
             "description": "One name, and where its server's Caddy forwards it.",
             "properties": {
               "hostname": {
-                "description": "The name it answers at.",
-                "maxLength": 253,
-                "minLength": 1,
-                "title": "Hostname",
-                "type": "string"
+                "$ref": "#/components/schemas/SiteName"
               },
               "note": {
                 "default": "",
@@ -34406,18 +34402,9 @@
                 "title": "Note",
                 "type": "string"
               },
-              "remove": {
-                "default": false,
-                "description": "Whether to stop serving the name, instead of putting it there.",
-                "title": "Remove",
-                "type": "boolean"
-              },
               "server": {
-                "default": "",
-                "description": "The machine whose Caddy serves it. By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
-                "maxLength": 100,
-                "title": "Server",
-                "type": "string"
+                "$ref": "#/components/schemas/SiteServer",
+                "default": ""
               },
               "snippet": {
                 "default": "app",
@@ -34428,16 +34415,16 @@
                 "type": "string"
               },
               "upstream": {
-                "default": "",
-                "description": "The port on that server it forwards to. Or `container:port`, where that server's Caddy runs in a container beside it. Required unless `remove`.",
+                "description": "The port on that server it forwards to. Or `container:port`, where that server's Caddy runs in a container beside it.",
                 "maxLength": 120,
-                "pattern": "^$|^([a-z0-9-]+:)?[1-9][0-9]{1,4}$",
+                "pattern": "^([a-z0-9-]+:)?[1-9][0-9]{1,4}$",
                 "title": "Port",
                 "type": "string"
               }
             },
             "required": [
-              "hostname"
+              "hostname",
+              "upstream"
             ],
             "type": "object"
           }
@@ -34611,6 +34598,39 @@
         "required": [
           "ok",
           "data"
+        ],
+        "type": "object"
+      },
+      "ServiceRemoveRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "One name its server's Caddy is to serve no more.",
+            "properties": {
+              "hostname": {
+                "$ref": "#/components/schemas/SiteName"
+              },
+              "server": {
+                "$ref": "#/components/schemas/SiteServer",
+                "default": ""
+              }
+            },
+            "required": [
+              "hostname"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
         ],
         "type": "object"
       },
@@ -35025,6 +35045,22 @@
       },
       "Since": {
         "description": "When the matter began, an ISO 8601 date-time, where its source knows; empty when it does not.",
+        "type": "string"
+      },
+      "SiteName": {
+        "description": "The name it answers at.",
+        "examples": [
+          "app.example.com"
+        ],
+        "maxLength": 253,
+        "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
+        "title": "Hostname",
+        "type": "string"
+      },
+      "SiteServer": {
+        "description": "The machine whose Caddy serves it. By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
+        "maxLength": 100,
+        "title": "Server",
         "type": "string"
       },
       "Slug": {
@@ -44840,7 +44876,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/CommandAnswerSuccess"
+            "$ref": "#/components/responses/OperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -44896,7 +44932,7 @@
     },
     "/api/v2/capabilities/service.publish/": {
       "post": {
-        "description": "Serve a name on a machine whose Caddy takes its sites from a repository, or stop serving it.",
+        "description": "Serve a name on a machine whose Caddy takes its sites from a repository.",
         "operationId": "servicePublishV2",
         "parameters": [
           {
@@ -44966,6 +45002,81 @@
           "hq.sites"
         ],
         "x-hq-capability": "service.publish",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
+    "/api/v2/capabilities/service.remove/": {
+      "post": {
+        "description": "Stop serving a name on a machine whose Caddy takes its sites from a repository.",
+        "operationId": "serviceRemoveV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Remove a service",
+        "tags": [
+          "hq.sites"
+        ],
+        "x-hq-capability": "service.remove",
         "x-hq-effect": "infrastructure_change"
       }
     },
@@ -45504,6 +45615,7 @@
                 "report.year_summary.export",
                 "service.caddyfile.approve",
                 "service.publish",
+                "service.remove",
                 "service.sites.apply",
                 "tailnet.policy.loopback_ports.remove",
                 "tailnet.policy.remove_empty_groups",

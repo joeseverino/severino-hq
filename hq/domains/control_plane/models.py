@@ -655,8 +655,8 @@ class OperationRequest(TimestampedModel):
         super().save(*args, **kwargs)
 
 
-# The work that has a machine to itself: a playbook's run, and a server's
-# publish, which a release of its apps would lock out.
+# The work that waits for its turn on a machine: a playbook's run, and a
+# server's publish, which a release of its apps would lock out.
 TAKES_ITS_TURN = (OperationRequest.Action.RUN, OperationRequest.Action.PUBLISH)
 
 

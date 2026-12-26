@@ -1164,13 +1164,13 @@ then takes the change out of git by a merge that says why.
 With no change named, the action brings the edge to what the default branch
 holds. HQ asks for that once a push moved the server's folder from the one the
 server last ruled on (its git tree), so a folder the server refused is asked
-for again only when it moves again. A publish takes its turn on the machine, so
-one asked while a playbook runs there starts as that ends
+for again only when it moves again. A publish asked while a playbook changes the
+machine starts as that run ends; a preview or a read holds it up for nothing
 ([turns](Architecture.md#previewing-a-run)).
 
 Such a merge needs a repository HQ's update plan names, and a ruleset that lets
 the GitHub App merge a pull request of its own. A required check is fine where
-its workflow skips HQ's own site branches (`hq/sites/`): GitHub counts a
+its workflow skips HQ's own site branches (`hq/sites/<machine>/…`): GitHub counts a
 skipped check as passed, and HQ asks again for 30 seconds while GitHub has yet
 to register it. A merge GitHub still refuses then is closed, and the run says
 GitHub's reason.

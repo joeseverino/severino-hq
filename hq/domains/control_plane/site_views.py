@@ -6,6 +6,7 @@ from functools import cached_property
 from typing import Any, cast, override
 
 from django import forms
+from django.core.validators import RegexValidator
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import FormView
@@ -16,7 +17,7 @@ from hq.platform.application.instances import started
 from hq.platform.application.machines import containers_by_host
 from hq.platform.application.page_body import Change, Empty, Form, Notice, Section
 from hq.platform.application.pages import PageMixin
-from hq.platform.application.record_errors import PolicyError
+from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.routes import reverse
 from hq.platform.application.site_publish import (
     CHANGE,
@@ -27,7 +28,7 @@ from hq.platform.application.site_publish import (
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from .forms import ServiceStartForm
-from .names import normalized_hostname
+from .names import FULL_HOSTNAME_PATTERN, normalized_hostname
 from .provider_adapters.caddy import NOTE, SITE_UPSTREAM
 
 # The choice of an app HQ does not see, which asks for its server and port.
@@ -69,6 +70,8 @@ class SiteForm(ServiceStartForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         doors = front_doors().values()
+        named = RegexValidator(FULL_HOSTNAME_PATTERN, "Enter a hostname, like app.example.com.")
+        self.fields["hostname"].validators.append(named)
         apps = [choice for door in doors for choice in _apps(door).items()]
         app, server = (cast(forms.ChoiceField, self.fields[name]) for name in ("app", "server"))
         app.choices = [("", "Choose an app"), *apps, (OTHER, "Another app")]
@@ -175,7 +178,7 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
             return Section("Change", Empty("Nothing to write yet."), asks=True)
         try:
             publish = planned(PublishCommand(**asked.sends))
-        except PolicyError as refused:
+        except HostRefusal as refused:
             return Section("Change", Notice("Not possible", str(refused)), asks=True)
         shown = compare(publish.written(publish.was), publish.written(publish.now), label="")
         return Section("Change", Change(shown), aside=f"{publish.door.repository} · {publish.door.file}", asks=True)
@@ -197,12 +200,12 @@ class SitePress(CommandPress):
     again, a server's load and its Caddyfile's approval."""
 
     success_url_name = "control_plane:services"
-    variants: tuple[str, ...] = ()
+    variants: tuple[str, ...] = ("",)
 
     @property
     @override
     def runs(self):
-        return tuple((self.submits, variant) for variant in self.variants) or (self.submits,)
+        return tuple((self.submits, variant) if variant else self.submits for variant in self.variants)
 
     @override
     def went_to(self, answer: Mapping[str, Any]) -> str:

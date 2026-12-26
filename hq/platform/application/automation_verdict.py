@@ -23,6 +23,7 @@ lazy from hq.domains.control_plane.models import (
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
 from .checks import Need
+from .effects import Effect
 from .host_recap import Changes, InSync, NotTold, would_change
 from .projection import projected
 from .record_errors import PolicyError, worded
@@ -134,18 +135,29 @@ def behind(run: OperationRequest) -> str:
     return say(t"Runs after “{Quoted(run.title)}” on {machines}.")
 
 
+def _changes_its_machines() -> Q:
+    """A publish, and a run that is no preview of a playbook that changes something."""
+
+    changing = Q(resource__spec__effect__in=[each.value for each in Effect if each.changes])
+    return Q(action=OperationRequest.Action.PUBLISH) | (changing & ~Q(input__has_key=CHECK))
+
+
 def _ahead(stopped: Q) -> QuerySet[OperationRequest]:
     """The runs the outer queued run waits for: each that shares its playbook
     or a machine, claimed or asked before it. An older one that waits counts,
     or later runs would pass a run of several machines for ever; one whose
-    asker is ``stopped`` does not, since nothing says when it runs."""
+    asker is ``stopped`` does not, since nothing says when it runs. A server's
+    publish and a run wait for each other only where both change the machine."""
 
     # Two levels out is the run that waits. One is the run ahead, which shares its own machines with itself.
     mine = OperationHost.objects.filter(operation=OuterRef(OuterRef("pk"))).values("host")
     shares = Q(resource=OuterRef("resource")) | Q(hosts__host__in=mine)
     older = Q(created_at__lt=OuterRef("created_at")) | Q(created_at=OuterRef("created_at"), pk__lt=OuterRef("pk"))
     ahead = Q(state=OperationState.CLAIMED) | (Q(state=OperationState.QUEUED) & older & ~stopped)
-    return OperationRequest.objects.filter(shares, ahead, action__in=TAKES_ITS_TURN).exclude(pk=OuterRef("pk"))
+    changes = _changes_its_machines()
+    waits = OperationRequest.objects.filter(changes, pk=OuterRef(OuterRef("pk")))
+    clash = Q(action=OuterRef("action")) | (changes & Q(Exists(waits)))
+    return OperationRequest.objects.filter(shares, ahead, clash, action__in=TAKES_ITS_TURN).exclude(pk=OuterRef("pk"))
 
 
 def run_overtaken(operation: OperationRequest) -> str:

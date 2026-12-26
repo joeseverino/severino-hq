@@ -10,14 +10,14 @@ site answers, and goes before the site does."""
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
-from typing import TYPE_CHECKING, Annotated, Any, Final
+from typing import Annotated, Any, Final
 
 from django.db import transaction
 from django.db.models import QuerySet
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from hq.domains.control_plane.models import OperationRequest
-from hq.domains.control_plane.names import HOSTNAME_LENGTH, is_hostname, normalized_hostname
+from hq.domains.control_plane.names import FULL_HOSTNAME_PATTERN, HOSTNAME_LENGTH, normalized_hostname
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters.caddy import (
     NOTE,
@@ -30,12 +30,12 @@ lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.platform.core.attribution import hqs_own, own_operation
 
 from .approval_subjects import Change, Declaration, every_call
-from .command_fields import Describe, RequiredText
+from .command_fields import Describe
 from .command_target import Addressed
 from .effects import Effect
 from .front_doors import NAME_KIND, PLAIN, ROUTE_KIND, FrontDoor, Site, answer_for, door_of, front_doors
 from .integration_specs import CapabilitySpec
-from .record_errors import PolicyError
+from .record_errors import PolicyError, RecordNotFound
 from .references import Kind
 from .resource_operations import (
     ACTION_CAPABILITY,
@@ -57,44 +57,59 @@ lazy from .infrastructure import enabled_resources, save_carried
 lazy from .instance_rows import Carried, Move, Place, named_by
 lazy from .labels import short_commit
 lazy from .sequence_steps import Flow
-
-if TYPE_CHECKING:
-    from .site_flow import Publishing
+lazy from .site_work import Publishing
 
 # The workflow each is a step of (``site_flow``), by its name.
 WORKFLOW: Final = "site"
 PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
 # Its presses beside the form's own, by the words each says.
-CHANGE, REMOVE, UNDO, AGAIN = "change", "remove", "undo", "again"
+CHANGE, UNDO, AGAIN = "change", "undo", "again"
+# The capability that takes a site away.
+REMOVE: Final = "service.remove"
 # The capability that lets a server load a Caddyfile that changed.
 APPROVE: Final = "service.caddyfile.approve"
 # The capability that has a server load what its repository holds.
 LOAD: Final = "service.sites.apply"
 
 
+type SiteName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=HOSTNAME_LENGTH, pattern=FULL_HOSTNAME_PATTERN),
+    Field(title="Hostname"),
+    Describe("The name it answers at.", examples=("app.example.com",)),
+]
+type SiteServer = Annotated[
+    str,
+    Field(max_length=100, title="Server"),
+    Describe(
+        "The machine whose Caddy serves it.",
+        api="By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
+    ),
+]
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveSiteCommand:
+    """One name its server's Caddy is to serve no more."""
+
+    hostname: SiteName
+    server: SiteServer = ""
+
+
 @dataclass(frozen=True, slots=True)
 class PublishCommand:
     """One name, and where its server's Caddy forwards it."""
 
-    hostname: Annotated[
-        RequiredText, Field(max_length=HOSTNAME_LENGTH, title="Hostname"), Describe("The name it answers at.")
-    ]
-    server: Annotated[
-        str,
-        Field(max_length=100, title="Server"),
-        Describe(
-            "The machine whose Caddy serves it.",
-            api="By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
-        ),
-    ] = ""
+    hostname: SiteName
     upstream: Annotated[
         str,
-        Field(max_length=120, pattern=rf"^$|{SITE_UPSTREAM}", title="Port"),
+        Field(max_length=120, pattern=SITE_UPSTREAM, title="Port"),
         Describe(
             "The port on that server it forwards to.",
-            api="Or `container:port`, where that server's Caddy runs in a container beside it. Required unless `remove`.",
+            api="Or `container:port`, where that server's Caddy runs in a container beside it.",
         ),
-    ] = ""
+    ]
+    server: SiteServer = ""
     snippet: Annotated[
         str,
         Field(max_length=40, pattern=SNIPPET, title="Snippet"),
@@ -108,9 +123,6 @@ class PublishCommand:
         Field(max_length=200, pattern=NOTE, title="Note"),
         Describe("Kept above its line in git.", api="Empty removes the note there."),
     ] = ""
-    remove: Annotated[
-        bool, Field(title="Remove"), Describe("Whether to stop serving the name, instead of putting it there.")
-    ] = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,12 +198,12 @@ class Publish:
         return Flow(WORKFLOW, self.name, Carried(names=self.names, moves=(move,), on=on))
 
 
-def _server(command: PublishCommand, name: str) -> FrontDoor:
+def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> FrontDoor:
     doors = front_doors()
+    if not doors or (command.server and command.server not in doors):
+        raise RecordNotFound("No repository holds a folder of that server.")
     if command.server:
-        if (door := doors.get(command.server)) is None:
-            raise PolicyError("That server takes its sites from no repository HQ reads.")
-        return door
+        return doors[command.server]
     if (door := door_of(name)) is not None:
         return door
     if len(doors) != 1:
@@ -199,31 +211,27 @@ def _server(command: PublishCommand, name: str) -> FrontDoor:
     return next(iter(doors.values()))
 
 
-def planned(command: PublishCommand) -> Publish:
+def planned(command: PublishCommand | RemoveSiteCommand) -> Publish:
     """What ``command`` would write, or why it cannot be written."""
 
     name = normalized_hostname(command.hostname)
-    if not is_hostname(name) or "." not in name:
-        raise PolicyError("Enter a hostname, like app.example.com.")
     door = _server(command, name)
     was = door.site(name)
-    if command.remove:
+    if isinstance(command, RemoveSiteCommand):
         if was is None:
-            raise PolicyError("No line of its server's file serves that name.")
+            raise RecordNotFound("No line of its server's file serves that name.")
         return Publish(name, door, was, None)
-    if not command.upstream:
-        raise PolicyError("Name the port it forwards to.")
     if (elsewhere := door_of(name)) is not None and elsewhere.server != door.server:
         raise PolicyError("Another server serves that name. Remove it there first.")
     if door.serves_apart(name):
         raise PolicyError("That server's Caddyfile serves that name already.")
     if command.snippet not in door.snippets:
-        raise PolicyError("That server's Caddyfile has no snippet of that name.")
+        raise RecordNotFound("That server's Caddyfile has no snippet of that name.")
     now = Site(name, command.snippet, command.upstream, command.note.strip())
     return Publish(name, door, was, now, answer_for(name, door))
 
 
-def _change(command: PublishCommand | None, _current: object) -> Change | None:
+def _change(command: PublishCommand | RemoveSiteCommand | None, _current: object) -> Change | None:
     if command is None:
         return None
     publish = planned(command)
@@ -239,7 +247,7 @@ def _change(command: PublishCommand | None, _current: object) -> Change | None:
 
 
 @transaction.atomic
-def publish_site(command: PublishCommand, *, consented: Consented) -> OperationAsked:
+def publish_site(command: PublishCommand | RemoveSiteCommand, *, consented: Consented) -> OperationAsked:
     """Take the name away, where a removal has one HQ wrote, else have the
     controller change the line and the server serve it."""
 
@@ -476,7 +484,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             PUBLISH,
-            "Serve a name on a machine whose Caddy takes its sites from a repository, or stop serving it.",
+            "Serve a name on a machine whose Caddy takes its sites from a repository.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             PublishCommand,
@@ -486,14 +494,33 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             subject_resource="services",
             label="Publish a service",
             verb="Publish",
-            variants=((CHANGE, "Change"), (REMOVE, "Remove"), (UNDO, "Undo"), (AGAIN, "Publish again")),
+            variants=((CHANGE, "Change"), (UNDO, "Undo"), (AGAIN, "Publish again")),
             wants="publish a service",
             execution_notes=(
                 "Change the name's one line in the server's file, commit it, open a pull request and merge it at once.",
                 "Have the server load it and ask each of its sites. One that stops answering puts the change back.",
                 "Write its name in AdGuard Home once it answers, where HQ writes names in its domain.",
-                "Take the name away first, for a removal.",
                 "Undo sends the lines as they were.",
+            ),
+            tools=("github_app", "ssh", "adguard"),
+        ),
+        CapabilitySpec(
+            REMOVE,
+            "Stop serving a name on a machine whose Caddy takes its sites from a repository.",
+            Effect.INFRASTRUCTURE_CHANGE,
+            Capability.MANAGE_INFRASTRUCTURE,
+            RemoveSiteCommand,
+            publish_site,
+            change=_change,
+            waits=every_call,
+            subject_resource="services",
+            label="Remove a service",
+            verb="Remove",
+            variants=((UNDO, "Undo"), (AGAIN, "Remove again")),
+            wants="remove a service",
+            execution_notes=(
+                "Take its name out of AdGuard Home first, where HQ wrote it there.",
+                "Take its line out of the server's file, merge that at once and have the server load it.",
             ),
             tools=("github_app", "ssh", "adguard"),
         ),

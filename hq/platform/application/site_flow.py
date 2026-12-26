@@ -6,11 +6,10 @@ report says it once it ended (``CaddyPublishStatus``), so the one under way is
 the first it has not said."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
-from functools import cached_property
 from itertools import takewhile
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
@@ -22,101 +21,17 @@ from .front_doors import Site, front_doors
 from .moments import moment
 from .sequence_steps import PERSON, Step
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
-from .site_publish import AGAIN, APPROVE, LOAD, PUBLISH, UNDO, WORKFLOW, approving, name_gone, site_answers
+from .site_publish import AGAIN, APPROVE, LOAD, PUBLISH, REMOVE, UNDO, WORKFLOW, approving, name_gone, site_answers
+from .site_work import ORDER, WAITS, Publishing, status_of
 from .ui import counted
-lazy from .instance_rows import carried
 lazy from .resource_operations import refusal
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import WorkflowInstance
 
-WAITS: Final = "waits_for_approval"
-# What the controller's action goes through, in order, by its status.
-_WRITTEN, _MERGED, _SERVED, _ANSWERED = _ORDER = ("written", "merged", "served", "answered")
-# The step each refusal stopped at, where that is not the first it did not reach.
-_STOPPED = {"moved": _MERGED, "not_merged": _MERGED}
-
-
-@dataclass(frozen=True)
-class Publishing:
-    """One change of one site, as the work filed in its instance says it."""
-
-    filed: Filed
-
-    @cached_property
-    def names(self) -> Mapping[str, str]:
-        return carried(self.filed.row).names if self.filed.row is not None else {}
-
-    @property
-    def removes(self) -> bool:
-        return bool(self.names.get("was")) and not self.names.get("now")
-
-    @property
-    def loads(self) -> bool:
-        """Whether it brings a server to what git holds and changes nothing there."""
-
-        return not self.names.get("now") and not self.names.get("was")
-
-    @property
-    def caddyfile(self) -> tuple[str, str]:
-        """The Caddyfile that waits: as the server last served it, and as the commit holds it."""
-
-        said = _status(self.work).get("caddyfile") or {}
-        return str(said.get("was") or ""), str(said.get("now") or "")
-
-    def _of(self, *actions: str) -> tuple[OperationRequest, ...]:
-        return tuple(run for run in self.filed.runs if run.action in actions)
-
-    @cached_property
-    def publishes(self) -> tuple[OperationRequest, ...]:
-        """Each time the controller was asked, newest first."""
-
-        return self._of(OperationRequest.Action.PUBLISH)
-
-    @property
-    def work(self) -> OperationRequest | None:
-        return next(iter(self.publishes), None)
-
-    @property
-    def name_work(self) -> OperationRequest | None:
-        return next(iter(self._of(OperationRequest.Action.RECONCILE, OperationRequest.Action.DELETE)), None)
-
-    def reached(self, at: str) -> Mapping[str, Any] | None:
-        """What the newest ask that got to ``at`` said of it."""
-
-        return next((said for each in self.publishes if (said := _status(each).get(at))), None)
-
-    @property
-    def refused(self) -> str:
-        return str(_status(self.work).get("refused") or "") if self.work is not None else ""
-
-    @property
-    def waits_for(self) -> str:
-        """The commit whose Caddyfile the server waits to be let load; "" for none."""
-
-        return str(_status(self.work).get("waits_for") or "") if self.work is not None else ""
-
-    @cached_property
-    def stopped_at(self) -> str:
-        """The step it failed at, "" while it has not."""
-
-        work = self.work
-        if work is None or work.state != OperationRequest.State.FAILED or self.refused == WAITS:
-            return ""
-        if self.refused == "server":
-            return _ANSWERED if self.reached(_ANSWERED) else _SERVED
-        return _STOPPED.get(self.refused) or next((at for at in _ORDER if not self.reached(at)), _ANSWERED)
-
-    @property
-    def put_back(self) -> Mapping[str, Any] | None:
-        return _status(self.work).get("put_back") if self.work is not None else None
-
-
-def _status(work: OperationRequest | None) -> Mapping[str, Any]:
-    if work is None:
-        return {}
-    return (work.lease.status if work.lease else (work.result or {}).get("status")) or {}
+# In order, by the controller's status.
+_WRITTEN, _MERGED, _SERVED, _ANSWERED = ORDER
 
 
 def _reads(at: str, tells: Callable[[Publishing, Mapping[str, Any]], Read]) -> Callable[[Publishing], Read | None]:
@@ -137,7 +52,7 @@ def _reads(at: str, tells: Callable[[Publishing, Mapping[str, Any]], Read]) -> C
         if work is None or publishing.refused == WAITS:
             return Read(Standing(IDLE))
         # A server brought to a commit changes nothing in git first.
-        through = _ORDER if (work.input or {}).get("change") else _ORDER[2:]
+        through = ORDER if (work.input or {}).get("change") else ORDER[2:]
         if work.completed_at is not None or at not in through:
             return None
         if at != next(each for each in through if not publishing.reached(each)):
@@ -162,11 +77,11 @@ def _timed(read: Read, began: datetime | None) -> Read:
 def _began(publishing: Publishing, at: str) -> datetime | None:
     """When the step ``at`` began: as the one before it ended in the same ask, else as that was taken up."""
 
-    ask = next((each for each in publishing.publishes if _status(each).get(at)), None)
+    ask = next((each for each in publishing.publishes if status_of(each).get(at)), None)
     if ask is None:
         return None
-    said = _status(ask)
-    before = (moment(said[each]["at"]) for each in takewhile(lambda each: each != at, _ORDER) if said.get(each))
+    said = status_of(ask)
+    before = (moment(said[each]["at"]) for each in takewhile(lambda each: each != at, ORDER) if said.get(each))
     return max(filter(None, (ask.claimed_at, *before)), default=None)
 
 
@@ -257,14 +172,13 @@ def _once_ended(row: WorkflowInstance) -> Press | None:
     return putting(row.key, door.server, now, AGAIN) if publishing.put_back is None and held in (was, now) else None
 
 
-def putting(name: str, server: str, site: Site | None, variant: str) -> Press:
+def putting(name: str, server: str, site: Site | None, variant: str = "") -> Press:
     """The press that leaves ``name`` as ``site`` has it, or serves it no more."""
 
     sends = {"hostname": name, "server": server}
     if site is None:
-        sends["remove"] = "on"
-    else:
-        sends |= {"upstream": site.upstream, "snippet": site.snippet, "note": site.note}
+        return Press(REMOVE, variant=variant, sends=sends)
+    sends |= {"upstream": site.upstream, "snippet": site.snippet, "note": site.note}
     return Press(PUBLISH, variant=variant, sends=sends)
 
 

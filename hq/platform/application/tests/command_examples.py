@@ -59,7 +59,7 @@ from ..inventory_testing import store
 from ..report_testing import certificate_served
 from ..resource_operations import ACTION_CAPABILITY
 from ..security import Capability, Principal, agent_subject, mcp_principal, web_principal
-from ..site_publish import APPROVE, LOAD, PUBLISH
+from ..site_publish import APPROVE, LOAD, PUBLISH, REMOVE
 from ..tailnet import POLICY_KIND
 from ..uploads import proxy_body_mib
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
@@ -442,6 +442,16 @@ def front_door() -> dict[str, str]:
     return {"server": EDGE}
 
 
+def site_served() -> dict[str, str]:
+    """A site there that a line in git holds."""
+
+    front_door()
+    site = {"name": site_steps.SITE, "snippet": "app", "upstream": "3001", "note": ""}
+    door = {"server": EDGE, "tree": "a" * 40, "snippets": ["app"], "sites": [site]}
+    github(repository="example/homelab", front_doors=[door])
+    return {"hostname": site_steps.SITE}
+
+
 def caddyfile_waits() -> dict[str, str]:
     """A site published there, whose server waits on the Caddyfile merged with it."""
 
@@ -688,6 +698,7 @@ EXAMPLES = (
         payload={"hostname": site_steps.SITE, "upstream": "3001"},
         breaks={},
     ),
+    CommandExample(command=REMOVE, kept=site_served, breaks={}),
     CommandExample(command=LOAD, kept=front_door, breaks={MISSING: gone(Project)}),
     CommandExample(command=APPROVE, kept=caddyfile_waits, breaks={MISSING: gone(OperationRequest)}),
     CommandExample(

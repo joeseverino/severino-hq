@@ -1,13 +1,10 @@
 """A site's change in the one order that keeps its name from leading nowhere,
 and a Caddyfile's approval bound to the commit that was read."""
 
-from datetime import timedelta
-from functools import partial
-
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import OperationHost, OperationLease, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors, site_steps
@@ -15,7 +12,6 @@ from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.example_estate.testing import sign_in
 from hq.platform.core.example_estate.work import APPS
 
-from ..controller import claim_next_operation
 from ..plugin_testing import form_keyed
 from ..security import internal_principal
 from ..site_flow import SITE
@@ -79,25 +75,6 @@ class SitePublishTests(TestCase):
             self.assertEqual(moved("b" * 40), load)
             doors.settled(_LOAD, {"folder": "b" * 40, "refused": "server"}, refused="It does not adapt.")
             self.assertEqual((moved("b" * 40), moved("c" * 40)), ([], load))
-
-    def test_a_publish_waits_for_a_run_on_its_server(self):
-        """A release holds the server's lock for minutes, and nothing is the matter with a site asked for then."""
-
-        with seeds.built("site-waits"):
-            ((_key, site),) = SITE.now().items()
-            ask_again((site.names["connection_ref"],))
-            run = OperationRequest.objects.filter(action=OperationRequest.Action.RUN).latest("created_at")
-            lease = OperationLease.objects.create(expires_at=timezone.now() + timedelta(minutes=9))
-            under_way = {"state": OperationRequest.State.CLAIMED, "completed_at": None, "lease": lease}
-            ended = {name: getattr(run, name) for name in under_way}
-            OperationRequest.objects.filter(pk=run.pk).update(**under_way)
-            OperationHost.objects.get_or_create(operation=run, host=site.names["server"])
-            claimed = partial(claim_next_operation, "example-controller", capabilities=(_LOAD,))
-            self.assertIsNone(claimed()["operation"])
-            ((_key, site),) = SITE.now().items()
-            self.assertIn(f"on {site.names['server']}", next(s for s in SITE.of(site).steps if s.live).standing.note)
-            OperationRequest.objects.filter(pk=run.pk).update(**ended)
-            self.assertIsNotNone(claimed()["operation"])
 
     def test_a_release_that_brought_the_caddyfile_ends_its_wait(self):
         with seeds.built("site-waits"):

@@ -82,8 +82,13 @@ urlpatterns = [
     path("services/publish/", site_views.SitePublishView.as_view(), name="site_publish"),
     path(
         "services/publish/again/",
-        site_views.SitePress.as_view(submits=PUBLISH, variants=(REMOVE, UNDO, AGAIN)),
+        site_views.SitePress.as_view(submits=PUBLISH, variants=(UNDO, AGAIN)),
         name="site_press",
+    ),
+    path(
+        "services/remove/",
+        site_views.SitePress.as_view(submits=REMOVE, variants=("", UNDO, AGAIN)),
+        name="site_remove",
     ),
     path("services/sites/<str:server>/load/", site_views.SitePress.as_view(submits=LOAD), name="sites_load"),
     path(

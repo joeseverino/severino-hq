@@ -38,7 +38,7 @@ lazy from .answers.machine import MachineRecord, MachineRow
 lazy from .connections.lifecycle import WORKING, Lifecycle, connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import entity_link
-lazy from .facts import Subject, emptied_through, kept_by, sightings
+lazy from .facts import Subject, emptied_through, kept_by, routes_read, sightings
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
 lazy from .reach import network_of
@@ -570,15 +570,15 @@ def served_by() -> dict[tuple[str, str], Serving]:
     proxies = _proxies_at_logins()
     through: dict[tuple[str, str], dict[str, set[str]]] = {}
     # The shared read of every enabled declaration, not a query of its own.
-    for resource in enabled_resources():
-        provider = PROVIDERS.get(resource.kind)
+    declared = ((PROVIDERS.get(resource.kind), resource.spec) for resource in enabled_resources())
+    for provider, spec in (*declared, *routes_read()):
         if provider is None or provider.hostnames is None or provider.facet not in PASSES_THROUGH:
             continue
-        ref = _held_through(resource.spec, provider)
+        ref = _held_through(spec, provider)
         holder = holders.get(ref) or (proxies.get(ref) if provider.facet == "proxy" else None)
         if holder is None:
             continue
-        if found := read_spec(resource.kind, resource.spec, provider.hostnames):
+        if found := read_spec(provider.kind, spec, provider.hostnames):
             hostnames = {name for name in map(normalized_hostname, found) if name}
             through.setdefault(holder, {}).setdefault(PASSES_THROUGH[provider.facet], set()).update(hostnames)
     return {

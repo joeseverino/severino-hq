@@ -45,7 +45,7 @@ from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
 from hq.platform.application.site_flow import putting
-from hq.platform.application.site_publish import CHANGE, PUBLISH, REMOVE
+from hq.platform.application.site_publish import CHANGE, PUBLISH
 from hq.platform.application.tables import Cell, DataTable, Fact
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
@@ -54,7 +54,7 @@ lazy from hq.platform.application.page_relations import for_service, relations
 from .forms import ServiceStartForm
 from .models import ManagedResource
 from .observations.portainer import CONTAINER_KIND
-from .providers import service_facets
+from .providers import PROVIDERS, service_facets
 from .service_tables import aliases_table, missing_part, parts_table, services_table, summary_fact, unmanaged_table
 from .views import verb_action
 
@@ -132,7 +132,7 @@ class ServiceListView(PageMixin, TemplateView):
         rows = [
             # A name read through a connection that manages can be taken under
             # HQ's management from its row; one only observed cannot, and one
-            # with a line in git is managed there.
+            # HQ never holds a record of is a service already.
             (
                 service,
                 ()
@@ -140,7 +140,7 @@ class ServiceListView(PageMixin, TemplateView):
                 else tuple(filter(None, (PageAction.of(Press(ADOPT_SERVICE, service.hostname)),))),
             )
             for service in unmanaged_services()
-            if not (service.observed_only and door_of(service.hostname))
+            if any(not PROVIDERS[item.kind].adoption_gap for item in service.items)
         ]
         return Section(
             "Unmanaged names",
@@ -215,7 +215,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             name = self.service.hostname
             actions += (
                 PageAction.of(Press(PUBLISH, given={"hostname": name}, variant=CHANGE)),
-                PageAction.of(putting(name, door.server, None, REMOVE)),
+                PageAction.of(putting(name, door.server, None)),
             )
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
