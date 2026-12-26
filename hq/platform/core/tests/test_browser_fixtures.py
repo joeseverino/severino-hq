@@ -339,7 +339,7 @@ PAGES = {
     "findings": (lambda: reverse("control_plane:findings"), ExitStack),
     "containers": (lambda: reverse("control_plane:containers"), ExitStack),
     "container": (lambda: reverse("control_plane:detail", kwargs={"key": "crowded-frontend"}), ExitStack),
-    "resource": (lambda: reverse("control_plane:detail", kwargs={"key": "hq-proxy"}), ExitStack),
+    "resource": (lambda: reverse("control_plane:detail", kwargs={"key": "crowded-wildcard"}), ExitStack),
     "action-items": (lambda: reverse("action_items"), ExitStack),
     "projects": (lambda: reverse("projects:list"), ExitStack),
     # A command that changes infrastructure, so the page carries its consent
