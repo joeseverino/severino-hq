@@ -893,13 +893,19 @@ LOGGING = {
             "formatter": "json",
             "level": SEVERINO_LOG_LEVEL,
         },
+        "host": {"class": "logging.StreamHandler", "formatter": "json"},
         # Each error a request logs with its traceback, kept in HQ by its request id.
         "server_errors": {"()": "hq.platform.core.server_errors.ServerErrorHandler"},
     },
     "root": {"handlers": ["console", "server_errors"], "level": _LOGGED_LEVEL},
-    # Every logger takes the root's level but Django's, which its own
-    # default logging sets to INFO.
-    "loggers": {"django": {"level": _LOGGED_LEVEL}},
+    "loggers": {
+        # Every logger takes the root's level but Django's, which its own
+        # default logging sets to INFO.
+        "django": {"level": _LOGGED_LEVEL},
+        # What the host program waits to read (controller/host/run.go,
+        # awaitSaid), said however little else is.
+        "severino.host": {"handlers": ["host"], "level": "INFO", "propagate": False},
+    },
 }
 
 

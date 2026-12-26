@@ -40,7 +40,7 @@ lazy from hq.platform.application.role_choices import Role
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core import redirects, revisions
 
-logger = logging.getLogger("severino.ahead")
+host = logging.getLogger("severino.host")
 
 # How long the walk's session could sign a request in, were the process to end before it deletes it.
 LASTS = timedelta(minutes=5)
@@ -104,8 +104,9 @@ def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
                     visits(client, page)
                 visited += 1
     except _NoOperator:
-        logger.info("ahead.first_visits_no_operator")
-    logger.info("ahead.first_visits pages=%d ms=%d", visited, (time.monotonic() - started) * 1000)
+        host.info("ahead.first_visits_no_operator")
+    finally:
+        host.info("ahead.first_visits pages=%d ms=%d", visited, (time.monotonic() - started) * 1000)
     return visited
 
 

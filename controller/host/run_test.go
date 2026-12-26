@@ -363,8 +363,8 @@ func TestTheWebSaysWhatIsWaitedFor(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(source), `logger.info("`+words) {
-			t.Errorf("%s never logs %q", file, words)
+		if !strings.Contains(string(source), `host.info("`+words) {
+			t.Errorf("%s never says %q to the host", file, words)
 		}
 	}
 }

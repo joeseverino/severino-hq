@@ -52,6 +52,7 @@ HANDOFF_MODE = 0o660
 HANDED_BY = 0
 
 logger = logging.getLogger("severino.serve")
+host = logging.getLogger("severino.host")
 
 
 def config(application: Any = APPLICATION) -> uvicorn.Config:
@@ -160,7 +161,7 @@ class Server(uvicorn.Server):
         await super().startup(sockets=[] if handoff else sockets)
         self.servers.append(await self.serving(probe, ProbeProtocol))
         # The supervisor asks its health at this line (controller/host/run.go, webServes).
-        logger.info("serve.ready")
+        host.info("serve.ready")
         if handoff is not None:
             self.waiting = asyncio.create_task(self.take(*handoff))
             self.waiting.add_done_callback(self.taken)

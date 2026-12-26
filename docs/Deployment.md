@@ -1006,7 +1006,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_CONTROLLER_DOORBELL` | platform | the file HQ touches when it queues controller work |
 | `SEVERINO_HANDED_LISTENER` | platform | the Unix socket the image's server waits on for the listener it serves HQ on, which only root may send and which must be a listening TCP socket; unset, the server binds `127.0.0.1:8000` itself. Either way it answers its HEALTHCHECK on `/run/hq-web/ready.sock` from the start |
 | `SEVERINO_SCHEMA_SNAPSHOT` | platform | where the release phase (`manage.py release`) keeps a copy of the database before migrating it |
-| `SEVERINO_LOG_LEVEL` | development | a standard Python log level; `INFO` by default |
+| `SEVERINO_LOG_LEVEL` | development | a standard Python log level; `INFO` by default. What the host program waits to read (`severino.host`) is said at any |
 | `DJANGO_TEMPLATE_CACHE` | development | whether rendered templates are cached; on unless `DJANGO_DEBUG` |
 | `DJANGO_WHITENOISE_AUTOREFRESH` | development | serves static files from the source trees, uncached; refused with `DJANGO_DEBUG` off in a deployment check |
 | `SEVERINO_DEBUG_TOOLBAR` | development | `1` with `DJANGO_DEBUG` shows Django Debug Toolbar |
