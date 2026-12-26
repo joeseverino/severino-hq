@@ -223,6 +223,9 @@ class Finding:
     # decided, so a reader can never set it aside, and a mark from before
     # does not hide it.
     held: bool = False
+    # Work already begun waits on a person's approval, so it is decided and
+    # never set aside, as a held request is.
+    decided: bool = False
     # Where and on what a playbook that investigates it runs.
     look_into: LookInto = LookInto()
     # The workflow instance it is the row of, as ``<workflow>:<key>``, which its

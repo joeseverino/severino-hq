@@ -244,6 +244,8 @@ class Told(TypedDict):
     reads: str
     # A request a person decides, never set aside, and the one it is decided on, by id, or "".
     held: bool
+    # Begun work that waits on an approval, never set aside either (``Finding.decided``).
+    decided: bool
     asked: str
     # How the work HQ does on it now stands, how the step it stands at does,
     # who asked for that work, and whether its title and gist are that work's
@@ -275,7 +277,18 @@ _DRAWN = (
         "read_now",
         "reads",
     ),
-    *("held", "asked", "under_way", "standing", "asked_by", "says_its_work", "until", "consequences", "quiet"),
+    *(
+        "held",
+        "decided",
+        "asked",
+        "under_way",
+        "standing",
+        "asked_by",
+        "says_its_work",
+        "until",
+        "consequences",
+        "quiet",
+    ),
 )
 
 
@@ -431,6 +444,7 @@ def kept(finding: Finding, source_id: str, source: str, work: Mapping[str, Stand
         else None,
         "reads": finding.reads,
         "held": finding.held,
+        "decided": finding.decided,
         "asked": carried.asked,
         "under_way": carried.under_way.as_json() if carried.under_way else None,
         # Its step's own standing, else the work it waits on: the one mark its row draws.

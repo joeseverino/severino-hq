@@ -108,6 +108,13 @@ class Service:
         return Forward(self.origin.address, self.origin.host, self.origin.container)
 
     @property
+    def forwards_to(self) -> str:
+        """The address the last proxy on its path hands it to, "" where none does."""
+
+        route = self.path.primary
+        return route.answers.address if route is not None else ""
+
+    @property
     def exposure(self):
         """Who can reach this name: the internet, through a gate, or only a
         private network, from the same routes the path walks."""

@@ -27,11 +27,11 @@ lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.platform.core.attribution import hqs_own, own_operation
 
 from .approval_subjects import Change, Declaration, every_call
-from .command_fields import Describe
+from .command_fields import Checked, Describe
 from .command_target import Addressed
 from .effects import Effect
 from .integration_specs import CapabilitySpec
-from .record_errors import PolicyError, RecordNotFound, Sentence, worded
+from .record_errors import PolicyError, RecordNotFound
 from .references import Kind
 from .resource_operations import (
     ACTION_CAPABILITY,
@@ -46,12 +46,12 @@ from .resource_operations import (
 )
 from .security import Capability, Principal
 from .site_servers import (
+    LOAD,
     NAME_KIND,
     NOWHERE,
     PLAIN,
     ROUTE_KIND,
     Behind,
-    Reason,
     Resolves,
     SiteServer,
     folder_of,
@@ -81,8 +81,6 @@ CHANGE, UNDO, AGAIN, RETRY, REVIEW = "change", "undo", "again", "retry", "review
 REMOVE: Final = "service.remove"
 # The capability that lets a server load a Caddyfile that changed.
 APPROVE: Final = "service.caddyfile.approve"
-# The capability that has a server load what its repository holds.
-LOAD: Final = "service.sites.apply"
 NONE_WAITS: Final = (
     "No server waits for that Caddyfile. Its server's workflow, among `sequences`, names the one that waits."
 )
@@ -114,6 +112,14 @@ type Undoes = Annotated[
 ]
 
 
+# What a phone's keyboard writes for the plain marks a note is kept in.
+_PLAINLY: Final = str.maketrans("\u2018\u2019\u201c\u201d\u2013\u2014", "''\"\"--", "")
+
+
+def _plainly(note: object) -> object:
+    return note.translate(_PLAINLY).replace("\u2026", "...") if isinstance(note, str) else note
+
+
 @dataclass(frozen=True, slots=True)
 class RemoveSiteCommand:
     """One name its server's Caddy is to serve no more."""
@@ -131,22 +137,26 @@ class PublishCommand:
     upstream: Annotated[
         str,
         Field(max_length=120, pattern=SITE_UPSTREAM, title="Port"),
-        Describe("The port on that server it forwards to."),
+        Describe("The port on that server it forwards to.", examples=("8080",)),
     ]
     server: ServerName = ""
     snippet: Annotated[
         str | None,
-        Field(max_length=40, pattern=SNIPPET, title="Snippet"),
+        Field(max_length=40, pattern=SNIPPET, title="Who can open it"),
         Describe(
-            "The snippet of the server's Caddyfile that serves it.",
-            api="`app` forwards it as it is; `signed_in`, where the server has it, asks for sign-in first. Null keeps "
-            "the one it has, and is `app` for a name nothing serves yet.",
+            api="The snippet of the server's Caddyfile that serves it: `app` forwards it as it is, and `signed_in`, "
+            "where the server has it, asks for sign-in first. Null keeps the one it has, and is `app` for a name "
+            "nothing serves yet, or the one snippet its server has. One it lacks is refused with the ones it has.",
         ),
     ] = None
     note: Annotated[
         str | None,
         Field(max_length=200, pattern=NOTE, title="Note"),
-        Describe("Kept above its line in git.", api="Null keeps the note there, and empty removes it."),
+        Checked(_plainly, mode="before"),
+        Describe(
+            "Kept above its line in git. Plain letters, digits and marks, without {, |, } or ~.",
+            api="Null keeps the note there, and empty removes it.",
+        ),
     ] = None
     undoes: Undoes = ""
 
@@ -211,28 +221,22 @@ def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> SiteServe
     servers = site_servers()
     may = {"servers": [*servers]}
     if not servers or (command.server and command.server not in servers):
-        raise RecordNotFound("No repository holds a folder of that server.", details=may)
+        raise RecordNotFound("No repository holds a folder of that server. Name one of those listed.", details=may)
     if command.server:
         return servers[command.server]
     if (server := server_of(name)) is not None:
         return server
     if len(servers) != 1:
-        raise RecordNotFound("No server serves that name, so name the one that is to.", details=may)
+        raise RecordNotFound("No server serves that name yet. Name the one that is to, of those listed.", details=may)
     return next(iter(servers.values()))
-
-
-_FIRST: Final[Mapping[Reason, Sentence]] = {
-    Reason.UNREADABLE: worded("HQ cannot read that server's folder in git. Mend the file there first."),
-    Reason.OUTDATED: worded("That server's receiver is older than HQ needs. Install the newer one first."),
-    Reason.NOT_RUNNING: worded("Caddy is not running on that server. Start it first."),
-}
 
 
 def _able(server: SiteServer) -> SiteServer:
     """``server``, refused where what is asked of it now would fail."""
 
     if (stopped := server.stopped) is not None:
-        raise PolicyError(_FIRST[stopped], details={server.name: [server.why(stopped)]})
+        reason, told = stopped
+        raise PolicyError(reason.value.first, details={server.name: [told or reason.value.title]})
     return server
 
 
@@ -256,17 +260,22 @@ def planned(command: PublishCommand | RemoveSiteCommand) -> SiteChange:
         named = next(held, "") if dns.was and dns.was == dns.now else ""
         if was is None and not named:
             served = {"names": [site["name"] for site in server.sites]}
-            raise RecordNotFound("No line of its server's file serves that name.", details=served)
+            raise RecordNotFound(
+                "No line of its server's file serves that name. Name one of those listed.", details=served
+            )
         return SiteChange(name, server, was, dns=Resolves(dns.was, "") if named else NOWHERE, named=named)
     if (taken := served_by(name, but=server)) is not None:
         machine, at = taken
         raise PolicyError(
-            "That name is served already. Change it where it is.", details={"server": [machine], "changed_in": [at]}
+            "That name is served already. Change it where that is, or try again in a moment if it was just removed.",
+            details={"server": [machine], "changed_in": [at]},
         )
-    snippet = command.snippet or (was["snippet"] if was else PLAIN)
+    only = server.snippets[0] if len(server.snippets) == 1 else PLAIN
+    snippet = command.snippet or (was["snippet"] if was else only)
     if snippet not in server.snippets:
         raise RecordNotFound(
-            "That server's Caddyfile has no snippet of that name.", details={"snippets": [*server.snippets]}
+            "That server's Caddyfile has no snippet of that name. Name one of those listed.",
+            details={"snippets": [*server.snippets]},
         )
     note = command.note if command.note is not None else was["note"] if was else ""
     now = CaddySite(name=name, snippet=snippet, upstream=command.upstream, note=note.strip())
@@ -558,6 +567,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Change the name's one line in the server's file, commit it, open a pull request and merge it at once.",
                 "Have the server load it and ask each of its sites. One that stops answering puts the change back.",
                 "Write its name in AdGuard Home once it answers, where HQ writes names in its domain.",
+                "Wait for an operator to approve the server's Caddyfile where that changed too.",
                 "Say in the change the address it is to have, and the one it moves from.",
                 "Undo sends the lines as they were.",
             ),

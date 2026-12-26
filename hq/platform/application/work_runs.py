@@ -40,6 +40,7 @@ from .run_evidence import STOPPED_REPORTING, RunEvidence, doing, run_events, run
 from .run_outcome import OUTCOME, Ending
 from .security import Capability, Principal
 from .tone import Tone, Toned
+from .ui import counted
 lazy from . import automation_adoption, held_answer, pages
 lazy from .action_links import Press
 lazy from .answer_clock import holding_nothing
@@ -77,6 +78,8 @@ class Problem(Toned):
     NOT_STARTED = "Not started", Tone.ATTENTION
     # It did all it could until a person approves what its server is to load.
     WAITS_FOR_APPROVAL = "Waits for approval", Tone.ATTENTION
+    # It did all it could, and what is left is a person's outside HQ, as its step says.
+    NEEDS_YOU = "Done, needs you", Tone.ATTENTION
 
 
 def run_word(label: str) -> JobState | Problem:
@@ -86,6 +89,7 @@ def run_word(label: str) -> JobState | Problem:
 
 
 PROBLEM_FOUND = Problem.PROBLEM_FOUND
+NEEDS_YOU = Problem.NEEDS_YOU
 NOT_STARTED = Problem.NOT_STARTED
 # A kind of work whose latest run ended so is one to look at.
 ENDED_BADLY = (JobState.FAILED, JobState.LOST)
@@ -742,7 +746,7 @@ def _said(
     worker stopped, or what it waits for (``_untaken``, ``_held``), else only
     its state, in the State column; a run's from how it ended (``run_said``);
     any other's the condition that says what went wrong, else what its
-    controller said."""
+    controller said, else how many of a server's sites answered it."""
 
     if operation.state in UNENDED:
         return STOPPED_REPORTING if seen == JobState.LOST else str(dotted(untaken, _held(operation, seen)))
@@ -753,7 +757,11 @@ def _said(
     if operation.state == OperationState.FAILED:
         active = holding(result.get("conditions"))
         return Quoted((active[0].get("message") if active else "") or said)
-    return Quoted((problem or {}).get("message") or said)
+    sites = ((result.get("status") or {}).get("answered") or {}).get("sites")
+    if (told := (problem or {}).get("message") or said) or not sites:
+        return Quoted(told)
+    well, every = sum(each["answers"] for each in sites), counted(len(sites), "site")
+    return f"{every} answered" if well == len(sites) else f"{well} of {every} answered"
 
 
 def shown_result(result: dict[str, Any]) -> dict[str, Any]:

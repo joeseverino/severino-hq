@@ -103,11 +103,12 @@ def item_revision(finding: Finding) -> str:
 
 
 def sortable(item: Mapping[str, Any]) -> bool:
-    """Whether a reader may set ``item`` aside: a held request is decided,
-    never set aside, so it waits until decided, and work under way is
-    followed until it ends; no mark hides either."""
+    """Whether a reader may set ``item`` aside: a held request, or begun work
+    that waits on an approval (``Finding.decided``), is decided, never set
+    aside, so it waits until decided, and work under way is followed until it
+    ends; no mark hides either."""
 
-    return not item.get("held") and not item.get("under_way")
+    return not item.get("held") and not item.get("decided") and not item.get("under_way")
 
 
 def _person(reader: Principal) -> tuple[str, str, str]:

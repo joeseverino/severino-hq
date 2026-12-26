@@ -225,7 +225,7 @@ class ToolsTests(TestCase):
         page = self.client.get(reverse("control_plane:tools"), {"name": "not a name"})
         (field,) = select(page, "name", "name")
         self.assertEqual(field.attrs["aria-invalid"], "true")
-        self.assertContains(page, "Is not in the expected format.", count=1)
+        self.assertContains(page, "Write it like example.com.", count=1)
 
 
 class DeclaredShapeTests(SimpleTestCase):

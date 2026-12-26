@@ -338,14 +338,14 @@ class PageTests(TestCase):
         # No control says the step's words: it would press what it only copies.
         self.assertNotIn("Restart", [each.text.strip() for each in (*elements(page, "button"), *elements(page, "a"))])
 
-    def test_a_held_requests_row_offers_no_dismiss(self):
-        held = {**OTHER, "held": True}
-        self.queue([ITEM, held])
+    def test_what_a_person_decides_offers_no_dismiss(self):
+        held, begun = {**OTHER, "held": True}, {**OTHER, "key": "example:begun", "decided": True}
+        self.queue([ITEM, held, begun])
 
         offered = [button.attrs["value"] for button in select(self.page(), "formaction") if "value" in button.attrs]
 
-        self.assertIn(row_value(ITEM), offered)
-        self.assertNotIn(row_value(held), offered)
+        self.assertEqual([row_value(each) in offered for each in (ITEM, held, begun)], [True, False, False])
+        self.assertNotIn("Dismiss all", [each.text.strip() for each in elements(self.page(q="gadget"), "button")])
 
     def test_one_row_is_dismissed_without_composing_the_queue(self):
         with mock.patch("hq.platform.application.dashboard.work_queue", side_effect=AssertionError("composed")):

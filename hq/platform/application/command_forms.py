@@ -23,7 +23,7 @@ from .command_targets import CommandTargetOption
 from .contracts import Effect
 from .describe import meanings
 from .forms import FieldWords, ListField, ReadAt, UploadField, mark
-from .input_errors import posted_field_error
+from .input_errors import MISWRITTEN, SOMETHING, posted_field_error
 from .integration_specs import STALE_WRITE_KEYWORD, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
 from .labels import field_label, prose
@@ -197,6 +197,10 @@ def _field_for_schema(
     if effective.get("format") == "partial-time":
         return forms.TimeField(widget=forms.TimeInput(attrs={"type": "time"}), **options)
 
+    examples = effective.get("examples") or ()
+    if examples and effective.get("pattern", SOMETHING) != SOMETHING:
+        # What the field says of a value its pattern refused (``web_refusals``).
+        options["error_messages"] = {MISWRITTEN: ended(f"Write it like {examples[0]}")}
     if effective.get("format") == "textarea" or effective.get("contentMediaType"):
         # A document of a media type (a policy, a PEM file) is typed as itself.
         typed = _TYPED if effective.get("contentMediaType") else {}
@@ -207,7 +211,6 @@ def _field_for_schema(
         # A value of a declared shape is typed as itself, never prose or a
         # remembered entry, and the schema's first example shows the shape.
         typed = _TYPED if effective.get("pattern") or effective.get("format") else {}
-        examples = effective.get("examples") or ()
         widget = forms.TextInput(attrs={**typed, **({"placeholder": str(examples[0])} if examples else {})})
     return _drawn_only(
         forms.CharField(

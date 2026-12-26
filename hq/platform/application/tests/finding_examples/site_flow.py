@@ -1,24 +1,22 @@
 from datetime import timedelta
 from typing import Any
 
-from hq.domains.control_plane.models import OperationHost, OperationRequest
+from hq.domains.control_plane.models import OperationHost, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
-from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.testing import connection, managing_everything
 
 from ...inventory_testing import store
-from ...report_testing import refused_part
 from ...site_flow import BEHIND
-from ...site_publish import LOAD
+from ...site_publish import APPROVE, LOAD, WORKFLOW
 from . import AT, NOW, Example, Examples, Raised, on
 
 _HELD, _BEFORE = {"caddyfile": "a" * 40, "sites": "a" * 40}, {"caddyfile": "b" * 40, "sites": "a" * 40}
 _UNREAD = {"file": "sites.caddy", "line": 3, "said": "line 3 of sites.caddy is not a site, a comment or empty"}
 _REFUSED = {"file": "Caddyfile", "line": 12, "said": "caddy adapt failed at line 12 of Caddyfile"}
-_OLDER = "Its receiver is older than HQ needs: install the receiver of release hq-edge-v7 or later"
+_OLDER = "install the receiver of release hq-edge-v7 or later"
 
 
 def site_server(
@@ -38,20 +36,26 @@ def site_server(
     return {"server": EDGE}
 
 
-def _stood(*said: dict[str, Any], refused: str = "", claim: str = "", unread: str = "", **server: Any) -> Example:
+def _stood(
+    *said: dict[str, Any],
+    refused: str = "",
+    title: str = "",
+    claim: str = "",
+    presses: tuple[str, ...] = (),
+    **server: Any,
+) -> Example:
     """The server asked once for each of ``said``, the last refused for
     ``refused``, whose folder git now holds as ``_HELD``."""
 
     def given() -> None:
         named = site_server(**server)["server"]
-        if unread:
-            part = refused_part(
-                "", connection_ref=EDGE, refusal="network", reason=unread, detail="", read_at=AT.isoformat()
-            )
-            ProviderInventory.objects.filter(kind=SERVER_KIND).update(refused_parts=[part])
         for age, status in enumerate(reversed(said)):
             failed = bool(refused) and not age
+            # What waits on a person stays open, and its workflow offers the approval.
+            names = {"hostname": named, "server": named, "connection_ref": named, "repository": "example/homelab"}
+            open_row = {"workflow": WORKFLOW, "key": named, "carries": {"names": names}}
             work = OperationRequest.objects.create(
+                instance=WorkflowInstance.objects.create(**open_row) if status.get("waits_for") else None,
                 action=OperationRequest.Action.PUBLISH,
                 idempotency_key=f"example-load-{age}",
                 input={"repository": "example/homelab", "server": named, "was": None, "now": None},
@@ -61,9 +65,8 @@ def _stood(*said: dict[str, Any], refused: str = "", claim: str = "", unread: st
             )
             OperationHost.objects.create(operation=work, host=named)
 
-    presses = () if said or server.get("fault") or server.get("says") or unread else (LOAD,)
-    raised = Raised(on(EDGE), gist=claim, presses=presses)
-    return Example(given=given, raises=(raised,) if claim else ())
+    raised = Raised(on(EDGE, title), gist=claim, presses=presses)
+    return Example(given=given, raises=(raised,) if title else ())
 
 
 _LOADED: dict[str, Any] = {"applied": {"at": NOW.written()}, "judged": _BEFORE}
@@ -72,32 +75,39 @@ EXAMPLES = (
     Examples(
         BEHIND,
         fires=(
-            _stood(holds=_BEFORE, claim="It never loaded its folder."),
+            _stood(holds=_BEFORE, title="It never loaded its folder in git", presses=(LOAD,)),
             _stood(
                 _LOADED,
                 {"waits_for": _HELD["caddyfile"], "judged": _HELD},
                 holds=_BEFORE,
-                claim="Its Caddyfile waits for approval.",
+                title="Its Caddyfile waits for approval",
+                presses=(APPROVE,),
             ),
             _stood(
                 _LOADED,
                 {"judged": _HELD, "refused": _REFUSED},
                 refused="edge refused ccccccc: caddy adapt failed at line 12 of Caddyfile.",
                 holds=_BEFORE,
-                claim="caddy adapt failed at line 12 of Caddyfile.",
+                title="It refused its folder in git",
+                claim="Caddy adapt failed at line 12 of Caddyfile. It still serves what it did.",
             ),
             _stood(
                 _LOADED,
                 {"judged": _HELD},
                 refused="GitHub did not answer.",
                 holds=_BEFORE,
-                claim="GitHub did not answer.",
+                title="It has not loaded its folder in git",
+                claim="GitHub did not answer. HQ tries again by itself.",
             ),
-            _stood(holds=_BEFORE, unread="No route to host", claim="HQ cannot reach it, and tries again by itself."),
             # Whether or not it holds what git does.
-            _stood(_LOADED, says={"running": False}, claim="Caddy is not running on this server."),
-            _stood(_LOADED, fault=_UNREAD, claim=f"{_UNREAD['said']}."),
-            _stood(says={"outdated": _OLDER}, holds=None, claim=f"{_OLDER}."),
+            _stood(_LOADED, says={"running": False}, title="Caddy is not running"),
+            _stood(
+                _LOADED,
+                fault=_UNREAD,
+                title="Its folder in git cannot be read",
+                claim="Line 3 of sites.caddy is not a site, a comment or empty.",
+            ),
+            _stood(says={"outdated": _OLDER}, holds=None, title="Its receiver is out of date", claim=f"I{_OLDER[1:]}."),
         ),
         quiet=(
             # Whoever put them there: HQ need not have loaded it.

@@ -10,7 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationHost, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors, site_steps
 from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, LAN
@@ -21,9 +23,11 @@ from hq.platform.core.testing import declare
 
 from ..plugin_testing import form_keyed
 from ..record_errors import HostRefusal
+from ..report_testing import refused_part
 from ..security import internal_principal
 from ..site_flow import SITE
 from ..site_publish import PublishCommand, RemoveSiteCommand, folders_moved, planned, waits_on
+from ..workflow_pages import workflow_page
 
 _NAME = ("adguard.rewrite", "reconcile")
 _NAME_GONE = ("adguard.rewrite", "delete")
@@ -104,6 +108,20 @@ class SitePublishTests(TestCase):
             self.assertEqual((left["snippet"], bool(left["note"]), left["upstream"]), ("signed_in", True, "9000"))
             self.assertEqual(planned(PublishCommand(site_steps.SITE, "9000", note="")).now["note"], "")
 
+    def test_a_change_of_nothing_is_not_sent(self):
+        with seeds.built("site-done") as owner:
+            sign_in(self.client, owner)
+            stood = {"hostname": site_steps.SITE}
+            for said, nothing in ((stood, 1), ({**stood, "note": "Moved"}, 0)):
+                page = self.client.get(reverse("control_plane:site_publish"), said, secure=True)
+                self.assertContains(page, 'data-fragment-asks="nothing"', count=nothing)
+
+    def test_what_hq_cannot_do_for_a_site_is_said_once_it_ended(self):
+        with seeds.built("site-unwritten") as owner:
+            row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.ELSEWHERE)
+            page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
+            self.assertEqual(page.state.label, "Done, needs you")
+
     def test_undoing_a_publish_that_moved_a_name_gives_it_its_former_address(self):
         with seeds.built("site-moves") as owner:
             row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.SITE)
@@ -181,7 +199,14 @@ class SitePublishTests(TestCase):
             doors.settled(_LOAD, {"judged": _MOVED}, refused="No route to host")
             began = timezone.now()
             with mock.patch("django.utils.timezone.now", return_value=began + timedelta(minutes=6)):
-                self.assertEqual(self.swept(files=_MOVED, sites=[]), [_LOAD])
+                read = ProviderInventory.objects.filter(kind=SERVER_KIND)
+                silent = refused_part(
+                    "", connection_ref=EDGE, refusal="network", reason="", detail="", read_at=began.isoformat()
+                )
+                read.update(refused_parts=[silent])
+                self.assertEqual(self.swept(files=_MOVED, sites=[]), [])
+                read.update(refused_parts=[])
+                self.assertEqual(self.swept(), [_LOAD])
                 asked = self.queued()
                 self.assertEqual((asked.input["was"]["name"], asked.input["now"]), (site_steps.SITE, None))
                 doors.settled(_LOAD, _applied(EDGE_NAME))

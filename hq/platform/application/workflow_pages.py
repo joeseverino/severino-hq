@@ -25,6 +25,7 @@ from .security import web_principal
 from .sequence_reads import addressed
 from .tables import Fact
 from .tone import Toned
+from .work_runs import NEEDS_YOU
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +51,8 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         held = spec.carried_now(subject) or (carried(row) if row is not None else Carried())
         listed = decision(item) if item is not None else None
         asks = ApprovalState.PENDING if item is not None and doing(item) == Doing.APPROVE else None
-        done = JobState.SUCCEEDED if sequence.steps else None
+        left = any(step.standing.mark is NEEDS_YOU for step in sequence.steps)
+        done = NEEDS_YOU if left else JobState.SUCCEEDED if sequence.steps else None
         actions = (
             tuple(PageAction.of(each) for each in listed["actions"] if each.url != url and offered(user, each.url))
             if listed and (row is None or row.ended_at is None)

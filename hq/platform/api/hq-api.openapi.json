@@ -34204,7 +34204,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Kept above its line in git. Null keeps the note there, and empty removes it.",
+                "description": "Kept above its line in git. Plain letters, digits and marks, without {, |, } or ~. Null keeps the note there, and empty removes it.",
                 "title": "Note"
               },
               "server": {
@@ -34223,8 +34223,8 @@
                   }
                 ],
                 "default": null,
-                "description": "The snippet of the server's Caddyfile that serves it. `app` forwards it as it is; `signed_in`, where the server has it, asks for sign-in first. Null keeps the one it has, and is `app` for a name nothing serves yet.",
-                "title": "Snippet"
+                "description": "The snippet of the server's Caddyfile that serves it: `app` forwards it as it is, and `signed_in`, where the server has it, asks for sign-in first. Null keeps the one it has, and is `app` for a name nothing serves yet, or the one snippet its server has. One it lacks is refused with the ones it has.",
+                "title": "Who can open it"
               },
               "undoes": {
                 "$ref": "#/components/schemas/Undoes",
@@ -34232,6 +34232,9 @@
               },
               "upstream": {
                 "description": "The port on that server it forwards to.",
+                "examples": [
+                  "8080"
+                ],
                 "maxLength": 120,
                 "pattern": "^[1-9][0-9]{1,4}$",
                 "title": "Port",

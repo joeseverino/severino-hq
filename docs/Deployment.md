@@ -1244,11 +1244,13 @@ moved or a playbook changed the machine, and after a growing wait, up to a day,
 where the last try failed. A change that is in git and that its server has yet
 to apply is asked again whole, so its DNS name follows it. While one stays
 behind, HQ raises one finding on its machine with the reason: it never loaded
-its folder, its `Caddyfile` waits for approval, it could not be reached, it
-refused the folder, or a line of `sites.caddy` is no site. The same finding
-says that Caddy is not running, or that the receiver is older than HQ needs. A publish asked while a playbook changes the
-machine starts as that run ends; a preview or a read holds it up for nothing
-([turns](Architecture.md#previewing-a-run)).
+its folder, its `Caddyfile` waits for approval, it refused the folder, the
+last load failed before it ruled on it, or a line of `sites.caddy` is no site.
+The same finding says that Caddy is not running, or that the receiver is older
+than HQ needs. A server that does not answer raises its connection's finding
+alone, and what it missed is asked again once it answers. A publish asked while
+a playbook changes the machine starts as that run ends; a preview or a read
+holds it up for nothing ([turns](Architecture.md#previewing-a-run)).
 
 Such a merge needs a repository HQ's update plan names, and a ruleset that lets
 the GitHub App merge a pull request of its own. Require a check that judges the

@@ -31,8 +31,10 @@
 //                             on Back, so one given another value is not
 //                             answered in place
 //   data-fragment-asks        what the page's form as filled comes to: asked
-//                             again by its fields as they change, less those
-//                             it holds hidden (its write token)
+//                             again by its fields as they change, with a
+//                             hidden one only where the page's address names
+//                             it. "nothing": the form would change nothing,
+//                             so its button is disabled
 //   data-fragment-failure     what a region says when it cannot be had
 //   data-fragment-fallback    the page that answers the same thing, offered
 //                             beside that line
@@ -811,9 +813,19 @@ const hqFragment = (() => {
   // answers it as filled.
   let typing = null;
   const filled = (form, region) => {
-    const fields = [...new FormData(form)].filter(([name]) => form.elements[name].type !== "hidden");
-    swap(region, { url: question(window.location.href, fields) }).catch((error) => fail(region, error));
+    // A hidden field is asked with where the page's address named it: the rest are the write's own.
+    const named = new URLSearchParams(window.location.search);
+    const fields = [...new FormData(form)].filter(([name]) => form.elements[name].type !== "hidden" || named.has(name));
+    swap(region, { url: question(window.location.href, fields) }).then(weighed).catch((error) => fail(region, error));
   };
+  // A form whose region says it changes nothing is not sent.
+  const weighed = () => {
+    const region = document.querySelector("[data-fragment-asks]");
+    region?.closest("main")?.querySelectorAll("form.form[method=post] [type=submit]").forEach((button) => {
+      button.disabled = region.dataset.fragmentAsks === "nothing";
+    });
+  };
+  weighed();
   const search = (typed) => {
     const field = typed.isConnected ? typed : document.querySelector(`${ENTRIES} input[type=search][name="${CSS.escape(typed.name)}"]`);
     const url = field?.form && question(field.form.action, new FormData(field.form));

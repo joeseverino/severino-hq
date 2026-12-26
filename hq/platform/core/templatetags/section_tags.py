@@ -288,7 +288,7 @@ def _section(section: Section, context: Context) -> SafeString:
         data={"fragment_live": section.follows, "fragment_name": section.follows and section.id}
         | ({section.hook: True} if section.hook else {})
         | (_turned(section.id) if section.turns else {})
-        | ({"fragment": True, "fragment_name": section.id, "fragment_asks": True} if section.asks else {}),
+        | ({"fragment": True, "fragment_name": section.id, "fragment_asks": section.asks} if section.asks else {}),
     )
 
 

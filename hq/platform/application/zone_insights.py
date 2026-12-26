@@ -7,6 +7,7 @@ function takes a Zone and returns one insight or None, registered by name in
 ``zones.ZONE_INSIGHTS`` so a new one is an entry rather than an edit to a page.
 """
 
+from collections import Counter
 from typing import get_args
 
 from hq.domains.control_plane.names import in_zone
@@ -33,6 +34,7 @@ lazy from . import zones
 lazy from .certificate_renewal import RENEWAL, RENEWALS
 lazy from .certificates import certificate_expires
 lazy from .estate import PUBLIC_REGISTRY, edge_certificates, registrar_named, zone_read
+lazy from .exposure import UNKNOWN
 lazy from .findings.registration import REGISTRATION_CARD
 lazy from .findings.zone import MAIL_CARD, SECURITY_CARD
 lazy from .freshness import never_read
@@ -47,33 +49,31 @@ def earliest(stamps) -> str:
 
 
 def services(zone) -> ZoneInsight | None:
-    """What runs in this domain: its services, what serves them, what fronts them.
+    """What runs in this domain: its services, what serves them, who they are open to.
 
-    Counted from the service catalog, which decides what a service is and
-    when one is parked. Readings joined to names in the domain add what serves
-    them (a Worker) and how many sit behind an overlay (Access).
+    Counted from the service catalog, which decides what a service is, when
+    one is parked and who can reach it. Readings joined to names in the domain
+    add what serves them (a Worker).
     """
 
     members = services_by_zone(zones.zone_names()).get(zone.zone, ())
     inside = [member.service for member in members if member.service is not None]
-    joined = stored_readings().about(Subject.of(zones=(zone.zone,)))
     serving = tuple(
         dict.fromkeys(
             entity_link(item.kind, "", record=item.record)
-            for item in joined
-            if item.facet in ("runtime", "network") and item.title
+            for item in stored_readings().about(Subject.of(zones=(zone.zone,)), facets=("runtime", "network"))
+            if item.title
         )
     )
-    overlays = _overlays(joined)
     if not members:
         return ZoneInsight(
             label="Services",
             value=NoneHeld("services"),
             links=(("Served by", serving),) if serving else (),
-            note=overlays,
         )
     parked = [service for service in inside if service.origin and service.origin.parked]
     unhealthy = [service for service in inside if service.faults]
+    open_to = ""
     if len(parked) == len(members):
         handlers = sorted({service.provider_answers for service in parked} - {""})
         value = "Parked"
@@ -81,6 +81,7 @@ def services(zone) -> ZoneInsight | None:
     else:
         value = counted(len(members), "service")
         detail = f"{len(unhealthy)} incomplete." if unhealthy else "All set up."
+        open_to = _audiences(inside)
     # A count, with the list one click beneath it: the number opens onto the
     # whole list, and ``url`` reaches a page that does the same job.
     return ZoneInsight(
@@ -99,19 +100,20 @@ def services(zone) -> ZoneInsight | None:
             for member in members
         ),
         links=(("Served by", serving),) if serving else (),
-        note=overlays,
+        note=open_to,
     )
 
 
-def _overlays(joined) -> str:
-    """ "2 behind Access": readings that supply no facet, counted by relation."""
+def _audiences(services) -> str:
+    """ "6 tailnet only · 1 internet": who the services are open to, in the
+    services list's words, alone where they share one and "" where none was read."""
 
-    counts: dict[str, set] = {}
-    for item in joined:
-        if item.facet or "hostnames" not in item.spec.joins_by:
-            continue
-        counts.setdefault(item.relation, set()).update(item.on.hostnames)
-    return str(dotted(*(f"{len(names)} {lower_first(relation)}" for relation, names in sorted(counts.items()))))
+    if all(service.exposure.level == UNKNOWN for service in services):
+        return ""
+    found = Counter(service.exposure.short for service in services)
+    if len(found) == 1:
+        return next(iter(found))
+    return str(dotted(*(f"{count} {lower_first(audience)}" for audience, count in found.most_common())))
 
 
 def _due(resource) -> str:

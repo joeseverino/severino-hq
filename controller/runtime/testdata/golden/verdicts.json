@@ -2,7 +2,7 @@
   "nothing swept yet": {
     "ok": true,
     "due": true,
-    "reason": "52 reads are due.",
+    "reason": "53 reads are due.",
     "read": {
       "kinds": [
         "adguard.client",
@@ -10,6 +10,7 @@
         "adguard.query_summary",
         "adguard.rewrite",
         "caddy.route",
+        "caddy.server",
         "calendar.feed",
         "cloudflare.access_app",
         "cloudflare.access_service_token",
@@ -130,6 +131,7 @@
     "read": {
       "kinds": [
         "caddy.route",
+        "caddy.server",
         "host.edge_reboot",
         "host.perimeter"
       ],
@@ -145,7 +147,7 @@
   "one kind due brings each nearly due, beside a repository asked for": {
     "ok": true,
     "due": true,
-    "reason": "49 reads are due. A refresh was asked for github.repository example/app.",
+    "reason": "50 reads are due. A refresh was asked for github.repository example/app.",
     "read": {
       "kinds": [
         "adguard.client",
@@ -153,6 +155,7 @@
         "adguard.query_summary",
         "adguard.rewrite",
         "caddy.route",
+        "caddy.server",
         "cloudflare.access_app",
         "cloudflare.access_service_token",
         "cloudflare.alert",

@@ -131,7 +131,7 @@ class ActionItemsView(PageMixin, TemplateView):
 
         if not self.groups:
             return None
-        away = self.dismiss_all("doing")
+        away = self.dismiss_all("doing") if any(map(queue_state.sortable, self.waiting[0])) else None
         alone = len(self.groups) == 1
         return Section(
             self.groups[0]["label"] if alone else "Matches" if filtered else "To do",

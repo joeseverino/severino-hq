@@ -12,6 +12,8 @@ from functools import cached_property
 from itertools import takewhile
 from typing import TYPE_CHECKING, Any
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.control_plane.observations.caddy import CaddySite
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
@@ -25,10 +27,11 @@ from hq.domains.control_plane.provider_adapters.caddy import (
     publish_title,
 )
 
-from .action_links import Press
+from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
-from .findings.steps import Do, Yours
+from .findings.model import Finding, FindingEstate, FindingRule, Level
+from .findings.steps import ByHand, Do, Yours
+from .labels import capfirst
 from .moments import moment
 from .references import Kind
 from .sequence_steps import PERSON, Step
@@ -36,7 +39,6 @@ from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
 from .site_publish import (
     AGAIN,
     APPROVE,
-    LOAD,
     PUBLISH,
     REMOVE,
     RETRY,
@@ -45,9 +47,10 @@ from .site_publish import (
     WORKFLOW,
     site_answers,
 )
-from .site_servers import Behind, Reason, folder_of, site_servers, status_of
+from .site_servers import Behind, Reason, folder_of, line_url, resolves, site_servers, status_of
 from .tone import Phrase, Tone
-from .ui import counted, ended
+from .ui import counted
+from .work_runs import NEEDS_YOU
 lazy from .instance_rows import carried
 lazy from .resource_operations import refusal
 lazy from .work_runs import standing
@@ -136,10 +139,12 @@ def _reads(at: str, tells: Callable[[Publishing, Any], Read]) -> Callable[[Publi
         work, said = publishing.work, publishing.reached(at)
         if work is not None and publishing.stopped_at == at:
             refused = publishing.status.refused
-            told = refused["said"] if refused else str((work.result or {}).get("message") or "")
+            told = capfirst(refused["said"] if refused else str((work.result or {}).get("message") or ""))
             parts = tells(publishing, said).parts if said else ()
             over = moment(said.at) if said else work.completed_at
-            return Read(Standing(FAILED, told, since=_began(publishing, at), ended=over, own=True), parts)
+            names = publishing.names
+            url = line_url(names["repository"], names["server"], refused) if refused else ""
+            return Read(Standing(FAILED, told, since=_began(publishing, at), ended=over, url=url, own=True), parts)
         if said:
             return _timed(tells(publishing, said), _began(publishing, at))
         if work is None or publishing.waits_for:
@@ -172,8 +177,8 @@ def _began(publishing: Publishing, at: str) -> datetime | None:
     return max(filter(None, (ask.claimed_at, *(moment(said.at) for said in before if said))), default=None)
 
 
-def _done(said: Said, note: str = "", url: str = "", parts: tuple[Step, ...] = ()) -> Read:
-    return Read(Standing(DONE, note, ended=moment(said.at), url=url, own=True), parts)
+def _done(said: Said, note: str = "", url: str = "", parts: tuple[Step, ...] = (), word: str = "") -> Read:
+    return Read(Standing(DONE, note, ended=moment(said.at), word=word, url=url, own=True), parts)
 
 
 def _pull_request(said: CaddyMerge) -> Read:
@@ -188,6 +193,9 @@ def _answer(site: CaddySiteAnswer) -> Standing:
 
 def _sites(said: CaddyAnswered) -> Read:
     parts = tuple(Step(each.name, _answer(each), by=HOST) for each in said.sites)
+    if doubted := [each.name for each in said.sites if each.untrusted]:
+        note = f"Give its server a certificate it trusts for {get_text_list(doubted, 'and')}"
+        return _done(said, note, parts=parts, word=NEEDS_YOU)
     return _done(said, counted(len(parts), "site"), parts=parts)
 
 
@@ -210,9 +218,9 @@ def _caddyfile(publishing: Publishing) -> Read | None:
         if first.filed.key != publishing.filed.key:
             url = SITE.url(first.filed.row or first.filed.key)
             return Read(Standing(IDLE, f"Approved with {first.about}", url=url))
-        names = publishing.names
-        url = f"https://github.com/{names['repository']}/blob/HEAD/{folder_of(names['server'])}/Caddyfile"
-        return Read(Standing(IDLE, f"It changed in {names['repository']}", url=url), yours=True)
+        press = _press(publishing)
+        url = press.reach[0] if press is not None else ""
+        return Read(Standing(IDLE, f"Caddyfile changed in {publishing.names['repository']}", url=url), yours=True)
     let = next((each for each in publishing.publishes if (each.input or {}).get("approved")), None)
     return Read.approved(let) if let is not None else None
 
@@ -229,7 +237,14 @@ def _name(publishing: Publishing) -> Read | None:
     names = publishing.names
     if publishing.loads or publishing.stopped_at:
         return None
-    return Read(Standing(IDLE)) if names.get("name") or names.get("answer") else None
+    if names.get("name") or names.get("answer"):
+        return Read(Standing(IDLE))
+    server = site_servers().get(names.get("server", ""))
+    work = publishing.work
+    if server is None or work is None or not publishing.status.answered or not (work.input or {}).get("now"):
+        return None
+    left = resolves(names["hostname"], server).unwritten
+    return Read(Standing(DONE, left, word=NEEDS_YOU, own=True)) if left else None
 
 
 def _undone(publishing: Publishing) -> Read | None:
@@ -257,7 +272,8 @@ def _once_ended(row: WorkflowInstance) -> Press | None:
         return None
     done = work.state == OperationRequest.State.SUCCEEDED
     if publishing.loads:
-        return None if done else Press(LOAD, {"server": server.name})
+        # HQ has it load again by itself, or its finding says what settles it.
+        return None
     # What was asked, which the first ask alone carries: one sent again finds the line in git.
     asked = publishing.publishes[-1]
     was, now = ((asked.input or {}).get(at) for at in ("was", "now"))
@@ -272,17 +288,13 @@ def _once_ended(row: WorkflowInstance) -> Press | None:
 
 def putting(name: str, server: str, site: CaddySite | None, variant: str = "", undoes: str = "") -> Press:
     """The press that leaves ``name`` as ``site`` has it, or serves it no
-    more; one tried again opens the form, holding that."""
+    more, on the page that shows what changes; one tried again opens the form, holding that."""
 
     named = {"hostname": name, "server": server} | ({"undoes": undoes} if undoes else {})
     if site is None:
         return Press(REMOVE, given=named, variant=variant)
     lines = named | {"upstream": site["upstream"], "snippet": site["snippet"], "note": site["note"]}
-    return (
-        Press(PUBLISH, given=lines, variant=variant)
-        if variant == RETRY
-        else Press(PUBLISH, variant=variant, sends=lines)
-    )
+    return Press(PUBLISH, given=lines, variant=variant)
 
 
 APPROVAL = StepSpec("Approval", _approval, PERSON)
@@ -346,17 +358,18 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
         behind, key = Behind.of(server), waits.get(server.name, "")
         if behind.reason is None:
             continue
-        last = behind.last.instance if behind.last is not None else None
+        last, settles = behind.last.instance if behind.last is not None else None, behind.settles
         found.append(
             Finding(
                 subject=Kind.MACHINE.of(server.name),
-                gist=ended(behind.why or _SAID[behind.reason]),
+                claim=behind.reason.value.title,
+                gist=behind.said,
                 evidence=(("Folder", f"{server.repository} · {folder_of(server.name)}"),),
-                primary=SITE.opens(key)
-                if key
-                else opens("Open folder", f"https://github.com/{server.repository}/tree/HEAD/{folder_of(server.name)}"),
-                steps=(Press(LOAD, {"server": server.name}),) if behind.reason is Reason.NEVER_LOADED else (),
+                primary=SITE.opens(key) if key else settles if isinstance(settles, ActionLink) else None,
+                steps=(settles,) if isinstance(settles, Press | ByHand) else (),
                 since=behind.since,
+                until=behind.again if behind.reason is Reason.FAILED else None,
+                decided=behind.reason is Reason.WAITS,
                 instance=f"{WORKFLOW}:{key}" if key else last.name if last is not None else "",
             )
         )
@@ -364,12 +377,6 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 BEHIND = "server-behind-git"
-# What a reason nothing else words says.
-_SAID = {
-    Reason.UNREACHABLE: "HQ cannot reach it, and tries again by itself",
-    Reason.NEVER_LOADED: "It never loaded its folder",
-    Reason.FAILED: "It has yet to load its folder",
-}
 
 
 # The one finding a server raises while it does not serve what git holds, or cannot be asked rightly.
@@ -379,7 +386,6 @@ RULES: tuple[FindingRule, ...] = (
         "Servers behind git",
         (Level(Tone.ATTENTION, "a server does not serve the sites its folder in git holds"),),
         _behind,
-        claim="Behind its folder in git",
         remedy=Yours(
             Do("Settle what stops it. HQ has the server load its folder again by itself.", label="Read why"),
             "HQ loads what git holds and cannot tell what it should say.",

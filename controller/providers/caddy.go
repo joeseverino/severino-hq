@@ -115,7 +115,7 @@ func (r *Registry) caddyServers(ctx context.Context) ([]runtime.CaddyServerRecor
 		config, err := r.caddyConfig(ctx, ref)
 		record := runtime.CaddyServerRecord{ConnectionRef: ref, Running: config.Running == nil || *config.Running, Installed: config.Installed}
 		if runs, _ := strconv.Atoi(config.Version); runs < receiverNeeded {
-			record.Outdated = "Its receiver is older than HQ needs: " + edge.Redeploy
+			record.Outdated = edge.Redeploy
 		}
 		return record, err
 	}))

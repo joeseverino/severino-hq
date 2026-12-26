@@ -26,7 +26,7 @@ from hq.domains.jobs.models import JobState
 from hq.platform.core.database import ROWS, serialized
 
 from . import askers
-from .asks import DONE, FAILED, IDLE, Standing, decided
+from .asks import DONE, FAILED, IDLE, Standing, decided, declared_word
 from .card_items import Answer
 from .display_words import Code
 from .entity_links import EntityLink, declared_link
@@ -96,7 +96,7 @@ class Said(_Stored):
         )
 
     def step(self) -> Step:
-        word = Phrase(self.word, self.tone) if self.tone else self.word
+        word = declared_word(self.word, self.tone) if self.tone else self.word
         stated = Quoted(self.stated)
         standing = Standing(
             self.state, self.note, self.since, word=word, url=self.url, run=self.run, stated=stated, ended=self.ended
