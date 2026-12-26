@@ -114,11 +114,6 @@ const (
 	// rehearsalStoredBound bounds the load of every stored value.
 	rehearsalStoredBound = 2 * time.Minute
 	rehearsalBegins      = "Rehearsing the release on a copy of production's data."
-	// rehearsalCgroup is the web container's own cgroup, as it sees it: the
-	// daemon runs each container in a private cgroup namespace
-	// (default-cgroupns-mode), so its /sys/fs/cgroup is its cgroup v2
-	// directory (the kernel's Documentation/admin-guide/cgroup-v2.rst).
-	rehearsalCgroup = "/sys/fs/cgroup/"
 )
 
 // The checks the rehearsal runs in the web process, as python one-liners.
@@ -582,7 +577,7 @@ func (r *rehearsing) visited(ctx context.Context) bool {
 // that cannot be read is left out.
 func (r *rehearsing) cgroup(ctx context.Context, file string) map[string]int64 {
 	read := map[string]int64{}
-	out, err := r.exec(ctx, "docker", "exec", rehearsalName, "cat", rehearsalCgroup+file)
+	out, err := r.exec(ctx, "docker", "exec", rehearsalName, "cat", hostcore.ContainerCgroup+file)
 	if err != nil {
 		return read
 	}

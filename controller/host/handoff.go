@@ -16,7 +16,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
-	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 )
 
@@ -83,11 +82,6 @@ var (
 func ParseHandoff(data []byte) (Handoff, error) {
 	var h Handoff
 	err := jsonv2.Unmarshal(data, &h, jsonv2.RejectUnknownMembers(true))
-	// Learned before anything is checked, so a refused run's token is struck
-	// too, a run decoded before the decoder stopped included.
-	for _, run := range h.Runs {
-		mask.Learn(run.Token.Reveal())
-	}
 	if err != nil {
 		// The decoder's error quotes the sender's text, which root's log
 		// never repeats.

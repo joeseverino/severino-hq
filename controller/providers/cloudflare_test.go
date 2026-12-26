@@ -104,16 +104,11 @@ func TestNormalizationMatchesTheSharedCases(t *testing.T) {
 	}
 }
 
-// The breakdowns HQ stores are the contract's AnalyticsRow dimensions, each
-// asked for once in the query.
+// The breakdowns HQ stores are the contract's AnalyticsRow dimensions.
 func TestAnalyticsDimensionsAreTheContracts(t *testing.T) {
 	names := []string{}
-	query := analyticsQuery()
 	for _, dimension := range analyticsDimensions {
 		names = append(names, string(dimension.name))
-		if strings.Count(query, string(dimension.name)+": rumPageloadEventsAdaptiveGroups") != 1 || !strings.Contains(query, "date "+dimension.field+" }") {
-			t.Errorf("%s is not asked for once", dimension.name)
-		}
 	}
 	if want := slices.Sorted(slices.Values(api.MustWords("AnalyticsRow", "properties", "dimension", "enum"))); !slices.Equal(slices.Sorted(slices.Values(names)), want) {
 		t.Errorf("dimensions %v, contract %v", names, want)

@@ -230,6 +230,10 @@ func granted(args []string) []string {
 	return given
 }
 
+func within(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
+}
+
 // astray is each path a container is told of where nothing is mounted, and
 // each thing one of HQ's own programs is lent and never told of.
 func astray(name string, box ran) []string {

@@ -16,6 +16,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
 )
 
 // WebRunner is the web unit's main process. It waits for the rendered
@@ -482,18 +483,15 @@ func (r *WebRunner) stop(web *serving) error {
 // else, a host whose first pass has not written it included, leaves HQ
 // holding no sealed secret rather than not starting.
 func (r *WebRunner) sealPublic() bool {
-	for _, path := range []string{filepath.Dir(r.SealPublic), r.SealPublic} {
-		info, err := os.Lstat(path)
-		if err != nil {
-			return false
-		}
-		uid, _, ok := hostcore.Ownership(info)
-		if !ok || uid != r.RootUID || info.Mode().Perm()&0o022 != 0 {
-			return false
-		}
+	dir, err := os.Lstat(filepath.Dir(r.SealPublic))
+	if err != nil {
+		return false
 	}
-	info, err := os.Lstat(r.SealPublic)
-	return err == nil && info.Mode().IsRegular()
+	if uid, _, ok := hostcore.Ownership(dir); !ok || uid != r.RootUID || dir.Mode().Perm()&0o022 != 0 {
+		return false
+	}
+	_, err = ownfile.Read(r.SealPublic, r.RootUID, 0o022, 1<<10)
+	return err == nil
 }
 
 // enabled is whether the unit whose link systemd keeps at link is enabled

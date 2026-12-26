@@ -287,9 +287,6 @@ func keptRehearsal(f *fakeHost) (runtime.HostRehearsalRecord, error) {
 	return records[0], nil
 }
 
-// A release that passes its rehearsal goes on to the hold and the rest of the
-// release, its record what the rehearsal read, and the rehearsal ran the
-// verified image alone, at the least share of the CPU.
 func TestTheVerdictSaysWhetherTheLiveWebMayServeMeanwhile(t *testing.T) {
 	for phase, says := range map[string]string{
 		"overlap=no:column-removed example_table.field\noverlap=yes": "yes",
@@ -318,6 +315,9 @@ func TestTheVerdictSaysWhetherTheLiveWebMayServeMeanwhile(t *testing.T) {
 	}
 }
 
+// A release that passes its rehearsal goes on to the hold and the rest of the
+// release, its record what the rehearsal read, and the rehearsal ran the
+// verified image alone, at the least share of the CPU.
 func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	f := newFakeHost(t)
 	f.active = []string{"severino-hq-secrets.timer"}

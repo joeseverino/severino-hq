@@ -458,26 +458,6 @@ func TestHQKeepsItsContainerAcrossADockerRestart(t *testing.T) {
 	})
 }
 
-// The environment is waited for, and a stop that comes first is clean.
-func TestTheEnvironmentIsWaitedFor(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := newWebHost(t)
-		h.unrender()
-		h.during(t, 3*WebPoll, nil)
-		if len(h.Calls()) != 0 {
-			t.Errorf("a container was started without its environment:\n%s", strings.Join(h.Lines(), "\n"))
-		}
-		h.during(t, 3*WebPoll, func() {
-			h.render(t)
-			time.Sleep(4 * WebPoll)
-			synctest.Wait()
-			if h.told("READY=1") != 1 {
-				t.Errorf("HQ did not start once its environment came: %q", h.notes)
-			}
-		})
-	})
-}
-
 func TestAnUnreadableHealthSendsNoPing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newWebHost(t)

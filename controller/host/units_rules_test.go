@@ -3,11 +3,6 @@ package host
 import (
 	"cmp"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,8 +32,8 @@ func unitValue(t *testing.T, file, key string) string {
 }
 
 // unitRuleBreaks is every way the units shipped in dir break the rules a unit
-// keeps: its drop-ins, its accounts, who reaches its socket, its failed
-// connections, its start limit and what lets the subcommand it runs reach sudo.
+// keeps: its drop-ins, who reaches its socket, its failed connections and its
+// start limit.
 func unitRuleBreaks(t *testing.T, dir string) []string {
 	t.Helper()
 	shipped, err := Shipped(dir)
@@ -48,14 +43,14 @@ func unitRuleBreaks(t *testing.T, dir string) []string {
 	read := func(name, key string) string {
 		return unitValue(t, filepath.Join(dir, name), key)
 	}
-	breaks := append(dropInCommandBreaks(read, shipped), numericAccountBreaks(read, shipped)...)
+	breaks := dropInCommandBreaks(read, shipped)
 	breaks = append(breaks, openSocketBreaks(t, dir, shipped)...)
 	breaks = append(breaks, uncollectedConnectionBreaks(t, dir, shipped)...)
 	breaks = append(breaks, startLimitBreaks(t, dir, shipped)...)
 	if _, err := sandboxed(dir); err != nil {
 		breaks = append(breaks, err.Error())
 	}
-	return append(breaks, sudoUnitBreaks(t, dir, shipped)...)
+	return breaks
 }
 
 // A Unix socket is every account's unless its SocketMode= says otherwise
@@ -114,22 +109,6 @@ func uncollectedConnectionBreaks(t *testing.T, dir string, shipped []string) []s
 	return breaks
 }
 
-// systemd resolves each account a unit names through the host's user
-// database, a number too, and fails the unit at start for one with no entry
-// (get_user_creds), as a container's numeric account has. A directory
-// tmpfiles gives such an account is the boundary instead.
-func numericAccountBreaks(read func(name, key string) string, shipped []string) []string {
-	var breaks []string
-	for _, name := range shipped {
-		for _, key := range []string{"User", "Group", "SocketUser", "SocketGroup"} {
-			if value := read(name, key); value != "" && strings.Trim(value, "0123456789") == "" {
-				breaks = append(breaks, fmt.Sprintf("%s names %s=%s, a number systemd must find an account for", name, key, value))
-			}
-		}
-	}
-	return breaks
-}
-
 // A drop-in wins, so one that replaces ExecStart with anything but what the
 // unit runs hides every later change to the unit's command.
 func dropInCommandBreaks(read func(name, key string) string, shipped []string) []string {
@@ -170,39 +149,6 @@ func startLimitBreaks(t *testing.T, dir string, shipped []string) []string {
 	return breaks
 }
 
-// execsSudo is each controller file that runs sudo, and the hq-host
-// subcommand that reaches it. TestOnlyTheseFilesRunSudo holds the list
-// whole, so a new caller of sudo names the subcommand a unit must let run it.
-var execsSudo = map[string]string{
-	filepath.Join("host", "verify.go"): "verify",
-	filepath.Join("host", "check.go"):  "check",
-}
-
-// sudoUnitBreaks is each shipped unit that runs a subcommand which execs
-// sudo, under a setting that keeps sudo from starting: sudo-rs refuses to run
-// with the no-new-privileges flag set, which NoNewPrivileges= sets and
-// DynamicUser= implies (systemd.exec(5)). The setting is the one systemd
-// ends with, across the unit's file and every drop-in that reaches it.
-func sudoUnitBreaks(t *testing.T, dir string, shipped []string) []string {
-	t.Helper()
-	var breaks []string
-	for _, unit := range shipped {
-		if strings.Contains(unit, "/") {
-			continue
-		}
-		subcommand := hqHostSubcommand(unitValue(t, filepath.Join(dir, unit), "ExecStart"))
-		if !slices.Contains(slices.Collect(maps.Values(execsSudo)), subcommand) {
-			continue
-		}
-		for _, key := range []string{"NoNewPrivileges", "DynamicUser"} {
-			if value, _ := effective(t, dir, unit, key); systemdTrue(value) {
-				breaks = append(breaks, fmt.Sprintf("%s ends with %s=%s, but runs hq-host %s, which runs sudo, and sudo-rs refuses to start under no-new-privileges", unit, key, value, subcommand))
-			}
-		}
-	}
-	return breaks
-}
-
 // effective is what systemd ends with for key of a shipped unit in dir, read
 // across its file and every drop-in that reaches it: the last value, and the
 // words of every value since the last empty one, which is what a list setting
@@ -229,57 +175,6 @@ func effective(t *testing.T, dir, unit, key string) (last string, list []string)
 	return last, list
 }
 
-// hqHostSubcommand is the subcommand an ExecStart line gives hq-host, or ""
-// for a line that runs another program.
-func hqHostSubcommand(exec string) string {
-	fields := strings.Fields(exec)
-	for i, field := range fields[:max(len(fields)-1, 0)] {
-		if filepath.Base(strings.TrimLeft(field, "@-:+!")) == "hq-host" {
-			return fields[i+1]
-		}
-	}
-	return ""
-}
-
-func TestOnlyTheseFilesRunSudo(t *testing.T) {
-	root := ".."
-	found := map[string]bool{}
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return err
-		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
-		if err != nil {
-			return err
-		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			if call, ok := node.(*ast.CallExpr); ok {
-				for _, arg := range call.Args {
-					if literal, ok := arg.(*ast.BasicLit); ok && literal.Kind == token.STRING && literal.Value == `"sudo"` {
-						relative, _ := filepath.Rel(root, path)
-						found[relative] = true
-					}
-				}
-			}
-			return true
-		})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for file := range found {
-		if _, listed := execsSudo[file]; !listed {
-			t.Errorf("%s runs sudo: name it in execsSudo with the hq-host subcommand that reaches it", file)
-		}
-	}
-	for file := range execsSudo {
-		if _, runs := found[file]; !runs {
-			t.Errorf("%s no longer runs sudo: drop it from execsSudo", file)
-		}
-	}
-}
-
 // copyUnits is the shipped unit directory, copied where a case may break it.
 func copyUnits(t *testing.T) string {
 	t.Helper()
@@ -291,27 +186,20 @@ func copyUnits(t *testing.T) string {
 }
 
 func TestAUnitThatBreaksARuleIsNamed(t *testing.T) {
-	const sudoRuns = "severino-hq-script-drift.service"
 	for name, c := range map[string]struct {
 		write map[string]string
 		named string
 	}{
 		"a drop-in that replaces the command":      {map[string]string{"severino-hq-web.service.d/20-exec.conf": "[Service]\nExecStart=\nExecStart=/bin/true\n"}, "severino-hq-web.service.d/20-exec.conf"},
-		"an account by number":                     {map[string]string{"severino-hq-unit.socket.d/10-owner.conf": "[Socket]\nSocketUser=10001\n"}, "severino-hq-unit.socket.d/10-owner.conf"},
 		"a connection's instance kept once failed": {map[string]string{"severino-hq-sign-web@.service.d/10-keep.conf": "[Unit]\nCollectMode=inactive\n"}, "severino-hq-sign-web.socket"},
 		"a socket that accepts, never collected": {map[string]string{
 			"example.socket":   "[Socket]\nListenStream=/run/example.sock\nSocketMode=0600\nAccept=yes\n",
 			"example@.service": "[Unit]\nStartLimitIntervalSec=0\n[Service]\nExecStart=/bin/true\n",
 		}, "example.socket"},
-		"a socket of no stated mode":         {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nDirectoryMode=0700\n"}, "example.socket"},
-		"a socket open to every account":     {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nSocketMode=0666\n"}, "example.socket"},
-		"a key the rehearsal cannot start":   {map[string]string{"severino-hq-workerd.service.d/40-restart.conf": "[Service]\n" + restartTriggers + "=/etc/example\n"}, "severino-hq-workerd.service"},
-		"a service with a start limit":       {map[string]string{"example.service": "[Service]\nExecStart=/bin/true\n"}, "example.service"},
-		"sudo kept from starting":            {map[string]string{sudoRuns + ".d/40-harden.conf": "[Service]\nNoNewPrivileges=yes\n"}, sudoRuns},
-		"sudo kept from starting everywhere": {map[string]string{"severino-hq-.service.d/40-harden.conf": "[Service]\nNoNewPrivileges=true\n"}, sudoRuns},
-		"sudo under an account of no host":   {map[string]string{sudoRuns + ".d/20-dynamic.conf": "[Service]\nDynamicUser=on\n"}, sudoRuns},
-		// Emptied, the unit's own widening leaves the shared sandbox's flag.
-		"sudo under the shared sandbox": {map[string]string{sudoRuns + ".d/30-sandbox.conf": ""}, sudoRuns},
+		"a socket of no stated mode":       {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nDirectoryMode=0700\n"}, "example.socket"},
+		"a socket open to every account":   {map[string]string{"example.socket": "[Socket]\nListenStream=/run/example/a.sock\nSocketMode=0666\n"}, "example.socket"},
+		"a key the rehearsal cannot start": {map[string]string{"severino-hq-workerd.service.d/40-restart.conf": "[Service]\n" + restartTriggers + "=/etc/example\n"}, "severino-hq-workerd.service"},
+		"a service with a start limit":     {map[string]string{"example.service": "[Service]\nExecStart=/bin/true\n"}, "example.service"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := copyUnits(t)

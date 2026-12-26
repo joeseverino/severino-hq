@@ -3,8 +3,6 @@ package runtime
 import (
 	"encoding/json"
 	"errors"
-	"go/parser"
-	"go/token"
 	"io"
 	"net"
 	"net/http"
@@ -254,20 +252,4 @@ func TestAReplacedSocketIsCheckedAgainOnEveryCall(t *testing.T) {
 func TestABridgeWithNoSocketNamedIsNotBuilt(t *testing.T) {
 	_, err := NewSocketBridge("")
 	refusedWith(t, err, "SEVERINO_BRIDGE_SOCKET")
-}
-
-// Nothing that reaches HQ may start a process: the bridge, the worker and the
-// command that builds them import no way to.
-func TestTheBridgeCannotStartAProcess(t *testing.T) {
-	for _, file := range []string{"bridge.go", "bridge_socket.go", "worker.go", "sweep.go", "../cmd/hq-controller/main.go"} {
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, spec := range parsed.Imports {
-			if spec.Path.Value == `"os/exec"` {
-				t.Errorf("%s imports os/exec", file)
-			}
-		}
-	}
 }

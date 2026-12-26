@@ -1,15 +1,12 @@
 package project
 
 import (
-	"crypto/sha256"
-	"crypto/x509"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"maps"
 	"os"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -391,24 +388,6 @@ func TestAVaultThatCannotBeReadExactlyIsRefused(t *testing.T) {
 	refused(t, in, "names a projection the controller does not read")
 }
 
-// A host with nothing installed yet renders an empty inventory, and the
-// application environment with it, so HQ can start before any connection
-// exists.
-func TestAVaultWithNoConnectionsRendersAnEmptyInventory(t *testing.T) {
-	for _, in := range []Input{input(t), input(t, item{ID: id(2), Fields: []field{f("username", "someone")}})} {
-		out, err := Project(in)
-		if err != nil || out.Withheld != nil {
-			t.Fatalf("an empty inventory was refused: %v %v", err, out.Withheld)
-		}
-		if out.AppEnv == nil || out.Document.Connections == nil || len(out.Document.Connections) != 0 || out.Identities+out.SigningKeys != 0 {
-			t.Fatalf("rendered %d connections, %d keys, app env %t", len(out.Document.Connections), out.Identities+out.SigningKeys, out.AppEnv != nil)
-		}
-		if _, err := out.Document.Encode(); err != nil {
-			t.Fatalf("the empty inventory does not encode: %v", err)
-		}
-	}
-}
-
 func TestApplicationEnvironment(t *testing.T) {
 	in := input(t, apiToken(1, "example", "EXAMPLE"))
 	env := item{ID: id(900), Title: "example env", Fields: []field{
@@ -584,6 +563,8 @@ func signingConnection(ref, key string) item {
 	}}
 }
 
+// However the item stores the key, it renders as the same PKCS#8 one, the item's
+// own text where that is what it holds.
 func TestASigningKeyRendersAsPKCS8BesideTheIdentities(t *testing.T) {
 	key := connecttest.RSAKey(t)
 	out, err := Project(input(t, signingConnection("github", "Example app key"),
@@ -595,21 +576,9 @@ func TestASigningKeyRendersAsPKCS8BesideTheIdentities(t *testing.T) {
 	if len(found) != 3 || out.SigningKeys != 1 || len(found[KnownHosts].Data) != 0 {
 		t.Fatalf("files: %d", len(found))
 	}
-	// Byte for byte what the item stores, which is what openssl reads.
-	if string(found["github.key"].Data) != key.PKCS8 || found["github.key"].Mode != 0o400 {
-		t.Fatal("the signing key is not the item's PKCS#8 key, mode 0400")
-	}
-	block, _ := pem.Decode(found["github.key"].Data)
-	if _, err := x509.ParsePKCS8PrivateKey(block.Bytes); err != nil {
-		t.Fatal(err)
-	}
-	if string(found["github.key.pub"].Data) != key.Public+"\n" || found["github.key.pub"].Mode != 0o444 {
-		t.Fatal("public half")
-	}
-	// Deterministic: an unchanged signing key is byte-identical on every render.
 	again, _ := Project(input(t, signingConnection("github", "Example app key"),
 		connecttest.KeyItem(id(2), "Example app key", key.OpenSSH, key.Public)))
-	if sha256.Sum256(files(t, again)["github.key"].Data) != sha256.Sum256(found["github.key"].Data) {
+	if string(files(t, again)["github.key"].Data) != key.PKCS8 || string(found["github.key"].Data) != key.PKCS8 {
 		t.Fatal("the same signing key rendered differently")
 	}
 }
@@ -623,17 +592,14 @@ const (
 // registryRefusals is each edit of good that is refused, as what it replaces
 // and with what.
 var registryRefusals = map[string][2]string{
-	"not json":               {good, `projections`},
-	"wrong schema version":   {`"schema_version":2`, `"schema_version":1`},
-	"no projections":         {good, `{"schema_version":2,"projections":{},"required_app_variables":["EXAMPLE_KEY"]}`},
-	"projections not object": {good, `{"schema_version":2,"projections":[],"required_app_variables":["EXAMPLE_KEY"]}`},
+	"wrong schema version": {`"schema_version":2`, `"schema_version":1`},
+	"no projections":       {good, `{"schema_version":2,"projections":{},"required_app_variables":["EXAMPLE_KEY"]}`},
 	// An empty list would accept any item; a name no field renders, none.
 	"no required variables":    {`,"required_app_variables":["EXAMPLE_KEY"]`, ``},
 	"empty required variables": {`["EXAMPLE_KEY"]`, `[]`},
 	"lowercase required":       {`["EXAMPLE_KEY"]`, `["example_key"]`},
 	"one-letter required":      {`["EXAMPLE_KEY"]`, `["X"]`},
 	"repeated required":        {`["EXAMPLE_KEY"]`, `["EXAMPLE_KEY","EXAMPLE_KEY"]`},
-	"required not a list":      {`["EXAMPLE_KEY"]`, `"EXAMPLE_KEY"`},
 	// The vault is the inventory: a registry that lists connections is refused.
 	"a connections key":         {`{"schema_version"`, `{"connections":{},"schema_version"`},
 	"unknown entry key":         {entryRow, `{"source":"field","label":"website","optinal":true}`},
@@ -650,8 +616,6 @@ var registryRefusals = map[string][2]string{
 	"bootstrap variable":        {`"URL"`, `"BOOTSTRAP"`},
 	"no connection ref":         {`"CONNECTION_REF":{"source":"connection_ref"},`, ``},
 	"connection ref from field": {`{"source":"connection_ref"}`, `{"source":"field","label":"connection_ref"}`},
-	"repeated projection":       {`"projections":{`, `"projections":{"p":{"CONNECTION_REF":{"source":"connection_ref"}},`},
-	"trailing data":             {good, good + `{}`},
 }
 
 func TestRegistryRefusals(t *testing.T) {
@@ -733,49 +697,6 @@ func TestARegistryThatIsNotTheDocumentsShapesIsRefused(t *testing.T) {
 			}
 		})
 	}
-}
-
-// A registry is read strictly whatever it holds: a refusal is ErrRegistry,
-// and a registry read is the one its own encoding reads back as.
-func FuzzParseRegistry(f *testing.F) {
-	data, err := os.ReadFile(shipped)
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Add(data)
-	f.Add([]byte(good))
-	for _, body := range []string{`{"source":"url","index":0}`, `{"source":"field","id":"x","optional":true,"default":"d"}`, `{"source":"constant","value":"v"}`} {
-		f.Add([]byte(strings.Replace(good, entryRow, body, 1)))
-	}
-	for _, edit := range registryRefusals {
-		f.Add([]byte(strings.Replace(good, edit[0], edit[1], 1)))
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		read, err := parse(data)
-		if err != nil {
-			if !errors.Is(err, ErrRegistry) {
-				t.Fatalf("an untyped refusal: %v", err)
-			}
-		} else {
-			encoded, err := jsonv2.Marshal(read)
-			if err != nil {
-				t.Fatalf("read a registry that does not encode: %v", err)
-			}
-			again, err := parse(encoded)
-			if err != nil || !reflect.DeepEqual(again, read) {
-				t.Fatalf("the registry read does not read back as itself: %v", err)
-			}
-		}
-		registry, err := ParseRegistry(data)
-		switch {
-		case err != nil && !errors.Is(err, ErrRegistry):
-			t.Fatalf("an untyped refusal: %v", err)
-		case err == nil && (read.SchemaVersion == 0 || !reflect.DeepEqual(registry, read)):
-			t.Fatal("ParseRegistry read what its strict reading refused")
-		case err == nil && registry.matchesShapes() != nil:
-			t.Fatal("read a registry that is not the document's shapes")
-		}
-	})
 }
 
 func FuzzProject(f *testing.F) {

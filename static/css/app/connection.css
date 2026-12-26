@@ -210,6 +210,7 @@ textarea.code {
   --hop-line: 1.25rem;
   --hop-pad: var(--space-3);
   --tick-y: calc(var(--hop-pad) + var(--hop-line) / 2);
+  --stretch: var(--tick-y) calc(100% - 9.5px) calc(-1 * var(--tick-y)) 7.5px;
   position: relative; border-radius: 0;
 }
 /* A stop: its kind, what it is with what HQ read about it, and what opening
@@ -222,12 +223,12 @@ textarea.code {
 }
 .check-ladder.is-route > .ladder-rung > details > summary > .ladder-mark { margin-block: calc((var(--hop-line) - 17px) / 2); }
 .check-ladder.is-route .ladder-mark { position: relative; }
-/* Each stop draws the stretch from its tick to the next stop's, which sits
-   the same distance down that stop, so an opened stop lengthens its stretch
-   and the line still ends on the last tick. A stop that does not hold
-   colors its stretch. */
+/* Each stop draws the stretch from its tick to the next stop's, so an opened
+   one lengthens it. A stop that does not hold colors its own. The stop says
+   where (`--stretch`), since Safari answers a pseudo-element's style query
+   from its element's last style (WebKit bug 323646). */
 .check-ladder.is-route > .ladder-rung::before {
-  content: ""; position: absolute; left: 7.5px; top: var(--tick-y); bottom: calc(-1 * var(--tick-y)); width: 2px;
+  content: ""; position: absolute; inset: var(--stretch);
   background: color-mix(in srgb, var(--tone-mark) 40%, transparent);
 }
 .check-ladder.is-route > .ladder-rung:last-child::before { display: none; }
@@ -279,9 +280,8 @@ textarea.code {
   /* A column this narrow gives what a stop is and its detail a line each,
      centered, so neither opens on the run's dot, which only a line set at
      the run's start can clip. */
-  .check-ladder.is-route .ladder-statement { flex-direction: column; align-items: center; }
-  .check-ladder.is-route .ladder-statement > *::before { content: none; }
-  .check-ladder.is-route > .ladder-rung::before { inset: var(--tick-y) calc(-50% - var(--space-6)) auto 50%; width: auto; height: 2px; }
+  .check-ladder.is-route .ladder-statement { --dot: none; flex-direction: column; align-items: center; }
+  .check-ladder.is-route > .ladder-rung { --stretch: var(--tick-y) calc(-50% - var(--space-6)) calc(100% - var(--tick-y) - 2px) 50%; }
 }
 
 }

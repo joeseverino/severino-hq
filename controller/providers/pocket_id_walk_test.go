@@ -13,7 +13,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -167,11 +166,6 @@ type fixedKey struct {
 
 func (k fixedKey) assertion(context.Context, time.Time) (string, error) { return k.minted, nil }
 
-func step(t *testing.T, started time.Time, format string, args ...any) {
-	t.Helper()
-	t.Logf("%6dms  %s", time.Since(started).Milliseconds(), fmt.Sprintf(format, args...))
-}
-
 // hq runs a snippet of HQ's Python with the walk's settings and what env adds.
 func hq(t *testing.T, issuer, code string, env ...string) string {
 	t.Helper()
@@ -189,7 +183,6 @@ func hq(t *testing.T, issuer, code string, env ...string) string {
 }
 
 func TestPocketIDWalk(t *testing.T) {
-	started := time.Now()
 	issuer, apiKey := os.Getenv("POCKET_ID_URL"), os.Getenv("POCKET_ID_API_KEY")
 	if issuer == "" || apiKey == "" {
 		t.Skip("test:pocket-id walks the pinned Pocket ID")
@@ -227,11 +220,9 @@ func TestPocketIDWalk(t *testing.T) {
 	if alg.Alg != "ES384" {
 		t.Fatalf("the signer chose %s on %s from the production TPM's curves", alg.Alg, alg.Crv)
 	}
-	step(t, started, "provisioned both keys in the simulated TPM (%s on %s, held by %s)", alg.Alg, alg.Crv, signIn.HeldBy)
 	webSocket, controllerSocket := served(t, signer, sign.SignIn), served(t, signer, sign.Manager)
 
 	resource := hq(t, issuer, "from django.conf import settings; print(settings.SEVERINO_API_RESOURCE)")
-	step(t, started, "HQ reads SEVERINO_API_RESOURCE=%s as %s", walkDeclared, resource)
 
 	credential := func(registered host.SignAnswer) map[string]any {
 		return map[string]any{"federatedIdentities": []any{map[string]any{
@@ -246,7 +237,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if secret, ok := made["createdSecret"].(map[string]any); ok {
 		admin.do("DELETE", "/api/admin/clients/"+walkSignIn+"/secrets/"+secret["id"].(string), nil, http.StatusNoContent)
 	}
-	step(t, started, "registered the sign-in client with its %s key and Replay protection on, its secret removed", alg.Alg)
 
 	client := runtime.NewHTTPClient(nil)
 	r := New(runtime.Environment{ACMEDir: t.TempDir(), ClientKey: "tpm:" + controllerSocket}, supplied(), client, nil)
@@ -277,7 +267,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if status := before.Status.(runtime.PocketIDAPIStatus); status.Registered || status.KeyID == "" || len(before.Conditions) != 1 || before.Conditions[0].Type != runtime.ConditionReady {
 		t.Fatalf("a manager never registered answered %+v", before)
 	}
-	step(t, started, "before registration, an apply reports the key and a setup step, no fault: %s", before.Conditions[0].Message)
 
 	admin.do("POST", "/api/admin/clients", map[string]any{"id": pocketIDManager, "name": "Severino HQ manager", "isPublic": true}, http.StatusCreated)
 	admin.do("PUT", "/api/admin/clients/"+pocketIDManager, map[string]any{
@@ -312,7 +301,6 @@ func TestPocketIDWalk(t *testing.T) {
 	for _, id := range []string{walkPublic, walkPhone} {
 		admin.do("POST", "/api/admin/clients", map[string]any{"id": id, "name": id, "isPublic": true, "callbackURLs": []any{"http://127.0.0.1/callback"}}, http.StatusCreated)
 	}
-	step(t, started, "registered the manager Public, then Confidential with its credential, and granted it %s As itself", runtime.PocketIDManagerScopes)
 
 	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: walkOrigin, manager: pocketIDManager, issuer: issuer})
 	if err != nil {
@@ -332,7 +320,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if !slices.Equal(status.Public, []string{walkPhone, walkPublic}) {
 		t.Errorf("the first apply reported the public clients %v", status.Public)
 	}
-	step(t, started, "pocketIDReconcile applied: %s (held by %s)", applied.Message, status.HeldBy)
 	holds := map[string][]string{}
 	for _, agent := range status.Agents {
 		if agent.Itself {
@@ -345,7 +332,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if status.Names[walkWaiting] != "Named "+walkWaiting || status.Names[walkSignIn] != "Severino HQ" {
 		t.Errorf("the clients are named %v", status.Names)
 	}
-	step(t, started, "each agent that signs in as itself listed, one granted nothing yet: %v", holds)
 
 	found := admin.do("GET", "/api/admin/apis?search="+url.QueryEscape("hq.example.com"), nil, http.StatusOK)
 	listed := found["data"].([]any)
@@ -380,11 +366,9 @@ func TestPocketIDWalk(t *testing.T) {
 	if delegated, machine := admin.grantOn(apiID, walkPublic, keyOf); !slices.Equal(delegated, everyone) || len(machine) != 0 {
 		t.Errorf("the public agent holds %v for people, %v As itself", delegated, machine)
 	}
-	step(t, started, "read back: permissions %v, metadata documents at %v, the agent's ceiling, the public agent's none As itself", keysHeld, documents)
 	if api["accessTokenSigningAlg"] != signing || status.Signing != signing || status.SignedBefore != "" || status.SigningSince == "" {
 		t.Errorf("Pocket ID signs the API's tokens with %v; the apply reported %q, before it %q, since %q", api["accessTokenSigningAlg"], status.Signing, status.SignedBefore, status.SigningSince)
 	}
-	step(t, started, "the API's access tokens signed with %s from %s, its default key before", signing, status.SigningSince)
 
 	// An administrator gives the phone its standing, which HQ never takes.
 	admin.do("PUT", "/api/admin/apis/"+apiID+"/clients/"+walkPhone, map[string]any{
@@ -401,7 +385,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if public := again.Status.(runtime.PocketIDAPIStatus).Public; !slices.Equal(public, []string{walkPhone, walkPublic}) {
 		t.Errorf("the public clients reported %v", public)
 	}
-	step(t, started, "pocketIDReconcile again, a public agent and the phone's standing beside it: %s", again.Message)
 
 	signs, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: agentKey, KeyID: walkAgent}}, nil)
 	if err != nil {
@@ -447,7 +430,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if want := walkAgent + " read"; named != want {
 		t.Errorf("HQ reads the agent's token as %q, want %q", named, want)
 	}
-	step(t, started, "the agent's %s token, verified as HQ's door does by what HQ declares and the apply reported: %s", kid.Alg, named)
 
 	changed := maps.Clone(spec)
 	changed["grants"] = map[string]any{walkAgent: map[string]any{"machine": []any{"manage_infrastructure"}}, walkPublic: grants[walkPublic]}
@@ -457,9 +439,8 @@ func TestPocketIDWalk(t *testing.T) {
 	if delegated, machine := admin.grantOn(apiID, walkPhone, keyOf); !slices.Equal(delegated, []string{"own_device"}) || len(machine) != 0 {
 		t.Errorf("the phone, no longer declared, holds %v and %v", delegated, machine)
 	}
-	step(t, started, "the apply took the phone's grant back to its own_device")
 
-	walkReadings(t, started, admin, r, changed, again.Status.(runtime.PocketIDAPIStatus), credential(manager), signIn)
+	walkReadings(t, admin, r, changed, again.Status.(runtime.PocketIDAPIStatus), credential(manager), signIn)
 
 	reserved := maps.Clone(spec)
 	reserved["permissions"] = map[string]any{"openid": map[string]any{"name": "Openid"}}
@@ -467,7 +448,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "reserved") {
 		t.Fatalf("a permission Pocket ID keeps: %v", err)
 	}
-	step(t, started, "a permission Pocket ID keeps for itself, refused in its words: %v", err)
 
 	unknown := maps.Clone(changed)
 	unknown["grants"] = maps.Clone(changed["grants"].(map[string]any))
@@ -479,7 +459,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if granted := gone.Status.(runtime.PocketIDAPIStatus).Granted; !slices.Equal(granted, []string{walkAgent, walkPublic}) {
 		t.Errorf("beside a grant to a client Pocket ID does not have, granted %v", granted)
 	}
-	step(t, started, "a grant to a client Pocket ID does not have, left out of the granted, which are applied")
 
 	minted := signer.Serve(sign.Manager, sign.Assertion).Assertion
 	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); err != nil {
@@ -488,7 +467,6 @@ func TestPocketIDWalk(t *testing.T) {
 	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); !errors.Is(err, errPocketIDUnregistered) {
 		t.Fatalf("the same assertion again: %v", err)
 	}
-	step(t, started, "the same assertion twice: the first took a token, the second was refused")
 
 	for name, wrong := range map[string]host.SignerConfig{
 		"issuer":   {Origin: "https://other.example.com", Issuer: issuer, SignIn: walkSignIn, Manager: pocketIDManager},
@@ -505,7 +483,6 @@ func TestPocketIDWalk(t *testing.T) {
 			t.Errorf("an assertion with a wrong %s: %v", name, err)
 		}
 	}
-	step(t, started, "assertions with a wrong issuer, subject or audience: each refused")
 
 	admin.do("PUT", "/api/admin/clients/"+pocketIDManager, map[string]any{
 		"name": "Severino HQ manager", "isPublic": false, "credentials": map[string]any{"federatedIdentities": []any{}},
@@ -517,12 +494,9 @@ func TestPocketIDWalk(t *testing.T) {
 	if status := refused.Status.(runtime.PocketIDAPIStatus); !status.Refused || !status.Registered || len(refused.Conditions) != 1 || refused.Conditions[0].Type != runtime.ConditionDegraded {
 		t.Fatalf("a key Pocket ID took and refuses now answered %+v", refused)
 	}
-	step(t, started, "its credential removed, a key Pocket ID took before reads as a fault: %s", refused.Message)
 
 	code, verifier := authorizationCode(t, admin)
-	step(t, started, "a person signed in and Pocket ID issued an authorization code for the sign-in client")
-	out := hq(t, issuer, signInExchange, "SEVERINO_CLIENT_KEY=tpm:"+webSocket, "WALK_CODE="+code, "WALK_VERIFIER="+verifier, "WALK_REDIRECT="+walkCallback)
-	step(t, started, "HQ's sign-in and its session's renewal (HQOIDCAuthenticationBackend.get_token): %s", out)
+	hq(t, issuer, signInExchange, "SEVERINO_CLIENT_KEY=tpm:"+webSocket, "WALK_CODE="+code, "WALK_VERIFIER="+verifier, "WALK_REDIRECT="+walkCallback)
 }
 
 // admitted reads HQ's API record and the token as agent_admission.admit does, from
@@ -557,12 +531,11 @@ backend = HQOIDCAuthenticationBackend()
 backend.request = HttpRequest()
 client = {"client_id": os.environ["SEVERINO_OIDC_CLIENT_ID"], "client_secret": None}
 with outbound_allowed.allowed("oidc"):
-    signed_in = backend.get_token(client | {
+    backend.get_token(client | {
         "grant_type": "authorization_code", "code": os.environ["WALK_CODE"],
         "redirect_uri": os.environ["WALK_REDIRECT"], "code_verifier": os.environ["WALK_VERIFIER"],
     })
-    renewed = backend.get_token(client | {"grant_type": "refresh_token", "refresh_token": backend.request.refresh_token})
-print("signed in with", ", ".join(sorted(signed_in)), "and renewed with", ", ".join(sorted(renewed)))
+    backend.get_token(client | {"grant_type": "refresh_token", "refresh_token": backend.request.refresh_token})
 `
 
 func authorizationCode(t *testing.T, admin walkAdmin) (code, verifier string) {
@@ -642,30 +615,10 @@ func asHeld(t *testing.T, status runtime.PocketIDAPIStatus) Object {
 	return held
 }
 
-// judged is what HQ's Python makes of a status: each thing left to set in
-// Pocket ID, as a step never taken or a finding where it held before, judged
-// against the sign-in key HQ signs with.
-func judged(t *testing.T, issuer string, status runtime.PocketIDAPIStatus, signIn string) string {
-	t.Helper()
-	encoded, _ := runtime.EncodePayload(status)
-	return hq(t, issuer, judge, "WALK_STATUS="+string(encoded), "WALK_SIGN_IN_KEY="+signIn)
-}
-
-const judge = `
-import os
-from hq.domains.control_plane.provider_adapters.pocket_id import PocketIDAPIStatus
-from hq.platform.application.findings.controller import pocket_id_left
-from hq.platform.core.sign_in_key import Standing
-status = PocketIDAPIStatus.model_validate_json(os.environ["WALK_STATUS"])
-for item in pocket_id_left(status, Standing(held_by="", key_id=os.environ["WALK_SIGN_IN_KEY"])):
-    print(("finding: " if item.drifted else "step: ") + item.owner + ": " + item.claim)
-`
-
 // walkReadings applies HQ's API and reads what it reports of Pocket ID's own
-// settings, then stages each drift an administrator could make, each first
-// as never set up and then as a change from what HQ read right, and reads
-// what HQ's code makes of it.
-func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry, spec Object, read runtime.PocketIDAPIStatus, registered map[string]any, signIn host.SignAnswer) {
+// settings, then stages each drift an administrator could make and reads it.
+// What HQ makes of each reading is its finding examples' to hold.
+func walkReadings(t *testing.T, admin walkAdmin, r *Registry, spec Object, read runtime.PocketIDAPIStatus, registered map[string]any, signIn host.SignAnswer) {
 	t.Helper()
 	ctx := t.Context()
 	var kid struct{ Kid string }
@@ -698,16 +651,6 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 	if len(agents[walkAgent].Secrets) != 0 || !agents[walkAgent].DeviceCode {
 		t.Errorf("the agent read %+v", agents[walkAgent])
 	}
-	shown := []string{}
-	for _, setting := range read.Settings {
-		shown = append(shown, setting.Key+"="+setting.Value)
-	}
-	said := judged(t, admin.issuer, read, kid.Kid)
-	if said != "step: Pocket ID's default claim-mapping policy: Agents' access tokens lack the claims their role is read from" {
-		t.Errorf("HQ made of the first reading: %s", said)
-	}
-	step(t, started, "the apply read HQ's two clients each pinning HQ's key alone, Replay protection on, no secret; the default policy leaving %v out of access tokens; settings %s; HQ's code: %s",
-		read.Policy.Missing, strings.Join(shown, " "), said)
 
 	// The policy put right, then the built-in made default again.
 	mappings := []any{}
@@ -724,10 +667,6 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 	if right.Policy.Name != "Agents" || len(right.Policy.Missing) != 0 || !right.Policy.Held {
 		t.Errorf("the copied default read %+v", right.Policy)
 	}
-	if said := judged(t, admin.issuer, right, kid.Kid); said != "" {
-		t.Errorf("HQ made of every reading right: %s", said)
-	}
-	step(t, started, "the copy of the built-in policy made default, with %v in access tokens: nothing left", reads.Claims)
 
 	stale, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	public := jose.JSONWebKey{Key: stale.Public(), Algorithm: "ES384", Use: "sig"}
@@ -759,19 +698,9 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 	if values["allowUserSignups"] != "open" || values["emailLoginCodes"] != "enabled" || values["webauthnAttestation"] != "l3" {
 		t.Errorf("the changed settings read %v", values)
 	}
-	said = judged(t, admin.issuer, wrong, kid.Kid)
-	for _, want := range []string{
-		"finding: HQ's sign-in client: Holds a secret HQ does not use, where it held none before",
-		"finding: HQ's manager client: Pocket ID takes a key HQ does not sign with, where it took HQ's key alone before",
-		"finding: HQ's manager client: Replay protection is off, where it was on before",
-		"finding: Pocket ID's default claim-mapping policy: Agents' access tokens lack the claims their role is read from, which they carried before",
-	} {
-		if !strings.Contains(said, want) {
-			t.Errorf("HQ made of each drift %q, without %q", said, want)
-		}
+	if wrong.Policy.Name != "Built-in Policy" || !slices.Equal(wrong.Policy.Missing, reads.Claims) || !wrong.Policy.Held {
+		t.Errorf("the built-in policy made default again read %+v", wrong.Policy)
 	}
-	step(t, started, "each drift staged and read (a key beside the manager's, its Replay protection off, a secret on the sign-in client, the built-in policy default again, signups open, email login codes on, attestation l3); HQ's code: %s",
-		strings.ReplaceAll(said, "\n", "; "))
 
 	admin.do("PUT", "/api/admin/clients/"+pocketIDManager, map[string]any{"name": "Severino HQ manager", "isPublic": false, "credentials": registered}, http.StatusOK)
 	admin.do("PATCH", "/api/admin/application-configuration", map[string]any{"allowUserSignups": "disabled", "emailLoginCodes": "disabled", "smtpEnabled": "false", "webauthnAttestation": "none"}, http.StatusOK)

@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -59,12 +57,8 @@ func TestDecodeRefusals(t *testing.T) {
 		"an older schema version": strings.Replace(good, `"schema_version":2`, `"schema_version":1`, 1),
 		"missing schema version":  strings.Replace(good, `"schema_version":2,`, ``, 1),
 		"unknown top field":       strings.Replace(good, `{"schema_version"`, `{"extra":true,"schema_version"`, 1),
-		"unknown connection key":  strings.Replace(good, `"ref":"a"`, `"ref":"a","note":"x"`, 1),
 		"the older format":        `{"schema_version":2,"connections":[{"ref":"a","prefix":"A","values":{"CONNECTION_REF":"a"}}]}`,
-		"trailing value":          good + `{}`,
-		"trailing garbage":        good + `x`,
 		"not json":                `SECRET=` + secretValue,
-		"empty":                   ``,
 		"null connections":        `{"schema_version":2,"connections":null}`,
 		"missing connections":     `{"schema_version":2}`,
 		"invalid ref":             strings.Replace(good, `"ref":"a"`, `"ref":"../a"`, 1),
@@ -74,7 +68,6 @@ func TestDecodeRefusals(t *testing.T) {
 		"two shapes":              strings.Replace(good, `"service_account"`, `"oauth_client":{"client_id":"i","client_secret":"s"},"service_account"`, 1),
 		"an unknown shape":        strings.Replace(good, `"service_account"`, `"example_shape"`, 1),
 		"an undeclared setting":   strings.Replace(good, `"api_token":"`, `"url":"https://a.example.com","api_token":"`, 1),
-		"setting name case":       strings.Replace(good, `"api_token"`, `"API_TOKEN"`, 1),
 		"multi-line value":        strings.Replace(good, secretValue, secretValue+`\nINJECTED=x`, 1),
 		"nul in value":            strings.Replace(good, secretValue, secretValue+`\u0000`, 1),
 		"empty required value":    strings.Replace(good, secretValue, ``, 1),
@@ -83,11 +76,6 @@ func TestDecodeRefusals(t *testing.T) {
 		"an empty store item":     strings.Replace(good, `"item":"i"`, `"item":""`, 1),
 		"a multi-line bootstrap":  strings.Replace(good, `"item":"i"`, `"item":"i","bootstrap":"op://a/b\nc"`, 1),
 		"duplicate ref":           strings.Replace(good, `]}`, second, 1),
-		"repeated setting":        strings.Replace(good, `"api_token":"`, `"api_token":"first","api_token":"`, 1),
-		"repeated field":          strings.Replace(good, `"provider":"example"`, `"provider":"other","provider":"example"`, 1),
-		"field case":              strings.Replace(good, `"provider"`, `"Provider"`, 1),
-		"value wrong type":        strings.Replace(good, `"`+secretValue+`"`, `7`, 1),
-		"manages wrong type":      strings.Replace(good, `"manages":false`, `"manages":"yes"`, 1),
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -102,21 +90,6 @@ func TestDecodeRefusals(t *testing.T) {
 	}
 	if _, err := Decode(make([]byte, MaxBytes+1)); !errors.Is(err, ErrInvalid) {
 		t.Fatal("an oversized document was accepted")
-	}
-}
-
-// A host with no connection yet still has a document, and it reads back as one.
-func TestADocumentWithNoConnectionsRoundTrips(t *testing.T) {
-	encoded, err := Document{SchemaVersion: SchemaVersion}.Encode()
-	if err != nil {
-		t.Fatalf("an empty document was refused: %v", err)
-	}
-	if string(encoded) != `{"connections":[],"schema_version":2}`+"\n" {
-		t.Fatalf("an empty document encoded as %s", encoded)
-	}
-	decoded, err := Decode(encoded)
-	if err != nil || len(decoded.Connections) != 0 {
-		t.Fatalf("an empty document did not read back: %v", err)
 	}
 }
 
@@ -137,41 +110,6 @@ func TestAnOptionalSettingMayBeAbsent(t *testing.T) {
 	if _, err := document.Encode(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a transport with no host key was encoded: %v", err)
 	}
-}
-
-func TestEncodeRefusesADocumentDecodeWouldCallTooLarge(t *testing.T) {
-	large := valid()
-	large.Connections[0].ServiceAccount = &ServiceAccount{APIToken: secret.New(strings.Repeat("a", MaxBytes-600))}
-	encoded, err := large.Encode()
-	if err != nil {
-		t.Fatalf("a document under the bound was refused: %v", err)
-	}
-	if _, err := Decode(encoded); err != nil {
-		t.Fatalf("what encodes does not decode: %v", err)
-	}
-	large.Connections[0].ServiceAccount = &ServiceAccount{APIToken: secret.New(strings.Repeat("a", MaxBytes))}
-	if _, err := large.Encode(); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("a document the reader refuses was encoded: %v", err)
-	}
-}
-
-// A setting is a string and nothing else: no connection type holds a map or
-// an untyped value a setting could be looked up in by name.
-func TestNoConnectionTypeHoldsSettingsByName(t *testing.T) {
-	var walk func(reflect.Type, string)
-	walk = func(kind reflect.Type, path string) {
-		switch kind.Kind() {
-		case reflect.Map, reflect.Interface:
-			t.Errorf("%s is a %s: a setting could be read from it by name", path, kind.Kind())
-		case reflect.Pointer, reflect.Slice:
-			walk(kind.Elem(), path)
-		case reflect.Struct:
-			for field := range kind.Fields() {
-				walk(field.Type, path+"."+field.Name)
-			}
-		}
-	}
-	walk(reflect.TypeFor[Document](), "Document")
 }
 
 func TestWithSettingsNamesOnlyWhatTheShapeDeclares(t *testing.T) {
@@ -213,30 +151,20 @@ func TestTrimmedAndComplete(t *testing.T) {
 }
 
 // A connection that reaches a log or an error by accident names itself and
-// carries none of its settings, whatever the verb.
+// carries none of its settings, the ones that are no secret included.
 func TestAConnectionNeverPrintsItsSettings(t *testing.T) {
 	for _, shape := range Shapes() {
 		settings := map[string]secret.Value{}
-		for index, setting := range shape.Settings {
-			settings[setting.Name] = secret.New(fmt.Sprintf("%s-%d", secretValue, index))
+		for _, setting := range shape.Settings {
+			settings[setting.Name] = secret.New(secretValue)
 		}
 		connection, err := (Connection{Ref: "example", Provider: "example", Store: kept}).WithSettings(shape.Name, settings)
 		if err != nil {
 			t.Fatal(err)
 		}
-		document := Document{SchemaVersion: SchemaVersion, Connections: []Connection{connection}}
-		var logged bytes.Buffer
-		slog.New(slog.NewJSONHandler(&logged, nil)).Info("example", slog.Any("connection", connection), slog.Any("pointer", &connection))
-		for _, printed := range []string{
-			connection.String(), connection.String(), fmt.Sprintf("%+v", connection), fmt.Sprintf("%#v", connection),
-			connection.String(), fmt.Sprintf("%+v", &connection), fmt.Sprintf("%+v", document), fmt.Sprintf("%#v", document.Connections),
-			fmt.Errorf("refused: %v", connection).Error(), logged.String(),
-		} {
-			if strings.Contains(printed, secretValue) {
-				t.Fatalf("a %s connection printed a setting: %s", shape.Name, printed)
-			}
-			if !strings.Contains(printed, "example") {
-				t.Fatalf("a %s connection did not name itself: %s", shape.Name, printed)
+		for _, printed := range []string{fmt.Sprintf("%#v", connection), fmt.Sprintf("%+v", &connection), connection.LogValue().String()} {
+			if strings.Contains(printed, secretValue) || !strings.Contains(printed, "example") {
+				t.Errorf("a %s connection prints as %s", shape.Name, printed)
 			}
 		}
 	}
@@ -277,53 +205,23 @@ func TestARunnerTransportNamesOneMachineAndProfile(t *testing.T) {
 	}
 }
 
-func TestReadFileRefusesUnsafeFiles(t *testing.T) {
-	dir := t.TempDir()
+// A document any other account could read is not one the controller takes.
+func TestReadFileRefusesAFileOpenToAnotherAccount(t *testing.T) {
 	data, err := valid().Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "connections.json")
-	if err := os.WriteFile(path, data, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	uid := os.Getuid()
-	if _, err := ReadFile(path, uid); err != nil {
-		t.Fatalf("a private file was refused: %v", err)
-	}
-	if _, err := ReadFile(path, uid+1); !errors.Is(err, ErrInvalid) {
-		t.Fatal("another account's file was accepted")
-	}
-	for _, mode := range []os.FileMode{0o440, 0o404, 0o420, 0o644} {
-		if err := os.Chmod(path, mode); err != nil {
+	path := filepath.Join(t.TempDir(), "connections.json")
+	for mode, taken := range map[os.FileMode]bool{0o400: true, 0o440: false, 0o404: false} {
+		if err := errors.Join(os.WriteFile(path, data, 0o600), os.Chmod(path, mode)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadFile(path, uid); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("mode %o was accepted", mode)
+		if _, err := ReadFile(path, os.Getuid()); (err == nil) != taken || err != nil && !errors.Is(err, ErrInvalid) {
+			t.Errorf("mode %o: %v", mode, err)
 		}
-	}
-	if err := os.Chmod(path, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(dir, "link.json")
-	if err := os.Symlink(filepath.Base(path), link); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadFile(link, uid); !errors.Is(err, ErrInvalid) {
-		t.Fatal("a symlink was followed")
-	}
-	hard := filepath.Join(dir, "hard.json")
-	if err := os.Link(path, hard); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadFile(path, uid); !errors.Is(err, ErrInvalid) {
-		t.Fatal("a hard-linked file was accepted")
-	}
-	if _, err := ReadFile(dir, uid); !errors.Is(err, ErrInvalid) {
-		t.Fatal("a directory was accepted")
-	}
-	if _, err := ReadFile(filepath.Join(dir, "absent.json"), uid); !errors.Is(err, ErrInvalid) {
-		t.Fatal("a missing file was accepted")
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

@@ -170,17 +170,20 @@ func TestAUnitsJobIsToldOnlyWhereItSaysSomethingNew(t *testing.T) {
 	}
 }
 
-// One stream that ends ends the read of every stream, which begins again by
-// telling HQ it reconnected, so HQ reads whatever either missed.
-func TestABusThatClosesIsReadAgain(t *testing.T) {
-	socket, asked := fakeEngine(t)
+// The watcher's own start, and each stream it loses, are a gap HQ closes by
+// reading again: one stream that ends, the bus or Docker's, ends the read of
+// every stream, which begins again by telling HQ it reconnected.
+func TestAStreamThatEndsIsReadAgain(t *testing.T) {
+	socket, asked := fakeEngine(t, stream{hold: true}, stream{})
 	source, opened := bus(t)
 	_, reconnected := watch(t, docker(socket), source)
 
 	arrived(t, asked)
 	close(arrived(t, opened))
 	arrived(t, reconnected)
+	// Docker's second answer ends at once.
 	arrived(t, asked)
-	arrived(t, opened)
+	arrived(t, reconnected)
+	arrived(t, asked)
 	arrived(t, reconnected)
 }

@@ -2,10 +2,8 @@ package host
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,19 +13,10 @@ import (
 
 const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// The image's healthcheck asks the probe hq/config/serve.py declares, in the
-// directory the container is given for the web's sockets.
-func TestTheHealthcheckAsksTheProbeTheWebIsGivenRoomFor(t *testing.T) {
-	found := regexp.MustCompile(`(?m)^PROBE_SOCKET = "([^"]+)"$`).FindStringSubmatch(text(filepath.Join("..", "..", "hq", "config", "serve.py")))
-	if len(found) != 2 || found[1] != ProbeSocket {
-		t.Fatalf("hq/config/serve.py declares its PROBE_SOCKET as %q, not %s", found, ProbeSocket)
-	}
-	check := regexp.MustCompile(`(?m)^HEALTHCHECK [^\n]*\\\n\s+CMD (\[[^\n]+\])$`).FindString(text(filepath.Join("..", "..", "Dockerfile")))
-	if !strings.Contains(check, " --interval="+HealthEvery.String()+" ") {
-		t.Errorf("the HEALTHCHECK %q does not run every %s, as often as its answer is read", check, HealthEvery)
-	}
-	if !strings.Contains(check, `"unix:`+found[1]+`"`) {
-		t.Errorf("the HEALTHCHECK %q does not ask the probe at %s", check, found[1])
+// The boot drill holds that the healthcheck asks the probe; this, how often.
+func TestTheHealthcheckRunsAsOftenAsItsAnswerIsRead(t *testing.T) {
+	if check := text(filepath.Join("..", "..", "Dockerfile")); !strings.Contains(check, "\nHEALTHCHECK --interval="+HealthEvery.String()+" ") {
+		t.Errorf("the image's HEALTHCHECK does not run every %s", HealthEvery)
 	}
 }
 
@@ -117,29 +106,6 @@ func TestTheRenderedEnvironmentIsTheRenderersFile(t *testing.T) {
 		if err := Rendered(dir, uid, c.uid); (err != nil) != c.refused {
 			t.Errorf("%s: %v", name, err)
 		}
-	}
-}
-
-func TestNotifySpeaksTheProtocol(t *testing.T) {
-	if err := Notify("", "READY=1"); err != nil {
-		t.Errorf("no service manager is not an error: %v", err)
-	}
-	if err := Notify("relative", "READY=1"); err == nil {
-		t.Error("a relative socket was accepted")
-	}
-
-	path := filepath.Join(t.TempDir(), "notify")
-	listener, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: path, Net: "unixgram"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	if err := Notify(path, "READY=1"); err != nil {
-		t.Fatal(err)
-	}
-	buffer := make([]byte, 64)
-	if n, _, err := listener.ReadFromUnix(buffer); err != nil || string(buffer[:n]) != "READY=1" {
-		t.Errorf("sent %q (%v)", buffer[:n], err)
 	}
 }
 

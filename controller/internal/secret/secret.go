@@ -46,9 +46,11 @@ func (Value) MarshalText() ([]byte, error)   { return []byte(mask.Redacted), nil
 func (Value) MarshalJSON() ([]byte, error)   { return jsontext.AppendQuote(nil, mask.Redacted) }
 
 // UnmarshalText reads a credential from the document or handoff that carries
-// it.
+// it, and learns it (mask.Learn): one read from a document then refused is
+// struck too.
 func (v *Value) UnmarshalText(text []byte) error {
 	v.value = string(text)
+	mask.Learn(v.value)
 	return nil
 }
 

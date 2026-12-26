@@ -126,14 +126,14 @@ def is_python_test_file(path: str) -> bool:
 
 def is_go_test_file(path: str) -> bool:
     """A file the controller's tests are built from: a ``_test.go`` file, one under ``testdata/``, or one of a
-    package of test support, which Go names for what it fakes (``connecttest``) or as test (``testrules``)."""
+    package of test support, which Go names for what it fakes (``connecttest``)."""
 
     parts = Path(path).parts
     if parts[:1] != (GO,):
         return False
     if path.endswith("_test.go") or is_testdata(path):
         return True
-    return path.endswith(".go") and any(part.startswith("test") or part.endswith("test") for part in parts[1:-1])
+    return path.endswith(".go") and any(part.endswith("test") for part in parts[1:-1])
 
 
 def is_go_test_module(path: str, _labels: list[str]) -> bool:

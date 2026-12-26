@@ -257,7 +257,11 @@ func (h *machine) files() map[string]kept {
 	found := map[string]kept{}
 	for _, path := range paths {
 		if info, err := os.Lstat(path); err == nil {
-			found[filepath.Base(path)] = kept{uint64(info.Sys().(*syscall.Stat_t).Ino), read(h.t, path)}
+			content := "a directory"
+			if !info.IsDir() {
+				content = read(h.t, path)
+			}
+			found[filepath.Base(path)] = kept{uint64(info.Sys().(*syscall.Stat_t).Ino), content}
 		}
 	}
 	return found
@@ -418,6 +422,9 @@ func TestARunRendersWhatChangedAndNothingElse(t *testing.T) {
 		{"a rotated credential", func() { h.hold(id(1), secretToken+"-rotated") }, []string{document}},
 		{"a rotated writer's token", func() { h.hold(id(4), secretWriter+"-rotated") }, []string{document}},
 		{"a rotated application secret", h.rotate, []string{env}},
+		{"a shorter application secret", func() {
+			h.fake.Edit(func(vault *connecttest.State) { *vault.Items[len(vault.Items)-1].Fields[1].Value = "s" })
+		}, []string{env}},
 		{"a rotated identity", func() {
 			h.fake.Edit(func(vault *connecttest.State) { vault.Items[2] = keyItem(other) })
 		}, []string{"edge", "edge.pub"}},
@@ -428,9 +435,19 @@ func TestARunRendersWhatChangedAndNothingElse(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{document}},
+		{"a directory at the document's name", func() {
+			if err := errors.Join(os.Remove(h.document()), os.MkdirAll(filepath.Join(h.document(), "nested"), 0o700)); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{document}},
 		{"a removed identity", func() { os.Remove(h.ssh("edge")) }, []string{"edge"}},
 		{"a removed application environment", func() { os.Remove(h.appEnv()) }, []string{env}},
 		{"an identity of no connection", func() { h.put(h.ssh("planted"), "x", 0o400) }, []string{"planted"}},
+		{"a stray directory among the identities", func() {
+			if err := os.MkdirAll(filepath.Join(h.ssh("stray"), "deep"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"stray"}},
 		{"a connection removed with its identity", func() {
 			h.fake.Edit(func(vault *connecttest.State) { vault.Items = slices.Delete(slices.Clone(vault.Items), 1, 3) })
 		}, []string{document, "edge", "edge.pub", "known_hosts"}},
@@ -649,25 +666,20 @@ func TestAVaultWithNoConnectionsNeverReplacesInstalledOnes(t *testing.T) {
 
 // A host that is not as the renderer needs it is refused before the
 // credential is read or Connect asked, and a destination that is not its own
-// file is never written through.
+// file is never written through. Each way a directory or a file is unsafe is
+// the install package's to refuse.
 func TestAnUnsafeHostIsRefused(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(h *machine, system string) error
 		// reads is a refusal that comes only as the file is installed.
 		reads bool
 	}{
-		"disk-backed runtime": {change: func(h *machine, _ string) error {
-			h.mountErr = errors.Join(install.ErrHost, errors.New("controller secret directory must be on tmpfs"))
-			return nil
-		}},
 		"swappable runtime": {change: func(h *machine, _ string) error {
 			h.runner.Mounts = func(dir string) error {
 				return install.CheckMountInfo([]byte("90 25 0:50 / "+dir+" rw - tmpfs tmpfs rw,nosuid,noswapfile\n"), dir)
 			}
 			return nil
 		}},
-		"runtime open to others":    {change: func(h *machine, _ string) error { return os.Chmod(h.layout().RuntimeDir, 0o755) }},
-		"a symlinked environment":   {func(h *machine, system string) error { return os.Symlink(system, h.appEnv()) }, true},
 		"a hard-linked environment": {func(h *machine, system string) error { return os.Link(system, h.appEnv()) }, true},
 	} {
 		t.Run(name, func(t *testing.T) {

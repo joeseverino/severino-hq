@@ -2,36 +2,19 @@ package providers
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // The readers registered are exactly the contract's SweptKind, which Django
 // holds to the kinds HQ expects a sweep to read.
 func TestReadersAreTheContractsSweptKinds(t *testing.T) {
-	data, err := os.ReadFile("../api/hq-controller.openapi.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var contract struct {
-		Components struct {
-			Schemas struct {
-				SweptKind struct {
-					Enum []string `json:"enum"`
-				} `json:"SweptKind"`
-			} `json:"schemas"`
-		} `json:"components"`
-	}
-	if err := json.Unmarshal(data, &contract); err != nil {
-		t.Fatal(err)
-	}
-	swept := slices.Sorted(slices.Values(contract.Components.Schemas.SweptKind.Enum))
+	swept := slices.Sorted(slices.Values(api.MustWords("SweptKind", "enum")))
 	readers := slices.Sorted(maps.Keys(New(runtime.Environment{}, supplied(), nil, nil).readers))
 	if !slices.Equal(readers, swept) {
 		t.Errorf("readers %v\nSweptKind %v", readers, swept)

@@ -91,7 +91,7 @@ import (
 // Version moves whenever the receiver's code does (lint:edge-version), and one
 // that moves on main is released (.github/workflows/hq-edge.yml). Every JSON
 // answer carries it, so a receiver older than HQ needs reads as one.
-const Version = "7"
+const Version = "8"
 
 // Needed is the oldest version that answers what the controller asks: it moves
 // to Version with a change either side has to understand, and with no other, so

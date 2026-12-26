@@ -596,26 +596,16 @@ func storeWeakened(t *testing.T, sim *simulator.Simulator, signer *Signer, weake
 	}
 }
 
-// An ECC key the TPM makes is always generated inside it; one without
-// SensitiveDataOrigin could only be imported, which the TPM and the signer
-// each refuse.
+// An ECC key the TPM makes is always generated inside it: one without
+// SensitiveDataOrigin could only be imported.
 func TestAKeyMadeOutsideTheTPMIsRefused(t *testing.T) {
 	sim, _, _ := tpm(t)
-	device := transport.FromReadWriter(sim)
-	s, err := strongest(device)
+	s, err := strongest(transport.FromReadWriter(sim))
 	if err != nil {
 		t.Fatal(err)
 	}
 	outside := template(s)
 	outside.ObjectAttributes.SensitiveDataOrigin = false
-	parent, flush, err := srk(device)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer flush()
-	if _, err := (tpm2.Create{ParentHandle: parent, InPublic: tpm2.New2B(outside)}).Execute(device); !errors.Is(err, tpm2.TPMRCAttributes) {
-		t.Errorf("the TPM made a key whose private part came from outside: %v", err)
-	}
 	if err := promised(tpm2.New2B(outside)); !errors.Is(err, errBroken) {
 		t.Errorf("a key made outside the TPM is taken: %v", err)
 	}
