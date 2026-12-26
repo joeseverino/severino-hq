@@ -1824,11 +1824,173 @@
         "maxLength": 67108864,
         "type": "string"
       },
+      "CaddyAnswered": {
+        "additionalProperties": false,
+        "description": "Every site of the server, as each answered.",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/CaddySiteAnswer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "sites"
+        ],
+        "type": "object"
+      },
       "CaddyCertificateDirectory": {
         "maxLength": 500,
         "pattern": "^(?:/[A-Za-z0-9._-]+)+/?$",
         "type": "string",
         "description": "The directory a Caddy edge loads delivered certificates from: one plain absolute path."
+      },
+      "CaddyMerge": {
+        "additionalProperties": false,
+        "description": "A pull request the controller merged, and the commit its merge made.",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "number",
+          "url",
+          "commit"
+        ],
+        "type": "object"
+      },
+      "CaddyPublish": {
+        "additionalProperties": false,
+        "description": "What publishing a route changes in git. The files are a server's own (``controller/providers/caddy_publish.go`` says where), so nothing here names a path or a branch.",
+        "properties": {
+          "repository": {
+            "description": "The repository that keeps the files, as owner/name.",
+            "maxLength": 140,
+            "minLength": 1,
+            "type": "string"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyPublishChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null,
+            "description": "Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the default branch holds."
+          },
+          "snippet": {
+            "default": "app",
+            "description": "The snippet of the server's Caddyfile a line put there imports.",
+            "maxLength": 40,
+            "pattern": "^[a-z_]+$",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "The comment kept above a line put there; blank for none. It holds no brace.",
+            "maxLength": 200,
+            "pattern": "^[\\x20-\\x7a]*$",
+            "type": "string"
+          },
+          "approved": {
+            "default": "",
+            "description": "The commit whose Caddyfile an operator approved; blank where none was.",
+            "maxLength": 40,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "snippet",
+          "note",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "CaddyPublishChange": {
+        "type": "string",
+        "description": "What a publish does to a route's line in git.",
+        "enum": [
+          "put",
+          "remove"
+        ],
+        "x-enum-varnames": [
+          "CaddyPublishChangePut",
+          "CaddyPublishChangeRemove"
+        ]
+      },
+      "CaddyPublishRefusal": {
+        "type": "string",
+        "description": "Why a publish did not end with the server at the change, as its status says it.",
+        "enum": [
+          "not_planned",
+          "not_installed",
+          "no_server",
+          "name_taken",
+          "not_a_site",
+          "moved",
+          "waits_for_approval",
+          "server"
+        ],
+        "x-enum-varnames": [
+          "CaddyPublishRefusalNotPlanned",
+          "CaddyPublishRefusalNotInstalled",
+          "CaddyPublishRefusalNoServer",
+          "CaddyPublishRefusalNameTaken",
+          "CaddyPublishRefusalNotASite",
+          "CaddyPublishRefusalMoved",
+          "CaddyPublishRefusalWaitsForApproval",
+          "CaddyPublishRefusalServer"
+        ]
+      },
+      "CaddyPutBack": {
+        "additionalProperties": false,
+        "description": "The merge that undid the change in git, and why the server refused it.",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "number",
+          "url",
+          "commit",
+          "reason"
+        ],
+        "type": "object"
       },
       "CaddyRequestedHost": {
         "pattern": "^\\{http\\.request\\.host(?:port)?\\}(?::([0-9]{1,5}))?$",
@@ -1856,6 +2018,85 @@
           "domain",
           "upstream"
         ],
+        "type": "object"
+      },
+      "CaddyRoutePublishStatus": {
+        "additionalProperties": false,
+        "description": "Each step a publish reached and when it ended. One it did not reach is absent, and one asked again names what an earlier try did.",
+        "properties": {
+          "written": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyWritten"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "merged": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyMerge"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "served": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyServed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "answered": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyAnswered"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "put_back": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyPutBack"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyPublishRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          }
+        },
         "type": "object"
       },
       "CaddyRouteRecord": {
@@ -1928,6 +2169,18 @@
             "pattern": "^(?:|(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?)$",
             "type": "string"
           },
+          "publish": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyPublish"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
           "certificate_directory": {
             "default": "",
             "maxLength": 500,
@@ -1960,6 +2213,57 @@
         },
         "required": [
           "routes"
+        ],
+        "type": "object"
+      },
+      "CaddyServed": {
+        "additionalProperties": false,
+        "description": "The commit whose files the server's Caddy loaded.",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "commit"
+        ],
+        "type": "object"
+      },
+      "CaddySiteAnswer": {
+        "additionalProperties": false,
+        "description": "Whether a site's own service answered through Caddy.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "answers": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "answers"
+        ],
+        "type": "object"
+      },
+      "CaddyWritten": {
+        "additionalProperties": false,
+        "description": "The commit on the change's own branch.",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "commit"
         ],
         "type": "object"
       },
@@ -10508,6 +10812,7 @@
           "adguard.rewrite:reconcile",
           "adguard.rewrite:delete",
           "caddy.route:reconcile",
+          "caddy.route:publish",
           "cloudflare.access_names:reconcile",
           "cloudflare.contact_inbox:reconcile",
           "cloudflare.dns_record:reconcile",
@@ -10540,6 +10845,7 @@
           "ActionAdGuardRewriteReconcile",
           "ActionAdGuardRewriteDelete",
           "ActionCaddyRouteReconcile",
+          "ActionCaddyRoutePublish",
           "ActionCloudflareAccessNamesReconcile",
           "ActionCloudflareContactInboxReconcile",
           "ActionCloudflareDNSRecordReconcile",

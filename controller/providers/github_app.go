@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -287,6 +288,46 @@ func (r *Registry) githubInstallation(ctx context.Context, c githubConnection, o
 		}
 		return installation.ID, nil
 	})
+}
+
+// notInstalled is the name of a repository the App is not installed on.
+type notInstalled string
+
+func (n notInstalled) Error() string { return "The GitHub App is not installed on " + string(n) + "." }
+
+// githubInstalledOn is a repository the App is installed on, by its name.
+func (r *Registry) githubInstalledOn(ctx context.Context, name string) (*githubRepository, error) {
+	c, err := r.githubConnection("")
+	if err != nil {
+		return nil, err
+	}
+	owner, repo, err := githubRepositoryName(name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := r.githubInstallation(ctx, c, owner, repo); httpStatus(err) == http.StatusNotFound {
+		return nil, notInstalled(name)
+	} else if err != nil {
+		return nil, err
+	}
+	return &githubRepository{r: r, c: c, name: name, owner: owner, repo: repo}, nil
+}
+
+// writesAs has every request of an action on the repository, its queries too,
+// carry one token that holds permissions.
+func (g *githubRepository) writesAs(ctx context.Context, permissions githubapi.AppPermissions) (err error) {
+	g.token, err = g.r.githubToken(ctx, g.c, []string{g.name}, permissions)
+	g.grant, g.api = permissions, g.r.githubClient(g.token, true, err)
+	return err
+}
+
+// tokenFor is a token for the repository alone that holds permissions: the
+// one writesAs minted, or one of its own.
+func (g *githubRepository) tokenFor(ctx context.Context, permissions githubapi.AppPermissions) (string, error) {
+	if g.token != "" && g.grant == permissions {
+		return g.token, nil
+	}
+	return g.r.githubToken(ctx, g.c, []string{g.name}, permissions)
 }
 
 // githubMint is an installation token the connection's app mints for its scope.

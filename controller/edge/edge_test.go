@@ -231,7 +231,7 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 					t.Errorf("%s is %v (%v), want %v", name, info.Mode(), err, mode)
 				}
 			}
-			if operation == OperationRoutesWrite && e.candidate != string(candidateArchive([]byte(written))) {
+			if operation == OperationRoutesWrite && e.candidate != string(archive(0o644, tarFile{candidateName, []byte(written)})) {
 				t.Errorf("Caddy validated %q", e.candidate)
 			}
 

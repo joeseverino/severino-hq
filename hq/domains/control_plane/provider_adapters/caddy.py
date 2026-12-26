@@ -1,7 +1,7 @@
 """Caddy: the routes an edge serves, as declared. The controller reads and writes them."""
 
 import re
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import Field
 
@@ -114,7 +114,40 @@ class CaddyRouteInFile(ProviderModel):
     upstream: RequiredText = Field(max_length=253, pattern=UPSTREAM)
 
 
+# The action that brings a server to its files in git, after changing the one
+# line this route is there or changing nothing.
+PUBLISH = "publish"
+# What it does to the route's line first.
+type CaddyPublishChange = Literal["put", "remove"]
+
+
+class CaddyPublish(ProviderModel):
+    """What publishing a route changes in git. The files are a server's own
+    (``controller/providers/caddy_publish.go`` says where), so nothing here
+    names a path or a branch."""
+
+    repository: Annotated[RequiredText, Describe(api="The repository that keeps the files, as owner/name.")] = Field(
+        max_length=140
+    )
+    change: Annotated[
+        CaddyPublishChange | None,
+        Describe(
+            api="Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the default branch holds."
+        ),
+    ] = None
+    snippet: Annotated[str, Describe(api="The snippet of the server's Caddyfile a line put there imports.")] = Field(
+        default="app", pattern=r"^[a-z_]+$", max_length=40
+    )
+    note: Annotated[
+        str, Describe(api="The comment kept above a line put there; blank for none. It holds no brace.")
+    ] = Field(default="", pattern=r"^[\x20-\x7a]*$", max_length=200)
+    approved: Annotated[str, Describe(api="The commit whose Caddyfile an operator approved; blank where none was.")] = (
+        Field(default="", max_length=40)
+    )
+
+
 class ResolvedCaddyRouteSpec(CaddyRouteSpec):
+    publish: CaddyPublish | None = None
     certificate_directory: str = Field(default="", max_length=500, pattern=rf"^(?:|{DIRECTORY[1:-1]})$")
     routes: list[CaddyRouteInFile] = Field(default_factory=list)
 
@@ -123,6 +156,71 @@ class CaddyRouteStatus(ProviderModel):
     """How many routes the file HQ wrote on the edge holds."""
 
     routes: int
+
+
+class CaddyMerge(ProviderModel):
+    """A pull request the controller merged, and the commit its merge made."""
+
+    at: str
+    number: int
+    url: str
+    commit: str
+
+
+class CaddyWritten(ProviderModel):
+    """The commit on the change's own branch."""
+
+    at: str
+    commit: str
+
+
+class CaddyServed(ProviderModel):
+    """The commit whose files the server's Caddy loaded."""
+
+    at: str
+    commit: str
+
+
+class CaddySiteAnswer(ProviderModel):
+    """Whether a site's own service answered through Caddy."""
+
+    name: str
+    answers: bool
+
+
+class CaddyAnswered(ProviderModel):
+    """Every site of the server, as each answered."""
+
+    at: str
+    sites: list[CaddySiteAnswer]
+
+
+class CaddyPutBack(CaddyMerge):
+    """The merge that undid the change in git, and why the server refused it."""
+
+    reason: str
+
+
+# Why a publish did not end with the server at the change: HQ's update plan
+# does not name the repository, the App is not installed there, the repository
+# keeps no files for the server, a server there holds the name already, the
+# line is not one the file may hold, the default branch moved under it twice,
+# the server's Caddyfile waits for approval, or the server refused the files.
+type CaddyPublishRefusal = Literal[
+    "not_planned", "not_installed", "no_server", "name_taken", "not_a_site", "moved", "waits_for_approval", "server"
+]
+
+
+class CaddyPublishStatus(ProviderModel):
+    """Each step a publish reached and when it ended. One it did not reach is
+    absent, and one asked again names what an earlier try did."""
+
+    written: CaddyWritten | None = None
+    merged: CaddyMerge | None = None
+    served: CaddyServed | None = None
+    answered: CaddyAnswered | None = None
+    put_back: CaddyPutBack | None = None
+    refused: CaddyPublishRefusal | None = None
 
 
 def _origin(spec: dict[str, Any]) -> str:
@@ -149,8 +247,8 @@ DEFINITION = ProviderSpec(
     CaddyRouteSpec,
     ResolvedCaddyRouteSpec,
     _resolve,
-    actions={"reconcile": applies(automatic=True)},
-    reports={"reconcile": CaddyRouteStatus},
+    actions={"reconcile": applies(automatic=True), PUBLISH: applies()},
+    reports={"reconcile": CaddyRouteStatus, PUBLISH: CaddyPublishStatus},
     label="Caddy route",
     opens_named=True,
     connection_providers=("ssh",),
@@ -201,5 +299,13 @@ SHARED = (
         "CaddyRequestedHost",
         Annotated[str, Field(pattern=REQUESTED_HOST)],
         "An upstream that names the host each request names, with an optional fixed port (the captured group).",
+    ),
+    SharedValue(
+        "CaddyPublishChange", get_args(CaddyPublishChange.__value__), "What a publish does to a route's line in git."
+    ),
+    SharedValue(
+        "CaddyPublishRefusal",
+        get_args(CaddyPublishRefusal.__value__),
+        "Why a publish did not end with the server at the change, as its status says it.",
     ),
 )

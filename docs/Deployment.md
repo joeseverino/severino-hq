@@ -1074,7 +1074,7 @@ anything more reads as "Other sources allowed", one that takes a password as
 
 ## Remote targets
 
-The controller deploys certificates and routes to two kinds of receiver. Each
+The controller deploys certificates and sites to two kinds of receiver. Each
 rejects every operation outside its allowlist. An administrator installs them;
 a deploy cannot rewrite its own remote authorization.
 
@@ -1117,6 +1117,57 @@ unpacked receiver's `version` unprivileged stops a binary built for another
 platform before `sudo` installs it. The line prints the version it unpacked,
 then the version installed. The dispatcher and the sudo rule name the same
 path, so neither changes.
+
+### Sites from git
+
+An edge can take its Caddy files from a repository. The repository keeps a
+folder for each server, `front-door/<name>/`, named as the server's connection
+in HQ, with two files:
+
+- `Caddyfile`, the reviewed text: the snippets, any site that needs more than
+  one, and the line `import sites.caddy`.
+- `sites.caddy`, a line for each site, `import app photos.example.com 2342`:
+  a snippet, a hostname, and a port or `name:port`. A comment directly above a
+  line is that site's note, and moves and goes with it. Nothing else is
+  accepted (`edge.ReadSites`).
+
+The administrator names the folder on the edge once, in a file only root may
+write:
+
+```sh
+echo '{"repository":"example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+```
+
+Without that file the edge refuses `sites:apply` and answers everything else.
+With it, `caddy.route:publish` puts or removes one site: HQ commits the line,
+merges it with no check to wait for, and has the edge read the default branch
+for itself. The edge installs both files, reloads Caddy and asks each site
+through it. A site that stops answering, or a new one that never does, puts
+the old files back, and HQ then takes the change out of git by a merge that
+says why. With no change named, the action brings the edge to what the default
+branch holds, which is how a merge made by hand and an approved `Caddyfile`
+reach it.
+
+Such a merge needs a repository HQ's update plan names, and a ruleset that lets
+the GitHub App merge a pull request from `hq/sites/`.
+
+A changed `Caddyfile` waits until its commit is approved, and every change to
+`sites.caddy` waits with it, since the two load together. The approval covers
+the whole commit, and only while that commit heads the default branch. The
+reviewer looks for what the edge does not check:
+
+- **The sites it declares itself.** The edge asks only the names in
+  `sites.caddy`, so a site of the `Caddyfile` that loads and no longer answers
+  is not put back.
+- **What a snippet lets a line reach.** A line may name any port. Caddy's
+  admin endpoint refuses a site forwarded to it, because it listens on a
+  loopback address and takes only a request for that address. A snippet that
+  rewrites `Host`, or an `admin` option that listens on every interface or on
+  a Unix socket, takes that away.
+- **What a snippet admits.** The edge asks its sites from the machine itself,
+  so a snippet that turns that address away fails every new site.
+- **The `Via` header.** An answer counts when it carries the one Caddy adds to
+  what it forwards, so a snippet that removes it fails every new site.
 
 What the edge trusts, and what proves the binary is the image's:
 

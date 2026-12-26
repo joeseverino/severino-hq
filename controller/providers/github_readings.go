@@ -276,8 +276,10 @@ type githubRepository struct {
 	// is refused whole, so HQ's last reading is kept and the plan, ranking it
 	// by that reading, leads the next round with it.
 	stopped error
-	// token is the one api sends, for a request outside the generated client.
+	// token is the one api sends, for a request outside the generated client,
+	// and grant what it holds where writesAs minted it.
 	token string
+	grant githubapi.AppPermissions
 	// checksAt is each commit's check runs, read once in a repository's read.
 	checksAt map[string][]githubapi.CheckRun
 	// failed is why each failing check run failed, by its id, read once: a

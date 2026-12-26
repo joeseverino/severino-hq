@@ -1,7 +1,7 @@
 # What ../slice.py keeps of GitHub's REST description; the operations are oapi-codegen.yaml's.
 strip = ["readOnly", "writeOnly", "format", "default"]
 drop-examples = true
-sends = ["apps/create-installation-access-token", "checks/create", "checks/update", "git/create-ref", "git/update-ref", "issues/create-comment", "pulls/create", "pulls/merge", "repos/create-deployment", "repos/create-deployment-status", "repos/create-or-update-file-contents"]
+sends = ["apps/create-installation-access-token", "checks/create", "checks/update", "git/create-ref", "git/update-ref", "issues/create-comment", "pulls/create", "pulls/merge", "repos/create-deployment", "repos/create-deployment-status"]
 # GitHub answers each model bare, so the generated client decodes it, and
 # [decodes] names only the variant of a union answer the provider reads.
 answers = true
@@ -63,7 +63,6 @@ encodes = ["issues/update"]
 "deployment-status" = ["state", "description", "target_url", "log_url", "created_at"]
 "environment-approvals" = ["state", "user"]
 "environment" = ["name", "protection_rules", "deployment_branch_policy"]
-"file-commit" = ["commit.sha", "commit.parents"]
 "full-repository" = ["private", "archived", "html_url", "default_branch", "visibility", "pushed_at"]
 "git-ref" = ["ref"]
 "git-tree" = ["truncated", "tree"]

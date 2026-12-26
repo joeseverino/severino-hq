@@ -86,6 +86,60 @@ func (e AutomationLoginRecordOutcome) Valid() bool {
 	}
 }
 
+// Defines values for CaddyPublishChange.
+const (
+	CaddyPublishChangePut    CaddyPublishChange = "put"
+	CaddyPublishChangeRemove CaddyPublishChange = "remove"
+)
+
+// Valid indicates whether the value is a known member of the CaddyPublishChange enum.
+func (e CaddyPublishChange) Valid() bool {
+	switch e {
+	case CaddyPublishChangePut:
+		return true
+	case CaddyPublishChangeRemove:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CaddyPublishRefusal.
+const (
+	CaddyPublishRefusalMoved            CaddyPublishRefusal = "moved"
+	CaddyPublishRefusalNameTaken        CaddyPublishRefusal = "name_taken"
+	CaddyPublishRefusalNoServer         CaddyPublishRefusal = "no_server"
+	CaddyPublishRefusalNotASite         CaddyPublishRefusal = "not_a_site"
+	CaddyPublishRefusalNotInstalled     CaddyPublishRefusal = "not_installed"
+	CaddyPublishRefusalNotPlanned       CaddyPublishRefusal = "not_planned"
+	CaddyPublishRefusalServer           CaddyPublishRefusal = "server"
+	CaddyPublishRefusalWaitsForApproval CaddyPublishRefusal = "waits_for_approval"
+)
+
+// Valid indicates whether the value is a known member of the CaddyPublishRefusal enum.
+func (e CaddyPublishRefusal) Valid() bool {
+	switch e {
+	case CaddyPublishRefusalMoved:
+		return true
+	case CaddyPublishRefusalNameTaken:
+		return true
+	case CaddyPublishRefusalNoServer:
+		return true
+	case CaddyPublishRefusalNotASite:
+		return true
+	case CaddyPublishRefusalNotInstalled:
+		return true
+	case CaddyPublishRefusalNotPlanned:
+		return true
+	case CaddyPublishRefusalServer:
+		return true
+	case CaddyPublishRefusalWaitsForApproval:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CloudflareDNSRecordSpecRecordType.
 const (
 	A     CloudflareDNSRecordSpecRecordType = "A"
@@ -1116,6 +1170,7 @@ func (e RepositoryAccessToken) Valid() bool {
 const (
 	ActionAdGuardRewriteDelete            ResourceAction = "adguard.rewrite:delete"
 	ActionAdGuardRewriteReconcile         ResourceAction = "adguard.rewrite:reconcile"
+	ActionCaddyRoutePublish               ResourceAction = "caddy.route:publish"
 	ActionCaddyRouteReconcile             ResourceAction = "caddy.route:reconcile"
 	ActionCloudflareAccessNamesReconcile  ResourceAction = "cloudflare.access_names:reconcile"
 	ActionCloudflareContactInboxReconcile ResourceAction = "cloudflare.contact_inbox:reconcile"
@@ -1152,6 +1207,8 @@ func (e ResourceAction) Valid() bool {
 	case ActionAdGuardRewriteDelete:
 		return true
 	case ActionAdGuardRewriteReconcile:
+		return true
+	case ActionCaddyRoutePublish:
 		return true
 	case ActionCaddyRouteReconcile:
 		return true
@@ -2348,8 +2405,55 @@ type BranchRules struct {
 // BridgeBody One bridge message as sent: maxLength is the most bytes either side accepts as a request or an answer.
 type BridgeBody = string
 
+// CaddyAnswered Every site of the server, as each answered.
+type CaddyAnswered struct {
+	At    string            `json:"at"`
+	Sites []CaddySiteAnswer `json:"sites"`
+}
+
 // CaddyCertificateDirectory The directory a Caddy edge loads delivered certificates from: one plain absolute path.
 type CaddyCertificateDirectory = string
+
+// CaddyMerge A pull request the controller merged, and the commit its merge made.
+type CaddyMerge struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+}
+
+// CaddyPublish What publishing a route changes in git. The files are a server's own (“controller/providers/caddy_publish.go“ says where), so nothing here names a path or a branch.
+type CaddyPublish struct {
+	// Approved The commit whose Caddyfile an operator approved; blank where none was.
+	Approved string `json:"approved"`
+
+	// Change Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the default branch holds.
+	Change *CaddyPublishChange `json:"change,omitempty"`
+
+	// Note The comment kept above a line put there; blank for none. It holds no brace.
+	Note string `json:"note"`
+
+	// Repository The repository that keeps the files, as owner/name.
+	Repository string `json:"repository"`
+
+	// Snippet The snippet of the server's Caddyfile a line put there imports.
+	Snippet string `json:"snippet"`
+}
+
+// CaddyPublishChange What a publish does to a route's line in git.
+type CaddyPublishChange string
+
+// CaddyPublishRefusal Why a publish did not end with the server at the change, as its status says it.
+type CaddyPublishRefusal string
+
+// CaddyPutBack The merge that undid the change in git, and why the server refused it.
+type CaddyPutBack struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
+	Number int    `json:"number"`
+	Reason string `json:"reason"`
+	URL    string `json:"url"`
+}
 
 // CaddyRequestedHost An upstream that names the host each request names, with an optional fixed port (the captured group).
 type CaddyRequestedHost = string
@@ -2358,6 +2462,16 @@ type CaddyRequestedHost = string
 type CaddyRouteInFile struct {
 	Domain   string `json:"domain"`
 	Upstream string `json:"upstream"`
+}
+
+// CaddyRoutePublishStatus Each step a publish reached and when it ended. One it did not reach is absent, and one asked again names what an earlier try did.
+type CaddyRoutePublishStatus struct {
+	Answered *CaddyAnswered       `json:"answered,omitempty"`
+	Merged   *CaddyMerge          `json:"merged,omitempty"`
+	PutBack  *CaddyPutBack        `json:"put_back,omitempty"`
+	Refused  *CaddyPublishRefusal `json:"refused,omitempty"`
+	Served   *CaddyServed         `json:"served,omitempty"`
+	Written  *CaddyWritten        `json:"written,omitempty"`
 }
 
 // CaddyRouteRecord One hostname an edge answers for.
@@ -2378,8 +2492,9 @@ type CaddyRouteSpec struct {
 	ConnectionRef string `json:"connection_ref"`
 
 	// Domain The hostname this route serves.
-	Domain string             `json:"domain"`
-	Routes []CaddyRouteInFile `json:"routes"`
+	Domain  string             `json:"domain"`
+	Publish *CaddyPublish      `json:"publish,omitempty"`
+	Routes  []CaddyRouteInFile `json:"routes"`
 
 	// Upstream Where Caddy sends the request, usually a container and port.
 	Upstream string `json:"upstream"`
@@ -2388,6 +2503,24 @@ type CaddyRouteSpec struct {
 // CaddyRouteStatus How many routes the file HQ wrote on the edge holds.
 type CaddyRouteStatus struct {
 	Routes int `json:"routes"`
+}
+
+// CaddyServed The commit whose files the server's Caddy loaded.
+type CaddyServed struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
+}
+
+// CaddySiteAnswer Whether a site's own service answered through Caddy.
+type CaddySiteAnswer struct {
+	Answers bool   `json:"answers"`
+	Name    string `json:"name"`
+}
+
+// CaddyWritten The commit on the change's own branch.
+type CaddyWritten struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
 }
 
 // CalendarFeed One subscribed calendar: its record's key, and its feed's address sealed to the controller for that record.

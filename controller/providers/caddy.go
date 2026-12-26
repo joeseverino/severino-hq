@@ -86,6 +86,7 @@ type caddyLoadedFile struct {
 func (r *Registry) admitCaddy() {
 	read(r, runtime.ResourceKindCaddyRoute, r.caddyRoutes)
 	act(r, runtime.ActionCaddyRouteReconcile, r.caddyReconcile)
+	act(r, runtime.ActionCaddyRoutePublish, r.caddyPublish)
 }
 
 // caddyRoutes reads the SSH connections declared as Caddy hosts. Only while no

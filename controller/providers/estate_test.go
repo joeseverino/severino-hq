@@ -74,6 +74,8 @@ type estate struct {
 	declared runtime.ControllerRegistry
 	// refuse is which requests are answered 403.
 	refuse func(asked) bool
+	// live answers a request in place of the estate, where it does.
+	live func(asked) (given answered, held bool, err error)
 	// paged has a list say it has more pages than the estate gives it.
 	paged func(request string, given []byte) []byte
 
@@ -333,6 +335,11 @@ func (e *estate) probed(provider string) runtime.KindReport {
 
 // answer is what a request is answered: the estate's answer, or its fault.
 func (e *estate) answer(ask asked) (answered, error) {
+	if e.live != nil {
+		if given, held, err := e.live(ask); held {
+			return given, err
+		}
+	}
 	return e.reply(ask, func() answered {
 		bare, _, _ := strings.Cut(ask.request, "?")
 		e.mu.Lock()
@@ -432,7 +439,7 @@ func (e *estate) computed(ask asked) (json.RawMessage, bool) {
 // one GitHub answers under its token but the allowance's own.
 func (a asked) spends() bool {
 	return strings.Contains(a.request, " api.github.com/") && strings.HasPrefix(a.credential, "Bearer "+githubToken) &&
-		!strings.HasSuffix(a.request, "/rate_limit") && !strings.Contains(a.request, "/graphql?")
+		!strings.HasSuffix(a.request, "/rate_limit") && !strings.Contains(a.request, "/graphql")
 }
 
 // spent is what GitHub counts against the App's installation so far.
@@ -462,6 +469,10 @@ func (e *estate) RoundTrip(req *http.Request) (*http.Response, error) {
 		sent, _ = io.ReadAll(req.Body)
 		_ = req.Body.Close()
 	}
+	if commit := committedInput(sent); req.URL.Path == "/graphql" && commit != nil {
+		req = req.Clone(req.Context())
+		req.URL.Path, sent = graphQLCommit, commit
+	}
 	ask := asked{request: requestName(req, sent), sent: string(sent), credential: req.Header.Get("Authorization"), holds: req.Header.Get("If-Match")}
 	// A query says it only reads, so a failed one is asked again; a write
 	// never does, since it would be sent twice.
@@ -478,7 +489,7 @@ func (e *estate) RoundTrip(req *http.Request) (*http.Response, error) {
 	if grant, minted := strings.CutPrefix(ask.credential, "Bearer "+githubToken); minted {
 		ask.holds = grant
 		resource := "core"
-		if strings.Contains(ask.request, "/graphql?") {
+		if strings.Contains(ask.request, "/graphql") {
 			resource = "graphql"
 		}
 		header.Set("X-RateLimit-Resource", resource)
@@ -493,6 +504,20 @@ func (e *estate) RoundTrip(req *http.Request) (*http.Response, error) {
 		header.Set(name, value)
 	}
 	return &http.Response{StatusCode: given.Status, Header: header, Body: io.NopCloser(bytes.NewReader(given.Body)), ContentLength: int64(len(given.Body)), Request: req}, nil
+}
+
+// graphQLCommit names the one mutation HQ sends, which its address does not
+// tell from a query, and committedInput is what it is sent.
+const graphQLCommit = "/graphql/createCommitOnBranch"
+
+func committedInput(sent []byte) json.RawMessage {
+	var query struct {
+		Variables struct {
+			Input json.RawMessage
+		}
+	}
+	_ = json.Unmarshal(sent, &query)
+	return query.Variables.Input
 }
 
 // named is a request by its one name, however its address escapes it or its

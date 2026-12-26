@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -73,21 +74,13 @@ type githubMerging struct {
 // GitHub already merged at that head is the answer.
 func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullRequestSpec, _ Object) (Result, error) {
 	which := spec.Repository + "#" + strconv.Itoa(spec.Number)
-	c, err := r.githubConnection("")
+	of, err := r.githubInstalledOn(ctx, spec.Repository)
+	if _, absent := errors.AsType[notInstalled](err); absent {
+		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotInstalled, err.Error())
+	}
 	if err != nil {
 		return Result{}, err
 	}
-	owner, repo, err := githubRepositoryName(spec.Repository)
-	if err != nil {
-		return Result{}, err
-	}
-	if _, err := r.githubInstallation(ctx, c, owner, repo); err != nil {
-		if httpStatus(err) == http.StatusNotFound {
-			return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotInstalled, "The GitHub App is not installed on "+spec.Repository+".")
-		}
-		return Result{}, err
-	}
-	of := &githubRepository{r: r, c: c, name: spec.Repository, owner: owner, repo: repo}
 	found, err := queried[githubMerging](ctx, of, githubPullStatesRead, githubMergeQuery, map[string]any{"number": spec.Number}, "merge")
 	if err != nil {
 		return Result{}, err
@@ -116,8 +109,10 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	if !checksEnded(checks) {
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksPending, which+" has no passing checks at "+head+" yet.")
 	}
-	body := githubapi.PullsMergeJSONRequestBody{MergeMethod: githubapi.PullsMergeJSONBodyMergeMethodSquash, Sha: spec.HeadSha}
-	merged, err := json200(r.githubAs(ctx, c, []string{spec.Repository}, githubMergeWrite).PullsMergeWithResponse(ctx, owner, repo, strconv.Itoa(spec.Number), body))
+	if err := of.writesAs(ctx, githubMergeWrite); err != nil {
+		return Result{}, err
+	}
+	merged, err := of.squashed(ctx, spec.Number, spec.HeadSha)
 	switch httpStatus(err) {
 	case http.StatusConflict:
 		return Result{}, moved
@@ -127,10 +122,18 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	if err != nil {
 		return Result{}, err
 	}
-	if !merged.Merged || merged.Sha == "" {
-		return Result{}, &ProviderError{Message: "GitHub did not merge " + which + "."}
+	return Result{Changed: true, Status: of.mergedAs(ctx, merged), Message: "Merged " + which + " as " + short(merged, 7) + "."}, nil
+}
+
+// squashed merges a pull request as one commit, only while head heads it, and
+// is the commit made. It judges nothing: what may merge is its caller's to say.
+func (g *githubRepository) squashed(ctx context.Context, number int, head string) (string, error) {
+	body := githubapi.PullsMergeJSONRequestBody{MergeMethod: githubapi.PullsMergeJSONBodyMergeMethodSquash, Sha: head}
+	merged, err := json200(g.api.PullsMergeWithResponse(ctx, g.owner, g.repo, strconv.Itoa(number), body))
+	if err == nil && (!merged.Merged || merged.Sha == "") {
+		err = &ProviderError{Message: "GitHub did not merge " + g.name + "#" + strconv.Itoa(number) + "."}
 	}
-	return Result{Changed: true, Status: of.mergedAs(ctx, merged.Sha), Message: "Merged " + which + " as " + short(merged.Sha, 7) + "."}, nil
+	return merged.Sha, err
 }
 
 // mergeRefused is a refusal whose status names why.
