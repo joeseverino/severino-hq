@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
-from .tone import Tone
+from .tone import Phrase, Tone
 
 
 class Declared(Protocol):
@@ -32,12 +32,14 @@ class Stated(NamedTuple):
     """One record a playbook stated, in its kind's words: its name, what it
     says and the tone of that, and what it says as a clause of its run's
     one-line result ("Released example-app 1.2, healthy"), "" for one only
-    the run's detail shows."""
+    the run's detail shows; then each line under it, what leads it
+    and what follows in its author's words."""
 
     title: str
     said: str
     tone: Tone
     clause: str
+    lines: tuple[tuple[Phrase, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,14 +55,14 @@ class StatedKind:
 class Reading:
     """One reading a run stated, in words: its kind and what it is called
     ("" where HQ declares nothing of it), its machine, each record's name,
-    what it says and its tone ("" where its kind declares none), how many
-    records it holds, and each clause of the run's result its kind words for
+    what it says, its tone ("" where its kind declares none) and the lines
+    under it, how many records it holds, and each clause of the run's result its kind words for
     a record, with that record's tone."""
 
     kind: str
     label: str
     host: str
-    records: tuple[tuple[str, str, str], ...]
+    records: tuple[tuple[str, str, str, tuple[tuple[Phrase, str], ...]], ...]
     count: int
     told: tuple[tuple[str, str], ...] = ()
 
@@ -75,10 +77,10 @@ def worded(
         return Reading(kind, "", host, (), len(records))
     if not isinstance(declared, StatedKind):
         typed, _refused = declared.record.admit(records)
-        worded = tuple((declared.title(record), declared.describe(record), "") for record in typed)
-        return Reading(kind, declared.label, host, worded, len(records))
+        described = tuple((declared.title(record), declared.describe(record), "", ()) for record in typed)
+        return Reading(kind, declared.label, host, described, len(records))
     stated = [declared.says(record) for record in records]
-    worded = tuple((each.title, each.said, each.tone) for each in stated)
+    worded = tuple((each.title, each.said, each.tone, each.lines) for each in stated)
     told = tuple((each.clause, each.tone) for each in stated if each.clause)
     return Reading(kind, declared.label, host, worded, len(records), told)
 

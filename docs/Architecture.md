@@ -1909,7 +1909,8 @@ its way at the revision it runs (`automation_heads.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
 after a failed one replaces it. Its way (`automation_heads.HEAD`, on the playbook's record)
 stands at Approve while that preview's `host.recap` says a task would change,
-or tells nothing of a machine the preview ran on (`host_recap.would_change`),
+or tells nothing of a machine the preview ran on (`host_recap.would_change`,
+on Ansible's counts alone, never on the `changes` a recap may name),
 and it is still a preview of the playbook as adopted now
 (`automation_verdict.outdated`), and raises a finding until its head is applied.
 That step takes one press, `automation.run.apply` of the newest preview, which
@@ -2714,8 +2715,19 @@ each record in the words its kind declares, a swept reading's
 (the applier's `apps.pull` and `apps.receipt`, `app_releases.PULLED_KIND`
 and `RECEIPT_KIND`, and Ansible's recap of each host, `host_recap.RECAP_KIND`),
 names and counts a kind HQ declares nothing of (`run_evidence.wording`), and, as every
-operation's page does, ends with what the worker answered, whole, folded under Raw data. A
-journal names each claim before it is sent and records a run once it starts,
+operation's page does, ends with what the worker answered, whole, folded under Raw data.
+
+A `host.recap` record may name what changes in its playbook's own words:
+`changes`, a list of `{change, name, said}` whose `change` is `added`,
+`removed` or `changed` (`host_recap.NamedChange`). A list is drawn a line each,
+an empty one says the playbook compared and found nothing changed, and with
+no `changes` nothing is said; one HQ cannot read says so. The run's page lists them all, and the card
+an apply is approved on the first few, then a count of the rest
+(`playbook_about.run_preview`). They are escaped text. Their bounds are
+those of all a run states: 500 characters a text, past which the machine's
+whole recap is left out, and 65,536 bytes together, past which every reading is.
+
+A journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported
 as unknown and never run again. `mise run smoke:runner` runs a real playbook
 on the local machine through its entry point, fetched from a repository on

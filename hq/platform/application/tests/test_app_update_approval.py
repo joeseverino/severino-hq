@@ -482,14 +482,14 @@ class ApproveUpdateTests(TestCase):
         applied = self.worked(stated=receipt(last="7" * 40, ok=False, apps=apps))
 
         words = {reading.kind: reading.records for reading in run_rows((applied,))[0].evidence.readings}
-        ((_title, said, tone),) = words["apps.receipt"]
+        ((_title, said, tone, _lines),) = words["apps.receipt"]
         self.assertIn(short_commit("7" * 40), said)
         self.assertNotIn("Applied", said)
         self.assertNotIn(tone, ("good", "serious"))
         self.assertEqual(
-            [said for _title, said, _tone in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
+            [said for _title, said, *_ in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
         )
-        titles = [title for title, _said, _tone in words["apps.pull"]]
+        titles = [title for title, *_ in words["apps.pull"]]
         self.assertEqual(len(set(titles)), 3, titles)
         self.assertIn("proxy", titles[2])
 

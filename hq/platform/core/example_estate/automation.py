@@ -1373,12 +1373,26 @@ HOST_IN_SYNC = Ended(
     ),
     readings={"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]},
 )
+# What the host playbook names as what changes on the machine (``host_recap.NamedChange``).
+HOST_NAMED = [
+    {"change": "added", "name": "example-metrics", "said": "Port 9100 opens to the example monitoring network"},
+    {
+        "change": "changed",
+        "name": "example-relay-edge",
+        "said": "The relay to the edge machine, port 9001: from its network, where it was one address",
+    },
+    {"change": "removed", "name": "example-legacy", "said": "Port 8088 no longer opens to anyone"},
+]
 # HQ's preview of the host playbook at a head that changes the machine.
 HOST_CHANGES = Ended(
     Ending.SUCCEEDED,
     events=HOST_IN_SYNC.events,
     preview=PREVIEW,
-    readings={"host.recap": [{"host": MACHINE, "ok": 37, "changed": 3, "unreachable": 0, "failed": 0}]},
+    readings={
+        "host.recap": [
+            {"host": MACHINE, "ok": 37, "changed": 3, "unreachable": 0, "failed": 0, "changes": HOST_NAMED},
+        ]
+    },
 )
 # HQ's preview of the host playbook that passed, what it stated past the bridge's bounds.
 HOST_UNTOLD = Ended(
