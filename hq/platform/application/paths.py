@@ -606,7 +606,7 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
         hop = Hop(
             "ingress",
             row.source.label,
-            row.declaration or row.source.declared or row.source.connection or row.source.label,
+            row.declaration or row.source.declared or on or row.source.connection or row.source.label,
             pointing_at(row.link, _answer(row)),
             detail=_answer(row),
             source=row.source,

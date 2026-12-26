@@ -168,6 +168,16 @@ def publishing(at: str) -> Callable[[Any], None]:
     return seed
 
 
+def server_stands(at: str) -> Callable[[Any], None]:
+    """The edge machine left behind its folder in git as ``at`` says (``site_steps.stands``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        with frozen(timezone.now() - timedelta(minutes=1)) as clock:
+            site_steps.stands(owner, at, passes=clock.shift)
+
+    return seed
+
+
 def conflicted(owner: AbstractBaseUser) -> None:
     """The updates (``updates``), the open one in conflict with its base."""
 

@@ -5,7 +5,7 @@ from hq.platform.application.app_update_approval import APPLY, APPROVE
 from hq.platform.application.app_update_open import FIX, OPEN
 from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
-from hq.platform.application.site_publish import AGAIN, APPROVE as APPROVE_CADDYFILE, LOAD, PUBLISH, REMOVE, UNDO
+from hq.platform.application.site_publish import AGAIN, LOAD, PUBLISH, UNDO
 from hq.platform.core.writes import CommandPress
 
 from . import (
@@ -87,13 +87,13 @@ urlpatterns = [
     ),
     path(
         "services/remove/",
-        site_views.SitePress.as_view(submits=REMOVE, variants=("", UNDO, AGAIN)),
+        site_views.SiteRemoveView.as_view(),
         name="site_remove",
     ),
     path("services/sites/<str:server>/load/", site_views.SitePress.as_view(submits=LOAD), name="sites_load"),
     path(
-        "services/caddyfile/<str:server>/<str:commit>/approve/",
-        site_views.SitePress.as_view(submits=APPROVE_CADDYFILE),
+        "services/caddyfile/<str:server>/<str:caddyfile>/approve/",
+        site_views.CaddyfileView.as_view(),
         name="caddyfile_approve",
     ),
     path("services/new/", service_views.ServiceStartView.as_view(), name="service_start"),

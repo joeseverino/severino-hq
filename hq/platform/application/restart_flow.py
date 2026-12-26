@@ -48,7 +48,7 @@ lazy from .findings.derived import read_gate
 lazy from .playbook_reach import reachable
 lazy from .topology import derive_topology
 lazy from .unit_flow import UNIT_WAY
-lazy from .work_runs import run_url, standing
+lazy from .work_runs import of_run, standing
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
@@ -269,10 +269,10 @@ class Restart:
         return tuple(stating or (reach if boot else ()))
 
     @property
-    def checked(self) -> str:
-        """The page of its newest check, "" before any."""
+    def checked(self) -> Standing:
+        """What a step that rests on its newest check starts from (``of_run``)."""
 
-        return run_url(str(self.checks[0].pk)) if self.checks else ""
+        return of_run(next(iter(self.checks), None))
 
     @cached_property
     def boot(self) -> HostBootRecord | None:
@@ -359,7 +359,7 @@ def _by(runs: Iterable[OperationRequest]) -> Standing:
     """A step behind the restart: done by the newest of ``runs``, linked to it, where HQ ran one."""
 
     run = next(iter(runs), None)
-    return Standing(DONE, url=run_url(str(run.pk)), ended=run.completed_at) if run is not None else Standing(DONE)
+    return replace(of_run(run), state=DONE, ended=run.completed_at if run is not None else None)
 
 
 def _readied(restart: Restart) -> bool:
@@ -380,7 +380,7 @@ def _schedule(restart: Restart) -> Read | None:
         return Read(replace(said, word="Refused"), yours=ready)
     read_at = moment(restart.reading.read_at) if restart.reading else None
     if said.state == DONE and run and run.completed_at and (read_at is None or read_at < run.completed_at):
-        return Read(Standing(RUNNING, since=run.completed_at, word="Waiting on a reading", url=said.url))
+        return Read(replace(of_run(run), state=RUNNING, since=run.completed_at, word="Waiting on a reading"))
     # Ended well with a reading since that holds nothing: cancelled, so it is the person's again.
     return Read(said) if said.state in (QUEUED, RUNNING) else Read(Standing(IDLE), yours=ready)
 
@@ -397,7 +397,7 @@ def _back(restart: Restart) -> Read | None:
     if restart.waiting:
         return Read(Standing(IDLE))
     if restart.restarted:
-        return Read(Standing(DONE, url=restart.checked, ended=restart.started))
+        return Read(replace(restart.checked, state=DONE, ended=restart.started))
     if not restart.checkers(boot=True):
         return Read(Standing(FAILED, f"No check that reads a start reaches {restart.host}", word="Not checked"))
     newest = restart.checks[0] if restart.checks else None
@@ -406,8 +406,11 @@ def _back(restart: Restart) -> Read | None:
     if newest is not None and (boot := restart.boot) and boot.read_at and boot.read_at > newest.created_at:
         # A start read after its check, from before the flag: the flag went without a restart.
         return Read(
-            Standing(
-                FAILED, "The flag went, and the machine did not start again", word="Not restarted", url=restart.checked
+            replace(
+                restart.checked,
+                state=FAILED,
+                note="The flag went, and the machine did not start again",
+                word="Not restarted",
             )
         )
     last = max((run.completed_at or run.created_at for run in restart.runs), default=None)
@@ -426,9 +429,9 @@ def _verified(restart: Restart) -> Read | None:
         )
     )
     if boot.came_back:
-        return Read(Standing(DONE, note or "Healthy", word="Came back", url=restart.checked, ended=boot.read_at))
+        return Read(replace(restart.checked, state=DONE, note=note or "Healthy", word="Came back", ended=boot.read_at))
     said = f"systemd says {boot.system_state}"
-    return Read(Standing(FAILED, note, word=said, url=restart.checked, ended=boot.read_at))
+    return Read(replace(restart.checked, state=FAILED, note=note, word=said, ended=boot.read_at))
 
 
 def _verifies(restart: Restart) -> bool:

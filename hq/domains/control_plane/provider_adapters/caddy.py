@@ -1,7 +1,7 @@
 """Caddy: the routes a server serves, as its config says them, and what puts one there or takes it out."""
 
 import re
-from typing import Annotated, Any, Literal, TypedDict, get_args
+from typing import Annotated, Any, TypedDict
 
 from pydantic import Field
 
@@ -11,7 +11,7 @@ from hq.platform.application.json_schemas import MESSAGE
 
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import normalized_hostname
-from ..observations.caddy import CaddyRouteRecord, decided_per_request
+from ..observations.caddy import CaddyRouteRecord, CaddySite, decided_per_request
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
 from .contracts import ServedCertificate
 
@@ -79,11 +79,9 @@ class CaddyRouteSpec(ProviderModel):
     )
 
 
-# The action that brings a server to its files in git, after changing the one
-# line this route is there or changing nothing.
+# The action that brings a server to its files in git, after changing one site
+# there or changing nothing.
 PUBLISH = "publish"
-# What it does to the route's line first.
-type CaddyPublishChange = Literal["put", "remove"]
 
 
 # A machine's folder in the repository, and what a site's line there holds
@@ -104,18 +102,25 @@ class PublishInput(TypedDict):
     """The repository that keeps the files, as owner/name."""
     server: Annotated[str, Field(pattern=SERVER, max_length=100)]
     """The machine whose folder holds them, by its name in HQ."""
-    change: CaddyPublishChange | None
-    """Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the
-    default branch holds.
+    was: CaddySite | None
+    """The site as whoever asked saw it in git; null where it held none of that name. Git holding another refuses it."""
+    now: CaddySite | None
+    """The site as git is to hold it; null takes it out. With ``was`` null too nothing changes there, and the server
+    is brought to what the default branch holds.
     """
-    snippet: str
-    """The snippet of the server's Caddyfile a line put there imports."""
-    note: str
-    """The comment kept above a line put there; blank for none."""
     approved: str
-    """The commit whose Caddyfile an operator approved; blank where none was."""
+    """The Caddyfile an operator approved, by its git blob; blank where none was."""
     served: str
     """The commit the server last served, which a Caddyfile that waits is compared with; blank for none."""
+
+
+def publish_title(server: str, site: str, *, was: object, now: object) -> str:
+    """What a publish is called wherever it is named: by ``site`` as it was
+    and is to be, or by its server where that is only brought to what git holds."""
+
+    if not was and not now:
+        return f"Update {server} from git"
+    return f"{'Remove' if not now else 'Change' if was else 'Publish'} {site}"
 
 
 class CaddyMerge(ProviderModel):
@@ -127,25 +132,23 @@ class CaddyMerge(ProviderModel):
     commit: str
 
 
-class CaddyWritten(ProviderModel):
-    """The commit on the change's own branch."""
-
-    at: str
-    commit: str
-
-
 class CaddyServed(ProviderModel):
-    """The commit whose files the server's Caddy loaded."""
+    """What the server's Caddy runs since it applied it: the commit, its
+    folder's git tree there, and each name its file of sites gives it."""
 
     at: str
     commit: str
+    tree: str
+    names: list[str]
 
 
 class CaddySiteAnswer(ProviderModel):
-    """Whether a site's own service answered through Caddy."""
+    """Whether a site's own service answered through Caddy, or its name shows
+    a certificate the server does not trust."""
 
     name: str
     answers: bool
+    untrusted: bool = False
 
 
 class CaddyAnswered(ProviderModel):
@@ -162,46 +165,29 @@ class CaddyPutBack(CaddyMerge):
 
 
 class CaddyfileChange(ProviderModel):
-    """A server's Caddyfile as it last served it, blank for never, and as the commit that waits holds it."""
+    """A server's Caddyfile as it last served it, blank for never, and as the one that waits."""
 
     was: str
     now: str
-
-
-# Why a publish did not end with the server at the change: HQ's update plan
-# does not name the repository, the App is not installed there, the repository
-# keeps no files for the server, a server there holds the name already, the
-# line is not one the file may hold, the default branch moved under it twice,
-# GitHub would not merge it, the server's Caddyfile waits for approval, or the
-# server refused the files.
-type CaddyPublishRefusal = Literal[
-    "not_planned",
-    "not_installed",
-    "no_server",
-    "name_taken",
-    "not_a_site",
-    "moved",
-    "not_merged",
-    "waits_for_approval",
-    "server",
-]
 
 
 class CaddyPublishStatus(ProviderModel):
     """Each step a publish reached and when it ended. One it did not reach is
     absent, and one asked again names what an earlier try did."""
 
-    written: CaddyWritten | None = None
     merged: CaddyMerge | None = None
     served: CaddyServed | None = None
     answered: CaddyAnswered | None = None
     put_back: CaddyPutBack | None = None
-    refused: CaddyPublishRefusal | None = None
-    # The commit whose Caddyfile waits for approval, where that is why.
+    # Why the server refused what git holds, less Caddy's own text, which may quote a secret.
+    refused: str = ""
+    # The Caddyfile the server waits to have approved, by its git blob.
     waits_for: str = ""
     caddyfile: CaddyfileChange | None = None
-    # The git tree of the server's folder it ruled on, or that put it back.
+    # The git tree of the server's folder on the default branch as this ended.
     folder: str = ""
+    # What to do about a receiver older than the controller needs.
+    receiver: str = ""
 
 
 def _origin(spec: dict[str, Any]) -> str:
@@ -228,7 +214,7 @@ DEFINITION = ProviderSpec(
     CaddyRouteSpec,
     actions={"reconcile": locked("Nothing to apply. Publish it from Services."), PUBLISH: applies()},
     reports={PUBLISH: CaddyPublishStatus},
-    label="Caddy route",
+    label="Proxy host",
     # Declared only as what a publish acts on, and gone once that ends.
     declaration_only=True,
     ends_with=PUBLISH,
@@ -289,13 +275,5 @@ SHARED = (
         Annotated[str, Field(pattern=NOTE)],
         "The comment kept above a site's line: printable, and with no brace, since Caddy replaces {$VAR} before it "
         "knows a comment.",
-    ),
-    SharedValue(
-        "CaddyPublishChange", get_args(CaddyPublishChange.__value__), "What a publish does to a route's line in git."
-    ),
-    SharedValue(
-        "CaddyPublishRefusal",
-        get_args(CaddyPublishRefusal.__value__),
-        "Why a publish did not end with the server at the change, as its status says it.",
     ),
 )

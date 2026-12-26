@@ -179,7 +179,7 @@ def _said(piece: Interpolation) -> str:
 
 @rewords
 def lower_first(text: str) -> str:
-    """A label as it reads mid-sentence: "Caddy route" belongs lowercase after
+    """A label as it reads mid-sentence: "Proxy host" belongs lowercase after
     "Add". A value whose case is its own (``_as_written``) keeps it: lowering
     "TLS certificate" would produce "tLS certificate"."""
 

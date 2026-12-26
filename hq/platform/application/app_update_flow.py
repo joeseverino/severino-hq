@@ -177,8 +177,8 @@ def _proposed(state: UpdateState, proposal: OperationRequest, stands: Standing) 
     repository = repository_for(state.managed.repository) if state.managed else None
     read_at = repository.observed_at if repository is not None else None
     if (ended := proposal.completed_at) and (read_at is None or read_at < ended):
-        return Read(Standing(RUNNING, since=ended, word="Waiting on a reading", url=stands.url))
-    return Read(Standing(FAILED, "GitHub lists it as open no more", word="Closed", url=stands.url))
+        return Read(Standing(RUNNING, since=ended, word="Waiting on a reading", url=stands.url, run=stands.run))
+    return Read(Standing(FAILED, "GitHub lists it as open no more", word="Closed", url=stands.url, run=stands.run))
 
 
 def _checks(state: UpdateState) -> Read:
@@ -265,14 +265,14 @@ def _merge(state: UpdateState) -> Read:
     if stands.live:
         return Read(stands)
     if stands.state == DONE:
-        return Read(Standing(DONE, word="Done", url=stands.url, ended=stands.ended))
+        return Read(Standing(DONE, word="Done", url=stands.url, run=stands.run, ended=stands.ended))
     result = merge.result or {}
     word, why = REFUSED.get(str((result.get("status") or {}).get("refused") or "")) or (
         "Failed",
         str(result.get("message") or ""),
     )
     why = why or "GitHub gave no reason"
-    return Read(Standing(FAILED, note=why, word=word, url=stands.url, ended=stands.ended))
+    return Read(Standing(FAILED, note=why, word=word, url=stands.url, run=stands.run, ended=stands.ended))
 
 
 def _apply(state: UpdateState) -> Read | None:
@@ -300,8 +300,12 @@ def _apply(state: UpdateState) -> Read | None:
     # Applied only once each container read since runs what the update moves it to.
     if behind := [item for item in _read_since(_scope(state).items, apply) if state.behind(item)]:
         said = str(dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind)))
-        return Read(Standing(FAILED, said, word="Incomplete", url=run.url, ended=stands.ended), parts, yours=True)
-    return Read(Standing(DONE, word="Done", url=run.url, ended=stands.ended), parts)
+        return Read(
+            Standing(FAILED, said, word="Incomplete", url=stands.url, run=stands.run, ended=stands.ended),
+            parts,
+            yours=True,
+        )
+    return Read(Standing(DONE, word="Done", url=stands.url, run=stands.run, ended=stands.ended), parts)
 
 
 def _stands_on(state: UpdateState) -> Iterator[Freshness]:

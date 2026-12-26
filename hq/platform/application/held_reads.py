@@ -31,7 +31,7 @@ from .ui import ended
 lazy from .asks import DONE
 lazy from .history import asked_by
 lazy from .instances import filed_in
-lazy from .work_runs import run_rows, standing_of
+lazy from .work_runs import JobState, run_rows, standing_of
 
 if TYPE_CHECKING:
     from .work_runs import WorkRun
@@ -98,8 +98,10 @@ def standing(held: ApprovalRequest) -> HoldStanding:
     if answered is None:
         stands = f"and its work has not ended. {standing_of(run).said}"
         return HoldStanding(None, ended(f"It was approved in HQ, at {review_url}, {stands}"), run)
-    if standing_of(run).state == DONE:
-        return HoldStanding(answered, "It was approved in HQ, and it is applied.", run)
+    if (stood := standing_of(run)).state == DONE:
+        # Work that ended with something still to do or to look at says so.
+        ends = "it is applied" if run.word == JobState.SUCCEEDED else f"its work ended. {stood.said}"
+        return HoldStanding(answered, ended(f"It was approved in HQ, and {ends}"), run)
     return HoldStanding(answered, "It was approved in HQ, but applying it failed.", run)
 
 

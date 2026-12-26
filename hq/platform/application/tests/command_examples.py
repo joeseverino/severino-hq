@@ -63,6 +63,7 @@ from ..site_publish import APPROVE, LOAD, PUBLISH, REMOVE
 from ..tailnet import POLICY_KIND
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
+from .finding_examples.site_flow import site_server
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
 from .procedures import APP, RESTART_RUN, catalog, procedure, reported, run_payload
 from .test_app_update_approval import APP as UPDATED, HEAD
@@ -416,35 +417,19 @@ def shut_path() -> str:
     return KEY
 
 
-def front_door() -> dict[str, str]:
-    """A server whose Caddy takes its sites from a repository a project has HQ update."""
-
-    Project.objects.create(
-        name="Example", slug="example", repository_url="https://github.com/example/homelab", dependency_updates=True
-    )
-    managing_everything()
-    connection("ssh", EDGE, manages=True, endpoint=EDGE)
-    door = {"server": EDGE, "tree": "a" * 40, "snippets": ["app", "signed_in"], "sites": []}
-    github(repository="example/homelab", front_doors=[door])
-    return {"server": EDGE}
-
-
 def site_served() -> dict[str, str]:
     """A site there that a line in git holds."""
 
-    front_door()
-    site = {"name": site_steps.SITE, "snippet": "app", "upstream": "3001", "note": ""}
-    door = {"server": EDGE, "tree": "a" * 40, "snippets": ["app"], "sites": [site]}
-    github(repository="example/homelab", front_doors=[door])
+    site_server(sites=[{"name": site_steps.SITE, "snippet": "app", "upstream": "3001", "note": ""}])
     return {"hostname": site_steps.SITE}
 
 
 def caddyfile_waits() -> dict[str, str]:
     """A site published there, whose server waits on the Caddyfile merged with it."""
 
-    front_door()
+    site_server()
     site_steps.publishing(operator(username="publisher"), site_steps.WAITS)
-    return {"server": EDGE, "commit": site_steps.MERGED}
+    return {"server": EDGE, "caddyfile": site_steps.CADDYFILE}
 
 
 def update_open(**changed: Any) -> dict[str, Any]:
@@ -671,12 +656,12 @@ EXAMPLES = (
     ),
     CommandExample(
         command=PUBLISH,
-        kept=front_door,
+        kept=site_server,
         payload={"hostname": site_steps.SITE, "upstream": "3001"},
         breaks={},
     ),
     CommandExample(command=REMOVE, kept=site_served, breaks={}),
-    CommandExample(command=LOAD, kept=front_door, breaks={MISSING: gone(Project)}),
+    CommandExample(command=LOAD, kept=site_server, breaks={MISSING: gone(Project)}),
     CommandExample(command=APPROVE, kept=caddyfile_waits, breaks={MISSING: gone(OperationRequest)}),
     CommandExample(
         command="app_update.approve",

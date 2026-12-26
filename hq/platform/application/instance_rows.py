@@ -43,7 +43,7 @@ lazy from .finding_flow import said_of
 lazy from .held_answer import held_in, reads_every_hold, unread_since
 lazy from .moments import as_yesterday_began
 lazy from .tables import Cell
-lazy from .work_runs import run_url, seen_state
+lazy from .work_runs import seen_state
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -67,6 +67,7 @@ class Said(_Stored):
     since: datetime | None = None
     ended: datetime | None = None
     url: str = ""
+    run: str = ""
     held: str = ""
     approval: str = ""
     instead: str = ""
@@ -87,6 +88,7 @@ class Said(_Stored):
             since=said.since,
             ended=said.ended,
             url=said.url,
+            run=said.run,
             held=step.held,
             approval=step.approval,
             instead=step.instead,
@@ -96,7 +98,9 @@ class Said(_Stored):
     def step(self) -> Step:
         word = Phrase(self.word, self.tone) if self.tone else self.word
         stated = Quoted(self.stated)
-        standing = Standing(self.state, self.note, self.since, word=word, url=self.url, stated=stated, ended=self.ended)
+        standing = Standing(
+            self.state, self.note, self.since, word=word, url=self.url, run=self.run, stated=stated, ended=self.ended
+        )
         return Step(
             self.title,
             standing,
@@ -345,9 +349,9 @@ def _failures(step: Step, runs: tuple[OperationRequest, ...]) -> tuple[str, ...]
     if step.standing.state == IDLE or step.by == PERSON:
         return ()
     ids = [str(run.pk) for run in runs]
-    stands = next((at for at, each in enumerate(ids) if step.standing.url == run_url(each)), None)
-    if stands is not None:
-        at, earlier = stands, runs[stands + 1 :]
+    if step.standing.run in ids:
+        at = ids.index(step.standing.run)
+        earlier = runs[at + 1 :]
     elif step.instead in ids:
         at = ids.index(step.instead)
         earlier = runs[at:]

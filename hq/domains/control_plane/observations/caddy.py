@@ -1,7 +1,7 @@
 """What a server's Caddy configuration is read as."""
 
 import re
-from typing import Any
+from typing import Any, TypedDict
 
 from .contract import ObservationRecord, ProxyCertificate
 from .join_keys import Hostname, Upstream
@@ -18,6 +18,16 @@ def decided_per_request(upstream: Any) -> bool:
     """
 
     return bool(_PLACEHOLDER.search(str(upstream or "")))
+
+
+class CaddySite(TypedDict):
+    """One site of a server's Caddy as its line in git holds it."""
+
+    name: str
+    snippet: str
+    upstream: str
+    note: str
+    """The comment directly above its line; empty for none."""
 
 
 class CaddyRouteRecord(ObservationRecord):

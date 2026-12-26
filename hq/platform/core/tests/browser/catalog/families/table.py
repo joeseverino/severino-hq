@@ -129,7 +129,7 @@ def _identifiers() -> dict[str, DataTable]:
             Field("Read from", drop=1),
         ),
         (
-            "Caddy route",
+            "Proxy host",
             Cell(address, url="/example/"),
             up,
             "1 day",

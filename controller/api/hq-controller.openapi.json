@@ -1790,6 +1790,41 @@
         ],
         "type": "object"
       },
+      "CaddyFolder": {
+        "additionalProperties": false,
+        "description": "A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for.",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "tree": {
+            "type": "string"
+          },
+          "snippets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/CaddySite"
+            },
+            "type": "array"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "tree",
+          "snippets",
+          "sites",
+          "problem"
+        ],
+        "type": "object"
+      },
       "CaddyMerge": {
         "additionalProperties": false,
         "description": "A pull request the controller merged, and the commit its merge made.",
@@ -1814,44 +1849,6 @@
           "commit"
         ],
         "type": "object"
-      },
-      "CaddyPublishChange": {
-        "type": "string",
-        "description": "What a publish does to a route's line in git.",
-        "enum": [
-          "put",
-          "remove"
-        ],
-        "x-enum-varnames": [
-          "CaddyPublishChangePut",
-          "CaddyPublishChangeRemove"
-        ]
-      },
-      "CaddyPublishRefusal": {
-        "type": "string",
-        "description": "Why a publish did not end with the server at the change, as its status says it.",
-        "enum": [
-          "not_planned",
-          "not_installed",
-          "no_server",
-          "name_taken",
-          "not_a_site",
-          "moved",
-          "not_merged",
-          "waits_for_approval",
-          "server"
-        ],
-        "x-enum-varnames": [
-          "CaddyPublishRefusalNotPlanned",
-          "CaddyPublishRefusalNotInstalled",
-          "CaddyPublishRefusalNoServer",
-          "CaddyPublishRefusalNameTaken",
-          "CaddyPublishRefusalNotASite",
-          "CaddyPublishRefusalMoved",
-          "CaddyPublishRefusalNotMerged",
-          "CaddyPublishRefusalWaitsForApproval",
-          "CaddyPublishRefusalServer"
-        ]
       },
       "CaddyPutBack": {
         "additionalProperties": false,
@@ -1981,18 +1978,6 @@
         "additionalProperties": false,
         "description": "Each step a publish reached and when it ended. One it did not reach is absent, and one asked again names what an earlier try did.",
         "properties": {
-          "written": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CaddyWritten"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
           "merged": {
             "anyOf": [
               {
@@ -2042,16 +2027,8 @@
             "default": null
           },
           "refused": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CaddyPublishRefusal"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
+            "default": "",
+            "type": "string"
           },
           "waits_for": {
             "default": "",
@@ -2072,35 +2049,79 @@
           "folder": {
             "default": "",
             "type": "string"
+          },
+          "receiver": {
+            "default": "",
+            "type": "string"
           }
         },
         "type": "object"
       },
       "CaddyServed": {
         "additionalProperties": false,
-        "description": "The commit whose files the server's Caddy loaded.",
+        "description": "What the server's Caddy runs since it applied it: the commit, its folder's git tree there, and each name its file of sites gives it.",
         "properties": {
           "at": {
             "type": "string"
           },
           "commit": {
             "type": "string"
+          },
+          "tree": {
+            "type": "string"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "at",
-          "commit"
+          "commit",
+          "tree",
+          "names"
+        ],
+        "type": "object"
+      },
+      "CaddySite": {
+        "additionalProperties": false,
+        "description": "One site of a server's Caddy as its line in git holds it.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "snippet",
+          "upstream",
+          "note"
         ],
         "type": "object"
       },
       "CaddySiteAnswer": {
         "additionalProperties": false,
-        "description": "Whether a site's own service answered through Caddy.",
+        "description": "Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust.",
         "properties": {
           "name": {
             "type": "string"
           },
           "answers": {
+            "type": "boolean"
+          },
+          "untrusted": {
+            "default": false,
             "type": "boolean"
           }
         },
@@ -2125,26 +2146,9 @@
         "type": "string",
         "description": "A snippet of a server's Caddyfile, as a site's line imports it."
       },
-      "CaddyWritten": {
-        "additionalProperties": false,
-        "description": "The commit on the change's own branch.",
-        "properties": {
-          "at": {
-            "type": "string"
-          },
-          "commit": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "at",
-          "commit"
-        ],
-        "type": "object"
-      },
       "CaddyfileChange": {
         "additionalProperties": false,
-        "description": "A server's Caddyfile as it last served it, blank for never, and as the commit that waits holds it.",
+        "description": "A server's Caddyfile as it last served it, blank for never, and as the one that waits.",
         "properties": {
           "was": {
             "type": "string"
@@ -4282,62 +4286,6 @@
           "FailureClassUnoffered"
         ]
       },
-      "FrontDoor": {
-        "additionalProperties": false,
-        "description": "A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for.",
-        "properties": {
-          "server": {
-            "type": "string"
-          },
-          "tree": {
-            "type": "string"
-          },
-          "snippets": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "sites": {
-            "items": {
-              "$ref": "#/components/schemas/FrontDoorSite"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "server",
-          "tree",
-          "snippets",
-          "sites"
-        ],
-        "type": "object"
-      },
-      "FrontDoorSite": {
-        "additionalProperties": false,
-        "description": "One site of a server's Caddy as its line in git holds it.",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "snippet": {
-            "type": "string"
-          },
-          "upstream": {
-            "type": "string"
-          },
-          "note": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "snippet",
-          "upstream",
-          "note"
-        ],
-        "type": "object"
-      },
       "GitHubAllowanceRecord": {
         "description": "One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.",
         "properties": {
@@ -4410,9 +4358,9 @@
             },
             "type": "array"
           },
-          "front_doors": {
+          "caddy_folders": {
             "items": {
-              "$ref": "#/components/schemas/FrontDoor"
+              "$ref": "#/components/schemas/CaddyFolder"
             },
             "type": "array"
           },
@@ -4427,7 +4375,7 @@
           "head",
           "compose",
           "compose_images",
-          "front_doors",
+          "caddy_folders",
           "history"
         ],
         "type": "object"
@@ -5708,9 +5656,9 @@
             },
             "type": "array"
           },
-          "front_doors": {
+          "caddy_folders": {
             "items": {
-              "$ref": "#/components/schemas/FrontDoor"
+              "$ref": "#/components/schemas/CaddyFolder"
             },
             "type": [
               "array",
@@ -9439,28 +9387,32 @@
             "pattern": "^[a-z0-9-]+$",
             "type": "string"
           },
-          "change": {
+          "was": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CaddyPublishChange"
+                "$ref": "#/components/schemas/CaddySite"
               },
               {
                 "type": "null"
               }
             ],
             "x-go-type-skip-optional-pointer": false,
-            "description": "Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the default branch holds."
+            "description": "The site as whoever asked saw it in git; null where it held none of that name. Git holding another refuses it."
           },
-          "snippet": {
-            "description": "The snippet of the server's Caddyfile a line put there imports.",
-            "type": "string"
-          },
-          "note": {
-            "description": "The comment kept above a line put there; blank for none.",
-            "type": "string"
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddySite"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The site as git is to hold it; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds."
           },
           "approved": {
-            "description": "The commit whose Caddyfile an operator approved; blank where none was.",
+            "description": "The Caddyfile an operator approved, by its git blob; blank where none was.",
             "type": "string"
           },
           "served": {
@@ -9471,9 +9423,8 @@
         "required": [
           "repository",
           "server",
-          "change",
-          "snippet",
-          "note",
+          "was",
+          "now",
           "approved",
           "served"
         ],

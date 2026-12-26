@@ -47,7 +47,7 @@ func (g *githubRepository) optedIn() bool {
 type githubLayout struct {
 	compose []string
 	images  []runtime.ComposeImage
-	doors   []runtime.FrontDoor
+	folders []runtime.CaddyFolder
 	history []runtime.MainCommit
 	updater string
 }
@@ -70,7 +70,7 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 // A commit is in its own history, so an empty one was never read.
 func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (githubLayout, error) {
 	if held := g.laidOut; held != nil && held.Head == head && len(held.History) > 0 {
-		return githubLayout{compose: held.Compose, images: held.ComposeImages, doors: held.FrontDoors, history: held.History}, nil
+		return githubLayout{compose: held.Compose, images: held.ComposeImages, folders: held.CaddyFolders, history: held.History}, nil
 	}
 	compose, err := g.composeFiles(ctx, branch)
 	if err != nil {
@@ -96,7 +96,7 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 			layout.images = append(layout.images, runtime.ComposeImage{Path: files[app][0], Service: name, Image: service.image, Build: service.build})
 		}
 	}
-	if layout.history, layout.doors, err = g.history(ctx, head, sortedKeys(files)); err != nil {
+	if layout.history, layout.folders, err = g.history(ctx, head, sortedKeys(files)); err != nil {
 		return githubLayout{}, err
 	}
 	return layout, nil
@@ -116,9 +116,9 @@ type githubHistory struct {
 }
 
 // history is head's newest commits, each with the apps whose directory it
-// changed, and the front doors it holds: one GraphQL query with an alias for
+// changed, and the front folders it holds: one GraphQL query with an alias for
 // each app's directory, which costs one point of GraphQL's hour for up to 99 apps.
-func (g *githubRepository) history(ctx context.Context, head string, apps []string) ([]runtime.MainCommit, []runtime.FrontDoor, error) {
+func (g *githubRepository) history(ctx context.Context, head string, apps []string) ([]runtime.MainCommit, []runtime.CaddyFolder, error) {
 	var declares, asks strings.Builder
 	variables := map[string]any{"head": head, "kept": githubHistoryKept}
 	for i, app := range apps {
@@ -151,7 +151,7 @@ func (g *githubRepository) history(ctx context.Context, head string, apps []stri
 			}
 		}
 	}
-	return found, answer.Object["front"].doors(), err
+	return found, answer.Object["front"].servers(), err
 }
 
 // composeApp is the app a path's Compose file belongs to: a file directly in

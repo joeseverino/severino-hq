@@ -46,7 +46,7 @@ from hq.platform.application.role_choices import Role
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
 from hq.platform.application.security import subject_of, web_principal
 from hq.platform.application.tests import sentinel
-from hq.platform.application.tests.command_examples import EDGE, front_door
+from hq.platform.application.tests.command_examples import EDGE, site_server
 from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
@@ -767,7 +767,7 @@ class WithheldTests(TestCase):
 
     @override_settings(SEVERINO_SITE_HOST="hq.example.com", SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
     def test_only_a_person_changes_where_hqs_own_names_go(self):
-        front_door()
+        site_server()
         update, create = "infrastructure.resource.update", "infrastructure.resource.create"
         remove = "infrastructure.resource.remove"
         sign_in = host_of(settings.OIDC_ISSUER)

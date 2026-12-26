@@ -105,7 +105,7 @@ Store it as an API Credential item:
 
 ## SSH
 
-Caddy routes and certificates on your machines, and which of their ports answer.
+Proxy hosts and certificates on your machines, and which of their ports answer.
 
 An SSH key made in 1Password, its public half in the machine's authorized_keys. [Setup page](https://developer.1password.com/docs/ssh/manage-keys/)
 

@@ -101,10 +101,12 @@ POSTS = {
     # A command's form whose values pass the form and are refused by the
     # command itself: the refusal said over the form as sent.
     "project-create-taken": Posted("command", ("project.create",), _a_project_held),
-    # A site's form naming no hostname, and an app HQ does not see with no port:
+    # A site's form naming no hostname, an app HQ does not see with no port, and a note no comment holds:
     # each field's error, and no lines to write.
     "site-publish-refused": Posted(
-        "control_plane:site_publish", (), lambda: {"hostname": "the uptime page", "app": "other", "server": EDGE}
+        "control_plane:site_publish",
+        (),
+        lambda: {"hostname": "the uptime page", "app": "other", "server": EDGE, "snippet": "app", "note": "{old}"},
     ),
     # A read answered: the page a command's result is drawn on, its facts and
     # its JSON. A documentation address is answered by HQ itself, so the POST

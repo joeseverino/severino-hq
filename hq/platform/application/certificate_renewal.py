@@ -6,7 +6,7 @@ person may ask for it there. Each step is read from the certificate's own
 record (its ``not_after`` and ``renewal_window_days``); its node on the map
 holds that record, so what the renewal raises is about the certificate."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
 from typing import Any
@@ -29,7 +29,7 @@ from .moments import expiry_words, moment
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 lazy from .certificates import certificate_expires, served
-lazy from .work_runs import run_url, standings
+lazy from .work_runs import of_run, standings
 
 # The authority HQ issues each certificate through, which renews it.
 _AUTHORITY = CERTIFICATE.issued_by
@@ -113,8 +113,7 @@ def _issued(certificate: Certificate) -> Read:
     by = f"By {held.issuer}" if held.issuer else ""
     renewal = certificate.renewal if certificate.renewed else None
     said = str(dotted("Renewed by HQ", lower_first(by))) if renewal else by
-    url = run_url(str(renewal.pk)) if renewal else ""
-    return Read(Standing(DONE, said, word="Issued", url=url, ended=moment(held.not_before)))
+    return Read(replace(of_run(renewal), state=DONE, note=said, word="Issued", ended=moment(held.not_before)))
 
 
 def _renewal(certificate: Certificate) -> Read | None:
@@ -128,7 +127,7 @@ def _renewal(certificate: Certificate) -> Read | None:
     asked = newest[1] if newest and newest[0].created_at >= certificate.opens else None
     if asked is not None and asked.state != DONE and not serious:
         return Read(asked, yours=asked.state == FAILED)
-    url = asked.url if asked is not None and asked.state != DONE else ""
+    stands = asked if asked is not None and asked.state != DONE else Standing()
     # Until its window opens it waits for it, and the person cannot ask for it.
     word = "Not run" if serious else "Due"
     standing = Standing(
@@ -136,7 +135,8 @@ def _renewal(certificate: Certificate) -> Read | None:
         capfirst(expiry_words(certificate.expires)),
         since=certificate.opens,
         word=word,
-        url=url,
+        url=stands.url,
+        run=stands.run,
     )
     # Inside its window HQ asks for it itself; the person's only once it has not run in time.
     return Read(standing, yours=serious, until=certificate.opens)

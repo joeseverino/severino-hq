@@ -6,6 +6,7 @@ list of them.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, NamedTuple
 
 from django.core.exceptions import ImproperlyConfigured
@@ -61,9 +62,6 @@ class DomainDescriptor:
     # What it derives from a sweep just stored, as a ``module:attribute``
     # taking the reading kinds the sweep held and the principal it ran as.
     swept: str = ""
-    # What it asks again once a run that changed machines ended, as a
-    # ``module:attribute`` taking the connections HQ reads those through.
-    moved: str = ""
     # What it hands a controller in the registry's answer, each a key of
     # ``ControllerRegistry`` and the ``module:attribute`` that answers it.
     registry: tuple[tuple[str, str], ...] = ()
@@ -100,10 +98,10 @@ def _provider(reference: str) -> Callable[[], Any]:
     return provide
 
 
-def _declared(reference: str) -> Callable[[], Any]:
+def _declared(reference: str) -> partial[Any]:
     """What a ``module:attribute`` reference names, loaded once it is asked."""
 
-    return lambda: load(reference)
+    return partial(load, reference)
 
 
 @dataclass(frozen=True, slots=True)
@@ -468,9 +466,9 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.site_publish:capabilities"),
             sequences=_provider("hq.platform.application.site_flow:sequences"),
+            findings=_declared("hq.platform.application.site_flow:RULES"),
         ),
         swept="hq.platform.application.site_publish:folders_moved",
-        moved="hq.platform.application.site_publish:ask_again",
     ),
     DomainDescriptor(
         id="hq.estate",

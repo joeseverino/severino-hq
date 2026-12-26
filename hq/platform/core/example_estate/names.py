@@ -180,6 +180,21 @@ EDGE_CONTAINER, EDGE_PORT = "uptime-kuma", 3001
 EDGE_PROXY = "edge-caddy"
 # The name its Caddy hands to it.
 EDGE_NAME = f"uptime.{ZONE}"
+# The folder of each machine whose Caddy takes its sites from the apps'
+# repository. HQ's own name is in its machine's Caddyfile, which no line repeats.
+CADDY_FOLDERS = tuple(
+    {
+        "server": server,
+        "tree": hexed("folder", server, length=40),
+        "snippets": ["app", "signed_in"],
+        "sites": [{"name": name, "snippet": "app", "upstream": str(port), "note": ""} for name, port in served],
+        "problem": "",
+    }
+    for server, served in (
+        (MACHINE, [(name, port) for name, _container, port, _image in SERVICES if name != HQ]),
+        (EDGE, [(EDGE_NAME, EDGE_PORT)]),
+    )
+)
 EDGE_CONTAINERS = (
     (EDGE_CONTAINER, (EDGE_PORT,), "louislam/uptime-kuma:1.23.16"),
     (EDGE_PROXY, (80, 443), "caddy:2.8.4"),

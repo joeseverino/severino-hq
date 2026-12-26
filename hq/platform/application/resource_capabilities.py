@@ -27,11 +27,10 @@ from .checks import broken
 from .derived_inputs import removals_pending
 from .findings.steps import ByHand, Why
 from .record_needs import LIFECYCLE_VERBS, acting
-lazy from . import resource_operations
 lazy from .action_links import Press
 lazy from .capabilities import capability_words
 lazy from .facts import records_of
-lazy from .machines import connections_inside, container_context
+lazy from .machines import connections_inside, container_context, supervision
 lazy from .pages import PageAction
 
 # Actions a person starts from a resource's page, in the order they lead.
@@ -300,7 +299,7 @@ def channels_inside(resource: ManagedResource) -> tuple[ConnectionInside, ...]:
     own_ref = str(spec.get("connection_ref", "")).strip()
     # A container its unit runs is started by starting the unit, which also
     # starts what the unit runs first.
-    supervised = resource_operations.supervision(resource)
+    supervised = supervision(resource)
     start = next(
         iter(
             ByHand.on(

@@ -1413,7 +1413,7 @@ def procedures() -> list[AdoptedProcedure]:
     ]
 
 
-def _askers(owner) -> tuple[Principal, Principal, Principal | None]:
+def askers(owner) -> tuple[Principal, Principal, Principal | None]:
     """Who asks for the estate's runs, ``owner`` and the agent, and who
     approves an agent's held ask: only a person, never the shell."""
 
@@ -1452,7 +1452,7 @@ def runs(owner=None) -> None:
     """The example procedures adopted, their logins tried, and the weeks of
     runs behind them (``_WEEKS``), every one ended."""
 
-    person, agent, approver = _askers(owner)
+    person, agent, approver = askers(owner)
     agent = placed(agent, MACHINE)
     adopted(person)
     logins()
@@ -1470,7 +1470,7 @@ def unsettled(owner=None, *, server: str = MACHINE, read_on: str = EDGE, waiting
     Every other machine and the second procedure, a read, stay free to run.
     """
 
-    person, agent, approver = _askers(owner)
+    person, agent, approver = askers(owner)
     proposed()
     supplied = procedures()
     first, *others = supplied
@@ -1507,14 +1507,14 @@ def unsettled(owner=None, *, server: str = MACHINE, read_on: str = EDGE, waiting
 def working(owner=None, host: str = MACHINE) -> None:
     """The first procedure ``owner`` asked for on ``host`` three minutes ago, its worker at it."""
 
-    person, _agent, approver = _askers(owner)
+    person, _agent, approver = askers(owner)
     _asked(procedures()[0], host, person, timedelta(minutes=3), _working(UNDER_WAY), approver=approver)
 
 
 def waiting(owner, host: str = EDGE) -> None:
     """A package upgrade ``owner`` asked for on ``host`` a minute ago, which no worker has taken."""
 
-    person, _agent, approver = _askers(owner)
+    person, _agent, approver = askers(owner)
     upgrade = operation_registry()[PACKAGE_UPGRADE]
     _asked(upgrade, host, person, timedelta(minutes=1), lambda _run: None, approver=approver)
 

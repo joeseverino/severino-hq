@@ -48,7 +48,6 @@ lazy from .work_runs import standing
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, WorkflowInstance
 
-    from .approval_subjects import Change
     from .findings.model import Finding, FindingEstate, FindingRule, Held
     from .freshness import Freshness
     from .instance_rows import Carried
@@ -199,10 +198,15 @@ class StepSpec[Subject]:
     asked: StepSpec[Subject] | str = ""
     # What its work starts; None where nothing follows it by itself.
     then: Then | None = None
+    # What its title says it is done on ("Running on edge-01"), where that is the subject's own.
+    on: Callable[[Subject], str] | None = None
 
     def __post_init__(self) -> None:
         if not _admitted(self.by):
             raise ValueError(f"The step {self.title!r} is moved by {self.by!r}, which is no admitted provider.")
+
+    def declares(self, step: Step) -> bool:
+        return step.title == self.title or (self.on is not None and step.title.startswith(f"{self.title} on "))
 
     def of(self, subject: Subject, press: str = "") -> Step | None:
         """Its step for ``subject``, whose one press is ``press``."""
@@ -228,7 +232,8 @@ class StepSpec[Subject]:
         yours = read.yours and self.takes == press
         mover = PERSON if yours else read.by or self.by
         retried = self.retried or standing.word == STALLED
-        return Step(self.title, standing, read.parts, mover, until, read.held, retried, read.approval, read.instead)
+        title = f"{self.title} on {self.on(subject)}" if self.on is not None else self.title
+        return Step(title, standing, read.parts, mover, until, read.held, retried, read.approval, read.instead)
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,8 +344,6 @@ class SequenceSpec[Subject]:
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
     # A field's default, never a bare class attribute, which reads as a method.
     press: Callable[[Subject], Press | None] = field(default=_no_press)
-    # What that press would change, compared, which its page draws before it.
-    shows: Callable[[Subject], Change | None] | None = None
     # The read set (``core.live``) a page asks again on while a step is under way.
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
@@ -583,8 +586,8 @@ class SequenceSpec[Subject]:
         if not pressed or any(each.yours for each in pressed):
             return None
         way = pressed[0].way
-        takes = {step.title for step in self.steps if step.takes == capability}
-        step = next((step for step in way.steps if step.title in takes), way.at)
+        takes = [step for step in self.steps if step.takes == capability]
+        step = next((step for step in way.steps if any(each.declares(step) for each in takes)), way.at)
         if step is None:
             return None
         said = ended(dotted(step.said, step.standing.note))
@@ -614,7 +617,7 @@ class SequenceSpec[Subject]:
         instance offers are both this."""
 
         step = sequence.yours
-        declared = self._declared(step) if step is not None else None
+        declared = self.declared(step) if step is not None else None
         return declared is not None and declared.takes == capability
 
     def press_url(self, key: str, capability: str, target: Named = "", **query: str | tuple[str, ...]) -> str:
@@ -645,6 +648,18 @@ class SequenceSpec[Subject]:
         reached at, which files it there just the same."""
 
         return Press(capability, target, self.naming(key), form=not (posted or sends), sends=sends)
+
+    def offered(self, instance: str) -> tuple[Press, ...]:
+        """The press ``instance`` waits on, filed there, where the step it
+        stands at is the person's: what its row offers, whichever finding is that row."""
+
+        if (found := self.subject_of(instance)) is None:
+            return ()
+        key, subject = found
+        press = self.press(subject)
+        if press is None or not self._yours(self.of(subject, key), press.capability):
+            return ()
+        return (replace(press, given={**press.given, **self.naming(instance)}),)
 
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding it raises (``finds``); one another module raises is that module's."""
@@ -735,10 +750,10 @@ class SequenceSpec[Subject]:
             return entity_link("resource", key).url
         return reverse("jobs:workflow", kwargs={"key": str(row.pk) if row is not None else f"{self.name}:{key}"})
 
-    def _declared(self, step: Step) -> StepSpec[Subject] | None:
+    def declared(self, step: Step) -> StepSpec[Subject] | None:
         """``step`` as declared; None for one kept by a name no step has now."""
 
-        return next((each for each in self.steps if each.title == step.title), None)
+        return next((each for each in self.steps if each.declares(step)), None)
 
     def lines(self, sequence: Sequence) -> Lines | None:
         """What a subject's way, ``sequence``, says where a finding speaks of
@@ -748,7 +763,7 @@ class SequenceSpec[Subject]:
         step = sequence.at or (sequence.steps[-1] if sequence.at_work else None)
         if step is None:
             return None
-        declared = self._declared(step)
+        declared = self.declared(step)
         finds = (declared and declared.finds) or (self.finds if step.standing.state == FAILED else None)
         return Lines(sequence, step, declared.stalls_after if declared is not None else None, finds)
 
@@ -796,6 +811,13 @@ def named(name: str) -> SequenceSpec[Any] | None:
     if len(found) > 1:
         raise ValueError(f"Two workflows are named {name!r}; one is.")
     return found[0] if found else None
+
+
+def offered(instance: str) -> tuple[Press, ...]:
+    """The press the instance of that name, as ``<workflow>:<key>``, waits on (``SequenceSpec.offered``)."""
+
+    name, _, key = instance.partition(":")
+    return spec.offered(key) if (spec := named(name)) is not None else ()
 
 
 def lines_of(instance: str) -> Lines | None:

@@ -26,6 +26,7 @@ from hq.platform.application.infrastructure import RecordState, serialize_resour
 from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
 from hq.platform.application.labels import Listed, field_label, say
+from hq.platform.application.machines import supervision
 from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
 from hq.platform.application.pages import PAGE, PageAction, page_context
@@ -55,7 +56,6 @@ from hq.platform.application.resource_operations import (
     READS_AGAIN,
     changes,
     history_runs,
-    supervision,
 )
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse

@@ -27,6 +27,7 @@ from . import (
     passes,
     records,
     rehearsals,
+    site_steps,
     web,
     work,
 )
@@ -119,6 +120,7 @@ def _seed(owner):
         infra.edge()
     history.settle()
     agents.lately(owner)
+    site_steps.loaded(owner)
     # Last, so no later step's claim takes the run left waiting.
     automation.runs(owner)
     looked()

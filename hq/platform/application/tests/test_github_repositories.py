@@ -49,7 +49,7 @@ class PlanTests(TestCase):
             "compose": ["compose/web/compose.yml"],
             "updater": "hq-example[bot]",
             "compose_images": [],
-            "front_doors": [],
+            "caddy_folders": [],
             "history": [],
         }
         # A release still waiting is sent no approver, one that left waiting with none an empty one.

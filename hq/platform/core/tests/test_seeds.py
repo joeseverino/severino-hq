@@ -227,9 +227,9 @@ class BuiltTests(TestCase):
                     self.assertEqual([step.title for step in runs if step.ended is None], [], f"{name}: {instance}")
                     at, yours = sequence.at, sequence.yours
                     self.assertEqual(
-                        ((at.title, at.standing.state) if at else ("", ""), yours.title if yours else ""),
+                        ((spec.declared(at), at.standing.state) if at else (None, ""), yours.title if yours else ""),
                         (
-                            (example.at.title if example.at else "", example.state),
+                            (example.at, example.state),
                             example.yours.title if example.yours else "",
                         ),
                         f"{name}: {[(step.title, step.standing.label) for step in sequence.steps]}",

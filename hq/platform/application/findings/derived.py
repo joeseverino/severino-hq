@@ -373,6 +373,9 @@ def _resolved(
     the pages about its subject; its link, to its ``part`` where its subject
     runs that as a node of its own (a watched container on its machine)."""
 
+    # One that is its workflow's row offers the press that waits on, whichever detector raised it.
+    if finding.instance and not any(isinstance(step, Press) for step in finding.steps):
+        finding = replace(finding, steps=(*sequences.offered(finding.instance), *finding.steps))
     remedy = _remedy(finding)
     adopted, diagnostics = _playbooks(finding, subject, principal, plays=isinstance(remedy, Plays))
     about = part or subject

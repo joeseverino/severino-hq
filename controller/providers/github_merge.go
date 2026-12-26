@@ -25,7 +25,7 @@ var githubMergeWrite = githubapi.AppPermissions{Contents: githubapi.AppPermissio
 // Renovate's stability days.
 const githubMergeQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    defaultBranchRef { name }
+    defaultBranchRef { name target { oid } }
     pullRequest(number: $number) { merged mergeCommit { oid } headRefOid baseRefName ` + githubRollup + ` }
   }
 }`
@@ -54,7 +54,10 @@ func (g *githubRepository) mergedAs(ctx context.Context, sha string) runtime.Git
 // githubMerging is what githubMergeQuery answers of the repository.
 type githubMerging struct {
 	DefaultBranchRef struct {
-		Name string `json:"name"`
+		Name   string `json:"name"`
+		Target struct {
+			Oid string `json:"oid"`
+		} `json:"target"`
 	} `json:"defaultBranchRef"`
 	PullRequest struct {
 		Merged      bool `json:"merged"`

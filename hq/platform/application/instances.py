@@ -352,15 +352,13 @@ def row(instance: Instance) -> Finding | None:
     spec = instance.spec
     if (lines := spec.lines(instance.sequence)) is None:
         return None
-    found = spec.subject_of(instance.key) if instance.sequence.yours else None
-    press = spec.press(found[1]) if found is not None else None
     return Finding(
         rule=spec.name,
         subject=instance.key,
         crossed=Level(Tone.SERIOUS if lines.failed else Tone.ATTENTION),
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
-        steps=(spec.pressing(instance.key, press.capability, press.target, posted=True),) if press is not None else (),
+        steps=spec.offered(instance.key),
         primary=spec.opens(instance.row),
         since=lines.step.standing.since,
         instance=instance.name,

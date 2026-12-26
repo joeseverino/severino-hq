@@ -33,7 +33,7 @@ from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
 lazy from .hq_self import hq_hostnames
 lazy from .infrastructure import AUTHORED_KINDS
-lazy from .resource_operations import supervision
+lazy from .machines import supervision
 
 LIFECYCLE_VERBS: Final = frozenset({"start", "stop", "restart", "reset-failed", "enable"})
 

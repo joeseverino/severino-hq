@@ -118,6 +118,8 @@ class Standing:
     word: str = ""
     # The work's own page, where it has one.
     url: str = ""
+    # The operation it is, by its id, where it is one.
+    run: str = ""
     # What its author said of how it ended (a playbook's failed task), as
     # written: beside ``note``, never in it.
     stated: Quoted = UNSTATED

@@ -621,14 +621,14 @@ def stored_snapshots() -> Mapping[str, tuple[ProviderInventory, ...]]:
 @projected
 def routes_read() -> tuple[tuple[ProviderSpec, dict[str, Any]], ...]:
     """Each route in a proxy's own files, as its kind's settings say it, for a
-    kind HQ never holds a record of (``adoption_gap``): what an enabled record
+    kind HQ never holds a record of (``read_only``): what an enabled record
     says of any other. The last read stands where a newer one failed."""
 
     held = ((PROVIDERS.get(kind), kind, snapshots) for kind, snapshots in _stored().items())
     return tuple(
         (provider, spec)
         for provider, kind, snapshots in held
-        if provider is not None and provider.adoption_gap
+        if provider is not None and provider.read_only
         for snapshot in snapshots
         for record in snapshot.loaded
         if (spec := record_spec(kind, record)) is not None

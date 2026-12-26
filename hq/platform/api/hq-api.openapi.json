@@ -22545,7 +22545,7 @@
           "adguard.rewrite": "Internal DNS record",
           "automation.operation": "Playbook",
           "automation.source": "Playbook repository",
-          "caddy.route": "Caddy route",
+          "caddy.route": "Proxy host",
           "cloudflare.access_names": "Access application names",
           "cloudflare.dns_record": "Public DNS record",
           "cloudflare.workers_dev": "Worker held to its domains",
@@ -33920,6 +33920,12 @@
         ],
         "type": "object"
       },
+      "ServerName": {
+        "description": "The machine whose Caddy serves it. By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
+        "maxLength": 100,
+        "title": "Server",
+        "type": "string"
+      },
       "ServiceAdopted": {
         "additionalProperties": false,
         "description": "The records behind one hostname, taken under HQ's management.",
@@ -33975,12 +33981,12 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "A changed Caddyfile a server waits to load, by the commit that holds it.",
+            "description": "A changed Caddyfile a server waits to load, by its content.",
             "properties": {
-              "commit": {
-                "description": "The commit whose Caddyfile you read.",
+              "caddyfile": {
+                "description": "The Caddyfile you read, by its git blob.",
                 "pattern": "^[0-9a-f]{40}$",
-                "title": "Commit",
+                "title": "Caddyfile",
                 "type": "string"
               },
               "reason": {
@@ -33998,7 +34004,7 @@
             },
             "required": [
               "server",
-              "commit"
+              "caddyfile"
             ],
             "type": "object"
           }
@@ -34187,24 +34193,42 @@
                 "$ref": "#/components/schemas/SiteName"
               },
               "note": {
-                "default": "",
-                "description": "Kept above its line in git. Empty removes the note there.",
-                "maxLength": 200,
-                "pattern": "^[\\x20-\\x7a]*$",
-                "title": "Note",
-                "type": "string"
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "pattern": "^[\\x20-\\x7a]*$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Kept above its line in git. Null keeps the note there, and empty removes it.",
+                "title": "Note"
               },
               "server": {
-                "$ref": "#/components/schemas/SiteServer",
+                "$ref": "#/components/schemas/ServerName",
                 "default": ""
               },
               "snippet": {
-                "default": "app",
-                "description": "The snippet of the server's Caddyfile that serves it. `app` forwards it as it is; `signed_in`, where the server has it, asks for sign-in first.",
-                "maxLength": 40,
-                "pattern": "^[a-z_]+$",
-                "title": "Snippet",
-                "type": "string"
+                "anyOf": [
+                  {
+                    "maxLength": 40,
+                    "pattern": "^[a-z_]+$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The snippet of the server's Caddyfile that serves it. `app` forwards it as it is; `signed_in`, where the server has it, asks for sign-in first. Null keeps the one it has, and is `app` for a name nothing serves yet.",
+                "title": "Snippet"
+              },
+              "undoes": {
+                "$ref": "#/components/schemas/Undoes",
+                "default": ""
               },
               "upstream": {
                 "description": "The port on that server it forwards to.",
@@ -34411,7 +34435,11 @@
                 "$ref": "#/components/schemas/SiteName"
               },
               "server": {
-                "$ref": "#/components/schemas/SiteServer",
+                "$ref": "#/components/schemas/ServerName",
+                "default": ""
+              },
+              "undoes": {
+                "$ref": "#/components/schemas/Undoes",
                 "default": ""
               }
             },
@@ -34847,12 +34875,6 @@
         "maxLength": 253,
         "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
         "title": "Hostname",
-        "type": "string"
-      },
-      "SiteServer": {
-        "description": "The machine whose Caddy serves it. By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
-        "maxLength": 100,
-        "title": "Server",
         "type": "string"
       },
       "Slug": {
@@ -35627,7 +35649,7 @@
           "automation.login": "Playbook logins",
           "automation.operation": "Playbook",
           "automation.source": "Playbook repository",
-          "caddy.route": "Caddy route",
+          "caddy.route": "Proxy host",
           "calendar.feed": "Calendar feed",
           "calendar.subscription": "Subscribed calendar",
           "cloudflare.access_app": "Access application",
@@ -37358,6 +37380,12 @@
           "detail"
         ],
         "type": "object"
+      },
+      "Undoes": {
+        "description": "The publish it takes back. By its `operation.id`. The name then leads where it did before that publish. Empty for none.",
+        "pattern": "^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?$",
+        "title": "Undoes",
+        "type": "string"
       },
       "UnitPart": {
         "additionalProperties": false,
@@ -44500,7 +44528,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/OperationAskedSuccess"
+            "$ref": "#/components/responses/CommandAnswerSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -44621,7 +44649,7 @@
             ]
           }
         ],
-        "summary": "Publish a service",
+        "summary": "Publish a site",
         "tags": [
           "hq.sites"
         ],
@@ -44696,12 +44724,12 @@
             ]
           }
         ],
-        "summary": "Remove a service",
+        "summary": "Remove a site",
         "tags": [
           "hq.sites"
         ],
         "x-hq-capability": "service.remove",
-        "x-hq-effect": "infrastructure_change"
+        "x-hq-effect": "destructive"
       }
     },
     "/api/v2/capabilities/service.sites.apply/": {
@@ -44771,7 +44799,7 @@
             ]
           }
         ],
-        "summary": "Load a server's sites",
+        "summary": "Update a server from git",
         "tags": [
           "hq.sites"
         ],
@@ -45691,7 +45719,8 @@
                 "hq.infrastructure",
                 "hq.projects",
                 "hq.receipts",
-                "hq.self"
+                "hq.self",
+                "hq.sites"
               ],
               "type": "string"
             },

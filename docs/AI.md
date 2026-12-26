@@ -160,10 +160,14 @@ where HQ's own names and its identity provider's go, on any kind that says
 where its names lead (`ProviderSpec.origin`, by the fields in `leads_by`).
 Every other field of those records stays an agent's to change.
 
-An agent publishes a service with one command, `service.publish`: the name, the
+An agent publishes a site with one command, `service.publish`: the name, the
 port and, where there are several, the server. `service.remove` takes the name,
-and the site away. Each call waits for a person,
-who sees the lines it writes in git, and `workflows` reads each step it is at.
+and takes its line out before its DNS name. Either takes back a publish named in
+`undoes`, which also gives a name that publish moved its former address. Each
+call waits for a person, who sees the lines it writes in git and where the DNS
+name leads, and `sequences` reads each step it is at. A refusal's details hold
+the values the call may use: the servers, the snippets, the names served. A
+second change of a name is refused until the first is over, and names it.
 
 It cannot approve its own held request, change capability policy, or pause
 and resume agents. MCP serves none of what

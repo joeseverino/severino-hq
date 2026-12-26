@@ -395,9 +395,9 @@ def unmanaged() -> tuple[Unmanaged, ...]:
                     live=_live(snapshot.kind, spec),
                     record=record.stored(),
                     observed_at=snapshot.read_of(record),
-                    adoptable=not provider.adoption_gap and (provider.adopts is None or provider.adopts(record)),
+                    adoptable=not provider.read_only and (provider.adopts is None or provider.adopts(record)),
                     connection_ref=connection_ref,
-                    observed_only=bool(provider.adoption_gap) or not manages(snapshot.kind, connection_ref),
+                    observed_only=provider.read_only or not manages(snapshot.kind, connection_ref),
                 )
             )
     return tuple(sorted(found, key=lambda item: (item.identity, item.kind)))
@@ -563,7 +563,7 @@ FOUND = Addressed(
 
 def _taken(found: Unmanaged) -> Reading:
     provider = PROVIDERS[found.kind]
-    return Reading.unmet(detail=provider.why_not_adoptable()) if provider.adoption_gap else Reading.met()
+    return Reading.unmet(detail=provider.why_not_adoptable()) if provider.read_only else Reading.met()
 
 
 # What a record found live must be for HQ to manage it.

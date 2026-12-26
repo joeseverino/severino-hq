@@ -25,8 +25,8 @@ from hq.domains.control_plane.observations.github import (
     CODE_SCANNING_ALERT_EVENT,
     PROVIDER,
     REPOSITORY_KIND,
+    CaddyFolder,
     ComposeImage,
-    FrontDoor,
     MainCommit,
     ReleasePull,
     RepositoryRecord,
@@ -106,13 +106,13 @@ def _apps(record: RepositoryRecord) -> dict[str, Any] | None:
     where none was read."""
 
     head = record.head.get("sha", "")
-    if not head or not record.compose or record.front_doors is None:
+    if not head or not record.compose or record.caddy_folders is None:
         return None
     return {
         "head": head,
         "compose": record.compose,
         "compose_images": record.compose_images,
-        "front_doors": record.front_doors,
+        "caddy_folders": record.caddy_folders,
         "history": record.history,
     }
 
@@ -211,7 +211,7 @@ class GitHubAppsHeld(TypedDict):
     head: str
     compose: list[str]
     compose_images: list[ComposeImage]
-    front_doors: list[FrontDoor]
+    caddy_folders: list[CaddyFolder]
     history: list[MainCommit]
 
 

@@ -24,6 +24,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     OperationState,
 )
+from hq.domains.control_plane.provider_adapters.caddy import publish_title
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 from hq.platform.core.database import newest
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
@@ -74,6 +75,8 @@ class Problem(Toned):
     PROBLEM_FOUND = "Problem found", Tone.ATTENTION
     # It waits while no worker will take it: neither under way nor waiting its turn.
     NOT_STARTED = "Not started", Tone.ATTENTION
+    # It did all it could until a person approves what its server is to load.
+    WAITS_FOR_APPROVAL = "Waits for approval", Tone.ATTENTION
 
 
 def run_word(label: str) -> JobState | Problem:
@@ -243,6 +246,10 @@ def operation_name(operation: OperationRequest) -> str:
     if operation.action == OperationRequest.Action.RUN:
         return run_title(
             str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
+        )
+    if operation.action == OperationRequest.Action.PUBLISH and operation.resource is not None:
+        return publish_title(
+            str(asked.get("server", "")), operation.resource.spec["domain"], was=asked.get("was"), now=asked.get("now")
         )
     if operation.action == _TRIES and operation.resource is not None:
         return f"{operation.get_action_display()}{_BETWEEN}{run_profile(operation)}"
@@ -485,6 +492,12 @@ def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
     return None if found is None else (run_rows((found,))[0], found)
 
 
+def of_run(work: OperationRequest | None) -> Standing:
+    """What a step says of itself and rests on ``work`` starts from: idle, its run named and linked."""
+
+    return Standing(url=run_url(str(work.pk)), run=str(work.pk)) if work is not None else Standing()
+
+
 def run_url(operation_id: str) -> str:
     """The page of the run or scan ``operation_id``."""
 
@@ -609,6 +622,7 @@ def standing_of(run: WorkRun) -> Standing:
         percent=run.percent,
         word=run.word,
         url=run.url,
+        run=run.id,
         stated=stated,
         ended=run.finished,
         own=True,
@@ -678,6 +692,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
     until = operation.lease.expires_at if operation.lease else None
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
     word = NOT_STARTED if untaken and operation.action in AUTOMATION_WORK else PROBLEM_FOUND if problem else seen
+    word = Problem.WAITS_FOR_APPROVAL if status.get("waits_for") and seen == JobState.SUCCEEDED else word
     procedure = str(asked.get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),

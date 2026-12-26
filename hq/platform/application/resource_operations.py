@@ -65,7 +65,6 @@ lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
-lazy from .machines import container_context
 lazy from .projection import read_once
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
 lazy from .run_evidence import RUN_EVENTS, STATED, run_said
@@ -317,8 +316,13 @@ def enqueue(
     resource, fields = prepare()
     if action == OperationRequest.Action.RUN:
         waiting = _run_waiting(resource, fields, once, flow)
-    elif (waiting := answering([(resource, action, key)]).get(key)) is None:
-        _supersede(resource.operations.filter(action=action), SUPERSEDED)
+    else:
+        waiting = answering([(resource, action, key)]).get(key)
+        # Work asked with another input is another ask, never answered with this one's.
+        if waiting is not None and _carried(waiting.input) != _carried(fields["input"]):
+            waiting = None
+        if waiting is None:
+            _supersede(resource.operations.filter(action=action), SUPERSEDED)
     if waiting is not None:
         return waiting, False
     operation, created = OperationRequest.objects.get_or_create(
@@ -529,6 +533,10 @@ def _run_waiting(
     )
 
 
+def _carried(asked: dict[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in asked.items() if name not in ("generation", REPLACES)}
+
+
 def _same(one: dict[str, Any], other: dict[str, Any], *names: str) -> bool:
     return all(one.get(name) == other.get(name) for name in names)
 
@@ -571,7 +579,13 @@ def _queue_operation(
         once=once,
         flow=flow or given.filed,
     )
-    said = requested(capability_words(ACTION_CAPABILITY[action]), resource.key, again=not queued)
+    # A publish is called by what it changes: its record is gone once it ends.
+    words = (
+        (operation.title,)
+        if action == OperationRequest.Action.PUBLISH
+        else (capability_words(ACTION_CAPABILITY[action]), resource.key)
+    )
+    said = requested(*words, again=not queued)
     if not queued:
         return operation_asked(operation, queued=False, message=said)
     # Every operation a person or credential asks for is created here, a
@@ -792,27 +806,6 @@ def request_lifecycle(
     if action in LIFECYCLE_VERBS and result["queued"] and swept(resource.kind):
         ask(reads=(resource.kind,))
     return result
-
-
-@dataclass(frozen=True, slots=True)
-class Supervision:
-    """The systemd unit that runs a container, as its label was last read."""
-
-    unit: str
-    # Whether HQ reaches the unit: only on the machine HQ runs on.
-    reachable: bool
-
-
-def supervision(resource: ManagedResource) -> Supervision | None:
-    """The unit that runs the container a declaration names, or None for a
-    container no unit runs (or one not read yet)."""
-
-    spec = resource.spec or {}
-    context = container_context(str(spec.get("host", "")), str(spec.get("name", "")))
-    running, machine = context.get("running"), context.get("machine")
-    if running is None or not running.unit:
-        return None
-    return Supervision(unit=running.unit, reachable=machine is not None and machine.runs_hq)
 
 
 # The variant of reconcile that a record only reporting on itself offers: reading it again.

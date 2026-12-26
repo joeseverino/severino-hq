@@ -9,16 +9,14 @@ from typing import Any
 from hq.domains.control_plane.models import ApprovalState, WorkflowInstance
 from hq.domains.jobs.models import JobState
 
-from . import approval_subjects
 from .action_links import READ_NOW_CAPABILITY, Press, offer
-from .approval_review import compare
 from .decisions import Doing, decision, doing
 from .entity_links import EntityLink, declared_link, entity_link, record_link
 from .history import ENTRIES, chains_made
 from .instance_rows import Carried, asker, carried, reads
 from .labels import Listed
 from .moments import Span
-from .page_body import Change, History, Section, Steps
+from .page_body import History, Section, Steps
 from .pages import PageAction, offered
 from .projection import projection_scope
 from .quoted import Quoted
@@ -69,7 +67,6 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         return WorkflowPage(
             (
                 Section("Workflow", _facts(held, row, asker(row, principal) if row else "")),
-                *_shown(spec.shows(subject) if spec.shows is not None and subject is not None else None),
                 Section("Steps", Steps(sequence, actions)),
                 Section(ENTRIES, History(log), folded=True),
             ),
@@ -78,18 +75,6 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
             sequence.follows or "estate",
             sequence.live,
         )
-
-
-def _shown(change: approval_subjects.Change | None) -> tuple[Section, ...]:
-    """What the press the page offers would change, which is read before it is pressed."""
-
-    if change is None:
-        return ()
-    return (
-        Section(
-            "Change", Change(compare(dict(change.before or {}), dict(change.after or {}), label="")), aside=change.label
-        ),
-    )
 
 
 def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:

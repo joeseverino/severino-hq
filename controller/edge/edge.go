@@ -173,7 +173,7 @@ func Defaults() Receiver {
 		LockFile:   "/run/severino-hq-edge.lock",
 		GitHub:     &http.Transport{TLSHandshakeTimeout: githubLimit},
 		Port:       "443",
-		SiteWait:   10 * time.Second,
+		SiteWait:   20 * time.Second,
 		UID:        0,
 		GID:        0,
 		Group:      user.LookupGroupId,

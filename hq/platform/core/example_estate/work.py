@@ -81,10 +81,8 @@ from . import doors, events, rehearsals
 from .names import (
     APPLY_REVISION,
     BUILT,
+    CADDY_FOLDERS,
     CONTAINERS,
-    EDGE,
-    EDGE_NAME,
-    EDGE_PORT,
     GITHUB,
     GITHUB_LOGIN,
     MACHINE,
@@ -312,15 +310,7 @@ def repositories():
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_built()]
             record["updater"] = UPDATER
-            uptime = {"name": EDGE_NAME, "snippet": "app", "upstream": str(EDGE_PORT), "note": ""}
-            record["front_doors"] = [
-                {
-                    "server": EDGE,
-                    "tree": hexed("folder", EDGE, length=40),
-                    "snippets": ["app", "signed_in"],
-                    "sites": [uptime],
-                }
-            ]
+            record["caddy_folders"] = [*CADDY_FOLDERS]
             # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
             relayed = hexed("relayed", name, length=40)
             record["history"] = [

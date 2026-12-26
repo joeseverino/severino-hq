@@ -86,63 +86,6 @@ func (e AutomationLoginRecordOutcome) Valid() bool {
 	}
 }
 
-// Defines values for CaddyPublishChange.
-const (
-	CaddyPublishChangePut    CaddyPublishChange = "put"
-	CaddyPublishChangeRemove CaddyPublishChange = "remove"
-)
-
-// Valid indicates whether the value is a known member of the CaddyPublishChange enum.
-func (e CaddyPublishChange) Valid() bool {
-	switch e {
-	case CaddyPublishChangePut:
-		return true
-	case CaddyPublishChangeRemove:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for CaddyPublishRefusal.
-const (
-	CaddyPublishRefusalMoved            CaddyPublishRefusal = "moved"
-	CaddyPublishRefusalNameTaken        CaddyPublishRefusal = "name_taken"
-	CaddyPublishRefusalNoServer         CaddyPublishRefusal = "no_server"
-	CaddyPublishRefusalNotASite         CaddyPublishRefusal = "not_a_site"
-	CaddyPublishRefusalNotInstalled     CaddyPublishRefusal = "not_installed"
-	CaddyPublishRefusalNotMerged        CaddyPublishRefusal = "not_merged"
-	CaddyPublishRefusalNotPlanned       CaddyPublishRefusal = "not_planned"
-	CaddyPublishRefusalServer           CaddyPublishRefusal = "server"
-	CaddyPublishRefusalWaitsForApproval CaddyPublishRefusal = "waits_for_approval"
-)
-
-// Valid indicates whether the value is a known member of the CaddyPublishRefusal enum.
-func (e CaddyPublishRefusal) Valid() bool {
-	switch e {
-	case CaddyPublishRefusalMoved:
-		return true
-	case CaddyPublishRefusalNameTaken:
-		return true
-	case CaddyPublishRefusalNoServer:
-		return true
-	case CaddyPublishRefusalNotASite:
-		return true
-	case CaddyPublishRefusalNotInstalled:
-		return true
-	case CaddyPublishRefusalNotMerged:
-		return true
-	case CaddyPublishRefusalNotPlanned:
-		return true
-	case CaddyPublishRefusalServer:
-		return true
-	case CaddyPublishRefusalWaitsForApproval:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for CloudflareDNSRecordSpecRecordType.
 const (
 	A     CloudflareDNSRecordSpecRecordType = "A"
@@ -2318,6 +2261,15 @@ type CaddyAnswered struct {
 	Sites []CaddySiteAnswer `json:"sites"`
 }
 
+// CaddyFolder A folder “front-door/<server>/“ of the default branch: the Caddy of the machine it is named for.
+type CaddyFolder struct {
+	Problem  string      `json:"problem"`
+	Server   string      `json:"server"`
+	Sites    []CaddySite `json:"sites"`
+	Snippets []string    `json:"snippets"`
+	Tree     string      `json:"tree"`
+}
+
 // CaddyMerge A pull request the controller merged, and the commit its merge made.
 type CaddyMerge struct {
 	At     string `json:"at"`
@@ -2325,12 +2277,6 @@ type CaddyMerge struct {
 	Number int    `json:"number"`
 	URL    string `json:"url"`
 }
-
-// CaddyPublishChange What a publish does to a route's line in git.
-type CaddyPublishChange string
-
-// CaddyPublishRefusal Why a publish did not end with the server at the change, as its status says it.
-type CaddyPublishRefusal string
 
 // CaddyPutBack The merge that undid the change in git, and why the server refused it.
 type CaddyPutBack struct {
@@ -2369,27 +2315,38 @@ type CaddyRouteSpec struct {
 
 // CaddyRouteStatus Each step a publish reached and when it ended. One it did not reach is absent, and one asked again names what an earlier try did.
 type CaddyRouteStatus struct {
-	Answered  *CaddyAnswered       `json:"answered,omitempty"`
-	Caddyfile *CaddyfileChange     `json:"caddyfile,omitempty"`
-	Folder    string               `json:"folder,omitempty"`
-	Merged    *CaddyMerge          `json:"merged,omitempty"`
-	PutBack   *CaddyPutBack        `json:"put_back,omitempty"`
-	Refused   *CaddyPublishRefusal `json:"refused,omitempty"`
-	Served    *CaddyServed         `json:"served,omitempty"`
-	WaitsFor  string               `json:"waits_for,omitempty"`
-	Written   *CaddyWritten        `json:"written,omitempty"`
+	Answered  *CaddyAnswered   `json:"answered,omitempty"`
+	Caddyfile *CaddyfileChange `json:"caddyfile,omitempty"`
+	Folder    string           `json:"folder,omitempty"`
+	Merged    *CaddyMerge      `json:"merged,omitempty"`
+	PutBack   *CaddyPutBack    `json:"put_back,omitempty"`
+	Receiver  string           `json:"receiver,omitempty"`
+	Refused   string           `json:"refused,omitempty"`
+	Served    *CaddyServed     `json:"served,omitempty"`
+	WaitsFor  string           `json:"waits_for,omitempty"`
 }
 
-// CaddyServed The commit whose files the server's Caddy loaded.
+// CaddyServed What the server's Caddy runs since it applied it: the commit, its folder's git tree there, and each name its file of sites gives it.
 type CaddyServed struct {
-	At     string `json:"at"`
-	Commit string `json:"commit"`
+	At     string   `json:"at"`
+	Commit string   `json:"commit"`
+	Names  []string `json:"names"`
+	Tree   string   `json:"tree"`
 }
 
-// CaddySiteAnswer Whether a site's own service answered through Caddy.
+// CaddySite One site of a server's Caddy as its line in git holds it.
+type CaddySite struct {
+	Name     string `json:"name"`
+	Note     string `json:"note"`
+	Snippet  string `json:"snippet"`
+	Upstream string `json:"upstream"`
+}
+
+// CaddySiteAnswer Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust.
 type CaddySiteAnswer struct {
-	Answers bool   `json:"answers"`
-	Name    string `json:"name"`
+	Answers   bool   `json:"answers"`
+	Name      string `json:"name"`
+	Untrusted bool   `json:"untrusted,omitempty"`
 }
 
 // CaddySiteNote The comment kept above a site's line: printable, and with no brace, since Caddy replaces {$VAR} before it knows a comment.
@@ -2401,13 +2358,7 @@ type CaddySiteUpstream = string
 // CaddySnippet A snippet of a server's Caddyfile, as a site's line imports it.
 type CaddySnippet = string
 
-// CaddyWritten The commit on the change's own branch.
-type CaddyWritten struct {
-	At     string `json:"at"`
-	Commit string `json:"commit"`
-}
-
-// CaddyfileChange A server's Caddyfile as it last served it, blank for never, and as the commit that waits holds it.
+// CaddyfileChange A server's Caddyfile as it last served it, blank for never, and as the one that waits.
 type CaddyfileChange struct {
 	Now string `json:"now"`
 	Was string `json:"was"`
@@ -3022,22 +2973,6 @@ type DomainRegistration struct {
 // FailureClass Why a read got no usable answer: refused, the wrong service answered, or nothing answered. Empty when unclassified.
 type FailureClass string
 
-// FrontDoor A folder “front-door/<server>/“ of the default branch: the Caddy of the machine it is named for.
-type FrontDoor struct {
-	Server   string          `json:"server"`
-	Sites    []FrontDoorSite `json:"sites"`
-	Snippets []string        `json:"snippets"`
-	Tree     string          `json:"tree"`
-}
-
-// FrontDoorSite One site of a server's Caddy as its line in git holds it.
-type FrontDoorSite struct {
-	Name     string `json:"name"`
-	Note     string `json:"note"`
-	Snippet  string `json:"snippet"`
-	Upstream string `json:"upstream"`
-}
-
 // GitHubAllowanceRecord One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.
 type GitHubAllowanceRecord struct {
 	Account       string `json:"account"`
@@ -3053,9 +2988,9 @@ type GitHubAllowanceRecord struct {
 
 // GitHubAppsHeld The Compose layout HQ holds, as read at the “head“ commit, which fixes it.
 type GitHubAppsHeld struct {
+	CaddyFolders  []CaddyFolder  `json:"caddy_folders"`
 	Compose       []string       `json:"compose"`
 	ComposeImages []ComposeImage `json:"compose_images"`
-	FrontDoors    []FrontDoor    `json:"front_doors"`
 	Head          string         `json:"head"`
 	History       []MainCommit   `json:"history"`
 }
@@ -3297,6 +3232,7 @@ type GitHubRepositoryRecord struct {
 	Access            *RepositoryAccess         `json:"access,omitempty"`
 	Alerts            map[string]map[string]int `json:"alerts"`
 	Archived          bool                      `json:"archived"`
+	CaddyFolders      *[]CaddyFolder            `json:"caddy_folders,omitempty"`
 	CalledWorkflows   *[]string                 `json:"called_workflows,omitempty"`
 	Carried           bool                      `json:"carried"`
 	CheckRuns         []CheckRun                `json:"check_runs"`
@@ -3309,7 +3245,6 @@ type GitHubRepositoryRecord struct {
 	Environments      []DeployEnvironment       `json:"environments"`
 	Failures          map[string]JobFailure     `json:"failures"`
 	Fingerprint       string                    `json:"fingerprint"`
-	FrontDoors        *[]FrontDoor              `json:"front_doors,omitempty"`
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
 	Pins              *[]WorkflowPin            `json:"pins,omitempty"`
@@ -4443,14 +4378,11 @@ type ProxyCertificate struct {
 
 // PublishInput What a claimed publish of a route changes in git, as it was asked for. The files are a server's own (“controller/providers/caddy_publish.go“ says where), so nothing here names a path or a branch.
 type PublishInput struct {
-	// Approved The commit whose Caddyfile an operator approved; blank where none was.
+	// Approved The Caddyfile an operator approved, by its git blob; blank where none was.
 	Approved string `json:"approved"`
 
-	// Change Whether the route's line is put or removed. Null changes nothing, and the server is brought to what the default branch holds.
-	Change *CaddyPublishChange `json:"change"`
-
-	// Note The comment kept above a line put there; blank for none.
-	Note string `json:"note"`
+	// Now The site as git is to hold it; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds.
+	Now *CaddySite `json:"now"`
 
 	// Repository The repository that keeps the files, as owner/name.
 	Repository string `json:"repository"`
@@ -4461,8 +4393,8 @@ type PublishInput struct {
 	// Server The machine whose folder holds them, by its name in HQ.
 	Server string `json:"server"`
 
-	// Snippet The snippet of the server's Caddyfile a line put there imports.
-	Snippet string `json:"snippet"`
+	// Was The site as whoever asked saw it in git; null where it held none of that name. Git holding another refuses it.
+	Was *CaddySite `json:"was"`
 }
 
 // PublishedFact What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason “detail“ says.

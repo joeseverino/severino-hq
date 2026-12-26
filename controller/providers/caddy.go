@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -140,7 +141,8 @@ func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecor
 				upstream = destinations[0]
 			}
 			for _, host := range hosts {
-				if seen[host] {
+				// An address is Caddy's own to answer at, as its health check is, and no site's name.
+				if _, err := netip.ParseAddr(host); err == nil || seen[host] {
 					continue
 				}
 				seen[host] = true

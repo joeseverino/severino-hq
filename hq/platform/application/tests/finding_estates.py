@@ -4,6 +4,7 @@ of every rule, the press census, ``dev:look``) reads the same estates here."""
 
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
+from functools import partial
 from importlib import import_module
 from typing import Any
 from unittest import mock
@@ -27,8 +28,9 @@ LOOPBACK = ("127.0.0.1", "::1")
 def rule_modules() -> tuple[Any, ...]:
     """Every module that declares rules: the platform's, then each host section's its descriptor names."""
 
-    sections = (descriptor for descriptor in HOST_DOMAINS if descriptor.integration.findings is not None)
-    return (*RULE_MODULES, *(import_module(f"{descriptor.apps[0]}.findings") for descriptor in sections))
+    declared = (descriptor.integration.findings for descriptor in HOST_DOMAINS)
+    references = (findings.args[0] for findings in declared if isinstance(findings, partial))
+    return (*RULE_MODULES, *(import_module(reference.partition(":")[0]) for reference in references))
 
 
 def examples_of(module: Any) -> tuple[Examples, ...]:

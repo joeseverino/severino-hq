@@ -25,6 +25,7 @@ lazy from hq.platform.application.ui import counted
 
 from .. import github_permissions
 from ..permissions import GitHub
+from .caddy import CaddySite
 from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
 from .github_access import RepositoryAccess
 from .github_pulls import (
@@ -309,17 +310,7 @@ class MainCommit(TypedDict, total=False):
     apps: list[str]
 
 
-class FrontDoorSite(TypedDict):
-    """One site of a server's Caddy as its line in git holds it."""
-
-    name: str
-    snippet: str
-    upstream: str
-    note: str
-    """The comment directly above its line; empty for none."""
-
-
-class FrontDoor(TypedDict):
+class CaddyFolder(TypedDict):
     """A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for."""
 
     server: str
@@ -327,7 +318,9 @@ class FrontDoor(TypedDict):
     """The folder's git tree, which is the same whenever its files are."""
     snippets: list[str]
     """Each snippet its Caddyfile declares, which a site's line may import."""
-    sites: list[FrontDoorSite]
+    sites: list[CaddySite]
+    problem: str
+    """Why its files could not be read, by the line that stops it; empty where they were."""
 
 
 class RepositoryRecord(ObservationRecord):
@@ -375,7 +368,7 @@ class RepositoryRecord(ObservationRecord):
     # branch's head (``head``): what a merge pins.
     compose_images: list[ComposeImage] = []
     # Each server whose Caddy takes its sites from it, read with the Compose part; None before that.
-    front_doors: list[FrontDoor] | None = None
+    caddy_folders: list[CaddyFolder] | None = None
     # Its newest commits, newest first, read with the Compose part.
     history: list[MainCommit] = Field(default=[], max_length=HISTORY_KEPT)
     # What GitHub's change query answered when this record was read, hashed,

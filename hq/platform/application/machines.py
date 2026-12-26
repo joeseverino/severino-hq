@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, TypedDict
 
-from hq.domains.control_plane.models import ProviderConnection
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations.glance import MachineReading
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
@@ -667,3 +667,24 @@ def resources() -> tuple[ResourceSpec, ...]:
             web_route="control_plane:machines",
         ),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Supervision:
+    """The systemd unit that runs a container, as its label was last read."""
+
+    unit: str
+    # Whether HQ reaches the unit: only on the machine HQ runs on.
+    reachable: bool
+
+
+def supervision(resource: ManagedResource) -> Supervision | None:
+    """The unit that runs the container a declaration names, or None for a
+    container no unit runs (or one not read yet)."""
+
+    spec = resource.spec or {}
+    context = container_context(str(spec.get("host", "")), str(spec.get("name", "")))
+    running, machine = context.get("running"), context.get("machine")
+    if running is None or not running.unit:
+        return None
+    return Supervision(unit=running.unit, reachable=machine is not None and machine.runs_hq)

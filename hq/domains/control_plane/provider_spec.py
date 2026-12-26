@@ -750,6 +750,12 @@ class ProviderSpec[R: ObservationRecord = Any]:
 
         return frozenset((*self.unobservable_fields, *self.worded_fields)) | connection_fields(self.spec_type)
 
+    @property
+    def read_only(self) -> bool:
+        """Whether HQ only reads this kind's records and never holds one, for the reason ``adoption_gap`` gives."""
+
+        return bool(self.adoption_gap)
+
     def why_not_adoptable(self) -> Sentence:
         """Why a found record of this kind is never taken on, as a refusal says it."""
 

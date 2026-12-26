@@ -455,7 +455,7 @@ this once; the machine list, the machine page and the connections page read it.
 `paths.path_to(hostname)` walks what a request for a name meets, one route per
 DNS answer that names it. A route starts at the public record (proxied or not),
 a name a reading is `fronted_as` a record, or the internal rewrite. It then meets the provider edge, a redirect, a Pages
-project or a tunnel, the Caddy route, and the machine and
+project or a tunnel, the proxy host, and the machine and
 container behind it. Which kinds
 answer each hop is read from the registries (a provider's `facet`, `origin`,
 `fronts` and `served_certificate`; a reading's `facet`, `fronted_by`, `fronted_as`,
@@ -465,13 +465,13 @@ declared. A hop HQ cannot see reads "not read: <kind>, because <reason>".
 
 The certificate is per hop: a proxied name shows the edge certificate, then the
 origin certificate the proxy behind it serves; a tailnet name shows the
-certificate the proxy serves. A Caddy route states the certificate it serves
+certificate the proxy serves. A proxy host states the certificate it serves
 when the edge loads one from a file whose names cover the route, and otherwise
 why it cannot (`ServedCertificate.unread`). The edge target's read-only
 `certificates` operation hands over the public leaf of every file the edge
 loads, and each route names the one covering it, an exact name before a
 wildcard. A
-Caddy route whose upstream is a placeholder (`{http.request.host}:443`)
+proxy host whose upstream is a placeholder (`{http.request.host}:443`)
 forwards to whichever host the request names: its record keeps the placeholder
 and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted
 ([Sites from git](Deployment.md#sites-from-git)). A
@@ -523,7 +523,7 @@ says who it admits, worst first:
   local address. A proxy whose address rule HQ read narrows
   that and never widens it (`reach.admitted_network`): a local or public answer
   behind one admitting only tailnet ranges reads tailnet only, and the
-  detail names the proxy. A Caddy route's rule is read from its server's
+  detail names the proxy. A proxy host's rule is read from its server's
   configuration (`controller/providers/caddy_admits.go`): a refusal of
   everyone outside a set of addresses (`not remote_ip`). A route whose rule
   HQ cannot read is said as not read, never as open or closed. That wording is the one the service page's header,

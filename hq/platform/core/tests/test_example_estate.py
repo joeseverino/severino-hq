@@ -313,7 +313,7 @@ class ExampleEstateTests(TestCase):
         unmanaged = adoption.unmanaged()
         self.assertTrue(unmanaged)
         self.assertEqual(
-            [item.identity for item in unmanaged if item.observed_only and not PROVIDERS[item.kind].adoption_gap], []
+            [item.identity for item in unmanaged if item.observed_only and not PROVIDERS[item.kind].read_only], []
         )
         inbox_through = {"connection_ref": inbox.current().database.connection_ref}
         self.assertFalse(adoption.observes_only(inbox.DECLARATION, inbox_through))

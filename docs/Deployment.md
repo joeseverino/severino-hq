@@ -1180,10 +1180,10 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    echo '{"repository":"example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
    ```
 
-4. Press **Load sites** on the machine's page. The server waits for its
-   `Caddyfile`, and the run shows it whole.
-5. Read it, then press **Approve**. The server loads both files and asks each
-   site.
+4. Press **Update from git** on the machine's page, beside "It never loaded its
+   folder". The server waits for its `Caddyfile`.
+5. Press **Review**, which shows the `Caddyfile` whole and the sites it brings,
+   then **Approve Caddyfile**. The server loads both files and asks each site.
 6. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
    longer imports.
 
@@ -1191,37 +1191,56 @@ From then on, HQ brings the server to each change of its folder by itself.
 
 Without that file the server refuses `sites:apply` and answers everything else.
 
-`caddy.route:publish` puts or removes one site: HQ commits the line, merges it
-unreviewed, and has the server read the default branch for itself. The server
-installs both files in `/opt/apps/caddy/front-door`, which Caddy's container
-mounts at `/etc/caddy`, reloads Caddy and asks every name through it, those of
-the `Caddyfile` as well. A name that stops answering, or a new line that never
-does, puts the old files back, and HQ then takes the change out of git by a
-merge that says why. A new line whose certificate comes from an authority the
-server does not trust is told as such and puts nothing back.
+A change names the site as HQ showed it and as it is to be, note included.
+HQ commits that line, merges it once the repository's check passes, and has the
+server read the default branch for itself. Where git holds the site another way
+by then, nothing is written and the run says so. One change of a name is made
+at a time, and what a change leaves out (a snippet, a note) stays as git has it.
 
-With no change named, the action brings the server to what the default branch
-holds. HQ asks for that once a push moved the server's folder from the one the
-server last ruled on (its git tree), so a folder the server refused is asked
-for again only when it moves again. A publish asked while a playbook changes the
+The server installs both files in `/opt/apps/caddy/front-door`, which Caddy's
+container mounts at `/etc/caddy`, reloads Caddy and asks every name through it,
+those of the `Caddyfile` as well. A name that stops answering, or a new line
+that never does, puts the old files back, and HQ then takes the change out of
+git by a merge that names the site that did not answer. Caddy's own error may
+quote a secret the server rendered, so HQ keeps and shows only which command
+failed and the line it names. A certificate from an authority the server does
+not trust is told as such and puts nothing back.
+
+A name follows its line. Once the server serves a site, HQ writes its DNS name
+where it writes names in that domain, whichever way the line came to git. A
+name that leads to another address now is said in the change before it is
+approved, as is one HQ does not write, with where to point it. A removal takes
+the line out first, and the name once the server serves the site no more. Undo
+puts the line back as it was, and gives a name the publish moved its former
+address. Remove, and the Undo of a site that was new, ask first.
+
+HQ compares the folder in git with the one each server last served, by their
+git trees, and has a server that is behind load it: at once when a push moved
+the folder or a playbook changed the machine, and after a growing wait where
+the last try failed, up to an hour for a server it could not reach and a day
+for a folder the server refused. While one stays behind, HQ raises one finding
+on its machine with the reason: it never loaded its folder, its `Caddyfile`
+waits for approval, it could not be reached, Caddy is not running, it refused
+the folder, or a line of `sites.caddy` is no site. The finding also says when a
+receiver is older than HQ needs. A publish asked while a playbook changes the
 machine starts as that run ends; a preview or a read holds it up for nothing
 ([turns](Architecture.md#previewing-a-run)).
 
 Such a merge needs a repository HQ's update plan names, and a ruleset that lets
-the GitHub App merge a pull request of its own. A required check is fine where
-its workflow skips HQ's own site branches (`hq/sites/<machine>/…`): GitHub counts a
-skipped check as passed, and HQ asks again for 30 seconds while GitHub has yet
-to register it. A merge GitHub still refuses then is closed, and the run says
-GitHub's reason.
+the GitHub App merge a pull request of its own. Require a check that judges the
+files (`hq-edge sites:check`) and runs on HQ's own site branches
+(`hq/sites/<machine>/…`) too, since GitHub counts a skipped check as passed. HQ
+waits up to 60 seconds for it. A check that fails ends the publish by that
+check's name, and a pull request HQ gives up on, for any reason, is closed.
 
 A changed `Caddyfile` waits until its content is approved, and every change to
-`sites.caddy` waits with it, since the two load together. The approval is of the
-file's git blob, so it holds while the default branch has that content, whatever
-else is committed. The run
-shows the `Caddyfile`'s own change since the commit the server last served.
-Once a playbook that changes the machine ends, HQ asks again with no approval,
-so a release that installs the same files ends the wait. The reviewer looks for
-what the server does not check:
+`sites.caddy` waits with it, since the two load together. A run that waits has
+not failed. One approval, of the file's git blob, serves everything that waits
+on that server, and holds while the default branch has that content, whatever
+else is committed. **Review** shows the `Caddyfile`'s own change since the
+commit the server last served, and the sites added and removed since. Once a playbook that changes the machine ends, HQ asks
+again with no approval, so a release that installs the same files ends the
+wait. The reviewer looks for what the server does not check:
 
 - **A name it adds.** A name of the `Caddyfile` that is new, or that did not
   answer before, is asked and told but puts nothing back.

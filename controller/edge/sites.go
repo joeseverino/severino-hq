@@ -41,12 +41,14 @@ const (
 
 // What bounds sites:apply, well inside the three minutes the controller gives
 // a command: the whole run, the wait for another one, and one request to
-// GitHub or to a site. Putting files back has a time of its own (backLimit).
+// GitHub or to a site, which outlasts the few seconds a Caddyfile may have a
+// request wait for an app that is restarting. Putting files back has a time of
+// its own (backLimit).
 const (
 	sitesLimit  = 90 * time.Second
 	lockWait    = 30 * time.Second
 	githubLimit = 15 * time.Second
-	siteTry     = 3 * time.Second
+	siteTry     = 8 * time.Second
 	sitePause   = 250 * time.Millisecond
 )
 
