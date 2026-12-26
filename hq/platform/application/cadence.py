@@ -710,7 +710,7 @@ def request_boot_reads() -> tuple[str, ...]:
 def ask(
     *,
     reads: Iterable[str] = (),
-    connection: str = "",
+    connections: Iterable[str] = (),
     every: bool = False,
     panels: Mapping[tuple[str, str], str] | None = None,
     doorbell: Doorbell = "controller",
@@ -733,7 +733,7 @@ def ask(
     """
 
     now = timezone.now()
-    kinds = tuple(dict.fromkeys(reads))
+    kinds, refs = tuple(dict.fromkeys(reads)), tuple(dict.fromkeys(connections))
     read_here = {kind: work for kind in kinds if (work := outbound_work.reader_of(kind))}
     if unknown := [
         kind for kind in kinds if kind not in OBSERVATIONS and kind not in PROVIDERS and kind not in read_here
@@ -745,21 +745,21 @@ def ask(
             transaction.on_commit(partial(outbound_work.start_reading, work), robust=True)
     if activity:
         note_activity()
-    rows_asked(kinds, now, connection=connection, every=every, subject=subject, told=told)
-    if (kinds or connection or every or panels) and not hq_asks():
+    rows_asked(kinds, now, connections=refs, every=every, subject=subject, told=told)
+    if (kinds or refs or every or panels) and not hq_asks():
         # What HQ asks of itself is no event: what an event made due it says itself.
-        names = panels.values() if panels else map(registry_label, kinds)
-        named = connection or get_text_list([*names], "and") or "every connection"
+        names = panels.values() if panels else (*refs, *map(registry_label, kinds))
+        named = get_text_list([*names], "and") or "every connection"
         record_event(
             action=AuditLog.Action.OBSERVED,
             type_label=READ_REQUEST_AUDIT_TYPE,
             name=f"Read {named} now",
             message=" ".join(filter(None, (f"Asked to read {named}", subject))),
-            connection=connection,
+            connection=refs[0] if len(refs) == 1 else "",
         )
     for kind, subject_of in panels or {}:
         reading_due.ask_once(kind, subject_of, now, queued_in(), awaited=activity)
-    if kinds or connection or every or panels or not read_here:
+    if kinds or refs or every or panels or not read_here:
         _ring_on_commit(doorbell)
     return now
 
@@ -786,10 +786,7 @@ def request_controller_sweep(command: ControllerSweepCommand) -> ControllerSweep
     bare = not (refs or kinds or every)
     # Noted before policy is read, so the active cadence (not the twelve-hour
     # idle economy) decides the sweep.
-    at = min(
-        [ask(connection=ref, activity=True) for ref in refs]
-        + ([ask(reads=kinds, every=every, activity=True)] if kinds or every or not refs else [])
-    )
+    at = ask(reads=kinds, connections=refs, every=every, activity=True)
     why = why_due()
     said = _sweep_message(refs, kinds, current=bare and not why)
     # A bare wake-up names nothing to wait for; every connection waits on every kind.

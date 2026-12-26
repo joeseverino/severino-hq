@@ -37,7 +37,7 @@ lazy from .findings.rules import COULD_NOT_RUN, rule_for
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
-    from .automation_adoption import AdoptedProcedure
+    from .automation_procedures import AdoptedProcedure
     from .findings.model import Finding, LookInto
 
 
@@ -139,9 +139,7 @@ def _read_again(run: OperationRequest) -> dict[str, Any]:
     if run.completed_at is None or not FindingRun(key, run).fixes:
         return {}
     if (found := _found(key)) is not None and (read := found.read_now) is not None:
-        cadence.ask(reads=read.kinds, every=read.every_connection)
-        for ref in read.connection_refs:
-            cadence.ask(connection=ref)
+        cadence.ask(reads=read.kinds, connections=read.connection_refs, every=read.every_connection)
     return {}
 
 

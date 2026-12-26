@@ -222,9 +222,6 @@ class AppUpdate:
 
         return tuple(pin.after.reference() for pin in self.pins)
 
-    def moves(self, item: Container) -> bool:
-        return any(each.address == item.address for each in self.containers)
-
     def pin_of(self, item: Container) -> Pin | None:
         """The pin that moves ``item``."""
 
@@ -236,6 +233,11 @@ def app_updates() -> tuple[AppUpdate, ...]:
     """Every open update of an app, by repository and then newest first."""
 
     running = running_containers()
+    # Where each container stands in the catalog, by the Compose files that define it.
+    places: dict[str, set[int]] = {}
+    for at, item in enumerate(running):
+        for path in item.compose_files:
+            places.setdefault(_tail(path), set()).add(at)
     found = []
     for _name, repository in sorted(repositories().items()):
         for pull in sorted(repository.update_pulls, key=lambda pull: -pull.number):
@@ -250,7 +252,8 @@ def app_updates() -> tuple[AppUpdate, ...]:
                     if _app(path) == app
                 }
                 if not any(_based_off(repository, files, image) for image in change.get("images") or ()):
-                    found.append(_update(repository, pull, change, files, running))
+                    held = {at for file in files for at in places.get(file, ())}
+                    found.append(_update(repository, pull, change, [running[at] for at in sorted(held)]))
     return tuple(found)
 
 
@@ -263,8 +266,20 @@ def of_pull(pull_request: str) -> tuple[AppUpdate, ...]:
 def update_of(item: Container) -> AppUpdate | None:
     """The open update that moves ``item``, the smallest step where more than one does (``first_step``)."""
 
-    moving = (update for update in app_updates() if update.moves(item))
-    return first_step(item, moving, lambda update: pin.after if (pin := update.pin_of(item)) else None)
+    return first_step(
+        item, _moving().get(item.address, ()), lambda update: pin.after if (pin := update.pin_of(item)) else None
+    )
+
+
+@projected
+def _moving() -> dict[str, list[AppUpdate]]:
+    """The open updates that move each container, by its address."""
+
+    found: dict[str, list[AppUpdate]] = {}
+    for update in app_updates():
+        for item in update.containers:
+            found.setdefault(item.address, []).append(update)
+    return found
 
 
 def first_step[T](item: Container, moves: Iterable[T], target: Callable[[T], ImageRef | None]) -> T | None:
@@ -364,19 +379,14 @@ def _update(
     repository: Repository,
     pull: PullRequestRecord,
     change: Mapping[str, Any],
-    files: set[str],
-    running: list[Container],
+    held: list[Container],
 ) -> AppUpdate:
     pins = tuple(
         _pin(str(image.get("service") or ""), ImageRef.parse(str(image.get("before") or "")), after)
         for image in change.get("images") or ()
         if (after := ImageRef.parse(str(image.get("after") or ""))) is not None
     )
-    moved = tuple(
-        item
-        for item in running
-        if any(_tail(path) in files for path in item.compose_files) and (not pins or _pin_of(item, pins))
-    )
+    moved = tuple(item for item in held if not pins or _pin_of(item, pins))
     fixes: dict[str, Vulnerability] = {}
     brings: dict[tuple[str, str], Vulnerability] = {}
     for item in moved:
@@ -875,8 +885,13 @@ def update_aim(address: str) -> Aim | None:
     names every version against. None where no update names one."""
 
     with projection_scope():
-        item = next((each for each in running_containers() if each.address == address), None)
+        item = _running_at().get(address)
         return aim_of(item.standing, update_target(item)) if item is not None else None
+
+
+@projected
+def _running_at() -> dict[str, Container]:
+    return {item.address: item for item in running_containers()}
 
 
 def update_target(item: Container) -> str:

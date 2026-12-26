@@ -26,8 +26,8 @@ from hq.platform.core.models import AgentAccess, AgentIdentity
 from hq.platform.core.testing import AGENT, operator, run_ended
 
 from .. import automation_adoption
+from ..automation_heads import HEAD
 from ..automation_runs import READ_PROFILE, capability_name, queue_read, run_profile
-from ..automation_sources import HEAD
 from ..cadence import WORKER_WORK, note_automation
 from ..capabilities import enveloped, run_capability
 from ..controller import claim_next_operation, claimable

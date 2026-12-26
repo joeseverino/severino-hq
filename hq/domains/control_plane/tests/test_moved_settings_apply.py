@@ -323,7 +323,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
 
         kinds = self.one_of_each({*PROVIDERS, *OBSERVATIONS}, read_as)
         asks = [{"reads": (kind,), "subject": "example-gone"} for kind in kinds]
-        for asked in (*asks, {"connection": "example-gone"}, {"every": True}):
+        for asked in (*asks, {"connections": ("example-gone",)}, {"every": True}):
             with self.subTest(**asked):
                 nothing_asked()
                 cadence.ask(**asked)

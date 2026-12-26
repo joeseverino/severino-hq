@@ -350,13 +350,13 @@ def asked(
     kinds: Collection[str],
     at: datetime,
     *,
-    connection: str = "",
+    connections: Collection[str] = (),
     every: bool = False,
     subject: str = "",
     told: bool = False,
 ) -> None:
     """Somebody asked at ``at`` for a read of ``kinds``, of what of them is
-    named ``subject``, of all ``connection`` reads, or of ``every`` kind, or an
+    named ``subject``, of all each of ``connections`` reads, or of ``every`` kind, or an
     outside service said it changed: a pass that begins from then reads it.
     A kind on its declaration's clock is asked for by its name alone, since
     its read is work of its own, such as a dependency run. What an event
@@ -364,10 +364,11 @@ def asked(
 
     wanted = {each for kind in kinds for each in forced_kinds("", kind) or ()}
     chain = queued_in()
-    if connection or (every and not wanted):
-        reading_due.ask_once(ASKED_OF, connection, at, chain)
-        reading_due.ask(SweepStep.CONNECTIONS, ("", connection), at, chain)
-        wanted = set(_asked_of(connection))
+    if whole := connections or (("",) if every and not wanted else ()):
+        for each in whole:
+            reading_due.ask_once(ASKED_OF, each, at, chain)
+        reading_due.ask(SweepStep.CONNECTIONS, ("", *whole), at, chain)
+        wanted.update(*map(_asked_of, whole))
     elif subject:
         if DEPENDENCY_RUN_KIND in wanted:
             reading_due.ask_once(DEPENDENCY_RUN_KIND, subject, at, chain)

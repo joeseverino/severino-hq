@@ -392,17 +392,18 @@ def _dependencies(path: str, node: Any) -> list[str]:
     ]
 
 
-def _role_files(role: str, playbook_dir: PurePosixPath, files: frozenset[str]) -> list[str]:
-    """Every file Ansible reads as YAML of the role named ``role``, where it
-    finds it for a playbook in ``playbook_dir``: beside it in ``roles/``, in
-    the project's ``roles/``, or beside it."""
+def _role_files(role: str, playbook_dir: PurePosixPath, files: frozenset[str]) -> tuple[list[str], list[str]]:
+    """Every file Ansible reads as YAML of the role named ``role``, and every
+    file of it, where it finds it for a playbook in ``playbook_dir``: beside
+    it in ``roles/``, in the project's ``roles/``, or beside it."""
 
     for where in (playbook_dir / ROLES / role, PurePosixPath(ROLES) / role, playbook_dir / role):
         prefixes = tuple(f"{where}/{directory}/" for directory in ROLE_YAML)
-        found = sorted(path for path in files if path.startswith(prefixes) and path.endswith(YAML_SUFFIXES))
+        held = sorted(path for path in files if path.startswith(f"{where}/"))
+        found = [path for path in held if path.startswith(prefixes) and path.endswith(YAML_SUFFIXES)]
         if found:
-            return found
-    return []
+            return found, held
+    return [], []
 
 
 class _Procedure:
@@ -415,6 +416,7 @@ class _Procedure:
             "declaration": None,
             "title": "",
             "roles": [],
+            "pulled_in": [],
             "preconditions": [],
             "verification": [],
             "problems": [],
@@ -490,8 +492,8 @@ class _Procedure:
     def read_pulled_in(
         self, project_dir: Path, roles: list[str], files: frozenset[str], known: Collection[str]
     ) -> None:
-        """A problem for each file the plays pull in that does not parse, with
-        its line, and for each task there whose module the worker cannot run
+        """Each file the plays pull in, every file of a role among them, and a
+        problem for each that does not parse, with its line, for each task there whose module the worker cannot run
         (``unshipped``), so a run never stops on one; and, for a read, for
         each file that escalates."""
 
@@ -499,6 +501,7 @@ class _Procedure:
         queue: list[tuple[str, Any]] = [(self.found["playbook"], self.plays)]
         seen = {self.found["playbook"]}
         named_roles = list(roles)
+        pulled: set[str] = set()
 
         def pull(path: str) -> None:
             if path in seen or path not in files or len(seen) >= MOST_FILES:
@@ -522,12 +525,17 @@ class _Procedure:
             here = PurePosixPath(path).parent
             for name in _named(node, FILE_KEYS):
                 pull(str(PurePosixPath(os.path.normpath(here / name))))
-            for name in (*_named(node, ROLE_KEYS), *_dependencies(path, node)):
+            plays = [play for play in node if isinstance(play, Mapping)] if isinstance(node, list) else []
+            listed = [role for play in plays if "hosts" in play for role in _roles(play)]
+            for name in (*listed, *_named(node, ROLE_KEYS), *_dependencies(path, node)):
                 if name not in named_roles:
                     named_roles.append(name)
             for role in named_roles:
-                for found in _role_files(role, playbook_dir, files):
+                read, held = _role_files(role, playbook_dir, files)
+                pulled.update(held)
+                for found in read:
                     pull(found)
+        self.found["pulled_in"] = sorted((pulled | seen) - {self.found["playbook"]})
 
 
 def procedure(

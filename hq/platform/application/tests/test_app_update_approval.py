@@ -482,14 +482,14 @@ class ApproveUpdateTests(TestCase):
         applied = self.worked(stated=receipt(last="7" * 40, ok=False, apps=apps))
 
         words = {reading.kind: reading.records for reading in run_rows((applied,))[0].evidence.readings}
-        ((_title, said, tone),) = words["apps.receipt"]
+        ((_title, said, tone, _lines),) = words["apps.receipt"]
         self.assertIn(short_commit("7" * 40), said)
         self.assertNotIn("Applied", said)
         self.assertNotIn(tone, ("good", "serious"))
         self.assertEqual(
-            [said for _title, said, _tone in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
+            [said for _title, said, *_ in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
         )
-        titles = [title for title, _said, _tone in words["apps.pull"]]
+        titles = [title for title, *_ in words["apps.pull"]]
         self.assertEqual(len(set(titles)), 3, titles)
         self.assertIn("proxy", titles[2])
 
@@ -552,17 +552,14 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual("commits its approval did not name" in said, not applied)
                 transaction.set_rollback(True)
 
-    def test_a_failed_apply_reads_what_it_left_and_is_applied_at_main_in_one_press(self):
+    def test_a_failed_apply_is_applied_at_main_in_one_press(self):
         from ..app_updates import merged_of, update_state
-        from ..inventory_testing import asked_kinds, nothing_asked
         from ..work_runs import run_url
         from .test_containers import running
 
         self.merged()
-        nothing_asked()
         applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
 
-        self.assertIn("portainer.container", asked_kinds())
         # Merged already, so nothing presses Approve again before HQ reads the merge.
         self.assertIsNone(self.act(self.container_page().context["view"].container))
         # The read that answers finds the release before still running, healthy.
@@ -711,3 +708,18 @@ class AheadOfSetupTests(TestCase):
                 self.assertFalse(said())
                 transaction.set_rollback(True)
         self.assertTrue(said())
+
+    def test_only_a_setup_whose_paths_take_a_file_of_the_apps_folders_goes_on_to_release_them(self):
+        from hq.platform.core import seeds
+        from hq.platform.core.example_estate.automation import HOST_APPLY, NEWEST_HEAD, SETUP_ROLE
+        from hq.platform.core.testing import operator
+
+        from ..app_release_runs import release_of
+        from ..automation_adoption import operation_registry
+
+        seeds.plant("app-update-ahead-of-setup", operator(username=PERSON.actor))
+        setup = operation_registry()[HOST_APPLY]
+        for paths, releases in ((setup.paths, True), (("**",), True), ((SETUP_ROLE,), False)):
+            with self.subTest(paths):
+                found = release_of(setup.model_copy(update={"paths": paths}), NEWEST_HEAD)
+                self.assertEqual(bool(found), releases)

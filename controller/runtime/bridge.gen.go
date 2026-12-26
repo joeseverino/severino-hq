@@ -4914,17 +4914,20 @@ type ScannedFile struct {
 	Path   string `json:"path"`
 }
 
-// ScannedProcedure One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, and what could not be read.
+// ScannedProcedure One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, the files the play pulls in, and what could not be read.
 type ScannedProcedure struct {
 	// Declaration The sidecar as YAML read it, unjudged; null when it could not be read.
-	Declaration   *any          `json:"declaration"`
-	Playbook      string        `json:"playbook"`
-	Preconditions []string      `json:"preconditions"`
-	Problems      []string      `json:"problems"`
-	Roles         []ScannedRole `json:"roles"`
-	Sidecar       string        `json:"sidecar"`
-	Title         string        `json:"title"`
-	Verification  []string      `json:"verification"`
+	Declaration   *any     `json:"declaration"`
+	Playbook      string   `json:"playbook"`
+	Preconditions []string `json:"preconditions"`
+	Problems      []string `json:"problems"`
+
+	// PulledIn Each file an import, an include, vars_files or a role written out by name brings into its plays, and each file of those roles.
+	PulledIn     []string      `json:"pulled_in"`
+	Roles        []ScannedRole `json:"roles"`
+	Sidecar      string        `json:"sidecar"`
+	Title        string        `json:"title"`
+	Verification []string      `json:"verification"`
 }
 
 // ScannedRole A role a playbook's plays list, and its main entry point's argument spec as ansible-doc read it.

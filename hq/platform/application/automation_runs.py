@@ -42,9 +42,11 @@ lazy from . import automation_adoption, pages
 lazy from .action_links import Press
 lazy from .app_release_runs import applier_for, carries, release_of, releases_apps
 lazy from .approval_subjects import Change, every_call
-lazy from .automation_adoption import AdoptedProcedure, operation_registry
+lazy from .automation_adoption import operation_registry
+lazy from .automation_heads import commits_applied, head_flow, previewing
 lazy from .automation_manifest import REVISION_INPUT as REVISION
-lazy from .automation_sources import ADOPTING, PLAYBOOKS, commits_applied, head_flow, previewing, waiting_changes
+lazy from .automation_procedures import AdoptedProcedure
+lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
 lazy from .automation_verdict import (
     APPLICABLE,
     adopted_record,
@@ -58,6 +60,7 @@ lazy from .cadence import ask
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
 lazy from .command_routes import command_url
+lazy from .connections.reach import read_through
 lazy from .host_recap import InSync
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
@@ -334,7 +337,7 @@ def running(manifest: AdoptedProcedure, command: RunCommand | None, hosts: tuple
         read["commits"] = carries(read["hosts"], read["parameters"][REVISION])
     elif manifest.previews_head and not command.check:
         read["commits"] = commits_applied(manifest, read["parameters"][REVISION], read["hosts"])
-        read["release"] = release_of(read["parameters"][REVISION])
+        read["release"] = release_of(manifest, read["parameters"][REVISION])
     flow = None if command.check else head_flow(manifest, read)
     return Change(kind=OPERATION_KIND, key=resource_key(manifest.id), read=read, again=True, flow=flow)
 
@@ -495,6 +498,21 @@ def _enqueue_run(
         # waits, and only once it is stored for the claim to find.
         ask(doorbell="automation")
     return operation, queued
+
+
+def read_moved(run: OperationRequest) -> None:
+    """Ask once, as ``run`` ends however it ended, for all HQ reads through
+    the machines it ran on, those it delegated to included, where its playbook
+    changes something and it was no preview. A read starts no such run, so an
+    ask made here never leads to another."""
+
+    if run.action != OperationRequest.Action.RUN or CHECK in (run.input or {}):
+        return
+    if run.resource is None or not Effect(run.resource.spec["effect"]).changes:
+        return
+    refs, kinds = read_through(OperationHost.objects.filter(operation=run).values_list("host", flat=True))
+    if refs or kinds:
+        ask(reads=kinds, connections=refs)
 
 
 def run_authority(effect: str) -> Capability:

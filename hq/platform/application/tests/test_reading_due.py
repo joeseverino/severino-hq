@@ -308,9 +308,9 @@ class _Estate:
             (self.at(day=2, hours=9), lambda: cadence.ask(reads=(DOWN,))),
             # As HQ restarts, and as somebody asks for a connection whose kinds keep clocks of their own.
             (self.at(day=3, hours=2), lambda: bridged("events", {"source": "host", "events": [], "reconnected": True})),
-            (self.at(day=3, hours=3), lambda: cadence.ask(connection=GITHUB)),
+            (self.at(day=3, hours=3), lambda: cadence.ask(connections=(GITHUB,))),
             (self.at(day=4, hours=7), lambda: [push(name) for name in MANY]),
-            (self.at(day=5, hours=5), lambda: cadence.ask(connection=SSH_DOWN)),
+            (self.at(day=5, hours=5), lambda: cadence.ask(connections=(SSH_DOWN,))),
             (self.at(day=6, hours=4), lambda: cadence.ask(every=True)),
         ]
         return sorted(happens, key=lambda each: each[0])

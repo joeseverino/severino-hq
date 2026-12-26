@@ -11,9 +11,9 @@ from hq.domains.control_plane.playbook_models import AdoptedCatalog
 from hq.platform.core.example_estate import automation as estate
 
 from .. import automation_adoption
-from ..automation_adoption import AdoptedProcedure
 from ..automation_inputs import AdoptedInput, InputBound
 from ..automation_manifest import ProcedureTerms
+from ..automation_procedures import AdoptedProcedure
 from ..cadence import note_automation
 from ..machines import Machine
 

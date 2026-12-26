@@ -11049,7 +11049,7 @@
       },
       "ScannedProcedure": {
         "additionalProperties": false,
-        "description": "One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, and what could not be read.",
+        "description": "One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, the files the play pulls in, and what could not be read.",
         "properties": {
           "sidecar": {
             "maxLength": 4096,
@@ -11077,6 +11077,15 @@
               "$ref": "#/components/schemas/ScannedRole"
             },
             "maxItems": 20,
+            "type": "array"
+          },
+          "pulled_in": {
+            "description": "Each file an import, an include, vars_files or a role written out by name brings into its plays, and each file of those roles.",
+            "items": {
+              "maxLength": 4096,
+              "type": "string"
+            },
+            "maxItems": 10000,
             "type": "array"
           },
           "preconditions": {
@@ -11110,6 +11119,7 @@
           "declaration",
           "title",
           "roles",
+          "pulled_in",
           "preconditions",
           "verification",
           "problems"

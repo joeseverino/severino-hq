@@ -75,11 +75,11 @@ lazy from .app_updates import (
 )
 lazy from .approval_review import ChangePreview, asked_with
 lazy from .approval_subjects import Change, every_call
-lazy from .automation_adoption import AdoptedProcedure
+lazy from .automation_heads import ahead_of_setup
+lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     queue_run,
 )
-lazy from .automation_sources import ahead_of_setup
 lazy from .automation_verdict import runnable
 lazy from .capabilities import Consented
 lazy from .card_items import Answer

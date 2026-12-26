@@ -14,9 +14,9 @@ is how each deployment stands, never the state HQ asked for."""
 import re
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from functools import partial
+from pathlib import PurePosixPath
 from typing import Any, Final
 
-from django.db import transaction
 from pydantic import ValidationError
 
 from hq.domains.control_plane.models import UNENDED, OperationRequest
@@ -30,7 +30,6 @@ from hq.domains.control_plane.provider_adapters.github import (
 )
 lazy from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.observations.github import HISTORY_KEPT
-lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.attribution import queued_with
 
@@ -38,10 +37,9 @@ from .asks import DONE, FAILED, RUNNING, Standing
 from .labels import capfirst
 from .projection import projected
 from .record_errors import PolicyError
-from .resource_operations import REFUSED as REFUSAL, acting_for
+from .resource_operations import acting_for
 from .sequence_steps import Step
 from .ui import counted
-lazy from . import cadence
 lazy from .app_releases import (
     PULLED,
     RECEIPT,
@@ -54,8 +52,9 @@ lazy from .app_releases import (
     released_apps,
 )
 lazy from .app_updates import managed_containers
-lazy from .automation_adoption import AdoptedProcedure, operation_registry
-lazy from .automation_manifest import REVISION_INPUT as REVISION
+lazy from .automation_adoption import operation_registry, scan_result
+lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
+lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import CHECK, manifest_of, may_run, queue_follow_up, resource_key
 lazy from .automation_verdict import CHANGED, outdated
 lazy from .capabilities import Consented, consent
@@ -84,6 +83,25 @@ def releases_apps(manifest: AdoptedProcedure) -> bool:
     """Whether ``manifest`` applies app updates: it fixes one, and takes the commit to apply."""
 
     return UPDATE in manifest.fixes and REVISION in manifest.input_type.model_fields
+
+
+def sets_up_apps(manifest: AdoptedProcedure) -> bool:
+    """Whether ``manifest`` sets up what the apps of its repository stand on:
+    it previews each head, and its paths take a file in the folder of one."""
+
+    return manifest.previews_head and any(selects(manifest.paths, path) for path in _app_files())
+
+
+@projected
+def _app_files() -> frozenset[str]:
+    """Each file in the folder of an app the playbooks' repository holds, as its newest scan read it."""
+
+    scan = scan_result()
+    held = repository_for(scan.repository) if scan is not None and scan.repository else None
+    folders = tuple(f"{PurePosixPath(path).parent}/" for path in (held.compose if held is not None else ()))
+    return frozenset(
+        each["path"] for each in (scan.files if scan is not None else ()) if each["path"].startswith(folders)
+    )
 
 
 def applier() -> AdoptedProcedure:
@@ -163,12 +181,14 @@ def named_on(hosts: Iterable[str], revision: str) -> list[str]:
     return [f"{host} {line}" for host in hosts for line in commit_lines(carries((host,), revision))]
 
 
-def release_of(revision: str) -> dict[str, Any]:
-    """The release that follows a setup at ``revision``, as its approval binds
-    it: the one playbook that releases apps, and what it applies on each machine
+def release_of(setup: AdoptedProcedure, revision: str) -> dict[str, Any]:
+    """The release that follows a run of ``setup`` at ``revision``, as its
+    approval binds it, where it is one apps stand on (``sets_up_apps``): the one playbook that releases apps, and what it applies on each machine
     that runs an app of the repository ``revision`` is of, where that is
     something or HQ cannot tell. {} for none, and where no one playbook does."""
 
+    if not sets_up_apps(setup):
+        return {}
     try:
         manifest = applier()
     except PolicyError:
@@ -229,19 +249,12 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
 
 def after_apply(run: OperationRequest) -> dict[str, Any]:
     """What an apply starts: its deployment on each machine, under way as it
-    begins and as it went once it ended, and then a read of the containers it
-    may have moved, so its health check says now what it left them as."""
+    begins and as it went once it ended."""
 
     if run.completed_at is None:
         return ask_deployment(run)
-    cadence.ask(reads=CONTAINER_CHANGED)
-    # Its own savepoint, so a refused deployment keeps the read and says itself as ``follow`` does.
-    try:
-        with transaction.atomic():
-            succeeded = run.state == OperationRequest.State.SUCCEEDED
-            return ask_deployment(run, pulls_applied(stated(run.result or {})) if succeeded else ())
-    except PolicyError as refused:
-        return {REFUSAL: str(refused)}
+    succeeded = run.state == OperationRequest.State.SUCCEEDED
+    return ask_deployment(run, pulls_applied(stated(run.result or {})) if succeeded else ())
 
 
 # How many runs are taken from the database at a time: a machine's newest pull names every

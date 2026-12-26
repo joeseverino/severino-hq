@@ -19,8 +19,8 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False) -> Ex
     adopted now unless ``outdated``. It runs on ``APP`` alone."""
 
     def given() -> ExitStack:
+        from ...automation_heads import head_flow
         from ...automation_runs import resource_key
-        from ...automation_sources import head_flow
         from ...instances import file_in
 
         adopted = manifest(id=PLAYBOOK, inputs=AT_REVISION, hosts=(APP,), previews_head=True)
@@ -53,9 +53,9 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False) -> Ex
         file_in(preview, head_flow(adopted, preview.input))
         return answering(
             {
-                "automation_sources.operation_registry": {PLAYBOOK: adopted},
+                "automation_heads.operation_registry": {PLAYBOOK: adopted},
                 "automation_runs.operation_registry": {PLAYBOOK: adopted},
-                "automation_sources.source_head": HEAD,
+                "automation_heads.source_head": HEAD,
             }
         )
 

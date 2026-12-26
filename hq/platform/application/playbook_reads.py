@@ -9,8 +9,9 @@ from typing import Annotated, TypedDict
 
 from . import automation_adoption, automation_runs, playbook_about
 from .answers.page import ResourceCollection
-from .automation_adoption import AdoptedProcedure, operation_registry
+from .automation_adoption import operation_registry
 from .automation_manifest import PlaybookEffect
+from .automation_procedures import AdoptedProcedure
 from .automation_sources import PLAYBOOKS as PAGE, Reviewed, standing
 from .describe import Describe
 from .integration_specs import DetailRead, ListRead, ResourceSpec

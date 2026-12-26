@@ -208,6 +208,38 @@ class EscalationTests(ScanTestCase):
                     self.assertIn(broken, problem)
                     self.assertIn("line 4", problem)
 
+    def test_what_a_play_pulls_in_by_name_is_reported_with_each_file_of_its_roles(self):
+        """A lookup's file is not: nothing a scan reads says which one it is."""
+
+        files = {
+            "playbooks/check.hq.yml": READ,
+            "playbooks/check.yml": (
+                "- ansible.builtin.import_playbook: first.yml\n"
+                "- name: Check\n  hosts: all\n  vars_files: [names.yml]\n  tasks:\n"
+                "    - name: Deploy\n      ansible.builtin.include_role:\n        name: deploy\n"
+                "    - name: Look\n      ansible.builtin.debug:\n        msg: \"{{ lookup('file', 'looked.txt') }}\"\n"
+            ),
+            "playbooks/first.yml": "- name: First\n  hosts: all\n  roles: [prepare]\n",
+            "playbooks/names.yml": "name: example\n",
+            "playbooks/looked.txt": "example\n",
+            "roles/prepare/tasks/main.yml": "[]\n",
+            "roles/deploy/meta/main.yml": "dependencies: [base]\n",
+            "roles/deploy/templates/app.conf": "example\n",
+            "roles/base/tasks/main.yml": "[]\n",
+            "roles/unused/tasks/main.yml": "[]\n",
+        }
+        self.remote.commit(files)
+
+        (found,) = self.scan(role_spec=lambda role, playbook_dir, project_dir: None)["procedures"]
+
+        unread = {
+            "playbooks/check.hq.yml",
+            "playbooks/check.yml",
+            "playbooks/looked.txt",
+            "roles/unused/tasks/main.yml",
+        }
+        self.assertEqual(found["pulled_in"], sorted(files.keys() - unread))
+
     def test_a_role_s_files_and_templates_need_not_be_yaml(self):
         files = {
             "playbooks/check.yml": "- name: Check\n  hosts: all\n  roles: [deploy]\n",

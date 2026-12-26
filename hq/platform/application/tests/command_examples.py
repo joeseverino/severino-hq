@@ -46,7 +46,8 @@ from hq.platform.core.testing import claimed, connection, declare, managing_ever
 from ..adoption import Unmanaged, unmanaged
 from ..agent_access import AgentAccessCommand, set_agents_paused
 from ..automation_adoption import operation_registry
-from ..automation_sources import HEAD as HEAD_WAY, propose
+from ..automation_heads import HEAD as HEAD_WAY
+from ..automation_sources import propose
 from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
 from ..command_testing import ALREADY, MISSING, Broke, CommandExample

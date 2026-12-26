@@ -28,7 +28,8 @@ lazy from hq.platform.application.approvals import (
     REQUEST,
     private_requests,
 )
-lazy from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN
+lazy from hq.platform.application.automation_heads import PREVIEW_HEAD
+lazy from hq.platform.application.automation_sources import SCAN
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.application.references import Kind, Reference

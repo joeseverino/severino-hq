@@ -183,7 +183,7 @@ class StoredPageBudgetTests(TestCase):
             # read asked of every connection, and of each, that no pass has answered yet.
             settled = {name: page_costs.queries(*page_costs.visits(self.client, url)[1]) for name, url in urls.items()}
             for ref in ProviderConnection.objects.values_list("connection_ref", flat=True).distinct():
-                ask(connection=ref)
+                ask(connections=(ref,))
             ask(every=True)
             pending = {name: page_costs.cost(self.client, url)["queries"] for name, url in urls.items()}
         return deriving, found, Counter(first), again, repeated, (pending, settled)
