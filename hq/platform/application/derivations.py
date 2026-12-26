@@ -757,8 +757,6 @@ def _remembered() -> list[tuple[str, str, _Ask]]:
         return [(name, variant, ask) for name, asks in _ASKS.items() for variant, ask in asks.items()]
 
 
-@derived_store.storing()
-@derived_store.together()
 def derive_ahead(between: Callable[[], None] = lambda: None, *, written: Set[str] | None = None) -> list[str]:
     """Ask again every remembered question whose answer no longer stands; the
     derivations asked. ``written`` is every table written since the last pass,
@@ -776,18 +774,19 @@ def derive_ahead(between: Callable[[], None] = lambda: None, *, written: Set[str
         written = None
     asked: list[str] = []
     seen: set[tuple[str, str]] = set()
-    # A question first asked while the pass runs is asked in it too, so one a
-    # request was served unstored while refreshed is never left to the next.
-    while pending := [
-        each for each in _remembered() if each[:2] not in seen and (written is None or each[2].moved_by(written))
-    ]:
-        for name, variant, ask in pending:
-            seen.add((name, variant))
-            derived_flight.give_way()
-            between()
-            derived_flight.moved_on()
-            if _ask_once(name, variant, ask):
-                asked.append(name)
+    with derived_store.storing(), derived_store.together():
+        # A question first asked while the pass runs is asked in it too, so one a
+        # request was served unstored while refreshed is never left to the next.
+        while pending := [
+            each for each in _remembered() if each[:2] not in seen and (written is None or each[2].moved_by(written))
+        ]:
+            for name, variant, ask in pending:
+                seen.add((name, variant))
+                derived_flight.give_way()
+                between()
+                derived_flight.moved_on()
+                if _ask_once(name, variant, ask):
+                    asked.append(name)
     return asked
 
 

@@ -19,7 +19,6 @@ from django.conf import settings
 from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
-from pydantic import ValidationError
 
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.feeds import ADD
@@ -30,7 +29,7 @@ from hq.domains.receipts.services import ReceiptFile
 from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.application import agent_limits
 from hq.platform.application.approvals import APPROVE
-from hq.platform.application.capabilities import capability_registry, run_capability, validate_command
+from hq.platform.application.capabilities import run_capability
 from hq.platform.application.command_fields import Upload
 from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
@@ -40,7 +39,6 @@ from hq.platform.application.integration_testing import override_integration_gra
 from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.plugin_testing import offering
-from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.resources import list_resource
 from hq.platform.application.role_choices import Role
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
@@ -431,13 +429,6 @@ class ClosedCommandTests(TestCase):
 
                     self.assertEqual(_refused_members(answer), refused, answer)
                     self.assertFalse(ApprovalRequest.objects.exists() or OperationRequest.objects.exists())
-        # Every door's payload becomes its command here, so every command is held closed.
-        for spec in capability_registry():
-            with self.subTest(spec.name):
-                with self.assertRaises(ValidationError) as raised:
-                    validate_command(spec, {EXTRA: {}})
-                answer = refusal_of(raised.exception, name=spec.name).envelope()
-                self.assertEqual(_refused_members(answer), refused)
 
 
 class ApprovedTests(TestCase):

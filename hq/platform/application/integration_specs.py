@@ -6,6 +6,7 @@ from annotationlib import Format
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field, fields as dataclass_fields, is_dataclass, replace
 from functools import cache, partial, wraps
+from types import get_original_bases
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -224,6 +225,17 @@ def _declared(command: type) -> frozenset[str]:
     return frozenset(getattr(command, "__required_keys__", ())) | frozenset(getattr(command, "__optional_keys__", ()))
 
 
+def _keeps_config(command: type) -> bool:
+    """Whether ``command`` or a base it is declared on holds a Pydantic config,
+    which Pydantic honors from either. A TypedDict inherits nothing: its bases
+    are only those it was written with, ``TypedDict`` itself, a function, among them."""
+
+    bases = (get_origin(base) or base for base in get_original_bases(command))
+    return hasattr(command, "__pydantic_config__") or any(
+        _keeps_config(base) for base in bases if isinstance(base, type)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class CapabilitySpec(Requires):
     name: str
@@ -327,7 +339,7 @@ class CapabilitySpec(Requires):
         # A type with a config of its own keeps it over the one
         # ``command_adapter`` closes a command with, so a command has none.
         command = self.command_type
-        if issubclass(command, BaseModel) or "__pydantic_config__" in vars(command):
+        if issubclass(command, BaseModel) or _keeps_config(command):
             raise TypeError(
                 f"Capability {self.name!r} command {command.__name__} keeps a Pydantic config of its own; "
                 "declare it a frozen dataclass or a TypedDict, which HQ closes."

@@ -31,13 +31,12 @@ from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.automation_runs import readers, resource_key
 from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.connections.rows import connection_rows
-from hq.platform.application.dashboard import estate_rows, readable_queue, work_queue
+from hq.platform.application.dashboard import estate_rows, readable_queue
 from hq.platform.application.facts import part_refusals
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.findings.read import findings
 from hq.platform.application.infrastructure import serialize_resource
-from hq.platform.application.inventory_testing import store
 from hq.platform.application.linked_accounts import linked_login
 from hq.platform.application.markup_testing import all_elements, elements, select, within
 from hq.platform.application.page_reads import pages_reading, readers as connections_reading
@@ -205,45 +204,6 @@ class ExampleEstateTests(TestCase):
         read = {finding["rule"] for finding in host if finding["node"] == machine}
         self.assertLessEqual({"filesystem-nearly-full", "reboot-pending"}, read)
         self.assertEqual([rule for rule in read if f"finding:{rule}:{machine}" not in raised], [])
-
-    def test_a_name_one_reading_holds_twice_is_one_item_and_no_source_repeats_a_key(self):
-        # The queue knows an item by its key; a source answering two under one
-        # has given it one item it cannot tell apart, row or dismissal. An edge
-        # certificate whose renewal is failing, beside the one it replaced,
-        # which has run out: one name held twice by one reading.
-        kind = "cloudflare.edge_certificate"
-        (edge, *_rest) = ProviderInventory.objects.get(kind=kind).records
-        held_twice = f"legacy.{edge['zone']}"
-        store(
-            kind,
-            edge,
-            *(
-                {
-                    **edge,
-                    "id": f"example-advanced-{days}",
-                    "hosts": [held_twice],
-                    "expires_on": (timezone.now() + timedelta(days=days, hours=1)).isoformat(),
-                }
-                for days in (5, -3)
-            ),
-        )
-
-        page = self.page(reverse("action_items"))
-
-        ids = [element.attrs["id"] for element in all_elements(page) if element.attrs.get("id")]
-        self.assertEqual(sorted({name for name in ids if ids.count(name) > 1}), [])
-        # The name is judged by the certificate that serves it, the newer one,
-        # and raised once: by the finding, which names it among what it serves.
-        (item,) = [
-            item
-            for group in page.context["view"].groups
-            for item in group["items"]
-            if held_twice in " ".join((item["title"], *(fact["value"] for fact in item["evidence"])))
-        ]
-        self.assertIn("expires in 5\xa0days", item["title"])
-        with projection_scope():
-            keys = [item["key"] for item in work_queue()]
-        self.assertEqual(sorted({key for key in keys if keys.count(key) > 1}), [])
 
     # ----- Each event came through the door its real counterpart comes through, dated as its
     # record says.

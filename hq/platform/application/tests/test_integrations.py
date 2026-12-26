@@ -6,6 +6,7 @@ from typing import TypedDict
 from unittest import mock
 
 from django.test import TestCase
+from pydantic import ConfigDict, with_config
 
 from hq.domains.projects.models import Project
 from hq.platform.application.projection import page_of
@@ -197,6 +198,36 @@ class IntegrationGraphTests(TestCase):
             with self.assertRaises(ValueError):
                 build("maybe_writes")
             self.assertIs(build("destructive").effect, Effect.DESTRUCTIVE)
+
+    def test_a_command_whose_base_keeps_a_config_is_refused_as_it_is_declared(self):
+        """Pydantic takes a base's config over the one that closes a command, so
+        such a command would accept a member it does not declare."""
+
+        class OpenBase(TypedDict):
+            __pydantic_config__ = ConfigDict(extra="ignore")  # type: ignore[misc]
+
+        class Between(OpenBase):
+            pass
+
+        class Mapped(Between):
+            pass
+
+        @with_config(ConfigDict(extra="ignore"))
+        @dataclass(frozen=True)
+        class OpenRecord:
+            pass
+
+        @dataclass(frozen=True)
+        class Record(OpenRecord):
+            pass
+
+        def declared(command):
+            return CapabilitySpec("example.read", "Example.", "read", Capability.READ, command, execute_synthetic)
+
+        for command in (Mapped, Record):
+            with self.subTest(command.__name__), self.assertRaisesRegex(TypeError, "config of its own"):
+                declared(command)
+        self.assertIs(declared(SyntheticRecord).command_type, SyntheticRecord)
 
     def test_compilation_reports_intrinsic_and_duplicate_violations_together(self):
         valid = CapabilitySpec(

@@ -399,10 +399,12 @@ def composition() -> Composition:
         if _COMPOSED and _COMPOSED[0].read_from == _read_from():
             return _COMPOSED[0]
         plugins = _admitted()
+        changed = bool(_COMPOSED)
         # Read after admitting, which imports what the references name.
         _COMPOSED[:] = [Composition(_read_from(), plugins)]
         # A question asked of the composition that was is not asked of this one.
-        forget()
+        if changed:
+            forget()
         return _COMPOSED[0]
 
 

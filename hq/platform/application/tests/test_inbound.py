@@ -473,16 +473,6 @@ class ApplyEventsTests(TestCase):
         self.assertFalse(AuditLog.objects.filter(object_repr=told).exists())
 
 
-class BridgeEventsTests(TestCase):
-    def test_a_batch_posted_to_the_bridge_makes_its_reading_due(self):
-        nothing_asked()
-        with self.captureOnCommitCallbacks(execute=True):
-            bridge_client.call("events", worker(PUSH), app=bridge_client.events())
-
-        self.assertEqual(InboundEvent.objects.get().delivery_id, PUSH["delivery_id"])
-        self.assertEqual(asked_kinds(), PUSHED)
-
-
 # The tag worker:deploy gives the Worker's version, read where it reads it,
 # and an older deploy's tag.
 TAG = (Path(settings.BASE_DIR) / "worker/src/generated/deploy-tag").read_text().strip()

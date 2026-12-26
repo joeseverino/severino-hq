@@ -15,6 +15,7 @@ from hq.platform.application.status_pill import status_pill
 from hq.platform.application.table_layout import TRACKS
 from hq.platform.application.tables import Cell, DataTable, Field, Row, RowEditor
 from hq.platform.application.tone import Phrase
+from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.core.templatetags.action_tags import MOST_BESIDE, head_actions
 from hq.platform.core.templatetags.value_tags import or_empty
 from hq.platform.core.testing import leaving, render
@@ -96,6 +97,9 @@ MADE = (
     lambda: DataTable(
         "Things", COLUMNS, (Row(tuple(Cell(each.label) for each in COLUMNS), actions=(PageAction("Open", "/"),)),)
     ),
+    # A section's key is its place in the page's address, so each is one plain word and its own.
+    lambda: PageSection("Recent work", "Recent work"),
+    lambda: PageNavigation((PageSection("overview", "Overview"), PageSection("overview", "Again"))),
     # A total stands under its own heading, so a short row of them has no place to stand.
     lambda: DataTable("Things", (Field("Name"), Field("Bank"), Field("Cost")), footer=Row((Cell("Total"), Cell("3")))),
 )

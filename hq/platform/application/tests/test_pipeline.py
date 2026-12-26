@@ -293,7 +293,8 @@ class LeastPrivilegeTests(SimpleTestCase):
                 self.assertNotIn("permission-checks", text(job))
 
     def test_only_a_job_that_signs_or_publishes_or_deploys_holds_an_identity_token(self):
-        # The deploy itself is the approval root takes the token for, so no other job of its workflow has one.
+        # Root deploys for the job that brings the token, once its run is approved, so no other job of the
+        # deploy's workflow has one.
         # The actions whose only work is to present the job's OIDC identity.
         presenters = ("actions/attest@", "actions/deploy-pages@", "ossf/scorecard-action@")
         holders = [each for each in all_jobs() if each[2].get("permissions", {}).get("id-token") == "write"]

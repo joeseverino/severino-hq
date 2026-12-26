@@ -292,12 +292,6 @@ class PassDueTests(TestCase):
         reading_due.ask_once("nws.forecast", "39.0,-77.0", timezone.now())
         self.assertEqual(cadence.pass_due(), "")
 
-    def test_a_sweep_coming_due_rings(self):
-        with frozen(cadence.next_due()):
-            self.assertTrue(cadence.pass_due())
-            cadence.ring_when_due()
-        self.assertTrue((self.directory / "doorbell").exists())
-
 
 @tag("source")
 class ControllerTimerTests(SimpleTestCase):

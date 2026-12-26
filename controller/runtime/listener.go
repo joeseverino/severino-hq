@@ -67,7 +67,7 @@ type Listener struct {
 // EventsBridge is HQ as a listener reaches it: the events socket's actions.
 type EventsBridge interface {
 	Events(ctx context.Context, batch InboundBatch) error
-	LastEvent(ctx context.Context, source InboundSource) (int64, error)
+	LastEvent(ctx context.Context, source InboundSource) (LastEvent, error)
 }
 
 // lastEventID is the header a listener presents the last event HQ took in, 0
@@ -131,12 +131,13 @@ func (l *Listener) Run(ctx context.Context) {
 func (l *Listener) session(ctx context.Context) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	// through is the id of the last event heard, which HQ holds once it takes
-	// the batch that names it.
-	through, err := l.HQ.LastEvent(ctx, l.Source)
+	taken, err := l.HQ.LastEvent(ctx, l.Source)
 	if err != nil {
 		return fmt.Errorf("HQ did not name the last event it took: %w", err)
 	}
+	// through is the id of the last event heard, which HQ holds once it takes
+	// the batch that names it.
+	through := taken.LastEventID
 	header := http.Header{"Authorization": {"Bearer " + l.Token.Reveal()}, lastEventID: {strconv.FormatInt(through, 10)}}
 	// The library closes the handshake's body itself (Dial's documentation).
 	conn, _, err := websocket.Dial(ctx, l.URL, &websocket.DialOptions{ //nolint:bodyclose // see above

@@ -85,7 +85,7 @@ NOT_TASK_JOBS = {"proven", "legs", "caches", "compose", "ready", "release", "sta
 # A second job of a task: a pull request's image, verified from the registry
 # beside its composition, main's build that writes the layer cache, the browser legs on
 # macOS, the report of what a pull request draws differently, the verdict over every browser leg's findings, and
-# Compose's checks of the extensions, whose history the scan reads.
+# Compose's checks of the extensions, whose history the scan reads, and the weekly search for new workflow orders.
 SECOND_JOBS = {
     "build-verify": "build",
     "build-cache": "build",
@@ -93,6 +93,7 @@ SECOND_JOBS = {
     "browser-changes": "browser",
     "browser-verdict": "browser",
     "extensions": "scan",
+    "orders": "test",
 }
 # The tasks CI's gate jobs are named for: the gates `mise run check` runs.
 GATE_JOBS = set(tasks_named(GATES[2:]))

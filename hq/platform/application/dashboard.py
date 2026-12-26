@@ -255,8 +255,6 @@ class OperatingSnapshot(Glance):
     """What ``operating_snapshot`` answers."""
 
     priority: list[Told]
-    # Items, not the numbers they carry: each item shows its own.
-    priority_count: int
     generated_at: str
 
 
@@ -275,7 +273,6 @@ def operating_snapshot(*, principal) -> OperatingSnapshot:
         return {
             "generated_at": iso(timezone.now()),
             "priority": queue,
-            "priority_count": len(queue),
             **_operating_snapshot(principal),
         }
 

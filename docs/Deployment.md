@@ -226,6 +226,11 @@ answers GitHub. A rehearsal that failed before the approval is said on its step
 and is no failed deploy. A release you reject, or a newer one supersedes, leaves
 production as it was, and HQ raises nothing about it.
 
+Each attempt of a run is approved on its own: GitHub's record of a run's
+approvals starts empty when it is re-run, and root reads that record. After a
+deploy that failed, choose **Re-run all jobs** or run Deploy again, and approve
+it. **Re-run failed jobs** skips Approve, so root refuses it.
+
 ### When a run fails
 
 `gh run view RUN_ID` prints the annotations of each failed job, which GitHub
@@ -627,10 +632,17 @@ it, so a check there would protect nothing.
 Any branch's workflow can name the runner, so root holds the approval too
 (`controller/host/approval.go`). Before anything else, a deploy the runner
 asks for must bring an OIDC token that GitHub signed, in its time, for this
-image's full reference, naming `deploy.yml` on this repository's `main`. Only
-its Deploy job, which follows the approval, may ask for one. Without it, or
-where GitHub's keys cannot be read, the deploy is refused in one line that says
-why, and production is not touched. A person who is root on the host, by `sudo`
+image's full reference, naming `deploy.yml` on this repository's `main`. Root
+then reads GitHub's record of who approved the run that token names
+([Get the review history for a workflow run](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run)),
+and deploys only where a person (a GitHub `User`, never an app or a workflow's
+token) approved it for `production` and nobody rejected it. So a `deploy.yml`
+that lost its Approve job deploys nothing. Both reads are of
+`token.actions.githubusercontent.com` and `api.github.com`, which the host must
+reach, and need no token while the repository is public; GitHub answers 60 such
+reads an hour for an address. Without the statement or the approval, or where
+GitHub does not answer, the deploy is refused in one line that says why, and
+production is not touched. A person who is root on the host, by `sudo`
 from any account but `runner.user` in `host.json`, brings none:
 `sudo /usr/local/lib/severino-hq/deploy/bin/hq-host deploy IMAGE`.
 

@@ -18,11 +18,14 @@ ROOT = Path(__file__).resolve().parents[2]
 # What `uname -m` says, as Go names it.
 ARCHITECTURES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 
+# What runs there is built from this checkout, so it is handed no SSH agent
+# (-a), whatever the destination's configuration forwards. hq-host check needs
+# none: where sudo then asks for a password, it reads the drift unit's last run.
+SSH = ("ssh", "-a", "-o", "BatchMode=yes")
+
 
 def ssh(destination: str, *command: str, **options) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", destination, *command], cwd=ROOT, check=options.pop("check", False), **options
-    )
+    return subprocess.run([*SSH, destination, *command], cwd=ROOT, check=options.pop("check", False), **options)
 
 
 def build_check(work: Path, platform: tuple[str, str]) -> Path:
@@ -70,9 +73,7 @@ def host_check(destination: str) -> int:
         # ssh's stderr goes to a file, so it cannot fill a pipe while the payload is written.
         with (
             tempfile.TemporaryFile() as said,
-            subprocess.Popen(
-                ["ssh", "-o", "BatchMode=yes", destination, REMOTE], cwd=ROOT, stdin=subprocess.PIPE, stderr=said
-            ) as proc,
+            subprocess.Popen([*SSH, destination, REMOTE], cwd=ROOT, stdin=subprocess.PIPE, stderr=said) as proc,
         ):
             if proc.stdin is None:
                 raise RuntimeError("ssh was started without a pipe to its input")
