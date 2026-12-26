@@ -273,7 +273,8 @@ class SiteConfirm(SitePress):
         try:
             title, change = self.asks()
             back = page_url(change.kind, change.key)
-            said = (Change(compare(dict(change.before or {}), dict(change.after or {}), label="")),)
+            shown = Change(compare(dict(change.before or {}), dict(change.after or {}), label=""))
+            said = (*(Notice("Not in git", each) for each in change.warnings), shown)
         except HostRefusal as refused:
             press, said = None, (Notice("Not possible", str(refused)),)
         context = page_context(title, trail=(("Services", reverse("control_plane:services")),))

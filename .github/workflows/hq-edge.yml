@@ -2,16 +2,18 @@ name: HQ Edge
 
 # The release of the receiver a server's Caddy is managed through
 # (controller/edge), tagged hq-edge-v<n> by the version it prints. It appears
-# when a push to main moves that version (edge.Version), and a run that finds
-# the version released already ends there. docs/Deployment.md, Remote targets,
-# says how a server gets it and proves it.
+# when a push to main moves that version (edge.Version), which lint:edge-version
+# has move with the receiver's code. Any controller code may be that code, so
+# each push of some runs it, and a run that finds the version released already
+# ends there. docs/Deployment.md, Remote targets, says how a server gets it and
+# proves it.
 #
 # The file keeps its name: each attestation is signed by it, and what installs
 # the receiver may pin this path.
 on:
   push:
     branches: [main]
-    paths: [controller/edge/edge.go]
+    paths: [go.mod, "controller/**.go", "deploy/targets/severino-hq-edge-*"]
   # To finish a release a failed run left out.
   workflow_dispatch:
 

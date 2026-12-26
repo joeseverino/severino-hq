@@ -2,6 +2,7 @@
 
 import hashlib
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 
 from django.utils import timezone
 
@@ -182,13 +183,13 @@ EDGE_PROXY = "edge-caddy"
 EDGE_NAME = f"uptime.{ZONE}"
 # The folder of each machine whose Caddy takes its sites from the apps'
 # repository. HQ's own name is in its machine's Caddyfile, which no line repeats.
-CADDY_FOLDERS = tuple(
+CADDY_FOLDERS: tuple[dict[str, Any], ...] = tuple(
     {
         "server": server,
-        "tree": hexed("folder", server, length=40),
+        "files": {name: hexed(name, server, length=40) for name in ("caddyfile", "sites")},
         "snippets": ["app", "signed_in"],
         "sites": [{"name": name, "snippet": "app", "upstream": str(port), "note": ""} for name, port in served],
-        "problem": "",
+        "fault": None,
     }
     for server, served in (
         (MACHINE, [(name, port) for name, _container, port, _image in SERVICES if name != HQ]),

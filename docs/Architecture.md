@@ -1652,8 +1652,8 @@ through one kind-and-action map.
 | Provider | In apply mode |
 |---|---|
 | AdGuard | reconciles |
-| TLS reconciliation | installs the saved certificate wherever it is not served, without contacting ACME |
-| TLS renewal | issues through DNS-01 only when needed, deploys to every consumer, and verifies one fingerprint everywhere before reporting success |
+| TLS reconciliation | installs the saved certificate wherever it is missing, without contacting ACME |
+| TLS renewal | issues through DNS-01 only when needed, deploys to every consumer that lacks it, and verifies the fingerprint at each |
 | Tailnet policy | writes the approved document over the version it read (`If-Match`); Tailscale runs the document's own tests on that write and refuses one that fails them |
 
 The tailnet policy's security property is consent: every change to its
@@ -1682,13 +1682,25 @@ against its names and key. `fullchain.pem` and `privkey.pem` are written beside
 old pair or the new one.
 
 A certificate goes to Caddy servers and cPanel accounts, and its facts to
-1Password. Before a deploy, the controller reads the pair each Caddy server
-holds, and a deploy that fails puts each server back to its own. A cPanel
-account gives no key back, so it is put back only where one of those pairs is
-the certificate it was serving; otherwise it keeps the new one, and the error
-names it. A server whose Caddy is not running takes the pair and serves it once
-it starts: the deploy succeeds, and the certificate's page names the server as
-not serving yet.
+1Password. The controller asks each Caddy server for the pair it holds, and
+gives the certificate to each that holds another, none, or a chain and key that
+do not match. What answers at a server's names never stands in for that, since
+another proxy may still answer there. A server that holds the certificate is
+given it again only where its running Caddy serves another, which reloads it.
+
+Each place stands alone. One that cannot be asked, refuses the certificate or
+does not come to serve it is put back to the pair it held and named in the
+certificate's status, as degraded, and the others keep the certificate. HQ
+offers it there again on each later pass, from the saved certificate, so one
+place out of reach neither stops a renewal nor has another issued. A deploy
+fails only where no place has the certificate, and none is issued where no place
+can be asked.
+
+A cPanel account gives no key back, so it is put back only where one of the
+servers' pairs is the certificate it was serving; otherwise it keeps the new
+one, and the error names it. A server whose Caddy is not running takes the pair
+and serves it once it starts: the deploy succeeds, and the certificate's page
+names the server as not serving yet.
 
 Public DNS records reconcile and delete; their zone is declaration-only,
 because changing a zone's settings needs a credential the controller does not

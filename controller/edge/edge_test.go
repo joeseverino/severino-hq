@@ -267,7 +267,8 @@ func TestAServersFirstPairWaitsForCaddy(t *testing.T) {
 	e := newEdge(t)
 	e.stopped = true
 	const state = `{"version":"` + Version + `","running":false}`
-	for operation, want := range map[string]string{OperationPreflight: state, OperationRoutes: state, OperationSnapshot: ""} {
+	const none = `{"version":"` + Version + `","running":false,"installed":{"caddyfile":"","sites":""}}`
+	for operation, want := range map[string]string{OperationPreflight: state, OperationRoutes: none, OperationSnapshot: ""} {
 		if code, out, said := e.run("", operation); code != 0 || strings.TrimSpace(out) != want {
 			t.Errorf("%s exits %d, printed %q: %s", operation, code, out, said)
 		}
@@ -335,7 +336,7 @@ func TestEachReadingIsWhatItNames(t *testing.T) {
 	running := `{"version":"` + Version + `","running":true`
 	for operation, want := range map[string]string{
 		OperationVersion: Version + "\n", OperationPreflight: running + "}\n", OperationSnapshot: installed.bundle(),
-		OperationRoutes:       running + "," + e.adapted[1:],
+		OperationRoutes:       running + `,"installed":{"caddyfile":"","sites":""},` + e.adapted[1:],
 		OperationCertificates: leaf.chain + second.chain,
 	} {
 		if code, out, said := e.run("", operation); code != 0 || out != want {

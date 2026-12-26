@@ -225,7 +225,7 @@ class Hop:
     evidence: tuple[Evidence, ...] = ()
     check: HopCheck | None = None
     checks: tuple[CheckResult, ...] = ()
-    # On a proxy's hop: the network its access list admits requests from
+    # On a proxy's hop: the network it lets requests in from
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""
 

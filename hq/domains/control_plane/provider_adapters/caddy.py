@@ -10,12 +10,20 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import MESSAGE
 
 from ..connection_shapes import BlankOrConnectionRef
-from ..names import normalized_hostname
-from ..observations.caddy import CaddyRouteRecord, CaddySite, decided_per_request
+from ..names import FULL_HOSTNAME_PATTERN, HOSTNAME_PATTERN, normalized_hostname
+from ..observations import caddy as readings
+from ..observations.caddy import (
+    CaddyFault,
+    CaddyFiles,
+    CaddyRouteRecord,
+    CaddySite,
+    decided_per_request,
+)
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
 from .contracts import ServedCertificate
 
 CADDY_ROUTE_KIND = "caddy.route"
+OBSERVATIONS = readings.OBSERVATIONS
 
 
 # The placeholders that stand for the host the request itself names; its group
@@ -50,9 +58,7 @@ def served_certificate(record: CaddyRouteRecord) -> ServedCertificate | None:
 
 # Each is one token: a hostname (a wildcard allowed), and an upstream as
 # host:port or scheme://host:port.
-DOMAIN = (
-    r"^(?:\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$"
-)
+DOMAIN = rf"^(?:\*\.)?{HOSTNAME_PATTERN[1:]}"
 UPSTREAM = r"^(?:(?:https?|h2c)://)?[A-Za-z0-9](?:[A-Za-z0-9._-]*|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?$"
 
 
@@ -110,8 +116,6 @@ class PublishInput(TypedDict):
     """
     approved: str
     """The Caddyfile an operator approved, by its git blob; blank where none was."""
-    served: str
-    """The commit the server last served, which a Caddyfile that waits is compared with; blank for none."""
 
 
 def publish_title(server: str, site: str, *, was: object, now: object) -> str:
@@ -132,14 +136,10 @@ class CaddyMerge(ProviderModel):
     commit: str
 
 
-class CaddyServed(ProviderModel):
-    """What the server's Caddy runs since it applied it: the commit, its
-    folder's git tree there, and each name its file of sites gives it."""
+class CaddyApplied(ProviderModel):
+    """That the server's Caddy loaded what git holds, and kept it."""
 
     at: str
-    commit: str
-    tree: str
-    names: list[str]
 
 
 class CaddySiteAnswer(ProviderModel):
@@ -158,17 +158,12 @@ class CaddyAnswered(ProviderModel):
     sites: list[CaddySiteAnswer]
 
 
-class CaddyPutBack(CaddyMerge):
-    """The merge that undid the change in git, and why the server refused it."""
+class CaddyFilesChange(ProviderModel):
+    """The text of a server's files as it holds them, null where no commit
+    ever held those, and as git does."""
 
-    reason: str
-
-
-class CaddyfileChange(ProviderModel):
-    """A server's Caddyfile as it last served it, blank for never, and as the one that waits."""
-
-    was: str
-    now: str
+    was: CaddyFiles | None
+    now: CaddyFiles
 
 
 class CaddyPublishStatus(ProviderModel):
@@ -176,18 +171,18 @@ class CaddyPublishStatus(ProviderModel):
     absent, and one asked again names what an earlier try did."""
 
     merged: CaddyMerge | None = None
-    served: CaddyServed | None = None
+    applied: CaddyApplied | None = None
     answered: CaddyAnswered | None = None
-    put_back: CaddyPutBack | None = None
-    # Why the server refused what git holds, less Caddy's own text, which may quote a secret.
-    refused: str = ""
+    # The merge that undid the change in git.
+    put_back: CaddyMerge | None = None
+    # Why the server refused what git holds.
+    refused: CaddyFault | None = None
     # The Caddyfile the server waits to have approved, by its git blob.
     waits_for: str = ""
-    caddyfile: CaddyfileChange | None = None
-    # The git tree of the server's folder on the default branch as this ended.
-    folder: str = ""
-    # What to do about a receiver older than the controller needs.
-    receiver: str = ""
+    # What that approval is given to.
+    changes: CaddyFilesChange | None = None
+    # The git blob of each file the server was asked to load.
+    judged: CaddyFiles | None = None
 
 
 def _origin(spec: dict[str, Any]) -> str:
@@ -255,6 +250,11 @@ DEFINITION = ProviderSpec(
 DEFINITIONS = (DEFINITION,)
 
 SHARED = (
+    SharedValue(
+        "CaddySiteName",
+        Annotated[str, Field(pattern=FULL_HOSTNAME_PATTERN)],
+        "The hostname a site answers at, as a command or a server's file names it.",
+    ),
     SharedValue(
         "CaddyRequestedHost",
         Annotated[str, Field(pattern=REQUESTED_HOST)],

@@ -744,8 +744,7 @@ SEEDS: dict[str, Seed] = {
     # The thumbnailer's Fix pressed: its checks running, one failed, or passed and applied.
     **{f"fix-{at}": _on_estate(seeded_updates.fixing(at)) for at in ("checking", "checks-failed", "applied")},
     # A site published at the edge machine, and that machine behind its folder in git, in each state either can be in.
-    **{f"site-{at}": _on_estate(seeded_updates.publishing(at)) for at in _SITES},
-    **{f"site-{at}": _on_estate(seeded_updates.server_stands(at)) for at in _SERVERS},
+    **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS)},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(seeded_updates.updates_elsewhere),
     # The merged app released on its machine by another playbook than the one that applies updates.

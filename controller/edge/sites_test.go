@@ -53,6 +53,8 @@ type server struct {
 	mounted string
 	// candidate is the archive tar in the container was handed.
 	candidate string
+	// must is the site the change asked for is of.
+	must string
 	// loaded is called once Caddy runs a new config.
 	loaded func()
 
@@ -231,8 +233,8 @@ func (s *server) apply(ctx context.Context, stdin string) (int, SitesAnswer, str
 	return code, answer, stderr.String()
 }
 
-func sitesRequest(approved string) string {
-	return fmt.Sprintf(`{"token":%q,"approved":%q}`, sitesToken, approved)
+func sitesRequest(approved, must string) string {
+	return fmt.Sprintf(`{"token":%q,"approved":%q,"must":%q}`, sitesToken, approved, must)
 }
 
 // What a server ends at is the commit's two files or the two it had, never one
@@ -249,20 +251,30 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 		reason   string
 		sites    []SiteAnswer
 	}{
-		"a new site":              {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
-		"an approved Caddyfile":   {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, blob([]byte(newer)), SitesApplied, "", both},
-		"another one approved":    {func(s *server) { s.caddyfile = newer }, blob([]byte(moved)), SitesWait, "waits for approval", nil},
-		"an unsigned commit":      {func(s *server) { s.unverified, s.sites = "unsigned", notes }, "", SitesRefused, "unsigned", nil},
-		"a name twice":            {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
-		"what Caddy refuses":      {func(s *server) { s.sites, s.breaks["adapt"] = notes, "no snippet app" }, "", SitesRefused, "caddy adapt: no snippet app", nil},
-		"an admin endpoint moved": {func(s *server) { s.caddyfile = moved }, blob([]byte(moved)), SitesRefused, "caddy reload: Error: no answer", nil},
+		"a new site":            {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
+		"an approved Caddyfile": {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, blob([]byte(newer)), SitesApplied, "", both},
+		"another one approved":  {func(s *server) { s.caddyfile = newer }, blob([]byte(moved)), SitesWait, "", nil},
+		"an unsigned commit":    {func(s *server) { s.unverified, s.sites = "unsigned", notes }, "", SitesRefused, "unsigned", nil},
+		"a name twice":          {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
+		"what Caddy refuses": {func(s *server) {
+			s.sites, s.breaks["adapt"] = notes, "unrecognized directive: hunter2, at Caddyfile:75 import chain ['/etc/caddy/sites.caddy:1 (import app)']"
+		}, "", SitesRefused, "caddy adapt failed at line 1 of sites.caddy", nil},
+		"an admin endpoint moved": {func(s *server) { s.caddyfile = moved }, blob([]byte(moved)), SitesRefused, "caddy reload failed", nil},
 		"another file mounted": {
 			func(s *server) { s.caddyfile, s.mounted = newer, reviewed },
 			blob([]byte(newer)), SitesRefused, "does not read the installed files", nil,
 		},
-		"a new site that is down": {
-			func(s *server) { s.sites, s.down = photos+notes, []string{"8080"} },
+		"the site asked for, down": {
+			func(s *server) { s.sites, s.down, s.must = photos+notes, []string{"8080"}, note },
 			"", SitesRefused, "from " + note, []SiteAnswer{{photo, true, false}, {note, false, false}, {health, true, false}},
+		},
+		"another new site that is down": {
+			func(s *server) { s.sites, s.down = photos+notes, []string{"8080"} },
+			"", SitesApplied, "", []SiteAnswer{{photo, true, false}, {note, false, false}, {health, true, false}},
+		},
+		"another site moved to where nothing answers, under a removal": {
+			func(s *server) { s.sites, s.down = "import app photos.example.com 9999\n", []string{"9999"} },
+			"", SitesRefused, "from " + photo, []SiteAnswer{{photo, false, false}, {health, true, false}},
 		},
 		"a site moved to where nothing answers, its Caddyfile with it": {
 			func(s *server) {
@@ -279,7 +291,7 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			"", SitesApplied, "", []SiteAnswer{{photo, false, false}, {note, true, false}, {health, true, false}},
 		},
 		"a site whose authority this server does not trust": {
-			func(s *server) { s.sites = photos + private },
+			func(s *server) { s.sites, s.must = photos+private, wiki },
 			"", SitesApplied, "", []SiteAnswer{{photo, true, false}, {wiki, false, true}, {health, true, false}},
 		},
 	} {
@@ -293,12 +305,22 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			}
 			runs := [2]string{want[CaddyfileName], want[SitesName]}
 			// Asked again it ends the same, and changes nothing more.
+			breaks := maps.Clone(s.breaks)
 			for range 2 {
-				code, answer, said := s.apply(t.Context(), sitesRequest(c.approved))
-				if code != 0 || answer.Commit != nextCommit || answer.Version != Version || c.outcome == SitesWait && answer.Caddyfile != blob([]byte(s.caddyfile)) ||
+				s.breaks = maps.Clone(breaks)
+				code, answer, said := s.apply(t.Context(), sitesRequest(c.approved, s.must))
+				why := ""
+				if answer.Fault != nil {
+					why = answer.Fault.Said
+				}
+				if code != 0 || answer.Commit != nextCommit || answer.Version != Version || c.outcome == SitesWait && answer.Judged != named(s.caddyfile, s.sites) ||
 					(answer.ServedAt == "") != (c.outcome != SitesApplied) || answer.Outcome != c.outcome || !slices.Equal(answer.Sites, c.sites) ||
-					!strings.Contains(answer.Reason, c.reason) || (answer.Reason == "") != (c.outcome == SitesApplied) {
-					t.Fatalf("exit %d, answered %+v: %s", code, answer, said)
+					!strings.Contains(why, c.reason) || (why == "") != (c.outcome != SitesRefused) || strings.Contains(why, "hunter2") {
+					t.Fatalf("exit %d, answered %+v (%s): %s", code, answer, why, said)
+				}
+				delete(s.breaks, "adapt")
+				if held := s.installed(); held == nil || *held != named(want[CaddyfileName], want[SitesName]) {
+					t.Fatalf("says it holds %v, want %v", held, want)
 				}
 				if !maps.Equal(s.stands(), want) || s.running != runs {
 					t.Fatalf("holds %v and runs %v, want %v", s.stands(), s.running, want)
@@ -308,13 +330,66 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 	}
 }
 
+// named is what git names each of two files.
+func named(caddyfile, sites string) Files {
+	return pair{[]byte(caddyfile), []byte(sites)}.blobs()
+}
+
+// installed is the files routes says are installed.
+func (s *server) installed() *Files {
+	var answer struct {
+		Installed *Files `json:"installed"`
+	}
+	code, out, said := s.run("", OperationRoutes)
+	if err := json.Unmarshal([]byte(out), &answer); code != 0 || err != nil {
+		s.t.Fatalf("routes exits %d, printed %q (%v): %s", code, out, err, said)
+	}
+	return answer.Installed
+}
+
+// Files a run installed and never judged are told of by no reading and served
+// by no later run: the ones they replaced come back first.
+func TestFilesNobodyJudgedAreNotServed(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	want := s.stands()
+	replaced, _ := json.Marshal(pair{[]byte(reviewed), []byte(photos)})
+	s.write(CaddyfileName+".replaced", string(replaced))
+	s.write(SitesName, photos+notes)
+	s.running[1], s.sites, s.down, s.must = photos+notes, photos+notes, []string{"8080"}, "notes.example.com"
+	if held := s.installed(); held != nil {
+		t.Errorf("says it holds %v", held)
+	}
+	code, answer, said := s.apply(t.Context(), sitesRequest("", s.must))
+	if code != 0 || answer.Outcome != SitesRefused || !maps.Equal(s.stands(), want) || s.running[1] != photos {
+		t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
+	}
+	if held := s.installed(); held == nil || *held != named(reviewed, photos) {
+		t.Errorf("says it holds %v", held)
+	}
+}
+
+// A site's line takes a name and a port, and imports what stands above it, as
+// Caddy 2.11.9 adapts it.
+func TestASiteImportsWhatTakesItsNameAndPort(t *testing.T) {
+	t.Parallel()
+	const site = " {\n\t{args[0]} {\n\t\treverse_proxy 127.0.0.1:{args[1]}\n\t}\n}\n"
+	caddyfile := "{\n\tadmin off\n}\n(tailnet) {\n\trespond 403\n}\n(app)" + site + "(signed_in)" + site + "(Odd)" + site + "\nimport sites.caddy\n(home)" + site + "import home a.example.com 1\n"
+	if found := Snippets(caddyfile); !slices.Equal(found, []string{"app", "signed_in"}) {
+		t.Errorf("offers %v", found)
+	}
+	if found := Snippets(strings.ReplaceAll(caddyfile, "import sites.caddy", "")); len(found) != 0 {
+		t.Errorf("offers %v where nothing imports a site", found)
+	}
+}
+
 // A run stopped before Caddy took what it installed is finished by the next
 // one, and one stopped after is put back.
 func TestAStoppedRunLeavesNothingHalfDone(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	s.running[1] = notes
-	if code, answer, said := s.apply(t.Context(), sitesRequest("")); code != 0 || answer.Outcome != SitesApplied || s.running[1] != photos {
+	if code, answer, said := s.apply(t.Context(), sitesRequest("", "")); code != 0 || answer.Outcome != SitesApplied || s.running[1] != photos {
 		t.Errorf("exit %d, answered %+v and runs %v: %s", code, answer, s.running, said)
 	}
 
@@ -323,7 +398,7 @@ func TestAStoppedRunLeavesNothingHalfDone(t *testing.T) {
 	want := s.stands()
 	ctx, stop := context.WithCancel(t.Context())
 	s.loaded = stop
-	if code, answer, said := s.apply(ctx, sitesRequest(blob([]byte(newer)))); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [2]string{reviewed, photos} {
+	if code, answer, said := s.apply(ctx, sitesRequest(blob([]byte(newer)), "")); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [2]string{reviewed, photos} {
 		t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
 	}
 }
@@ -338,9 +413,9 @@ func TestARunThatReachesNoRulingTouchesNothing(t *testing.T) {
 		says   string
 		asks   bool
 	}{
-		"a source others may write": {func(s *server) { _ = os.Chmod(s.SourceFile, 0o666) }, sitesRequest(""), "names no repository", false},
+		"a source others may write": {func(s *server) { _ = os.Chmod(s.SourceFile, 0o666) }, sitesRequest("", ""), "names no repository", false},
 		"a request that names one":  {nil, `{"token":"` + sitesToken + `","repository":"example/other"}`, "Refusing", false},
-		"a file that moved":         {func(s *server) { s.status = http.StatusFound }, sitesRequest(""), "GitHub answered 302", true},
+		"a file that moved":         {func(s *server) { s.status = http.StatusFound }, sitesRequest("", ""), "GitHub answered 302", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -350,8 +425,12 @@ func TestARunThatReachesNoRulingTouchesNothing(t *testing.T) {
 				c.change(s)
 			}
 			want := s.stands()
-			code, _, said := s.apply(t.Context(), c.stdin)
-			if code == 0 || !strings.Contains(said, c.says) || !maps.Equal(s.stands(), want) || len(s.host.Lines()) != 0 || (len(s.asked) != 0) != c.asks {
+			code, answer, said := s.apply(t.Context(), c.stdin)
+			if code == 0 && answer.Outcome == SitesFailed {
+				said = answer.Fault.Said
+			}
+			if (code == 0) != (answer.Outcome == SitesFailed) || !strings.Contains(said, c.says) || !maps.Equal(s.stands(), want) ||
+				slices.ContainsFunc(s.host.Lines(), func(line string) bool { return line != asksState }) || (len(s.asked) != 0) != c.asks {
 				t.Errorf("exit %d, asked %v and ran %v: %s", code, s.asked, s.host.Lines(), said)
 			}
 		})

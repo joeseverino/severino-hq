@@ -149,7 +149,7 @@ def _identifiers() -> dict[str, DataTable]:
     access = table(
         "Example access",
         (
-            "Access list",
+            "Rule",
             Field("Admits by", drop=3),
             Field("Addresses", drop=2),
             Field("Logins", drop=1),

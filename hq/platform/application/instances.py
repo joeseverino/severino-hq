@@ -358,7 +358,7 @@ def row(instance: Instance) -> Finding | None:
         crossed=Level(Tone.SERIOUS if lines.failed else Tone.ATTENTION),
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
-        steps=spec.offered(instance.key),
+        steps=spec.offered(instance.key, instance.row),
         primary=spec.opens(instance.row),
         since=lines.step.standing.since,
         instance=instance.name,

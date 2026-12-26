@@ -3,14 +3,12 @@ package providers
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/api"
-	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -50,7 +48,7 @@ func isProviderError(err error) bool {
 
 // servedTLS reads what each of consumers serves. Where none could be read, the
 // status says only that.
-func (r *Registry) servedTLS(ctx context.Context, consumers []runtime.TLSConsumer) (*runtime.TLSCertificateStatus, error) {
+func (r *Registry) servedTLS(ctx context.Context, consumers []runtime.TLSConsumer) *runtime.TLSCertificateStatus {
 	observations := []tlsReading{}
 	unreachable := []runtime.TLSUnreachable{}
 	for _, consumer := range consumers {
@@ -58,12 +56,9 @@ func (r *Registry) servedTLS(ctx context.Context, consumers []runtime.TLSConsume
 		observations = append(observations, read...)
 		unreachable = append(unreachable, missed...)
 	}
-	if len(observations)+len(unreachable) == 0 {
-		return nil, &ProviderError{Message: "no domains to verify TLS on were set"}
-	}
 	status := &runtime.TLSCertificateStatus{VerifiedDomains: []string{}, Consumers: []runtime.TLSObservation{}, UnreachableConsumers: unreachable}
 	if len(observations) == 0 {
-		return status, nil
+		return status
 	}
 	soonest, newest := observations[0], observations[0]
 	for _, item := range observations {
@@ -79,7 +74,7 @@ func (r *Registry) servedTLS(ctx context.Context, consumers []runtime.TLSConsume
 	slices.Sort(status.VerifiedDomains)
 	describe(status, newest)
 	status.NotAfter = soonest.NotAfter
-	return status, nil
+	return status
 }
 
 // describe says of a status which certificate it is about.
@@ -152,58 +147,29 @@ func unserved(consumers []runtime.TLSConsumer, status *runtime.TLSCertificateSta
 	return found
 }
 
-// verifyTLSDeployment reads each consumer until it serves the certificate
-// installed. One waiting for its Caddy to run serves nothing to read, so it is
-// left out, and where all wait the status describes what was installed.
-func (r *Registry) verifyTLSDeployment(ctx context.Context, spec runtime.TLSCertificateSpec, fullchain []byte, expected string, waiting []string) (*runtime.TLSCertificateStatus, error) {
-	timeout, interval, err := tlsVerificationPolicy(ctx)
-	if err != nil {
-		return nil, err
-	}
-	running := slices.DeleteFunc(slices.Clone(spec.Consumers), func(consumer runtime.TLSConsumer) bool { return slices.Contains(waiting, consumer.Name) })
-	if len(running) == 0 {
-		leaf, err := edge.FirstCertificate(fullchain)
-		if err != nil {
-			return nil, err
-		}
-		status := &runtime.TLSCertificateStatus{VerifiedDomains: []string{}, Consumers: []runtime.TLSObservation{}, UnreachableConsumers: []runtime.TLSUnreachable{}}
-		describe(status, readingOf("", leaf))
-		return status, nil
-	}
+// awaitServed reads each of consumers until it serves the certificate it was
+// given, and is what is wrong with each that does not in time, with the last reading.
+func (r *Registry) awaitServed(ctx context.Context, consumers []runtime.TLSConsumer, expected string, timeout, interval time.Duration) (map[string][]string, *runtime.TLSCertificateStatus, error) {
 	deadline := time.Now().Add(timeout)
 	for {
-		status, err := r.servedTLS(ctx, running)
-		if err != nil {
-			return nil, err
-		}
-		failing := unserved(running, status, expected)
-		if len(failing) == 0 {
-			return status, nil
-		}
-		if !time.Now().Before(deadline) {
-			evidence := runtime.TLSVerificationEvidence{ExpectedFingerprintSha256: expected, Consumers: []runtime.TLSVerificationEvidenceServedInstead{}}
-			for _, item := range status.Consumers {
-				matches := item.FingerprintSha256 == expected
-				evidence.Consumers = append(evidence.Consumers, runtime.TLSVerificationEvidenceServedInstead{Consumer: item.Consumer, Kind: item.ConsumerKind, Domain: item.Domain, FingerprintSha256: item.FingerprintSha256, MatchesExpected: matches})
-			}
-			consumers := make([]string, 0, len(failing))
-			for consumer := range failing {
-				consumers = append(consumers, consumer)
-			}
-			slices.Sort(consumers)
-			details := []string{}
-			for _, consumer := range consumers {
-				details = append(details, failing[consumer]...)
-			}
-			return nil, &ProviderError{
-				Message: fmt.Sprintf("%d of %d services did not start serving the certificate within %ds: %s", len(failing), len(running), int(timeout.Seconds()), strings.Join(details, "; ")),
-				Status:  evidence,
-			}
+		status := r.servedTLS(ctx, consumers)
+		failing := unserved(consumers, status, expected)
+		if len(failing) == 0 || !time.Now().Before(deadline) {
+			return failing, status, nil
 		}
 		if err := clock.Sleep(ctx, interval); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
+}
+
+// servedInstead is a reading as a failed deploy reports it.
+func servedInstead(status *runtime.TLSCertificateStatus, expected string) runtime.TLSVerificationEvidence {
+	evidence := runtime.TLSVerificationEvidence{ExpectedFingerprintSha256: expected, Consumers: []runtime.TLSVerificationEvidenceServedInstead{}}
+	for _, item := range status.Consumers {
+		evidence.Consumers = append(evidence.Consumers, runtime.TLSVerificationEvidenceServedInstead{Consumer: item.Consumer, Kind: item.ConsumerKind, Domain: item.Domain, FingerprintSha256: item.FingerprintSha256, MatchesExpected: item.FingerprintSha256 == expected})
+	}
+	return evidence
 }
 
 // matchEvidence states the expected fingerprint beside every observation.

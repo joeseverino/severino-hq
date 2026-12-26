@@ -92,7 +92,10 @@ type S3Bucket struct {
 
 // SSHTransport The settings a connection of the ssh_transport shape arrives with.
 type SSHTransport struct {
-	Host    string `json:"host" setting:"HOST"`
+	// Host The machine's address, or a name the controller's machine resolves.
+	Host string `json:"host" setting:"HOST"`
+
+	// HostKey The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says.
 	HostKey string `json:"host_key" setting:"HOST_KEY"`
 
 	// Identity The ID or title of the SSH key item to sign in with, never the key itself.
@@ -100,12 +103,18 @@ type SSHTransport struct {
 
 	// Machine The machine a runner transport reaches, by its name in HQ.
 	Machine string `json:"machine,omitempty" setting:"MACHINE"`
-	Port    string `json:"port" setting:"PORT"`
+
+	// Port The port its SSH answers on, such as 22.
+	Port string `json:"port" setting:"PORT"`
 
 	// Profile The privilege profile a runner transport's login is: read, or a procedure's privilege.
 	Profile string `json:"profile,omitempty" setting:"PROFILE"`
-	Role    string `json:"role,omitempty" setting:"ROLE"`
-	User    string `json:"user" setting:"USER"`
+
+	// Role What HQ does there: caddy on a server whose Caddy HQ manages, which needs manages set too, or runner for a login playbooks run through.
+	Role string `json:"role,omitempty" setting:"ROLE"`
+
+	// User The account to sign in as: hq-controller on a server HQ gives certificates and sites.
+	User string `json:"user" setting:"USER"`
 }
 
 // ServiceAccount The settings a connection of the service_account shape arrives with.

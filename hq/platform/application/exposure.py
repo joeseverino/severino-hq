@@ -221,7 +221,7 @@ def public_name(route: Route) -> bool:
 def route_reach(route: Route) -> Reach:
     """Who this route admits a request from: the internet, or the widest
     private network its answers are on, narrowed by any proxy on the way
-    whose access list admits less. It never names a wider audience than the
+    that lets in less. It never names a wider audience than the
     proxy admits."""
 
     found = _answer_reach(route)

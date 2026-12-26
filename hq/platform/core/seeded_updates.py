@@ -158,22 +158,14 @@ def fixing(at: str) -> Callable[[Any], None]:
     return seed
 
 
-def publishing(at: str) -> Callable[[Any], None]:
-    """A site published and left as ``at`` says (``site_steps.publishing``), each step as long as one takes."""
+def site_left(at: str) -> Callable[[Any], None]:
+    """A minute ago, as ``at`` says, each step as long as one takes: a site published
+    (``site_steps.publishing``), or the edge machine behind its folder in git (``site_steps.stands``)."""
 
     def seed(owner: AbstractBaseUser) -> None:
+        steps = site_steps.stands if at in site_steps.STANDS else site_steps.publishing
         with frozen(timezone.now() - timedelta(minutes=1)) as clock:
-            site_steps.publishing(owner, at, passes=clock.shift)
-
-    return seed
-
-
-def server_stands(at: str) -> Callable[[Any], None]:
-    """The edge machine left behind its folder in git as ``at`` says (``site_steps.stands``)."""
-
-    def seed(owner: AbstractBaseUser) -> None:
-        with frozen(timezone.now() - timedelta(minutes=1)) as clock:
-            site_steps.stands(owner, at, passes=clock.shift)
+            steps(owner, at, passes=clock.shift)
 
     return seed
 

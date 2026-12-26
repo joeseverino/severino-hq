@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/api"
@@ -27,11 +28,17 @@ const (
 	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the server reports only the certificate it loads from a file"
 )
 
-// caddyConfig is the part of a receiver's routes answer a reading needs:
-// whether Caddy runs, and its JSON config, which is there while it does.
+// receiverNeeded is edge.Needed as a number to compare one with.
+var receiverNeeded, _ = strconv.Atoi(edge.Needed)
+
+// caddyConfig is the part of a receiver's routes answer a reading needs: its
+// version, whether Caddy runs, the files installed, and Caddy's JSON config,
+// which is there while it does.
 type caddyConfig struct {
-	Running *bool `json:"running"`
-	Apps    struct {
+	Version   string              `json:"version"`
+	Running   *bool               `json:"running"`
+	Installed *runtime.CaddyFiles `json:"installed"`
+	Apps      struct {
 		HTTP struct {
 			Servers map[string]caddyServer `json:"servers"`
 		} `json:"http"`
@@ -51,6 +58,7 @@ type caddyServer struct {
 type caddyRoute struct {
 	Match  []caddyMatch   `json:"match"`
 	Handle []caddyHandler `json:"handle"`
+	Group  string         `json:"group"`
 }
 
 // caddyHandler is one handler module. A subroute nests routes; a reverse
@@ -81,7 +89,36 @@ type caddyLoadedFile struct {
 
 func (r *Registry) admitCaddy() {
 	read(r, runtime.ResourceKindCaddyRoute, r.caddyRoutes)
+	read(r, runtime.ResourceKindCaddyServer, r.caddyServers)
 	act(r, runtime.ActionCaddyRoutePublish, r.caddyPublish)
+}
+
+// caddyConfig is what the receiver on ref's host answers routes, once a sweep.
+func (r *Registry) caddyConfig(ctx context.Context, ref string) (caddyConfig, error) {
+	return cached(ctx, "caddy routes "+ref, func() (config caddyConfig, err error) {
+		payload, err := r.Commands.SSH(ctx, ref, edge.OperationRoutes, nil)
+		if err != nil {
+			return config, err
+		}
+		if err = json.Unmarshal(payload, &config); err != nil {
+			r.Commands.record("SSH "+edge.OperationRoutes+" for "+ref, ref, "config did not decode")
+			err = &ProviderError{Message: "Caddy's config did not decode", Err: err}
+		}
+		return config, err
+	})
+}
+
+// caddyServers is one record for each server whose Caddy HQ manages. One whose
+// receiver is older than this controller needs says so, and that is what to do.
+func (r *Registry) caddyServers(ctx context.Context) ([]runtime.CaddyServerRecord, error) {
+	return eachConnection(ctx, r.Supplied.RoleRefs(caddyRole), oneRecord(ctx, func(ctx context.Context, ref string) (runtime.CaddyServerRecord, error) {
+		config, err := r.caddyConfig(ctx, ref)
+		record := runtime.CaddyServerRecord{ConnectionRef: ref, Running: config.Running == nil || *config.Running, Installed: config.Installed}
+		if runs, _ := strconv.Atoi(config.Version); runs < receiverNeeded {
+			record.Outdated = "Its receiver is older than HQ needs: " + edge.Redeploy
+		}
+		return record, err
+	}))
 }
 
 // caddyRoutes reads the SSH connections declared as Caddy hosts. Only while no
@@ -96,22 +133,18 @@ func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord,
 		refs = r.Supplied.SSHRefs()
 	}
 	return eachConnection(ctx, refs, func(ref string) ([]runtime.CaddyRouteRecord, error) {
-		payload, err := r.Commands.SSH(ctx, ref, edge.OperationRoutes, nil)
+		config, err := r.caddyConfig(ctx, ref)
 		if err != nil {
 			if !declared {
 				err = nil
 			}
 			return nil, err
 		}
-		var config caddyConfig
-		if err := json.Unmarshal(payload, &config); err != nil {
-			r.Commands.record("SSH "+edge.OperationRoutes+" for "+ref, ref, "config did not decode")
-			return nil, &ProviderError{Message: "Caddy's config did not decode", Err: err}
-		}
-		// Refused, so the routes read before are kept and said as last read: a
-		// stopped Caddy is no server with none.
+		// Not offered now, which is no failed read: a stopped Caddy is no server
+		// with none, so the routes read before are kept and said as last read.
 		if config.Running != nil && !*config.Running {
-			return nil, &ProviderError{Message: "Caddy is not running"}
+			refuse(ctx, runtime.PartWhole, ref, "", &ProviderError{Message: "Caddy is not running", Failure: runtime.FailureClassUnoffered})
+			return nil, nil
 		}
 		certificates, unread := r.caddyServed(ctx, ref, config)
 		routes := caddyRouteRecords(config, ref)

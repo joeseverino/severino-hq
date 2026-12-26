@@ -104,8 +104,8 @@ def _rewrite(key, domain):
     return _healthy(key, "adguard.rewrite", {"domain": domain, "answer": ADDRESS})
 
 
-def _route(domain, forward_host, port):
-    return {"connection_ref": EDGE_MACHINE, "domain": domain, "upstream": f"{forward_host}:{port}"}
+def _route(domain, host, port):
+    return {"connection_ref": EDGE_MACHINE, "domain": domain, "upstream": f"{host}:{port}"}
 
 
 def _beside(kind, *records):
@@ -575,7 +575,7 @@ def _operations():
 
     for index, (state, message) in enumerate(
         (
-            ("succeeded", f"Applied the forward host {ADDRESS} to {_hostname(HOSTNAMES - 1)} and read it back"),
+            ("succeeded", f"Applied the upstream {ADDRESS} to {_hostname(HOSTNAMES - 1)} and read it back"),
             ("failed", "The DNS server refused the change: the name given is one it already answers"),
             ("succeeded", "Reconciled with nothing to change"),
         )
@@ -765,12 +765,12 @@ def _audit_trail(owner):
     )
     operation = "an-example-operation-0123456789abcdef"
     # Two entries of one field, each known by its path.
-    root, api = {"path": "/", "allowed_sources": ["group:example"]}, {"path": "/api", "forward_host": ""}
-    moved = [{**root, "allowed_sources": ["group:example", "group:elsewhere"]}, {**api, "forward_host": "203.0.113.30"}]
+    root, api = {"path": "/", "allowed_sources": ["group:example"]}, {"path": "/api", "address": ""}
+    moved = [{**root, "allowed_sources": ["group:example", "group:elsewhere"]}, {**api, "address": "203.0.113.30"}]
     for index in range(3):
         logged(
             AuditLog.Action.UPDATED,
-            f"Changed the forward host of {_hostname(index)} to {ADDRESS}",
+            f"Changed the upstream of {_hostname(index)} to {ADDRESS}",
             object_id=f"another-{index}",
             object_repr=_hostname(index),
             operation_id=operation,
@@ -787,9 +787,9 @@ def _audit_trail(owner):
                 "names": [[_hostname(0)], [_hostname(0), _hostname(1)]],
                 "certificate": ["an-example-wildcard-certificate", "an-example-certificate-with-a-long-name"],
                 # A record field, as each value in it that moved, by where it is, as the log writes it.
-                "locations": {
+                "paths": {
                     row.label: [row.before, row.after]
-                    for row in changed_words({"locations": [root, api]}, {"locations": moved})
+                    for row in changed_words({"paths": [root, api]}, {"paths": moved})
                 },
             },
             "requested_from": SERVICE,

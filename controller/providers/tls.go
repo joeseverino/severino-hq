@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/edge"
@@ -98,8 +99,8 @@ func (r *Registry) cpanelSitesFor(ctx context.Context, consumer runtime.TLSConsu
 // heldPair is a certificate chain and its key.
 type heldPair struct{ fullchain, privateKey []byte }
 
-// placement is what one consumer needs of a deploy, read before a certificate
-// is requested or any consumer is touched.
+// placement is one consumer of a deploy: what it held before a certificate is
+// requested or any consumer is touched, then what became of it.
 type placement struct {
 	runtime.TLSConsumer
 	// sites is where on a cPanel account the certificate goes.
@@ -110,40 +111,55 @@ type placement struct {
 	// previous is that certificate, what the consumer is put back to; nil
 	// where HQ can read no key for it.
 	previous *heldPair
+	// waits is that it holds the certificate and its Caddy is not running.
+	waits bool
+	// failed is why it does not have the certificate, and missed that it
+	// could not be asked what it holds.
+	failed error
+	missed *runtime.TLSUnreachable
 }
 
-// placements reads each consumer as it stands. A Caddy server is put back to
-// the pair it held itself. A cPanel account gives no key back, so it is put
-// back only to a pair one of the servers held and it was serving.
-func (r *Registry) placements(ctx context.Context, consumers []runtime.TLSConsumer) ([]placement, error) {
+// placements reads each consumer as it stands, one that cannot be read never
+// keeping the certificate from another. A Caddy server is put back to the pair
+// it held itself. A cPanel account gives no key back, so it is put back only
+// to a pair one of the servers held and it was serving.
+func (r *Registry) placements(ctx context.Context, consumers []runtime.TLSConsumer) []placement {
 	placed := make([]placement, 0, len(consumers))
 	pairs := map[string]*heldPair{}
 	for _, consumer := range consumers {
 		at := placement{TLSConsumer: consumer}
-		var err error
 		switch consumer.Kind {
 		case runtime.TLSConsumerKindCaddy:
-			if at.previous, at.holds, err = r.caddySnapshot(ctx, consumer); at.previous != nil {
-				pairs[at.holds] = at.previous
+			var err error
+			if at.previous, at.holds, err = r.caddySnapshot(ctx, consumer); err != nil {
+				r.unasked(&at, err)
 			}
+			pairs[at.holds] = at.previous
 		case runtime.TLSConsumerKindCPanel:
-			if at.sites, err = r.cpanelSitesFor(ctx, consumer); err == nil {
+			if at.sites, at.failed = r.cpanelSitesFor(ctx, consumer); at.failed == nil {
 				at.holds = r.servedAlike(ctx, consumer)
 			}
-		}
-		if err != nil {
-			return nil, err
 		}
 		placed = append(placed, at)
 	}
 	for i := range placed {
 		placed[i].previous = pairs[placed[i].holds]
 	}
-	return placed, nil
+	return placed
 }
 
-// caddySnapshot is the pair a Caddy server holds and its fingerprint, or nil
-// where it holds none.
+// unasked records that a Caddy server did not say what it holds.
+func (r *Registry) unasked(at *placement, err error) {
+	at.failed = fmt.Errorf("%s could not be asked: %w", at.Name, err)
+	at.missed = &runtime.TLSUnreachable{Consumer: at.Name, Reason: err.Error()}
+	if target, err := r.Supplied.SSH(at.ConnectionRef); err == nil {
+		at.missed.Endpoint, at.missed.Port = target.Host, strconv.Itoa(target.Port)
+	}
+}
+
+// caddySnapshot is the pair a Caddy server holds and its fingerprint. A chain
+// and key that are no pair, as a power loss between their two renames leaves
+// them, are none: a delivery repairs them.
 func (r *Registry) caddySnapshot(ctx context.Context, caddy runtime.TLSConsumer) (*heldPair, string, error) {
 	payload, err := r.Commands.SSH(ctx, caddy.ConnectionRef, edge.OperationSnapshot, nil)
 	if err != nil || len(payload) == 0 {
@@ -154,7 +170,32 @@ func (r *Registry) caddySnapshot(ctx context.Context, caddy runtime.TLSConsumer)
 		return nil, "", err
 	}
 	fingerprint, err := validateCertificate(fullchain, privateKey, nil)
-	return &heldPair{fullchain, privateKey}, fingerprint, err
+	if err != nil {
+		return nil, "", nil
+	}
+	return &heldPair{fullchain, privateKey}, fingerprint, nil
+}
+
+// caddyLags is whether a Caddy server that holds the certificate runs and
+// serves another, which installing it again reloads. Whatever answers at the
+// names of one that is not running is not that Caddy, so it waits.
+func (r *Registry) caddyLags(ctx context.Context, at *placement, expected string) bool {
+	only := []runtime.TLSConsumer{at.TLSConsumer}
+	status := r.servedTLS(ctx, only)
+	if len(unserved(only, status, expected)) == 0 {
+		return false
+	}
+	var caddy edge.Caddy
+	raw, err := r.Commands.SSH(ctx, at.ConnectionRef, edge.OperationPreflight, nil)
+	if err == nil {
+		err = json.Unmarshal(raw, &caddy)
+	}
+	if err != nil {
+		r.unasked(at, err)
+		return false
+	}
+	at.waits = !caddy.Running
+	return caddy.Running && slices.ContainsFunc(status.Consumers, func(item runtime.TLSObservation) bool { return item.FingerprintSha256 != expected })
 }
 
 // servedAlike is the fingerprint of the one certificate a consumer serves at
@@ -206,118 +247,161 @@ func (r *Registry) install(ctx context.Context, at placement, pair heldPair) (bo
 	return true, err
 }
 
-// putBack returns each consumer to the pair it held, whatever the others
-// answer, and is what became of them.
-func (r *Registry) putBack(ctx context.Context, placed []placement) string {
-	failed, kept := []string{}, []string{}
-	for _, at := range placed {
-		if at.previous == nil {
-			kept = append(kept, at.Name)
-		} else if _, err := r.install(ctx, at, *at.previous); err != nil {
-			failed = append(failed, fmt.Sprintf("%s: %v", at.Name, err))
-		}
+// putBack returns a consumer to the pair it held, and is why it does not have
+// the certificate.
+func (r *Registry) putBack(ctx context.Context, at placement, cause error) *ProviderError {
+	said := "the certificate it held was put back"
+	if at.previous == nil {
+		said = "HQ held no earlier certificate to put back"
+	} else if _, err := r.install(ctx, at, *at.previous); err != nil {
+		said = fmt.Sprintf("the certificate it held could not be put back (%v)", err)
 	}
-	said := "rollback succeeded"
-	if len(failed) > 0 {
-		said = "rollback also failed (" + strings.Join(failed, "; ") + ")"
-	}
-	if len(kept) > 0 {
-		said += "; HQ held no earlier certificate to put back on " + strings.Join(kept, ", ")
-	}
-	return said
-}
-
-// deployTransaction installs a certificate on each consumer, proves each one
-// that is running serves it, and puts back what they held if either fails.
-func (r *Registry) deployTransaction(ctx context.Context, spec runtime.TLSCertificateSpec, pair heldPair, placed []placement, source, reason, message string) (Result, error) {
-	expected, err := validateCertificate(pair.fullchain, pair.privateKey, spec.Domains)
-	if err != nil {
-		return Result{}, err
-	}
-	waiting := []string{}
-	sites := map[string][]string{}
-	for i, at := range placed {
-		running, err := r.install(ctx, at, pair)
-		if err != nil {
-			failure := fmt.Errorf("deploy to %s (%s): %w", at.Name, at.Kind, err)
-			return Result{}, &ProviderError{Message: "certificate deployment failed, " + r.putBack(ctx, placed[:i+1]), Err: failure}
-		}
-		if !running {
-			waiting = append(waiting, at.Name)
-		}
-		if at.sites != nil {
-			sites[at.Name] = at.sites
-		}
-	}
-	status, err := r.verifyTLSDeployment(ctx, spec, pair.fullchain, expected, waiting)
-	if err != nil {
-		failure, ok := errors.AsType[*ProviderError](err)
-		if !ok {
-			return Result{}, err
-		}
-		return Result{}, &ProviderError{Message: "certificate deployment failed, " + r.putBack(ctx, placed), Err: err, Status: failure.Status}
-	}
-	matchEvidence(status, expected)
-	status.CpanelSites, status.NotRunning = sites, waiting
-	status.ArtifactSource = source
-	status.RenewedFingerprintSha256 = expected
-	detail := servedEverywhere
-	if len(waiting) > 0 {
-		detail = "Installed. Caddy is not running on " + strings.Join(waiting, ", ") + ", so nothing is served there yet."
-		message = detail
-	}
-	return result(true, status, reason, detail, message), nil
+	return &ProviderError{Message: "not installed on " + at.Name + ", " + said, Err: cause}
 }
 
 const servedEverywhere = "Every site is serving this certificate."
 
-// reconcileTLS installs the saved certificate again wherever it is not served.
+// deliver installs a certificate on each consumer that lacks it and proves
+// each one that is running serves it. A consumer that fails is put back to
+// what it held and named in the status, and the others keep the certificate.
+// Where none has it, the deploy failed.
+func (r *Registry) deliver(ctx context.Context, spec runtime.TLSCertificateSpec, pair heldPair, placed []placement, source, reason, message string) (Result, error) {
+	timeout, interval, err := tlsVerificationPolicy(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	expected, err := validateCertificate(pair.fullchain, pair.privateKey, spec.Domains)
+	if err != nil {
+		return Result{}, err
+	}
+	changed, given := false, []runtime.TLSConsumer{}
+	for i := range placed {
+		at := &placed[i]
+		if at.failed != nil || at.holds == expected && (at.Kind != runtime.TLSConsumerKindCaddy || !r.caddyLags(ctx, at, expected)) {
+			continue
+		}
+		running, err := r.install(ctx, *at, pair)
+		switch {
+		case err != nil:
+			at.failed = r.putBack(ctx, *at, err)
+			continue
+		case running:
+			given = append(given, at.TLSConsumer)
+		default:
+			at.waits = true
+		}
+		changed = true
+	}
+	failing, seen, err := r.awaitServed(ctx, given, expected, timeout, interval)
+	if err != nil {
+		return Result{}, err
+	}
+	standing, waiting, missed := []runtime.TLSConsumer{}, []string{}, []runtime.TLSUnreachable{}
+	lacking, sites := []string{}, map[string][]string{}
+	for i := range placed {
+		at := &placed[i]
+		if said := failing[at.Name]; said != nil {
+			failed := r.putBack(ctx, *at, &ProviderError{Message: fmt.Sprintf("not served within %ds: %s", int(timeout.Seconds()), strings.Join(said, "; "))})
+			failed.Status = servedInstead(seen, expected)
+			at.failed = failed
+		}
+		switch {
+		case at.failed != nil:
+			lacking = append(lacking, at.failed.Error())
+		case at.waits:
+			waiting = append(waiting, at.Name)
+		case at.sites != nil:
+			sites[at.Name] = at.sites
+		}
+		if at.missed != nil {
+			missed = append(missed, *at.missed)
+		}
+		if !at.waits {
+			standing = append(standing, at.TLSConsumer)
+		}
+	}
+	if err := nowhere(placed); err != nil {
+		return Result{}, err
+	}
+	status := r.servedTLS(ctx, standing)
+	if len(status.Consumers) == 0 {
+		leaf, err := edge.FirstCertificate(pair.fullchain)
+		if err != nil {
+			return Result{}, err
+		}
+		describe(status, readingOf("", leaf))
+	}
+	kept := unserved(standing, status, expected)
+	for _, at := range placed {
+		if at.failed == nil {
+			lacking = append(lacking, kept[at.Name]...)
+		}
+	}
+	matchEvidence(status, expected)
+	status.UnreachableConsumers = append(status.UnreachableConsumers, missed...)
+	status.CpanelSites, status.NotRunning, status.ArtifactSource = sites, waiting, source
+	if changed {
+		status.RenewedFingerprintSha256 = expected
+	}
+	switch {
+	case len(lacking) > 0:
+		detail := "Not in place everywhere: " + strings.Join(lacking, "; ")
+		return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "NotEverywhere", detail)}, Message: detail}, nil
+	case len(waiting) > 0:
+		detail := "Installed. Caddy is not running on " + strings.Join(waiting, ", ") + ", so nothing is served there yet."
+		return result(changed, status, reason, detail, detail), nil
+	case !changed:
+		return result(false, status, "Verified", servedEverywhere, "Every site already serves this certificate."), nil
+	}
+	return result(true, status, reason, servedEverywhere, message), nil
+}
+
+// nowhere is the failure of a certificate no consumer can have: that of its
+// one consumer, or of all of them, and nil where one can.
+func nowhere(placed []placement) error {
+	failures := []error{}
+	for _, at := range placed {
+		if at.failed == nil {
+			return nil
+		}
+		failures = append(failures, at.failed)
+	}
+	if len(failures) == 1 {
+		return failures[0]
+	}
+	return &ProviderError{Message: "no server has the certificate", Err: errors.Join(failures...)}
+}
+
+// savedCertificate is the source of a certificate that was not issued again.
+const savedCertificate = "existing_lineage"
+
+// reconcileTLS installs the saved certificate wherever it is missing.
 func (r *Registry) reconcileTLS(ctx context.Context, spec runtime.TLSCertificateSpec) (Result, error) {
 	fullchain, privateKey, err := r.lineage(spec)
 	if err != nil {
 		return Result{}, err
 	}
-	expected, err := validateCertificate(fullchain, privateKey, spec.Domains)
-	if err != nil {
-		return Result{}, err
-	}
-	observed, err := r.servedTLS(ctx, spec.Consumers)
-	if err != nil {
-		return Result{}, err
-	}
-	failing := unserved(spec.Consumers, observed, expected)
-	if len(failing) == 0 {
-		matchEvidence(observed, expected)
-		observed.ArtifactSource = "existing_lineage"
-		return result(false, observed, "Verified", servedEverywhere, "Every site already serves this certificate."), nil
-	}
-	placed, err := r.placements(ctx, slices.DeleteFunc(slices.Clone(spec.Consumers), func(consumer runtime.TLSConsumer) bool {
-		return failing[consumer.Name] == nil
-	}))
-	if err != nil {
-		return Result{}, err
-	}
-	return r.deployTransaction(ctx, spec, heldPair{fullchain, privateKey}, placed, "existing_lineage", "Reconciled", "Installed again where it was not served, and checked. No new certificate was needed.")
+	return r.deliver(ctx, spec, heldPair{fullchain, privateKey}, r.placements(ctx, spec.Consumers), savedCertificate, "Reconciled", "Installed where it was missing, and checked. No new certificate was needed.")
 }
 
 func (r *Registry) renewTLS(ctx context.Context, spec runtime.TLSCertificateSpec) (Result, error) {
-	// Before the CA is asked for anything: a target that cannot be satisfied costs nothing.
-	placed, err := r.placements(ctx, spec.Consumers)
-	if err != nil {
+	// Before the CA is asked for anything: a certificate nothing can take costs nothing.
+	placed := r.placements(ctx, spec.Consumers)
+	if err := nowhere(placed); err != nil {
 		return Result{}, err
 	}
 	pair, err := r.resumableLineage(spec, placed)
 	if err != nil {
 		return Result{}, err
 	}
-	source := "existing_lineage"
+	source := savedCertificate
 	if pair == nil {
 		if pair, err = r.issueCertificate(ctx, spec); err != nil {
 			return Result{}, err
 		}
 		source = "new_issuance"
 	}
-	return r.deployTransaction(ctx, spec, *pair, placed, source, "Renewed", "Certificate renewed, deployed, and verified.")
+	return r.deliver(ctx, spec, *pair, placed, source, "Renewed", "Certificate renewed, deployed, and verified.")
 }
 
 // publishTLSFacts records the reading wherever the certificate says to. It can

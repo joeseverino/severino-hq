@@ -1,21 +1,29 @@
 """The servers whose Caddy takes its sites from a repository, and how each
 stands to it. A folder named for the machine (``front-door/<machine>/``) says
-what a server is to serve, and the server says what it serves as it loads that
-(``CaddyPublishStatus.served``). HQ compares the two (``Behind``) and keeps no
+what a server is to serve, and its receiver says what it holds, each file by
+the name git gives its content. HQ compares the two (``Behind``) and keeps no
 copy of a site; a change to one is its line in that folder (``site_publish``)."""
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum, auto
 
-from django.db.models import QuerySet
+from django.db.models import Exists, OuterRef, QuerySet
 
-from hq.domains.control_plane.models import UNENDED, OperationRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest, OperationState
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations.adguard import RewriteRecord
-from hq.domains.control_plane.observations.caddy import CaddyRouteRecord, CaddySite
+from hq.domains.control_plane.observations.caddy import (
+    SERVER_KIND,
+    CaddyFault,
+    CaddyFiles,
+    CaddyRouteRecord,
+    CaddyServerRecord,
+    CaddySite,
+)
 from hq.domains.control_plane.provider_adapters.adguard import DEFINITION as REWRITE
-from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND, CaddyPublishStatus, CaddyServed
+from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND, CaddyPublishStatus
 from hq.platform.core.network import host_of
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 
@@ -24,12 +32,12 @@ from .projection import projected
 lazy from .automation_verdict import changes_its_machines
 lazy from .connections.rows import connection_rows
 lazy from .dependency_updates import owners
-lazy from .facts import records_of
+lazy from .facts import last_held, records_of, snapshots_of
 lazy from .github_estate import repositories
 lazy from .github_public import repository_key
 lazy from .infrastructure import enabled_resources
 lazy from .locate import machines_index
-lazy from .reading_due import RETRY_LATEST, RETRY_SOONEST, waited
+lazy from .reading_due import RETRY_SOONEST, waited
 
 # What a publish acts on, by its kind.
 ROUTE_KIND = CADDY_ROUTE_KIND
@@ -61,13 +69,17 @@ class SiteServer:
     name: str
     connection_ref: str
     repository: str
-    # Its folder as git names it, and when HQ read that.
-    tree: str
-    read_at: datetime | None
+    # Its two files as git holds them, and when HQ read that.
+    files: CaddyFiles
+    files_at: datetime | None
     snippets: tuple[str, ...]
     sites: tuple[CaddySite, ...]
-    # Why its files could not be read, "" where they were.
-    problem: str = ""
+    # Why its files could not be read; None where they were.
+    fault: CaddyFault | None
+    # What its receiver last said, when, and whether it answers now; None before it ever did.
+    caddy: CaddyServerRecord | None = None
+    caddy_at: datetime | None = None
+    answers: bool = False
 
     @property
     def file(self) -> str:
@@ -76,13 +88,24 @@ class SiteServer:
     def site(self, name: str) -> CaddySite | None:
         return next((site for site in self.sites if site["name"] == name), None)
 
-    def serves_apart(self, name: str) -> bool:
-        """Whether its Caddy serves ``name`` from the text a person reviews, which no line may name again."""
+    @property
+    def stopped(self) -> Reason | None:
+        """Why nothing asked of it now would be done, None where it may be."""
 
-        return self.site(name) is None and any(
-            record.connection_ref == self.connection_ref and normalized_hostname(record.domain) == name
-            for record in records_of(CaddyRouteRecord)
-        )
+        if self.fault is not None:
+            return Reason.UNREADABLE
+        if self.caddy is not None and self.caddy.outdated:
+            return Reason.OUTDATED
+        return Reason.NOT_RUNNING if self.caddy is not None and not self.caddy.running else None
+
+    def why(self, reason: Reason) -> str:
+        """What there is to say of ``reason``, one of ``stopped``'s."""
+
+        if reason is Reason.UNREADABLE and self.fault is not None:
+            return self.fault["said"]
+        if reason is Reason.OUTDATED and self.caddy is not None:
+            return self.caddy.outdated
+        return "Caddy is not running on this server"
 
 
 @projected
@@ -98,6 +121,7 @@ def site_servers() -> dict[str, SiteServer]:
         for row in connection_rows()
         if row.provider in LOGS_IN
     }
+    said = {record.connection_ref: (record, at) for at, record in last_held(CaddyServerRecord)}
     found: dict[str, SiteServer] = {}
     for repository, held in sorted(repositories().items()):
         if repository_key(repository) not in planned:
@@ -106,15 +130,20 @@ def site_servers() -> dict[str, SiteServer]:
             name = folder["server"]
             if name not in through or name in found:
                 continue
+            ref = through[name]
+            caddy, caddy_at = said.get(ref, (None, None))
             found[name] = SiteServer(
                 name,
-                through[name],
+                ref,
                 repository,
-                folder["tree"],
+                folder["files"],
                 held.record.read_at,
                 tuple(folder["snippets"]),
                 tuple(folder["sites"]),
-                folder["problem"],
+                folder["fault"],
+                caddy,
+                caddy_at,
+                answers=all(snapshot.answered(ref) for snapshot in snapshots_of(SERVER_KIND)),
             )
     return found
 
@@ -123,6 +152,23 @@ def server_of(name: str) -> SiteServer | None:
     """The server a repository's line has serve ``name``, None where none does."""
 
     return next((server for server in site_servers().values() if server.site(name) is not None), None)
+
+
+def served_by(name: str, *, but: SiteServer) -> tuple[str, str] | None:
+    """The server that serves ``name`` and where that is changed, of every
+    text a line of ``but``'s file may not repeat: another server's lines, and
+    the Caddyfile of any, its own among them. None where nothing serves it."""
+
+    other = server_of(name)
+    if other is not None and other.name != but.name:
+        return other.name, f"{other.repository} · {other.file}"
+    by_ref = {each.connection_ref: each for each in site_servers().values()}
+    for record in records_of(CaddyRouteRecord):
+        its = by_ref.get(record.connection_ref)
+        if normalized_hostname(record.domain) != name or (its is not None and its.site(name) is not None):
+            continue
+        return (its.name, f"{its.repository} · {folder_of(its.name)}/Caddyfile") if its else (record.connection_ref, "")
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,76 +239,109 @@ def status_of(work: OperationRequest | None) -> CaddyPublishStatus:
     return CaddyPublishStatus.model_validate(said or {})
 
 
-# How long HQ waits between two loads a server refused, at most: each reloads
-# its Caddy and puts it back, where one HQ could not reach costs nothing.
-_REFUSED_LATEST = timedelta(days=1)
+def _asks(server: SiteServer) -> QuerySet[OperationRequest]:
+    return OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH, hosts__host=server.name)
+
+
+_ENDED = (OperationState.SUCCEEDED, OperationState.FAILED)
+
+
+def unfinished(server: SiteServer) -> tuple[OperationRequest, ...]:
+    """The last ask of each site whose change git holds and ``server`` has not
+    applied, the first asked first: each is asked again whole once it can."""
+
+    later = _asks(server).filter(instance__key=OuterRef("instance__key"), created_at__gt=OuterRef("created_at"))
+    last = _asks(server).filter(~Exists(later), state__in=_ENDED).exclude(instance__key=server.name)
+    return tuple(
+        [
+            work
+            for work in last.select_related("lease", "instance", "resource").order_by("created_at")
+            if work.instance is not None
+            and server.site(work.instance.key) == (work.input or {}).get("now")
+            and not (said := status_of(work)).applied
+            and not said.put_back
+        ]
+    )
+
+
+class Reason(StrEnum):
+    """Why a server does not serve what git holds, or cannot be asked to."""
+
+    UNREADABLE = auto()
+    OUTDATED = auto()
+    NOT_RUNNING = auto()
+    UNREACHABLE = auto()
+    NEVER_LOADED = auto()
+    WAITS = auto()
+    REFUSED = auto()
+    # Its last ask ended before the server ruled on it.
+    FAILED = auto()
+
+
+# The most HQ waits between two loads that failed: each may have the server reload its Caddy and put it back.
+_LATEST = timedelta(days=1)
 
 
 @dataclass(frozen=True, slots=True)
 class Behind:
-    """How ``server`` stands to what git holds, read from what it answered
-    each time it was asked to load it."""
+    """How ``server`` stands to what git holds."""
 
     server: SiteServer
-    # What it last applied.
-    served: CaddyServed | None
-    # Whether an ask has yet to end, the last that did by its id, and when the first did since it applied anything.
-    asking: bool = False
-    last: str = ""
-    # The workflow instance that last ask is filed in, which its reason is also said of.
-    filed: str = ""
-    since: datetime | None = None
-    # Why it does not serve what git holds, or what else is amiss; "" for nothing, or while HQ brings it there.
+    # None for a server that serves what git holds, or that HQ is about to have load it.
+    reason: Reason | None = None
     why: str = ""
-    # When HQ next has it load what git holds. None where nothing of HQ's own
-    # is left to ask: the first load is a person's, an approval is waited
-    # for, or no server could read the files.
+    # The line that is why, where one is.
+    fault: CaddyFault | None = None
+    # The last ask that ended, and since when they have failed.
+    last: OperationRequest | None = None
+    since: datetime | None = None
+    # When HQ next asks it to load what git holds, by itself; None for not.
     again: datetime | None = None
 
     @classmethod
     def of(cls, server: SiteServer) -> Behind:
-        asks: QuerySet[OperationRequest] = OperationRequest.objects.filter(
-            action=OperationRequest.Action.PUBLISH, input__server=server.name
+        if (stopped := server.stopped) is not None:
+            return cls(server, stopped, server.why(stopped), server.fault)
+        last = (
+            _asks(server).filter(state__in=_ENDED).select_related("lease", "instance").order_by("-completed_at").first()
         )
-        ended = asks.filter(state__in=(OperationRequest.State.SUCCEEDED, OperationRequest.State.FAILED))
-        applied = ended.filter(result__status__served__commit__gt="").order_by("-completed_at").first()
-        last = ended.select_related("lease", "instance").order_by("-completed_at").first()
-        asking = asks.filter(state__in=UNENDED).exists()
-        found = cls(server, status_of(applied).served, asking)
-        if last is not None:
-            found = replace(found, last=str(last.pk), filed=last.instance.name if last.instance is not None else "")
-        if server.problem:
-            return replace(found, why=server.problem)
-        if last is None or last.completed_at is None:
-            return replace(found, why="" if asking else "It never loaded its folder")
-        said, at = status_of(last), last.completed_at
-        # The folder as git holds it, by the newer of HQ's reading and what the last ask found.
-        tree = said.folder if said.folder and (server.read_at is None or at > server.read_at) else server.tree
-        if found.served is not None and found.served.tree == tree:
-            return replace(found, why=said.receiver)
-        # At once where the folder moved, or a playbook changed the machine,
-        # since it was last asked; else once it has waited as long as it has been behind.
-        if said.folder and said.folder != tree:
-            return replace(found, why=said.receiver, again=at)
-        since = ended.filter(completed_at__gt=applied.completed_at) if applied is not None else ended
-        began = since.order_by("completed_at").values_list("completed_at", flat=True).first() or at
+        said, at = status_of(last), last.completed_at if last else None
+        # Each side by the newer of its reading and what the last ask was told.
+        held, holds = server.files, server.caddy.installed if server.caddy else None
+        if at and said.judged and not said.put_back and (server.files_at is None or at > server.files_at):
+            held = said.judged
+        if at and said.applied and (server.caddy_at is None or at > server.caddy_at):
+            holds = said.judged
+        behind = holds != held
+        if (not behind and not unfinished(server)) or _asks(server).filter(state__in=UNENDED).exists():
+            return cls(server)
+        if not server.answers:
+            return cls(server, Reason.UNREACHABLE if behind and (server.caddy or last) else None)
+        if last is None or at is None:
+            return cls(server, Reason.NEVER_LOADED if server.caddy else None)
         changed = OperationRequest.objects.filter(
-            changes_its_machines(),
-            action=OperationRequest.Action.RUN,
-            hosts__host=server.name,
-            completed_at__gt=at,
+            changes_its_machines(), action=OperationRequest.Action.RUN, hosts__host=server.name, completed_at__gt=at
         )
-        if changed.exists():
-            again = at
-        elif said.waits_for:
-            again = None
-        else:
-            again = waited(at, began, RETRY_SOONEST, _REFUSED_LATEST if said.refused else RETRY_LATEST)
-        told = str((last.result or {}).get("message") or "")
-        return replace(
-            found, since=began, why="Its Caddyfile waits for approval" if said.waits_for else told, again=again
+        if said.applied or (said.judged and said.judged != held) or changed.exists():
+            return cls(server, last=last, again=at)
+        if said.waits_for:
+            return cls(server, Reason.WAITS, "Its Caddyfile waits for approval", last=last)
+        failed = _asks(server).filter(state=OperationState.FAILED)
+        if (
+            stood := _asks(server).filter(state=OperationState.SUCCEEDED).order_by("-completed_at").first()
+        ) is not None:
+            failed = failed.filter(completed_at__gt=stood.completed_at)
+        since = failed.order_by("completed_at").values_list("completed_at", flat=True).first() or at
+        return cls(
+            server,
+            (Reason.REFUSED if said.refused else Reason.FAILED) if behind else None,
+            said.refused["said"] if said.refused else str((last.result or {}).get("message") or ""),
+            said.refused,
+            last,
+            since,
+            waited(at, since, RETRY_SOONEST, _LATEST),
         )
 
     @property
     def due(self) -> bool:
-        return not self.asking and self.again is not None and reached(self.again)
+        return self.again is not None and reached(self.again)

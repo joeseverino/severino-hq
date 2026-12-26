@@ -18,10 +18,9 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.caddy import (
     CaddyAnswered,
+    CaddyApplied,
     CaddyMerge,
     CaddyPublishStatus,
-    CaddyPutBack,
-    CaddyServed,
     CaddySiteAnswer,
     publish_title,
 )
@@ -45,9 +44,8 @@ from .site_publish import (
     UNDO,
     WORKFLOW,
     site_answers,
-    waits_with,
 )
-from .site_servers import Behind, folder_of, site_servers, status_of
+from .site_servers import Behind, Reason, folder_of, site_servers, status_of
 from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from .instance_rows import carried
@@ -57,10 +55,10 @@ lazy from .work_runs import standing
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import WorkflowInstance
 
-type Said = CaddyMerge | CaddyServed | CaddyAnswered | CaddyPutBack
+type Said = CaddyMerge | CaddyApplied | CaddyAnswered
 
 # What the controller's action goes through, in order, by its status.
-_MERGED, _SERVED, _ANSWERED = ORDER = ("merged", "served", "answered")
+_MERGED, _APPLIED, _ANSWERED = ORDER = ("merged", "applied", "answered")
 
 
 @dataclass(frozen=True)
@@ -125,7 +123,9 @@ class Publishing:
 
         if self.work is None or self.work.state != OperationRequest.State.FAILED:
             return ""
-        return _ANSWERED if self.status.answered else next((at for at in self.through if not self.reached(at)), _SERVED)
+        return (
+            _ANSWERED if self.status.answered else next((at for at in self.through if not self.reached(at)), _APPLIED)
+        )
 
 
 def _reads(at: str, tells: Callable[[Publishing, Any], Read]) -> Callable[[Publishing], Read | None]:
@@ -135,7 +135,8 @@ def _reads(at: str, tells: Callable[[Publishing, Any], Read]) -> Callable[[Publi
     def read(publishing: Publishing) -> Read | None:
         work, said = publishing.work, publishing.reached(at)
         if work is not None and publishing.stopped_at == at:
-            told = publishing.status.refused or str((work.result or {}).get("message") or "")
+            refused = publishing.status.refused
+            told = refused["said"] if refused else str((work.result or {}).get("message") or "")
             parts = tells(publishing, said).parts if said else ()
             over = moment(said.at) if said else work.completed_at
             return Read(Standing(FAILED, told, since=_began(publishing, at), ended=over, own=True), parts)
@@ -202,7 +203,11 @@ def _approval(publishing: Publishing) -> Read | None:
 
 def _caddyfile(publishing: Publishing) -> Read | None:
     if publishing.waits_for:
-        if (first := waits_with(publishing)) is not None:
+        # One approval of a server's Caddyfile lets through all that waits for it.
+        server = publishing.names["server"]
+        each_waits = (each for each in SITE.now().values() if each.waits_for and each.names["server"] == server)
+        first = next(each_waits, publishing)
+        if first.filed.key != publishing.filed.key:
             url = SITE.url(first.filed.row or first.filed.key)
             return Read(Standing(IDLE, f"Approved with {first.about}", url=url))
         names = publishing.names
@@ -292,7 +297,7 @@ SAVED = StepSpec(
 CADDYFILE = StepSpec("Caddyfile", _caddyfile, PERSON, takes=APPROVE)
 SERVED = StepSpec(
     "Running",
-    _reads(_SERVED, lambda _publishing, said: _done(said)),
+    _reads(_APPLIED, lambda _publishing, said: _done(said)),
     HOST,
     asked=SAVED,
     on=lambda publishing: publishing.names["server"],
@@ -339,25 +344,32 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
     waits = {each.names["server"]: key for key, each in reversed(tuple(SITE.now().items())) if each.waits_for}
     for server in site_servers().values():
         behind, key = Behind.of(server), waits.get(server.name, "")
-        if not behind.why:
+        if behind.reason is None:
             continue
+        last = behind.last.instance if behind.last is not None else None
         found.append(
             Finding(
                 subject=Kind.MACHINE.of(server.name),
-                gist=ended(behind.why),
+                gist=ended(behind.why or _SAID[behind.reason]),
                 evidence=(("Folder", f"{server.repository} · {folder_of(server.name)}"),),
                 primary=SITE.opens(key)
                 if key
                 else opens("Open folder", f"https://github.com/{server.repository}/tree/HEAD/{folder_of(server.name)}"),
-                steps=() if behind.last or server.problem else (Press(LOAD, {"server": server.name}),),
+                steps=(Press(LOAD, {"server": server.name}),) if behind.reason is Reason.NEVER_LOADED else (),
                 since=behind.since,
-                instance=f"{WORKFLOW}:{key}" if key else behind.filed,
+                instance=f"{WORKFLOW}:{key}" if key else last.name if last is not None else "",
             )
         )
     return tuple(found)
 
 
 BEHIND = "server-behind-git"
+# What a reason nothing else words says.
+_SAID = {
+    Reason.UNREACHABLE: "HQ cannot reach it, and tries again by itself",
+    Reason.NEVER_LOADED: "It never loaded its folder",
+    Reason.FAILED: "It has yet to load its folder",
+}
 
 
 # The one finding a server raises while it does not serve what git holds, or cannot be asked rightly.

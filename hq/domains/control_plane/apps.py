@@ -32,7 +32,6 @@ class ControlPlaneConfig(AppConfig):
         # The stored readings and when each is next due live in modules only
         # their stores import, so the app registers them here.
         from . import provider_inventory, reading_due  # noqa: F401
-        from .material_models import SealedSecret
         from .models import (
             ApprovalRequest,
             CapabilityRule,
@@ -43,6 +42,7 @@ class ControlPlaneConfig(AppConfig):
             OperationRequest,
         )
         from .playbook_models import AdoptedCatalog, SourceProposal
+        from .sealed_secret import SealedSecret
 
         # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
         declare(_swept_kinds)

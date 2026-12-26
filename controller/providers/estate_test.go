@@ -216,7 +216,7 @@ func newEstate(t *testing.T, over ...replies) *estate {
 		ACMEDir: filepath.Join(out, "acme"), ClientKey: "file", ID: estateMachine, SourceRepository: "example/app", Image: "ghcr.io/example/app:v1"}
 	e.held = e.connections()
 	e.declared = runtime.ControllerRegistry{
-		LoggingIn:         []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
+		LoggingIn:         []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindCaddyServer, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
 		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
 		CalendarFeeds:     runtime.CalendarFeedsPlan{Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
 		GithubProfiles:    runtime.GitHubProfilePlan{Accounts: []string{"example"}},

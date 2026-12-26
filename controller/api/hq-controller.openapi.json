@@ -1790,6 +1790,82 @@
         ],
         "type": "object"
       },
+      "CaddyApplied": {
+        "additionalProperties": false,
+        "description": "That the server's Caddy loaded what git holds, and kept it.",
+        "properties": {
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
+      },
+      "CaddyFault": {
+        "additionalProperties": false,
+        "description": "Why a server's files could not be used, and the line that is why.",
+        "properties": {
+          "said": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "said",
+          "file",
+          "line"
+        ],
+        "type": "object"
+      },
+      "CaddyFiles": {
+        "additionalProperties": false,
+        "description": "One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.",
+        "properties": {
+          "caddyfile": {
+            "type": "string"
+          },
+          "sites": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "caddyfile",
+          "sites"
+        ],
+        "type": "object"
+      },
+      "CaddyFilesChange": {
+        "additionalProperties": false,
+        "description": "The text of a server's files as it holds them, null where no commit ever held those, and as git does.",
+        "properties": {
+          "was": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFiles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false
+          },
+          "now": {
+            "$ref": "#/components/schemas/CaddyFiles"
+          }
+        },
+        "required": [
+          "was",
+          "now"
+        ],
+        "type": "object"
+      },
       "CaddyFolder": {
         "additionalProperties": false,
         "description": "A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for.",
@@ -1797,8 +1873,8 @@
           "server": {
             "type": "string"
           },
-          "tree": {
-            "type": "string"
+          "files": {
+            "$ref": "#/components/schemas/CaddyFiles"
           },
           "snippets": {
             "items": {
@@ -1812,16 +1888,24 @@
             },
             "type": "array"
           },
-          "problem": {
-            "type": "string"
+          "fault": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFault"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false
           }
         },
         "required": [
           "server",
-          "tree",
+          "files",
           "snippets",
           "sites",
-          "problem"
+          "fault"
         ],
         "type": "object"
       },
@@ -1847,35 +1931,6 @@
           "number",
           "url",
           "commit"
-        ],
-        "type": "object"
-      },
-      "CaddyPutBack": {
-        "additionalProperties": false,
-        "description": "The merge that undid the change in git, and why the server refused it.",
-        "properties": {
-          "at": {
-            "type": "string"
-          },
-          "number": {
-            "type": "integer"
-          },
-          "url": {
-            "type": "string"
-          },
-          "commit": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "at",
-          "number",
-          "url",
-          "commit",
-          "reason"
         ],
         "type": "object"
       },
@@ -1990,10 +2045,10 @@
             "x-go-type-skip-optional-pointer": false,
             "default": null
           },
-          "served": {
+          "applied": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CaddyServed"
+                "$ref": "#/components/schemas/CaddyApplied"
               },
               {
                 "type": "null"
@@ -2017,7 +2072,7 @@
           "put_back": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CaddyPutBack"
+                "$ref": "#/components/schemas/CaddyMerge"
               },
               {
                 "type": "null"
@@ -2027,17 +2082,9 @@
             "default": null
           },
           "refused": {
-            "default": "",
-            "type": "string"
-          },
-          "waits_for": {
-            "default": "",
-            "type": "string"
-          },
-          "caddyfile": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CaddyfileChange"
+                "$ref": "#/components/schemas/CaddyFault"
               },
               {
                 "type": "null"
@@ -2046,42 +2093,67 @@
             "x-go-type-skip-optional-pointer": false,
             "default": null
           },
-          "folder": {
+          "waits_for": {
             "default": "",
             "type": "string"
           },
-          "receiver": {
-            "default": "",
-            "type": "string"
+          "changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFilesChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "judged": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFiles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           }
         },
         "type": "object"
       },
-      "CaddyServed": {
-        "additionalProperties": false,
-        "description": "What the server's Caddy runs since it applied it: the commit, its folder's git tree there, and each name its file of sites gives it.",
+      "CaddyServerRecord": {
+        "description": "A server whose Caddy HQ manages, as its receiver says it.",
         "properties": {
-          "at": {
+          "connection_ref": {
             "type": "string"
           },
-          "commit": {
-            "type": "string"
+          "running": {
+            "type": "boolean"
           },
-          "tree": {
-            "type": "string"
+          "installed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaddyFiles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
-          "names": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+          "outdated": {
+            "default": "",
+            "type": "string"
           }
         },
         "required": [
-          "at",
-          "commit",
-          "tree",
-          "names"
+          "connection_ref",
+          "running",
+          "outdated"
         ],
         "type": "object"
       },
@@ -2131,6 +2203,11 @@
         ],
         "type": "object"
       },
+      "CaddySiteName": {
+        "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
+        "type": "string",
+        "description": "The hostname a site answers at, as a command or a server's file names it."
+      },
       "CaddySiteNote": {
         "pattern": "^[\\x20-\\x7a]*$",
         "type": "string",
@@ -2145,23 +2222,6 @@
         "pattern": "^[a-z_]+$",
         "type": "string",
         "description": "A snippet of a server's Caddyfile, as a site's line imports it."
-      },
-      "CaddyfileChange": {
-        "additionalProperties": false,
-        "description": "A server's Caddyfile as it last served it, blank for never, and as the one that waits.",
-        "properties": {
-          "was": {
-            "type": "string"
-          },
-          "now": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "was",
-          "now"
-        ],
-        "type": "object"
       },
       "CalendarFeed": {
         "additionalProperties": false,
@@ -9414,10 +9474,6 @@
           "approved": {
             "description": "The Caddyfile an operator approved, by its git blob; blank where none was.",
             "type": "string"
-          },
-          "served": {
-            "description": "The commit the server last served, which a Caddyfile that waits is compared with; blank for none.",
-            "type": "string"
           }
         },
         "required": [
@@ -9425,8 +9481,7 @@
           "server",
           "was",
           "now",
-          "approved",
-          "served"
+          "approved"
         ],
         "type": "object"
       },
@@ -10128,6 +10183,7 @@
           "automation.operation",
           "automation.source",
           "caddy.route",
+          "caddy.server",
           "calendar.feed",
           "calendar.subscription",
           "cloudflare.access_app",
@@ -10209,6 +10265,7 @@
           "ResourceKindAutomationOperation",
           "ResourceKindAutomationSource",
           "ResourceKindCaddyRoute",
+          "ResourceKindCaddyServer",
           "ResourceKindCalendarFeed",
           "ResourceKindCalendarSubscription",
           "ResourceKindCloudflareAccessApp",
@@ -11292,6 +11349,7 @@
           "adguard.query_summary",
           "adguard.rewrite",
           "caddy.route",
+          "caddy.server",
           "calendar.feed",
           "cloudflare.access_app",
           "cloudflare.access_service_token",
@@ -11344,6 +11402,7 @@
           "SweptAdGuardQuerySummary",
           "SweptAdGuardRewrite",
           "SweptCaddyRoute",
+          "SweptCaddyServer",
           "SweptCalendarFeed",
           "SweptCloudflareAccessApp",
           "SweptCloudflareAccessServiceToken",

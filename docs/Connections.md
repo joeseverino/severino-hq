@@ -118,14 +118,14 @@ Store it as an item of any type:
 | `connection_ref` | `ssh` | Any name; how HQ refers to this connection. |
 | `projection` | `ssh_transport` | The shape HQ reads the item as. |
 | `env_prefix` | `SSH` | Says which service it is for. |
-| `host` | yours | A field labeled host. |
-| `host_key` | yours | A field labeled host_key. |
+| `host` | yours | The machine's address, or a name the controller's machine resolves. |
+| `host_key` | yours | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
 | `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
 | `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
-| `port` | yours | A field labeled port. |
+| `port` | yours | The port its SSH answers on, such as 22. |
 | `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
-| `role` | yours | A field labeled role. Optional. |
-| `user` | yours | A field labeled user. |
+| `role` | yours | What HQ does there: caddy on a server whose Caddy HQ manages, which needs manages set too, or runner for a login playbooks run through. Optional. |
+| `user` | yours | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
 
 ## AdGuard Home

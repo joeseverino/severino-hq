@@ -10,11 +10,12 @@ from typing import Any
 from django.utils import timezone
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
+from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.platform.application.derivation_testing import frozen
 
 from . import automation, doors
-from .names import ADGUARD, CADDY_FOLDERS, EDGE, EDGE_NAME, EDGE_PORT, LAN, ZONE, hexed
+from .names import ADGUARD, CADDY_FOLDERS, EDGE, EDGE_NAME, EDGE_PORT, LAN, SSH, ZONE, hexed
 from .sweep import amend
 from .update_steps import Passes
 from .work import APPS
@@ -24,6 +25,7 @@ GOING, WAITS, PUT_BACK, DONE = "going", "waits", "put-back", "done"
 MOVES, UNWRITTEN, UNTRUSTED = "moves", "unwritten", "untrusted"
 # The edge machine's own folder: its load waits or is refused, it never loaded, or its file cannot be read.
 LOAD_WAITS, LOAD_REFUSED, NEVER_LOADED, UNREADABLE = "load-waits", "load-refused", "never-loaded", "unreadable"
+STANDS = (LOAD_WAITS, LOAD_REFUSED, NEVER_LOADED, UNREADABLE)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 _NUMBER = 71
 _SNIPPET, _NOTE = "signed_in", "The uptime page, once signed in"
@@ -33,10 +35,12 @@ MERGED = hexed("site-merged", SITE, length=40)
 CADDYFILE = hexed("caddyfile", SITE, length=40)
 _CLAIMS = ("caddy.route", "publish")
 _TOLD = f"{EDGE}'s Caddyfile changed. It loads once it is approved in HQ."
-_REASON = f"{SITE} answers 502."
-_UNADAPTED = f"{EDGE}'s Caddy cannot load it: parsing caddyfile tokens for 'reverse_proxy': wrong argument count"
-# Its server's folder with the site in it, and as it stood before.
-FOLDER, STOOD = hexed("folder", SITE, length=40), hexed("folder", EDGE, length=40)
+_REASON = f"{EDGE} refused {MERGED[:7]}: no answer through Caddy from {SITE}. It was put back in git as #{_NUMBER + 1}."
+_UNADAPTED = {"file": "Caddyfile", "line": 12, "said": "caddy adapt failed at line 12 of Caddyfile"}
+_UNREAD = {"file": "sites.caddy", "line": 2, "said": "line 2 of sites.caddy is not a site, a comment or empty"}
+# Its server's two files as they stood, by what git names each, and the sites with this one.
+STOOD = next(folder["files"] for folder in CADDY_FOLDERS if folder["server"] == EDGE)
+WITH_SITE = hexed("sites", SITE, length=40)
 # What its server last served, and what waits: sign-in told who may enter.
 _SERVES = """{
 \temail ops@example.com
@@ -44,7 +48,7 @@ _SERVES = """{
 
 (app) {
 \t{args[0]} {
-\t\treverse_proxy {args[1]}
+\t\treverse_proxy 127.0.0.1:{args[1]}
 \t}
 }
 
@@ -53,7 +57,7 @@ _SERVES = """{
 \t\tforward_auth auth:9091 {
 \t\t\turi /api/authz/forward-auth
 \t\t}
-\t\treverse_proxy {args[1]}
+\t\treverse_proxy 127.0.0.1:{args[1]}
 \t}
 }
 
@@ -66,9 +70,18 @@ def loaded(owner=None) -> None:
     """Each server's folder loaded by the operator, days ago, and served since."""
 
     for folder in CADDY_FOLDERS:
+        holds(folder["server"], folder["files"])
         with frozen(timezone.now() - timedelta(days=6)) as clock:
             said: dict[str, Any] = {}
             _load(owner, folder["server"], said, works=partial(_loads, folder, said, clock.shift))
+
+
+def holds(server: str, files: dict[str, str] | None, **said: Any) -> None:
+    """What ``server``'s receiver last said: the ``files`` it holds, and what else is ``said``."""
+
+    ref = EDGE if server == EDGE else SSH
+    record = {"connection_ref": ref, "running": True, "installed": files, "outdated": "", **said}
+    amend(SERVER_KIND, record, change=lambda _record: None, connection_ref=ref)
 
 
 def _load(owner, server: str, said: dict[str, Any], *, key: str = "example-load", **ends: Any) -> None:
@@ -81,32 +94,38 @@ def _load(owner, server: str, said: dict[str, Any], *, key: str = "example-load"
 
 def _loads(folder: dict[str, Any], said: dict[str, Any], passes: Passes) -> None:
     passes(timedelta(seconds=6))
-    names = [site["name"] for site in folder["sites"]]
-    commit = hexed("site-loaded", EDGE, length=40)
-    said.update(served={"at": _now(), "commit": commit, "tree": folder["tree"], "names": names}, folder=folder["tree"])
+    said.update(applied={"at": _now()}, judged=folder["files"])
     passes(timedelta(seconds=1))
-    said.update(answered={"at": _now(), "sites": [{"name": name, "answers": True} for name in names]})
+    said.update(answered={"at": _now(), "sites": [{"name": site["name"], "answers": True} for site in folder["sites"]]})
 
 
 def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
-    """The edge machine left as ``at`` says, its folder in git moved on since it was served."""
+    """The edge machine left as ``at`` says, its folder in git moved on since it was loaded."""
 
     from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
 
-    problem = "sites.caddy, line 2, is no site: import app" if at == UNREADABLE else ""
     if at == NEVER_LOADED:
         WorkflowInstance.objects.filter(key=EDGE).delete()
         OperationRequest.objects.filter(input__server=EDGE).delete()
+        holds(EDGE, {**STOOD, "sites": ""})
         return
-    _edge(lambda folder: {**folder, "tree": FOLDER, "problem": problem})
+    moved = {**STOOD, "caddyfile": CADDYFILE}
+    _edge(lambda folder: {**folder, "files": moved, "fault": _UNREAD if at == UNREADABLE else None})
     said: dict[str, Any] = {}
     if at == LOAD_WAITS:
         works = partial(_waits, said, passes)
         _load(owner, EDGE, said, key="example-load-again", works=works, told=_TOLD)
     elif at == LOAD_REFUSED:
-        said.update(folder=FOLDER, refused=_UNADAPTED)
+        said.update(judged=moved, refused=_UNADAPTED)
         works = partial(passes, timedelta(seconds=4))
-        _load(owner, EDGE, said, key="example-load-again", works=works, refused=_UNADAPTED)
+        _load(
+            owner,
+            EDGE,
+            said,
+            key="example-load-again",
+            works=works,
+            refused=f"{EDGE} refused {MERGED[:7]}: {_UNADAPTED['said']}.",
+        )
 
 
 def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
@@ -127,13 +146,14 @@ def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     if at == GOING:
         _under_way(said, passes)
     elif at == WAITS:
-        _edge(lambda folder: _with(site | {"name": name}, folder))
+        _edge(lambda folder: _with(site | {"name": name}, folder, caddyfile=CADDYFILE))
         doors.settled(_CLAIMS, said, works=partial(_held_back, said, passes), told=_TOLD)
     elif at == PUT_BACK:
         doors.settled(_CLAIMS, said, works=partial(_undone, said, passes), refused=_REASON)
     else:
         doors.settled(_CLAIMS, said, works=partial(_served, said, passes, name, untrusted=at == UNTRUSTED))
         _edge(lambda folder: _with(site | {"name": name}, folder))
+        holds(EDGE, {**STOOD, "sites": WITH_SITE})
         doors.settled(("adguard.rewrite", "reconcile"), {}, works=partial(passes, timedelta(seconds=1)))
 
 
@@ -157,8 +177,8 @@ def _edge(change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
     amend(REPOSITORY_KIND, change=changed, repository=f"example/{APPS}")
 
 
-def _with(site: dict[str, str], folder: dict[str, Any]) -> dict[str, Any]:
-    return {**folder, "tree": FOLDER, "sites": [*folder["sites"], site]}
+def _with(site: dict[str, str], folder: dict[str, Any], **files: str) -> dict[str, Any]:
+    return {**folder, "files": {**STOOD, "sites": WITH_SITE, **files}, "sites": [*folder["sites"], site]}
 
 
 def _now() -> str:
@@ -188,7 +208,7 @@ def _under_way(said: dict[str, Any], passes: Passes) -> None:
 def _served(said: dict[str, Any], passes: Passes, name: str, *, untrusted: bool) -> None:
     _in_git(said, passes)
     passes(timedelta(seconds=6))
-    said.update(served={"at": _now(), "commit": MERGED, "tree": FOLDER, "names": [EDGE_NAME, name]}, folder=FOLDER)
+    said.update(applied={"at": _now()}, judged={**STOOD, "sites": WITH_SITE})
     _answered(said, passes, name, answers=not untrusted, untrusted=untrusted)
 
 
@@ -199,17 +219,21 @@ def _answered(said: dict[str, Any], passes: Passes, name: str = SITE, **answer: 
 
 def _held_back(said: dict[str, Any], passes: Passes) -> None:
     _in_git(said, passes)
-    _waits(said, passes)
+    _waits(said, passes, sites=WITH_SITE)
 
 
-def _waits(said: dict[str, Any], passes: Passes) -> None:
+def _waits(said: dict[str, Any], passes: Passes, **files: str) -> None:
     passes(timedelta(seconds=2))
-    said.update(waits_for=CADDYFILE, folder=FOLDER, caddyfile={"was": _SERVES, "now": _CHANGED})
+    was = f"import app {EDGE_NAME} {EDGE_PORT}\n"
+    now = f"{was}# {_NOTE}\nimport {_SNIPPET} {SITE} {_UPSTREAM}\n" if files else was
+    changes = {"was": {"caddyfile": _SERVES, "sites": was}, "now": {"caddyfile": _CHANGED, "sites": now}}
+    said.update(waits_for=CADDYFILE, judged={**STOOD, "caddyfile": CADDYFILE, **files}, changes=changes)
 
 
 def _undone(said: dict[str, Any], passes: Passes) -> None:
     _in_git(said, passes)
     _answered(said, passes, answers=False)
     passes(timedelta(seconds=5))
+    refused = {"file": "", "line": 0, "said": f"no answer through Caddy from {SITE}"}
     undone = _pull(_NUMBER + 1, hexed("site-undone", SITE, length=40))
-    said.update(refused=_REASON, put_back={**undone, "reason": _REASON}, folder=STOOD)
+    said.update(refused=refused, put_back=undone, judged={**STOOD, "sites": WITH_SITE})

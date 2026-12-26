@@ -8,8 +8,8 @@ and to which version, never anything derived from the value.
 from django.db import transaction
 from django.utils import timezone
 
-from hq.domains.control_plane.material_models import SealedSecret
 from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.sealed_secret import SealedSecret
 from hq.platform.core import secrets
 lazy from hq.platform.core.audit import say_on_save
 

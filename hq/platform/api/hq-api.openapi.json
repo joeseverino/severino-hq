@@ -35568,6 +35568,7 @@
           "automation.operation",
           "automation.source",
           "caddy.route",
+          "caddy.server",
           "calendar.feed",
           "calendar.subscription",
           "cloudflare.access_app",
@@ -35650,6 +35651,7 @@
           "automation.operation": "Playbook",
           "automation.source": "Playbook repository",
           "caddy.route": "Proxy host",
+          "caddy.server": "Caddy",
           "calendar.feed": "Calendar feed",
           "calendar.subscription": "Subscribed calendar",
           "cloudflare.access_app": "Access application",
@@ -44528,7 +44530,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/CommandAnswerSuccess"
+            "$ref": "#/components/responses/OperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -50668,6 +50670,7 @@
                 "tailscale.settings",
                 "tailscale.user",
                 "tailscale.oauth_client",
+                "caddy.server",
                 "adguard.client",
                 "adguard.query_summary",
                 "adguard.dns",
@@ -50890,6 +50893,7 @@
                   "organization",
                   "others_spent",
                   "outcome",
+                  "outdated",
                   "override_local_dns",
                   "owner",
                   "packages",

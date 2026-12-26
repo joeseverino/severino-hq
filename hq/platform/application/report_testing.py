@@ -52,7 +52,7 @@ def certificate_served(
     and each consumer it read of ``consumers`` and could not of ``unreachable``."""
 
     read = dict.fromkeys(("domain", "not_after", "fingerprint_sha256", "issuer", "consumer", "consumer_kind"), "")
-    missed = {"consumer": "", "endpoint": "", "port": "", "reason": ""}
+    missed = {"consumer": "", "domain": "", "endpoint": "", "port": "", "reason": ""}
     quiet: dict[str, Any] = {
         **dict.fromkeys(("issuer", "not_after", "artifact_not_after", "certificate_pem"), ""),
         "verified_domains": [],

@@ -97,10 +97,19 @@ func caddyAdmits(config caddyConfig, host string) *[]string {
 
 func admittedBy(host string, routes []caddyRoute) admission {
 	found := admission{}
+	// A request takes the first route of a group it matches and no other.
+	// spent is each group a route of which handed requests on: every request,
+	// so the rest of the group is never met, or only those it matched, which
+	// pass the rest by, so what follows is unread.
+	spent := map[string]bool{}
 	for _, route := range routes {
 		sets, taken := setsFor(host, route.Match)
-		if !taken {
+		all, passed := spent[route.Group]
+		if !taken || all {
 			continue
+		}
+		if passed {
+			return admission{unread: true}
 		}
 		inner := handledBy(host, route.Handle)
 		if outside, ok := outsideOf(sets); ok && inner.ends && !inner.unread && len(inner.ranges) == 0 {
@@ -122,6 +131,9 @@ func admittedBy(host string, routes []caddyRoute) admission {
 		if inner.ends && len(sets) == 0 {
 			found.ends = true
 			return found
+		}
+		if route.Group != "" && !inner.ends {
+			spent[route.Group] = len(sets) == 0
 		}
 	}
 	return found

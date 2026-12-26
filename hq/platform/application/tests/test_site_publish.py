@@ -1,11 +1,12 @@
-"""What a server serves is what git holds: a change names what it replaces, its
-name follows its line, an approval is of a Caddyfile, and a server left behind
-is asked again."""
+"""What a server serves is read from it and brought to what git holds: a change
+names what it replaces, its name follows its line, an approval is of a
+Caddyfile, and what a server has yet to apply is asked again whole."""
 
 from datetime import timedelta
 from unittest import mock
 
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationHost, OperationRequest, WorkflowInstance
@@ -22,17 +23,20 @@ from ..plugin_testing import form_keyed
 from ..record_errors import HostRefusal
 from ..security import internal_principal
 from ..site_flow import SITE
-from ..site_publish import PublishCommand, RemoveSiteCommand, folders_moved, planned
+from ..site_publish import PublishCommand, RemoveSiteCommand, folders_moved, planned, waits_on
 
 _NAME = ("adguard.rewrite", "reconcile")
 _NAME_GONE = ("adguard.rewrite", "delete")
 _LOAD = ("caddy.route", "publish")
 _HAND = "status.example.com"
+_REFUSED = {"file": "Caddyfile", "line": 3, "said": "It does not adapt"}
+_MOVED = {**site_steps.STOOD, "sites": "b" * 40}
 
 
-def _applied(tree, *names):
+def _applied(*names):
     at = timezone.now().isoformat()
-    return {"served": {"at": at, "commit": "c" * 40, "tree": tree, "names": [*names]}, "folder": tree}
+    sites = [{"name": name, "answers": True} for name in names]
+    return {"applied": {"at": at}, "answered": {"at": at, "sites": sites}, "judged": _MOVED}
 
 
 class SitePublishTests(TestCase):
@@ -56,15 +60,17 @@ class SitePublishTests(TestCase):
             for each in OperationRequest.objects.filter(state=OperationRequest.State.QUEUED)
         ]
 
-    def swept(self, tree="", **folder):
-        """What is asked once a sweep stored the server's folder, at ``tree``."""
+    def swept(self, *, holds=None, **moved):
+        """What is asked once a sweep read the server's folder in git, with
+        what ``moved`` in it, and what the server ``holds``."""
 
         def change(record):
-            moved = {**({"tree": tree} if tree else {}), **folder}
             folders = [{**each, **moved} if each["server"] == EDGE else each for each in record["caddy_folders"]]
             return {**record, "read_at": timezone.now().isoformat(), "caddy_folders": folders}
 
         amend(REPOSITORY_KIND, change=change, repository=f"example/{APPS}")
+        if holds is not None:
+            site_steps.holds(EDGE, holds)
         folders_moved((REPOSITORY_KIND,), principal=internal_principal("controller"))
         return self.waiting()
 
@@ -80,10 +86,10 @@ class SitePublishTests(TestCase):
             return self.waiting()
 
     def test_an_undone_site_loses_its_line_before_its_name(self):
-        self.assertEqual(self.undone(_applied("b" * 40, EDGE_NAME)), [_NAME_GONE])
+        self.assertEqual(self.undone(_applied(EDGE_NAME)), [_NAME_GONE])
 
     def test_a_removal_its_server_refuses_leaves_the_name(self):
-        self.assertEqual(self.undone({"refused": "no answer"}, refused="no answer"), [])
+        self.assertEqual(self.undone({"refused": _REFUSED}, refused="no answer"), [])
 
     def test_a_second_change_of_a_name_is_refused_while_the_first_is_not_over(self):
         with seeds.built("site-going"):
@@ -102,34 +108,45 @@ class SitePublishTests(TestCase):
         with seeds.built("site-moves") as owner:
             row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.SITE)
             self.pressed(SITE.once_ended(row), owner)
-            doors.settled(_LOAD, _applied("b" * 40, EDGE_NAME))
+            doors.settled(_LOAD, _applied(EDGE_NAME))
             self.assertEqual((self.waiting(), self.queued().resource.spec["answer"]), ([_NAME], LAN))
 
     def test_an_approval_is_of_the_caddyfile_and_ends_every_wait_on_it(self):
         with seeds.built("site-waits") as owner:
-            self.swept("d" * 40)  # Another commit, the same Caddyfile: it waits again, on the same approval.
-            doors.settled(_LOAD, {"waits_for": site_steps.CADDYFILE, "folder": "d" * 40})
             ((_key, site),) = SITE.now().items()
             self.pressed(SITE.press(site), owner)
             asked = self.queued()
-            self.assertEqual((asked.input["now"], asked.input["approved"]), (None, site_steps.CADDYFILE))
-            doors.settled(_LOAD, _applied("d" * 40, EDGE_NAME, site_steps.SITE))
+            self.assertEqual(
+                (asked.input["now"]["name"], asked.input["approved"]), (site_steps.SITE, site_steps.CADDYFILE)
+            )
+            doors.settled(_LOAD, _applied(EDGE_NAME, site_steps.SITE))
             self.assertEqual(self.waiting(), [_NAME])
+
+    def test_an_approval_of_files_no_commit_ever_held_says_so(self):
+        with seeds.built("site-waits") as owner:
+            sign_in(self.client, owner)
+            named = {"server": EDGE, "caddyfile": site_steps.CADDYFILE}
+            work = waits_on(named)
+            work.result["status"]["changes"]["was"] = None
+            work.save(update_fields=("result",))
+            page = self.client.get(reverse("control_plane:caddyfile_approve", kwargs=named), secure=True)
+            self.assertContains(page, "No commit holds the files this server serves now")
 
     def test_a_load_writes_the_names_its_sites_lack(self):
         with seeds.built("site-done"):
-            self.assertEqual(self.swept("b" * 40), [_LOAD])
-            doors.settled(_LOAD, _applied("b" * 40, EDGE_NAME, site_steps.SITE, _HAND))
+            self.assertEqual(self.swept(files=_MOVED), [_LOAD])
+            doors.settled(_LOAD, _applied(EDGE_NAME, site_steps.SITE, _HAND))
             self.assertEqual((self.waiting(), self.queued().resource.spec["domain"]), ([_NAME], _HAND))
 
     def test_a_server_behind_is_asked_again_as_its_waits_grow(self):
-        """At once where its folder moved or a playbook changed the machine,
-        and never where it stands at what git holds."""
+        """At once where either side moved or a playbook changed the machine,
+        and never where it holds what git does."""
 
         with seeds.built("site-done"):
-            self.assertEqual(self.swept(site_steps.FOLDER), [])
-            self.assertEqual(self.swept("b" * 40), [_LOAD])
-            doors.settled(_LOAD, {"folder": "b" * 40, "refused": "It does not adapt"}, refused="It does not adapt.")
+            stood = {**site_steps.STOOD, "sites": site_steps.WITH_SITE}
+            self.assertEqual(self.swept(), [])
+            self.assertEqual(self.swept(holds={**stood, "caddyfile": "f" * 40}), [_LOAD])
+            doors.settled(_LOAD, {"judged": stood, "refused": _REFUSED}, refused="It does not adapt.")
             self.assertEqual(self.swept(), [])
             began = timezone.now()
 
@@ -138,11 +155,11 @@ class SitePublishTests(TestCase):
 
             with later(6):
                 self.assertEqual(self.swept(), [_LOAD])
-                doors.settled(_LOAD, {"folder": "b" * 40}, refused="No route to host")
+                doors.settled(_LOAD, {"judged": stood}, refused="No route to host")
                 self.assertEqual(self.swept(), [])
             with later(7):
-                self.assertEqual(self.swept("e" * 40), [_LOAD])
-                doors.settled(_LOAD, {"folder": "e" * 40}, refused="No route to host")
+                self.assertEqual(self.swept(files=_MOVED), [_LOAD])
+                doors.settled(_LOAD, {"judged": _MOVED}, refused="No route to host")
             with later(8):
                 changing = declare("example-release", "automation.operation", {"effect": "infrastructure_change"})
                 run = OperationRequest.objects.create(
@@ -154,3 +171,33 @@ class SitePublishTests(TestCase):
                 )
                 OperationHost.objects.create(operation=run, host=EDGE)
                 self.assertEqual(self.swept(), [_LOAD])
+
+    def test_a_removal_its_server_never_heard_of_is_asked_again_whole(self):
+        """Its line is out of git, so its name goes once the server is back."""
+
+        with seeds.built("site-done") as owner:
+            row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.SITE)
+            self.pressed(SITE.once_ended(row), owner)
+            doors.settled(_LOAD, {"judged": _MOVED}, refused="No route to host")
+            began = timezone.now()
+            with mock.patch("django.utils.timezone.now", return_value=began + timedelta(minutes=6)):
+                self.assertEqual(self.swept(files=_MOVED, sites=[]), [_LOAD])
+                asked = self.queued()
+                self.assertEqual((asked.input["was"]["name"], asked.input["now"]), (site_steps.SITE, None))
+                doors.settled(_LOAD, _applied(EDGE_NAME))
+                self.assertEqual(self.waiting(), [_NAME_GONE])
+
+    def test_a_server_that_would_apply_nothing_is_asked_for_nothing(self):
+        with seeds.built("site-done"):
+            for said in ({"running": False}, {"outdated": "Its receiver is older than this HQ needs"}):
+                with self.subTest(said=said), self.assertRaises(HostRefusal):
+                    site_steps.holds(EDGE, _MOVED, **said)
+                    self.assertEqual(self.swept(), [])
+                    planned(PublishCommand("new.example.com", "9000", EDGE))
+
+    def test_a_name_another_text_serves_is_refused_naming_where_it_is_changed(self):
+        with seeds.built("site-done"):
+            amend("caddy.route", {"connection_ref": EDGE, "domain": _HAND})
+            with self.assertRaises(HostRefusal) as refused:
+                planned(PublishCommand(_HAND, "9000", EDGE))
+            self.assertIn("Caddyfile", str(refused.exception.refused.details))

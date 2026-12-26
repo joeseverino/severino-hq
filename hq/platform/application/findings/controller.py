@@ -1136,7 +1136,12 @@ RULES: tuple[FindingRule, ...] = (
                 "HQ writes its config itself, so there is none to change.",
             ),
         ),
-        follows=(_OF_ITS_RENEWAL,),
+        follows=(
+            _OF_ITS_RENEWAL,
+            # A certificate one place lacks is said of the place, with what to do there.
+            Follows("unreachable-consumer", Joined.SAME_RECORD, quiet=True),
+            Follows("served-certificate-not-held", Joined.SAME_RECORD, quiet=True),
+        ),
     ),
     FindingRule(
         "weakly-verified",

@@ -148,6 +148,14 @@ WILDCARD = {"certificate_name": "example-wildcard", "domains": ["*.example.com"]
 HQ_API = {"issuer": "https://id.example.com", "resource": "https://hq.example.com/api", "permissions": {}}
 # A certificate found as declared, on a reading older than its kind's cadence allows.
 OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec=WILDCARD, status=certificate_served()))
+LACKING = [
+    {
+        "type": "Degraded",
+        "status": True,
+        "reason": "NotEverywhere",
+        "message": "Not in place everywhere: edge could not be asked: timed out",
+    }
+]
 # What the controller's write to a 1Password item said when it failed.
 NOT_SAVED = "1Password write for example-vault: exit 1: [ERROR] invalid JSON provided"
 
@@ -528,6 +536,17 @@ EXAMPLES = (
             replace(
                 expiring(5, EXPIRING, observed_generation=1),
                 raises=(Raised(on(NAMED, EXPIRED), presses=(UPDATE,)),),
+            ),
+            # A certificate one place lacks, beneath the finding of that place.
+            *(
+                estate(
+                    held("wildcard", "tls.certificate", spec=WILDCARD, status=lacking, conditions=LACKING),
+                    raises=(Raised(on(NAMED, "Not in place everywhere"), presses=(UPDATE,)),),
+                )
+                for lacking in (
+                    certificate_served(unreachable=[{"consumer": "edge"}]),
+                    certificate_served(consumers=[{"domain": "shop.example.com", "matches_expected": False}]),
+                )
             ),
         ),
         # A reading out of date is one that could not be checked, never one that differs.

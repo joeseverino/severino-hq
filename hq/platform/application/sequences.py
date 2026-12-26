@@ -491,17 +491,22 @@ class SequenceSpec[Subject]:
 
         return (self.filed_as(subject) if self.filed_as is not None else "") or key
 
-    def subject_of(self, instance: str, reader: Principal | None = None) -> tuple[str, Subject] | None:
+    def subject_of(
+        self, instance: str, reader: Principal | None = None, row: WorkflowInstance | None = None
+    ) -> tuple[str, Subject] | None:
         """The subject, and its key, whose work is filed under ``instance``,
         or whose key that is, as ``reader`` may read it (``now``), from what
-        that one is read from alone; None for none now. Each press drawn on
+        that one is read from alone, its ``row`` where that is read already;
+        None for none now. Each press drawn on
         its row asks for it, so it is one read in a projection scope, as ``now`` is."""
 
         held = self._holds(reader).get(instance)
-        return read_once(
-            f"sequences.{self.name}.subject:{instance}:{held.pk if held is not None else ''}",
-            lambda: self._one(Filed(instance, open_row(self.name, instance), held)),
-        )
+
+        def load() -> tuple[str, Subject] | None:
+            stored = row or open_row(self.name, instance)
+            return self._one(Filed(instance, stored if stored and stored.ended_at is None else None, held))
+
+        return read_once(f"sequences.{self.name}.subject:{instance}:{held.pk if held is not None else ''}", load)
 
     def _one(self, filed: Filed) -> tuple[str, Subject] | None:
         records = self._records(filed)
@@ -649,11 +654,11 @@ class SequenceSpec[Subject]:
 
         return Press(capability, target, self.naming(key), form=not (posted or sends), sends=sends)
 
-    def offered(self, instance: str) -> tuple[Press, ...]:
+    def offered(self, instance: str, row: WorkflowInstance | None = None) -> tuple[Press, ...]:
         """The press ``instance`` waits on, filed there, where the step it
         stands at is the person's: what its row offers, whichever finding is that row."""
 
-        if (found := self.subject_of(instance)) is None:
+        if (found := self.subject_of(instance, row=row)) is None:
             return ()
         key, subject = found
         press = self.press(subject)

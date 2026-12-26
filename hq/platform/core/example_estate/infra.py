@@ -472,8 +472,9 @@ def _route(hostname, port):
 
 
 def proxy():
-    """The machine's Caddy: a route for each name it serves."""
+    """The machine's Caddy: a route for each name it serves, and what it says of itself (``site_steps.holds``)."""
 
+    store("caddy.server")
     store("caddy.route", *(_route(hostname, port) for hostname, _container, port, _image in SERVICES))
 
 

@@ -1179,6 +1179,7 @@ const (
 	ResourceKindAutomationOperation          ResourceKind = "automation.operation"
 	ResourceKindAutomationSource             ResourceKind = "automation.source"
 	ResourceKindCaddyRoute                   ResourceKind = "caddy.route"
+	ResourceKindCaddyServer                  ResourceKind = "caddy.server"
 	ResourceKindCalendarFeed                 ResourceKind = "calendar.feed"
 	ResourceKindCalendarSubscription         ResourceKind = "calendar.subscription"
 	ResourceKindCloudflareAPIToken           ResourceKind = "cloudflare.api_token"
@@ -1270,6 +1271,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindAutomationSource:
 		return true
 	case ResourceKindCaddyRoute:
+		return true
+	case ResourceKindCaddyServer:
 		return true
 	case ResourceKindCalendarFeed:
 		return true
@@ -1731,6 +1734,7 @@ const (
 	SweptAdGuardQuerySummary          SweptKind = "adguard.query_summary"
 	SweptAdGuardRewrite               SweptKind = "adguard.rewrite"
 	SweptCaddyRoute                   SweptKind = "caddy.route"
+	SweptCaddyServer                  SweptKind = "caddy.server"
 	SweptCalendarFeed                 SweptKind = "calendar.feed"
 	SweptCloudflareAPIToken           SweptKind = "cloudflare.api_token"
 	SweptCloudflareAccessApp          SweptKind = "cloudflare.access_app"
@@ -1790,6 +1794,8 @@ func (e SweptKind) Valid() bool {
 	case SweptAdGuardRewrite:
 		return true
 	case SweptCaddyRoute:
+		return true
+	case SweptCaddyServer:
 		return true
 	case SweptCalendarFeed:
 		return true
@@ -2261,13 +2267,40 @@ type CaddyAnswered struct {
 	Sites []CaddySiteAnswer `json:"sites"`
 }
 
+// CaddyApplied That the server's Caddy loaded what git holds, and kept it.
+type CaddyApplied struct {
+	At string `json:"at"`
+}
+
+// CaddyFault Why a server's files could not be used, and the line that is why.
+type CaddyFault struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Said string `json:"said"`
+}
+
+// CaddyFiles One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+type CaddyFiles struct {
+	Caddyfile string `json:"caddyfile"`
+	Sites     string `json:"sites"`
+}
+
+// CaddyFilesChange The text of a server's files as it holds them, null where no commit ever held those, and as git does.
+type CaddyFilesChange struct {
+	// Now One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+	Now CaddyFiles  `json:"now"`
+	Was *CaddyFiles `json:"was"`
+}
+
 // CaddyFolder A folder “front-door/<server>/“ of the default branch: the Caddy of the machine it is named for.
 type CaddyFolder struct {
-	Problem  string      `json:"problem"`
+	Fault *CaddyFault `json:"fault"`
+
+	// Files One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+	Files    CaddyFiles  `json:"files"`
 	Server   string      `json:"server"`
 	Sites    []CaddySite `json:"sites"`
 	Snippets []string    `json:"snippets"`
-	Tree     string      `json:"tree"`
 }
 
 // CaddyMerge A pull request the controller merged, and the commit its merge made.
@@ -2275,15 +2308,6 @@ type CaddyMerge struct {
 	At     string `json:"at"`
 	Commit string `json:"commit"`
 	Number int    `json:"number"`
-	URL    string `json:"url"`
-}
-
-// CaddyPutBack The merge that undid the change in git, and why the server refused it.
-type CaddyPutBack struct {
-	At     string `json:"at"`
-	Commit string `json:"commit"`
-	Number int    `json:"number"`
-	Reason string `json:"reason"`
 	URL    string `json:"url"`
 }
 
@@ -2315,23 +2339,22 @@ type CaddyRouteSpec struct {
 
 // CaddyRouteStatus Each step a publish reached and when it ended. One it did not reach is absent, and one asked again names what an earlier try did.
 type CaddyRouteStatus struct {
-	Answered  *CaddyAnswered   `json:"answered,omitempty"`
-	Caddyfile *CaddyfileChange `json:"caddyfile,omitempty"`
-	Folder    string           `json:"folder,omitempty"`
-	Merged    *CaddyMerge      `json:"merged,omitempty"`
-	PutBack   *CaddyPutBack    `json:"put_back,omitempty"`
-	Receiver  string           `json:"receiver,omitempty"`
-	Refused   string           `json:"refused,omitempty"`
-	Served    *CaddyServed     `json:"served,omitempty"`
-	WaitsFor  string           `json:"waits_for,omitempty"`
+	Answered *CaddyAnswered    `json:"answered,omitempty"`
+	Applied  *CaddyApplied     `json:"applied,omitempty"`
+	Changes  *CaddyFilesChange `json:"changes,omitempty"`
+	Judged   *CaddyFiles       `json:"judged,omitempty"`
+	Merged   *CaddyMerge       `json:"merged,omitempty"`
+	PutBack  *CaddyMerge       `json:"put_back,omitempty"`
+	Refused  *CaddyFault       `json:"refused,omitempty"`
+	WaitsFor string            `json:"waits_for,omitempty"`
 }
 
-// CaddyServed What the server's Caddy runs since it applied it: the commit, its folder's git tree there, and each name its file of sites gives it.
-type CaddyServed struct {
-	At     string   `json:"at"`
-	Commit string   `json:"commit"`
-	Names  []string `json:"names"`
-	Tree   string   `json:"tree"`
+// CaddyServerRecord A server whose Caddy HQ manages, as its receiver says it.
+type CaddyServerRecord struct {
+	ConnectionRef string      `json:"connection_ref"`
+	Installed     *CaddyFiles `json:"installed,omitempty"`
+	Outdated      string      `json:"outdated"`
+	Running       bool        `json:"running"`
 }
 
 // CaddySite One site of a server's Caddy as its line in git holds it.
@@ -2349,6 +2372,9 @@ type CaddySiteAnswer struct {
 	Untrusted bool   `json:"untrusted,omitempty"`
 }
 
+// CaddySiteName The hostname a site answers at, as a command or a server's file names it.
+type CaddySiteName = string
+
 // CaddySiteNote The comment kept above a site's line: printable, and with no brace, since Caddy replaces {$VAR} before it knows a comment.
 type CaddySiteNote = string
 
@@ -2357,12 +2383,6 @@ type CaddySiteUpstream = string
 
 // CaddySnippet A snippet of a server's Caddyfile, as a site's line imports it.
 type CaddySnippet = string
-
-// CaddyfileChange A server's Caddyfile as it last served it, blank for never, and as the one that waits.
-type CaddyfileChange struct {
-	Now string `json:"now"`
-	Was string `json:"was"`
-}
 
 // CalendarFeed One subscribed calendar: its record's key, and its feed's address sealed to the controller for that record.
 type CalendarFeed struct {
@@ -4386,9 +4406,6 @@ type PublishInput struct {
 
 	// Repository The repository that keeps the files, as owner/name.
 	Repository string `json:"repository"`
-
-	// Served The commit the server last served, which a Caddyfile that waits is compared with; blank for none.
-	Served string `json:"served"`
 
 	// Server The machine whose folder holds them, by its name in HQ.
 	Server string `json:"server"`

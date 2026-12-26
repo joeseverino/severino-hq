@@ -247,10 +247,9 @@ def operation_name(operation: OperationRequest) -> str:
         return run_title(
             str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
         )
-    if operation.action == OperationRequest.Action.PUBLISH and operation.resource is not None:
-        return publish_title(
-            str(asked.get("server", "")), operation.resource.spec["domain"], was=asked.get("was"), now=asked.get("now")
-        )
+    if operation.action == OperationRequest.Action.PUBLISH:
+        was, now = asked.get("was"), asked.get("now")
+        return publish_title(str(asked.get("server", "")), (now or was or {}).get("name", ""), was=was, now=now)
     if operation.action == _TRIES and operation.resource is not None:
         return f"{operation.get_action_display()}{_BETWEEN}{run_profile(operation)}"
     if operation.action in _ITS_OWN or operation.resource is None:

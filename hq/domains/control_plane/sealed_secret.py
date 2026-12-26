@@ -25,7 +25,7 @@ class SealedSecret(models.Model):
     set_by = models.CharField(max_length=160)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=("resource", "slot"), name="one_sealed_secret_per_slot")]
+        constraints = (models.UniqueConstraint(fields=("resource", "slot"), name="one_sealed_secret_per_slot"),)
 
     @override
     def __str__(self) -> str:

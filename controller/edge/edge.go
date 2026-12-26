@@ -20,8 +20,8 @@
 //     write, and the text is what that repository's default branch holds when
 //     GitHub is asked, at one commit whose signature GitHub verifies. Its body
 //     is a SitesRequest: a token, which reaches GitHub in a request header and
-//     no answer, error or process, and the git blob of the Caddyfile that was
-//     approved. Every line of sites.caddy passes ReadSites, so what merges
+//     no answer, error or process, the git blob of the Caddyfile that was
+//     approved, and the one name that must answer. Every line of sites.caddy passes ReadSites, so what merges
 //     there unreviewed can only forward a name to a port. A site forwarded to
 //     Caddy's own admin endpoint is answered 403: on a loopback address it
 //     takes only a request for that address (checkHost in Caddy's admin.go),
@@ -40,12 +40,16 @@
 //     sites.caddy, each put in place whole through atomicfile with its owner
 //     and mode set before the rename. One operation writes at a time
 //     (LockFile). A failed reload, or a site that stops answering, restores
-//     what stood, an absent file as absent. Root owns each; the
+//     what stood, an absent file as absent. What the two Caddy files replaced is
+//     kept beside them (mark) until the new ones are judged, so the next run
+//     undoes one cut off in between. Root owns each; the
 //     private key is also readable by the group a host gives its directory
 //     (keyAccess), and by no other account.
 //   - Besides what it installs it reads only whether the machine waits on a
 //     restart: the flag at RebootRequired and its package list, which are
 //     world-readable, through hostcore.ReadReboot.
+//   - What Caddy says of a file it refuses leaves the machine as which of its
+//     commands failed and at which line, since the rest may quote a secret.
 //   - Whether Caddy runs is Docker's word, and a Docker that does not answer
 //     fails the operation. Where Caddy does not run, deploy checks the pair the
 //     same way and leaves out only the reload.
@@ -84,14 +88,19 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/flock"
 )
 
-// Version is bumped whenever what the receiver does changes, and one that moves
-// on main is released (.github/workflows/hq-edge.yml). Every JSON answer
-// carries it, so a receiver older than HQ needs reads as one.
+// Version moves whenever the receiver's code does (lint:edge-version), and one
+// that moves on main is released (.github/workflows/hq-edge.yml). Every JSON
+// answer carries it, so a receiver older than HQ needs reads as one.
 const Version = "7"
 
-// Redeploy is what to do about a receiver older than Version, worded once for
+// Needed is the oldest version that answers what the controller asks: it moves
+// to Version with a change either side has to understand, and with no other, so
+// a server is updated only where it has to be.
+const Needed = "7"
+
+// Redeploy is what to do about a receiver older than Needed, worded once for
 // every finding that names one.
-const Redeploy = "install the receiver of release hq-edge-v" + Version + " or later"
+const Redeploy = "install the receiver of release hq-edge-v" + Needed + " or later"
 
 // The operations a receiver answers.
 const (
@@ -294,12 +303,21 @@ type Caddy struct {
 	Running bool `json:"running"`
 }
 
+// Files is what git names the content of each of a server's two files, "" for
+// one that is not there.
+type Files struct {
+	Caddyfile string `json:"caddyfile"`
+	Sites     string `json:"sites"`
+}
+
 // Routes is Caddy and, where it runs, its adapted configuration, whose own
 // members stand beside these. It is told whole and read by HQ, so the part
 // likely to change stays off a server that takes a root install.
 type Routes struct {
 	Caddy
-	Config jsontext.Value `json:",embed"`
+	// Installed is left out while a load of the files is not judged yet.
+	Installed *Files         `json:"installed,omitempty"`
+	Config    jsontext.Value `json:",embed"`
 }
 
 // state asks Docker, whose list leaves out a container that does not exist and
@@ -336,6 +354,17 @@ func (r Receiver) routes(ctx context.Context, stdout, stderr io.Writer) error {
 		return err
 	}
 	answer := Routes{Caddy: state}
+	stood, err := r.standing()
+	if err != nil {
+		return err
+	}
+	replaced, err := standing(r.mark())
+	if err != nil {
+		return err
+	}
+	if replaced == nil {
+		answer.Installed = new(stood.blobs())
+	}
 	if state.Running {
 		if answer.Config, err = r.dockerOutput(ctx, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile); err != nil {
 			return err
@@ -441,6 +470,8 @@ func (r Receiver) deploy(ctx context.Context, body []byte, stdout, stderr io.Wri
 	case !r.Now().Before(leaf.NotAfter):
 		return refuse("Refusing: the certificate has already expired.")
 	}
+	ctx, stop := context.WithTimeout(ctx, runLimit)
+	defer stop()
 	release, err := r.alone(ctx)
 	if err != nil {
 		return err
@@ -476,6 +507,9 @@ func (r Receiver) deploy(ctx context.Context, body []byte, stdout, stderr io.Wri
 			}
 			return r.reload(ctx)
 		}); err != nil {
+		if ruled, ok := errors.AsType[*ruling](err); ok {
+			return refuse("%s: %s", ruled.Said, ruled.caddys)
+		}
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(Deployed{Version: Version, Reloaded: state.Running})

@@ -104,6 +104,7 @@ SAMPLES: dict[str, Callable[[Seeded], dict[str, Any]]] = {
     "control_plane:remove": lambda s: {"key": s.resource.key},
     "control_plane:report_download": lambda s: {"key": s.resource.key},
     "control_plane:stop": lambda _s: {"key": "container-0"},
+    "control_plane:caddyfile_approve": lambda _s: {"server": "lab-1", "caddyfile": "a" * 40},
     "core:audit_detail": lambda s: {"pk": s.audit.pk},
     "approvals:request": lambda s: {"approval_id": s.approval.pk},
     "command": lambda _s: {"name": "expense.create"},

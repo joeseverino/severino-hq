@@ -1107,33 +1107,50 @@ a deploy cannot rewrite its own remote authorization.
 
 `hq-edge` is a release of this repository, tagged `hq-edge-v<n>` by the version
 it prints, which appears when that version moves on main
-([`hq-edge.yml`](../.github/workflows/hq-edge.yml)). It holds:
+([`hq-edge.yml`](../.github/workflows/hq-edge.yml)). A change of the receiver's
+code moves it (`lint:edge-version`). It holds:
 
 | File | Installed as |
 | --- | --- |
 | `hq-edge-linux-amd64` | `/usr/local/sbin/severino-hq-edge-controller`, root's, 0755 |
 | `hq-edge-dispatch` | `/usr/local/sbin/severino-hq-edge-dispatch`, root's, 0755: the forced command |
-| `hq-edge-sudoers` | `/etc/sudoers.d/severino-hq-edge`, root's, 0440 |
+| `hq-edge-sudoers` | `/etc/sudoers.d/severino-hq-edge-controller`, root's, 0440 |
 | `hq-edge-darwin-arm64` | nowhere: it checks a folder on a Mac (`sites:check`) |
 | `SHA256SUMS` | nowhere: the digest of each file above |
 
 GitHub attests that the workflow built each file from main. The builds are
 reproducible: `mise run edge:build` at the release's commit gives the same
-bytes. To install or update it, run this from a machine with `gh` and SSH to an
-administrator of the server:
+bytes.
 
-```sh
-(set -e; tag=hq-edge-v7; server=admin@server.example.com; mkdir "$tag"; cd "$tag"; gh release download "$tag" --repo OWNER/REPO; for file in hq-edge-*; do gh attestation verify "$file" --repo OWNER/REPO --signer-workflow OWNER/REPO/.github/workflows/hq-edge.yml --source-ref refs/heads/main; done; scp hq-edge-linux-amd64 hq-edge-dispatch hq-edge-sudoers "$server":; ssh -t "$server" 'sudo install -o root -g root -m 0755 hq-edge-linux-amd64 /usr/local/sbin/severino-hq-edge-controller && sudo install -o root -g root -m 0755 hq-edge-dispatch /usr/local/sbin/severino-hq-edge-dispatch && sudo install -o root -g root -m 0440 hq-edge-sudoers /etc/sudoers.d/severino-hq-edge && sudo /usr/local/sbin/severino-hq-edge-controller version && rm hq-edge-linux-amd64 hq-edge-dispatch hq-edge-sudoers')
-```
+A server needs these, in this order, whether a person or an Ansible role does
+them:
 
-A repository that manages its servers with Ansible installs it as a role
-instead. mise's `github` backend finds and verifies the binary there, and
-Renovate proposes the next one, with no rule of its own:
+1. The release's files, in a folder of their own on a machine with `gh`:
 
-```toml
-[tools]
-"github:OWNER/REPO" = { version = "7", version_prefix = "hq-edge-v", bin = "hq-edge", attestations_since = "7" }
-```
+   ```sh
+   gh release download hq-edge-v<n> --repo OWNER/REPO --dir hq-edge
+   ```
+
+2. Proof of each file the server is given, before it is copied there. Any that
+   fails ends the install:
+
+   ```sh
+   gh attestation verify hq-edge/hq-edge-linux-amd64 --repo OWNER/REPO \
+     --signer-workflow OWNER/REPO/.github/workflows/hq-edge.yml \
+     --source-ref refs/heads/main
+   ```
+
+   The same for `hq-edge/hq-edge-dispatch` and `hq-edge/hq-edge-sudoers`.
+3. The three files installed as the table says, the sudo rule last.
+4. The receiver's own answer, which is `<n>`:
+
+   ```sh
+   sudo /usr/local/sbin/severino-hq-edge-controller version
+   ```
+
+HQ reads that version with the server's sites, and says on the machine's page
+when it is older than HQ needs. Until then it offers no change of the server's
+sites.
 
 The login the controller uses, the account `hq-controller`, is the server's own
 to set. It must hold:
@@ -1160,7 +1177,9 @@ folder for each server, `front-door/<machine>/`, by the machine's name in HQ,
 with two files:
 
 - `Caddyfile`, the reviewed text: the snippets, any site that needs more than
-  one, and the line `import sites.caddy`.
+  one, and the line `import sites.caddy`. A site's line can import a snippet
+  that takes `{args[0]}`, its name, and `{args[1]}`, its port, and stands above
+  that line: Caddy knows a snippet only below where it is defined.
 - `sites.caddy`, a line for each site, `import app photos.example.com 2342`:
   a snippet, a hostname, and a port of the server. A comment directly above a
   line is that site's note, and moves and goes with it. Nothing else is
@@ -1182,8 +1201,10 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
 4. Press **Update from git** on the machine's page, beside "It never loaded its
    folder". The server waits for its `Caddyfile`.
-5. Press **Review**, which shows the `Caddyfile` whole and the sites it brings,
-   then **Approve Caddyfile**. The server loads both files and asks each site.
+5. Where the server's `Caddyfile` differs from git's, press **Review**, which
+   shows what changes in both files, or both whole where no commit ever held
+   what the server has, then **Approve Caddyfile**. The server loads both files
+   and asks each site.
 6. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
    longer imports.
 
@@ -1199,11 +1220,12 @@ at a time, and what a change leaves out (a snippet, a note) stays as git has it.
 
 The server installs both files in `/opt/apps/caddy/front-door`, which Caddy's
 container mounts at `/etc/caddy`, reloads Caddy and asks every name through it,
-those of the `Caddyfile` as well. A name that stops answering, or a new line
-that never does, puts the old files back, and HQ then takes the change out of
-git by a merge that names the site that did not answer. Caddy's own error may
-quote a secret the server rendered, so HQ keeps and shows only which command
-failed and the line it names. A certificate from an authority the server does
+those of the `Caddyfile` as well. A name that stops answering, or the site the
+change is of where it never does, puts the old files back, and HQ then takes the
+change out of git by a merge that names the site that did not answer. Another
+new line that is silent is told and undoes nothing. Caddy's own error may quote
+a secret the server rendered, so the receiver tells only which command failed
+and the line it names. A certificate from an authority the server does
 not trust is told as such and puts nothing back.
 
 A name follows its line. Once the server serves a site, HQ writes its DNS name
@@ -1214,15 +1236,17 @@ the line out first, and the name once the server serves the site no more. Undo
 puts the line back as it was, and gives a name the publish moved its former
 address. Remove, and the Undo of a site that was new, ask first.
 
-HQ compares the folder in git with the one each server last served, by their
-git trees, and has a server that is behind load it: at once when a push moved
-the folder or a playbook changed the machine, and after a growing wait where
-the last try failed, up to an hour for a server it could not reach and a day
-for a folder the server refused. While one stays behind, HQ raises one finding
-on its machine with the reason: it never loaded its folder, its `Caddyfile`
-waits for approval, it could not be reached, Caddy is not running, it refused
-the folder, or a line of `sites.caddy` is no site. The finding also says when a
-receiver is older than HQ needs. A publish asked while a playbook changes the
+Each server says which files it holds, by their git blobs, and HQ compares them
+with its folder in git, whoever changed either: a push, a hand edit, a rebuild.
+HQ asks the server as a push, a load or a playbook run ends, and with each
+sweep. It has one that is behind load its folder: at once when the folder
+moved or a playbook changed the machine, and after a growing wait, up to a day,
+where the last try failed. A change that is in git and that its server has yet
+to apply is asked again whole, so its DNS name follows it. While one stays
+behind, HQ raises one finding on its machine with the reason: it never loaded
+its folder, its `Caddyfile` waits for approval, it could not be reached, it
+refused the folder, or a line of `sites.caddy` is no site. The same finding
+says that Caddy is not running, or that the receiver is older than HQ needs. A publish asked while a playbook changes the
 machine starts as that run ends; a preview or a read holds it up for nothing
 ([turns](Architecture.md#previewing-a-run)).
 
@@ -1237,13 +1261,13 @@ A changed `Caddyfile` waits until its content is approved, and every change to
 `sites.caddy` waits with it, since the two load together. A run that waits has
 not failed. One approval, of the file's git blob, serves everything that waits
 on that server, and holds while the default branch has that content, whatever
-else is committed. **Review** shows the `Caddyfile`'s own change since the
-commit the server last served, and the sites added and removed since. Once a playbook that changes the machine ends, HQ asks
+else is committed. **Review** shows how
+both files differ from the ones the server holds. Once a playbook that changes the machine ends, HQ asks
 again with no approval, so a release that installs the same files ends the
 wait. The reviewer looks for what the server does not check:
 
-- **A name it adds.** A name of the `Caddyfile` that is new, or that did not
-  answer before, is asked and told but puts nothing back.
+- **A name it adds.** A name that is new, or that did not answer before, is
+  asked and told but puts nothing back.
 - **What a snippet lets a line reach.** A line may name any port, never a
   socket. Caddy's admin endpoint belongs on a Unix socket, in a folder only
   Caddy's own user enters; on a loopback address it refuses a site forwarded
@@ -1251,9 +1275,9 @@ wait. The reviewer looks for what the server does not check:
   address, one that rewrites `Host`, or an `admin` option that listens on every
   interface takes that away.
 - **What a snippet admits.** The server asks its names from its own
-  loopback, so a snippet that turns that address away fails every new site.
+  loopback, so a snippet that turns that address away fails every site HQ publishes.
 - **The `Via` header.** An answer counts when it carries the one Caddy adds to
-  what it forwards, so a snippet that removes it fails every new site.
+  what it forwards, so a snippet that removes it fails every site HQ publishes.
   A name that forwards to nothing answers with any status under 500.
 
 ## Verifying

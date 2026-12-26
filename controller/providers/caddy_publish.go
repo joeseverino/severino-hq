@@ -8,13 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
@@ -42,9 +40,6 @@ const sitesBranch = "hq/sites/"
 
 // putBackVerb names the branch that undoes a change.
 const putBackVerb = "back"
-
-// receiverNeeded is the receiver's version this controller is built beside.
-var receiverNeeded, _ = strconv.Atoi(edge.Version)
 
 // sitesFile is a server's file of sites.
 func sitesFile(server string) string { return edge.FrontDoor + "/" + server + "/" + edge.SitesName }
@@ -75,13 +70,17 @@ const frontQuery = `query($owner: String!, $name: String!, $path: String!, $bran
   }
 }`
 
-// frontBeforeQuery asks for a file as a commit held it.
-const frontBeforeQuery = `query($owner: String!, $name: String!, $before: String!) {
-  repository(owner: $owner, name: $name) { object(expression: $before) { ... on Blob { text isTruncated } } }
+// frontStoodQuery asks for two files by what git names them, null for one no
+// commit ever held.
+const frontStoodQuery = `query($owner: String!, $name: String!, $caddyfile: GitObjectID!, $sites: GitObjectID!) {
+  repository(owner: $owner, name: $name) {
+    caddyfile: object(oid: $caddyfile) { ... on Blob { text isTruncated } }
+    sites: object(oid: $sites) { ... on Blob { text isTruncated } }
+  }
 }`
 
 // frontTree is every file of each server's folder, as part of a commit.
-const frontTree = `file(path: "` + edge.FrontDoor + `") { object { ... on Tree { entries { name object { ... on Tree { oid entries { name object { ... on Blob { text isTruncated } } } } } } } } }`
+const frontTree = `file(path: "` + edge.FrontDoor + `") { object { ... on Tree { entries { name object { ... on Tree { entries { name object { ... on Blob { oid text isTruncated } } } } } } } } }`
 
 // frontFolders is what frontTree answers.
 type frontFolders struct {
@@ -90,6 +89,7 @@ type frontFolders struct {
 
 // githubBlob is a text file, whose text GitHub leaves out where it is not one.
 type githubBlob struct {
+	Oid         string  `json:"oid"`
 	Text        *string `json:"text"`
 	IsTruncated bool    `json:"isTruncated"`
 }
@@ -102,8 +102,6 @@ func (b githubBlob) whole(name string) (string, error) {
 }
 
 type githubEntries[T any] struct {
-	// Oid is the folder's git tree, the same whenever what it holds is.
-	Oid     string `json:"oid"`
 	Entries []struct {
 		Name   string `json:"name"`
 		Object T      `json:"object"`
@@ -132,62 +130,67 @@ type front struct {
 	} `json:"pullRequests"`
 }
 
-// folder is one server's files, by their names, and the folder's git tree.
-func (f frontFolders) folder(server string) (tree string, files map[string]githubBlob) {
-	files = map[string]githubBlob{}
+// serverFolder is one server's files, by their names.
+type serverFolder map[string]githubBlob
+
+func (f frontFolders) folder(server string) serverFolder {
+	files := serverFolder{}
 	for _, each := range f.Object.Entries {
 		if each.Name == server {
-			tree = each.Object.Oid
 			for _, file := range each.Object.Entries {
 				files[file.Name] = file.Object
 			}
 		}
 	}
-	return tree, files
+	return files
 }
 
-// sites is each site of a server's file, and that file's text; kept is
-// whether the repository holds one for it.
-func (f frontFolders) sites(server string) (sites []edge.Site, text string, kept bool, err error) {
-	_, files := f.folder(server)
-	file, kept := files[edge.SitesName]
+// blobs is what git names each of the two files.
+func (f serverFolder) blobs() runtime.CaddyFiles {
+	return runtime.CaddyFiles{Caddyfile: f[edge.CaddyfileName].Oid, Sites: f[edge.SitesName].Oid}
+}
+
+func (f serverFolder) text(name string) (string, error) {
+	file, kept := f[name]
 	if !kept {
-		return nil, "", false, nil
+		return "", &ProviderError{Message: "its folder keeps no " + name}
 	}
-	if text, err = file.whole(edge.SitesName); err == nil {
+	return file.whole(name)
+}
+
+// sites is each site of a server's file, and that file's text.
+func (f serverFolder) sites() (sites []edge.Site, text string, err error) {
+	if text, err = f.text(edge.SitesName); err == nil {
 		sites, err = edge.ReadSites([]byte(text))
 	}
-	return sites, text, true, err
+	return sites, text, err
 }
 
-// caddySnippet is a line of a Caddyfile that opens a snippet, "(app) {", and
-// lineSnippet the name of one a site's line may import.
-var (
-	caddySnippet = regexp.MustCompile(`(?m)^\((\S+)\)\s*\{`)
-	lineSnippet  = api.MustPattern("CaddySnippet")
-)
+// faultOf is err as HQ says it of a server's folder, with the line it is of.
+func faultOf(err error) *runtime.CaddyFault {
+	if fault, ok := errors.AsType[*edge.Fault](err); ok {
+		return new(runtime.CaddyFault(*fault))
+	}
+	return &runtime.CaddyFault{Said: err.Error()}
+}
 
 // servers is each server whose Caddy takes its sites from the repository, as
-// its folder holds them, or why its files could not be used.
+// its folder holds them, or why its files could not be used. One that keeps
+// either file is one, so deleting the other hides no server.
 func (f frontFolders) servers() []runtime.CaddyFolder {
 	found := []runtime.CaddyFolder{}
 	for _, server := range f.Object.Entries {
-		sites, _, kept, err := f.sites(server.Name)
-		if !kept {
+		files := f.folder(server.Name)
+		if files.blobs() == (runtime.CaddyFiles{}) {
 			continue
 		}
-		tree, files := f.folder(server.Name)
-		folder := runtime.CaddyFolder{Server: server.Name, Tree: tree, Snippets: []string{}, Sites: mapped(sites, func(site edge.Site) runtime.CaddySite {
+		sites, _, err := files.sites()
+		text, unread := files.text(edge.CaddyfileName)
+		folder := runtime.CaddyFolder{Server: server.Name, Files: files.blobs(), Snippets: edge.Snippets(text), Sites: mapped(sites, func(site edge.Site) runtime.CaddySite {
 			return runtime.CaddySite{Name: site.Name, Snippet: site.Snippet, Upstream: site.Upstream, Note: site.Note}
 		})}
-		text, unread := files[edge.CaddyfileName].whole(edge.CaddyfileName)
 		if err = cmp.Or(err, unread); err != nil {
-			folder.Problem = err.Error()
-		}
-		for _, named := range caddySnippet.FindAllStringSubmatch(text, -1) {
-			if lineSnippet.MatchString(named[1]) {
-				folder.Snippets = append(folder.Snippets, named[1])
-			}
+			folder.Fault = faultOf(err)
 		}
 		found = append(found, folder)
 	}
@@ -330,10 +333,6 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 		}
 		return false, "", err
 	}
-	if holds := slices.ContainsFunc(answer.Sites, func(site edge.SiteAnswer) bool { return site.Name == p.name }); p.status.Served != nil && holds != (now != nil) {
-		p.status.Served = nil
-		return false, "", &ProviderError{Message: p.server + " does not serve " + sitesFile(p.server) + ": the folder its own file names is another"}
-	}
 	return answer.Changed || merged != nil, p.stands(answer), nil
 }
 
@@ -468,10 +467,7 @@ func (p *publishing) front(ctx context.Context, branch string) (front, error) {
 // whoever asked has not seen.
 func (p *publishing) edited(held front, was, now *edge.Site) (*string, error) {
 	files := held.DefaultBranchRef.Target.File
-	sites, text, kept, err := files.sites(p.server)
-	if !kept {
-		return nil, refusedPublish("%s keeps no %s.", p.g.name, sitesFile(p.server))
-	}
+	sites, text, err := files.folder(p.server).sites()
 	if err != nil {
 		return nil, refusedPublish("%s could not be read: %v.", sitesFile(p.server), err)
 	}
@@ -483,10 +479,11 @@ func (p *publishing) edited(held front, was, now *edge.Site) (*string, error) {
 		return nil, refusedPublish("%s holds %s another way than this change replaces. Look at it again, then ask for the change once more.", sitesFile(p.server), p.name)
 	}
 	for _, server := range files.Object.Entries {
-		if server.Name == p.server || now == nil {
+		other := files.folder(server.Name)
+		if _, keeps := other[edge.SitesName]; !keeps || server.Name == p.server || now == nil {
 			continue
 		}
-		others, _, _, err := files.sites(server.Name)
+		others, _, err := other.sites()
 		if err != nil {
 			return nil, refusedPublish("%s could already hold %s: %v.", sitesFile(server.Name), p.name, err)
 		}
@@ -501,32 +498,40 @@ func (p *publishing) edited(held front, was, now *edge.Site) (*string, error) {
 // at is the commit it must have read, "" for whichever it finds: GitHub may
 // answer it with one older, or the branch may have moved on since.
 func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at string) (edge.SitesAnswer, error) {
-	var now front
+	var files serverFolder
 	var answer edge.SitesAnswer
 	token, err := p.g.tokenFor(ctx, githubContentsRead)
 	if err != nil {
 		return answer, err
 	}
-	request, err := jsonv2.Marshal(edge.SitesRequest{Token: secret.New(token), Approved: asked.Approved}, secret.Revealing)
+	wants := edge.SitesRequest{Token: secret.New(token), Approved: asked.Approved}
+	if asked.Now != nil {
+		wants.Must = asked.Now.Name
+	}
+	request, err := jsonv2.Marshal(wants, secret.Revealing)
 	if err != nil {
 		return answer, err
 	}
 	for tries := 1; ; tries++ {
-		if now, err = p.front(ctx, sitesBranch); err != nil {
+		now, err := p.front(ctx, sitesBranch)
+		if err != nil {
 			return answer, err
 		}
-		p.status.Folder, _ = now.DefaultBranchRef.Target.File.folder(p.server)
+		files = now.DefaultBranchRef.Target.File.folder(p.server)
+		p.status.Judged = new(files.blobs())
 		said, err := p.g.r.Commands.SSH(ctx, p.through, edge.OperationSitesApply, request)
 		if err != nil {
-			// What the receiver itself said of why it could not is the reason.
-			if _, why, told := strings.Cut(err.Error(), ": exit 1: "); told {
-				err = refusedPublish("%s", refusalSaid(why))
-			}
 			return answer, err
 		}
 		answer = edge.SitesAnswer{}
-		if err := json.Unmarshal(said, &answer); err != nil || answer.Commit == "" {
+		if err := json.Unmarshal(said, &answer); err != nil {
 			return answer, &ProviderError{Message: p.server + "'s answer did not decode", Err: err}
+		}
+		if answer.Fault == nil {
+			answer.Fault = &edge.Fault{Said: "it did not say why"}
+		}
+		if answer.Outcome == edge.SitesFailed {
+			return answer, refusedPublish("%s did not load it: %s", p.server, answer.Fault.Said)
 		}
 		head := now.DefaultBranchRef.Target.Oid
 		if answer.Commit == head && (at == "" || at == head || tries > 1) {
@@ -539,63 +544,47 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 			return answer, err
 		}
 	}
-	if runs, _ := strconv.Atoi(answer.Version); runs < receiverNeeded {
-		p.status.Receiver = "Its receiver is older than HQ needs: " + edge.Redeploy
-	}
 	if answer.AnsweredAt != "" {
 		p.status.Answered = &runtime.CaddyAnswered{At: answer.AnsweredAt, Sites: mapped(answer.Sites, func(site edge.SiteAnswer) runtime.CaddySiteAnswer {
 			return runtime.CaddySiteAnswer{Name: site.Name, Answers: site.Answers, Untrusted: site.Untrusted}
 		})}
 	}
-	files := now.DefaultBranchRef.Target.File
-	switch answer.Outcome {
-	case edge.SitesApplied:
-		sites, _, _, err := files.sites(p.server)
-		p.status.Served = &runtime.CaddyServed{At: answer.ServedAt, Commit: answer.Commit, Tree: p.status.Folder, Names: mapped(sites, func(site edge.Site) string { return site.Name })}
-		return answer, err
-	case edge.SitesWait:
-		_, held := files.folder(p.server)
-		p.status.WaitsFor = answer.Caddyfile
-		p.status.Caddyfile, err = p.caddyfile(ctx, held[edge.CaddyfileName], asked.Served)
+	if answer.Outcome == edge.SitesRefused {
+		p.status.Refused = faultOf(answer.Fault)
+		return answer, refusedPublish("%s refused %s: %s.", p.server, short(answer.Commit, 7), answer.Fault.Said)
+	}
+	if runtime.CaddyFiles(answer.Judged) != *p.status.Judged {
+		return answer, refusedPublish("%s does not serve %s: the folder its own file names is another.", p.server, sitesFile(p.server))
+	}
+	if answer.Outcome == edge.SitesWait {
+		// What an approval is given to is read before anything waits for one.
+		if p.status.Changes, err = p.changes(ctx, files, answer.Stood); err == nil {
+			p.status.WaitsFor = answer.Judged.Caddyfile
+		}
 		return answer, err
 	}
-	p.status.Refused = refusalSaid(answer.Reason)
-	return answer, refusedPublish("%s refused %s: %s.", p.server, short(answer.Commit, 7), p.status.Refused)
+	p.status.Applied = &runtime.CaddyApplied{At: answer.ServedAt}
+	return answer, nil
 }
 
-// caddyPlace is where Caddy's own error says it stopped.
-var caddyPlace = regexp.MustCompile(`(Caddyfile|sites\.caddy):\d+`)
-
-// refusalSaid is why a server refused what git holds, for HQ's pages and the
-// commit that undoes it: the receiver's own words, and of Caddy's only which of
-// its commands failed and where, since its last line may quote a secret.
-func refusalSaid(reason string) string {
-	command, caddys := strings.CutPrefix(reason, "caddy ")
-	if !caddys {
-		return reason
-	}
-	command, _, _ = strings.Cut(command, ":")
-	if at := caddyPlace.FindString(reason); at != "" {
-		return "caddy " + command + " failed at " + at
-	}
-	return "caddy " + command + " failed"
-}
-
-// caddyfile is the server's Caddyfile as it last served it, at the commit
-// served, and as git holds it now, which is what an approval is given to.
-func (p *publishing) caddyfile(ctx context.Context, held githubBlob, served string) (*runtime.CaddyfileChange, error) {
-	now, err := held.whole(edge.CaddyfileName)
-	if err != nil || served == "" {
-		return &runtime.CaddyfileChange{Now: now}, err
+// changes is the text of the server's files as it holds them, by what git
+// names those, and as git holds them now.
+func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge.Files) (*runtime.CaddyFilesChange, error) {
+	found := &runtime.CaddyFilesChange{}
+	var err, unread error
+	found.Now.Caddyfile, err = files.text(edge.CaddyfileName)
+	found.Now.Sites, unread = files.text(edge.SitesName)
+	if err = cmp.Or(err, unread); err != nil || stood.Caddyfile == "" || stood.Sites == "" {
+		return found, err
 	}
 	was, err := queried[struct {
-		Object githubBlob `json:"object"`
-	}](ctx, p.g, githubContentsRead, frontBeforeQuery, map[string]any{"before": served + ":" + edge.FrontDoor + "/" + p.server + "/" + edge.CaddyfileName}, "file before the change")
-	if err != nil {
-		return nil, err
+		Caddyfile githubBlob `json:"caddyfile"`
+		Sites     githubBlob `json:"sites"`
+	}](ctx, p.g, githubContentsRead, frontStoodQuery, map[string]any{"caddyfile": stood.Caddyfile, "sites": stood.Sites}, "files the server holds")
+	if err == nil && was.Caddyfile.Text != nil && was.Sites.Text != nil {
+		found.Was = &runtime.CaddyFiles{Caddyfile: *was.Caddyfile.Text, Sites: *was.Sites.Text}
 	}
-	text, err := was.Object.whole(edge.CaddyfileName)
-	return &runtime.CaddyfileChange{Was: text, Now: now}, err
+	return found, err
 }
 
 // putBack undoes in git the change merged as commit, which the server refused,
@@ -603,25 +592,21 @@ func (p *publishing) caddyfile(ctx context.Context, held githubBlob, served stri
 // the server's refusal may be of that change.
 func (p *publishing) putBack(ctx context.Context, commit, title string, now, was *edge.Site, refusal error) error {
 	runtime.Reached(ctx, p.status)
+	var merged *runtime.CaddyMerge
 	held, err := p.front(ctx, sitesBranch)
 	if err == nil {
 		if last := held.DefaultBranchRef.Target.History.Nodes; len(last) == 0 || last[0].Oid != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
+		} else {
+			merged, _, err = p.land(ctx, putBackVerb, "Put back: "+title, refusal.Error(), now, was)
 		}
 	}
-	if err != nil {
-		return &ProviderError{Message: refusal.Error() + " The change is still in git.", Err: err}
-	}
-	merged, _, err := p.land(ctx, putBackVerb, "Put back: "+title, refusal.Error(), now, was)
 	if err != nil {
 		return &ProviderError{Message: refusal.Error() + " The change is still in git.", Err: err}
 	}
 	if merged == nil {
 		return &ProviderError{Message: refusal.Error() + " The change was in git no longer."}
 	}
-	p.status.PutBack = &runtime.CaddyPutBack{At: merged.At, Number: merged.Number, URL: merged.URL, Commit: merged.Commit, Reason: refusal.Error()}
-	if held, err = p.front(ctx, sitesBranch); err == nil {
-		p.status.Folder, _ = held.DefaultBranchRef.Target.File.folder(p.server)
-	}
+	p.status.PutBack = merged
 	return &ProviderError{Message: fmt.Sprintf("%v It was put back in git as #%d.", refusal, merged.Number)}
 }
