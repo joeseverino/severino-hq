@@ -18282,7 +18282,7 @@
                   "People read their notes there."
                 ],
                 "maxLength": 160,
-                "pattern": "^[A-Za-z0-9][^\\n]*$",
+                "pattern": "^[A-Za-z0-9][^\\n]{0,158}\\.?$",
                 "title": "Why it is open",
                 "type": "string"
               },

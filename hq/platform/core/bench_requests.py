@@ -30,7 +30,7 @@ from hq.platform.application.tokens import KEYS
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
 from hq.platform.core import page_costs
-from hq.platform.core.bench import ZONES, Seeded
+from hq.platform.core.bench import LISTED_PATH, ZONES, Seeded
 from hq.platform.core.example_estate import automation
 from hq.platform.core.models import ReleaseSnapshot
 lazy from hq.domains.jobs.testing import held_jobs
@@ -105,6 +105,9 @@ SAMPLES: dict[str, Callable[[Seeded], dict[str, Any]]] = {
     "control_plane:report_download": lambda s: {"key": s.resource.key},
     "control_plane:stop": lambda _s: {"key": "container-0"},
     "control_plane:caddyfile_approve": lambda _s: {"server": "lab-1", "caddyfile": "a" * 40},
+    "control_plane:firewall_add": lambda _s: {"server": "lab-1"},
+    "control_plane:firewall_path": lambda _s: LISTED_PATH,
+    "control_plane:firewall_remove": lambda _s: LISTED_PATH,
     "core:audit_detail": lambda s: {"pk": s.audit.pk},
     "approvals:request": lambda s: {"approval_id": s.approval.pk},
     "command": lambda _s: {"name": "expense.create"},

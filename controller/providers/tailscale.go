@@ -327,11 +327,11 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec runtime.Ta
 // to, so it waits, and a route named that it no longer advertises is refused.
 func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec runtime.TailscaleDeviceSpec, _ struct{}) (Result, error) {
 	name := spec.Name
-	asked, err := runtime.RoutesFrom(ctx)
+	asked, err := runtime.AskedFrom(ctx, runtime.Pending_Input.AsRoutesInput)
 	if err != nil {
 		return Result{}, err
 	}
-	if len(asked) == 0 {
+	if asked == nil || len(asked.Routes) == 0 {
 		return Result{}, &ProviderError{Message: "The approval for " + name + " names no route"}
 	}
 	device, err := r.tailnetDevice(spec)
@@ -348,7 +348,7 @@ func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec runtime.Tail
 	}
 	enabled := sortedCopy(current.EnabledRoutes)
 	pending, gone := []string{}, []string{}
-	for _, route := range slices.Compact(sortedCopy(asked)) {
+	for _, route := range slices.Compact(sortedCopy(asked.Routes)) {
 		if !slices.Contains(current.AdvertisedRoutes, route) {
 			gone = append(gone, route)
 		} else if !slices.Contains(enabled, route) {

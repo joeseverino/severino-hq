@@ -170,7 +170,7 @@ type publishing struct {
 // result, or has the server serve what the default branch holds already.
 // Asked again after an answer was lost, it goes on from what git holds.
 func (r *Registry) caddyPublish(ctx context.Context, spec runtime.CaddyRouteSpec, _ Object) (Result, error) {
-	asked, err := runtime.PublishFrom(ctx)
+	asked, err := runtime.AskedFrom(ctx, runtime.Pending_Input.AsPublishInput)
 	if err != nil {
 		return Result{}, err
 	}

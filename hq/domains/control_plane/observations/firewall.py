@@ -12,10 +12,10 @@ from hq.platform.application.json_schemas import MESSAGE
 # list's own schema holds each.
 NAME = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
 NAME_KEPT = 40
-# One line that opens on a letter or a digit, as sent, and as the list holds it: with its full stop.
-REASON_SENT = r"^[A-Za-z0-9][^\n]*$"
-REASON = rf"{REASON_SENT[:-1]}\.$"
+# One line that opens on a letter or a digit, as the list holds it and as sent: with room for its full stop, or with it.
 REASON_KEPT = 160
+REASON = r"^[A-Za-z0-9][^\n]*\.$"
+REASON_SENT = rf"^[A-Za-z0-9][^\n]{{0,{REASON_KEPT - 2}}}\.?$"
 # The two ends every list may use that are no address of its own.
 TAILNET, INTERNET = "tailnet", "internet"
 

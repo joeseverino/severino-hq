@@ -1110,9 +1110,9 @@ is marked moved, and the closing line counts those pages.
 
 Each side composes the extension set its own commit can load
 ([The extension set](#the-extension-set)): a base at another plugin API
-composes the extensions' newest commit at that API. A base that can load no
-commit of them makes the run measure the host alone on both sides, as
-`--host-alone` asks, so the extensions' cost is never counted as the change's.
+composes the extensions' newest commit at that API. Where either side can load
+no commit of them, the run measures the host alone on both, as `--host-alone`
+asks, so the extensions' cost is never counted as the change's.
 Its closing line says why. A server that will not start is a failure that line
 names, its output kept in `<run>.<side>.log`.
 

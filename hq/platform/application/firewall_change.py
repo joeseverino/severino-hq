@@ -5,6 +5,7 @@ The controller judges the path, commits its lines alone and merges them
 the playbook that sets it up, which HQ previews at that commit and, where the
 preview says this change and no other, applies (``firewall_setup``)."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import partial
@@ -61,11 +62,11 @@ REMOVE: Final = "firewall.path.remove"
 ADD, UNDO = "add", "undo"
 
 
-def _sentence(sent: object) -> object:
+def _sentence(sent: str) -> str:
     """A reason as the list holds it, its full stop added. Its first letter stays
     as written, since it may open on an app's or a machine's name."""
 
-    return ended(sent.strip().rstrip("!?")) if isinstance(sent, str) else sent
+    return ended(re.sub(r"[\s!?]+$", "", sent))
 
 
 type ListedName = Annotated[str, Field(pattern=NAME, max_length=NAME_KEPT)]
@@ -101,7 +102,7 @@ class SetPathCommand:
             max_length=REASON_KEPT,
             examples=["People read their notes there."],
         ),
-        Checked(_sentence, mode="before"),
+        Checked(_sentence),
         Describe(api="Why it is open, in one line. HQ adds its full stop."),
     ]
     ports: Annotated[

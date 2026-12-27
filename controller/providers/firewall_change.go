@@ -31,7 +31,7 @@ import (
 const firewallBranch = "hq/firewall/"
 
 func (r *Registry) firewallSave(ctx context.Context, spec runtime.GitHubFirewallPathSpec, _ Object) (Result, error) {
-	asked, err := runtime.SaveFrom(ctx)
+	asked, err := runtime.AskedFrom(ctx, runtime.Pending_Input.AsSaveInput)
 	if err != nil {
 		return Result{}, err
 	}
