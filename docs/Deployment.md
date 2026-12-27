@@ -226,6 +226,11 @@ answers GitHub. A rehearsal that failed before the approval is said on its step
 and is no failed deploy. A release you reject, or a newer one supersedes, leaves
 production as it was, and HQ raises nothing about it.
 
+Each attempt of a run is approved on its own: GitHub's record of a run's
+approvals starts empty when it is re-run, and root reads that record. After a
+deploy that failed, choose **Re-run all jobs** or run Deploy again, and approve
+it. **Re-run failed jobs** skips Approve, so root refuses it.
+
 ### When a run fails
 
 `gh run view RUN_ID` prints the annotations of each failed job, which GitHub
@@ -458,7 +463,7 @@ no argument, it prints them. A test holds the first column here to it.
 | `events` | tells HQ of each container change and each start job systemd ends on the host (`severino-hq-events.service`, [Security](Security.md#the-worker-on-hqs-host)) |
 | `sign --provision CLIENT`, `sign --renew CLIENT`, `sign --serve CLIENT`, `sign --probe CLIENT` | makes (`--provision`), replaces (`--renew`) and serves (`--serve`) a client's key in the host's TPM, and proves the TPM still signs (`--probe`) ([TPM](Security.md#tpm)) |
 | `mint-keys DIR LIST` | mints once each secret the events Worker on the host shares with its senders and the listener (`severino-hq-workerd-keys.service`) |
-| `rehearse-units IMAGE` | a release's accounts and directories made, then each program a unit of IMAGE runs started once in that unit's sandbox, the release's first rehearsal check run alone; CI's upgrade scenario runs it |
+| `rehearse-units IMAGE` | a release's accounts and directories made, then each program a unit of IMAGE runs started once in that unit's sandbox, the release's first rehearsal check run alone; CI runs it on a host first set up and on an upgraded one |
 | `dry-run` | reads what a pass reads of the host, as the rehearsal runs it in each unit's sandbox |
 | `verified DIR` | prints each unit path install verifies for DIR, the list `lint:units` checks |
 | `drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web IMAGE`, `drill --name NAME --data VOLUME --run-dir DIR --app-env FILE release IMAGE [COMMAND...]` | prints the docker arguments of the web or its release phase on a copy, which the image check and the upgrade drill run an image through |
@@ -547,7 +552,7 @@ that reads a file of the tree at its start names it as its trigger.
 | `severino-hq-secrets.service` / `.timer` | `hq-secrets`, hourly ([Secrets](Secrets.md)) |
 | `severino-hq-controller.service` / `.timer` | `hq-host controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, and claims the work at once beside its sweep; the ring still stands when it ends, so the path unit starts the next pass, which finds nothing due when the work was claimed |
 | `severino-hq-glance.service` | `hq-host controller --glance`, the only pass that reads a dashboard panel, beside any controller pass, when HQ creates the glance doorbell (a Refresh press, or a page opening on a due reading). The pass removes the doorbell before it reads; one created while it reads still stands when it ends, and the path unit starts it again. It reads while HQ is still waiting on a panel, up to three times, and never counts as the controller arriving |
-| `severino-hq-listener.service` | `hq-host controller --events`, which runs `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`) and restarts where that goes over to another release, so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it idles until stopped, holding nothing. `severino-hq-listener.path` restarts it, through `severino-hq-listener-restart.service`, when a render moves a changed connections document into place |
+| `severino-hq-listener.service` | `hq-host controller --events`, which runs `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`) and restarts where that goes over to another release, so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it idles until stopped, holding nothing. The secrets render restarts it when it puts a changed connections document in place ([Secrets](Secrets.md)) |
 | `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled), and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due. A unit's job is told only where it went wrong, once however often it repeats, or where one that went wrong ends done, which counts a unit that had failed as the reading began (`ListUnitsByPatterns`) or failed or was cleared with no job of its own (its `PropertiesChanged`); a dependency run and a key's probe are told each time. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads the containers and units again for whatever it missed. It restarts with the web unit (`PartOf=`) and where that goes over to another release, so it runs the release's `hq-host` |
 | `severino-hq-renovate.service` / `.path` | `hq-host renovate`, when a handoff reaches the spool |
 | `severino-hq-ring@.path` | starts `severino-hq-<name>.service` when HQ creates `/run/severino-hq/<name>-doorbell`, one instance for each service HQ rings (the controller, the glance and the automation worker), which `paths.target.d/severino-hq-ring.conf` wants, so systemd starts each at boot and an install starts each |
@@ -627,10 +632,17 @@ it, so a check there would protect nothing.
 Any branch's workflow can name the runner, so root holds the approval too
 (`controller/host/approval.go`). Before anything else, a deploy the runner
 asks for must bring an OIDC token that GitHub signed, in its time, for this
-image's full reference, naming `deploy.yml` on this repository's `main`. Only
-its Deploy job, which follows the approval, may ask for one. Without it, or
-where GitHub's keys cannot be read, the deploy is refused in one line that says
-why, and production is not touched. A person who is root on the host, by `sudo`
+image's full reference, naming `deploy.yml` on this repository's `main`. Root
+then reads GitHub's record of who approved the run that token names
+([Get the review history for a workflow run](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run)),
+and deploys only where a person (a GitHub `User`, never an app or a workflow's
+token) approved it for `production` and nobody rejected it. So a `deploy.yml`
+that lost its Approve job deploys nothing. Both reads are of
+`token.actions.githubusercontent.com` and `api.github.com`, which the host must
+reach, and need no token while the repository is public; GitHub answers 60 such
+reads an hour for an address. Without the statement or the approval, or where
+GitHub does not answer, the deploy is refused in one line that says why, and
+production is not touched. A person who is root on the host, by `sudo`
 from any account but `runner.user` in `host.json`, brings none:
 `sudo /usr/local/lib/severino-hq/deploy/bin/hq-host deploy IMAGE`.
 
@@ -759,7 +771,7 @@ from any account but `runner.user` in `host.json`, brings none:
    - The rehearsal said `overlap=yes`: `severino-hq-web.service` is reloaded,
      which hands HQ over ([Handing over](#handing-over)). The old HQ serves
      while the new image's release phase migrates and its web starts, and
-     stops once that one is healthy and has the port.
+     stops once that one is healthy, has visited its pages and has the port.
    - It said no, or the setup changed the web unit, its drop-ins or its
      socket (the release's change, or an edit on the host put back), or the running supervisor cannot hand over: the unit is
      restarted. The old HQ stops, the release phase migrates, and the web
@@ -910,7 +922,7 @@ volume), which serves its claim, renewal and report alone, and the host's
 ask of which profiles have queued work (`hq-controller waiting`). The listener and
 `hq-controller events` reach it over a third
 (`/run/hq-events-bridge/bridge.sock`, in the `severino_events_bridge`
-volume), which serves the `events` action alone. Each socket
+volume), which takes events and names the last one HQ took. Each socket
 exists once the web process starts and is gone while the container is
 replaced; a pass in that gap fails with the reason and the next one runs. Each
 volume takes its owner and mode from the image, and HQ refuses to start if a
@@ -994,7 +1006,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_CONTROLLER_DOORBELL` | platform | the file HQ touches when it queues controller work |
 | `SEVERINO_HANDED_LISTENER` | platform | the Unix socket the image's server waits on for the listener it serves HQ on, which only root may send and which must be a listening TCP socket; unset, the server binds `127.0.0.1:8000` itself. Either way it answers its HEALTHCHECK on `/run/hq-web/ready.sock` from the start |
 | `SEVERINO_SCHEMA_SNAPSHOT` | platform | where the release phase (`manage.py release`) keeps a copy of the database before migrating it |
-| `SEVERINO_LOG_LEVEL` | development | a standard Python log level; `INFO` by default |
+| `SEVERINO_LOG_LEVEL` | development | a standard Python log level; `INFO` by default. What the host program waits to read (`severino.host`) is said at any |
 | `DJANGO_TEMPLATE_CACHE` | development | whether rendered templates are cached; on unless `DJANGO_DEBUG` |
 | `DJANGO_WHITENOISE_AUTOREFRESH` | development | serves static files from the source trees, uncached; refused with `DJANGO_DEBUG` off in a deployment check |
 | `SEVERINO_DEBUG_TOOLBAR` | development | `1` with `DJANGO_DEBUG` shows Django Debug Toolbar |
@@ -1019,7 +1031,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `HQ_TEST_STALL_SECONDS` | development | seconds a test process may go without progress before it prints what it is running, every stack and the browser's log, and fails that test; 300 when unset, `0` turns it off |
 | `HQ_BROWSER_ENGINE` | development | the engine a run of browser tests draws in, installed as the run starts: `webkit` by default, or `chromium` |
 | `HQ_BROWSER_FINDINGS` | development | the folder a share of CI's browser run writes its findings to, which the Browser verdict job reads; unset, the run fails on its own findings; set by CI |
-| `HYPOTHESIS_PROFILE` | development | the Hypothesis profile every property runs under: `dev` by default, `ci` where Hypothesis detects CI |
+| `HYPOTHESIS_PROFILE` | development | the Hypothesis profile every property runs under: `dev` by default, `ci` where Hypothesis detects CI, `search` for new examples each run, which the weekly Fuzz workflow sets |
 | `CI` | development | `true` where GitHub runs the tests, the one place a heavy test runs unasked; set by GitHub Actions |
 | `HQ_RUN_HEAVY` | development | `1` lets the runs a task starts hold heavy tests outside CI; set by a task given `--yes` |
 | `HQ_TEST_REPORTS` | development | the folder a gate names for a test run to write each failed test into, with its exception and traceback; set by `tools/gate/verdict.py` |
@@ -1030,7 +1042,8 @@ that variable names. `test_settings_env.py` holds this table to the code.
 systemd binds `127.0.0.1:8000` (`severino-hq-web.socket`) from boot to
 shutdown, so port 8000 answers only loopback and no other process on the host
 can bind it, a restart included. It hands the listening socket to `hq-host
-run-web`, which accepts nothing on it: once the container is healthy, `run-web`
+run-web`, which accepts nothing on it: once the container is healthy, which it
+asks as soon as the web's log says it serves (`serve.ready`), `run-web`
 sends the socket to HQ's server through a directory that container alone is
 given, and the server takes it only from root (`controller/host/port.go`). While
 no web serves, a request waits in the kernel's queue for the next one. The
@@ -1049,8 +1062,11 @@ loopback, and forward it from no router.
 refused or waiting. `run-web` starts itself again as the `hq-host` the tree
 holds now, keeping its process and the port, and takes up the container that
 serves. It starts another beside it on the recorded release and the rendered
-environment, and once that one is healthy gives it the name `severino-hq` and
-the port. The new web answers for HQ from that one moment, on the port and on
+environment, and once that one is healthy and has made its first visits of the
+listed pages gives it the name `severino-hq` and the port. Those visits are
+waited for a minute at most (`VisitsBound`) and hold nothing back: where a page
+fails, nobody is there to visit as or the minute passes, the web takes over all
+the same, and the unit's journal says how they ended (`host.web.visited`). The new web answers for HQ from that one moment, on the port and on
 the bridge's sockets alike (`Answering` in `hq/platform/core/unix_server.py`),
 rings for a pass and starts scheduled work from then on, and says so. Only then is the first stopped, which serves a moment longer
 (`LAME_DUCK_SECONDS` in `hq/config/serve.py`), so a request on a connection the
@@ -1195,10 +1211,24 @@ with two files:
   that takes `{args[0]}`, its name, and `{args[1]}`, its port, and stands above
   that line: Caddy knows a snippet only below where it is defined.
 - `sites.caddy`, a line for each site, `import app photos.example.com 2342`:
-  a snippet, a hostname, and a port of the server. A comment directly above a
+  a snippet, a hostname or a lone name of the home's own (`homelab`), and a
+  port. A comment directly above a
   line is that site's note, and moves and goes with it. Nothing else is
   accepted (`edge.ReadSites`), and the repository's lint asks the same of a
   folder before it merges: `hq-edge sites:check front-door/<machine>`.
+
+HQ knows three snippets by name, those any site may use:
+
+| Snippet | Who can open it | Its certificate |
+| --- | --- | --- |
+| `app` | anyone who can reach it | the pair HQ installs |
+| `home` | anyone who can reach it | one of the name's own, which the server keeps |
+| `signed_in` | only people who sign in | the pair HQ installs |
+
+For a new name HQ picks `app` where a certificate it manages covers the name,
+else `home` where the server has it. Any other snippet is made for the sites
+whose lines have it, by hand first: it takes the same two arguments, its site
+keeps it through every change, and no other site is offered it.
 
 It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
@@ -1231,6 +1261,10 @@ HQ commits that line, merges it once the repository's check passes, and has the
 server read the default branch for itself. Where git holds the site another way
 by then, nothing is written and the run says so. One change of a name is made
 at a time, and what a change leaves out (a snippet, a note) stays as git has it.
+A change of a site's name is one change too: the new name takes the old one's
+line and is given its DNS name, the old DNS record goes once the server serves
+the new name, and pins of it follow. The names HQ and its sign-in are reached at
+are never given up, by a removal or another name.
 
 The server installs both files in `/opt/apps/caddy/front-door`,
 reloads Caddy and asks every name through it,
@@ -1246,7 +1280,9 @@ A name follows its line. Once the server serves a site, HQ writes its DNS name
 where it writes names in that domain, whichever way the line came to git. A
 name that leads to another address now is said in the change before it is
 approved, as is one HQ does not write, with where to point it. A removal takes
-the line out first, and the name once the server serves the site no more. Undo
+the line out first, and the name once the server serves the site no more. A
+name HQ keeps a DNS record of that leads to a server with no site for it is
+removed the same way, with no line to take. Undo
 puts the line back as it was, and gives a name the publish moved its former
 address. Remove, and the Undo of a site that was new, ask first.
 

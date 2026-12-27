@@ -63,7 +63,7 @@ class PinCommand:
 class MoveCommand:
     kind: Annotated[_KIND, Describe(api="What type of pin to move.")]
     key: Annotated[str, _NAMED, Describe(api="Which pin.")]
-    up: Annotated[bool, Describe("Move it up; otherwise down.")] = False
+    up: Annotated[bool, Describe("Off moves it down.", api="Move it up.")] = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +183,16 @@ def replace(user, target_kind: str, keys) -> None:
         Pin(user=user, target_kind=target_kind, target_key=key, position=start + offset)
         for offset, key in enumerate(sorted(wanted - existing))
     )
+
+
+def follow(name: str, to: str) -> None:
+    """Everyone's pins of the service ``name``, and of its site on their
+    dashboard, are of ``to`` from now on, in the place they had."""
+
+    for kind, key in ((SERVICE, "{}"), (DASHBOARD_LINK, "https://{}")):
+        there = Pin.objects.filter(target_kind=kind, target_key=key.format(to))
+        pins = Pin.objects.filter(target_kind=kind, target_key=key.format(name))
+        pins.exclude(user__in=there.values("user")).update(target_key=key.format(to))
 
 
 def _audit(user, message: str, **metadata: Any) -> None:

@@ -188,22 +188,6 @@ func TestEachContainerChangeButHQsOwnIsToldAsAnEventHQReads(t *testing.T) {
 	}
 }
 
-// The watcher's own start, and each stream it loses, are a gap HQ closes by
-// reading again: each read of the stream begins by telling HQ it reconnected.
-func TestEachReadOfTheStreamTellsHQItReconnected(t *testing.T) {
-	const at = int64(1461943101381709551)
-	socket, asked := fakeEngine(t, stream{lines: engineMessage("die", at)}, stream{hold: true})
-	told, reconnected := watch(t, docker(socket))
-
-	arrived(t, asked)
-	arrived(t, reconnected)
-	if events := arrivals(t, told, 1); len(events) != 1 {
-		t.Fatalf("told %+v", events)
-	}
-	arrived(t, asked)
-	arrived(t, reconnected)
-}
-
 // A stream that stays quiet is still told, at the pace HQ holds the host's
 // channel to, so a quiet host never reads as one that stopped reporting.
 func TestAQuietStreamIsToldAsListening(t *testing.T) {

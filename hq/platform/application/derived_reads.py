@@ -29,6 +29,7 @@ lazy from .answers.parts import CheckPart, MeasurementPart
 lazy from .answers.path import HopRow, ObservedPart, PathRecord, RequestPathPage, RoutePart
 lazy from .answers.reading import ReadingItem, ReadingRecord, RecordItem, RecordsPage, record_filter
 lazy from .answers.relationship import JoinedReadingPart, RelationshipsRecord
+lazy from .arrivals import last_from
 lazy from .command_center import estate_search
 lazy from .connections.answers import CredentialRecord, TallyPart
 lazy from .connections.credential_sight import credential_sight, standing
@@ -112,6 +113,7 @@ def _presence(machine: Any) -> PresencePart | None:
         client_version=presence.client_version or "",
         lan_address=tailnet_sightings().lan_address(presence),
         signs_tailnet_lock=signer_of(machine.name) is not None,
+        reached_hq=last_from(presence.key),
         peering=row(presence, PeeringPart, path=presence.peer_path) if presence.peered else None,
         openings=[
             {

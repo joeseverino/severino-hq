@@ -9,13 +9,13 @@ read from the runs filed under the playbook's record: docs/Architecture.md,
 "Applying each head".
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import cached_property
 from typing import Any
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.observations.github import HISTORY_KEPT
@@ -26,10 +26,12 @@ from .app_release_runs import after_setup, carries, named_on, release_of, releas
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
 from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .automation_runs import APPLY as APPLY_PRESS
-from .automation_sources import commits_between, source_head, waiting_changes
+from .automation_sources import commits_between, source_head, subject_of, waiting_changes
 from .findings.steps import Do, Yours
 from .host_recap import Changes, InSync, NotTold
+from .labels import say
 from .projection import projected, read_once
+from .quoted import Quoted
 from .security import internal_principal
 from .sequence_steps import PERSON, Flow
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec, Then
@@ -37,7 +39,7 @@ from .titled import Titled
 lazy from . import automation_adoption
 lazy from .action_links import Press
 lazy from .app_releases import APPLIES
-lazy from .app_update_approval import release_said
+lazy from .app_update_approval import carried_said, release_said
 lazy from .automation_adoption import operation_registry, scanned_files
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
@@ -50,9 +52,8 @@ lazy from .automation_runs import (
 )
 lazy from .automation_verdict import OUTDATED, outdated, told
 lazy from .github_estate import repositories
-lazy from .instance_rows import Carried, Weighed, close_replaced, handed
+lazy from .instance_rows import Carried, Weighed, handed, refusal, replacing
 lazy from .instances import flow_of
-lazy from .resource_operations import refusal
 lazy from .work_runs import run_url, standings
 
 # HQ's own ask for the previews of a new head.
@@ -112,6 +113,16 @@ class HeadWay:
         return release_of(manifest, self.head) if manifest is not None and self.head else {}
 
     @cached_property
+    def commits(self) -> Mapping[str, Any]:
+        """The commits its apply brings to its preview's machines or takes
+        back there, as its approval binds them; {} until that passed with something to apply."""
+
+        preview, manifest = self.asked[0], self.manifest
+        if preview is None or manifest is None or not isinstance(self.told, Changes | NotTold):
+            return {}
+        return commits_applied(manifest, self.head, (preview.input or {}).get("hosts") or ())
+
+    @cached_property
     def outdated(self) -> bool:
         """Whether its preview is no longer its playbook's (``outdated``)."""
 
@@ -136,6 +147,12 @@ class HeadWay:
         named = {"operation_id": str(preview.pk)}
         return Press(APPLY_PRESS, named, sends=named)
 
+    @property
+    def playbook(self) -> str:
+        """What its steps run."""
+
+        return Quoted(_playbook(self.record))
+
 
 def _preview(way: HeadWay) -> Read | None:
     if not way.head:
@@ -151,8 +168,8 @@ def _preview(way: HeadWay) -> Read | None:
             return Read(standing)
         case InSync():
             return Read(replace(standing, note="", word="In sync"))
-        case Changes(said) | NotTold(said):
-            return Read(replace(standing, note=said, word="Passed"))
+        case Changes() | NotTold():
+            return Read(replace(standing, note=way.playbook, word="Passed"))
 
 
 def _approve(way: HeadWay) -> Read | None:
@@ -174,7 +191,7 @@ def _apply(way: HeadWay) -> Read | None:
         return None
     apply = way.stands[1]
     if apply is not None:
-        return Read(apply)
+        return Read(replace(apply, note=apply.note or way.playbook))
     if way.stands[0] is None or not isinstance(way.told, InSync):
         return Read(Standing(IDLE))
     return Read(Standing(DONE, word="Nothing to apply", ended=way.stands[0].ended))
@@ -192,22 +209,45 @@ def _release(way: HeadWay) -> Read | None:
 
 
 def _carries(way: HeadWay) -> Carried | None:
-    """What its reader weighs before they approve it: the release its apply
-    goes on to, kept as approved once applied."""
+    """What its reader weighs before they approve it: the commits its apply
+    brings and the release it goes on to, kept as approved once applied."""
 
     if way.asked[1] is not None:
         return None
-    return Carried(weighed=tuple(Weighed.of(label, answer) for label, answer in release_said(way.release)))
+    said = (*carried_said(way.commits), *release_said(way.release))
+    return Carried(weighed=tuple(Weighed.of(label, answer) for label, answer in said))
 
 
 def _about(way: HeadWay) -> str:
-    """Its playbook's run as it stands now: a preview until that passed with
-    something to apply, or not telling, then the run that applies it, asked
-    for or yet to be."""
+    """The commit it brings (``brings``), else its playbook."""
 
-    applies = way.asked[1] is not None or isinstance(way.told, Changes | NotTold)
-    operation = str((way.record.spec or {}).get("operation", ""))
-    return run_title(operation, automation_adoption.playbook_titles(), check=bool(way.head) and not applies)
+    preview, manifest = way.asked[0], way.manifest
+    named = brings(manifest, preview.input or {}, before=preview.created_at) if preview is not None else ""
+    return named or Quoted(subject_of(way.head)) or way.playbook
+
+
+def _playbook(record: ManagedResource) -> str:
+    return run_title(str((record.spec or {}).get("operation", "")), automation_adoption.playbook_titles())
+
+
+def brings(manifest: AdoptedProcedure | None, bound: Mapping[str, Any], *, before: datetime) -> str:
+    """What a run of ``manifest`` ``bound`` as its input is brings at a head:
+    that commit by its subject, and how many more came with it by what had
+    succeeded ``before``; "" for a playbook that previews none, or a commit HQ has not read."""
+
+    revision = str((bound.get("parameters") or {}).get(REVISION, ""))
+    if manifest is None or not manifest.previews_head or not (subject := subject_of(revision)):
+        return ""
+    commits = commits_applied(manifest, revision, bound.get("hosts") or (), before=before)
+    rest = len(commits.get(APPLIES, {})) - 1
+    return say(t"{Quoted(subject)} and {rest} more") if rest > 0 else Quoted(subject)
+
+
+def _called(row: WorkflowInstance) -> str:
+    run = next(iter(row.runs), None)
+    if run is None or run.resource is None:
+        return ""
+    return brings(manifest_of(run.resource.spec), run.input or {}, before=run.created_at)
 
 
 def _at(key: str, revision: str) -> str:
@@ -229,15 +269,18 @@ def head_flow(manifest: AdoptedProcedure, bound: Mapping[str, Any]) -> Flow | No
     return HEAD.flow(_at(resource_key(manifest.id), str(revision)), hands=hands)
 
 
-def previewing(flow: Flow | None) -> None:
-    """End the failed way ``flow``, the one a preview is about to be filed
-    in, takes the place of: its playbook's at the head it last went to."""
+def previewing(flow: Flow | None) -> Callable[[], None] | None:
+    """What ends, once that is filed, the way ``flow``, the one a preview is about to be filed in, takes
+    the place of, its playbook's at the head it last went to, where that
+    failed or nobody approved it. One whose apply runs
+    ends as that does. Its way is read before, while its playbook still says it."""
 
     if flow is None:
-        return
+        return None
     preview, *_ = _previews().get(flow.key.rpartition("@")[0], (None,))
     if preview is not None and (way := preview.instance) is not None and way.key != flow.key:
-        close_replaced(way)
+        return replacing(way, HEAD.url(flow.key))
+    return None
 
 
 # A head's newest preview, the run that applied it, and the release of its apps after that.
@@ -284,15 +327,23 @@ def replaced(preview: OperationRequest) -> bool:
 
 
 def commits_applied(
-    manifest: AdoptedProcedure, revision: str, hosts: Collection[str], *, in_sync: bool = False
+    manifest: AdoptedProcedure,
+    revision: str,
+    hosts: Collection[str],
+    *,
+    in_sync: bool = False,
+    before: datetime | None = None,
 ) -> dict[str, dict[str, Any]]:
     """The commits applying ``manifest`` at ``revision`` on ``hosts`` brings
     or takes back since it last succeeded there, as an approval binds them, or,
-    given ``in_sync``, since a preview last found nothing to change there."""
+    given ``in_sync``, since a preview last found nothing to change there;
+    given ``before``, by what had succeeded then."""
 
     ran = OperationRequest.objects.filter(
         resource__key=resource_key(manifest.id), state=OperationRequest.State.SUCCEEDED
     ).order_by("-created_at")
+    if before is not None:
+        ran = ran.filter(created_at__lt=before)
     settled = (
         run.input["parameters"]
         for run in (ran if in_sync else ran.exclude(input__has_key=CHECK))[:HISTORY_KEPT].iterator(chunk_size=10)
@@ -414,6 +465,7 @@ HEAD = SequenceSpec(
     stands_on=None,
     filed_as=lambda way: way.filed,
     press=lambda way: way.press,
+    called=_called,
     carries=_carries,
     # A head is applied once, by whichever command asked.
     needs=lambda way, _capability: way.asked[1] is None,
@@ -430,6 +482,8 @@ HEAD = SequenceSpec(
         ),
         # HQ's preview passed and what it stated never reached HQ, so what would change is not known: yours to decide.
         "untold": Example("head-untold", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
+        # Another playbook's preview at that head, waiting at once: each is approved on a row of its own.
+        "beside": Example("head-untold", "automation-homelab-firewall_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # HQ's preview passed with changes, and an agent's apply of it, with the release after it, is held.
         "asked": Example("head-asked", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # HQ's preview passed with changes and ended, and the apply a person asked for from it runs.

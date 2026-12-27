@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
 )
 
 // WebRunner is the web unit's main process. It waits for the rendered
@@ -257,12 +259,14 @@ func (r *WebRunner) adopt(ctx context.Context, over Handover) (*serving, error) 
 }
 
 // follow writes web's output from since on, all of it where since is zero,
-// and closes web.exited once its container has stopped, as Docker reads it
-// rather than as its client does. A dockerd restart under live-restore leaves
-// the container running and ends its clients, so a client's exit is only a
-// sign to ask Docker: while it cannot answer the ask is repeated, a container
-// still running is followed again, and one that is gone or stopped is HQ
-// stopping.
+// and closes web.exited once its container has stopped and all it wrote is
+// written, as Docker reads it rather than as its client does. The output ends
+// as the container does, and also where a dockerd restart under live-restore
+// ends the client and leaves the container running, so its end is only a sign
+// to ask Docker: while it cannot answer the ask is repeated, a container still
+// listed as running is followed again, and one that is gone or stopped is HQ
+// stopping. One listed so for a moment after its output ended is followed once
+// more, which ends at once.
 func (r *WebRunner) follow(web *serving, since time.Time) *serving {
 	ctx, cancel := context.WithCancel(context.Background())
 	left := make(chan struct{})
@@ -271,14 +275,12 @@ func (r *WebRunner) follow(web *serving, since time.Time) *serving {
 	go func() {
 		defer close(left)
 		for {
-			quiet := r.output(ctx, web.id, since)
-			_ = r.Docker(ctx, "wait", web.id).Run()
+			r.output(ctx, web.id, since)
 			since = time.Now()
 			state, ended, read := r.containerState(ctx, web.id)
 			for ; !read && ctx.Err() == nil; state, ended, read = r.containerState(ctx, web.id) {
 				_ = clock.Sleep(ctx, r.Poll)
 			}
-			quiet(read && state != "running")
 			if ctx.Err() != nil {
 				return
 			}
@@ -287,7 +289,7 @@ func (r *WebRunner) follow(web *serving, since time.Time) *serving {
 				close(web.exited)
 				return
 			}
-			r.Log.Info("HQ's container outlived its Docker client; following it again.", slog.String("event", "host.web.followed"))
+			r.Log.Info("HQ's output ended with its container listed as running; following it again.", slog.String("event", "host.web.followed"))
 			// At most one client a poll, should following end at once.
 			_ = clock.Sleep(ctx, r.Poll)
 		}
@@ -295,28 +297,44 @@ func (r *WebRunner) follow(web *serving, since time.Time) *serving {
 	return web
 }
 
-// output writes the container's output from since on until quiet, which gives
-// one that has ended a moment to write its last.
-func (r *WebRunner) output(ctx context.Context, id string, since time.Time) (quiet func(ended bool)) {
-	ctx, cancel := context.WithCancel(ctx)
+// output writes the container's output from since on until it ends.
+func (r *WebRunner) output(ctx context.Context, id string, since time.Time) {
 	args := []string{"logs", "--follow"}
 	if !since.IsZero() {
 		args = append(args, "--since", since.UTC().Format(time.RFC3339Nano))
 	}
 	logs := r.Docker(ctx, append(args, id)...)
 	logs.Stdout, logs.Stderr = r.Stdout, r.Stderr
-	wrote := make(chan struct{})
-	go func() { defer close(wrote); _ = logs.Run() }()
-	return func(ended bool) {
-		if ended {
-			select {
-			case <-wrote:
-			case <-time.After(r.Poll):
-			}
-		}
-		cancel()
-		<-wrote
+	_ = logs.Run()
+}
+
+// What HQ's web says in its log, which awaitSaid waits for.
+const (
+	// webServes is said once it answers its health check (hq/config/serve.py).
+	webServes = "serve.ready"
+	// webVisited is said once its first visits of the listed pages end,
+	// however they do (hq/platform/core/ahead.py).
+	webVisited = "ahead.first_visits"
+)
+
+// awaitSaid follows a container's log, from its start, to the first line that
+// holds words, and returns the last line it read and whether it does: not
+// where ctx or the container ended first.
+func awaitSaid(ctx context.Context, docker func(context.Context, ...string) *hostcore.Cmd, name, words string) (said string, found bool) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	command := docker(ctx, "logs", "--follow", name)
+	log, out := io.Pipe()
+	command.Stdout, command.Stderr = out, out
+	go func() { out.CloseWithError(command.Run()) }()
+	for lines := bufio.NewScanner(log); !found && lines.Scan(); {
+		said = lines.Text()
+		found = strings.Contains(said, words)
 	}
+	stop()
+	// What it still writes is left unread until it has ended.
+	_, _ = io.Copy(io.Discard, log)
+	return said, found
 }
 
 // containerState is a container's state as Docker lists it ("running",
@@ -335,16 +353,28 @@ func (r *WebRunner) containerState(ctx context.Context, id string) (state, said 
 	return state, said, true
 }
 
-// healthy waits until web is.
+// healthy waits until web is: it asks what the health check asks as soon as
+// web says it serves, and reads Docker's own checks a poll apart meanwhile.
 func (r *WebRunner) healthy(ctx context.Context, web *serving) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	serves := make(chan bool, 1)
+	go func() {
+		_, said := awaitSaid(ctx, r.Docker, web.id, webServes)
+		serves <- said
+	}()
 	for {
-		if err := clock.Sleep(ctx, r.Poll); err != nil {
-			return err
-		}
 		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-web.exited:
 			return r.died(web)
-		default:
+		case said := <-serves:
+			if said && r.Docker(ctx, "exec", web.id, "hq-controller", "ready", "unix:"+ProbeSocket, readyURL).Run() == nil {
+				return nil
+			}
+			continue
+		case <-time.After(r.Poll):
 		}
 		switch hostcore.Health(ctx, r.Docker, web.id) {
 		case "healthy":
@@ -453,18 +483,15 @@ func (r *WebRunner) stop(web *serving) error {
 // else, a host whose first pass has not written it included, leaves HQ
 // holding no sealed secret rather than not starting.
 func (r *WebRunner) sealPublic() bool {
-	for _, path := range []string{filepath.Dir(r.SealPublic), r.SealPublic} {
-		info, err := os.Lstat(path)
-		if err != nil {
-			return false
-		}
-		uid, _, ok := hostcore.Ownership(info)
-		if !ok || uid != r.RootUID || info.Mode().Perm()&0o022 != 0 {
-			return false
-		}
+	dir, err := os.Lstat(filepath.Dir(r.SealPublic))
+	if err != nil {
+		return false
 	}
-	info, err := os.Lstat(r.SealPublic)
-	return err == nil && info.Mode().IsRegular()
+	if uid, _, ok := hostcore.Ownership(dir); !ok || uid != r.RootUID || dir.Mode().Perm()&0o022 != 0 {
+		return false
+	}
+	_, err = ownfile.Read(r.SealPublic, r.RootUID, 0o022, 1<<10)
+	return err == nil
 }
 
 // enabled is whether the unit whose link systemd keeps at link is enabled

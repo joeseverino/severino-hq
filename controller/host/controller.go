@@ -482,26 +482,16 @@ func lendConnections(ctx context.Context, lock func(context.Context) (func(), er
 	if err := os.Mkdir(filepath.Join(run, "ssh"), 0o700); err != nil {
 		return nil, err
 	}
-	unlock, err := lock(ctx)
+	document, unlock, err := readConnections(ctx, lock, check, secretDir)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	if err := check(); err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(filepath.Join(secretDir, "controller-connections.json"))
-	if err != nil {
-		return nil, err
-	}
-	document, err := connections.Decode(data)
-	if err != nil {
-		return nil, err
-	}
 	document.Connections = slices.DeleteFunc(document.Connections, func(connection connections.Connection) bool {
 		return !keep(connection)
 	})
-	if data, err = document.Encode(); err != nil {
+	data, err := document.Encode()
+	if err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(run, "connections.json"), data, 0o400); err != nil { //nolint:gosec // G703: a fixed name in the run directory, which MkdirTemp made under the root-only SecretDir
@@ -532,6 +522,26 @@ func lendConnections(ctx context.Context, lock func(context.Context) (func(), er
 		}
 	}
 	return document.Connections, nil
+}
+
+// readConnections is the rendered connections document, read under the
+// renderer's lock, which is held shared until unlock.
+func readConnections(ctx context.Context, lock func(context.Context) (func(), error), check func() error, secretDir string) (document connections.Document, unlock func(), err error) {
+	if unlock, err = lock(ctx); err != nil {
+		return document, nil, err
+	}
+	var data []byte
+	if err = check(); err == nil {
+		data, err = os.ReadFile(filepath.Join(secretDir, "controller-connections.json"))
+	}
+	if err == nil {
+		document, err = connections.Decode(data)
+	}
+	if err != nil {
+		unlock()
+		return document, nil, err
+	}
+	return document, unlock, nil
 }
 
 // identityOf is the connection a file of the renderer's ssh directory belongs

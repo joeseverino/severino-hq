@@ -119,10 +119,10 @@ class ConnectionListView(PageMixin, TemplateView):
             # The connections standard: how each connection's credential is kept and scoped.
             Section("Security checks", Checks(tuple(checks.results)), folded=True, aside=checks.count_line),
             # Once every provider has a connection, how to connect a second account closes the page.
-            self._setup("Add another account", found.again) if every else None,
+            self._setup("Add another account", found.again, again=True) if every else None,
         )
 
-    def _setup(self, heading, setups, others=()) -> Section:
+    def _setup(self, heading, setups, others=(), *, again: bool = False) -> Section:
         """How to connect each provider of ``setups``, in the order to connect
         them, and each connection family set up on its own page (``others``),
         so everything not yet connected is in one place."""
@@ -144,7 +144,8 @@ class ConnectionListView(PageMixin, TemplateView):
                         ),
                         id=setup_part(setup.provider),
                         folded=True,
-                        lede=setup.gives,
+                        # One already connected is on the page above with what it gives.
+                        lede="" if again else setup.gives,
                     )
                     for setup in setups
                 ),

@@ -232,7 +232,7 @@ def blocked_devices() -> tuple[tuple[str, str], ...]:
 class AgentDeviceApprovalCommand:
     """Whether this device may run this agent's calls."""
 
-    approved: Annotated[bool, Describe("Whether the agent's calls from this device run.")]
+    approved: Annotated[bool, Describe(api="Whether the agent's calls from this device run.")]
 
 
 class AgentDeviceApproved(TypedDict):
@@ -247,7 +247,7 @@ class AgentDeviceApproved(TypedDict):
 class AgentDeviceBlockCommand:
     """Whether this device is blocked for this agent."""
 
-    blocked: Annotated[bool, Describe("Whether the agent's calls from this device are refused.")]
+    blocked: Annotated[bool, Describe(api="Whether the agent's calls from this device are refused.")]
 
 
 class AgentDeviceBlocked(TypedDict):

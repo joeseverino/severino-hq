@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
-	"io"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -32,7 +32,8 @@ func statement(t *testing.T, key *rsa.PrivateKey, said map[string]any) string {
 		"iss": "https://token.actions.githubusercontent.com", "aud": next,
 		"sub": "repo:joeseverino/severino-hq:ref:refs/heads/main", "ref": "refs/heads/main",
 		"workflow_ref": "joeseverino/severino-hq/.github/workflows/deploy.yml@refs/heads/main",
-		"iat":          now.Unix(), "nbf": now.Add(-5 * time.Minute).Unix(), "exp": now.Add(5 * time.Minute).Unix(),
+		"run_id":       "51991897405", "run_attempt": "1",
+		"iat": now.Unix(), "nbf": now.Add(-5 * time.Minute).Unix(), "exp": now.Add(5 * time.Minute).Unix(),
 	}
 	for name, value := range said {
 		claims[name] = value
@@ -61,13 +62,49 @@ func signing(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-// published answers as GitHub's key address does.
+// github answers at each of its addresses, and nothing is at any other.
+type github map[string]answers
+
+func (g github) RoundTrip(request *http.Request) (*http.Response, error) {
+	if answer, ok := g[request.URL.String()]; ok {
+		return answer.RoundTrip(request)
+	}
+	return answers(func() (int, []byte) { return http.StatusNotFound, nil }).RoundTrip(request)
+}
+
+// transport answers each request itself.
+type transport func(*http.Request) (*http.Response, error)
+
+func (t transport) RoundTrip(request *http.Request) (*http.Response, error) { return t(request) }
+
+func says(status int, body string) answers {
+	return func() (int, []byte) { return status, []byte(body) }
+}
+
+// review is one entry of a run's review history, with the members HQ reads
+// of what GitHub answered for a run a person approved.
+func review(state, environment, by string) string {
+	return `{"state": "` + state + `", "comment": "", "environments": [{"id": 1, "name": "` + environment + `"}], ` +
+		`"user": {"login": "example", "id": 1, "type": "` + by + `", "site_admin": false}}`
+}
+
+const (
+	keysAt      = "https://token.actions.githubusercontent.com/.well-known/jwks"
+	approvalsAt = "https://api.github.com/repos/joeseverino/severino-hq/actions/runs/51991897405/approvals"
+)
+
+// published answers as GitHub does for its keys, and for a run a person approved.
 func published(t *testing.T) *http.Client {
+	return reviewed(t, says(http.StatusOK, "["+review("approved", "production", "User")+"]"))
+}
+
+// reviewed answers as GitHub does for its keys, and with approvals for the run statement names.
+func reviewed(t *testing.T, approvals answers) *http.Client {
 	keys, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: signing(t).Public(), KeyID: "example", Algorithm: "RS256", Use: "sig"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &http.Client{Transport: answers(func() (int, []byte) { return http.StatusOK, keys })}
+	return &http.Client{Transport: github{keysAt: says(http.StatusOK, string(keys)), approvalsAt: approvals}}
 }
 
 // The runner's account deploys an image only with GitHub's statement, for that
@@ -80,25 +117,27 @@ func TestTheRunnerDeploysOnlyWhatAnApprovedRunAsksFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	says := func(claim string, value any) string { return statement(t, key, map[string]any{claim: value}) }
+	claims := func(claim string, value any) string { return statement(t, key, map[string]any{claim: value}) }
 	workflows := "joeseverino/severino-hq/.github/workflows/"
 	for name, tc := range map[string]struct{ answer, why string }{
 		"an approved run":           {statement(t, key, nil), ""},
-		"a clock seconds apart":     {says("exp", time.Now().Add(-10*time.Second).Unix()), ""},
+		"a clock seconds apart":     {claims("exp", time.Now().Add(-10*time.Second).Unix()), ""},
 		"nothing":                   {"", "brought no statement"},
 		"an error in its place":     {`{"message": "no"}`, "brought no statement"},
 		"not a token":               {`{"value": "example"}`, "does not read as one"},
 		"another key's signature":   {statement(t, forged, nil), "not signed by GitHub"},
-		"another issuer":            {says("iss", "https://issuer.example.com"), "not from GitHub Actions"},
-		"expired":                   {says("exp", time.Now().Add(-time.Minute).Unix()), "out of its time"},
-		"no expiry":                 {says("exp", nil), "out of its time"},
-		"not yet valid":             {says("nbf", time.Now().Add(time.Hour).Unix()), "out of its time"},
-		"another image":             {says("aud", next[:len(next)-1]+"1"), "for something else"},
-		"this image among others":   {says("aud", []string{next, "https://github.com/joeseverino"}), "for something else"},
-		"a branch's Deploy":         {says("workflow_ref", workflows+"deploy.yml@refs/heads/example"), "the run that asks is not"},
-		"another workflow of main":  {says("workflow_ref", workflows+"compose.yml@refs/heads/main"), "the run that asks is not"},
-		"another repository's":      {says("workflow_ref", "example/severino-hq/.github/workflows/deploy.yml@refs/heads/main"), "the run that asks is not"},
-		"a statement with no claim": {says("workflow_ref", nil), "the run that asks is not"},
+		"another issuer":            {claims("iss", "https://issuer.example.com"), "not from GitHub Actions"},
+		"expired":                   {claims("exp", time.Now().Add(-time.Minute).Unix()), "out of its time"},
+		"no expiry":                 {claims("exp", nil), "out of its time"},
+		"not yet valid":             {claims("nbf", time.Now().Add(time.Hour).Unix()), "out of its time"},
+		"another image":             {claims("aud", next[:len(next)-1]+"1"), "for something else"},
+		"this image among others":   {claims("aud", []string{next, "https://github.com/joeseverino"}), "for something else"},
+		"a branch's Deploy":         {claims("workflow_ref", workflows+"deploy.yml@refs/heads/example"), "the run that asks is not"},
+		"another workflow of main":  {claims("workflow_ref", workflows+"compose.yml@refs/heads/main"), "the run that asks is not"},
+		"another repository's":      {claims("workflow_ref", "example/severino-hq/.github/workflows/deploy.yml@refs/heads/main"), "the run that asks is not"},
+		"a statement with no claim": {claims("workflow_ref", nil), "the run that asks is not"},
+		"no run":                    {claims("run_id", nil), "names no run"},
+		"another path for a run":    {claims("run_id", "51991897405/approvals?"), "names no run"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHost(t)
@@ -152,18 +191,72 @@ func TestOnlyTheRunnerIsAskedForAnApproval(t *testing.T) {
 	}
 }
 
-// GitHub not answering for its keys refuses the deploy, once it was asked again.
+// GitHub not answering for its keys, or for who approved the run, refuses the
+// deploy, once it was asked again.
 func TestADeployGitHubCannotVouchForIsRefused(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := released(t)
-		d := newDeployer(f)
-		asked := 0
-		d.GitHub = &http.Client{Transport: answers(func() (int, []byte) { asked++; return http.StatusBadGateway, nil })}
+	for name, tc := range map[string]struct {
+		at     string
+		status int
+		why    string
+	}{
+		"its keys":                {keysAt, http.StatusBadGateway, "GitHub's keys were not read"},
+		"who approved":            {approvalsAt, http.StatusBadGateway, "api.github.com answered 502"},
+		"who approved, no answer": {approvalsAt, 0, "was not read, so nothing says a person did: example outage"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := released(t)
+				d := newDeployer(f)
+				asked, answering := 0, d.GitHub.Transport
+				d.GitHub.Transport = transport(func(request *http.Request) (*http.Response, error) {
+					if request.URL.String() != tc.at {
+						return answering.RoundTrip(request)
+					}
+					asked++
+					if tc.status == 0 {
+						return nil, errors.New("example outage")
+					}
+					return says(tc.status, `{"message": "no"}`).RoundTrip(request)
+				})
 
-		err := d.Deploy(context.Background(), next, runnerAsks, io.MultiReader(strings.NewReader("\n\n"), strings.NewReader(`{"value": "example"}`)))
+				err := d.Deploy(context.Background(), next, runnerAsks, strings.NewReader("\n\n"+statement(t, signing(t), nil)+"\n"))
 
-		if err == nil || !strings.Contains(err.Error(), "GitHub's keys were not read") || asked < 2 || len(f.Lines()) != 0 {
-			t.Errorf("asked %d times, then %v: %q", asked, err, f.Lines())
-		}
-	})
+				if err == nil || !strings.Contains(err.Error(), tc.why) || asked < 2 || len(f.Lines()) != 0 {
+					t.Fatalf("asked %d times, then %v: %q", asked, err, f.Lines())
+				}
+				if strings.Contains(err.Error(), "51991897405") {
+					t.Errorf("the refusal holds what the statement says: %v", err)
+				}
+			})
+		})
+	}
+}
+
+// A statement GitHub signed for main's Deploy workflow deploys nothing unless
+// GitHub's own record says a person approved that run for production.
+func TestARunNoPersonApprovedIsRefused(t *testing.T) {
+	approved, unapproved := review("approved", "production", "User"), "no person approved"
+	for name, tc := range map[string]struct{ reviews, why string }{
+		"a person":                         {approved, ""},
+		"a person, for two environments":   {review("approved", "example", "User") + "," + approved, ""},
+		"nobody":                           {"", unapproved},
+		"an app":                           {review("approved", "production", "Bot"), unapproved},
+		"a person, another environment":    {review("approved", "example", "User"), unapproved},
+		"still waiting":                    {review("pending", "production", "User"), unapproved},
+		"a person who rejected it":         {review("rejected", "production", "User"), "was rejected"},
+		"one approval beside a rejection":  {approved + "," + review("rejected", "production", "User"), "was rejected"},
+		"an answer that is not the record": {`"example"`, "was not read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeHost(t)
+			d := newDeployer(f)
+			d.GitHub = reviewed(t, says(http.StatusOK, "["+tc.reviews+"]"))
+
+			err := d.approved(t.Context(), next, runnerAsks, statement(t, signing(t), nil))
+
+			if (err == nil) != (tc.why == "") || err != nil && !strings.Contains(err.Error(), tc.why) {
+				t.Errorf("answered %v, not %q", err, tc.why)
+			}
+		})
+	}
 }

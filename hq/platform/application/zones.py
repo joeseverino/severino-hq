@@ -30,7 +30,7 @@ lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.resource_capabilities import offered_changes
 
 from .absence import Absent
-from .adoption import ADOPTABLE, NOTHING_LIVE_CHANGED, Unmanaged, adopting, find_unmanaged, unmanaged
+from .adoption import ADOPTABLE, Unmanaged, adopting, find_unmanaged, unmanaged
 from .answer_fields import CallMessage
 from .answers.domain import DomainRow, InsightRowPart
 from .answers.managed import ManagedResourceItem
@@ -564,7 +564,7 @@ ADOPT_ZONE = "infrastructure.zone.adopt"
 class AdoptZoneCommand:
     zone: Annotated[str, Describe(api="The domain to take on.")]
     # The token HQ gave the live domain when it read it, which says which is meant.
-    token: Annotated[str, Describe("The token HQ gave the live domain when it read it.")]
+    token: Annotated[str, Describe(api="The token HQ gave the live domain when it read it.")]
 
 
 class ZoneAdopted(TypedDict):
@@ -594,7 +594,7 @@ def adopt_zone(command: AdoptZoneCommand, *, principal: Principal, current: Unma
         "ok": True,
         "resource": declared["resource"],
         "adopted": records,
-        "message": f"HQ now manages {command.zone} and {counted(len(records), 'record')} in it. {NOTHING_LIVE_CHANGED}",
+        "message": f"HQ now manages {command.zone} and {counted(len(records), 'record')} in it.",
     }
 
 
@@ -641,7 +641,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Adopt every record in it HQ can, in one transaction; the domain stands if none can be.",
             ),
             label="Manage a domain in HQ",
-            verb="Manage domain",
+            verb="Manage in HQ",
             reached_from="zones:index",
             tools=("cloudflare_api",),
         ),

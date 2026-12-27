@@ -1,7 +1,7 @@
 """Each bridge socket serves only its own lane: the automation worker's
 leases and ends the automation kinds' work, through its claim, renewal and
 report alone, the controller's every other kind's, and the event readers'
-takes events alone. All run as one account and name one host, so the socket
+carries events alone. All run as one account and name one host, so the socket
 is all that tells them apart."""
 
 from typing import Any
@@ -46,7 +46,7 @@ class LaneTests(TestCase):
                 with self.subTest(served=served[0].name, action=action):
                     self.assertEqual(bridge_client.request(f"/{action}", app=app).status, 404)
         self.assertEqual({action.name for action in WORKER_ACTIONS}, {"claim", "renew", "report", "waiting"})
-        self.assertEqual({action.name for action in EVENTS_ACTIONS}, {"events"})
+        self.assertEqual({action.name for action in EVENTS_ACTIONS}, {"events", "last-event"})
 
     def test_work_is_claimed_renewed_and_ended_on_its_own_socket_alone(self):
         for kind in sorted(set(PROVIDERS) | AUTOMATION_KINDS):

@@ -15,6 +15,7 @@ from hq.platform.application.status_pill import status_pill
 from hq.platform.application.table_layout import TRACKS
 from hq.platform.application.tables import Cell, DataTable, Field, Row, RowEditor
 from hq.platform.application.tone import Phrase
+from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.core.templatetags.action_tags import MOST_BESIDE, head_actions
 from hq.platform.core.templatetags.value_tags import or_empty
 from hq.platform.core.testing import leaving, render
@@ -30,9 +31,8 @@ SOURCES = (
     '{% select "view" options every="view" %}',
     '{% select "rule" options tone="allow" %}',
     '{% select "" options %}',
-    # A count with no total, a hold with no way to it, a narrowing with no way back.
+    # A count with no total, a narrowing with no way back.
     '{% filter_bar shown=3 %}<input name="q">{% endfilter_bar %}',
-    '{% filter_bar shown=3 total=12 held=held %}<input name="q">{% endfilter_bar %}',
     '{% filter_bar filtered=True %}<input name="q">{% endfilter_bar %}',
     '{% button "Example" "/example/" look="invented" %}',
     '{% button "Example" "/example/" look="ghost" css="example-pin" %}',
@@ -96,6 +96,9 @@ MADE = (
     lambda: DataTable(
         "Things", COLUMNS, (Row(tuple(Cell(each.label) for each in COLUMNS), actions=(PageAction("Open", "/"),)),)
     ),
+    # A section's key is its place in the page's address, so each is one plain word and its own.
+    lambda: PageSection("Recent work", "Recent work"),
+    lambda: PageNavigation((PageSection("overview", "Overview"), PageSection("overview", "Again"))),
     # A total stands under its own heading, so a short row of them has no place to stand.
     lambda: DataTable("Things", (Field("Name"), Field("Bank"), Field("Cost")), footer=Row((Cell("Total"), Cell("3")))),
 )

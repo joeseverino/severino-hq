@@ -13,13 +13,13 @@ from hq.platform.application.action_links import Press
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE, unmanaged_services
 from hq.platform.application.command_routes import Runs
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import entity_link, page_url
+from hq.platform.application.entity_links import page_url
 from hq.platform.application.hq_self import hq_service
 from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed, capfirst
+from hq.platform.application.outward_links import site_press
 from hq.platform.application.page_body import Band, Body, Form, Section, Way
 from hq.platform.application.pages import PageAction, PageMixin, RowMark, RowOrder
-from hq.platform.application.path_model import Route
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
@@ -33,17 +33,18 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import (
     missing_facets,
-    part_rows,
+    off_the_path,
     routes_for,
     sections_for,
     service_badges,
+    walked,
 )
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
-from hq.platform.application.site_flow import putting
-from hq.platform.application.site_publish import CHANGE, PUBLISH
-from hq.platform.application.site_servers import server_of, site_servers
+from hq.platform.application.site_flow import site_presses
+from hq.platform.application.site_publish import PUBLISH
+from hq.platform.application.site_servers import site_servers
 from hq.platform.application.tables import Cell, DataTable, Fact
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
@@ -53,7 +54,7 @@ from .forms import ServiceStartForm
 from .models import ManagedResource
 from .observations.portainer import CONTAINER_KIND
 from .providers import PROVIDERS, service_facets
-from .service_tables import aliases_table, missing_part, parts_table, services_table, summary_fact, unmanaged_table
+from .service_tables import aliases_table, missing_part, services_table, summary_fact, unmanaged_table
 from .views import verb_action
 
 
@@ -85,7 +86,7 @@ class ServiceListView(PageMixin, TemplateView):
         # "Add" on the services board starts a service, not the resource picker.
         if site_servers():
             return (PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),)
-        return (PageAction("Publish a service", reverse("control_plane:service_start"), primary=True),)
+        return (PageAction("Publish a site", reverse("control_plane:service_start"), primary=True),)
 
     @override
     def body(self):
@@ -143,7 +144,6 @@ class ServiceListView(PageMixin, TemplateView):
             "Unmanaged names",
             unmanaged_table(rows),
             folded=True,
-            lede="From a read-only connection, an unmanaged domain, or settings HQ could not read.",
         )
 
 
@@ -196,45 +196,39 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        """The container's verbs, then the way to the domain.
+        """The way to the site itself, the container's verbs, then the way to the domain.
 
         In the page head rather than the card that describes the container.
         Which verbs appear is the watching declaration's capabilities, given
         the container's current state.
         """
 
-        if self.own is not None:
-            # HQ does not act on itself from its own page.
-            return ()
         container = self.service.container
-        actions: list[PageAction | None] = []
-        if (server := server_of(self.service.hostname)) is not None:
-            name = self.service.hostname
-            actions += (
-                PageAction.of(Press(PUBLISH, given={"hostname": name}, variant=CHANGE)),
-                PageAction.of(putting(name, server.name, None)),
-            )
+        actions = [site_press(self.service.hostname), *map(PageAction.of, site_presses(self.service.hostname))]
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
         )
         if watcher is not None:
             capabilities = resource_capabilities(watcher, running=container.verbs)
+            # HQ stopped could not start itself again.
             actions.extend(
-                verb_action(verb, watcher.key, origin=self.request.get_full_path())
+                verb_action(verb, watcher.key, origin=self.request.get_full_path(), primary=verb == "start")
                 for verb in capabilities.page_verbs
-                if verb in LIFECYCLE_VERBS
+                if verb in LIFECYCLE_VERBS and not (self.own is not None and verb == "stop")
             )
-        elif container:
+        elif container and self.own is None:
             actions.append(
                 PageAction.of(Press(ADOPT, {"kind": CONTAINER_KIND, "token": container.token}, variant=CONTAINER_KIND))
             )
-        if self.service.zone_key:
+        if self.own is not None:
+            actions.append(PageAction("How HQ is doing", reverse("hq_self")))
+        elif self.service.zone_key:
             actions.append(PageAction("Domain", page_url(Kind.ZONE, self.service.zone_key)))
         return tuple(actions)
 
     @override
     def get_context_data(self, **kwargs):
-        badges = service_badges(self.record["exposure"]["reach"], own=self.own is not None)
+        badges = service_badges(self.record["exposure"]["reach"])
         return super().get_context_data(**kwargs) | {"page_badges": badges}
 
     @override
@@ -253,8 +247,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
 
         record, aliases = self.record, self.record["aliases"]
         read_only = self.own is not None
-        machine = entity_link("machine", self.own.machine) if self.own and self.own.machine else None
-        missing = (missing_part(facet, read_only=read_only, own=machine) for facet in missing_facets(self.service))
+        missing = map(missing_part, missing_facets(self.service))
         named = references.referenced_by("service", record["hostname"], principal=web_principal(self.request.user))
         also = counted(len(aliases), "other name", "other names") if aliases else None
         return (
@@ -283,25 +276,25 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         )
 
     def _path(self, *, read_only: bool) -> Section:
-        """Each route to it over the table of its parts; with none to walk, what is declared and what was read."""
+        """Each route to it as its stops, then what is declared that none meets;
+        with none to walk, why, and what was read of it."""
 
-        exposure, service, here = self.record["exposure"], self.service, self.request.get_full_path()
+        exposure, service = self.record["exposure"], self.service
+        here = "" if read_only else self.request.get_full_path()
         routes = routes_for(service, self.request)
         held: list[Body] = []
         for route in routes:
-            way = Way(route, tabled=True)
             # Two answers of one kind (an A and an AAAA record) are two routes via the same DNS, so each says its answer too.
             to = f" to {route.hops[0].name}" if route.hops and route.hops[0].name else ""
-            held += (
-                Section(f"Via {route.via_phrase}{to}", way) if len(routes) > 1 else way,
-                parts_table(part_rows(service, route), read_only=read_only, here=here),
-            )
+            way = Way(walked(service, route, here=here))
+            held.append(Section(f"Via {route.via_phrase}{to}", way) if len(routes) > 1 else way)
         if not routes:
             held = [
-                parts_table(part_rows(service, Route("", ())), read_only=read_only, here=here),
                 Cell(muted=True, parts=Listed(*(Cell(capfirst(gap)) for gap in self.record["path"]["unread"]))),
                 *(self._read(hop) for hop in service.path.observed),
             ]
+        if apart := off_the_path(service, here=here):
+            held.append(Section("Not on the path", apart) if routes else apart)
         gated = Listed("login only at", Listed(*map(Code, exposure["path_gates"])), join="spaced")
         return Section(
             "Path",
@@ -311,9 +304,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
                 gated if exposure["path_gates"] else None,
                 f"via {routes[0].via_phrase}" if len(routes) == 1 else None,
             ),
-            presses=(
-                PageAction("View on map", self.relationships.focus_url) if self.relationships.focus_url else None,
-            ),
+            presses=(PageAction("Map", self.relationships.focus_url) if self.relationships.focus_url else None,),
         )
 
     @staticmethod
@@ -328,11 +319,11 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
 class ServiceStartView(PageMixin, TemplateView):
     """Ask for a hostname, then stand on its page.
 
-    The whole of "publish a service" is knowing the name. Everything after it
+    The whole of "publish a site" is knowing the name. Everything after it
     is already offered, seeded, by the page that name leads to.
     """
 
-    page_title = "Publish a service"
+    page_title = "Publish a site"
     page_trail = (("Services", reverse_lazy("control_plane:services")),)
 
     @cached_property

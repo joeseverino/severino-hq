@@ -12,7 +12,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
-from types import SimpleNamespace as Row
 from typing import Any, override
 
 from hq.domains.control_plane.observations.portainer import (
@@ -50,7 +49,7 @@ from .standard import STANDARD, posture_of, runtime_path
 from .state import ContainerState, uptime_of
 from .words import UP_TO_DATE, ImageStandingWords
 lazy from .. import domains, machines
-lazy from ..app_updates import builds, update_aim
+lazy from ..app_updates import composed, update_aim
 lazy from ..attestations import github_source, module_repository
 lazy from ..entity_links import EntityLink, container_link, entity_link
 lazy from ..facts import loaded, records_of, snapshots_of, speaks_now, stands
@@ -58,10 +57,11 @@ lazy from ..freshness import Freshness, freshness, last_read
 lazy from ..github_estate import repository_for
 lazy from ..infrastructure import enabled_resources
 lazy from ..inventory import record_token
-lazy from ..machines import Serving, machine as machine_named, served_by
+lazy from ..machines import Machine, Serving, machine as machine_named, served_by
 lazy from ..osv import grouped
 lazy from ..supply_chain import supply_chain_of
 lazy from ..web_addresses import web_url
+lazy from ..whereabouts import ports_held
 lazy from .hardening import hardening_of, help_for
 lazy from .usage import NO_SAMPLE, usage_of
 
@@ -69,10 +69,8 @@ VULNERABLE = "vulnerable"
 BEHIND = "behind"
 CURRENT = "current"
 UNKNOWN = "unknown"
-# How HQ knows what an image is built from, most trusted first: the operator's
-# word, the image's label, the provenance its publisher attached, the module
+# How HQ knows what an image is built from, most trusted first: the image's label, the provenance its publisher attached, the module
 # its SBOM says its binaries were built as, the registry it lives in.
-DECLARED = "declared"
 LABEL = "label"
 PROVENANCE = "provenance"
 SBOM = "sbom"
@@ -82,7 +80,6 @@ SHELLS = frozenset({"ash", "bash", "busybox", "busybox-binsh", "dash", "mksh", "
 # What an image built on the machine that runs it reads as, wherever its standing is said.
 BUILT_HERE = "Built on its host"
 _KNOWN_BY = {
-    DECLARED: "as set in HQ",
     LABEL: "by its label",
     PROVENANCE: "by its provenance",
     SBOM: "by its package list",
@@ -118,24 +115,19 @@ class Running(ContainerRecord):
     # lookup, because a page renders a table of these and a property would be a
     # query per row, and every row asks the same question of the same table.
     watcher: str = ""
-    # Folded away on the machine's page. Still watched, still controllable,
-    # this is about where it sits, not about whether HQ can act on it.
-    hidden: bool = False
     # It as last read, where it is not read now (``as_last_read``).
     was: Running | None = None
 
     @classmethod
     def of(
-        cls, record: ContainerRecord, observed_at: datetime | None, watchers: Mapping[tuple[str, str], tuple[str, bool]]
+        cls, record: ContainerRecord, observed_at: datetime | None, watchers: Mapping[tuple[str, str], str]
     ) -> Running:
-        watcher, hidden = watchers.get((record.host, record.name), ("", False))
         return cls.model_construct(
             **{
                 **vars(record),
                 "state": ContainerState.read(record.state),
                 "observed_at": observed_at,
-                "watcher": watcher,
-                "hidden": hidden,
+                "watcher": watchers.get((record.host, record.name), ""),
             }
         )
 
@@ -144,7 +136,11 @@ class Running(ContainerRecord):
         read in and when, or the moment alone where HQ holds no state."""
 
         known = self.state is not ContainerState.UNKNOWN
-        read = say(t"{self.state} when last read, {when(self.observed_at)}") if known else last_read(self.observed_at)
+        read = (
+            say(t"{Phrase(self.state.label)} when last read, {when(self.observed_at)}")
+            if known
+            else last_read(self.observed_at)
+        )
         return self.model_copy(update={"state": ContainerState.NOT_READ, "was": self, "status": read})
 
     @property
@@ -152,6 +148,15 @@ class Running(ContainerRecord):
         """It as last read, now or before."""
 
         return self.was or self
+
+    @property
+    def published(self) -> str:
+        """The ports of its machine it answers on, those HQ knows of where it
+        shares the machine's network, which Docker reports none of."""
+
+        shares = self.network_mode == "host"
+        ports = ", ".join(map(str, self.ports or (ports_held(self.host, self.name) if shares else ())))
+        return f"{ports} on the host network".lstrip() if shares else ports
 
     @property
     def token(self) -> str:
@@ -172,20 +177,12 @@ class Running(ContainerRecord):
         return ("stop", "restart") if self.seen.state.running else ("start",)
 
 
-def container_watchers() -> dict[tuple[str, str], tuple[str, bool]]:
-    """Which declaration watches which container, and whether it is folded away.
-
-    Keyed on the identity the provider uses, so a container declared in HQ and
-    the same container found by a sweep are recognized as one thing. Both facts
-    come back together because a page rendering a table of containers asks both
-    of every row, and asking twice is two queries for one join.
-    """
+def container_watchers() -> dict[tuple[str, str], str]:
+    """Which declaration watches which container, by the identity the provider
+    uses, so one declared in HQ and the same one found by a sweep are one thing."""
 
     return {
-        (resource.spec.get("host", ""), resource.spec.get("name", "")): (
-            resource.key,
-            bool(resource.spec.get("hidden")),
-        )
+        (resource.spec.get("host", ""), resource.spec.get("name", "")): resource.key
         for resource in enabled_resources()
         if resource.kind == CONTAINER_KIND
     }
@@ -434,7 +431,7 @@ class Container:
     def compose_files(self) -> tuple[str, ...]:
         """The compose files that define it, as its project's reading names them."""
 
-        return tuple(_compose_files().get((self.machine.name, self.running.stack), ()))
+        return tuple(compose_files().get((self.machine.name, self.running.stack), ()))
 
     @property
     def project(self) -> Any:
@@ -534,7 +531,7 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
     attested = _digests().get(f"{image.name}@{digest}") if digest else None
     base = _bases().get((host, container)) if attested and not attested.packages else None
     listed = f"{base.name}@{base.digest}" if base else f"{image.name}@{digest}"
-    upstream_name, source_from = source_of(image, published, attested, _declared_sources().get((host, container), ""))
+    upstream_name, source_from = source_of(image, published, attested)
     upstream = _upstreams().get(upstream_name) if upstream_name else None
     matched, unmatched = _advisories(tag, upstream)
 
@@ -570,7 +567,8 @@ def _built_here(host: str, container: str, pulled: ImageRecord | None) -> bool:
         return False
     services = (each.service for each in pulled.containers if each.container == container)
     stack = stacks().get((host, container), "")
-    return builds(_compose_files().get((host, stack), ()), next(services, ""))
+    declared = composed(compose_files().get((host, stack), ()), next(services, ""))
+    return bool(declared and declared.get("build"))
 
 
 @projected
@@ -620,13 +618,11 @@ def source_of(
     image: ImageRef,
     published: PublishedImageRecord | None,
     attested: DigestRecord | None,
-    declared: str = "",
 ) -> tuple[str, str]:
     """``(owner/repository, how it is known)`` for what an image is built from."""
 
     labeled = github_repository(published.source) if published else None
     for named, how in (
-        (declared, DECLARED),
         ("/".join(labeled) if labeled else "", LABEL),
         (github_source(attested.provenance.source) if attested and attested.provenance else "", PROVENANCE),
         (module_repository(attested.main) if attested else "", SBOM),
@@ -732,7 +728,7 @@ def _mount_users() -> dict[str, dict[str, set[str]]]:
 
 
 @projected
-def _compose_files() -> dict[tuple[str, str], tuple[str, ...]]:
+def compose_files() -> dict[tuple[str, str], tuple[str, ...]]:
     return {
         # A compose file under a runtime directory was a copy made to start
         # it (a deploy works from one), gone once it has: not where it is
@@ -774,25 +770,6 @@ def _checked() -> dict[str, VulnerabilitiesRecord]:
     }
 
 
-@projected
-def _declared_sources() -> dict[tuple[str, str], str]:
-    """``owner/repository`` a container's declaration names as its source, by
-    ``(machine, container)``: the operator's word, for an image that names none."""
-
-    found = {}
-    for resource in enabled_resources():
-        named = (
-            github_repository(str(resource.spec.get("source", "") or "")) if resource.kind == CONTAINER_KIND else None
-        )
-        if named:
-            on = _machine_name(str(resource.spec.get("host", "")))
-            found[(on, str(resource.spec.get("name", "")))] = "/".join(named)
-    return found
-
-
-_ON_EXAMPLE_BOX = {"connection_ref": "portainer", "host": "example-box", "container": "web"}
-
-
 def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
     """A container on example-box run as ``runtime`` says (``serves`` the
     names HQ requests of it), nothing read of how when it is empty, and its
@@ -802,14 +779,22 @@ def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
     serves = tuple(record.pop("serves", ()))
     calls = tuple(record.pop("calls", ()))
     return Container(
-        running=Row(
-            name="web", stack="", check=None, watcher="", network_mode=record.get("network_mode", ""), ports=()
+        running=Running(
+            connection_ref="portainer",
+            host="example-box",
+            name="web",
+            network_mode=record.get("network_mode", ""),
+            state=ContainerState.RUNNING,
         ),
-        machine=Row(name="example-box", roles=()),
+        machine=Machine("example-box"),
         standing=ImageStanding(
             **{"image": ImageRef("ghcr.io", "example/web", "1.0"), "tag": "1.0", "pinned": True, **standing}
         ),
-        runtime=RuntimeRecord.model_validate({**_ON_EXAMPLE_BOX, **record}) if record else None,
+        runtime=RuntimeRecord.model_validate(
+            {"connection_ref": "portainer", "host": "example-box", "container": "web", **record}
+        )
+        if record
+        else None,
         named=serves,
         called=calls,
     )

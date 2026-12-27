@@ -136,11 +136,6 @@
             argv: [systemd-tmpfiles, --create, "{{ setup.tmpfiles_dir }}/severino-hq.conf"]
           changed_when: false
 
-        - name: Each unit's program starts in its sandbox
-          ansible.builtin.command:
-            argv: ["{{ setup.host_program }}", rehearse-units, "{{ lookup('ansible.builtin.env', 'HQ_IMAGE') }}"]
-          changed_when: false
-
         - name: The controller's sandbox writes its state through the link
           ansible.builtin.command:
             argv:
@@ -171,6 +166,14 @@
           ansible.builtin.command:
             argv: [test, -L, "{{ state }}"]
           changed_when: false
+
+    # systemd refuses a start whose sandbox names a directory that is not
+    # there, so each one is made before the units run, on a host set up for the
+    # first time as on one upgraded, whose state is behind the link.
+    - name: Each unit's program starts in its sandbox
+      ansible.builtin.command:
+        argv: ["{{ setup.host_program }}", rehearse-units, "{{ lookup('ansible.builtin.env', 'HQ_IMAGE') }}"]
+      changed_when: false
 
     - name: Read host.json
       ansible.builtin.slurp:

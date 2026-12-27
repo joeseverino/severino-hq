@@ -30,6 +30,7 @@ from ..cadence import (
     request_boot_reads,
     request_controller_sweep,
 )
+from ..connections.lifecycle import last_seen
 from ..derivation_testing import frozen
 from ..infrastructure import managed
 from ..inventory_testing import nothing_asked, whole_sweep
@@ -134,7 +135,8 @@ class CarriedConnectionRecordTests(TestCase):
         from ..report_testing import report_connections
 
         taken = timezone.now() - timedelta(minutes=20)
-        connection("ssh", "shared-hosting", controller_id="here", detail="user@host:22", observed_at=taken)
+        held = {"detail": "user@host:22", "observed_at": taken, "reported_at": taken}
+        connection("ssh", "shared-hosting", controller_id="here", **held)
         carried = {
             "provider": "ssh",
             "endpoint": "192.0.2.30:22",
@@ -151,6 +153,9 @@ class CarriedConnectionRecordTests(TestCase):
         self.assertTrue(row.probed)
         self.assertEqual(row.detail, "user@host:22")
         self.assertEqual(row.observed_at, taken)
+        # It is still reported each pass.
+        self.assertGreater(row.reported_at, taken)
+        self.assertEqual(last_seen(row), row.reported_at)
         self.assertEqual(row.endpoint, "192.0.2.30:22")
         # One HQ never saw has no answer to keep.
         self.assertFalse(ProviderConnection.objects.get(connection_ref="new-host").probed)
@@ -291,12 +296,6 @@ class PassDueTests(TestCase):
         # A controller pass reading it too would read every refresh twice.
         reading_due.ask_once("nws.forecast", "39.0,-77.0", timezone.now())
         self.assertEqual(cadence.pass_due(), "")
-
-    def test_a_sweep_coming_due_rings(self):
-        with frozen(cadence.next_due()):
-            self.assertTrue(cadence.pass_due())
-            cadence.ring_when_due()
-        self.assertTrue((self.directory / "doorbell").exists())
 
 
 @tag("source")

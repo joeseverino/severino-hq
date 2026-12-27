@@ -10,7 +10,6 @@ import tempfile
 import warnings
 from collections import Counter
 from pathlib import Path
-from unittest import mock
 
 from django.conf import settings
 from django.core.management import call_command
@@ -18,7 +17,7 @@ from django.middleware.csrf import CSRF_SECRET_LENGTH, CSRF_TOKEN_LENGTH
 from django.test import SimpleTestCase, override_settings, tag
 from django.urls import reverse
 
-from hq.platform.application.markup_testing import all_elements, elements, hrefs, select
+from hq.platform.application.markup_testing import all_elements, elements, hrefs
 from hq.platform.core import design_gallery
 from hq.platform.core.models import AuditLog, ServerError
 from hq.platform.core.testing import SignedInTestCase
@@ -127,32 +126,6 @@ class DesignPageTests(SignedInTestCase):
                     self.assertEqual(elements(page, "iframe"), [])
                     self.assertIn(self.pages[address], page.content.decode())
                     self.assertEqual(self.client.get(reverse("design", args=["example-none"])).status_code, 404)
-
-    def test_a_build_with_no_gallery_says_so_and_never_draws_one(self):
-        absent = self.built.with_name("absent.json")
-        for debug in (False, True):
-            with (
-                self.subTest(debug=debug),
-                override_settings(DEBUG=debug, SEVERINO_DESIGN_GALLERY=absent),
-                mock.patch.object(catalog, "index_body", side_effect=AssertionError("drawn live")),
-            ):
-                response = self.client.get(reverse("design"))
-
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(len(select(response, "data-empty-state")), 1)
-                self.assertFalse(absent.exists())
-
-    def test_a_server_that_names_no_file_draws_it_live_from_the_catalog(self):
-        # `mise run dev` runs with DEBUG off and `dev:scratch` with it on;
-        # neither names a file, so each draws the catalog as it stands.
-        for debug in (False, True):
-            with self.subTest(debug=debug), override_settings(DEBUG=debug, SEVERINO_DESIGN_GALLERY=None):
-                for edit in ("first", "second"):
-                    body = f'<div role="region" aria-label="example/{edit}"></div>'
-                    with mock.patch.object(catalog, "shelf_body", return_value=body):
-                        page = self.client.get(reverse("design", args=["facts"]))
-
-                    self.assertEqual(_regions(page), [f"example/{edit}"])
 
 
 @tag("source")

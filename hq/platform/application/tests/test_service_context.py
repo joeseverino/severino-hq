@@ -26,7 +26,7 @@ from ..containers.state import ContainerState, HealthCheck
 from ..machines import Machine
 from ..path_model import Hop, Route
 from ..security import web_principal
-from ..service_context import _health_detail, part_rows, sections_for, service_summary
+from ..service_context import _health_detail, sections_for, service_summary, walked
 from ..services import prospects
 from ..tailnet import Device
 from ..topology import derive_topology
@@ -157,11 +157,7 @@ class StepsTests(SimpleTestCase):
             ("container", "example-web"),
         )
         route = Route("internal DNS", tuple(Hop(kind, capfirst(kind), name) for kind, name in steps))
-        with mock.patch("hq.platform.application.machines.machine", return_value=None):
-            rows = part_rows(SimpleNamespace(claims=()), route)
 
-        shown = [row.hop.step for row in rows]
-        self.assertEqual(shown, ["network", "machine", "ingress", "upstream", "container"])
         self.assertEqual([hop.step for hop in route.line_hops], ["network", "machine", "ingress", "container"])
 
 
@@ -186,7 +182,6 @@ class ObservedHealthTests(SimpleTestCase):
             ("the link to one offline", (link, machine), box(presence=False), "network", ("Disconnected", "serious")),
             ("the link to one off the tailnet", (link, machine), box(presence=None), "network", None),
             ("a link that lands nowhere", (link,), box(), "network", None),
-            ("a forward", (machine, upstream, container), box(containers=running), "upstream", ("Running", "good")),
             (
                 "its container",
                 (machine, upstream, container),
@@ -203,6 +198,14 @@ class ObservedHealthTests(SimpleTestCase):
                 "internal DNS",
                 tuple(Hop(kind, capfirst(kind), at, detail=at if kind == "network" else "") for kind, at in hops),
             )
-            with self.subTest(name), mock.patch("hq.platform.application.machines.machine", return_value=found):
-                rows = part_rows(SimpleNamespace(claims=()), route)
-                self.assertEqual(next(row.observed_health for row in rows if row.hop.step == step), said)
+            held = {(found.name, each.name): each for each in found.containers} if found else {}
+            with (
+                self.subTest(name),
+                mock.patch("hq.platform.application.machines.machine", return_value=found),
+                mock.patch(
+                    "hq.platform.application.machines.running_on", side_effect=lambda *at, held=held: held.get(at)
+                ),
+            ):
+                hops = walked(SimpleNamespace(claims=()), route).hops
+                states = next(hop.states for hop in hops if hop.step == step)
+                self.assertEqual([(str(each), each.tone) for each in states], [said] if said else [])

@@ -6,20 +6,20 @@ what each side says, so the fix is a choice between them, and offers the
 declaration HQ can change to make them agree.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import Any, NotRequired, TypedDict
 
 from django.utils.text import Truncator
 
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.cloudflare import AccessAppRecord
-lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
+lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
 from ..action_links import Press
 from ..checks import Standing
 from ..display_words import Code
 from ..entity_links import entity_link
-from ..exposure import front_door_names, may_answer_names, public_name, publicly_answering
+from ..exposure import public_name, publicly_answering
 from ..labels import say
 from ..quoted import Quoted
 from ..references import Kind
@@ -36,18 +36,20 @@ from .model import (
     opens,
 )
 from .steps import Advice, Do, Runs, Yours
-lazy from .. import exposure
 lazy from ..app_update_open import fix_press
 lazy from ..certificates import served
 lazy from ..containers.hardening import adopts
 lazy from ..containers.running import container_watchers, containers
-lazy from ..facts import readings, records_of
+lazy from ..containers.state import ContainerState
+lazy from ..facts import readings
 lazy from ..infrastructure import enabled_resources
 lazy from ..inventory import record_token
+lazy from ..machines import running_on
 lazy from ..path_model import Route
-lazy from ..paths import path_to, reads_every_route, reads_routes, reads_whole, routed_names, unanswered
+lazy from ..paths import crossed, path_to, reads_every_route, reads_routes, reads_whole, routed_names, unanswered
 lazy from ..services import find_service
 lazy from ..topology_estate import machine_node
+lazy from ..whereabouts import FRONT_DOOR_PORTS, nothing_on
 
 # A service's wiring fault (``services._faults``), one fact per fault on its node.
 SERVICE_FAULT = "service-fault"
@@ -98,17 +100,14 @@ def _about(estate: FindingEstate, hostname: str, machine: str) -> _About:
 def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
     # Only a machine whose containers HQ reads can be said to serve nothing:
     # elsewhere (shared hosting, a bare server) what answers is unknown. A
-    # machine where a container answers on a web port serves names HQ cannot
-    # enumerate, so nothing there is called unserved either. On the host's
-    # network a proxy publishes nothing, so what it listens on is what its
-    # image exposes.
-    read = containers()
-    known = {
+    # machine where a container answers on a web port, or may, serves names HQ
+    # cannot enumerate, so nothing there is called unserved either.
+    unserving = {
         name
-        for name, machine in {item.machine.name: item.machine for item in read}.items()
+        for name, machine in {item.machine.name: item.machine for item in containers()}.items()
         if reads_whole((CONTAINER_KIND,), addresses=(*machine.addresses, machine.address))
+        and all(nothing_on(name, f":{port}") for port in FRONT_DOOR_PORTS)
     }
-    serving = {item.machine.name for item in read if may_answer_names(item)}
     found = []
     for name in routed_names():
         for route in path_to(name).routes:
@@ -119,8 +118,7 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                 or last.step != "machine"
                 or route.unread
                 or not reads_every_route("proxy", name=name)
-                or last.name not in known
-                or last.name in serving
+                or last.name not in unserving
             ):
                 continue
             dns_kinds = [kind for kind, provider in PROVIDERS.items() if provider.public_effect]
@@ -136,7 +134,7 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                         ("Container on a web port", "none"),
                     ),
                     steps=(
-                        *(_update(key, intent="Change target") for key in keys),
+                        *(_update(key, intent="Edit target") for key in keys),
                         Do(
                             f"Remove the public record for {name} if nothing should answer "
                             f"there, or add the proxy route on {last.name} that serves it.",
@@ -151,40 +149,32 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
 # ----- A route that ends where nothing runs ----------------------------------
 
 
-def _container_states() -> dict[tuple[str, str], str]:
-    return {(record.host, record.name): record.state for record in records_of(ContainerRecord)}
-
-
-def _dead_ends(route, states: Mapping[tuple[str, str], str]) -> list[tuple[str, str, str]]:
+def _dead_ends(route: Route) -> list[tuple[str, str, str]]:
     """``(machine, container, state)`` for each container the route forwards
     to that is not running, and ``(machine, "", address)`` where it ends at a
-    port no container publishes on a machine whose containers HQ reads."""
+    port nothing holds on a machine whose ports HQ can say that of."""
 
-    found = []
-    for forward in route.forwards:
-        state = states.get((forward.machine, forward.container), "")
-        if forward.container and state and state != "running":
-            found.append((forward.machine, forward.container, state))
-    end = route.forwards[-1] if route.forwards else None
-    if end is not None and end.machine and not end.container and any(host == end.machine for host, _name in states):
+    found = [
+        (forward.machine, forward.container, state.label)
+        for forward in route.forwards
+        if (running := running_on(forward.machine, forward.container))
+        and not (state := running.state).running
+        and state is not ContainerState.NOT_READ
+    ]
+    end = route.answers
+    if end.address and end.machine and not end.container and nothing_on(end.machine, end.address):
         found.append((end.machine, "", end.address))
     return found
-
-
-def _said(state: str) -> str:
-    """Docker's word for a container's state, as a person says it."""
-
-    return {"exited": "stopped", "dead": "stopped", "created": "not started"}.get(state, state)
 
 
 def _start(machine: str, container: str) -> tuple[Advice, ...]:
     """Start a container through the declaration that watches it, or watch one nothing does, which is what a start needs."""
 
-    if watcher := container_watchers().get((machine, container), ("", False))[0]:
+    if watcher := container_watchers().get((machine, container), ""):
         return (Press("infrastructure.resource.start", watcher),)
     return (
-        adopts(record_token(CONTAINER_KIND, (machine, container)), "Adopt container"),
-        Do(ended(f"Adopt {container}, then start it"), label="Start container"),
+        adopts(record_token(CONTAINER_KIND, (machine, container))),
+        Do(ended(f"Manage {container} in HQ, then start it"), label="Start container"),
     )
 
 
@@ -193,14 +183,13 @@ _UNPUBLISHED = Level(Tone.ATTENTION, "a proxy route forwards to a port no contai
 
 
 def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
-    states = _container_states()
     found = []
     for name in routed_names():
         for route in path_to(name).routes:
-            for machine, container, state in _dead_ends(route, states):
+            for machine, container, state in _dead_ends(route):
                 if container:
-                    claim = f"Leads to {container} on {machine}, which is {_said(state)}"
-                    shown = ("Container", _said(state))
+                    claim = f"Leads to {container} on {machine}, which is {state}"
+                    shown = ("Container", state)
                     steps: tuple[Advice, ...] = _start(machine, container)
                 else:
                     claim = f"Forwards to an unpublished port on {machine}"
@@ -295,8 +284,8 @@ def _split_horizon_finding(
         claim=f"Goes to {', '.join(sorted(public))} from the internet and {', '.join(sorted(internal))} from home",
         evidence=tuple(("Path", route.line) for route in routes),
         steps=(
-            *(_update(key, intent="Change internal record") for key in _declared(name, _dns_kinds(public=False))),
-            *(_update(key, intent="Change public record") for key in _declared(name, _dns_kinds(public=True))),
+            *(_update(key, intent="Edit internal record") for key in _declared(name, _dns_kinds(public=False))),
+            *(_update(key, intent="Edit public record") for key in _declared(name, _dns_kinds(public=True))),
             Do(
                 f"Point the internal record for {name} at the machine the public one reaches, or the other way round.",
                 label="Align records",
@@ -311,14 +300,9 @@ def _split_horizon_finding(
 def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
     if not reads_routes():
         return ()
-    routed = exposure.routed_containers()
-    found = []
+    met, found = crossed(), []
     for item in containers():
-        if not item.running.ports or item.serves or (item.machine.name, item.running.name) in routed:
-            continue
-        # The proxy every route enters through is what is in front, not a
-        # thing with nothing in front of it.
-        if front_door_names(item):
+        if not item.running.ports or (item.machine.name, item.running.name) in met:
             continue
         machine = item.machine
         answering = publicly_answering((*machine.addresses, machine.address))

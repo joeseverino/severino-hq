@@ -221,7 +221,8 @@ class LoginRow(ReadingRow):
         """The adopted playbooks that log in to its machine as it, by title."""
 
         titles = playbook_titles()
-        return tuple(titles.get(found, found) for found in plays().get(self.profile, {}).get(self.machine, ()))
+        found = plays().get(self.profile, {}).get(self.machine, ())
+        return tuple(sorted((titles.get(each, each) for each in found), key=str.casefold))
 
     @property
     def refused(self) -> bool:

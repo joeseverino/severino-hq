@@ -121,6 +121,7 @@ class AnswerTests(TestCase):
             "job": {"name": "sessions.clear"},
             "waiting": {"app": bridge_client.worker(), "profile": ["example.change"]},
             "events": {"app": bridge_client.events()},
+            "last-event": {"app": bridge_client.events(), "source": "worker"},
         }
         # A lease held for work that is no run, and what a certificate's apply reads back.
         payloads = {**EXAMPLES, "renew": {}, "report": {**EXAMPLES["report"], "status": certificate_served()}}

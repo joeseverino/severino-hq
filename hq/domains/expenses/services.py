@@ -61,8 +61,8 @@ type ExpenseAbout = Annotated[
     str,
     Refers(Expense, "about"),
     Describe(
-        "The record it was for, if no related record already says.",
-        api="A `type:key` reference; empty for none.",
+        "If no related record says.",
+        api="The record it was for, as a `type:key` reference; empty for none.",
     ),
 ]
 

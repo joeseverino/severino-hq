@@ -181,19 +181,28 @@ EDGE_CONTAINER, EDGE_PORT = "uptime-kuma", 3001
 EDGE_PROXY = "edge-caddy"
 # The name its Caddy hands to it.
 EDGE_NAME = f"uptime.{ZONE}"
+# The one name of the home's own, and the port of the app behind it.
+HOME_NAME, HOME_PORT = "homelab", 9443
 # The folder of each machine whose Caddy takes its sites from the apps'
-# repository. HQ's own name is in its machine's Caddyfile, which no line repeats.
+# repository. HQ's own site has a snippet made for it, and a name of the home's own its own certificate.
 CADDY_FOLDERS: tuple[dict[str, Any], ...] = tuple(
     {
         "server": server,
         "files": {name: hexed(name, server, length=40) for name in ("caddyfile", "sites")},
-        "snippets": ["app", "signed_in"],
-        "sites": [{"name": name, "snippet": "app", "upstream": str(port), "note": ""} for name, port in served],
+        "snippets": ["app", "signed_in", *own],
+        "sites": [{"name": name, "snippet": by, "upstream": str(port), "note": ""} for by, name, port in served],
         "fault": None,
     }
-    for server, served in (
-        (MACHINE, [(name, port) for name, _container, port, _image in SERVICES if name != HQ]),
-        (EDGE, [(EDGE_NAME, EDGE_PORT)]),
+    for server, own, served in (
+        (
+            MACHINE,
+            ("home", "hq"),
+            [
+                *(("hq" if name == HQ else "app", name, port) for name, _container, port, _image in SERVICES),
+                ("home", HOME_NAME, HOME_PORT),
+            ],
+        ),
+        (EDGE, (), [("app", EDGE_NAME, EDGE_PORT)]),
     )
 )
 EDGE_CONTAINERS = (

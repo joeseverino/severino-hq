@@ -127,12 +127,11 @@ ENTRIES = {
             "kept": {"about": "example.host"},
         },
     ),
-    "form/filter-bar-held": Example(
-        '{% filter_bar search="Find an example" id="example-held" shown=93 total=170 held=held more="#" %}{% choices %}'
+    "form/filter-bar-more": Example(
+        '{% filter_bar search="Find an example" id="example-more" shown=93 total=170 more="#" %}{% choices %}'
         '{% select "view" views label="Example view" %}{% endfilter_bar %}',
         {
             "views": (("", "Example main view"), ("everything", "Everything")),
-            "held": ("30 example readings", "20 example lookups", "27 example records with no links"),
         },
     ),
     # A bar with no search, narrowed by one choice, its way back beside the

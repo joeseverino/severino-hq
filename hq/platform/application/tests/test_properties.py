@@ -11,7 +11,6 @@ image, so inside the image these are skipped and the suite runs them on every
 interpreter in the CI matrix.
 """
 
-import random
 import string
 from unittest import skipUnless
 
@@ -38,35 +37,24 @@ if HYPOTHESIS:
     )
     TAG = st.text(string.ascii_letters + string.digits + "._-", min_size=1, max_size=20)
 
-    # A function rather than a test method: Hypothesis's fuzz_one_input calls
-    # the test with no arguments of its own, so a method's `self` is missing.
-    # The fuzzing harness (tests/fuzz/parsers.py) drives this same property.
-    @given(st.text())
-    def every_parser_answers_any_text(text):
-        """Every parser takes any text and answers, or declines; none raises."""
-
-        image = ImageRef.parse(text)
-        if image is not None:
-            assert image.repository == image.repository.lower()
-            assert image.name
-        query = query_of(text)
-        if query is not None:
-            assert "package" in query
-        source = github_source(text)
-        assert source == "" or source.count("/") == 1
-
 
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class AnyTextProperties(SimpleTestCase):
-    def test_every_parser_answers_any_text(self):
-        every_parser_answers_any_text()
+    if HYPOTHESIS:
 
-    def test_the_fuzzer_entry_point_takes_any_bytes(self):
-        fuzz_one_input = every_parser_answers_any_text.hypothesis.fuzz_one_input
-        seeds = random.Random(0)
-        for seed in (b"", bytes(range(256)), *(seeds.randbytes(64) for _ in range(20))):
-            with self.subTest(seed=seed[:16]):
-                fuzz_one_input(seed)
+        @given(st.text())
+        def test_every_parser_answers_any_text(self, text):
+            """Every parser takes any text and answers, or declines; none raises."""
+
+            image = ImageRef.parse(text)
+            if image is not None:
+                self.assertEqual(image.repository, image.repository.lower())
+                self.assertTrue(image.name)
+            query = query_of(text)
+            if query is not None:
+                self.assertIn("package", query)
+            source = github_source(text)
+            self.assertTrue(source == "" or source.count("/") == 1)
 
 
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")

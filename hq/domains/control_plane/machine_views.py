@@ -227,8 +227,8 @@ def policy_test(request, default: str = "", *, target_default: str | None = None
 def policy_dialog(test: Mapping[str, Any]) -> PageDialog:
     """The policy test's dialog, which the tailnet page's head and a machine's page open."""
 
-    title, lede = "Policy test", "Check whether the policy allows a connection."
-    return PageDialog("whatif", title, (Piece(Partial.POLICY_TEST, test, words=title),), lede)
+    title = "Policy test"
+    return PageDialog("whatif", title, (Piece(Partial.POLICY_TEST, test, words=title),))
 
 
 class TailnetView(PageMixin, TemplateView):
@@ -555,18 +555,13 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         )
 
     def _containers(self, held: Mapping[str, Any], docker: Listed[Said] | None) -> Section | None:
-        """Each container, whether what it runs is current and safe, the hidden
-        ones folded: HQ can act on one, so it is never left out."""
+        """Each container, whether what it runs is current and safe."""
 
         if not self.record["containers"]:
             return None
-        shown, folded = (
-            machine_containers(f"{word} containers", held[f"{part}_containers"], held["items"])
-            for word, part in (("Shown", "shown"), ("Hidden", "folded"))
-        )
         return Section(
             "Containers",
-            (shown, Section("Hidden", folded, folded=True)),
+            machine_containers("Containers", held["containers"], held["items"]),
             aside=Listed(
                 docker, *(age for _through, age in last_reads(each.running for each in held["items"].values()))
             ),

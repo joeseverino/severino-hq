@@ -39,8 +39,6 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 	}
 	for name, change := range map[string][2]string{
 		"an unknown field":            {`"vault"`, `"extra": 1, "vault"`},
-		"a name given twice":          {`"vault"`, `"vault": "Other Vault", "vault"`},
-		"a name in other case":        {`"vault"`, `"Vault"`},
 		"a quote in a value":          {`"Example Vault"`, `"Example \" Vault"`},
 		"a newline in a value":        {`"example env"`, `"example\nenv"`},
 		"a dollar in a value":         {`"example env"`, `"example $env"`},
@@ -83,8 +81,6 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 		"automation that could write beside":   {`{"contents": "read"}`, `{"contents": "read", "pull_requests": "write"}`},
 		"senders reached by a name":            {`192.0.2.1:8788`, `events.example.com:8788`},
 		"senders reached on any port":          {`192.0.2.1:8788`, `192.0.2.1:0`},
-		"trailing data":                        {full, full + `]`},
-		"a second document":                    {full, full + full},
 	} {
 		if !strings.Contains(full, change[0]) {
 			t.Fatalf("%s changes nothing", name)

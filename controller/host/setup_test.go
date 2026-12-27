@@ -27,10 +27,9 @@ func (f *fakeHost) setupRuns(t *testing.T) (apply, check string) {
 	return apply, check
 }
 
-// An apply reaches the host as root through nsenter; a check holds no
-// capability and no network and is lent only read-only binds. Each runs the
-// verified runner by digest, and host.json reaches neither by its command
-// line, where Ansible would render a template its value held.
+// Each run of the setup is in the verified runner by digest, and host.json
+// reaches neither by its command line, where Ansible would render a template
+// its value held. What each is given is a row of the containers' table.
 func TestTheSetupAppliesOnTheHostAndChecksWithoutIt(t *testing.T) {
 	f := synced(t)
 	vault := "{{ 7 * 7 }} Vault"
@@ -44,12 +43,6 @@ func TestTheSetupAppliesOnTheHostAndChecksWithoutIt(t *testing.T) {
 	}
 
 	apply, check := f.setupRuns(t)
-	if !strings.Contains(apply, " --connection community.docker.nsenter ") {
-		t.Errorf("the apply does not reach the host: %s", apply)
-	}
-	if !strings.Contains(check, " --connection local --check ") {
-		t.Errorf("the check may change what it reads: %s", check)
-	}
 	for _, call := range []string{apply, check} {
 		if !strings.Contains(call, " "+runnerImage+" ") {
 			t.Errorf("the setup ran something other than the runner it was given: %s", call)

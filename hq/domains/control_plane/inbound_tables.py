@@ -10,22 +10,19 @@ from hq.platform.application.entity_links import kind_label, provider_label
 from hq.platform.application.hq_context.sight_part import readings_url
 from hq.platform.application.inbound_events import Taken
 from hq.platform.application.inbound_flow import LANDED, Arrived
-from hq.platform.application.inbound_reads import subject_words
-from hq.platform.application.labels import Listed, field_label
+from hq.platform.application.inbound_reads import event_words, subject_words
+from hq.platform.application.labels import Listed
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Cell, DataTable, Field, Group, Row
 from hq.platform.application.tone import words_and_tone
-lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 
 def _event(item: dict[str, Any]) -> Cell:
     """The event in its declaration's words, in the tone of what it reports,
     and beneath them who sent it."""
 
-    event, spec = item["event"], INBOUND.get(item["provider"])
-    said = spec.said(event) if spec is not None else field_label(event)
-    words, tone = words_and_tone(said)
+    words, tone = words_and_tone(event_words(item["provider"], item["event"]))
     sender = (Cell(item["provider_label"], muted=True),)
     return replace(Cell.toned(words, tone), lines=sender) if tone else Cell(words, lines=sender)
 

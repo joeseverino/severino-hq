@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 # What a form sent in place from a page past its session is told, on the page
 # it was sent from.
-STALE_FORM = "Form expired. Nothing was saved. Reload the page and send it again."
+STALE_FORM = "Form expired. Reload the page and send it again."
 
 
 def server_error(request):

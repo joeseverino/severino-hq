@@ -12,14 +12,11 @@ from datetime import datetime
 from itertools import combinations
 from typing import Any
 
-from django.conf import settings
-
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.providers import PROVIDERS, record_spec
 lazy from hq.domains.control_plane.observations.join_keys import container_key
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
-lazy from hq.platform.core.network import host_of
 
 from .action_links import open_link
 from .connections.lifecycle import UNREPORTED_NODE, Lifecycle
@@ -48,7 +45,7 @@ lazy from .findings import (
     render_status as render_status_findings,
     unit as unit_findings,
 )
-lazy from .hq_self import hq_service
+lazy from .hq_self import hq_service, sign_in_hostname
 lazy from .machines import declares_host
 lazy from .service_facets import zone_holding
 lazy from .service_list import listed_services
@@ -240,7 +237,7 @@ def _sign_in_edges(nodes, edges) -> None:
     """HQ's own service to the one it signs people in through, which serves
     the name of its issuer."""
 
-    issuer = Kind.SERVICE.of(normalized_hostname(host_of(settings.OIDC_ISSUER)))
+    issuer = Kind.SERVICE.of(sign_in_hostname())
     for service in listed_services():
         own = Kind.SERVICE.of(service.hostname)
         if service.is_hq and issuer in nodes and issuer != own:

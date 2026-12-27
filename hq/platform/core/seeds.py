@@ -17,7 +17,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.apps import apps
 from django.conf import settings
-from django.db import transaction
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.test import override_settings
 
@@ -33,7 +32,8 @@ lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
-lazy from hq.platform.core.example_estate import doors, new_records, small
+lazy from hq.platform.core.example_estate import doors, loopback, new_records, small
+lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
 _SITES = ("going", "waits", "put-back", "done", "moves", "left", "unwritten", "untrusted")
@@ -66,10 +66,16 @@ class Seed:
     # Writes the set with every count multiplied by a scale, for a set that has one.
     at_scale: Callable[[Any, float], object] | None = None
     # Written after the example estate, so sets that differ only in what they
-    # write onto it share one build of it (``each_built``).
+    # write onto it share one build of it (``shared``).
     on_estate: bool = False
     # What a reader's request for its pages arrives with, by WSGI name.
     request: Callable[[], Mapping[str, Any]] = lambda: example_estate.REQUEST
+
+    @property
+    def base(self) -> tuple[bool, Mapping[str, str | tuple[str, ...]]]:
+        """What the set is written onto and the settings it stands under, one build of which its equals share."""
+
+        return self.on_estate, frozendict(self.settings)
 
     @property
     def environment(self) -> dict[str, str]:
@@ -385,6 +391,15 @@ def _retired(owner: AbstractBaseUser) -> None:
     example_estate.infra.retired(web_principal(owner))
 
 
+def _host_network(owner: AbstractBaseUser) -> None:
+    """The example estate with each machine's Caddy on the machine's own
+    network, forwarding to loopback, where Docker says no port of it
+    (``example_estate.loopback``): what serves each name, which container
+    answers it and whether that runs, each as one page says it and every other."""
+
+    loopback.behind_loopback()
+
+
 def _short_named(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's tailnet device named as the LAN
     names a service, so the machine's page is drawn beside a DNS name
@@ -625,6 +640,7 @@ SEEDS: dict[str, Seed] = {
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
     "retired": _on_estate(_retired),
+    "host-network": _on_estate(_host_network),
     # The certificate inside its renewal window, inside a week of expiry with its renewal not run, and past it.
     **{
         f"certificate-{at}": _on_estate(_certificate(days))
@@ -681,7 +697,7 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(seeded_updates.updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
-    # HQ's preview of the newest head passed, what it stated left out of its report.
+    # HQ's preview of the newest head passed, what it stated left out of its report, and another playbook's beside it.
     "head-untold": _on_estate(lambda owner: example_estate.automation.head_untold(web_principal(owner))),
     # HQ's preview of the newest head ended, and the apply a person pressed from it runs, failed, or is
     # done and went on to release the apps the head changes, refused where something moved meanwhile.
@@ -813,48 +829,71 @@ def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> Non
         example_estate.automation.date_instances()
 
 
+@dataclass(frozen=True)
+class Shared:
+    """What every set of one ``base`` is written onto, built once, and the example owner of all of them."""
+
+    base: tuple[bool, Mapping[str, str | tuple[str, ...]]]
+    owner: Any
+
+    def _write(self, name: str) -> None:
+        seed = get(name)
+        if seed.base != self.base:
+            raise LookupError(f"The {name} set is written onto another base, or shown under other settings.")
+        _write(seed, self.owner)
+        # The catalog it adopted, not the set before's, which its rollback left this process holding.
+        automation_adoption.catch_up()
+
+    @contextmanager
+    def holding(self, name: str) -> Iterator[Any]:
+        """The named set, its writes undone as the block ends; the owner is yielded.
+
+        A test's clock ticks only as it is read (``isolation_testing``), so a
+        set written long after its base was built stands as it would the
+        moment after.
+        """
+
+        with thrown_away():
+            self._write(name)
+            yield self.owner
+
+
+@contextmanager
+def shared(name: str) -> Iterator[Shared]:
+    """What the named set is written onto, in this database with the set's
+    settings in force: a class of tests that each write a set builds it once,
+    in ``setUpTestData``, and each test holds its own (``Shared.holding``)."""
+
+    seed = get(name)
+    with override_settings(**seed.settings):
+        owner = example_estate.example_owner()
+        _refuse_held()
+        if seed.on_estate:
+            _estate(owner)
+        yield Shared(seed.base, owner)
+
+
 def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
     """Each named set in turn in this database, with the example owner it
-    yields and its settings in force, rolled back before the next.
+    yields and its settings in force, undone before the next. Sets of one
+    ``base`` share one build of it."""
 
-    Sets written on the estate under the same settings share one build of it,
-    inside a savepoint, and each writes onto it inside a savepoint of its own:
-    what a set holds is the estate and its own writes, as ``built`` gives it.
-    A test's clock ticks only as the walk reads it (``isolation_testing``),
-    so a set planted long after the estate it shares was built stands as it
-    would the moment after.
-    """
-
-    groups: dict[tuple[bool, frozendict[str, str | tuple[str, ...]]], list[str]] = {}
+    groups: dict[Any, list[str]] = {}
     for name in names:
-        seed = get(name)
-        groups.setdefault((seed.on_estate, frozendict(seed.settings)), []).append(name)
-    for (on_estate, held), members in groups.items():
-        with override_settings(**held), transaction.atomic():
-            owner = example_estate.example_owner()
-            if on_estate:
-                _refuse_held()
-                _estate(owner)
+        groups.setdefault(get(name).base, []).append(name)
+    for members in groups.values():
+        with thrown_away(), shared(members[0]) as base:
             for name in members:
-                with transaction.atomic():
-                    if on_estate:
-                        _write(get(name), owner)
-                    else:
-                        plant(name, owner)
-                    # The catalog it adopted, not the set before's, which its rollback left this process holding.
-                    automation_adoption.catch_up()
+                with base.holding(name) as owner:
                     yield name, owner
-                    transaction.set_rollback(True)
-            transaction.set_rollback(True)
 
 
 @contextmanager
 def built(name: str) -> Iterator[Any]:
-    """The named set in this database, owned by the example owner it yields,
-    with its settings in force: a page rendered in the block is the one a
-    server on that set answers."""
+    """The one set a test or a class of them reads, in this database, owned by
+    the example owner it yields, with its settings in force: a page rendered
+    in the block is the one a server on that set answers."""
 
-    with override_settings(**get(name).settings):
-        owner = example_estate.example_owner()
-        plant(name, owner)
-        yield owner
+    with shared(name) as base:
+        base._write(name)
+        yield base.owner

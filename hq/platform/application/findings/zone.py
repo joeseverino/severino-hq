@@ -258,7 +258,7 @@ RULES: tuple[FindingRule, ...] = (
             "infrastructure.zone.challenges.delete",
             target_of=_declared_zone,
             otherwise=Outside(
-                Do("Delete the left-over challenge records at the DNS provider.", label="Delete challenge records"),
+                Do("Remove the left-over challenge records at the DNS provider.", label="Remove challenge records"),
                 "HQ deletes records only in a domain it is responsible for.",
                 _dns_records,
             ),

@@ -72,7 +72,7 @@ def _vouched(connection: Any) -> Notice | Cell:
 
     identity = connection.identity
     if identity.corroborated:
-        return Notice("", "Your tailnet account and your sign-in belong to the same person.", tone="success")
+        return Cell()
     if identity.conflicted:
         return Notice("", "Your tailnet account and your sign-in belong to different people.")
     if identity.tailnet_user:
@@ -140,7 +140,6 @@ def panel(path: Any, posture: Any) -> tuple[Part, ...]:
                 Section("Your addresses", addresses("Your addresses", path.addresses, "yours", known=True), aside=read),
                 Section("HQ answers at", addresses("HQ answers at", path.hq_addresses, "hq", known=False)),
             ),
-            lede="Yours and HQ's",
         ),
         # Folded: the response is read back only once somebody opens it.
         Section(
@@ -150,7 +149,6 @@ def panel(path: Any, posture: Any) -> tuple[Part, ...]:
                 Section("Response", (headers_sent(path), Piece(Partial.RESPONSE_CHECK, {"failure": True}, ""))),
             ),
             folded=True,
-            lede="Sent by your browser and by HQ",
             aside=f"Yours {len(path.headers)}",
             hook="connection_protocol",
         ),

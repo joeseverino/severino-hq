@@ -272,11 +272,12 @@ def families(items: list[Told], *, fold: bool = True) -> list[dict[str, Any]]:
     """``items`` as the queue's entries: each family of more than one folded
     under its name where the first (and so its worst) of it stands, any other
     item an entry of its own. A fold is drawn under its family's name, so only
-    a named family folds; with ``fold`` false every item stands alone."""
+    a named family folds, and never what waits on a decision, each read before
+    it is approved; with ``fold`` false every item stands alone."""
 
     entries: dict[tuple[str, Any], dict[str, Any]] = {}
     for item in items:
-        named = fold and bool(item["family"])
+        named = fold and bool(item["family"]) and doing(item) is not Doing.APPROVE
         entry = entries.setdefault(
             ("family", family_id(item)) if named else ("item", len(entries)),
             {"family": item["family"] if named else "", "id": family_id(item) if named else "", "items": []},

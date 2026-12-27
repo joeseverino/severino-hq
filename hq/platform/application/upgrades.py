@@ -307,7 +307,7 @@ def _blockers(item: Container, aim: Aim, introduces) -> tuple[Blocker, ...]:
     if not aim.digest:
         found.append(Blocker("no-target-digest", f"The exact build of {aim.tag} has not been read yet."))
     if not item.running.watcher:
-        found.append(Blocker("not-declared", "HQ does not track this container. Adopt it first."))
+        found.append(Blocker("not-declared", "HQ does not track this container. Manage it in HQ first."))
     if item.mounts is None:
         found.append(Blocker("mounts-unread", "Its mounts have not been read, so the data it keeps is unknown."))
     if introduces:

@@ -455,7 +455,7 @@ def playbook_table(
         Column("Access", drop=2),
         *((Column("Status", kind="status"),) if deciding else ()),
     )
-    shown = sorted(rows, key=lambda row: row[0])
+    shown = sorted(rows, key=lambda row: row[0].casefold())
     return DataTable(
         "Playbooks",
         columns,
@@ -534,6 +534,15 @@ def _newest(review: Reviewed, key: str) -> tuple[Cell, ...]:
     rest = len(found) - NAMED_COMMITS
     more = (Cell(counted(rest, "more commit", "more commits"), entry_url(review.plan.proposal)),) if rest > 0 else ()
     return (*named, *more, *(Cell(str(dotted(UNKNOWN, why)), muted=True) for why in carried.get(UNKNOWN, {}).values()))
+
+
+def subject_of(revision: str) -> str:
+    """The subject of the source's commit ``revision``; "" where the history HQ read does not hold it."""
+
+    found = automation_adoption.scan_result()
+    held = repository_for(found.repository) if found is not None and found.repository else None
+    subjects = (each.get("subject", "") for each in held.history if each["sha"] == revision) if held else ()
+    return str(next(iter(subjects), ""))
 
 
 def commits_between(since: Iterable[str], revision: str) -> dict[str, dict[str, Any]]:

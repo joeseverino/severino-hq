@@ -25,7 +25,7 @@ MESSAGE = f"Must be between {MINIMUM} and {MAXIMUM}."
 type BusinessUseShare = Annotated[
     int,
     Field(ge=MINIMUM, le=MAXIMUM),
-    Describe(f"How much of it is for the business, a whole percentage from {MINIMUM} to {MAXIMUM}."),
+    Describe(api=f"How much of it is for the business, a whole percentage from {MINIMUM} to {MAXIMUM}."),
 ]
 
 VALIDATORS = [

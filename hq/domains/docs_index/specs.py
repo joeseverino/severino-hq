@@ -92,7 +92,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ("system_service", "notes"),
                 identifiers=("doc_id", "obsidian_path", "github_path"),
                 title_field="title",
-                badge_field="doc_id",
+                badge_field="doc_type",
                 timestamp_field="last_reviewed",
             ),
             web_route="docs_index:list",

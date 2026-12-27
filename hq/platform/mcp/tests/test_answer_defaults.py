@@ -1,9 +1,8 @@
-"""A success leaves out each field that holds its default, and its tool's
-schema says that default; what its type leaves untyped is answered whole."""
+"""A success leaves out each field that holds its default, and what its type
+leaves untyped is answered whole."""
 
 import json
 from dataclasses import asdict, dataclass
-from enum import StrEnum
 from typing import Annotated, Any, TypedDict
 
 from django.test import SimpleTestCase
@@ -13,7 +12,6 @@ from hq.platform.application.json_schemas import Written
 
 from ..binding import Tool
 from ..server import _answer
-from ..shapes import answer_schema
 
 
 @dataclass(frozen=True)
@@ -35,11 +33,6 @@ class ExampleItem(TypedDict):
     # Untyped: a JSON Schema, a record.
     schema: dict[str, Any]
     by_name: dict[str, str]
-
-
-class ExampleKey(StrEnum):
-    FIRST = "first"
-    LAST = "last"
 
 
 class ExampleAnswer(TypedDict):
@@ -77,16 +70,3 @@ class AnswerDefaultTests(SimpleTestCase):
 
                 self.assertEqual(json.loads(answer.content[0].text), said)
                 self.assertEqual(answer.structured_content, said)
-
-    def test_the_listed_schema_states_each_default_and_requires_none_of_them(self):
-        item = answer_schema(ExampleAnswer)["properties"]["items"]["items"]
-
-        # Text is left out when empty, as every field that can be empty is; a figure is always said.
-        self.assertEqual(item["required"], ["count"])
-        fields = item["properties"]
-        said = {name: fields[name]["default"] for name in ("note", "hidden", "tags", "parent", "link", "by_name")}
-        self.assertEqual(said, {"note": "", "hidden": False, "tags": [], "parent": None, "link": {}, "by_name": {}})
-        self.assertNotIn("default", fields["count"])
-
-    def test_the_names_of_a_map_are_self_contained_too(self):
-        self.assertEqual(answer_schema(dict[ExampleKey, str])["propertyNames"]["enum"], ["first", "last"])

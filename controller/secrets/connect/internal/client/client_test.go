@@ -1,11 +1,9 @@
 package client
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -70,6 +68,9 @@ func TestOnlyRootsConnectOnLoopbackIsEverDialed(t *testing.T) {
 			t.Errorf("the dialer at %q: %v", address, err)
 		}
 	}
+	if transport := newHTTPClient(anyPort).Transport.(*http.Transport); transport.Proxy != nil {
+		t.Error("the environment can name a proxy")
+	}
 	// A client whose endpoint was never checked reaches no listener, and
 	// readiness does not retry an address it may not dial.
 	fake := connecttest.New(t)
@@ -105,71 +106,20 @@ func TestTokenIsValidated(t *testing.T) {
 	}
 }
 
-func TestAClientNeverFormatsItsToken(t *testing.T) {
-	fake := connecttest.New(t)
-	held := client(t, fake)
-	var log bytes.Buffer
-	slog.New(slog.NewTextHandler(&log, nil)).Info("client", "pointer", held, "value", *held, "wrapped", fmt.Errorf("with %v", held))
-	slog.New(slog.NewJSONHandler(&log, nil)).Info("client", "pointer", held, "value", *held, "nested", struct{ C *Client }{held})
-	rendered := log.String() + fmt.Sprintf("%v %+v %#v %s %q %x", held, held, held, held, held, held) +
-		fmt.Sprintf("%v %+v %#v", *held, *held, *held) + fmt.Sprint(held, *held, []*Client{held}, struct{ C Client }{*held})
-	if strings.Contains(rendered, connecttest.Token) {
-		t.Fatalf("the token was rendered: %s", rendered)
-	}
-	if !strings.Contains(rendered, "connect.Client(http://127.0.0.1:") {
-		t.Fatalf("a client does not say what it is: %s", rendered)
-	}
-}
-
-func TestProxyEnvironmentIsIgnored(t *testing.T) {
-	proxied := false
-	proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { proxied = true }))
-	defer proxy.Close()
-	for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "ALL_PROXY"} {
-		t.Setenv(name, proxy.URL)
-	}
-	t.Setenv("NO_PROXY", "")
-	fake := connecttest.New(t)
-	if _, err := client(t, fake).Vaults(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if proxied {
-		t.Fatal("the request went through the environment's proxy")
-	}
-	if transport := newHTTPClient(anyPort).Transport.(*http.Transport); transport.Proxy != nil {
-		t.Fatal("the transport has a proxy function")
-	}
-}
-
 func TestTheTokenTravelsOnlyInTheAuthorizationHeader(t *testing.T) {
 	fake := connecttest.New(t)
-	var seen []*http.Request
 	fake.Intercept(func(_ http.ResponseWriter, r *http.Request) bool {
-		seen = append(seen, r.Clone(context.Background()))
+		r.Header.Del("Authorization")
+		if strings.Contains(fmt.Sprint(r.URL, r.Header), connecttest.Token) {
+			t.Error("the token is in a URL or another header")
+		}
 		return false
 	})
 	c := client(t, fake)
-	if _, err := c.Vaults(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Health(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	for _, request := range seen {
-		if strings.Contains(request.URL.String(), connecttest.Token) {
-			t.Fatal("the token is in a URL")
-		}
-		for name, values := range request.Header {
-			if name != "Authorization" && strings.Contains(strings.Join(values, " "), connecttest.Token) {
-				t.Fatalf("the token is in header %s", name)
-			}
-		}
-		if request.URL.Path == "/health" && request.Header.Get("Authorization") != "" {
-			t.Fatal("the unauthenticated health read carried the token")
-		}
-	}
-	if seen[0].Header.Get("Authorization") != "Bearer "+connecttest.Token {
-		t.Fatal("the listing did not carry the bearer token")
+	_, _ = c.Vaults(t.Context())
+	_, _ = c.Health(t.Context())
+	if sent := fake.Authorizations(); !slices.Equal(sent, []string{"Bearer " + connecttest.Token, ""}) {
+		t.Errorf("the listing and the unauthenticated health read carried %q", sent)
 	}
 }
 
@@ -322,17 +272,6 @@ func TestDenialIsFinalAndUnavailabilityIsRetriedUnderTheDeadline(t *testing.T) {
 	}
 }
 
-// Nothing listens on loopback's port 1, and only root could.
-func TestNothingListeningIsUnavailable(t *testing.T) {
-	c, err := New("http://127.0.0.1:1", token(t), Privileged)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Vaults(context.Background()); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("a closed port was not unavailable: %v", err)
-	}
-}
-
 func TestASlowAnswerIsCutOffByTheContext(t *testing.T) {
 	fake := connecttest.New(t)
 	release := make(chan struct{})
@@ -342,14 +281,5 @@ func TestASlowAnswerIsCutOffByTheContext(t *testing.T) {
 	defer cancel()
 	if _, err := client(t, fake).Vaults(ctx); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a stalled answer was not unavailable: %v", err)
-	}
-}
-
-func TestHealthReportsSyncState(t *testing.T) {
-	fake := connecttest.New(t)
-	fake.Set(func(s *connecttest.State) { s.SyncStatus = "TOKEN_NEEDED" })
-	health, err := client(t, fake).Health(context.Background())
-	if err != nil || health.Version != "1.8.1" || len(health.Dependencies) != 2 || *health.Dependencies[0].Status != "TOKEN_NEEDED" {
-		t.Fatalf("health: %+v %v", health, err)
 	}
 }

@@ -7,9 +7,6 @@ import (
 	"strings"
 )
 
-// MountTable is the kernel's table of what this process sees mounted.
-const MountTable = "/proc/self/mounts"
-
 // RealTypes are the filesystem types that hold a machine's files on disk. A
 // container's overlay, a tmpfs or a kernel filesystem has no space of its
 // own to run out of.

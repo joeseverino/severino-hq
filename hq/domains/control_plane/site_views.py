@@ -19,38 +19,50 @@ from hq.platform.application.approval_subjects import Change as AskedChange
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_fields
 from hq.platform.application.entity_links import page_url
+from hq.platform.application.input_errors import problem
 from hq.platform.application.instances import started
 from hq.platform.application.integration_specs import command_adapter, command_schema
+from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.machines import containers_by_host
-from hq.platform.application.page_body import Body, Change, Confirm, Empty, Form, Notice, Section
+from hq.platform.application.page_body import Body, Change, Confirm, Form, Notice, Section
 from hq.platform.application.pages import PAGE, PageAction, PageMixin, page_context
 from hq.platform.application.record_errors import HostRefusal, RecordNotFound
+from hq.platform.application.records.commands import EDIT
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
-from hq.platform.application.site_publish import CHANGE, PUBLISH, RETRY, PublishCommand, changing
-from hq.platform.application.site_servers import LETS_IN, PLAIN, SiteServer, server_of, site_servers
+from hq.platform.application.site_publish import CHANGE, PUBLISH, RETRY, PublishCommand, changing, stays
+from hq.platform.application.site_servers import (
+    LETS_IN,
+    PLAIN,
+    SiteServer,
+    machine_behind,
+    server_of,
+    site_servers,
+)
 from hq.platform.application.tables import Cell
+from hq.platform.application.ui import ended
+from hq.platform.application.url_query import with_query
+from hq.platform.application.whereabouts import front_door, holder, ports_held
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from .names import normalized_hostname
 
 # The choice of an app HQ does not see, which asks for its server and port.
 OTHER = "other"
-HTTPS = 443
 # What its command takes of a person, in the order it asks.
-_ASKED = ("hostname", "server", "upstream", "snippet", "note")
+_ASKED = ("hostname", "server", "upstream", "snippet", "note", "renames")
 
 
 def _apps(server: SiteServer) -> dict[str, str]:
-    """Each port an app publishes on a server, by the choice that names it,
+    """Each port an app answers on at a server, by the choice that names it,
     but those of what takes its web traffic."""
 
-    running = containers_by_host().get(server.name, ())
     return {
-        f"{server.name} {port}": f"{each.name} · {server.name}, port {port}"
-        for each in sorted(running, key=lambda each: each.name)
-        if HTTPS not in each.ports
-        for port in each.ports
+        f"{server.name} {port}": f"{each.name} · {server.name}:{port}"
+        for each in sorted(containers_by_host().get(server.name, ()), key=lambda each: each.name)
+        if each.name != front_door(server.name)
+        for port in ports_held(server.name, each.name)
+        if holder(server.name, port)
     }
 
 
@@ -61,9 +73,9 @@ class SiteForm(forms.Form):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         said, servers = command_fields(PublishCommand, *_ASKED), site_servers().values()
-        snippets = sorted(
-            {each for server in servers for each in server.snippets}, key=lambda each: (each != PLAIN, each)
-        )
+        has, keeps = {each for server in servers for each in server.offered}, self.initial.get("renames", "")
+        # Each answer once, by the first snippet that gives it: HQ picks among those that do.
+        answers = {LETS_IN[each]: each for each in reversed(LETS_IN) if each in has}
 
         def chosen(name: str, choices: list[tuple[str, str]]) -> forms.ChoiceField:
             return forms.ChoiceField(label=said[name].label, choices=choices, required=False)
@@ -74,14 +86,20 @@ class SiteForm(forms.Form):
             "app": forms.ChoiceField(label="App", choices=[("", "Choose an app"), *apps, (OTHER, "Another app")]),
             "server": chosen("server", [(each.name, each.name) for each in servers]),
             "upstream": said["upstream"],
-            "snippet": chosen("snippet", [(each, LETS_IN.get(each, each)) for each in snippets]),
+            "snippet": chosen("snippet", [(each, words) for words, each in reversed(answers.items())]),
             "note": said["note"],
+            "renames": said["renames"],
         }
         self.fields["upstream"].required = False
         self.fields["upstream"].widget.attrs["inputmode"] = "numeric"
-        # What is not chosen is not asked: a site keeps its name, and one way in is no choice.
-        for name, fixed in {"hostname": self.initial.get("hostname"), "snippet": len(snippets) < 2}.items():
-            if fixed:
+        # What is not chosen is not asked: one way in is no choice, and a snippet
+        # made for its site stays. One that hands it to another machine takes a port there.
+        own, at = self.initial.get("snippet") == "", self.initial.get("at")
+        if at:
+            self.fields["upstream"].label = f"Port on {at}"
+        asks = {"renames": False, "snippet": len(answers) > 1 and not own, "hostname": not stays(keeps)}
+        for name, asked in {**asks, "app": not at, "server": not at}.items():
+            if not asked:
                 self.fields[name].widget = forms.HiddenInput()
 
     @staticmethod
@@ -91,10 +109,16 @@ class SiteForm(forms.Form):
 
         served = server_of(name)
         site = served.site(name) if served is not None else None
-        held: dict[str, Any] = {"snippet": PLAIN}
+        held: dict[str, Any] = {"snippet": PLAIN, "hostname": name}
         if served is not None and site is not None:
-            held |= {**site, "server": served.name}
-        held |= {**said, "hostname": name}
+            held |= {**site, "server": served.name, "renames": name}
+            if (at := machine_behind(served, name)) != served.name:
+                held |= {"app": OTHER, "at": at}
+        held |= said
+        if (lets_in := LETS_IN.get(held["snippet"])) is None:
+            held["snippet"] = ""
+        elif lets_in == LETS_IN[PLAIN]:
+            held["snippet"] = PLAIN
         server = site_servers().get(held.get("server", ""))
         if "app" not in held and server is not None and "upstream" in held:
             listed = f"{server.name} {held['upstream']}"
@@ -105,8 +129,11 @@ class SiteForm(forms.Form):
     def sends(self) -> dict[str, Any]:
         """The command's payload, of a form that is valid."""
 
-        # A port left out is said to be missing, never to be malformed.
-        said = {name: said for name in _ASKED if (said := self.cleaned_data[name]) or name != "upstream"}
+        # A port left out is said to be missing, never to be malformed, and a snippet
+        # made for its site is one HQ keeps.
+        said = {
+            name: said for name in _ASKED if (said := self.cleaned_data[name]) or name not in ("upstream", "snippet")
+        }
         server, _, upstream = self.cleaned_data["app"].partition(" ")
         return said if server == OTHER else said | {"server": server, "upstream": upstream}
 
@@ -126,15 +153,19 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
 
     @override
     def dispatch(self, request, *args, **kwargs):
-        """Where no server takes its sites from git, a service starts at its name."""
+        """Where no server takes its sites from git, a service starts at its
+        name. The address of a site's change says which it is of, whatever
+        name is typed over it since."""
 
         if not site_servers():
             return redirect("control_plane:service_start")
+        if request.method == "GET" and "renames" not in request.GET and self.changes:
+            return redirect(with_query(request.get_full_path(), {"renames": self.named}))
         return super().dispatch(request, *args, **kwargs)
 
     @cached_property
     def named(self) -> str:
-        return normalized_hostname(self.request.GET.get("hostname", ""))
+        return normalized_hostname(self.request.GET.get("renames") or self.request.GET.get("hostname", ""))
 
     @property
     def changes(self) -> bool:
@@ -144,7 +175,7 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
 
     @override
     def get_page_title(self):
-        return f"Change {self.named}" if self.changes else "Publish a site"
+        return f"{EDIT} {self.named}" if self.changes else "Publish a site"
 
     @override
     def get_initial(self):
@@ -165,14 +196,19 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
         try:
             command = command_adapter(PublishCommand).validate_python(asked.sends) if asked.is_valid() else None
             change = changing(command) if command is not None else None
-        except ValidationError:
+        except ValidationError as refused:
+            # Only what was typed is refused: the rest is yet to be.
+            errors = ((str(error["loc"][0]), problem(error)[1]) for error in refused.errors() if error["loc"])
+            told = [ended(f"{asked.fields[name].label} {why}") for name, why in errors if asked.cleaned_data.get(name)]
+            if told:
+                return Section("Change", Notice("Not possible", " ".join(told)), asks=True)
             change = None
         except HostRefusal as refused:
             return Section("Change", Notice("Not possible", str(refused)), asks=True)
         if change is None:
-            return Section("Change", Empty("Nothing to write yet."), asks=True)
+            return Section("Change", (), asks=True)
         if change.already:
-            return Section("Change", Empty("Nothing changes."), asks="nothing")
+            return Section("Change", (), asks="nothing")
         return Section("Change", _compared(change), aside=change.label, asks=True)
 
     regions = frozendict({"change": _lines})
@@ -182,12 +218,13 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
         back = (
             reverse("control_plane:service", args=[self.named]) if self.changes else reverse("control_plane:services")
         )
-        verb = "Change" if self.changes else "Publish"
+        verb = SAVE_CHANGES if self.changes else "Publish"
         return (Form(self.form, verb, cancel=back, fields="control_plane/_site_fields.html"), self._lines())
 
 
-def _compared(change: AskedChange) -> Change:
-    return Change(compare(dict(change.before or {}), dict(change.after or {}), label=""))
+def _compared(change: AskedChange) -> tuple[Body, ...]:
+    warned = (Notice("Check first", each) for each in change.warnings)
+    return *warned, Change(compare(dict(change.before or {}), dict(change.after or {}), label=""))
 
 
 class SitePress(CommandPress):
@@ -234,8 +271,7 @@ class SiteAsk(SitePress):
         try:
             change = self._change(self.kwargs or named)
             back = page_url(change.kind, change.key)
-            warned = (Notice("Not in git", each) for each in change.warnings)
-            said = (*warned, _compared(change), *((Cell(self.note),) if self.note else ()))
+            said = (*_compared(change), *((Cell(self.note),) if self.note else ()))
         except HostRefusal as refused:
             press, said = None, (Notice("Not possible", str(refused)),)
         of = (self.kwargs or named).get("server" if self.kwargs else "hostname", "")

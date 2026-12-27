@@ -101,14 +101,14 @@ class ControllerSweepCommand:
         tuple[str, ...],
         Names("connections"),
         Field(title="Connections"),
-        Describe("The connections to read now, every type each one's credential reads."),
+        Describe(api="The connections to read now, every type each one's credential reads."),
     ] = ()
     kinds: Annotated[
         tuple[SweptKind, ...],
         Names("readings"),
         AmongNow(_kinds_here),
         Field(title="Types of reading"),
-        Describe("The types of reading to read now, from every connection."),
+        Describe(api="The types of reading to read now, from every connection."),
     ] = ()
     every_connection: Annotated[bool, Describe(api="Read every connection now.")] = False
 
@@ -831,7 +831,7 @@ def _sweep_message(refs: tuple[str, ...], kinds: tuple[str, ...], *, current: bo
     if refs or kinds:
         return CONTROLLER_REFRESH.requested(get_text_list([*refs, *map(registry_label, kinds)], "and"))
     asked = requested(CONTROLLER_REFRESH.words("all"))
-    return f"{asked} What HQ shows is already up to date." if current else asked
+    return f"{asked} Already up to date." if current else asked
 
 
 def _touch(path: Path) -> None:

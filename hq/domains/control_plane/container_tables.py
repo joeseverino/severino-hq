@@ -20,7 +20,7 @@ from hq.platform.application.freshness import freshness
 from hq.platform.application.labels import Listed, capfirst, say
 from hq.platform.application.moments import when_day
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Row, quiet
-from hq.platform.application.tone import Severity, Tone
+from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
 from hq.platform.application.web_addresses import web_url
 
@@ -72,7 +72,8 @@ def status_cell(container: Any, up: str) -> Cell:
         was: ContainerState = container.was.state
         known = not was.running and was is not ContainerState.UNKNOWN
         return replace(
-            Cell.state(container.state), lines=(Cell(say(t"{was} when last read"), muted=True),) if known else ()
+            Cell.state(container.state),
+            lines=(Cell(say(t"{Phrase(was.label)} when last read"), muted=True),) if known else (),
         )
     check = container.check
     up = up or container.status
@@ -113,8 +114,7 @@ MACHINE_COLUMNS = (
 
 
 def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any]) -> DataTable:
-    """One machine's containers, those on show or those folded away, each
-    addressed by name so a moment in the history links to its row. A
+    """One machine's containers, each addressed by name so a moment in the history links to its row. A
     container HQ watches leads to its own page; its compose project shows
     only when it is not its own name."""
 

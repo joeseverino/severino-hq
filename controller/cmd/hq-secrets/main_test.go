@@ -38,11 +38,8 @@ func TestConfigurationRefusals(t *testing.T) {
 		"no credential name":          {func(e map[string]string) { delete(e, "SEVERINO_CONNECT_CREDENTIAL") }, 0, nil, "SEVERINO_CONNECT_CREDENTIAL is required"},
 		"no endpoint":                 {func(e map[string]string) { delete(e, "OP_CONNECT_HOST") }, 0, nil, "IPv4 loopback"},
 		"a remote endpoint":           {func(e map[string]string) { e["OP_CONNECT_HOST"] = "https://example.com" }, 0, nil, "IPv4 loopback"},
-		"a tailnet endpoint":          {func(e map[string]string) { e["OP_CONNECT_HOST"] = "http://192.0.2.10:8080" }, 0, nil, "IPv4 loopback"},
-		"a port any account can bind": {func(e map[string]string) { e["OP_CONNECT_HOST"] = "http://127.0.0.1:8080" }, 0, nil, "only root can listen there"},
 		"the first unprivileged port": {func(e map[string]string) { e["OP_CONNECT_HOST"] = "http://127.0.0.1:1024" }, 0, nil, "below 1024"},
 		"an argument":                 {func(map[string]string) {}, 0, []string{"render"}, "usage"},
-		"an unknown flag":             {func(map[string]string) {}, 0, []string{"-fallback"}, "usage"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

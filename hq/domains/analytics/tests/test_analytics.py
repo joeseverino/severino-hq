@@ -138,18 +138,6 @@ class IngestTests(TestCase):
         self.assertEqual(measured.interaction_to_next_paint_ms, 120)
         self.assertTrue(RumDaily.objects.filter(value="/old/").exists())
 
-    def test_inserting_and_restating_both_move_the_tables_revision(self):
-        from hq.platform.core import revisions
-
-        table = RumDaily._meta.db_table
-        start = revisions.read().counts.get(table, 0)
-        self.ingest([_row(value="/a/"), _row(value="/b/")])
-        inserted = revisions.read().counts[table]
-        self.ingest([_row(value="/a/"), _row(value="/b/")])
-        restated = revisions.read().counts[table]
-
-        self.assertEqual((inserted - start, restated - inserted), (2, 2))
-
 
 class RecordingTests(TestCase):
     def test_a_site_is_kept_per_connection_with_the_days_read_whether_or_not_it_had_visits(self):

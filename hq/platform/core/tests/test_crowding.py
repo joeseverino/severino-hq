@@ -13,18 +13,14 @@ from hq.domains.control_plane.playbook_models import SourceProposal
 from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.platform.application import approval_review, held_answer
 from hq.platform.application.agent_devices import DeviceStanding
-from hq.platform.application.automation_adoption import ADOPT, catch_up, operation_registry, playbook_titles
-from hq.platform.application.automation_runs import capability_name
+from hq.platform.application.automation_adoption import catch_up, operation_registry, playbook_titles
 from hq.platform.application.automation_sources import standing
-from hq.platform.application.capabilities import run_capability
 from hq.platform.application.capability_policy import Rule
 from hq.platform.application.markup_testing import select, within
-from hq.platform.application.security import cli_principal, web_principal
+from hq.platform.application.security import cli_principal
 from hq.platform.application.work_runs import run_rows
 from hq.platform.core import seeds
-from hq.platform.core.example_estate import automation
 from hq.platform.core.example_estate.agents import signing_in_through_pocket_id
-from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 from hq.platform.core.tests import crowding, crowding_agents
 
@@ -79,35 +75,28 @@ class CrowdedEstateTests(TestCase):
         drawn = {row.attrs["data-device-standing"] for row in select(page, "data-device-standing")}
         self.assertEqual(drawn, {standing.value for standing in DeviceStanding} - {DeviceStanding.UNPLACED.value})
         self.assertTrue(select(page, "data-prompt"), "a device waits for the owner")
+        # A full set of streams is warned of in its agent's row.
+        self.assertEqual({element.attrs["data-streams"] for element in select(page, "data-streams")}, {"full"})
 
-    def test_the_newest_scan_waits_for_a_person_marks_what_it_widens_and_reads_each_procedure_apart(self):
+    def test_a_scan_and_a_run_are_in_every_state(self):
         pending = standing().pending
         self.assertIsNotNone(pending, "a commit newer than the one adopted waits")
-        self.assertEqual(pending.plan.proposal.revision, automation.WIDENED_REVISION)
-        groups = {group.label: group for group in pending.preview.groups}
-
-        self.assertTrue(
-            pending.unmarked or any(group.widens for group in groups.values()),
-            "a widening is marked before anything is adopted",
-        )
-        self.assertEqual(set(groups), {procedure["title"] for procedure in automation.PROCEDURES + automation.WIDENED})
-        self.assertTrue(any(group.changed for group in groups.values()))
-        self.assertTrue(pending.preview.unchanged, "a playbook that stays is named")
-        self.assertFalse([held for held in held_answer.pending(principal=cli_principal()) if held.capability == ADOPT])
-        # Beside it, a scan that proposed what HQ cannot adopt, and one that failed.
-        self.assertTrue(
-            any(procedure["problems"] for proposal in SourceProposal.objects.all() for procedure in proposal.procedures)
-        )
-        self.assertTrue(
-            OperationRequest.objects.filter(action=OperationRequest.Action.SCAN, state=State.FAILED).exists()
-        )
-
-    def test_a_run_is_in_every_state(self):
-        now = timezone.now()
+        groups = pending.preview.groups
+        scans = OperationRequest.objects.filter(action=OperationRequest.Action.SCAN)
         states = {
+            "a widening, marked": pending.unmarked or [group for group in groups if group.widens],
+            "a playbook changed": [group for group in groups if group.changed],
+            "a playbook that stays": pending.preview.unchanged,
+            "a scan that proposed what HQ cannot adopt": [
+                procedure
+                for proposal in SourceProposal.objects.all()
+                for procedure in proposal.procedures
+                if procedure["problems"]
+            ],
+            "a scan failed": scans.filter(state=State.FAILED),
             "waiting": _runs(state=State.QUEUED),
             # Still working hours after the estate is built.
-            "working": _runs(state=State.CLAIMED, lease__expires_at__gt=now + timedelta(hours=2)),
+            "working": _runs(state=State.CLAIMED, lease__expires_at__gt=timezone.now() + timedelta(hours=2)),
             "done": _runs(state=State.SUCCEEDED),
             "failed a task": _runs(state=State.FAILED, result__outcome__ending="task_failed"),
             "machine unreached": _runs(state=State.FAILED, result__outcome__ending="unreachable"),
@@ -120,10 +109,7 @@ class CrowdedEstateTests(TestCase):
             "approved by a person": _runs(approval__isnull=False),
             "correlated": _runs(~Q(input__correlation="")),
         }
-        self.assertEqual([state for state, found in states.items() if not found.exists()], [])
-        refused = _runs(result__outcome__ending="key_refused").get()
-        for named in ("host", "message"):
-            self.assertIn(refused.result["outcome"][named], run_rows((refused,))[0].note)
+        self.assertEqual([state for state, found in states.items() if not found], [])
 
     def test_a_finished_run_says_what_its_tasks_did_and_how_it_ended_never_a_task_s_warning(self):
         warned = []
@@ -139,6 +125,10 @@ class CrowdedEstateTests(TestCase):
                 self.assertTrue(note)
                 self.assertEqual([warning for warning in warnings if warning in note], [])
         self.assertTrue(warned)
+        # One the machine refused says which machine, and why.
+        refused = _runs(result__outcome__ending="key_refused").get()
+        for named in ("host", "message"):
+            self.assertIn(refused.result["outcome"][named], run_rows((refused,))[0].note)
 
     def test_a_held_run_names_its_playbook_machines_effect_access_and_the_commit_adopted(self):
         (held,) = (each for each in held_answer.pending(principal=cli_principal()) if each.capability.endswith(".run"))
@@ -152,15 +142,3 @@ class CrowdedEstateTests(TestCase):
         self.assertTrue(shown["Adopted commit"] and adopted.startswith(shown["Adopted commit"]))
         self.assertIn("Effect", shown)
         self.assertIn("sudo", shown["Access"])
-
-    def test_a_person_can_run_its_read_on_the_edge_once_its_waiting_run_ends(self):
-        automation.finished(_runs(state=State.QUEUED, hosts__host=EDGE).get())
-        read = operation_registry()[automation.DISK_REPORT]
-        answer = run_capability(
-            capability_name(read.id),
-            {"hosts": [EDGE]},
-            principal=web_principal(self.user),
-            idempotency_key="example-read",
-        ).answer
-
-        self.assertTrue(answer.get("queued"), answer)

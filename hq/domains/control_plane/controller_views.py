@@ -97,7 +97,6 @@ def _starting(anchor: str) -> Section:
         "Start the controller",
         Piece(Partial.OPERATOR_STEPS, {"steps": steps}, "Start the controller"),
         id=anchor,
-        lede="It holds your connections' credentials; HQ never does.",
         aside=Linked("Install guide", guide) if guide else None,
     )
 

@@ -11,10 +11,13 @@ lazy from hq.platform.core.network import host_of, split_endpoint
 
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
+from .projection import projected
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import provider_label
+lazy from .pages import PageAction
 lazy from .pins import DASHBOARD_LINK, pinned
-lazy from .service_list import listed_services
+lazy from .service_list import listed_service, listed_services
+lazy from .services import Service
 lazy from .web_addresses import web_url
 
 # Where an offered link leads: a page HQ serves, or a web address elsewhere.
@@ -47,19 +50,35 @@ def served_sites() -> tuple[tuple[str, str], ...]:
     where events arrive, not a page.
     """
 
+    return tuple((service.hostname, href) for service in listed_services() if (href := site_of(service)))
+
+
+def site_of(service: Service) -> str:
+    """The address a browser opens a service at, "" for one it cannot open (``served_sites``)."""
+
+    name, origin = service.hostname, service.origin
+    public = service.served_by or any(PROVIDERS[claim.kind].public_effect for claim in service.claims)
+    answers = service.served_by or (origin and not origin.parked and (origin.routed or public))
+    if not answers or "*" in name or name in _sockets():
+        return ""
+    # A public name keeps https, which its provider may end in front of it.
+    return web_url(f"{'http' if service.without_tls and not public else 'https'}://{name}")
+
+
+def site_press(*hostnames: str) -> PageAction | None:
+    """The press that opens the one site among ``hostnames``. Of several, each site's own page opens it."""
+
+    sites = [(name, site) for name in hostnames if (site := site_of(listed_service(name)))]
+    if len(sites) != 1:
+        return None
+    [(name, site)] = sites
+    return PageAction("Open", site, title=f"Open {name}")
+
+
+@projected
+def _sockets() -> frozenset[str]:
     endpoints = (connection.endpoint for connection in connection_rows())
-    sockets = {host_of(endpoint) for endpoint in endpoints if endpoint.startswith(("ws://", "wss://"))}
-    found = []
-    for service in listed_services():
-        name, origin = service.hostname, service.origin
-        public = service.served_by or any(PROVIDERS[claim.kind].public_effect for claim in service.claims)
-        answers = service.served_by or (origin and not origin.parked and (origin.routed or public))
-        if not answers or "*" in name or name in sockets:
-            continue
-        # A public name keeps https, which its provider may end in front of it.
-        scheme = "http" if service.without_tls and not public else "https"
-        found.append((name, web_url(f"{scheme}://{name}")))
-    return tuple(found)
+    return frozenset(host_of(endpoint) for endpoint in endpoints if endpoint.startswith(("ws://", "wss://")))
 
 
 def _site(href: str) -> tuple[str, str]:
@@ -98,7 +117,7 @@ def offered_links() -> list[dict[str, str]]:
     for label, href in (*consoles(), *served_sites()):
         outside.setdefault(_site(href), {"label": label, "href": href, "where": OUTSIDE})
     return [
-        {"label": "Health endpoint", "sub": "HQ's own health check", "href": reverse("health_ready"), "where": HQ_OWN},
+        {"label": "Health endpoint", "href": reverse("health_ready"), "where": HQ_OWN},
         *outside.values(),
     ]
 

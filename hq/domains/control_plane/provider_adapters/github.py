@@ -84,10 +84,9 @@ def _console(record: dict[str, Any]) -> str:
 class GitHubDeliverySpec(ProviderModel):
     """The repository that deploys HQ, which HQ checks production against."""
 
-    repository: str = Field(
+    repository: Annotated[str, Describe(api="The repository whose deploy workflow deploys HQ.")] = Field(
         pattern=REPOSITORY,
         title="Repository",
-        description="The repository whose deploy workflow deploys HQ.",
     )
     branch: Annotated[str, Describe(api="The branch HQ is deployed from.")] = Field(
         default=MAIN_BRANCH, pattern=r"^[A-Za-z0-9_./-]+$", title="Branch"
@@ -120,10 +119,7 @@ DEFINITION = ProviderSpec(
     readout=_readout,
     advanced_fields=("branch", "production"),
     declaration_only=True,
-    removal_note=lambda spec: (
-        "HQ stops reporting on plugin commits. Their approvals still "
-        f"start the deploy in {ended(spec.get('repository', 'the repository'))}"
-    ),
+    removal_note=lambda spec: f"Approvals still start the deploy in {ended(spec.get('repository', 'the repository'))}",
 )
 
 
@@ -180,7 +176,6 @@ PULL_REQUEST = ProviderSpec(
     console_label="Open pull request on GitHub",
     declaration_only=True,
     ends_with=MERGE,
-    unobserved_reason="Each merge reports the commit it made.",
 )
 # The branches HQ's pull requests of an app's Compose files are opened from:
 # Renovate's image updates, and HQ's own proposals of a hardening change.
@@ -259,7 +254,6 @@ PROPOSAL = ProviderSpec(
     console_label="Open pull requests on GitHub",
     declaration_only=True,
     ends_with=PROPOSE,
-    unobserved_reason="Each one reports the pull request it opened.",
 )
 DEPLOYMENT_KIND = "github.deployment"
 # What HQ asks a deployment to say of its apply: under way while the run
@@ -309,7 +303,6 @@ DEPLOYMENT = ProviderSpec(
     console=lambda spec: deployments_page(str(spec.get("repository", "")), str(spec.get("environment", ""))),
     console_label="Open deployments on GitHub",
     declaration_only=True,
-    unobserved_reason="GitHub's deployment_status event and the repository's reading say how each stands.",
 )
 DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT)
 OBSERVATIONS = readings.OBSERVATIONS

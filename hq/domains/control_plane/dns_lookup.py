@@ -39,7 +39,7 @@ def connection_specs():
             id=identifier,
             label=label,
             kind=kind,
-            detail="Needs no key. Checked only when a lookup runs.",
+            detail="No key needed.",
             endpoint=f"https://{parsed.netloc}",
             credential_model="none",
             ability_names=abilities,

@@ -530,6 +530,34 @@ class UpstreamReading(models.Model):
         return f"{self.key} as last read"
 
 
+class Arrival(models.Model):
+    """The last request to HQ from one source, how it came, and how many came
+    in its window (``hq.platform.application.arrivals``). It has no field for
+    anything else a request carries: no path, query, header value, body or
+    user agent.
+    """
+
+    # The key of the tailnet device it came from, else its address.
+    source = models.CharField(max_length=255, primary_key=True)
+    # The address HQ judged the caller by.
+    address = models.CharField(max_length=64)
+    # tailnet, network, loopback, opaque or elsewhere: ``connection.Channel.id``.
+    channel = models.CharField(max_length=16)
+    # direct, relayed or negotiating, as the tailnet reading said at the time.
+    carried = models.CharField(max_length=16, blank=True)
+    # The trusted proxy's address when one forwarded the request.
+    forwarded_by = models.CharField(max_length=64, blank=True)
+    first_seen = models.DateTimeField()
+    last_seen = models.DateTimeField()
+    # Requests counted since ``window_start``.
+    count = models.PositiveIntegerField()
+    window_start = models.DateTimeField()
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.source} as it last reached HQ"
+
+
 class IdempotencyRecord(models.Model):
     """A command's retry key and the answer it was given, so a retry replays it across restarts.
 

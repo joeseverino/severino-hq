@@ -28,6 +28,7 @@ WRITER = Caller("example-agent", "read write_projects write_expenses")
 UNREAD = Caller("example-agent", "write_projects")
 FOCUS = "resource:example-focus"
 RUN = "execute_capability"
+CREATE = {"name": "Example", "slug": "example", "status": "active", "idempotency_key": "example-key"}
 # Calls whose target or stale-write token is not of its kind, each to a capability that takes a target.
 CALLS = (
     ("expense.update", {"target": "example-not-digits"}),
@@ -59,17 +60,22 @@ REFUSED = (
     ("unknown_resource", READER, "describe_resources", {"name": "cloudflare.dns_record"}),
     ("unknown_resource", READER, "describe_resources", {"name": ""}),
     *(("invalid_input", WRITER, RUN, {"name": name, "payload": {}, **carried}) for name, carried in CALLS),
+    # A member the command does not declare, refused rather than dropped.
+    ("invalid_input", WRITER, RUN, {"name": "project.create", "payload": CREATE | {"extra_vars": {}}}),
     # Asked before what the call carried, so no caller without the grant learns the shape it would have taken.
     *(("insufficient_scope", READER, RUN, {"name": name, "payload": {}, **carried}) for name, carried in CALLS),
     ("insufficient_scope", UNREAD, "get_topology", {"lens": "example-unknown"}),
     ("insufficient_scope", UNREAD, "get_findings", {"rule": "example-unknown"}),
+    *(
+        ("insufficient_scope", UNREAD, tool, {"name": "projects", "fields": ["example-unknown"], **named})
+        for tool, named in (("list_resource", {}), ("get_resource", {"identifier": "example"}))
+    ),
 )
 SECRET = "example-secret-not-for-logs"
 # A refused value in each place a call carries one, with the code it is refused
 # by: a field of the wrong type, a choice none declares, a stamp a validator of
 # HQ's own refuses, a target not of its kind, a read's count, a filter no list
 # has, and a resource, an identifier or a findings rule naming nothing.
-CREATE = {"name": "Example", "slug": "example", "status": "active", "idempotency_key": "example-key"}
 SECRETS = (
     ("invalid_input", WRITER, RUN, {"name": "project.create", "payload": CREATE | {"name": [SECRET]}}),
     ("invalid_input", WRITER, RUN, {"name": "project.create", "payload": CREATE | {"status": SECRET}}),

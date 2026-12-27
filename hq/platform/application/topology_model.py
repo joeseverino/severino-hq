@@ -190,10 +190,6 @@ class TopologyRecord:
         bool,
         Describe("Whether HQ keeps the live system to its copy; false, a difference is no problem."),
     ] = True
-    on_demand: Annotated[
-        bool,
-        Describe("Whether it is expected to be absent most of the time, so a read not finding it is no problem."),
-    ] = False
     # Drift is compared only across fields present in both, so a field the
     # reading omits is unverified rather than agreed.
     unconfirmed_fields: Annotated[

@@ -207,8 +207,12 @@ jobs:
         if: needs.legs.outputs.controller != 'false'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends nftables
       - name: Test
-        # Every gate named test:* (mise-tasks/test.toml, mise-tasks/test/).
+        # Every gate named test:* (mise-tasks/test.toml, mise-tasks/test/), less those the composition runs.
         run: mise run test
+      - name: Example extension
+        # Composition's Extensions job checks it on every other run, and a fork's is not composed.
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: mise run test:plugin-check
 
   # Real-browser layout invariants over synthetic example.* pages
   # (tools/browser/). Every request the page makes is answered in

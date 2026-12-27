@@ -70,14 +70,6 @@ EVIDENCE_LABELS = {
     "unknown": "Permissions not reported",
     "missing": "Permission missing",
 }
-# The sentence behind each label, for the place that has room for one.
-EVIDENCE_DETAILS = {
-    "verified": "The service confirmed this credential has every permission this needs.",
-    "coarse": "This credential has full account access. The service offers nothing narrower.",
-    "not_applicable": "No key is needed for this.",
-    "unknown": "The service has not said which permissions this credential has.",
-    "missing": "This credential lacks a permission this needs.",
-}
 # Evidence that settles the question: the ability may be performed and HQ can
 # say why. The rest either cannot be performed or has not been shown.
 PROVEN_EVIDENCE = frozenset({"verified", "coarse", "not_applicable"})
@@ -172,10 +164,6 @@ class ConnectionAbilityState:
     @property
     def evidence_label(self) -> str:
         return EVIDENCE_LABELS[self.evidence]
-
-    @property
-    def evidence_detail(self) -> str:
-        return EVIDENCE_DETAILS[self.evidence]
 
     @property
     def proven(self) -> bool:

@@ -84,13 +84,13 @@ lazy from .automation_verdict import runnable
 lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
 lazy from .containers.running import Container
-lazy from .entity_links import EntityLink, declared_link
+lazy from .entity_links import Kind, declared_link, entity_link
 lazy from .findings.model import opens
 lazy from .github_estate import repository_for
 lazy from .images import ImageRef
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
-lazy from .labels import dotted, lower_first, short_commit
+lazy from .labels import Listed, dotted, lower_first, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
@@ -107,13 +107,13 @@ class ApproveUpdateCommand:
     """The update to approve, at the head commit you reviewed."""
 
     repository: Annotated[
-        str, Field(pattern=REPOSITORY, max_length=140), Describe("The repository it is open in, as owner/name.")
+        str, Field(pattern=REPOSITORY, max_length=140), Describe("As owner/name.", api="The repository it is open in.")
     ]
     number: Annotated[RecordId, Describe("Its pull request's number.")]
     head_sha: Annotated[
         str,
         Field(pattern=COMMIT),
-        Describe("The head commit you reviewed.", api="The update's `head`; a head that moved since is refused."),
+        Describe(api="The head commit you reviewed, the update's `head`; a head that moved since is refused."),
     ]
 
 
@@ -244,10 +244,14 @@ def carried_said(
 
 def reach_fact(label: str, answer: Answer) -> Fact:
     """What an approval's card says a release reaches: each commit on a line
-    of its own under their count, and any other answer as it is."""
+    of its own under their count, each app released next on one, each name it
+    interrupts, and any other answer as it is."""
 
-    each_shown = label in (APPLIES, UNDOES, THEN_RELEASES)
-    return Fact(label, answer.short, answer.each) if each_shown else Fact(label, answer)
+    if label in _INTERRUPTS.values() and answer.each:
+        return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
+    if label == THEN_RELEASES:
+        return Fact(label, answer.each)
+    return Fact(label, answer.short, answer.each) if label in (APPLIES, UNDOES) else Fact(label, answer)
 
 
 def releasing(items: tuple[Container, ...]) -> dict[str, Any]:
@@ -295,7 +299,8 @@ def reached(items: tuple[Container, ...], bound: Mapping[str, Any] | None = None
 
 def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
     """The release after a setup, as ``release_of`` binds it: its apps on each
-    machine, each commit it applies there, and each name it interrupts."""
+    machine, each beside its commits there or why HQ cannot tell, and each
+    name it interrupts."""
 
     commits = release.get("commits") or {}
     if not commits:
@@ -308,10 +313,14 @@ def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
         for host, apps in releases.items()
     ]
     lines = tuple(
-        replace(line, detail=f"{line.detail} on {host}") if isinstance(line, EntityLink) else line
+        dotted(
+            Quoted(f"{app.removesuffix(f' on {host}')} on {host}"),
+            lower_first(label) if label == UNDOES else None,
+            *((found,) if label == UNKNOWN else (declared_link(said, page) for page, said in found.items())),
+        )
         for host, each in commits.items()
-        for _label, answer in carried_said(each)
-        for line in ((dotted(answer.short, *answer.worded),) if answer.because else answer.each)
+        for label in CARRIED
+        for app, found in each.get(label, {}).items()
     )
     moved = [
         item
@@ -331,7 +340,13 @@ def interrupts(items: Iterable[Container]) -> tuple[tuple[str, Answer], ...]:
             found.setdefault(_INTERRUPTS[does], set()).update(names)
     stops = ((label, tuple(sorted(names))) for label, names in sorted(found.items()) if names)
     return tuple(
-        (label, Answer(Quoted(names[0])) if len(names) == 1 else Answer(counted(len(names), "name"), each=names))
+        (
+            label,
+            Answer(
+                Quoted(names[0]) if len(names) == 1 else counted(len(names), "name"),
+                each=tuple(entity_link(Kind.SERVICE, name) for name in names),
+            ),
+        )
         for label, names in stops
     )
 
@@ -479,13 +494,13 @@ def _merging(
     return pull, {"head_sha": head}, flow
 
 
-def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
+def merge_fix(asked: OperationRequest, *, head: str) -> dict[str, Any]:
     """Merge the fix HQ proposed (``app_update_open``) at ``head``, the
     commit HQ made, as the approval of the press ``asked`` is, once for that
     press and head: as its requester, handing on the apply on the machines and
-    with the playbook the press fixed (``handed``). None while its checks
-    run; refused once they fail, which ends the
-    press, where anything else would refuse an approval, or its requester may not run it."""
+    with the playbook the press fixed (``handed``). Nothing while its checks
+    run; refused once they fail, its pull request closed or its branch moved,
+    which ends the press, where anything else would refuse an approval, or its requester may not run it."""
 
     names, fixed = named_by(asked), handed(asked)
     updates = tuple(
@@ -493,8 +508,15 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
         for update in app_updates()
         if update.proposed and (update.repository, update.branch) == (names.get("repository"), names.get("branch"))
     )
-    if not updates or updates[0].head != head or _at_work(_moved(updates)) is not None:
-        return None
+    if not updates or updates[0].head != head:
+        repository = repository_for(names.get("repository", ""))
+        read_at = repository.observed_at if repository is not None else None
+        # Only a reading taken since says so.
+        if read_at is None or asked.completed_at is None or read_at < asked.completed_at:
+            return {}
+        raise PolicyError("Its branch has a commit HQ did not make." if updates else "GitHub lists it as open no more.")
+    if _at_work(_moved(updates)) is not None:
+        return {}
     for update in updates:
         # The one file HQ committed, and nothing beside it.
         if not update.whole or update.files != (fixed.get("path"),):
@@ -502,7 +524,7 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
         # A press is carried through one conclusion of its checks: a running
         # or unread one waits, and a failure ends it, never resumed on a pass.
         if update.checks.state in ("", "pending"):
-            return None
+            return {}
         if update.checks.state != "success":
             raise PolicyError("Its checks failed. Run them again, then press Fix again.")
         if reason := _unreviewed(update):
@@ -513,7 +535,8 @@ def merge_fix(asked: OperationRequest, head: str) -> OperationRequest | None:
     with own_operation(asked, operation=APPROVE, principal=acting):
         pull, carries, flow = _merging(updates, head, fixed, save)
     once = f"fix:{asked.pk}:{head}"
-    return queue_carried(pull, OperationRequest.Action.MERGE, asked=asked, once=once, carries=carries, flow=flow)
+    merge = queue_carried(pull, OperationRequest.Action.MERGE, asked=asked, once=once, carries=carries, flow=flow)
+    return {"merge": str(merge.pk)}
 
 
 def applies_on(items: tuple[Container, ...], *, consented: Consented) -> dict[str, Any]:
@@ -587,9 +610,7 @@ class ApplyUpdateCommand:
     head_sha: Annotated[
         str,
         Field(pattern=COMMIT),
-        Describe(
-            "The default branch's head you saw.", api="The repository's `head`; a head that moved since is refused."
-        ),
+        Describe(api="The default branch's head you saw, the repository's `head`; a head that moved since is refused."),
     ]
 
 

@@ -22,7 +22,6 @@ from hq.domains.control_plane.providers import (
     enabled_controller_actions,
     spec_withheld,
 )
-from hq.platform.core.network import host_of
 
 from .adoption import manages_through, observes_only, write_gap
 from .approval_subjects import Declaration
@@ -31,7 +30,7 @@ from .derived_inputs import removals_pending
 from .projection import read_once
 from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
-lazy from .hq_self import hq_hostnames
+lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import AUTHORED_KINDS
 lazy from .machines import supervision
 
@@ -119,7 +118,7 @@ def _own_names_lead(kind: str, spec: Mapping[str, Any], enabled: bool) -> tuple[
     provider = PROVIDERS[kind]
     if provider.origin is None or provider.hostnames is None:
         return None
-    own = {*hq_hostnames(), normalized_hostname(host_of(settings.OIDC_ISSUER))} - {""}
+    own = {*hq_hostnames(), sign_in_hostname()} - {""}
     names = tuple(map(normalized_hostname, provider.hostnames(dict(spec))))
     if not any(name in names or any(each[:2] == "*." and name.endswith(each[1:]) for each in names) for name in own):
         return None
@@ -133,6 +132,16 @@ def _own_names_stay(each: Declaration) -> bool:
     return before == (None if each.gone else _own_names_lead(each.kind, each.spec, each.enabled))
 
 
+def _same_record(each: Declaration) -> bool:
+    was = each.was
+    if was is None or was.kind != each.kind:
+        return True
+    return all(each.spec.get(name) == was.spec.get(name) for name in PROVIDERS[each.kind].fixed_fields)
+
+
+SAME_RECORD = Need(
+    "same-record", _same_record, "That would make it another record. Add the new one, then remove this one"
+)
 # Whoever moves one of these names receives every session and sign-in sent to it.
 OWN_NAMES = Need(
     "own-names",
@@ -184,4 +193,4 @@ def declaring(each: Declaration, author: Principal | None) -> tuple[Need, ...]:
     what acting on it does."""
 
     own = () if author is None or is_interactive(author) else (OWN_NAMES,)
-    return (OF_ITS_SOURCE, *own, *((STAYS, PUBLIC_DNS, WRITABLE) if each.enabled else ()))
+    return (OF_ITS_SOURCE, SAME_RECORD, *own, *((STAYS, PUBLIC_DNS, WRITABLE) if each.enabled else ()))

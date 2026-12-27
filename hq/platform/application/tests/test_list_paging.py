@@ -10,9 +10,8 @@ from django.db import transaction
 from django.test import TestCase, tag
 
 from hq.domains.contacts.inbox import Inbox
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import OperationRequest
 from hq.domains.expenses.models import Expense
-from hq.domains.projects.models import Project
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import failures
 from hq.platform.core.example_estate.testing import throwaway_media
@@ -46,49 +45,6 @@ def walked(name, query, *, limit=MAX_PAGE_SIZE):
     return pages
 
 
-class ListPagingTests(TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        Project.objects.bulk_create(Project(name=f"Example {n:03d}", slug=f"example-{n:03d}") for n in range(ROWS))
-        day = date(2026, 1, 1)
-        # Two expenses on each day, so the order's ties are broken by the key beneath it.
-        Expense.objects.bulk_create(
-            Expense(date=day + timedelta(days=n // 2), vendor="Example", item=f"Item {n}", total_cost=Decimal(1))
-            for n in range(ROWS)
-        )
-        ManagedResource.objects.bulk_create(
-            ManagedResource(key=f"example-{n:03d}", kind="adguard.rewrite", spec={}) for n in range(ROWS)
-        )
-
-    def test_a_list_longer_than_a_page_is_walked_to_its_end(self):
-        for name, key in (("projects", "slug"), ("expenses", "id"), ("infrastructure", "key")):
-            with self.subTest(name=name):
-                pages = walked(name, {})
-                seen = [item[key] for page in pages for item in page["items"]]
-
-                self.assertGreater(len(pages), 1)
-                self.assertEqual(len(seen), ROWS)
-                self.assertEqual(len(set(seen)), ROWS, "a row shown twice")
-                self.assertTrue(all(page["truncated"] for page in pages[:-1]))
-                self.assertFalse(pages[-1]["truncated"])
-                self.assertEqual({page["total"] for page in pages}, {ROWS})
-                # A page drawing the whole list reads it page after page.
-                whole = [item for page in pages for item in page["items"]]
-                self.assertEqual(every_item(name, principal=READER, fields=["*"]), whole)
-
-    def test_a_derived_list_is_walked_to_its_end(self):
-        pages = walked("readings", {}, limit=7)
-        whole = list_resource("readings", {"limit": MAX_PAGE_SIZE}, principal=READER)
-
-        self.assertGreater(len(pages), 1)
-        self.assertEqual(
-            [item["kind"] for page in pages for item in page["items"]], [item["kind"] for item in whole["items"]]
-        )
-        # Cut or whole, each page counts every match.
-        self.assertEqual({page["total"] for page in (*pages, whole)}, {len(whole["items"])})
-        self.assertEqual((whole["truncated"], whole["next"]), (False, None))
-
-
 def _comparable(value):
     """A value as its column orders it: nothing first, an amount as a number."""
 
@@ -114,7 +70,11 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
             run = OperationRequest.objects.earliest("created_at")
             OperationRequest.objects.filter(pk=run.pk).update(input={**run.input, "correlation": "example-1"})
 
-    def test_every_paged_kind_names_the_page_past_a_full_one(self):
+    def test_every_paged_kind_is_walked_to_its_end(self):
+        # A list longer than any page, two of its rows on each day, whose tie its key breaks.
+        Expense.objects.bulk_create(
+            Expense(date=date(2020, 1, 1) + timedelta(days=n // 2), vendor="Example", total_cost=1) for n in range(ROWS)
+        )
         paged = {
             name for name, spec in resource_registry().items() if spec.listing and PAGE_FIELD in spec.query.model_fields
         }
@@ -128,22 +88,17 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
         ):
             for name in sorted(paged):
                 with self.subTest(name=name):
-                    first = list_resource(name, {"limit": 1}, principal=READER, fields=["*"])
-                    more = list_resource(name, {"limit": MAX_PAGE_SIZE}, principal=READER)["count"] > 1
-                    self.assertEqual(first["truncated"], more)
-                    if not more:
-                        self.assertIsNone(first["next"])
+                    whole = every_item(name, principal=READER, fields=["*"])
+                    pages = walked(name, {}, limit=max(1, len(whole) // 3))
+                    self.assertEqual([item for page in pages for item in page["items"]], whole)
+                    self.assertEqual([page["truncated"] for page in pages], [True] * (len(pages) - 1) + [False])
+                    self.assertLessEqual({page["total"] for page in pages}, {len(whole), None})
+                    self.assertIsNone(pages[0]["previous"])
+                    if len(pages) == 1:
                         continue
-                    self.assertIsNotNone(first["next"], "a full page with more behind it names no next")
-                    second = list_resource(
-                        name, {"limit": 1, PAGE_FIELD: first["next"]}, principal=READER, fields=["*"]
-                    )
-                    self.assertNotEqual(second["items"], first["items"])
-                    self.assertIsNone(first["previous"])
-                    back = list_resource(
-                        name, {"limit": 1, PAGE_FIELD: second["previous"]}, principal=READER, fields=["*"]
-                    )
-                    self.assertEqual(back["items"], first["items"])
+                    asked = {"limit": max(1, len(whole) // 3), PAGE_FIELD: pages[1]["previous"]}
+                    back = list_resource(name, asked, principal=READER, fields=["*"])
+                    self.assertEqual(back["items"], pages[0]["items"])
                     walked_past.add(name)
         # The kinds that cut a list derived whole, among those the estate fills.
         self.assertLessEqual({"calendar", "contact.submissions", "readings"}, walked_past)

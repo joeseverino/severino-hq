@@ -108,6 +108,9 @@ def _apps(record: RepositoryRecord) -> dict[str, Any] | None:
     head = record.head.get("sha", "")
     if not head or not record.compose or record.caddy_folders is None:
         return None
+    # One read before a service's health address was kept is read again.
+    if any("health" not in each for each in record.compose_images):
+        return None
     return {
         "head": head,
         "compose": record.compose,

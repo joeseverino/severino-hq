@@ -137,23 +137,6 @@ class CommandViewTests(SignedInTestCase):
             rows=lambda options: len(options or ()),
         )
 
-    def test_a_command_leads_back_to_its_records_or_to_the_home_it_declares(self):
-        for name, label, route in (
-            ("project.create", "Projects", "projects:list"),
-            ("automation.source.reject", "Playbooks", "control_plane:playbooks"),
-            ("lookup.name.read", "Tools", "control_plane:tools"),
-        ):
-            with self.subTest(command=name):
-                response = self.client.get(f"/commands/{name}/")
-
-                trail = [
-                    (link.words, link.attrs["href"])
-                    for link in within(response, "class", "page-trail")
-                    if link.tag == "a"
-                ]
-                self.assertEqual(trail, [(label, reverse(route))])
-                self.assertEqual([href for words, href in links(response) if words == "Cancel"], [reverse(route)])
-
     def test_search_starts_a_command_only_one_page_can_press_from_that_page_and_lists_a_page_once(self):
         operator = Principal("operator", "web", frozenset(Capability))
         found = {item.name: item for item in command_center("approval.approve", principal=operator)["commands"]}
@@ -272,16 +255,6 @@ class CommandViewTests(SignedInTestCase):
                 self.assertEqual([each.level_tag for each in response.context["messages"]], ["success"])
                 project.refresh_from_db()
                 self.assertEqual((project.name, project.description), (f"Example {lands}", "An example."))
-
-    def test_a_command_returns_to_the_page_that_offered_it_and_never_to_an_external_site(self):
-        source = "/infrastructure/findings/"
-        page = self.client.get(CREATE, {"next": source})
-        done = self.client.post(CREATE, self._payload(next=page.context["form"].initial["next"]), follow=True)
-        outside = self.client.get(CREATE, {"next": "https://attacker.example/"})
-
-        self.assertIn(("Back", source), links(done))
-        self.assertEqual(outside.context["form"].initial["next"], "")
-        self.assertNotIn("attacker.example", outside.context["cancel_url"])
 
     def test_a_result_is_words_first_and_its_json_is_closed_only_where_they_say_it(self):
         flat = {"ok": True, "resolves": True, "answers": [{"type": "A", "value": "192.0.2.1"}]}

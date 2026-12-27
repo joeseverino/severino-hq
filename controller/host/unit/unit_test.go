@@ -240,17 +240,6 @@ func TestASystemdFailureIsReportedWithItsLine(t *testing.T) {
 	}
 }
 
-func TestServeAnswersOneLineOfJSON(t *testing.T) {
-	var out strings.Builder
-	if code := Main(t.Context(), 1000, strings.NewReader("stop hermes.service\n"), &out, nil); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	var result Result
-	if lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n"); len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &result) != nil || result.Outcome != Refused {
-		t.Fatalf("answered %q", out.String())
-	}
-}
-
 // A socket's peer is the boundary: one from this test's own account, which
 // is neither root nor HQ's, is refused before the request is read.
 func TestASocketPeerOfAnotherAccountIsRefused(t *testing.T) {

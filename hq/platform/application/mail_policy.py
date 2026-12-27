@@ -45,9 +45,9 @@ class Choice:
 
     value: str
     label: str
-    consequence: str
-    # What a published record that makes it does: as a sentence, as the answer
-    # to its section's question and as what follows "DMARC".
+    consequence: str = ""
+    # What a published record that makes it does: as a sentence, as its
+    # section's answer and as what follows "DMARC".
     sentence: str = ""
     answer: str = ""
     does: str = ""
@@ -110,12 +110,11 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
         kind="choice",
         required=True,
         default="none",
-        help="What receivers should do with mail that says it is from this domain and cannot prove it.",
         choices=(
             Choice(
                 "none",
                 "Deliver it anyway",
-                "Nothing is blocked. Use this while you read the reports and find out who legitimately sends as you.",
+                "Nothing is blocked. Use it while you read the reports.",
                 "Mail that fails checks is delivered anyway, and only reported.",
                 "Delivered anyway",
                 "is monitoring only",
@@ -123,7 +122,7 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
             Choice(
                 "quarantine",
                 "Send it to spam",
-                "Forged mail goes to junk. A real sender you forgot to list goes to junk too.",
+                "A real sender you forgot goes to junk too.",
                 "Mail that fails checks is sent to spam.",
                 "Sent to spam",
                 "quarantines forgeries",
@@ -131,7 +130,7 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
             Choice(
                 "reject",
                 "Reject it outright",
-                "Forged mail is refused. A real sender you forgot to list is refused too.",
+                "A real sender you forgot is refused too.",
                 "Mail that fails checks is rejected outright.",
                 "Rejected",
                 "rejects forgeries",
@@ -144,24 +143,21 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
         kind="choice",
         default="",
         choices=(
-            Choice("", "Same as above", "Subdomains inherit the domain's policy."),
+            Choice("", "Same as above"),
             Choice(
                 "none",
                 "Deliver it anyway",
-                "Subdomains are left unprotected.",
-                "Subdomains are exempt: forged mail from them is delivered.",
+                sentence="Subdomains are exempt: forged mail from them is delivered.",
             ),
             Choice(
                 "quarantine",
                 "Send it to spam",
-                "Subdomains filter failing mail.",
-                "Subdomains send failing mail to spam.",
+                sentence="Subdomains send failing mail to spam.",
             ),
             Choice(
                 "reject",
                 "Reject it outright",
-                "Subdomains refuse failing mail.",
-                "Subdomains reject failing mail too.",
+                sentence="Subdomains reject failing mail too.",
             ),
         ),
     ),
@@ -169,7 +165,7 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
         id="rua",
         label="Send aggregate reports to",
         kind="addresses",
-        help="Daily summaries of who sends as this domain. Read them before tightening the policy.",
+        help="Read them before tightening the policy.",
         sentence=_reports_sentence,
     ),
     PolicyTag(
@@ -370,22 +366,22 @@ SPF_DEFAULTS: tuple[Choice, ...] = (
     Choice(
         "-",
         "Reject it",
-        "Anyone not listed above is refused. DMARC needs this to work.",
+        "DMARC needs this to work.",
     ),
     Choice(
         "~",
         "Mark it as suspicious",
-        "A soft failure: receivers usually accept it and flag it. Useful while you are still finding senders.",
+        "Useful while you are still finding senders.",
     ),
     Choice(
         "?",
         "Say nothing",
-        "Says nothing about unlisted senders, so forgeries get through.",
+        "Forgeries get through.",
     ),
     Choice(
         "+",
         "Allow it",
-        "Every sender passes. This is the same as publishing no SPF at all.",
+        "The same as no SPF at all.",
     ),
 )
 
@@ -396,7 +392,6 @@ class MailSection:
 
     id: str
     label: str
-    question: str
     answer: str
     detail: str
     records: tuple[Any, ...] = ()
@@ -556,12 +551,11 @@ def _receiving(mx: tuple[Any, ...]) -> MailSection:
     return MailSection(
         id="receiving",
         label="Receiving",
-        question="Who accepts mail for this domain?",
         answer=answer,
         detail=detail,
         records=mx,
         add_type="MX",
-        source="" if null_mx else "Set by your mail service. Change these only when switching to another.",
+        source="" if null_mx else "Set by your mail service.",
     )
 
 
@@ -616,7 +610,6 @@ def mail_overview(zone) -> MailOverview:
         MailSection(
             id="sending",
             label="Sending",
-            question="Who is allowed to send as this domain?",
             answer=_senders(spf) if spf and spf.valid else "Anyone",
             detail=(
                 spf.default_result
@@ -631,21 +624,15 @@ def mail_overview(zone) -> MailOverview:
         MailSection(
             id="signing",
             label="Signing",
-            question="What proves a message really came from here?",
             answer=signers,
             detail=signing,
             records=own.dkim,
-            source=(
-                "Issued by your mail service, which also rotates the keys. HQ publishes the records."
-                if any(not _revoked(record) for record in own.dkim)
-                else ""
-            ),
+            source=("Issued by your mail service." if any(not _revoked(record) for record in own.dkim) else ""),
             add_type="CNAME",
         ),
         MailSection(
             id="enforcing",
             label="Enforcing",
-            question="What happens to mail that fails these checks?",
             answer=policy.answer if policy else "Nothing",
             detail=(
                 prose(*describe_dmarc(dmarc_value))

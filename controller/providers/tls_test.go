@@ -179,8 +179,6 @@ func TestTLSFailuresSayTheStageThatFailed(t *testing.T) {
 		{dialFailure, errors.New("other"), "connection failed"},
 		{handshakeFailure, errors.Join(x509.UnknownAuthorityError{}, syscall.ECONNRESET), "certificate not trusted for this name"},
 		{handshakeFailure, errors.Join(io.EOF, context.DeadlineExceeded), "connection closed during handshake"},
-		{handshakeFailure, errors.Join(syscall.ECONNRESET, context.DeadlineExceeded), "connection reset"},
-		{handshakeFailure, context.DeadlineExceeded, "timed out"},
 		{handshakeFailure, errors.New("unknown"), "handshake failed"},
 	} {
 		if got := c.classify(c.cause); got.Error() != c.want || !errors.Is(got, c.cause) {

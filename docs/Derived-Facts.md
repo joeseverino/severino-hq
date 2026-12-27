@@ -474,9 +474,38 @@ wildcard. A
 proxy host whose upstream is a placeholder (`{http.request.host}:443`)
 forwards to whichever host the request names: its record keeps the placeholder
 and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted
-([Sites from git](Deployment.md#sites-from-git)). A
-container name an ingress forwards to resolves on the ingress's own machine
-first.
+([Sites from git](Deployment.md#sites-from-git)). An
+address on loopback is the machine's it was read on, so `whereabouts.locate`
+takes that machine and never guesses one. A container's name, or its Compose
+service's, is the one container of that machine it names, and nothing where two
+have it.
+
+Which container answers on a port is one index (`whereabouts.holder`), and
+nobody types it. The first of these that names one says it:
+
+1. what Docker binds, as the machine runs it now;
+2. the address the app's Compose file in git asks its health at, for one on
+   the machine's own network, where Docker reports no port: the service's own
+   health check, else `x-release.health` of an app of one service;
+3. 80 and 443 for a Caddy there, where the server says its Caddy runs;
+4. HQ's own port, for HQ's container.
+
+A container that is not running is named only where no running one answers,
+as stopped. Two that one source names for a port are both said, and neither is
+chosen. A port that an image only exposes is never a holder: `answering` reads
+it for a machine's ports, where nobody holds the port and one running container
+exposes it. The proxy's hop is named for the container that is its machine's
+front door.
+
+A path that ends at a sign-in goes on to the app behind it: the one address in
+its Compose file's `OAUTH2_PROXY_UPSTREAMS`, the only environment value HQ
+reads from a Compose file. What a service, a machine and a finding say of a
+name (`Service.origin`, `machines.served_by`) is read off its path.
+
+A service's page draws each route as its stops (`service_context.walked`):
+each hop with what it was last read doing, where that was read, and its
+record's edit. `/connection/` draws the same part with the checks the request
+settles. What HQ keeps about the name that no route meets is listed after them.
 
 HQ's own names end at HQ, with the address and port the request reached it on.
 `paths.hq_path(request)` starts from the caller's device and joins each hop to
@@ -499,7 +528,7 @@ it, as that deploy's outcome in `deploy/outcomes.json` declares it
 (`Repository.verification_said`), in the words the container step says it.
 `request.path.request_path(request)` is the connection page's projection and
 the `request.path` read. HQ also records which devices reached it
-(`hq.request_path`, read by `request`: per source device, how it arrived, last
+(`core.Arrival`: per source device, how it arrived, last
 seen and a seven-day count, written at most once per source per
 `SEVERINO_REQUEST_PATH_SECONDS`); machine pages show it.
 
@@ -537,8 +566,7 @@ says who it admits, worst first:
 
 A container's exposure is the worst of the names routed to it (`serves`) and of
 any port it publishes that the host's perimeter check saw answer publicly. The
-container on a machine's front door (it publishes 80 or 443, or on the host
-network its image exposes them) also takes the worst of every route entering
+container running at a machine's front door (it holds 80 or 443) also takes the worst of every route entering
 that machine through an ingress. A route passes through a proxy rather than
 ending at it, so without that rule the one container every public name crosses would read
 as reached by none. A problem is as urgent as the worst exposure of what it is
@@ -730,7 +758,7 @@ share one.
   renewal's sequence).
 
 The machine, service, domain and declaration pages render the section, with
-the node's investigations ("Map neighborhood" and "Impact",
+the node's investigations ("Map" and "Impact",
 `action_links.topology_investigation_links`), which a queue row whose title
 opens the page leaves to it, one "Not readable" line linking to the
 connections page, and each source's raw records under a disclosure.
@@ -977,7 +1005,9 @@ check. It is built field by field, so the environment, command line and labels
 the inspect document also carries are never stored. HQ's own container on the
 host's network fails "Not on the host network" by design
 (`containers.standard._required`): there each request's socket peer is its
-caller, which the request path judges by.
+caller, which the request path judges by. So does its machine's front door,
+which every site there is reached through, and which publishes 80 and 443 on
+every interface by design where it has a network of its own.
 
 Beside its limits, a running container's record carries what it used, from one
 one-shot stats sample per sweep (`stream=false&one-shot=true`, the same
@@ -1062,7 +1092,9 @@ default branch, its open Dependency Dashboard (the issue under that title
 the App's bot opened, the login its update run opens pull requests as, held
 as `updater`), and for each update every
 service whose image differs between the pull request's base and head, read
-by compose-go, the loader Docker Compose uses, from those files alone. An
+by compose-go, the loader Docker Compose uses, from those files alone, with
+the address its health is asked at and, for a sign-in, the one it forwards to
+(scheme, host and port, never a path). An
 image that needs a variable only the host sets leaves its app unread, never
 blank. It also holds branch rules,
 environments, runners,
@@ -1314,9 +1346,8 @@ Minting is in [Secrets](Secrets.md#minting-observer-credentials).
 
 Each connection's row folds in what its provider's credential can see: every
 reading it feeds and every resource kind a sweep reads
-(`providers.provider_reads`). A kind is read back from a sweep or says why
-not in `unobserved_reason`, exactly one (`ProviderSpec.sweeps`); one nothing
-sweeps is not listed. Each kind is one of:
+(`providers.provider_reads`). A kind nothing sweeps
+(`ProviderSpec.sweeps`) is not listed. Each kind is one of:
 
 - **Readable**, with its record count and age.
 - **Refused**. The controller reports `refusal` on the kind. It is `permission`
@@ -1387,9 +1418,8 @@ declaration was observed holding the provider's own id for it
 saved change applied still finds the old value under that id, and it is never
 taken on as a second declaration.
 
-"Stop managing" an adopted record stores a `NotManaged` row (kind, record
-token, who, when), and sweeps skip it. Managing it again ("Manage domain",
-or adopting the record) clears the row. Both are audited.
+"Stop tracking" an adopted record stores a `NotManaged` row (kind, record
+token, who, when), and sweeps skip it. Managing it again ("Manage in HQ") clears the row. Both are audited.
 
 A deployment that relies on a sweep adopting sets `manages` to `1` on each
 connection it adopts through; for Cloudflare that is the production Cloudflare

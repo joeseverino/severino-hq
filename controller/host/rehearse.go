@@ -1,7 +1,6 @@
 package host
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -115,14 +114,6 @@ const (
 	// rehearsalStoredBound bounds the load of every stored value.
 	rehearsalStoredBound = 2 * time.Minute
 	rehearsalBegins      = "Rehearsing the release on a copy of production's data."
-	// rehearsalCgroup is the web container's own cgroup, as it sees it: the
-	// daemon runs each container in a private cgroup namespace
-	// (default-cgroupns-mode), so its /sys/fs/cgroup is its cgroup v2
-	// directory (the kernel's Documentation/admin-guide/cgroup-v2.rst).
-	rehearsalCgroup = "/sys/fs/cgroup/"
-	// rehearsalVisited is what the web process logs once its first visits of
-	// the listed pages end, however they do (hq/platform/core/ahead.py).
-	rehearsalVisited = "ahead.first_visits"
 )
 
 // The checks the rehearsal runs in the web process, as python one-liners.
@@ -576,18 +567,7 @@ func (r *rehearsing) warmed(ctx context.Context) {
 func (r *rehearsing) visited(ctx context.Context) bool {
 	ctx, stop := context.WithTimeout(ctx, rehearsalPagesBound)
 	defer stop()
-	command := r.Command(ctx, "docker", "logs", "--follow", rehearsalName)
-	log, out := io.Pipe()
-	command.Stdout, command.Stderr = out, out
-	go func() { out.CloseWithError(command.Run()) }()
-	ended, said := false, ""
-	for lines := bufio.NewScanner(log); !ended && lines.Scan(); {
-		said = lines.Text()
-		ended = strings.Contains(said, rehearsalVisited)
-	}
-	stop()
-	// What it still writes is left unread until it has ended.
-	_, _ = io.Copy(io.Discard, log)
+	said, ended := awaitSaid(ctx, r.docker, rehearsalName, webVisited)
 	fmt.Fprintf(r.log, "$ docker logs --follow %s\nfirst visits ended: %t\n%s\n", rehearsalName, ended, said)
 	return ended
 }
@@ -597,7 +577,7 @@ func (r *rehearsing) visited(ctx context.Context) bool {
 // that cannot be read is left out.
 func (r *rehearsing) cgroup(ctx context.Context, file string) map[string]int64 {
 	read := map[string]int64{}
-	out, err := r.exec(ctx, "docker", "exec", rehearsalName, "cat", rehearsalCgroup+file)
+	out, err := r.exec(ctx, "docker", "exec", rehearsalName, "cat", hostcore.ContainerCgroup+file)
 	if err != nil {
 		return read
 	}

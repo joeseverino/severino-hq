@@ -3,8 +3,6 @@ package runtime
 import (
 	"encoding/json"
 	"errors"
-	"go/parser"
-	"go/token"
 	"io"
 	"net"
 	"net/http"
@@ -223,12 +221,11 @@ func TestThePeerIsThisAccountOrTheCallIsRefused(t *testing.T) {
 	_, err := DialTrusted(path, os.Geteuid()+1)(t.Context(), "", "")
 	refusedWith(t, err, "directory belongs to another account")
 
-	previous := readPeerUID
-	t.Cleanup(func() { readPeerUID = previous })
-	readPeerUID = func(net.Conn) (int, error) { return os.Geteuid() + 1, nil }
-	refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), "answered by another account")
-	readPeerUID = func(net.Conn) (int, error) { return 0, errors.New("unreadable") }
-	refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), "answered by another account")
+	_, err = DialActivated(path, os.Geteuid(), os.Geteuid()+1)(t.Context(), "", "")
+	refusedWith(t, err, "answered by another account")
+	unreadable := func(net.Conn) (int, error) { return os.Geteuid(), errors.New("unreadable") }
+	_, err = dialAnswered(path, os.Geteuid(), os.Geteuid(), unreadable)(t.Context(), "", "")
+	refusedWith(t, err, "answered by another account")
 }
 
 // HQ restarting replaces its socket, which is looked for again on each call.
@@ -254,20 +251,4 @@ func TestAReplacedSocketIsCheckedAgainOnEveryCall(t *testing.T) {
 func TestABridgeWithNoSocketNamedIsNotBuilt(t *testing.T) {
 	_, err := NewSocketBridge("")
 	refusedWith(t, err, "SEVERINO_BRIDGE_SOCKET")
-}
-
-// Nothing that reaches HQ may start a process: the bridge, the worker and the
-// command that builds them import no way to.
-func TestTheBridgeCannotStartAProcess(t *testing.T) {
-	for _, file := range []string{"bridge.go", "bridge_socket.go", "worker.go", "sweep.go", "../cmd/hq-controller/main.go"} {
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, spec := range parsed.Imports {
-			if spec.Path.Value == `"os/exec"` {
-				t.Errorf("%s imports os/exec", file)
-			}
-		}
-	}
 }

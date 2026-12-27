@@ -47,39 +47,42 @@ func newDeployer(f *fakeHost) *Deployer {
 	}
 }
 
-func TestOnlyTheCompositionByDigestIsDeployable(t *testing.T) {
-	if _, err := source.Deployable(next); err != nil {
-		t.Errorf("refused %s: %v", next, err)
-	}
-	for _, image := range []string{
-		"ghcr.io/joeseverino/severino-hq/composition:latest",
-		"ghcr.io/joeseverino/severino-hq@" + "sha256:" + strings.Repeat("a", 64),
-		"ghcr.io/someone-else/severino-hq/composition@sha256:" + strings.Repeat("a", 64),
-		next + "\n--privileged",
+// What root runs is a digest of the source's own image: a composition to
+// deploy, a runner for a release to pin. A fork's are its own, and a build
+// that names no repository has none.
+func TestOnlyTheSourcesOwnImageByDigestIsTaken(t *testing.T) {
+	const fork = Source("Someone-Else/hq-fork")
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	deploys, runs := Source.Deployable, Source.RunnerImage
+	for _, c := range []struct {
+		source Source
+		admits func(Source, string) (string, error)
+		image  string
+		taken  bool
+	}{
+		{source, deploys, next, true},
+		{source, deploys, "ghcr.io/joeseverino/severino-hq/composition:latest", false},
+		{source, deploys, "ghcr.io/joeseverino/severino-hq" + digest, false},
+		{source, deploys, "ghcr.io/someone-else/severino-hq/composition" + digest, false},
+		{source, deploys, next + "\n--privileged", false},
+		{source, runs, runnerImage, true},
+		{source, runs, "ghcr.io/joeseverino/severino-hq/runner:latest", false},
+		{source, runs, next, false},
+		{source, runs, "ghcr.io/someone-else/severino-hq/runner" + digest, false},
+		{source, runs, runnerImage + "\n--privileged", false},
+		{fork, deploys, "ghcr.io/someone-else/hq-fork/composition" + digest, true},
+		{fork, deploys, next, false},
+		{"", deploys, Source("").Composition() + digest, false},
+		{"no-slash", deploys, Source("no-slash").Composition() + digest, false},
+		{"owner/name/extra", deploys, Source("owner/name/extra").Composition() + digest, false},
+		{"owner/na me", deploys, Source("owner/na me").Composition() + digest, false},
 	} {
-		if _, err := source.Deployable(image); err == nil {
-			t.Errorf("accepted %q", image)
+		if _, err := c.admits(c.source, c.image); (err == nil) != c.taken {
+			t.Errorf("a build of %q asked for %q: %v", c.source, c.image, err)
 		}
-	}
-}
-
-func TestAForkDeploysItsOwnImagesAndAnUnnamedBuildNone(t *testing.T) {
-	fork := Source("Someone-Else/hq-fork")
-	own := "ghcr.io/someone-else/hq-fork/composition@sha256:" + strings.Repeat("b", 64)
-
-	if _, err := fork.Deployable(own); err != nil {
-		t.Errorf("a fork refused its own image: %v", err)
-	}
-	if _, err := fork.Deployable(next); err == nil {
-		t.Error("a fork accepted this repository's image")
 	}
 	if fork.Signer() != `^https://github\.com/Someone-Else/hq-fork/\.github/workflows/compose\.yml@refs/heads/main$` {
 		t.Errorf("signer %s", fork.Signer())
-	}
-	for _, unnamed := range []Source{"", "no-slash", "owner/name/extra", "owner/na me"} {
-		if _, err := unnamed.Deployable(next); err == nil {
-			t.Errorf("a build naming %q deployed", unnamed)
-		}
 	}
 }
 
@@ -528,8 +531,6 @@ func TestHQIsRestartedWhereAReloadWouldLeaveItOnAnEarlierDefinition(t *testing.T
 	}
 }
 
-// Only a restart binds the address a socket lists anew, and one refuses what
-// comes meanwhile, so HQ's port is restarted with HQ only where it changed.
 func TestARollbackStopsAStartUnderWayBeforeItLooksForItsCopy(t *testing.T) {
 	r := newRelease(t, false)
 	r.ships = nil
@@ -562,6 +563,8 @@ func TestARollbackStopsAStartUnderWayBeforeItLooksForItsCopy(t *testing.T) {
 	}
 }
 
+// Only a restart binds the address a socket lists anew, and one refuses what
+// comes meanwhile, so HQ's port is restarted with HQ only where it changed.
 func TestHQsPortIsBoundAgainOnlyWhereItChanged(t *testing.T) {
 	f := newFakeHost(t)
 	put(t, filepath.Join(f.machine.Systemd, WebSocketUnit), "[Socket]\nListenStream=127.0.0.1:8000\n")
@@ -573,19 +576,6 @@ func TestHQsPortIsBoundAgainOnlyWhereItChanged(t *testing.T) {
 	}
 	if want := []string{"systemctl restart " + hostcore.WebUnit, "systemctl restart " + WebSocketUnit + " " + hostcore.WebUnit}; !slices.Equal(f.Lines(), want) {
 		t.Errorf("ran %q, not %q", f.Lines(), want)
-	}
-}
-
-func TestAFullDiskStopsADeployBeforeThePull(t *testing.T) {
-	f := newFakeHost(t)
-	d := newDeployer(f)
-	d.FreeBytes = 1 << 62
-
-	if err := d.Deploy(context.Background(), next, "", nil); err == nil {
-		t.Fatal("deployed onto a full disk")
-	}
-	if f.called("docker pull") {
-		t.Error("pulled onto a full disk")
 	}
 }
 
@@ -621,86 +611,68 @@ const runnerImage = "ghcr.io/joeseverino/severino-hq/runner@sha256:abcdef0123456
 // keptRunner is the runner image the host's tree pins before a deploy.
 const keptRunner = "ghcr.io/joeseverino/severino-hq/runner@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-func TestOnlyTheSourcesRunnerByDigestIsAWorker(t *testing.T) {
-	if source.Runner() != "ghcr.io/joeseverino/severino-hq/runner" {
-		t.Errorf("runner %s", source.Runner())
-	}
-	if _, err := source.RunnerImage(runnerImage); err != nil {
-		t.Errorf("refused %s: %v", runnerImage, err)
-	}
-	for _, image := range []string{
-		"ghcr.io/joeseverino/severino-hq/runner:latest",
-		next,
-		"ghcr.io/someone-else/severino-hq/runner@sha256:" + strings.Repeat("a", 64),
-		runnerImage + "\n--privileged",
+// A deploy with nothing to roll back to, no room, or a worker of another
+// repository's is refused before an image is asked for or anything live is held.
+func TestADeployRefusedBeforeItsHoldLeavesProductionAsItWas(t *testing.T) {
+	releases := func(d *Deployer) error { return d.Release(t.Context(), next) }
+	for name, c := range map[string]struct {
+		host   func(*testing.T) *fakeHost
+		change func(*fakeHost, *Deployer)
+		run    func(*Deployer) error
+	}{
+		"nothing to roll back to": {newFakeHost, func(*fakeHost, *Deployer) {}, releases},
+		"a full disk": {newFakeHost, func(_ *fakeHost, d *Deployer) { d.FreeBytes = 1 << 62 },
+			func(d *Deployer) error { return d.Deploy(t.Context(), next, "", nil) }},
+		"another repository's worker": {released, func(f *fakeHost, _ *Deployer) {
+			put(t, filepath.Join(f.image, AutomationImage), strings.Replace(runnerImage, "joeseverino", "someone-else", 1)+"\n")
+		}, releases},
 	} {
-		if _, err := source.RunnerImage(image); err == nil {
-			t.Errorf("accepted %q", image)
+		f := c.host(t)
+		d := newDeployer(f)
+		c.change(f, d)
+		if err := c.run(d); err == nil || OutcomeOf(err) != DeployNotDeployed {
+			t.Errorf("%s: ended %s: %v", name, OutcomeOf(err).Name, err)
+		}
+		if f.called("docker pull") || f.called("systemctl stop") || f.called("docker run") {
+			t.Errorf("%s: the deploy went on: %q", name, f.Lines())
 		}
 	}
 }
 
-// A release that pins a worker of another repository's is refused before that
-// image is asked for or anything live is held.
-func TestAReleaseRefusedBeforeItsHoldLeavesProductionAsItWas(t *testing.T) {
-	f := released(t)
-	put(t, filepath.Join(f.image, AutomationImage), strings.Replace(runnerImage, "joeseverino", "someone-else", 1)+"\n")
-
-	err := newDeployer(f).Release(context.Background(), next)
-
-	if err == nil || OutcomeOf(err) != DeployNotDeployed {
-		t.Errorf("ended %s: %v", OutcomeOf(err).Name, err)
-	}
-	if f.called("docker pull") || f.called("systemctl stop") || f.called("docker run") {
-		t.Errorf("the release went further than its worker's check: %q", f.Lines())
-	}
-}
-
 // A deploy waits out a glance pass as it does a controller pass: each is a
-// container of the running image that the new one would fail under.
-func TestTheHoldWaitsOutEveryPassUnderWay(t *testing.T) {
+// container of the running image that the new one would fail under. It keeps
+// the deploy lock until its release, so the unit socket, which takes it shared
+// and never waits, refuses while it stands.
+func TestTheHoldWaitsOutEveryPassAndKeepsTheDeployLock(t *testing.T) {
 	for _, unit := range []string{ControllerUnit, GlanceUnit, SecretsUnit} {
 		t.Run(unit, func(t *testing.T) {
 			f := newFakeHost(t)
 			f.active = []string{unit}
 			put(t, filepath.Join(f.machine.Systemd, unit), "[Service]\nType=oneshot\n")
 			d := newDeployer(f)
+			shared := func() error {
+				file, err := os.Open(d.Lock)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer file.Close()
+				return syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+			}
 
-			_, release, err := d.hold(context.Background())
+			_, release, err := d.hold(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
+			held := shared()
 			release()
 
 			if !strings.Contains(f.out.String(), "still going") {
 				t.Errorf("the hold did not wait for %s", unit)
 			}
+			if after := shared(); held == nil || after != nil {
+				t.Errorf("a shared hold was granted during the deploy (%v), or refused after it (%v)", held, after)
+			}
 		})
-	}
-}
-
-// The hold keeps the deploy lock until its release, so the unit socket,
-// which takes it shared and never waits, refuses while it stands.
-func TestTheHoldKeepsTheDeployLock(t *testing.T) {
-	d := newDeployer(newFakeHost(t))
-	_, release, err := d.hold(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	shared := func() error {
-		file, err := os.Open(d.Lock)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		return syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
-	}
-	if shared() == nil {
-		t.Error("a shared hold was granted while the deploy held the lock")
-	}
-	release()
-	if err := shared(); err != nil {
-		t.Errorf("the lock stayed held after its release: %v", err)
 	}
 }
 
@@ -730,18 +702,6 @@ func TestEachOutcomeExitsWithAStatusOfItsOwn(t *testing.T) {
 			t.Errorf("%s and %s both exit %d", other, outcome.Name, outcome.Exit)
 		}
 		seen[outcome.Exit] = outcome.Name
-	}
-}
-
-func TestNoRecordedReleaseNoDeploy(t *testing.T) {
-	f := newFakeHost(t)
-	d := newDeployer(f)
-
-	if err := d.Release(context.Background(), next); err == nil {
-		t.Fatal("deployed with nothing to roll back to")
-	}
-	if f.called("systemctl") {
-		t.Error("touched the host with nothing to roll back to")
 	}
 }
 

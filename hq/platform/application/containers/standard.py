@@ -17,10 +17,11 @@ from ..checks import Check, Reading
 from ..findings.steps import Do
 from ..projection import projected
 from ..standards import Measurement, measure
-lazy from ..exposure import listening_ports
+lazy from ..facts import last_held
 lazy from ..hq_self import own_container
 lazy from ..infrastructure import enabled_resources
 lazy from ..ui import ended
+lazy from ..whereabouts import FRONT_DOOR_PORTS, front_door, holders, ports_held
 
 # Host paths whose write access is the machine's, not the container's: the
 # path and everything under it.
@@ -35,6 +36,8 @@ POWERFUL_CAPABILITIES = frozenset(
 )
 # The rule that raises each serious check on the queue, one finding per container.
 HARDENING = "container-hardening"
+# The check a container whose job is Docker fails on purpose.
+SOCKET_CHECK = "no-docker-socket"
 ROOT_USERS = frozenset({"", "0", "root", "0:0", "root:root"})
 _ANY_ADDRESS = frozenset({"", "0.0.0.0", "::"})  # noqa: S104 - addresses a binding is held against, never bound
 
@@ -83,9 +86,7 @@ def _socket_held(container: Any) -> Reading:
     mounts = container.mounts
     if mounts is None:
         return Reading.unavailable(MOUNTS_UNREAD)
-    return Reading.judged(
-        not any(mount.type == "bind" and mount.source in DOCKER_SOCKETS for mount in mounts) or holds_socket(container)
-    )
+    return Reading.judged(not _mounts_socket(mounts) or holds_socket(container))
 
 
 def writable_system_binds(mounts: Iterable[RuntimeMount], *, docker_held: bool = False) -> tuple[RuntimeMount, ...]:
@@ -105,8 +106,22 @@ def writable_system_binds(mounts: Iterable[RuntimeMount], *, docker_held: bool =
     )
 
 
+def _mounts_socket(mounts: Iterable[RuntimeMount]) -> bool:
+    return any(mount.type == "bind" and mount.source in DOCKER_SOCKETS for mount in mounts)
+
+
+@projected
+def socket_holders() -> frozenset[tuple[str, str]]:
+    """Each container, by machine and name, whose declaration says holding the
+    Docker socket is its job. One read to mount none holds none, whatever that says."""
+
+    read = {(record.host, record.container): record.mounts for _at, record in last_held(RuntimeRecord)}
+    noted = (at for at, checks in by_design().items() if SOCKET_CHECK in checks)
+    return frozenset(at for at in noted if at not in read or _mounts_socket(read[at]))
+
+
 def holds_socket(container: Any) -> bool:
-    """Whether its declaration says holding the Docker socket is its job."""
+    """Whether holding the Docker socket is its job (``socket_holders``)."""
 
     return (container.machine.name, container.running.name) in socket_holders()
 
@@ -139,7 +154,20 @@ def _health_checked(container: Any) -> Reading:
 
 
 def _bound_to_an_address(runtime: RuntimeRecord) -> bool:
-    return not any(binding.host_ip in _ANY_ADDRESS for binding in runtime.port_bindings)
+    return not _open_ports(runtime)
+
+
+def _open_ports(runtime: RuntimeRecord) -> frozenset[str]:
+    """The ports of its machine it publishes on every interface."""
+
+    return frozenset(each.host_port for each in runtime.port_bindings if each.host_ip in _ANY_ADDRESS)
+
+
+def door_ports(container: Any) -> frozenset[str]:
+    """The ports every site of its machine is reached on, for its front door; none for any other."""
+
+    door = front_door(container.machine.name) == container.running.name
+    return frozenset(map(str, FRONT_DOOR_PORTS)) if door else frozenset()
 
 
 def _bind(source: str, *, read_only: bool = False) -> dict[str, Any]:
@@ -162,7 +190,7 @@ STANDARD: tuple[Check, ...] = (
         breaks=({"privileged": True},),
     ),
     Check(
-        "no-docker-socket",
+        SOCKET_CHECK,
         "No Docker socket",
         _socket_held,
         "The Docker socket can start a root container with any mount, even mounted read-only.",
@@ -321,6 +349,7 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     The host network, for a port a role of its machine is reached on, since
     there it answers at the machine's own address and sees each client's, and
     for HQ's own, whose request path judges each caller by its socket peer.
+    That or every interface, for the ports of the machine's front door.
     And root, for a port under 1024 it binds there under no-new-privileges,
     held with no capability but the one that binds it (``ROOT_POSTURE``).
     """
@@ -329,12 +358,19 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     on_host = container.running.network_mode == "host"
     if on_host and _is_hq(container):
         required["own-network"] = "HQ answers on the host's network, so each request's socket peer is its caller."
-    answered = set(listening_ports(container)) if on_host else set()
+    answered = host_ports(container)
     for role in container.machine.roles:
         if owned := [str(port) for port in role.ports if port in answered]:
             required["own-network"] = ended(f"{role.detail.removesuffix('.')} on port {get_text_list(owned, 'and')}")
             break
     runtime = _runtime(container)
+    if doors := door_ports(container):
+        on = get_text_list(sorted(doors, key=int), "and")
+        why = ended(f"Every site of the machine is reached through it, on port {on}")
+        if on_host:
+            required["own-network"] = why
+        if runtime and _open_ports(runtime) <= doors:
+            required["ports-bound"] = why
     if (
         (ports := root_ports(container, waived="no-new-privileges" in declared))
         and runtime
@@ -363,9 +399,20 @@ def privileged_ports(container: Any) -> list[str]:
     (moby's daemon/oci_linux.go sets net.ipv4.ip_unprivileged_port_start to 0
     for a private network only)."""
 
+    return [str(port) for port in sorted(host_ports(container)) if port < 1024]
+
+
+def host_ports(container: Any) -> frozenset[int]:
+    """The ports one on its machine's own network needs there: those it holds,
+    and of those its image exposes that no other container holds, the ones a
+    role of the machine is reached on, else all of them."""
+
     if container.running.network_mode != "host":
-        return []
-    return [str(port) for port in sorted(listening_ports(container)) if port < 1024]
+        return frozenset()
+    machine, runtime = container.machine, _runtime(container)
+    free = {port for port in (runtime.exposed_ports if runtime else ()) if not holders(machine.name, port)}
+    reached = free.intersection(port for role in machine.roles for port in role.ports)
+    return frozenset({*ports_held(machine.name, container.running.name), *(reached or free)})
 
 
 def root_ports(container: Any, *, waived: bool) -> list[str]:
@@ -383,17 +430,6 @@ def holds_root_posture(runtime: RuntimeRecord) -> bool:
 
 
 CHECK_IDS = frozenset(check.id for check in STANDARD)
-
-
-@projected
-def socket_holders() -> frozenset[tuple[str, str]]:
-    """``(machine, container)`` for each container declared to hold the Docker socket."""
-
-    return frozenset(
-        (str(resource.spec.get("host", "")), str(resource.spec.get("name", "")))
-        for resource in enabled_resources()
-        if resource.kind == CONTAINER_KIND and resource.spec.get("holds_docker_socket")
-    )
 
 
 @projected

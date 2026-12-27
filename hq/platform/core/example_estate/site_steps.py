@@ -15,7 +15,19 @@ from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.platform.application.derivation_testing import frozen
 
 from . import automation, doors
-from .names import ADGUARD, CADDY_FOLDERS, EDGE, EDGE_NAME, EDGE_PORT, LAN, SSH, ZONE, hexed
+from .names import (
+    ADGUARD,
+    CADDY_FOLDERS,
+    EDGE,
+    EDGE_NAME,
+    EDGE_PORT,
+    HOME_NAME,
+    HOME_PORT,
+    LAN,
+    SSH,
+    ZONE,
+    hexed,
+)
 from .sweep import amend
 from .update_steps import Passes
 from .work import APPS
@@ -72,11 +84,22 @@ _CHANGED = _SERVES.replace("forward-auth\n", "forward-auth\n\t\t\tcopy_headers R
 def loaded(owner=None) -> None:
     """Each server's folder loaded by the operator, days ago, and served since."""
 
+    _home()
     for folder in CADDY_FOLDERS:
         holds(folder["server"], folder["files"])
         with frozen(timezone.now() - timedelta(days=6)) as clock:
             said: dict[str, Any] = {}
             _load(owner, folder["server"], said, works=partial(_loads, folder, said, clock.shift))
+
+
+def _home() -> None:
+    """The name of the home's own as its machine serves it, with the
+    certificate of its own authority."""
+
+    expires = timezone.now() + timedelta(days=300)
+    own = {"name": HOME_NAME, "provider": "Example Home CA", "domains": [HOME_NAME], "expires_on": expires.isoformat()}
+    route = {"connection_ref": SSH, "domain": HOME_NAME, "upstream": f"{LAN}:{HOME_PORT}", "to_requested_host": False}
+    amend("caddy.route", {**route, "admits": ["100.64.0.0/10", "127.0.0.0/8"], "certificate": own})
 
 
 def holds(server: str, files: dict[str, str] | None, **said: Any) -> None:

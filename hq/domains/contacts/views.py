@@ -25,7 +25,7 @@ from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.freshness import never_read
-from hq.platform.application.labels import Listed, dotted
+from hq.platform.application.labels import SAVE_CHANGES, Listed, dotted
 from hq.platform.application.moments import moment, when, when_at
 from hq.platform.application.page_body import Choice, Confirm, Empty, Filters, Form, Notice, Section, Switch, Words
 from hq.platform.application.pages import PAGE, PageAction, page_context, runs_here
@@ -297,7 +297,7 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
             ),
             Section(
                 "Your notes",
-                Form(self.review, "Save note"),
+                Form(self.review, SAVE_CHANGES),
             )
             if runs_here(REVIEW)
             else None,

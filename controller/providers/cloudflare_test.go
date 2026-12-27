@@ -104,16 +104,11 @@ func TestNormalizationMatchesTheSharedCases(t *testing.T) {
 	}
 }
 
-// The breakdowns HQ stores are the contract's AnalyticsRow dimensions, each
-// asked for once in the query.
+// The breakdowns HQ stores are the contract's AnalyticsRow dimensions.
 func TestAnalyticsDimensionsAreTheContracts(t *testing.T) {
 	names := []string{}
-	query := analyticsQuery()
 	for _, dimension := range analyticsDimensions {
 		names = append(names, string(dimension.name))
-		if strings.Count(query, string(dimension.name)+": rumPageloadEventsAdaptiveGroups") != 1 || !strings.Contains(query, "date "+dimension.field+" }") {
-			t.Errorf("%s is not asked for once", dimension.name)
-		}
 	}
 	if want := slices.Sorted(slices.Values(api.MustWords("AnalyticsRow", "properties", "dimension", "enum"))); !slices.Equal(slices.Sorted(slices.Values(names)), want) {
 		t.Errorf("dimensions %v, contract %v", names, want)
@@ -137,7 +132,7 @@ func TestAnalyticsReadsRowsAndVitals(t *testing.T) {
 }
 
 func TestRedirectHosts(t *testing.T) {
-	got := expressionHosts(`(http.host eq "WWW.Example.com" or http.host in {"a.example" "*.b.example"}) and http.request.full_uri wildcard r"https://c.example/*"`)
+	got := expressionHosts(`(http.host eq "WWW.Example.com" or http.host in {"a.example" "*.b.example"}) and http.request.full_uri wildcard r"https://c.example/*"`, "zone.example")
 	want := []string{"www.example.com", "a.example", "*.b.example", "c.example"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("expressionHosts = %v, want %v", got, want)

@@ -124,7 +124,7 @@ APPROVAL_CARD = _part(
     of the change carries stands above the change, whose rows stand in the card with no head of their
     own (`{% change_table %}`). A change that compares says its state once, under its
     Status: what approving would do while it waits; once approved, how the work its call queued stands
-    (`approval_review.work`), its kind of change once that work is done; else how the request ended
+    (`work_runs.call_work`), its kind of change once that work is done; else how the request ended
     (`approval_review.settled`). Its facts follow: what it does beside the
     values it moves (`ChangePreview.facts`), who asked and when, who settled it and when (or when
     it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what

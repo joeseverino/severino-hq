@@ -30,16 +30,13 @@ from hq.domains.control_plane.observations.tailscale import (
 )
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
 lazy from hq.domains.control_plane.models import ManagedResource
-lazy from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 
-from .arrivals import Arrival
 from .checks import Need, Reading
 from .moments import span
 from .quoted import Quoted
 from .tone import Tone
 from .ui import ended
-lazy from .arrivals import arrivals
-lazy from .facts import last_held, records_of, sightings, stored_snapshot, stored_snapshots
+lazy from .facts import last_held, records_of, sightings, stored_snapshot
 lazy from .hq_self import own_machine
 lazy from .infrastructure import enabled_resources
 lazy from .locate import container_hosts
@@ -64,8 +61,6 @@ class Device(TailnetDeviceRecord):
     # Names the policy gives this device's addresses, which is the policy's
     # decision and no property of the device.
     aliases: tuple[str, ...] = ()
-    # When it last reached HQ, and how.
-    reached_hq: Arrival | None = None
     observed_at: datetime | None = None
     # None while the tailnet has not answered since it was read.
     online: bool | None = False  # type: ignore[assignment]  # a device not read now is neither
@@ -131,7 +126,6 @@ def devices() -> dict[str, Device]:
         for alias, address in policy.hosts.items():
             if alias and address:
                 aliases_at.setdefault(address, []).append(alias)
-    arrived = arrivals()
     found: dict[str, Device] = {}
     stored = stored_snapshot(TAILNET_KIND)
     for held in sightings(TailnetDeviceRecord):
@@ -143,7 +137,6 @@ def devices() -> dict[str, Device]:
             **{
                 **vars(record),
                 "aliases": tuple(sorted(aliases)),
-                "reached_hq": arrived.get(record.key),
                 "observed_at": held.read_at,
                 "online": record.online if held.now else None,
                 "controller_id": stored.controller_id if stored else "",
@@ -447,16 +440,6 @@ def proposed_grant(source: str, target: str, port: int) -> dict:
         "dst": [what.tags[0] if what.tags else what.user or ""],
         "ip": [f"tcp:{port}"],
     }
-
-
-def snapshots() -> dict[str, list]:
-    """The tailnet readings, and HQ's record of which devices reached it, by
-    kind, from the one read of every stored snapshot: what each machine
-    reports, the policy, what lock is filtering out, and when each device
-    last reached HQ."""
-
-    stored = stored_snapshots()
-    return {kind: list(stored.get(kind, ())) for kind in (TAILNET_KIND, POLICY_KIND, TAILNET_LOCK_KIND, ARRIVAL_KIND)}
 
 
 def policy() -> Policy:

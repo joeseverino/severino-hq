@@ -24,12 +24,16 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_spec import NameContext
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.labels import dotted
+from hq.platform.core.network import host_of
 
 from .absence import NOT_MANAGED
 from .connections.lifecycle import WORKING, connection_standing
 from .connections.reachable import connections_for, reachable_through
 from .entity_links import record_name
+from .forms import OTHER
+from .reach import network_of
 lazy from .facts import last_held
+lazy from .machines import machine_catalog
 lazy from .tailnet import observed_addresses
 
 
@@ -89,6 +93,20 @@ def dns_record(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
         # already carries a sentence about each one.
         "record_type": tuple((record_type.id, record_type.label) for record_type in DNS_RECORD_TYPES),
     }
+
+
+def dns_answer(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
+    """The machines a name can point at, each by its name and the address the
+    record then holds, or another address."""
+
+    # An IPv6 answer is a record of its own beside the name's, and typed.
+    machines = {
+        address: str(dotted(machine.name, address))
+        for machine in machine_catalog()
+        for address in map(host_of, machine.addresses)
+        if ":" not in address and network_of(address) not in {"", "loopback"}
+    }
+    return {"answer": (*machines.items(), (OTHER, "Another address"))}
 
 
 def container(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:

@@ -101,7 +101,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		return fail(secrets.RefuseConfig("hq-secrets must run as root."))
 	}
 	runner := &secrets.Runner{
-		Config: config, Mounts: install.SystemMounts, PortFloor: portFloor, Web: secrets.UnitWeb{Unit: hostcore.WebUnit},
+		Config: config, Mounts: install.SystemMounts, PortFloor: portFloor, Web: secrets.UnitWeb{Unit: hostcore.WebUnit, Listener: secrets.ListenerUnit},
 		Log: log, Now: time.Now, Sleep: clock.Sleep,
 	}
 	if _, err := runner.Run(ctx); err != nil {

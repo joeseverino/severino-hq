@@ -29,6 +29,7 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
+lazy from hq.platform.core.attribution import hqs_own
 lazy from hq.platform.core.audit import say_on_delete
 lazy from hq.platform.core.database import delete_by_rows
 
@@ -44,7 +45,7 @@ from .projection import projected, projection_scope, read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .records.fields import RecordId
-from .security import Capability, Principal
+from .security import Capability, Principal, internal_principal
 lazy from . import agent_registry
 lazy from .approval_review import SUMMARY
 lazy from .automation_heads import preview_heads
@@ -714,7 +715,7 @@ def adopt(_command: AdoptProposal, *, principal: Principal, current: Decided) ->
 
 
 def _read_again(chosen: Iterable[PlaybookChange], adopted_as: str, *, principal: Principal) -> list[str]:
-    """Queue, as ``principal``'s adoption, a run of each read ``chosen``
+    """Queue, as HQ's own work after ``principal``'s adoption, a run of each read ``chosen``
     changes that states a reading HQ runs it to take and ``principal`` may
     run, on every machine it reaches, once for the catalog ``adopted_as``:
     what the playbook read as adopted before stands only until the playbook
@@ -729,7 +730,11 @@ def _read_again(chosen: Iterable[PlaybookChange], adopted_as: str, *, principal:
         # Nothing the adopter could not ask for themselves.
         if not principal.permits(run_authority(manifest.effect)):
             continue
-        if why := queue_read(manifest, principal=principal, once=f"{READS}:{manifest.id}:{adopted_as}"):
+        with hqs_own(READS):
+            why = queue_read(
+                manifest, principal=internal_principal("controller"), once=f"{READS}:{manifest.id}:{adopted_as}"
+            )
+        if why:
             held.append(why)
     return held
 

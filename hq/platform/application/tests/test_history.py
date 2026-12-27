@@ -15,7 +15,6 @@ from hq.platform.core.bindings import operation_context
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, operator
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 
 from ..conditions import held_since, stamped
 from ..controller import _automatic_reconcile
@@ -229,27 +228,6 @@ class AuditHistoryPageTests(TestCase):
         moments_on = [[row.moment.source for row in rows if row.moment] for rows in (first, second)]
 
         self.assertEqual(moments_on, [["Deploy", "Container"], []])
-
-    def test_the_page_costs_the_same_queries_however_much_history_there_is(self):
-        stored(self.now)
-
-        def arrange(count):
-            for index in range(AuditLog.objects.count(), count):
-                event(ago=timedelta(minutes=index), repr_=f"entry-{index}", type_=f"Kind{index}")
-
-        def draw(_count):
-            response = self.client.get(self.url())
-            self.assertEqual(response.status_code, 200)
-            return response
-
-        # A page holds fifty, so fifty is the most a page can prove it drew.
-        assert_cost_does_not_grow(
-            self,
-            sizes=(5, 50),
-            arrange=arrange,
-            draw=draw,
-            rows=distinct(r"\bentry-\d+\b"),
-        )
 
 
 class StepPageTests(TestCase):

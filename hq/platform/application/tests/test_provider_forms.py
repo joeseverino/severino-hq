@@ -8,6 +8,7 @@ Hostnames here are under example.com. This repository is public, and a fixture
 is documentation whether or not it was meant to be.
 """
 
+from dataclasses import replace
 from typing import Annotated
 
 from django.test import TestCase
@@ -22,7 +23,10 @@ from hq.platform.application.markup_testing import all_elements, text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import declare, managing_everything, operator
 
+from ..approval_subjects import Declaration
+from ..checks import broken
 from ..provider_forms import spec_form_class
+from ..record_needs import SAME_RECORD
 
 REWRITE = {"domain": "app.example.com", "answer": "10.0.0.10"}
 
@@ -95,28 +99,19 @@ class ResourceFormViewTests(TestCase):
         self.assertEqual((created.key, created.spec, created.enabled), ("app-example-com-dns", REWRITE, True))
 
         edit = reverse("control_plane:edit", kwargs={"key": created.key})
-        self.assertContains(self.client.get(edit), "old name stops resolving")
+        # Its name is what it is: another one typed over it is not taken, nor by the command.
         renamed = {"domain": "renamed.example.com", "answer": "10.0.0.11"}
         changed = self.client.post(edit, form_keyed({"enabled": "on", **renamed}), follow=True)
 
         resource = ManagedResource.objects.get()
-        self.assertIn("Updated “renamed.example.com at 10.0.0.11”", text(changed))
-        self.assertEqual((resource.key, resource.spec), (created.key, renamed))
-        self.assertEqual(resource.generation, created.generation + 1)
-
-    def test_an_invalid_spec_writes_nothing_and_says_why(self):
-        response = self.client.post(
-            reverse("control_plane:create") + "?kind=adguard.rewrite",
-            form_keyed(
-                {
-                    "domain": "app.example.com",
-                    "answer": "",
-                }
-            ),
+        self.assertIn("Updated “app.example.com at 10.0.0.11”", text(changed))
+        moved = {**REWRITE, "answer": "10.0.0.11"}
+        self.assertEqual((resource.key, resource.spec), (created.key, moved))
+        other = Declaration(kind=resource.kind, key=resource.key, spec=renamed, was=resource)
+        self.assertEqual(
+            [broken((SAME_RECORD,), each) is None for each in (other, replace(other, spec=moved))], [False, True]
         )
-
-        self.assertContains(response, "This field is required", status_code=400)
-        self.assertFalse(ManagedResource.objects.exists())
+        self.assertEqual(resource.generation, created.generation + 1)
 
     def test_a_taken_name_is_worked_around_rather_than_refused(self):
         """The name is HQ's own bookkeeping, so a clash is not the operator's
@@ -131,25 +126,6 @@ class ResourceFormViewTests(TestCase):
         )
 
         self.assertTrue(ManagedResource.objects.filter(key="app-example-com-dns-2").exists())
-
-    def test_choosing_a_kind_lists_the_providers_that_stand_on_their_own(self):
-        """Every kind except those a provider says belong somewhere else.
-
-        A public DNS record is only meaningful inside a zone, and offered here
-        it would have to open by asking which domain: the one question the
-        page it belongs on has already answered. The provider declares that, so
-        this page never grows a hand-maintained list of exclusions.
-        """
-
-        response = self.client.get(reverse("control_plane:create"))
-
-        self.assertEqual(response.status_code, 200)
-        for kind, provider in PROVIDERS.items():
-            with self.subTest(kind=kind):
-                if provider.created_from or kind not in AUTHORED_KINDS:
-                    self.assertNotContains(response, kind)
-                else:
-                    self.assertContains(response, kind)
 
     def test_every_kind_draws_its_create_form(self):
         """Each kind's create page draws, its routine knobs are the ones it
@@ -215,3 +191,25 @@ class HeldChoiceTests(TestCase):
         self.assertEqual(response.status_code, 302)
         saved = ManagedResource.objects.get().spec
         self.assertEqual({name: saved.get(name) for name in spec}, spec)
+
+    def test_a_name_points_at_a_machine_by_name_or_at_another_address(self):
+        """Whichever way it is chosen, the record holds the address."""
+
+        managing_everything()
+        operator(self.client)
+        declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.10"]})
+        declare("app-dns", "adguard.rewrite", REWRITE)
+        url = reverse("control_plane:edit", kwargs={"key": "app-dns"})
+
+        def held(**chosen):
+            posted = _as_posted(self.client.get(url).content.decode())
+            answer = self.client.post(url, {**posted, **chosen})
+            return answer.status_code, ManagedResource.objects.get(key="app-dns").spec["answer"]
+
+        self.assertIn("example-host", text(self.client.get(url).content.decode()))
+        # Drawn holding an address no machine has, and sent back untouched.
+        self.assertEqual(held(), (302, "10.0.0.10"))
+        self.assertEqual(held(answer="192.0.2.10"), (302, "192.0.2.10"))
+        self.assertEqual(held(answer="other", answer_other="192.0.2.99"), (302, "192.0.2.99"))
+        # Another address is asked for, never taken as blank.
+        self.assertEqual(held(answer="other", answer_other=""), (400, "192.0.2.99"))

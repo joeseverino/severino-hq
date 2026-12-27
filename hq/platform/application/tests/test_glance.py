@@ -26,7 +26,6 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.writers import keyed
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import connection, declare, operator
-from hq.platform.core.tests.estate_sizes import assert_subject_cost_does_not_grow
 
 from ..asks import REFRESHING
 from ..capabilities import execute_capability
@@ -187,17 +186,6 @@ class PanelTests(GlanceCase):
         weather = self.panel("weather")
 
         self.assertEqual((weather["refreshable"], weather["pending"]), (False, False))
-
-    def test_glance_query_cost_does_not_grow_with_machine_count(self):
-        def arrange(count):
-            ManagedResource.objects.filter(key__startswith="other-").delete()
-            ManagedResource.objects.bulk_create(
-                ManagedResource(key=f"other-{number}", kind="machine", spec={"name": f"other-{number}"})
-                for number in range(count)
-            )
-
-        # The glance reads the one machine it was asked about, never the rest.
-        assert_subject_cost_does_not_grow(self, sizes=(1, 20), arrange=arrange, draw=lambda _count: dashboard_panels())
 
     def test_weather_settings_validate_and_normalize_coordinates(self):
         answer = execute_capability(

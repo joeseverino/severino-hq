@@ -263,6 +263,9 @@ func album(port string) *runtime.CaddySite {
 	return &runtime.CaddySite{Name: "photos.example.com", Snippet: "app", Upstream: port}
 }
 
+// pictures is that site under another name.
+var pictures = &runtime.CaddySite{Name: "pictures.example.com", Snippet: "app", Upstream: "2342"}
+
 // publishes is one publish on the server edge, of the site as it was and is to be.
 func (g *repository) publishes(was, now *runtime.CaddySite) (status runtime.CaddyRouteStatus, err error) {
 	g.t.Helper()
@@ -301,6 +304,7 @@ func TestAPublishAskedAgainGoesOnFromWhatItDid(t *testing.T) {
 	}{
 		"put":    {nil, album("2342"), notesLine, notesLine + albumLine},
 		"remove": {album("2342"), nil, notesLine + albumLine, notesLine},
+		"rename": {album("2342"), pictures, notesLine + albumLine, notesLine + "import app pictures.example.com 2342\n"},
 	} {
 		for _, refused := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, refused %t", name, refused), func(t *testing.T) {
@@ -333,7 +337,7 @@ func TestAPublishAskedAgainGoesOnFromWhatItDid(t *testing.T) {
 						refused != (err != nil) || refused != (status.PutBack != nil) || refused && (status.Refused.Said != "no answer" || !strings.Contains(err.Error(), "no answer")) {
 						t.Fatalf("answer %d lost: %v, told %+v", lost, err, status)
 					}
-					if merged := g.mergedFrom(sitesBranch + "edge/" + name); !refused && merged != 1 {
+					if merged := g.mergedFrom(sitesBranch + "edge/" + strings.Replace(name, "rename", "put", 1)); !refused && merged != 1 {
 						t.Fatalf("answer %d lost, and it merged %d times", lost, merged)
 					}
 				}
@@ -439,6 +443,8 @@ func TestAPublishWritesOnlyWhatItReplaces(t *testing.T) {
 		"signed in since":         {signedInLine, wikiLine, album("2342"), album("2343"), "another way"},
 		"put there since":         {signedInLine, wikiLine, nil, album("2342"), "another way"},
 		"removed, changed since":  {signedInLine, wikiLine, album("2342"), nil, "another way"},
+		"a name another has":      {albumLine + "import app pictures.example.com 1111\n", wikiLine, album("2342"), pictures, "on edge already"},
+		"a name of another's":     {albumLine, "import app pictures.example.com 1111\n", album("2342"), pictures, "on other already"},
 		"a note of two lines":     {notesLine, wikiLine, nil, twoLines, "is not a site"},
 		"another server's unread": {notesLine, "site", nil, album("2342"), "could already hold"},
 		"its own file unread":     {"site", wikiLine, nil, album("2342"), "could not be read"},

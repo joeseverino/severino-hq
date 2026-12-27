@@ -38,16 +38,14 @@ class Channel:
         return self.id in {"tailnet", "network", "loopback"}
 
 
-TAILNET_CHANNEL = Channel("tailnet", NETWORKS["tailnet"], "This request came from a tailnet address.", Tone.GOOD)
+TAILNET_CHANNEL = Channel("tailnet", NETWORKS["tailnet"], "", Tone.GOOD)
 NETWORK_CHANNEL = Channel(
     "network",
     NETWORKS["network"],
-    "This request came from a private address on the network HQ is on.",
+    "",
     Tone.ATTENTION,
 )
-LOOPBACK_CHANNEL = Channel(
-    "loopback", NETWORKS["loopback"], "This request never left the machine HQ runs on.", Tone.ATTENTION
-)
+LOOPBACK_CHANNEL = Channel("loopback", NETWORKS["loopback"], "", Tone.ATTENTION)
 OPAQUE_CHANNEL = Channel(
     "opaque",
     "Address not passed through",

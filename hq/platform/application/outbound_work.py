@@ -149,6 +149,8 @@ def validate(work: object) -> OutboundWork:
         raise ImproperlyConfigured(f"Outbound work {work.name!r} reads only, so it is no outbound work.")
     if work.reads and work.offered:
         raise ImproperlyConfigured(f"Outbound work {work.name!r} is offered, so no ask of a reading starts it.")
+    if not (work.offered or work.every or work.reads or work.due_at_start):
+        raise ImproperlyConfigured(f"Outbound work {work.name!r} is offered to nobody and nothing starts it.")
     # Checked as what was given: a declaration does not have to respect the annotation.
     every: object = work.every
     if every is not None:

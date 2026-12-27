@@ -173,8 +173,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Read the domain's _acme-challenge TXT records as last read.",
                 "Delete each at Cloudflare by its name and value, and no other record.",
             ),
-            label="Delete left-over challenge records",
-            verb="Delete challenge records",
-            wants="delete the left-over challenge records of {target}",
+            label="Remove left-over challenge records",
+            verb="Remove challenge records",
+            wants="remove the left-over challenge records of {target}",
         ),
     )

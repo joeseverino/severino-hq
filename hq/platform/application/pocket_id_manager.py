@@ -157,7 +157,7 @@ def agent_steps() -> tuple[Step | Press, ...]:
             name="for the agent",
             then=" Choose Public keys, paste agent-public.jwk, press Add public key, and save with Replay protection on.",
         ),
-        Press(ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], reading.resource.key, intent="Read Pocket ID now"),
+        Press(ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], reading.resource.key),
         Do("Press Grant on its row in Agents.", label="Grant"),
         Do(
             "Give the agent the values in its row."

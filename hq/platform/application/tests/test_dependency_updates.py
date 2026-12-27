@@ -5,7 +5,6 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs.runner import SCHEDULER
 from hq.domains.projects.models import Project
@@ -139,18 +138,6 @@ class PlanTests(TestCase):
 
 
 class ReadingTests(TestCase):
-    def test_a_record_with_an_unknown_outcome_or_repository_is_refused(self):
-        good = run_of("example/app")
-        self.assertTrue(OBSERVATIONS[KIND].record.clean([good])[0])
-        for bad in (
-            {**good, "outcome": "great"},
-            {**good, "repositories": ["example/app; rm"]},
-            {**good, "owner": "Example Org"},
-            {key: value for key, value in good.items() if key != "exit_code"},
-        ):
-            kept, refused = OBSERVATIONS[KIND].record.clean([bad])
-            self.assertEqual((kept, bool(refused)), ([], True), bad)
-
     def test_a_hand_off_leaves_the_runs_it_does_not_replace(self):
         now = timezone.now()
 

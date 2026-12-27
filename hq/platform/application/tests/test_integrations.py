@@ -6,6 +6,7 @@ from typing import TypedDict
 from unittest import mock
 
 from django.test import TestCase
+from pydantic import ConfigDict, with_config
 
 from hq.domains.projects.models import Project
 from hq.platform.application.projection import page_of
@@ -48,6 +49,102 @@ def target(**declared):
     return Target(noun="record", find=str, sent_as="slug", **declared)
 
 
+def command(name="example.read", *, acts_on=None, **declared):
+    handler = execute_targeted if acts_on else execute_synthetic
+    effect = "remote_write" if acts_on or "wants" in declared else "read"
+    return CapabilitySpec(name, "Example.", effect, Capability.READ, SyntheticCommand, handler, acts_on, **declared)
+
+
+def kind(**declared):
+    return ResourceSpec("example.records", "Records", "Example.", Capability.READ, **declared)
+
+
+def gateway(*abilities, **declared):
+    """A connection that offers one ability for each of ``abilities``, as it is declared."""
+
+    offered = tuple(
+        ConnectionAbility(f"example.read_{at}", f"Example {at}", "Example.", grant="none", **ability)
+        for at, ability in enumerate(abilities)
+    )
+    return ConnectionSpec(
+        "example.gateway", "Gateway", "Example.", Capability.READ, tuple, abilities=offered, **declared
+    )
+
+
+LISTED = kind(listing=ListRead(lambda **_asked: page_of([]), item=SyntheticRecord))
+SEARCHED = SearchDefinition("example.records", Project, "slug", ("name",))
+ALIKE = tuple(command(f"example.{name}.read", label=f"Look up {name}", verb="Look up") for name in ("name", "address"))
+MISWORDED = (
+    command("example.untargeted.set", wants="keep {target}"),
+    command("example.missing.set", wants="keep the note", acts_on=target()),
+    command("example.twice.set", wants="move {target} beside {target}", acts_on=target()),
+    command("example.other.set", wants="keep {note}", acts_on=target()),
+)
+# What is contributed, each violation the compiler names in order, and what its refusal says of them.
+REFUSED = {
+    "links that lead nowhere": (
+        {
+            "capabilities": (
+                command("example.missing.read", subject_resource="example.missing"),
+                command("example.records.update", acts_on=target(resource=LISTED.name, query=(("unknown", "value"),))),
+            ),
+            "resources": (LISTED,),
+            "connections": (gateway({"capability": "example.unknown", "subject_resource": "example.unknown"}),),
+        },
+        (
+            "capability.unknown_resource",
+            "capability.invalid_target_query",
+            "connection.unknown_capability",
+            "connection.unknown_resource",
+        ),
+        ("example.missing", "example.unknown"),
+    ),
+    "two commands one connection offers in the same words": (
+        {"capabilities": ALIKE, "connections": (gateway(*({"capability": each.name} for each in ALIKE)),)},
+        ("connection.repeated_words",),
+        ("example.gateway", *(each.name for each in ALIKE)),
+    ),
+    "what is wrong in itself, beside a name taken twice": (
+        {
+            "capabilities": (command(), command(), command("example.bad.read", variants=(("", "Read"),))),
+            "resources": (kind(),),
+            "connections": (gateway(documentation_url="javascript:alert(1)"),),
+        },
+        ("invalid.capability", "duplicate.capability", "invalid.resource", "invalid.connection"),
+        ("names each variant once", "exposes no operations", "invalid documentation URL"),
+    ),
+    "what a command wants, naming its target where it takes none or not exactly once": (
+        {"capabilities": (command("example.keep.set", wants="keep the note {target}", acts_on=target()), *MISWORDED)},
+        ("invalid.capability",) * len(MISWORDED),
+        tuple(each.name for each in MISWORDED),
+    ),
+    "what is no spec": (
+        {"capabilities": (object(),), "resources": ("not a resource",), "connections": (None,)},
+        ("invalid.capability", "invalid.resource", "invalid.connection"),
+        (
+            "returned object, expected CapabilitySpec",
+            "returned str, expected ResourceSpec",
+            "returned NoneType, expected ConnectionSpec",
+        ),
+    ),
+    "a search under the name of a resource's": (
+        {"resources": (kind(search=SEARCHED),), "search": (SEARCHED,)},
+        ("duplicate.search",),
+        ("example.records",),
+    ),
+    "what is no search": (
+        {"resources": (kind(search="not a definition"),), "search": (object(),)},
+        ("invalid.resource", "search.invalid_definition"),
+        ("invalid search definition", "standalone contribution 0 returned object"),
+    ),
+    "a governed kind that is no kind": (
+        {"connections": (gateway({"governs_kinds": ("not a dotted kind",)}),)},
+        ("invalid.connection",),
+        ("invalid governed kinds",),
+    ),
+}
+
+
 class IntegrationGraphTests(TestCase):
     def test_the_graph_follows_the_installed_set_with_nothing_cleared(self):
         """The graph is keyed on what the composition is read from: an
@@ -84,105 +181,14 @@ class IntegrationGraphTests(TestCase):
 
         self.assertEqual([v.code for v in raised.exception.violations], ["capability_in_procedure_namespace"])
 
-    def test_compilation_reports_every_cross_spec_violation_together(self):
-        resource = ResourceSpec(
-            "example.records",
-            "Records",
-            "Synthetic records.",
-            Capability.READ,
-            listing=ListRead(lambda **kwargs: page_of([]), item=SyntheticRecord),
-        )
-        capabilities = (
-            CapabilitySpec(
-                "example.missing.read",
-                "Read a missing resource.",
-                "read",
-                Capability.READ,
-                SyntheticCommand,
-                execute_synthetic,
-                subject_resource="example.missing",
-            ),
-            CapabilitySpec(
-                "example.records.update",
-                "Update synthetic records.",
-                "remote_write",
-                Capability.READ,
-                SyntheticCommand,
-                execute_targeted,
-                target(resource=resource.name, query=(("unknown", "value"),)),
-            ),
-        )
-        connection = ConnectionSpec(
-            "example.gateway",
-            "Gateway",
-            "Synthetic gateway.",
-            Capability.READ,
-            lambda: (),
-            abilities=(
-                ConnectionAbility(
-                    "missing.read",
-                    "Read missing data",
-                    "Read through a dangling edge.",
-                    grant="none",
-                    capability="example.unknown",
-                    subject_resource="example.unknown",
-                ),
-            ),
-        )
-
-        with self.assertRaises(IntegrationGraphError) as raised:
-            compile_integration_graph(
-                capabilities=capabilities,
-                resources=(resource,),
-                connections=(connection,),
-            )
-
-        self.assertEqual(
-            [violation.code for violation in raised.exception.violations],
-            [
-                "capability.unknown_resource",
-                "capability.invalid_target_query",
-                "connection.unknown_capability",
-                "connection.unknown_resource",
-            ],
-        )
-        self.assertIn("example.missing", str(raised.exception))
-        self.assertIn("example.unknown", str(raised.exception))
-
-    def test_two_commands_one_connection_offers_may_not_say_the_same_words(self):
-        capabilities = tuple(
-            CapabilitySpec(
-                f"example.lookup.{name}.read",
-                "Look something up.",
-                "read",
-                Capability.READ,
-                SyntheticCommand,
-                execute_synthetic,
-                label=f"Look up {name}",
-                verb="Look up",
-            )
-            for name in ("name", "address")
-        )
-        connection = ConnectionSpec(
-            "example.resolver",
-            "Resolver",
-            "Synthetic resolver.",
-            Capability.READ,
-            lambda: (),
-            abilities=tuple(
-                ConnectionAbility(
-                    f"lookup.{name}", f"Look up {name}", "Look it up.", grant="none", capability=spec.name
-                )
-                for name, spec in zip(("name", "address"), capabilities, strict=True)
-            ),
-        )
-
-        with self.assertRaises(IntegrationGraphError) as raised:
-            compile_integration_graph(capabilities=capabilities, resources=(), connections=(connection,))
-
-        (violation,) = raised.exception.violations
-        self.assertEqual(violation.code, "connection.repeated_words")
-        self.assertEqual(set(violation.subjects), {"example.resolver", *(spec.name for spec in capabilities)})
+    def test_what_does_not_hold_together_is_refused_with_every_other_violation_at_once(self):
+        nothing = {"capabilities": (), "resources": (), "connections": ()}
+        for case, (contributed, codes, said) in REFUSED.items():
+            with self.subTest(case):
+                with self.assertRaises(IntegrationGraphError) as raised:
+                    compile_integration_graph(**nothing | contributed)
+                self.assertEqual(tuple(each.code for each in raised.exception.violations), codes)
+                self.assertEqual([words for words in said if words not in str(raised.exception)], [])
 
     def test_an_effect_nothing_declares_is_refused_where_it_is_written(self):
         # Imported where it runs, so this module imports at a base without it.
@@ -198,143 +204,35 @@ class IntegrationGraphTests(TestCase):
                 build("maybe_writes")
             self.assertIs(build("destructive").effect, Effect.DESTRUCTIVE)
 
-    def test_compilation_reports_intrinsic_and_duplicate_violations_together(self):
-        valid = CapabilitySpec(
-            "example.read",
-            "Read examples.",
-            "read",
-            Capability.READ,
-            SyntheticCommand,
-            execute_synthetic,
-        )
-        malformed_capability = CapabilitySpec(
-            "example.bad.read",
-            "Bad variants.",
-            "read",
-            Capability.READ,
-            SyntheticCommand,
-            execute_synthetic,
-            variants=(("", "Read"),),
-        )
-        malformed_resource = ResourceSpec("example.empty", "Empty", "Exposes nothing.", Capability.READ)
-        malformed_connection = ConnectionSpec(
-            "example.gateway",
-            "Gateway",
-            "Synthetic gateway.",
-            Capability.READ,
-            lambda: (),
-            documentation_url="javascript:alert(1)",
-        )
+    def test_a_command_whose_base_keeps_a_config_is_refused_as_it_is_declared(self):
+        """Pydantic takes a base's config over the one that closes a command, so
+        such a command would accept a member it does not declare."""
 
-        with self.assertRaises(IntegrationGraphError) as raised:
-            compile_integration_graph(
-                capabilities=(valid, valid, malformed_capability),
-                resources=(malformed_resource,),
-                connections=(malformed_connection,),
-            )
+        class OpenBase(TypedDict):
+            __pydantic_config__ = ConfigDict(extra="ignore")  # type: ignore[misc]
 
-        self.assertEqual(
-            [violation.code for violation in raised.exception.violations],
-            [
-                "invalid.capability",
-                "duplicate.capability",
-                "invalid.resource",
-                "invalid.connection",
-            ],
-        )
-        self.assertIn("names each variant once", str(raised.exception))
-        self.assertIn("exposes no operations", str(raised.exception))
-        self.assertIn("invalid documentation URL", str(raised.exception))
+        class Between(OpenBase):
+            pass
 
-    def test_what_a_command_wants_names_its_target_exactly_when_it_takes_one(self):
-        def wanting(name, wants, acts_on=None):
-            handler = execute_targeted if acts_on else execute_synthetic
-            return CapabilitySpec(
-                name, "Example.", "remote_write", Capability.READ, SyntheticCommand, handler, acts_on, wants=wants
-            )
+        class Mapped(Between):
+            pass
 
-        refused = (
-            wanting("example.untargeted.set", "keep {target}"),
-            wanting("example.missing.set", "keep the note", target()),
-            wanting("example.twice.set", "move {target} beside {target}", target()),
-            wanting("example.other.set", "keep {note}", target()),
-        )
-        with self.assertRaises(IntegrationGraphError) as raised:
-            compile_integration_graph(
-                capabilities=(wanting("example.keep.set", "keep the note {target}", target()), *refused),
-                resources=(),
-                connections=(),
-            )
+        @with_config(ConfigDict(extra="ignore"))
+        @dataclass(frozen=True)
+        class OpenRecord:
+            pass
 
-        self.assertEqual(
-            [violation.code for violation in raised.exception.violations], ["invalid.capability"] * len(refused)
-        )
+        @dataclass(frozen=True)
+        class Record(OpenRecord):
+            pass
 
-    def test_non_spec_contributions_are_named_without_aborting_compilation(self):
-        with self.assertRaises(IntegrationGraphError) as raised:
-            compile_integration_graph(
-                capabilities=(object(),),
-                resources=("not a resource",),
-                connections=(None,),
-            )
+        def declared(command):
+            return CapabilitySpec("example.read", "Example.", "read", Capability.READ, command, execute_synthetic)
 
-        self.assertEqual(
-            [violation.code for violation in raised.exception.violations],
-            ["invalid.capability", "invalid.resource", "invalid.connection"],
-        )
-        self.assertIn("returned object, expected CapabilitySpec", str(raised.exception))
-        self.assertIn("returned str, expected ResourceSpec", str(raised.exception))
-        self.assertIn("returned NoneType, expected ConnectionSpec", str(raised.exception))
-
-    def test_resource_and_standalone_search_scopes_cannot_collide(self):
-        definition = SearchDefinition("example.records", Project, "slug", ("name",))
-        resource = ResourceSpec(
-            "example.records",
-            "Records",
-            "Synthetic records.",
-            Capability.READ,
-            search=definition,
-        )
-
-        with self.assertRaises(IntegrationGraphError) as raised:
-            compile_integration_graph(
-                capabilities=(),
-                resources=(resource,),
-                connections=(),
-                search=(definition,),
-            )
-
-        self.assertEqual(
-            [violation.code for violation in raised.exception.violations],
-            ["duplicate.search"],
-        )
-
-    def test_invalid_search_contributions_name_their_origin_and_type(self):
-        resource = ResourceSpec(
-            "example.records",
-            "Records",
-            "Synthetic records.",
-            Capability.READ,
-            search="not a definition",
-        )
-
-        with self.assertRaises(IntegrationGraphError) as raised:
-            compile_integration_graph(
-                capabilities=(),
-                resources=(resource,),
-                connections=(),
-                search=(object(),),
-            )
-
-        self.assertEqual(
-            [violation.code for violation in raised.exception.violations],
-            ["invalid.resource", "search.invalid_definition"],
-        )
-        self.assertIn("invalid search definition", str(raised.exception))
-        self.assertEqual(
-            raised.exception.violations[1].subjects,
-            ("standalone contribution 0 returned object",),
-        )
+        for command in (Mapped, Record):
+            with self.subTest(command.__name__), self.assertRaisesRegex(TypeError, "config of its own"):
+                declared(command)
+        self.assertIs(declared(SyntheticRecord).command_type, SyntheticRecord)
 
 
 class ConnectionCatalogTests(TestCase):

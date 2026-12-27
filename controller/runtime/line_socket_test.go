@@ -1,10 +1,12 @@
 package runtime
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -62,6 +64,33 @@ type firstRead struct {
 func (r *firstRead) Read(p []byte) (int, error) {
 	r.once.Do(func() { close(r.started) })
 	return r.File.Read(p)
+}
+
+// A caller that connects and says nothing holds a socket-activated service
+// no longer than the bound readTimeoutOf sets: a read on the blocking
+// descriptor systemd hands over ends with EAGAIN once the bound passes.
+func TestAReadOnAHandedConnectionEndsAtItsBound(t *testing.T) {
+	_, stdin := hosttest.Connection(t)
+	raw, err := stdin.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := readTimeoutOf(raw, 50*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := stdin.Read(make([]byte, 1))
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, unix.EAGAIN) {
+			t.Errorf("a read with nothing sent ended with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a read with nothing sent is still waiting")
+	}
 }
 
 // Only a caller that says so is asked over anything but a socket.

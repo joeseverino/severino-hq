@@ -7,7 +7,7 @@ from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application.dashboard import estate_rows, waiting
-from hq.platform.application.findings.checks import checks, tones
+from hq.platform.application.findings.checks import checks
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.rules import coverage, finding_rules, rule_for
 from hq.platform.application.labels import Listed
@@ -106,10 +106,6 @@ class ChecksView(PageMixin, TemplateView):
     page_title = "Checks"
     # Below the findings it explains, whose own action opens it.
     page_trail = (("Findings", reverse_lazy("control_plane:findings")),)
-
-    @override
-    def get_page_lede(self):
-        return tones()
 
     @override
     def body(self):

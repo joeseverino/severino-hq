@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -53,15 +52,6 @@ func open(t *testing.T) *Tree {
 	}
 	t.Cleanup(tree.Close)
 	return tree
-}
-
-func inode(t *testing.T, path string) uint64 {
-	t.Helper()
-	info, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return uint64(info.Sys().(*syscall.Stat_t).Ino)
 }
 
 func read(t *testing.T, path string) string {
@@ -154,71 +144,25 @@ func TestAnUnsafeDirectoryIsRefusedAsItIsFound(t *testing.T) {
 	}
 }
 
-// The environment file is bind-mounted into a running container, which keeps
-// the inode it was given, so the renderer's own file is rewritten in place.
-func TestInPlaceInstall(t *testing.T) {
+// What else is not the renderer's own file is ownfile's to refuse: here, that
+// nothing is written through it, and that another mode is not its own file.
+func TestAnotherFileAtTheNameIsNeverWrittenThrough(t *testing.T) {
 	tree := open(t)
-	uid, gid := os.Getuid(), os.Getgid()
-	path := filepath.Join(tree.Layout.WebDir, AppEnvName)
-	var before uint64
-	for _, step := range []struct {
-		why, data string
-		changed   bool
-	}{
-		{"a fresh destination", "SECRET='one'\n", true}, {"new content", "SECRET='two'\n", true},
-		{"the same content", "SECRET='two'\n", false}, {"shorter content", "S=1\n", true},
-	} {
-		changed, err := InPlace(tree.Web(), AppEnvName, []byte(step.data), uid, gid, 0o400)
-		if err != nil || changed != step.changed || read(t, path) != step.data {
-			t.Fatalf("%s: changed=%t %v", step.why, changed, err)
-		}
-		if info, _ := os.Stat(path); info.Mode().Perm() != 0o400 || before != 0 && inode(t, path) != before {
-			t.Fatalf("%s: mode %o, or the file lost its inode", step.why, info.Mode().Perm())
-		}
-		before = inode(t, path)
-	}
-	if entries, _ := os.ReadDir(tree.Layout.WebDir); len(entries) != 1 {
-		t.Fatalf("temporary files were left: %d entries", len(entries))
-	}
-}
-
-// What stands at a name and is not one plain file of the renderer's own, with
-// the mode it gave it, is never read as its own and never written through.
-func TestOnlyAFileOfItsOwnIsReadOrWritten(t *testing.T) {
-	tree := open(t)
-	dir, uid, gid := tree.Layout.WebDir, os.Getuid(), os.Getgid()
-	at := func(name string) string { return filepath.Join(dir, name) }
-	system := filepath.Join(filepath.Dir(tree.Layout.RuntimeDir), "system-file")
+	system, linked := filepath.Join(tree.Layout.RuntimeDir, "system-file"), filepath.Join(tree.Layout.WebDir, "linked")
 	file(t, system, "system", 0o400)
-	file(t, at("own"), "theirs", 0o400)
-	must(t, os.Symlink(system, at("linked")), os.Symlink("own", at("beside")), os.Symlink(at("nowhere"), at("dangling")),
-		os.Link(system, at("hardlinked")), os.Mkdir(at("dir"), 0o700))
-	if data, ok := Read(tree.Web(), "own", uid, 0o400); !ok || string(data) != "theirs" {
-		t.Fatal("an own file is not trusted")
+	must(t, os.Link(system, linked))
+	changed, err := InPlace(tree.Web(), "linked", []byte("S=1\n"), os.Getuid(), os.Getgid(), 0o400)
+	if data := read(t, system); changed || !errors.Is(err, ErrHost) || data != "system" {
+		t.Errorf("wrote %q through a second name: %v", data, err)
 	}
-	if _, ok := Read(tree.Web(), "own", uid, 0o600); ok {
-		t.Error("a file with another mode is trusted")
+	must(t, os.Remove(linked))
+	if data, ok := Read(tree.Runtime(), "system-file", os.Getuid(), 0o600); ok {
+		t.Errorf("read %q, of another mode", data)
 	}
-	if _, ok := Read(tree.Web(), "absent", uid, 0o400); ok {
-		t.Error("a missing file is trusted")
-	}
-	for name, owner := range map[string]int{"linked": uid, "beside": uid, "dangling": uid, "hardlinked": uid, "dir": uid, "own": uid + 1,
-		"../escaped": uid, "/etc/escaped": uid, "sub/../../escaped": uid} {
-		if _, ok := Read(tree.Web(), name, owner, 0o400); ok {
-			t.Errorf("%s is trusted", name)
-		}
-		changed, err := InPlace(tree.Web(), name, []byte("SECRET='three'\n"), owner, gid, 0o400)
-		if err == nil || changed || !strings.Contains(name, "/") && !errors.Is(err, ErrHost) {
-			t.Errorf("%s was written: %v", name, err)
-		}
-	}
-	if read(t, system) != "system" || read(t, at("own")) != "theirs" {
-		t.Error("another file was overwritten")
-	}
-	for _, path := range []string{at("nowhere"), filepath.Join(tree.Layout.RuntimeDir, "escaped")} {
-		if _, err := os.Lstat(path); err == nil {
-			t.Errorf("%s was made", path)
-		}
+	// A link in place of the identity directory is refused, not followed.
+	must(t, os.Symlink(tree.Layout.WebDir, filepath.Join(tree.Layout.RuntimeDir, SSHDirName)))
+	if err := tree.EnsureSSHDir(); !errors.Is(err, ErrHost) {
+		t.Errorf("a linked identity directory was accepted: %v", err)
 	}
 }
 
@@ -274,72 +218,6 @@ func TestStagingIsPrivateAndOnlyItsOwnIsRemoved(t *testing.T) {
 	stage.Close()
 	if entries, _ := filepath.Glob(filepath.Join(runtime, ".refresh.*")); len(entries) != 0 {
 		t.Errorf("staging was left behind: %v", entries)
-	}
-}
-
-// A document no container is mounted on is replaced by a rename, so a reader
-// has a whole old or new one, and whatever else stood at the name is gone.
-func TestRenameInstallReplacesTheInodeOnlyWhenTheFileDiffers(t *testing.T) {
-	tree := open(t)
-	path, elsewhere := filepath.Join(tree.Layout.RuntimeDir, ConnectionsName), filepath.Join(tree.Layout.RuntimeDir, "elsewhere")
-	for _, step := range []struct {
-		why, data string
-		stood     func() error
-		same      func([]byte) bool
-		kept      string
-	}{
-		{why: "a first install", data: "one"},
-		{why: "the same content", data: "one", kept: "one"},
-		{why: "new content", data: "two"},
-		{why: "content its comparison calls the same", data: "three", same: func([]byte) bool { return true }, kept: "two"},
-		{why: "a wrong mode", data: "two", stood: func() error { return os.Chmod(path, 0o644) }},
-		{why: "a link at the name", data: "four", stood: func() error { return errors.Join(os.Remove(path), os.Symlink(elsewhere, path)) }},
-		{why: "a directory at the name", data: "five", stood: func() error {
-			return errors.Join(os.Remove(path), os.MkdirAll(filepath.Join(path, "nested"), 0o700))
-		}},
-	} {
-		if step.stood != nil {
-			must(t, step.stood())
-		}
-		var before uint64
-		if _, err := os.Lstat(path); err == nil {
-			before = inode(t, path)
-		}
-		stage, err := tree.NewStage()
-		must(t, err, stage.Write("connections", []byte(step.data), os.Getuid(), os.Getgid(), 0o400))
-		changed, err := stage.Rename("connections", ConnectionsName, []byte(step.data), 0o400, step.same)
-		stage.Close()
-		want := step.data
-		if step.kept != "" {
-			want = step.kept
-		}
-		if err != nil || changed != (step.kept == "") || changed == (inode(t, path) == before) || read(t, path) != want {
-			t.Fatalf("%s: changed=%t, holds %q: %v", step.why, changed, read(t, path), err)
-		}
-	}
-	if _, err := os.Lstat(elsewhere); err == nil {
-		t.Fatal("the link was written through")
-	}
-}
-
-func TestPruneDropsEverythingNotWanted(t *testing.T) {
-	tree := open(t)
-	must(t, tree.EnsureSSHDir())
-	dir, wanted := filepath.Join(tree.Layout.RuntimeDir, SSHDirName), map[string]bool{"edge": true, "edge.pub": true}
-	for _, name := range []string{"edge", "edge.pub", "retired", ".hidden"} {
-		file(t, filepath.Join(dir, name), "x", 0o400)
-	}
-	must(t, os.MkdirAll(filepath.Join(dir, "stray", "deep"), 0o700))
-	for _, want := range []bool{true, false} {
-		changed, err := tree.PruneSSH(wanted)
-		if entries, _ := os.ReadDir(dir); err != nil || changed != want || len(entries) != 2 {
-			t.Fatalf("pruning left %d entries, changed=%t: %v", len(entries), changed, err)
-		}
-	}
-	// A link in place of the directory is refused, not followed.
-	must(t, os.RemoveAll(dir), os.Symlink(tree.Layout.WebDir, dir))
-	if err := tree.EnsureSSHDir(); !errors.Is(err, ErrHost) {
-		t.Fatalf("a linked identity directory was accepted: %v", err)
 	}
 }
 

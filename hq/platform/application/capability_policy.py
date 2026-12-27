@@ -491,8 +491,5 @@ def apply_changes(command: PolicyCommand, *, principal: Principal) -> PolicyAppl
                 changed += 1
         except ValueError as exc:
             problems.append(str(exc))
-    if changed:
-        said = f"Saved {counted(changed, 'change')}. Each is in the audit log."
-    else:
-        said = "" if problems else "Nothing changed."
+    said = f"Saved {counted(changed, 'change')}." if changed else "" if problems else "Nothing changed."
     return {"ok": True, "changed": changed, "problems": problems, "message": said}

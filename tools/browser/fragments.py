@@ -331,36 +331,26 @@ class FragmentBrowserTests(BrowserGate):
         self.assertTrue(self.page.url.endswith("/probe-rows/"))
         self.assertEqual(self.page.evaluate(_ROWS_SHOWN), "ABC")
 
-    def test_a_press_the_server_fails_keeps_the_page_and_says_so_among_its_messages(self):
-        self.refused_below("Broken")
-
-        self.assertTrue(self.page.evaluate("() => window.kept === true"))
-        self.assertEqual(self.page.evaluate(_ROWS_SHOWN), "ABC")
-        self.assertEqual(self.page.evaluate(_SAID), ["That could not be sent."])
-
-    def test_a_press_refused_and_sent_on_to_another_page_says_why_where_it_was_pressed(self):
-        self.refused_below("Refused")
-
-        self.assertTrue(self.page.evaluate("() => window.kept === true"))
-        self.assertTrue(self.page.url.endswith("/probe-rows/"))
-        self.assertEqual(self.page.evaluate(_ROWS_SHOWN), "ABC")
-        self.assertEqual(self.page.evaluate(_SAID), [_REFUSED])
-
-    def test_a_press_refused_on_a_card_says_why_among_the_messages_and_keeps_what_was_opened(self):
+    def test_a_press_refused_keeps_the_page_and_says_why_once_among_its_messages(self):
         # The reader opened the card's fold (tables.js) before pressing.
-        self.refused_below("Held", "() => document.getElementById('probe-card').toggleAttribute('data-open', true)")
+        opens = "() => document.getElementById('probe-card').toggleAttribute('data-open', true)"
+        for name, said, before in (
+            ("Broken", "That could not be sent.", "() => {}"),
+            # Sent on to another page.
+            ("Refused", _REFUSED, "() => {}"),
+            ("Declined", _DECLINED, "() => {}"),
+            ("Held", _HELD, opens),
+        ):
+            with self.subTest(name):
+                self.refused_below(name, before)
 
-        self.assertTrue(self.page.evaluate("() => window.kept === true"))
-        # Said once, among the page's messages, and never inside the card.
-        self.assertEqual(self.page.evaluate(_SAID), [_HELD])
+                self.assertTrue(self.page.evaluate("() => window.kept === true"))
+                self.assertTrue(self.page.url.endswith("/probe-rows/"))
+                self.assertEqual(self.page.evaluate(_ROWS_SHOWN), "ABC")
+                self.assertEqual(self.page.evaluate(_SAID), [said])
+        # Pressed on a card, it is never said inside it, and what was opened stays open.
         self.assertFalse(self.page.evaluate("() => document.querySelector('#probe-card [role=alert]') !== null"))
         self.assertTrue(self.page.evaluate("() => document.getElementById('probe-card').hasAttribute('data-open')"))
-
-    def test_a_press_refused_with_a_sentence_says_that_sentence(self):
-        self.refused_below("Declined")
-
-        self.assertTrue(self.page.evaluate("() => window.kept === true"))
-        self.assertEqual(self.page.evaluate(_SAID), [_DECLINED])
 
     def test_the_content_answers_no_link_or_form_of_its_own(self):
         """The page's content is a region only for presses: its own links and

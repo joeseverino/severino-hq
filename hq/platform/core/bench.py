@@ -778,6 +778,7 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
                 "connection_ref": "example-github",
                 "repository": repository,
                 "default_branch": "main",
+                "updater": UPDATER,
                 "compose": [f"compose/{each['name']}/compose.yaml" for each in apps],
                 "compose_images": [
                     {

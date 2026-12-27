@@ -17,7 +17,7 @@ from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.platform.application.routes import reverse
 
 from ..observations import calendar as readings
-from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, locked
+from ..provider_spec import SAVED_ONLY, ProviderModel, ProviderSpec, ReadoutRow, SharedValue
 
 SUBSCRIPTION_KIND = "calendar.subscription"
 # Where the feed's address is sealed on its record; the controller's
@@ -44,7 +44,7 @@ SUBSCRIPTION = ProviderSpec(
     SUBSCRIPTION_KIND,
     "A calendar HQ reads from its feed's address and shows beside your own.",
     SubscriptionSpec,
-    actions={"reconcile": locked("Saved in HQ. The controller reads the feed; nothing is written to it.")},
+    actions={"reconcile": SAVED_ONLY},
     label="Subscribed calendar",
     home=_home,
     declaration_only=True,
@@ -53,7 +53,6 @@ SUBSCRIPTION = ProviderSpec(
     key_hint=lambda spec: f"feed-{spec.get('name', '')}",
     readout=lambda spec, _status: (ReadoutRow("Name", str(spec.get("name", "")), "", ("name",)),),
     created_from="calendar",
-    unobserved_reason="Its events are read from the feed, on its calendar's page.",
     # The calendar's commands write it with its sealed address, so no generic
     # writer makes one that has none.
     withheld=True,

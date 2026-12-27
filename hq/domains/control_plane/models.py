@@ -707,6 +707,18 @@ class Retold(Kind):
         return said_of(record.finding) or (rule.title if rule is not None else record.workflow)
 
 
+class WorkflowEnd(TonedChoices):
+    """How a workflow ended, as its row and its page say it."""
+
+    DONE = "done", Tone.GOOD, "Done"
+    FAILED = "failed", Tone.SERIOUS, "Failed"
+    LOST = "lost", Tone.ATTENTION, "Stopped early"
+    # Called off, or a request in it nobody approved: nothing is left to retry.
+    CANCELLED = "cancelled", Tone.NEUTRAL, "Cancelled"
+    # Another took its place before it acted.
+    SUPERSEDED = "superseded", Tone.NEUTRAL, "Superseded"
+
+
 class WorkflowInstance(models.Model):
     """One time through a workflow, opened as the first work is filed in it
     and ended once its own steps end (``instance_rows``, its one writer).
@@ -733,6 +745,8 @@ class WorkflowInstance(models.Model):
     opened_at = models.DateTimeField(default=timezone.now, editable=False)
     # When its work ended; null while it is open.
     ended_at = models.DateTimeField(null=True, blank=True)
+    # How it ended; null while it is open.
+    ended_as = models.CharField(max_length=16, choices=WorkflowEnd, null=True, blank=True, editable=False)
     # Its steps as last said, once it ended.
     steps = StoredJSONField(default=list, blank=True, load="hq.platform.application.instance_rows.steps_said")
 
@@ -740,6 +754,13 @@ class WorkflowInstance(models.Model):
         indexes = [
             models.Index(fields=("workflow", "key", "opened_at"), name="wf_instance_by_key"),
             models.Index(fields=("ended_at",), name="wf_instance_by_end"),
+            # Runs, the open ones first.
+            models.Index(
+                models.ExpressionWrapper(models.Q(ended_at__isnull=True), output_field=models.BooleanField()),
+                models.F("opened_at"),
+                models.F("id"),
+                name="wf_instance_open_first",
+            ),
         ]
         constraints = [
             models.UniqueConstraint(
@@ -752,6 +773,13 @@ class WorkflowInstance(models.Model):
                 name="open_instance_keeps_no_steps",
                 violation_error_message="An open instance's steps are read live, never stored.",
                 field="steps",
+            ),
+            Rule(
+                condition=models.Q(ended_at__isnull=True, ended_as__isnull=True)
+                | models.Q(ended_at__isnull=False, ended_as__isnull=False),
+                name="ended_instance_says_how",
+                violation_error_message="An instance says how it ended once it has, never before.",
+                field="ended_as",
             ),
         ]
 
@@ -878,12 +906,6 @@ class ApprovalRequest(TimestampedModel):
     instance = models.ForeignKey(
         "WorkflowInstance", on_delete=models.SET_NULL, null=True, editable=False, related_name="approvals"
     )
-
-    @property
-    def queued(self) -> OperationRequest | None:
-        """The work its approved call queued first; None where it queued none."""
-
-        return self.operations.select_related("resource").order_by("created_at").first()
 
     class Meta:
         ordering = ("-created_at",)

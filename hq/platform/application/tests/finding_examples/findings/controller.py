@@ -339,7 +339,7 @@ EXAMPLES = (
             # A declared socket proxy that Portainer reaches Docker through: the proxy first, then Portainer.
             machine(
                 box("web", ago(hours=3)),
-                box("socket-proxy", ago(hours=3), holds_docker_socket=True),
+                box("socket-proxy", ago(hours=3), by_design={"no-docker-socket": "Its job is Docker."}),
                 raises=emptied(f"docker restart socket-proxy && {READER}", "socket-proxy", "web"),
             ),
             # An agent environment, read through the agent on the machine.
@@ -365,7 +365,7 @@ EXAMPLES = (
     Examples(
         "skipped-by-a-sweep",
         fires=(
-            # Two skipped at different ages, said as one cause with each beneath it as it reads.
+            # Two skipped at different ages, each with a press of its own.
             estate(
                 held("skipped", seen=ago(hours=6)),
                 held("missed", seen=ago(hours=2)),
@@ -397,7 +397,6 @@ EXAMPLES = (
             estate(held("only", seen=STALE), held("also", seen=STALE)),
             # Nobody asked for one switched off to be true.
             estate(held("skipped", seen=ago(hours=6), enabled=False), held("swept")),
-            machine(box("web", ago(hours=3), on_demand=True), box("db"), listed=("db",)),
         ),
     ),
     Examples(
@@ -563,7 +562,7 @@ EXAMPLES = (
             estate(dns("mail", "MX", 0), raises=offering(on("mail.example.com MX", "HQ could not confirm 1 setting"))),
         ),
         # A field with no value asserts nothing, and one the provider declares it cannot read is a known gap.
-        quiet=(HEALTHY, estate(dns("spf", "TXT", None)), machine(box("web", serves_ports=[8080]))),
+        quiet=(HEALTHY, estate(dns("spf", "TXT", None)), machine(box("web"))),
     ),
     Examples(
         "fact-not-saved",

@@ -198,7 +198,7 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
                 bar=body.bar,
             )
         case Way():
-            return Drawing(context).included("core/_route.html", route=body.route, tabled=body.tabled)
+            return Drawing(context).included("core/_route.html", route=body.route)
         case Change():
             return placed(CHANGE_TABLE, context, body.of)
         case Asked():
@@ -256,6 +256,12 @@ def _section(section: Section, context: Context) -> SafeString:
     """A section in its frame."""
 
     match section.bodies:
+        case () if section.asks:
+            return format_html(
+                '<div id="{0}" data-fragment data-fragment-name="{0}" data-fragment-asks="{1}"></div>',
+                section.id,
+                section.asks if section.asks == "nothing" else "",
+            )
         case (Piece(context={"heading": _}) as part,):
             # Its part writes the heading, over frames of its own.
             return _body(part, section.heading, context)

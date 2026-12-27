@@ -50,7 +50,8 @@ class ReadPolicyTests(SignedInTestCase):
         )
         connection("ssh", "example-host", endpoint="100.64.0.5:7722")
         connection("adguard", "example-dns", controller_id="example-host", endpoint="http://127.0.0.1:3001")
-        store("portainer.container", {"host": "example-host", "name": "example-admin", "ports": [9000]})
+        admin = {"host": "example-host", "name": "example-admin", "ports": [9000], "state": "running"}
+        store("portainer.container", admin)
         named = {
             "tcp:7722": "SSH",
             "tcp:9000": "example-admin",

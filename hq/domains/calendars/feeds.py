@@ -96,7 +96,7 @@ class SubscriptionCommand:
             title="Feed address",
             json_schema_extra={"writeOnly": True},
         ),
-        Describe("The iCalendar feed's https or webcal URL. HQ stores it encrypted and never shows it again."),
+        Describe("Its iCalendar URL. Not shown again once saved.", api="https or webcal, stored encrypted."),
     ]
 
 

@@ -76,16 +76,18 @@ class AskedAgainTests(Remembering, TestCase):
                     self.assertEqual(count(), _readings())
                 derivations.forget()
 
-    def test_a_question_a_request_asked_is_derived_when_its_table_is_written(self):
+    def test_a_question_a_request_asked_is_derived_once_however_many_writes_landed_on_its_table(self):
         with declared("test.ahead.count", reads=(READING,)) as (register, calls):
             count = register(_readings)
             with projection_scope():
                 self.assertEqual(count(), 0)
-            _write()
+            for key in ("a", "b", "c"):
+                _write(key)
 
             self.assertEqual(derive_ahead(), ["test.ahead.count"])
+            derive_ahead()
             with projection_scope(), counting() as (ran, served):
-                self.assertEqual(count(), 1)
+                self.assertEqual(count(), 3)
 
         self.assertEqual((dict(ran), served["test.ahead.count"]), ({}, 1))
         self.assertEqual(len(calls), 2)
@@ -118,19 +120,6 @@ class AskedAgainTests(Remembering, TestCase):
         # An hour on, they are no longer counted.
         with mock.patch.object(passes, "monotonic", return_value=passes.monotonic() + passes.KEPT.total_seconds()):
             self.assertEqual(pass_costs()["count"], 0)
-
-    def test_it_is_derived_once_however_many_writes_landed(self):
-        with declared("test.ahead.once", reads=(READING,)) as (register, calls):
-            count = register(_readings)
-            with projection_scope():
-                count()
-            for key in ("a", "b", "c"):
-                _write(key)
-
-            derive_ahead()
-            derive_ahead()
-
-        self.assertEqual(len(calls), 2)
 
     def test_it_is_asked_as_it_was_first_asked(self):
         def reading(suffix):
@@ -711,6 +700,40 @@ class OneThreadDerivesTests(Remembering, TransactionTestCase):
                     RequestContextMiddleware(answer)(RequestFactory().get("/"))
                 self.assertEqual([*left, flight.give_way()], [False, True])
 
+    def test_a_visit_no_reader_made_waits_for_a_request_unless_it_derives_what_one_may_wait_for(self):
+        from hq.platform.application import derived_flight as flight
+
+        def sent_beside(holding: contextlib.AbstractContextManager[Any]) -> bool:
+            """Whether a visit sent its statement before a request in flight ended."""
+
+            waits, sent = threading.Event(), threading.Event()
+
+            def give_way() -> bool:
+                waits.set()
+                return ended.wait(10)
+
+            def visit() -> None:
+                try:
+                    with flight.behind_requests(), holding:
+                        _readings()
+                        sent.set()
+                        waits.set()
+                finally:
+                    connection.close()
+
+            ended, visiting = threading.Event(), threading.Thread(target=visit)
+            with mock.patch.object(flight, "give_way", give_way):
+                visiting.start()
+                self.assertTrue(waits.wait(10))
+                beside = sent.is_set()
+                ended.set()
+                visiting.join(10)
+            self.assertTrue(sent.is_set(), "The visit never went on.")
+            return beside
+
+        self.assertFalse(sent_beside(contextlib.nullcontext()))
+        self.assertTrue(sent_beside(flight.deriving("test.flight.visit")))
+
 
 class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
     """A request that comes while the keeper's pass has a change in hand."""
@@ -788,13 +811,6 @@ class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
             # Once the pass has ended, everyone reads what it stored.
             answered += [self._asked_by(reader, page) for reader in readers]
         return answered
-
-    def test_a_request_is_served_the_answer_the_pass_refreshes_and_derives_nothing(self):
-        reader = ("web", "reader")
-
-        answered = self._while_the_pass_is_busy(_write, reader)
-
-        self.assertEqual(answered, [(0, {}), (1, {})])
 
     def test_a_request_never_waits_on_the_pass_deriving_its_own_answer(self):
         from hq.platform.application import derived_flight as flight

@@ -16,6 +16,7 @@ from pydantic_core import InitErrorDetails
 
 from hq.platform.application import agent_admission, automation_adoption
 from hq.platform.application.access import ANYONE
+from hq.platform.application.derived_store import together
 from hq.platform.application.input_errors import misnamed, takes
 from hq.platform.application.moments import Span
 from hq.platform.application.record_errors import HostRefusal, Refused
@@ -162,6 +163,7 @@ def _renamed(model: type[BaseModel], arguments: Mapping[str, Any], exc: Validati
     return ValidationError.from_exception_data(exc.title, [*said, *kept], hide_input=True)
 
 
+@together()
 def _held(handler: Callable[..., Any], **arguments: Any) -> Any:
     """``handler``'s answer, run while it holds one of its agent's calls at
     once, on the request's thread.

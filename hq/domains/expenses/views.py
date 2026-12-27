@@ -159,7 +159,7 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
 
 
 # What saving the expense's form does, said under it.
-SAVING = "Deductible estimate = cost × business use. Updated when you save."
+SAVING = "Deductible = cost × business use."
 
 
 class ExpenseCreateView(ExpensePage, RecordFormMixin, CreateView):

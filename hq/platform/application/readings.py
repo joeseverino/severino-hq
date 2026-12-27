@@ -50,15 +50,18 @@ def heartbeat(name: str) -> str:
     return f"{name}{_HEARTBEAT}"
 
 
-def note(name: str, *, every: timedelta) -> bool:
-    """Record that ``name`` arrived now, at most once per ``every``: a
-    heartbeat holds a moment and nothing else, and an age is worded no finer.
-    Whether it was recorded."""
+def note(name: str, *, every: timedelta, holds: dict[str, Any] | None = None) -> bool:
+    """Record that ``name`` arrived now, at most once per ``every``, as
+    an age is worded no finer, or at once where it now ``holds`` something
+    else; None keeps what it holds. Whether it was recorded."""
 
     reading = stored(heartbeat(name))
-    if reading is not None and timezone.now() - reading.observed_at < every:
+    before = {} if reading is None else reading.value
+    if holds is None:
+        holds = before
+    if reading is not None and holds == before and timezone.now() - reading.observed_at < every:
         return False
-    record(heartbeat(name), {})
+    record(heartbeat(name), holds)
     return True
 
 

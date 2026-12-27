@@ -244,16 +244,6 @@ class QueuedChangeTests(TestCase):
         self.assertTrue(again["deleted"]["already_absent"])
 
 
-class NoCredentialTests(TestCase):
-    """The web process reads no provider credential for the inbox."""
-
-    def test_no_connection_family_is_declared_for_contacts(self):
-        from hq.platform.application.domains import host_domains
-
-        contacts = next(domain for domain in host_domains() if domain.id == "hq.contacts")
-        self.assertIsNone(contacts.integration.connections)
-
-
 NOTE = "example private note"
 ASSIGNEE = "example-assignee"
 

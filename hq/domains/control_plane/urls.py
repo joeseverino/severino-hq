@@ -109,7 +109,7 @@ urlpatterns = [
             submits=APPROVE_CADDYFILE,
             variants=("", REVIEW),
             asks="Approve {}'s Caddyfile?",
-            note="Approve has the server load it, with every site that waits on it. To say no, revert it in git.",
+            note="To say no, revert it in git.",
         ),
         name="caddyfile_approve",
     ),

@@ -152,7 +152,7 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                     subject=node.id,
                     claim=f"Unrecognized container {name}",
                     steps=(
-                        adopts(record_token(CONTAINER_KIND, (host, name)), "Adopt container"),
+                        adopts(record_token(CONTAINER_KIND, (host, name))),
                         *ByHand.on(
                             host or node.label,
                             "Remove container",
@@ -287,7 +287,7 @@ RULES: tuple[FindingRule, ...] = (
         unrecognized_containers,
         gathered=True,
         remedy=Yours(
-            Do("Adopt it, or remove it on its machine.", label="Adopt or remove"),
+            Do("Manage it in HQ, or remove it on its machine.", label="Manage or remove"),
             "HQ cannot remove a container it did not start.",
         ),
         card=CONTAINERS_CARD,

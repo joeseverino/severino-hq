@@ -79,6 +79,12 @@ linters:
         - pattern: ^exec\.Command(Context)?$
           pkg: ^os/exec$
           msg: start a program with hostcore.Process (or hostcore.Command), which gives it only the environment it is handed
+        # A setting read by a name spelled at its use is how one provider could
+        # take another's credential: a program reads its environment once, in
+        # cmd, and hands each part of it on typed.
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          pkg: ^os$
+          msg: take it from what the program's main read of its environment (runtime.Environment, a typed connection)
     govet:
       settings:
         # A subtest that stops its parent (t.Fatal, FailNow or Skip on the t
@@ -121,6 +127,11 @@ linters:
       - linters: [forbidigo]
         path: (^internal/hostcore/process\.go$|_test\.go$)
         text: hostcore\.Process
+      # A program's main reads its environment, and hostcore.Process copies the
+      # few variables every program it starts is given.
+      - linters: [forbidigo]
+        path: (^cmd/|^internal/hostcore/process\.go$|_test\.go$)
+        text: read of its environment
       # The same one place, where gosec's G204 repeats forbidigo's ban on
       # starting a program anywhere else.
       - linters: [gosec]

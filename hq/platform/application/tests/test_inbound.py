@@ -312,6 +312,28 @@ class ApplyEventsTests(TestCase):
 
         self.assertEqual(asked_kinds(), [])
 
+    def test_a_source_resumes_after_the_last_event_hq_took_whole(self):
+        def last(source: str) -> int:
+            return bridge_client.call("last-event", app=bridge_client.events(), source=source)["last_event_id"]
+
+        self.assertEqual(last("worker"), 0)
+        self.apply({**worker(PUSH), "last_event_id": 7})
+        # One that names none, as a listener of the release before posts, moves nothing.
+        self.apply(worker())
+        self.assertEqual((last("worker"), last("local")), (7, 0))
+
+        missed = {**PUSH, "delivery_id": "example-missed"}
+        with (
+            mock.patch("hq.platform.application.inbound.ask", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            self.apply({**worker(missed), "last_event_id": 8})
+        self.assertEqual((last("worker"), InboundEvent.objects.count()), (7, 1))
+
+        # A log that began again holds no event to resume after until it names one.
+        self.apply({**worker(), "reconnected": True})
+        self.assertEqual(last("worker"), 0)
+
     def test_each_declared_fact_is_told_from_its_example_until_its_subject_is_read(self):
         """Walks every fact a declaration gives an event, from its example
         body as the Worker forwards it; a replay of an older body stands
@@ -449,16 +471,6 @@ class ApplyEventsTests(TestCase):
 
         self.assertEqual(list(InboundEvent.objects.values_list("delivery_id", flat=True)), [PUSH["delivery_id"]])
         self.assertFalse(AuditLog.objects.filter(object_repr=told).exists())
-
-
-class BridgeEventsTests(TestCase):
-    def test_a_batch_posted_to_the_bridge_makes_its_reading_due(self):
-        nothing_asked()
-        with self.captureOnCommitCallbacks(execute=True):
-            bridge_client.call("events", worker(PUSH), app=bridge_client.events())
-
-        self.assertEqual(InboundEvent.objects.get().delivery_id, PUSH["delivery_id"])
-        self.assertEqual(asked_kinds(), PUSHED)
 
 
 # The tag worker:deploy gives the Worker's version, read where it reads it,

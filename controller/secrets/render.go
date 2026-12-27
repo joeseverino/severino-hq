@@ -68,6 +68,9 @@ func RefuseConfig(message string) error { return &refusal{message} }
 // errNotRenderers is an installed file that is not as the run left it.
 var errNotRenderers = install.Refuse("An installed file could not be read back as the renderer's own.")
 
+// errNotQueued is a connections document left as it was.
+var errNotQueued = install.Refuse("systemd did not take the restart of the event listener, which reads the connections as it starts.")
+
 // Class is the one word a failure is filed under: in the journal, in the
 // status document, and as the exit code (see cmd/hq-secrets). HQ declares the
 // words and what each means, and failure.gen.go is generated from them.
@@ -452,7 +455,7 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 		return result, out.Withheld
 	}
 
-	controllerChanged, err := r.installController(tree, stage, encoded, out)
+	controllerChanged, err := r.installController(ctx, tree, stage, encoded, out)
 	result.Changed = result.Changed || controllerChanged
 	if err != nil {
 		return result, err
@@ -547,8 +550,14 @@ func stageController(tree *install.Tree, out project.Output, layout install.Layo
 
 // installController moves the connections document and the identities into
 // place as one generation. The caller holds the lock the launcher reads them
-// with.
-func (r *Runner) installController(tree *install.Tree, stage *install.Stage, encoded []byte, out project.Output) (bool, error) {
+// with, so the listener's restart is queued before its document is in place
+// and still reads it: no run ends with a changed document the listener was not
+// restarted for.
+func (r *Runner) installController(ctx context.Context, tree *install.Tree, stage *install.Stage, encoded []byte, out project.Output) (bool, error) {
+	current, ok := install.Read(tree.Runtime(), install.ConnectionsName, r.Config.Layout.RootUID, 0o400)
+	if (!ok || !bytes.Equal(current, encoded)) && r.Web.Relisten(ctx) != nil {
+		return false, errNotQueued
+	}
 	changed, err := stage.Rename("connections", install.ConnectionsName, encoded, 0o400, nil)
 	if err != nil {
 		return changed, err

@@ -108,7 +108,6 @@ class ResourceCapabilities:
     removal: str
     removal_reason: str
     observed_at: datetime | None
-    unobserved_reason: str
     home: str
     offered: Offered
     removal_pending: bool = False
@@ -208,7 +207,6 @@ def resource_capabilities(
         removal=removal,
         removal_reason=removal_reason,
         observed_at=resource.last_observed_at,
-        unobserved_reason=provider.unobserved_reason if provider is not None else "",
         home=resource_home(resource),
         removal_pending=removal_pending,
         offered=_offered(resource, provider, removal),

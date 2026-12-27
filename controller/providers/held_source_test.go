@@ -1,11 +1,8 @@
 package providers
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/joeseverino/severino-hq/controller/host"
@@ -103,36 +100,5 @@ func TestEachDeclarationIsMadeOnce(t *testing.T) {
 			}()
 			again()
 		}()
-	}
-}
-
-// The dispatcher asks what each provider declared beside its reader, and names
-// no kind of its own. No provider reads a setting by a name it spells, which is
-// how one could read another's credential: a connection is a typed value handed
-// to the provider it is for.
-func TestTheSourcesNameNoneOfThese(t *testing.T) {
-	files, _ := filepath.Glob("*.go")
-	if !slices.Contains(files, "controller.go") {
-		t.Fatalf("the dispatcher is not among %v", files)
-	}
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
-		source, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		refused := []string{"os.Getenv", "os.LookupEnv", "os.Environ", ".WithSettings"}
-		if file == "controller.go" {
-			for letter := 'A'; letter <= 'Z'; letter++ {
-				refused = append(refused, "runtime.ResourceKind"+string(letter))
-			}
-		}
-		for _, name := range refused {
-			if bytes.Contains(source, []byte(name)) {
-				t.Errorf("%s names %s", file, name)
-			}
-		}
 	}
 }

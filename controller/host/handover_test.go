@@ -250,3 +250,36 @@ func TestOnlyASupervisorThatTakesAsksIsAsked(t *testing.T) {
 		})
 	}
 }
+
+// The web that serves goes on until the next one has ended its first visits,
+// however they end, and no longer than VisitsBound: one that never ends them
+// takes over all the same.
+func TestAHandoverWaitsForTheNextWebsFirstVisits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		said  string
+		waits time.Duration
+	}{
+		"they ended":               {webVisited + " pages=2 ms=40", 0},
+		"they failed":              {webVisited + "_failed", 0},
+		"nobody to visit as":       {webVisited + "_no_operator", 0},
+		"they outlast their bound": {"serving", VisitsBound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newWebHost(t)
+				old := h.takesOver(t)
+				h.said, h.health = tc.said+"\n", []string{"healthy"}
+				h.during(t, WebPoll+tc.waits-time.Second, func() {
+					if !old.running() || h.runner.Asks.answer("ask") != "" {
+						t.Error("the web that serves was stopped before the next one's visits ended")
+					}
+					time.Sleep(2 * time.Second)
+					synctest.Wait()
+					if old.running() || h.runner.Asks.answer("ask") != handedOver {
+						t.Errorf("not handed over: %q", h.runner.Asks.answer("ask"))
+					}
+				})
+			})
+		})
+	}
+}

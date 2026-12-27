@@ -197,7 +197,6 @@ class ManifestImportView(DocsPage, CapabilityCommandMixin, FormView):
     submits = SYNC
     success_url_name = "docs_index:list"
     page_title = "Import documentation manifest"
-    page_lede = "Upload a JSON list with one entry per vault document."
 
     @override
     def body(self):

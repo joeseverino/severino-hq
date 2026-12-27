@@ -191,7 +191,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     mark = Cell.state(
         item["urgency"],
         css="is-mark visually-hidden" if quiet else "is-mark",
-        tip=f"{item['urgency']}. {ended(_why(item))}",
+        tip=f"{item['urgency']}. {ended(item.get('why', ''))}",
     )
     standing = Standing.of(stands) if (stands := item.get("standing")) else None
     # A step's own claim of its subject ("Renewal due") ends in the mark's words; a workflow's title never does.
@@ -245,20 +245,13 @@ def _read_value(value: Mapping[str, Any]) -> Said:
     return Code(value["text"]) if value["code"] else moment(value["text"]) or Quoted(value["text"])
 
 
-def _why(item: Mapping[str, Any]) -> str:
-    """Why ``item`` is as urgent as it is, in its raiser's words, and what clears it."""
-
-    why, clears = item.get("why", ""), item.get("clears", "")
-    return f"{why} {ended(f'Clears once {clears}')}" if why and clears else why
-
-
 def raised_by(item: Mapping[str, Any]) -> dict[str, Any]:
     """What a row's panel draws (``partials/_origin_panel.html``): why, then the
     domain, for a finding its rule and where that is declared, and the key."""
 
     rule = rule_origin(rule_of(item["key"]))
     facts = (
-        Fact("Why", _why(item)),
+        Fact("Why", item.get("why", "")),
         Fact("Domain", Quoted(item["source"])),
         *((Fact("Rule", Listed(rule["title"], Code(rule["rule"]), join="spaced")),) if rule else ()),
         *(

@@ -126,7 +126,7 @@ class WatchedContainer:
 
         if self.running is None:
             return None
-        item, url = self.item, self.request.path
+        item, running, url = self.item, self.running, self.request.path
         parts = {"page": About(urls=(url,))}
         if item is not None:
             parts = {CONTAINERS_CARD: About(urls=(url,), cards=(CONTAINERS_CARD,)), **parts}
@@ -140,7 +140,8 @@ class WatchedContainer:
         )
         runtime = (
             *(row for rule, row in card if rule == HARDENING),
-            *(item.posture.notes(principal, drawn) if item else ()),
+            # How it is run is said of one that runs.
+            *(item.posture.notes(principal, drawn) if item and running.seen.state.running else ()),
         )
         page = (*(row for rule, row in card if rule == UPDATE), *found.get("page", ()))
         return {"page": beside(page, (*source, *runtime)), "source": source, "runtime": runtime}
@@ -206,7 +207,7 @@ class WatchedContainer:
                 runtime_facts(item),
                 id="how-it-runs",
                 aside=Listed(
-                    str(item.posture.passing) if item.posture.measured else None,
+                    str(item.posture.passing) if item.posture.measured and running.seen.state.running else None,
                     Cell.reading(at=item.running.observed_at),
                 ),
                 problems=problems.get("runtime", ()),

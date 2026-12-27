@@ -93,10 +93,7 @@ class TLSCertificateSpec(ProviderModel):
     )
     domains: Annotated[list[str], NonEmpty()] = Field(
         title="Domains",
-        description=(
-            "Wildcards are allowed. Each domain must be in a Cloudflare zone "
-            "HQ can edit, for the Let's Encrypt DNS challenge."
-        ),
+        description="Wildcards allowed. Each in a Cloudflare zone HQ can edit.",
     )
     install_on: Annotated[
         list[ConnectionRef],
@@ -394,7 +391,7 @@ RECHECKED_EVERY = timedelta(hours=12)
 
 CERTIFICATE = ProviderSpec(
     CERTIFICATE_KIND,
-    "Issues a Let's Encrypt certificate, renews it, and installs it wherever these names are served.",
+    "A Let's Encrypt certificate HQ renews.",
     TLSCertificateSpec,
     ResolvedTLSCertificateSpec,
     _resolve_tls,
@@ -419,7 +416,7 @@ CERTIFICATE = ProviderSpec(
     change_effects=(
         (
             "domains",
-            "Saving reissues the certificate and redeploys it to every target. Takes about a minute.",
+            "Saving reissues it and redeploys it everywhere.",
         ),
     ),
     facet="certificate",
@@ -429,7 +426,6 @@ CERTIFICATE = ProviderSpec(
     hostnames=_certificate_hostnames,
     seed=_certificate_seed,
     covers=True,
-    unobserved_reason=("HQ reads every install when it issues, installs or checks the certificate."),
     rechecked_every=RECHECKED_EVERY,
     removal_gap=("HQ cannot delete certificates yet, so renewals would not stop."),
 )

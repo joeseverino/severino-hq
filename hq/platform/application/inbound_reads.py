@@ -4,7 +4,7 @@ the API and MCP's ``list_resource`` read."""
 from collections.abc import Mapping
 from typing import Annotated, Any, TypedDict, override
 
-from django.db.models import Exists, OuterRef, Q, QuerySet, Value
+from django.db.models import Case, Exists, OuterRef, Q, QuerySet, Value, When
 from django.db.models.expressions import Expression
 from django.db.models.functions import Concat, Replace, Substr
 
@@ -18,6 +18,7 @@ lazy from hq.platform.core.tracing import chain_of
 from .answer_fields import DateTime
 from .describe import Describe, listed
 from .integration_specs import ListFilter, ListRead, ListSort, ListSpan, ResourceSpec, StoredRead
+from .labels import field_label, restates
 from .page_reads import here
 from .projection import iso
 from .resources import several_like
@@ -79,20 +80,44 @@ def subject_words(provider: str, subject: str) -> str:
     return spec.worded(subject) if spec is not None else subject
 
 
+def event_words(provider: str, event: str) -> str:
+    """An event in its provider's declared words, in the tone of what it reports."""
+
+    spec = INBOUND.get(provider)
+    return spec.said(event) if spec is not None else field_label(event)
+
+
 def event_title(provider: str, event: str, subject: str) -> str:
-    """An event named as its page names it: by its provider's label, its
-    name, and its subject in its provider's words."""
+    """An event as a person says it: what happened, and to what."""
 
     about = subject_words(provider, subject)
-    return f"{provider_label(provider)} {event}" + (f" on {about}" if about else "")
+    return f"{event_words(provider, event)}{f' on {about}' if about else ''}"
+
+
+def _worded_event() -> Expression:
+    """``event_words`` as SQL reads it, where they are not the words of the event's own name."""
+
+    # The longest first: an action HQ words itself before its event with any other.
+    named = {
+        name: str(spec.said(name))
+        for spec in INBOUND.values()
+        for name in sorted((*spec.events, *((LOGOUT_ARRIVAL,) if spec.logout_path else ())), reverse=True)
+    }
+    worded = (When(_named([name]), then=Value(words)) for name, words in named.items() if not restates(words, name))
+    return Case(*worded, default=said("event"))
 
 
 class EventSearchDefinition(SearchDefinition):
-    """An event found by search, named as its page names it."""
+    """An event found by its words, and by its provider's name for it, and
+    named as its page names it, under who sent it."""
 
     @override
     def title(self, instance: Any) -> str:
         return event_title(instance.provider, instance.event, instance.subject)
+
+    @override
+    def badge(self, instance: Any) -> str:
+        return provider_label(instance.provider)
 
     @override
     def words(self) -> Mapping[str, Expression]:
@@ -102,8 +127,8 @@ class EventSearchDefinition(SearchDefinition):
         for mark in "-@ ":
             subject = Replace(subject, Value(f"\\x{ord(mark):02x}"), Value(mark))
         return {
-            "title": Concat(provider, Value(" "), said("event"), Value(" on "), subject),
-            "identifiers": lines(said("delivery_id")),
+            "title": Concat(_worded_event(), Value(" on "), subject),
+            "identifiers": lines(provider, said("event"), said("delivery_id")),
             "body": lines(),
         }
 
@@ -223,7 +248,6 @@ def resources() -> tuple[ResourceSpec, ...]:
                 InboundEvent,
                 "pk",
                 (),
-                badge_field="source",
                 timestamp_field="applied_at",
             ),
         ),

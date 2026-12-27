@@ -115,8 +115,8 @@ EXAMPLES = (
                         ),
                         steps=(
                             Do(
-                                "Delete the left-over challenge records at the DNS provider.",
-                                label="Delete challenge records",
+                                "Remove the left-over challenge records at the DNS provider.",
+                                label="Remove challenge records",
                             ),
                         ),
                     ),

@@ -7,6 +7,7 @@ Middleware for Severino HQ.
 
 import logging
 from contextlib import AbstractContextManager
+from heapq import nlargest
 from time import monotonic
 from typing import override
 
@@ -25,7 +26,7 @@ from hq.platform.core import doorway, live, speculation, tracing
 from hq.platform.core.demo_mode import demo_scope
 from hq.platform.core.outbound import serving
 from hq.platform.core.write_bounds import NOTHING, writes
-lazy from hq.platform.application import automation_adoption, derivations, derived_flight, fragments
+lazy from hq.platform.application import automation_adoption, derivations, derived_flight, derived_store, fragments
 lazy from hq.platform.application.pages import authorizes_itself, page_refusal
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.request.identity import signed_in
@@ -71,6 +72,11 @@ def _is_health_probe(request) -> bool:
 # A request slower than this is logged as a warning, so it is found without
 # reading every line. Pages answer in a tenth of it (`mise run perf`).
 SLOW_REQUEST_MS = 1000
+
+# How many derivations a response's ``Server-Timing`` names. A reverse proxy
+# answers 502 for a page whose headers outgrow its buffer, 4 KB in nginx, and a
+# page that derives everything anew derives dozens.
+TIMED_DERIVATIONS = 10
 
 
 # The operation of a request no route answers.
@@ -147,7 +153,13 @@ class RequestContextMiddleware:
             # see `core.speculation`.
             # The keeper's pass gives way until the answer is made: a body that
             # streams (`core.live`) is sent after this returns.
-            with serving(request), derived_flight.for_a_request(), derived_flight.timed() as derived:
+            # What it derives is stored in one transaction, once the answer is made.
+            with (
+                serving(request),
+                derived_flight.for_a_request(),
+                derived_store.together(),
+                derived_flight.timed() as derived,
+            ):
                 response = speculation.answer(request, self.get_response)
             # Django has settings for the other browser-boundary headers but
             # not these three. HQ uses none of these APIs, and an operator
@@ -174,9 +186,10 @@ class RequestContextMiddleware:
             duration_ms = round((monotonic() - started) * 1000, 2)
             # The application's own time, where the operator is already
             # looking: the browser's network panel shows it beside the request.
-            # Beside it, each derivation the request ran itself and each answer
-            # it was served while the keeper refreshes it (``derived_flight``).
-            response["Server-Timing"] = ", ".join((f"app;dur={duration_ms}", *map(_timing, derived)))
+            # Beside it, the longest of what the request derived, waited for and
+            # was served while refreshed (``derived_flight``).
+            longest = nlargest(TIMED_DERIVATIONS, derived, key=lambda found: found[2] or 0.0)
+            response["Server-Timing"] = ", ".join((f"app;dur={duration_ms}", *map(_timing, longest)))
             tracing.note(**{"http.response.status_code": response.status_code})
             slow = duration_ms >= SLOW_REQUEST_MS
             if slow or not _is_health_probe(request) or response.status_code >= 500:

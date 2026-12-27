@@ -33,13 +33,14 @@ from ..ui import ended
 from .standard import (
     POWERFUL_CAPABILITIES,
     ROOT_POSTURE,
+    door_ports,
     holds_socket,
+    host_ports,
     privileged_ports,
     root_ports,
     writable_system_binds,
 )
 lazy from ..adoption import ADOPT
-lazy from ..exposure import listening_ports
 lazy from ..upgrades import data_of
 
 if TYPE_CHECKING:
@@ -246,8 +247,7 @@ def _system_paths(container, _runtime, unmet):
         ("no-system-path-writable",),
         "volumes",
         "volumes:\n" + "\n".join(_mount(mount, mount.read_only or mount in offending) for mount in mounts),
-        "Writes there fail, docker cp included, so a deploy that copies a file into that path breaks. "
-        "This list replaces its volumes; every other mount is kept as it is.",
+        "Writes there fail, docker cp included.",
     )
 
 
@@ -274,14 +274,13 @@ def _capabilities(container, runtime, unmet):
     kept = [cap for cap in added if cap not in POWERFUL_CAPABILITIES]
     if privileged_ports(container) and "NET_BIND_SERVICE" not in kept:
         kept.append("NET_BIND_SERVICE")
-    powerful = [cap for cap in added if cap in POWERFUL_CAPABILITIES]
     yaml = 'cap_drop:\n  - "ALL"\n' + (_listed("cap_add", kept) if kept else "cap_add: []")
     yield Change(
         ("no-powerful-capability",),
         "cap_drop",
         yaml,
-        f"Drops {', '.join(powerful)}, and Docker's defaults with it: if it changes file owners, binds a port under 1024 "
-        "or switches user, add CHOWN, NET_BIND_SERVICE or SETUID and SETGID back.",
+        "If it changes file owners, binds a port under 1024 or switches user, "
+        "add CHOWN, NET_BIND_SERVICE or SETUID and SETGID back.",
     )
 
 
@@ -302,7 +301,7 @@ def _network(container, _runtime, unmet):
 
     if "own-network" not in unmet:
         return
-    served = [str(port) for port in sorted(listening_ports(container))]
+    served = [str(port) for port in sorted(host_ports(container))]
     unserved = "" if served else "HQ read no port it serves: publish each one under ports:, or nothing reaches it."
     yield Removal("own-network", "network_mode", ("network_mode: host",), unserved)
     if not served:
@@ -311,18 +310,19 @@ def _network(container, _runtime, unmet):
         ("own-network",),
         "ports",
         _listed("ports", [f"127.0.0.1:{port}:{port}" for port in served]),
-        f"Publishes {get_text_list(served, 'and')}, the ports its image says it serves, on this machine alone. "
+        f"Publishes {get_text_list(served, 'and')}, the ports it answers on, on this machine alone. "
         "Its program must listen on every address of its own, not 127.0.0.1, and what it trusts as a "
         "proxy's address becomes the bridge's gateway.",
     )
 
 
-def _ports(_container, runtime, unmet):
+def _ports(container, runtime, unmet):
     if "ports-bound" not in unmet:
         return
-    lines = []
+    lines, doors = [], door_ports(container)
     for binding in runtime.port_bindings:
-        address = "127.0.0.1" if binding.host_ip in ("", "0.0.0.0", "::") else binding.host_ip  # noqa: S104 - read from a binding to narrow it, never bound
+        inward = "0.0.0.0" if binding.host_port in doors else "127.0.0.1"  # noqa: S104 - a front door's port stays as it is
+        address = inward if binding.host_ip in ("", "0.0.0.0", "::") else binding.host_ip  # noqa: S104 - read from a binding to narrow it, never bound
         line = f"{address}:{binding.host_port}:{_port(binding)}"
         if line not in lines:
             lines.append(line)
@@ -330,8 +330,7 @@ def _ports(_container, runtime, unmet):
         ("ports-bound",),
         "ports",
         _listed("ports", lines),
-        "Only this machine can reach it on 127.0.0.1. If another machine reaches it directly, put the address it "
-        "reaches it at in its place.",
+        "If another machine reaches it directly, put that address in its place.",
     )
 
 
@@ -347,13 +346,10 @@ def _memory(_container, runtime, unmet):
     used = runtime.memory_usage
     if used:
         limit = f"{max(64, -(-2 * used // (64 * MEBIBYTE)) * 64)}m"
-        caution = f"Twice the {used // MEBIBYTE}m it was using when read, rounded up."
+        caution = "Twice what it used."
     else:
         limit = DEFAULT_MEMORY
-        caution = (
-            f"HQ has no reading of what it uses, so {DEFAULT_MEMORY} is a starting point: if it is killed "
-            "for running out of memory, increase it."
-        )
+        caution = "A starting point: raise it if it runs out of memory."
     yield Change(("memory-limited",), "mem_limit", f"mem_limit: {limit}", caution)
 
 
@@ -394,7 +390,7 @@ def _health(container, runtime, unmet):
         "  interval: 30s\n  timeout: 5s\n  retries: 3",
         f"{asks} Runs its image's {flavor.removeprefix('-')} flavor of the same release, which has wget."
         if flavored
-        else f"{asks} Needs wget in the image. With curl, use curl -fsS. With neither, use a check the image ships.",
+        else f"{asks} Needs wget in the image, or use curl -fsS.",
     )
 
 
@@ -423,8 +419,7 @@ def _user(container, runtime, unmet):
             ("not-root", *({"no-powerful-capability"} & unmet)),
             "cap_drop",
             ROOT_POSTURE,
-            "It runs as root, which binding a port under 1024 on the host's network takes, with every other "
-            "capability dropped: anything else it did as root (changing file owners, for one) then fails.",
+            "Anything else it did as root then fails, such as changing file owners.",
         )
         return
     image = container.standing.image.short
@@ -446,7 +441,7 @@ def _user(container, runtime, unmet):
             ("not-root",),
             "image",
             f'image: "{_flavored(container, rootless)}"',
-            f"Runs its image's {rootless.removeprefix('-')} flavor of the same release, as uid 1000. " + caution,
+            f"Runs as uid 1000. {caution}",
         )
         return
     yaml = f'user: "{user}"'
@@ -490,11 +485,10 @@ _BUILDERS = (
 )
 
 
-def adopts(token: str, intent: str) -> Press:
+def adopts(token: str) -> Press:
     """Take on the running container ``token`` names: HQ plans and hardens only what it watches."""
 
-    record = {"kind": CONTAINER_KIND, "token": token}
-    return Press(ADOPT, record, intent=intent)
+    return Press(ADOPT, {"kind": CONTAINER_KIND, "token": token})
 
 
 def help_for(item: Container, check: Check) -> Help:
@@ -504,7 +498,7 @@ def help_for(item: Container, check: Check) -> Help:
 
     from ..app_update_open import fix_press
 
-    remedies = (_intended(item, check),) if item.running.watcher else (adopts(item.running.token, "Adopt container"),)
+    remedies = (_intended(item, check),) if item.running.watcher else (adopts(item.running.token),)
     step = item.hardening.step(check)
     # Fixing it comes before marking it intended, where HQ can fix it.
     fix = fix_press(item, check.id)
@@ -518,12 +512,9 @@ def help_for(item: Container, check: Check) -> Help:
 
 def _intended(item: Container, check: Check) -> Press:
     """Its declaration's form, opened with ``check`` marked as one its job
-    requires: as holding the socket, or among ``by_design`` with the reason
-    the operator writes there, which saving confirms."""
+    requires, with the reason the operator writes there, which saving confirms."""
 
-    asked = (
-        {"holds_docker_socket": "true"} if check.id == "no-docker-socket" else {"by_design": json.dumps({check.id: ""})}
-    )
+    asked = {"by_design": json.dumps({check.id: ""})}
     return Press(UPDATE_CAPABILITY, item.running.watcher, asked, intent=INTENDED_INTENT)
 
 

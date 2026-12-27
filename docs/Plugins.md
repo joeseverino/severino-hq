@@ -213,7 +213,7 @@ underscores. It fails when the two disagree, before anything is built.
 The same checks run from an extension's checkout with nothing to pass:
 `../severino-hq/tools/pipeline/check-plugin.sh`, or `mise run plugin:check -- --plugin-root PATH`
 from the host checkout. The host runs it on `examples/extension`, a synthetic
-package of its own, in its own CI (`test:plugin-check`).
+package of its own, in its own CI (`mise run test:plugin-check` by hand).
 
 The check:
 
@@ -242,7 +242,8 @@ host's typed `hq_sdk`, with django-stubs pointed at
 installed.
 
 In CI, Compose's Extensions job runs it on every package at the pinned commit
-(`tools/pipeline/check-extensions.sh`), against the pull request's own host.
+and on the example (`tools/pipeline/check-extensions.sh`), against the pull
+request's own host.
 
 ### Renaming a capability
 
@@ -348,9 +349,10 @@ the pin.
 An extension's checks prove it on its own; the composed suite proves the set is
 one application. Duplicate routes or capabilities, missing host-owned runtime
 dependencies, migration conflicts and tests that assume no sibling exists fail
-before publication. The host's Test job also runs the check on
-`examples/extension`, a synthetic package of its own (`test:plugin-check`), so
-a host change that breaks the check itself fails on a fork's pull request too.
+before publication. The Extensions job also runs the check on
+`examples/extension`, a synthetic package of the host's own, whose output the
+public log shows. A fork's pull request is not composed, so its Test job runs
+that one check (`test:plugin-check`).
 
 What keeps the extensions private and the pipeline whole:
 
@@ -557,7 +559,7 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
 | `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Checks page after "urgent once". It says what the gist leaves unsaid, never its rating |
-| `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the panel says it after the bar. A `Level` one thing clears and its rule's others another says its own `clears` |
+| `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the API and MCP answer it with the item. A `Level` one thing clears and its rule's others another says its own `clears` |
 
 An item the queue shows with none of a fix, a step, a remedy, a page or a
 held request's decision is refused when its source is read
@@ -1189,7 +1191,8 @@ declares no `verb`.
 
 Work only HQ starts is declared with `offered=False`: no capability,
 control or route offers it, so its `effect` and `required_capability` go
-unread. The host declares its own background work this way, and only that
+unread, and it is refused unless it says what starts it: an `every`, the
+readings it `reads` or `due_at_start`. The host declares its own background work this way, and only that
 work is what a host unit may ask for by name.
 
 An extension ships no systemd unit for this, and the host removes any
@@ -1635,9 +1638,9 @@ def integration():
 
 `demo_seed(owner)` writes the records, owned by the operator the set signs
 up. `demo_pages()` names, by address, a record's page of each kind it writes:
-the layout gate and dev:look's `all` read them beside the host's own, and
-`DemoPageTests` in the host's `test_plugins`, which an extension's CI runs,
-holds each to answering. They are declared because which records stand for a
+the layout gate and dev:look's `all` read them beside the host's own, and the
+host's page walk, which an extension's CI runs over its pages
+(`installed_pages`), holds each to answering. They are declared because which records stand for a
 kind (two kinds of record may share one page) is the domain's to say.
 `examples/extension` is a small one.
 

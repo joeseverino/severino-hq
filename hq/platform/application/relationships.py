@@ -148,7 +148,7 @@ def _stated_between_services(edge: TopologyEdge) -> bool:
 
 # What a name is routed, resolved and signed in through, which the card of the
 # container serving that name says too.
-_SAID_FOR_ITS_NAMES = frozenset({*PASSES_THROUGH.values(), "signs_in"})
+_SAID_FOR_ITS_NAMES = frozenset({*PASSES_THROUGH, "signs_in"})
 
 
 def relationships_for(node_id: str, *, principal: Principal) -> Relationships:

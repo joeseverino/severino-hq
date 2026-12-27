@@ -126,11 +126,7 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
 def _left_behind(estate: FindingEstate, node: TopologyRecord) -> bool:
     """Whether a record HQ watches was last seen materially before its kind's last read."""
 
-    return (
-        node.managed
-        and not node.on_demand
-        and behind(estate.observed.get(node.id), estate.latest_by_kind.get(node.kind_key))
-    )
+    return node.managed and behind(estate.observed.get(node.id), estate.latest_by_kind.get(node.kind_key))
 
 
 # What reads Docker for an environment: Portainer itself for a local one, the
@@ -185,9 +181,9 @@ def _reader(docker_environment: EnvironmentRecord | None) -> tuple[str, str]:
 
 
 def _restart(machine: str, environment: EnvironmentRecord | None) -> tuple[ByHand, ...]:
-    """Restart the containers that mount Docker's socket on ``machine``, as its declarations
-    name it (``socket_holders``), then what reads Docker through it: each
-    holder keeps the socket Docker replaced, and the reader its link to it."""
+    """Restart the containers whose job is Docker's socket on ``machine``
+    (``socket_holders``), then what reads Docker through it: each holder keeps the
+    socket Docker replaced, and the reader its link to it."""
 
     holders = sorted(name for host, name in socket_holders() if host == machine and _CONTAINER_NAME.fullmatch(name))
     reader, label = _reader(environment)
@@ -1084,8 +1080,8 @@ RULES: tuple[FindingRule, ...] = (
         _skipped_by_a_sweep,
         remedy=Yours(
             Do(
-                "Remove it from HQ if it is gone, or mark it as running only sometimes.",
-                label="Remove from HQ",
+                "Stop tracking it if it is gone, or mark it as running only sometimes.",
+                label="Stop tracking",
             ),
             "HQ cannot tell whether it was removed on purpose.",
         ),
@@ -1151,7 +1147,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             RECONCILE,
             otherwise=Yours(
-                Do("Apply HQ's config to read them back.", label="Apply config"),
+                Do("Apply HQ's config to read them back.", label="Apply HQ's config"),
                 "HQ cannot read this setting from the service.",
             ),
         ),
@@ -1198,7 +1194,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             RECONCILE,
             otherwise=Yours(
-                Do("Apply HQ's config to it to read it back.", label="Apply config"),
+                Do("Apply HQ's config to it to read it back.", label="Apply HQ's config"),
                 "HQ does not change this type. Change it at its source.",
             ),
         ),

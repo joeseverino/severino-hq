@@ -135,7 +135,7 @@ def _palette() -> dict[str, Any]:
             {
                 "key": "commands",
                 "label": "Commands",
-                "items": (found("command", "Example restart", "Restart an example service", "Command"),),
+                "items": (found("command", "Example removal", "Remove an example and its history", "Command"),),
             }
         ],
         "palette_count": 4,

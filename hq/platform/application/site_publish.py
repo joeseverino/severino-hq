@@ -1,15 +1,16 @@
-"""Publishing a site: one line of a server's file in git, put there or taken
-out, and the name that leads to it.
+"""Publishing a site: one line of a server's file in git, put there, changed,
+its name included, or taken out, and the name that leads to it.
 
 The one command (``PUBLISH``) is every way in: the form, a service's Change and
 Remove, a run's Undo and an agent's call. The controller commits, merges and
 has the server serve it in one action (``controller/providers/caddy_publish.go``),
 and what HQ does beside that follows here once the server applied it: the
-name of a site it serves is written, and that of one it no longer does goes.
+name of a site it serves is written, and one it no longer serves goes.
 A change git holds and its server has yet to apply is asked again whole
 (``site_servers.unfinished``), and a server otherwise behind what git holds
 (``Behind``) is brought there by the same action, with nothing to change first."""
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, fields
 from functools import partial
@@ -17,10 +18,11 @@ from typing import Annotated, Any, Final, cast
 
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import get_text_list
 from pydantic import Field, StringConstraints
 
 from hq.domains.control_plane.models import OperationRequest
-from hq.domains.control_plane.names import FULL_HOSTNAME_PATTERN, HOSTNAME_LENGTH, normalized_hostname
+from hq.domains.control_plane.names import HOSTNAME_LENGTH, SITE_NAME_PATTERN, normalized_hostname
 from hq.domains.control_plane.observations.caddy import SERVER_KIND, CaddySite
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters.caddy import NOTE, SITE_UPSTREAM, SNIPPET, PublishInput
@@ -32,7 +34,9 @@ from .command_fields import Checked, Describe
 from .command_target import Addressed
 from .effects import Effect
 from .integration_specs import CapabilitySpec
+from .reasons import Reason
 from .record_errors import PolicyError, RecordNotFound
+from .records.commands import EDIT
 from .references import Kind
 from .resource_operations import (
     ACTION_CAPABILITY,
@@ -40,6 +44,7 @@ from .resource_operations import (
     OperationCommand,
     acting_for,
     asked_fields,
+    carry_on,
     declare_one,
     enqueue,
     queue_carried,
@@ -47,6 +52,8 @@ from .resource_operations import (
 )
 from .security import Capability, Principal
 from .site_servers import (
+    HOME,
+    LETS_IN,
     LOAD,
     NAME_KIND,
     NOWHERE,
@@ -55,8 +62,12 @@ from .site_servers import (
     Behind,
     Resolves,
     SiteServer,
+    certified,
     folder_of,
+    leads_to,
+    leaving,
     line_of,
+    managed,
     resolves,
     served_by,
     server_of,
@@ -64,13 +75,17 @@ from .site_servers import (
     status_of,
     text_of,
     unfinished,
+    waiting_on,
 )
 lazy from . import sequences
 lazy from .cadence import ask
 lazy from .capabilities import Consented, consent
+lazy from .doors import is_hq
 lazy from .entity_links import entity_link
-lazy from .infrastructure import enabled_resources, save_carried
-lazy from .instance_rows import Carried, Move, Place, Weighed, carried, named_by, open_rows
+lazy from .hq_self import hq_hostnames, sign_in_hostname
+lazy from .infrastructure import save_carried
+lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by, open_rows
+lazy from .pins import follow
 lazy from .sequence_steps import Flow
 
 # The workflow each is a step of (``site_flow``), by its name.
@@ -89,9 +104,9 @@ NONE_WAITS: Final = (
 
 type SiteName = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, max_length=HOSTNAME_LENGTH, pattern=FULL_HOSTNAME_PATTERN),
+    StringConstraints(strip_whitespace=True, max_length=HOSTNAME_LENGTH, pattern=SITE_NAME_PATTERN),
     Field(title="Hostname"),
-    Describe("The name it answers at.", examples=("app.example.com",)),
+    Describe(api="The name it answers at.", examples=("app.example.com",)),
 ]
 type ServerName = Annotated[
     str,
@@ -117,8 +132,17 @@ type Undoes = Annotated[
 _PLAINLY: Final = str.maketrans("\u2018\u2019\u201c\u201d\u2013\u2014", "''\"\"--", "")
 
 
+_NOTE: Final = re.compile(NOTE)
+_UNKEPT: Final = Reason("site_note", "takes one line of plain letters, digits and marks, without braces, | or ~")
+
+
 def _plainly(note: object) -> object:
-    return note.translate(_PLAINLY).replace("\u2026", "...") if isinstance(note, str) else note
+    if not isinstance(note, str):
+        return note
+    plain = note.translate(_PLAINLY).replace("\u2026", "...")
+    if not _NOTE.fullmatch(plain):
+        raise _UNKEPT.refused()
+    return plain
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,16 +162,17 @@ class PublishCommand:
     upstream: Annotated[
         str,
         Field(max_length=120, pattern=SITE_UPSTREAM, title="Port"),
-        Describe("The port on that server it forwards to.", examples=("8080",)),
+        Describe(api="The port on that server it forwards to.", examples=("8080",)),
     ]
     server: ServerName = ""
     snippet: Annotated[
         str | None,
         Field(max_length=40, pattern=SNIPPET, title="Who can open it"),
         Describe(
-            api="The snippet of the server's Caddyfile that serves it: `app` forwards it as it is, and `signed_in`, "
-            "where the server has it, asks for sign-in first. Null keeps the one it has, and is `app` for a name "
-            "nothing serves yet, or the one snippet its server has. One it lacks is refused with the ones it has.",
+            api="The snippet of the server's Caddyfile that serves it: `app` lets in anyone who can reach it, and "
+            "`signed_in`, where the server has it, asks for sign-in first. `home` lets in whom `app` does, for a name "
+            "no certificate HQ manages covers, and HQ picks between the two. Null keeps who may open it now, and is "
+            "anyone for a new name. Any other snippet is made for the site that has it, and no other may ask for it.",
         ),
     ] = None
     note: Annotated[
@@ -155,11 +180,18 @@ class PublishCommand:
         Field(max_length=200, pattern=NOTE, title="Note"),
         Checked(_plainly, mode="before"),
         Describe(
-            "Kept above its line in git. Plain letters, digits and marks, without {, |, } or ~.",
-            api="Null keeps the note there, and empty removes it.",
+            api="Kept above its line in git, in plain letters, digits and marks, without {, |, } or ~. Null keeps the "
+            "note there, and empty removes it.",
         ),
     ] = None
     undoes: Undoes = ""
+    renames: Annotated[
+        str,
+        Field(max_length=HOSTNAME_LENGTH, pattern=rf"^(?:{SITE_NAME_PATTERN[1:-1]})?$", title="Name now"),
+        Describe(
+            api="The name its site has now. `hostname` takes its place: its line, its DNS record and everyone's pins of it. Empty for none.",
+        ),
+    ] = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,13 +205,39 @@ class SiteChange:
     was: CaddySite | None = None
     now: CaddySite | None = None
     dns: Resolves = NOWHERE
-    # The record of the name a removal takes away last, by its key; "" for none.
+    # The record of the name it takes away last, by its key; "" for none.
     named: str = ""
+    # The name it gives up, and what becomes of where that leads.
+    renames: str = ""
+    left: Resolves = NOWHERE
 
-    def written(self, site: CaddySite | None, leads: str) -> dict[str, str]:
-        """``site`` as the server's file holds it, by that file's name, and where its name ``leads``."""
+    def written(self, site: CaddySite | None, leads: str, left: str) -> dict[str, str]:
+        """``site`` as the server's file holds it, by that file's name, and
+        where its name ``leads``, as the one it gives up does (``left``)."""
 
-        return {self.server.file: f"{text_of(site)}\n" if site else "", "DNS name": leads}
+        gives_up = {self._old: left} if self.renames else {}
+        return {self.server.file: f"{text_of(site)}\n" if site else "", "DNS name": leads, **gives_up}
+
+    @property
+    def _old(self) -> str:
+        return f"DNS name of {self.renames}"
+
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        """What it is known to end in that its lines do not say."""
+
+        found = []
+        if self.now and (self.was is None or self.renames) and not certified(self.name, self.server):
+            if self.now["snippet"] == HOME:
+                found.append(
+                    f"HQ has read no certificate for {self.name} on {self.server.name}, "
+                    "and Caddy refuses the site until its file is there."
+                )
+            elif not managed(self.name):
+                found.append(f"No certificate HQ manages covers {self.name}, so a browser refuses it.")
+        if self.left.now and self.left.now == resolves(self.renames, self.server).now:
+            found.append(f"{self.renames} still leads to {self.server.name}, by a DNS record HQ does not manage.")
+        return tuple(found)
 
     @property
     def declares(self) -> Declaration:
@@ -207,6 +265,8 @@ class SiteChange:
             "led": self.dns.was,
             "answer": self.dns.writes,
             "name": self.named,
+            "renames": self.renames,
+            "back": self.left.writes if self.left.now else "",
         }
 
     @property
@@ -214,8 +274,11 @@ class SiteChange:
         move = Move(what=self.name, before=line_of(self.was), after=line_of(self.now))
         server = entity_link("machine", self.server.name)
         on = (Place(name=server.label, url=server.url),)
-        name = (Weighed(label="DNS name", said=self.dns.moves, because=self.dns.unwritten),) if self.dns.moves else ()
-        return Flow(WORKFLOW, self.name, Carried(names=self.names, moves=(move,), on=on, weighed=name))
+        ways = {"DNS name": self.dns, **({self._old: self.left} if self.left.was != self.left.now else {})}
+        weighed = tuple(
+            Weighed(label=label, said=way.moves, because=way.unwritten) for label, way in ways.items() if way.moves
+        )
+        return Flow(WORKFLOW, self.name, Carried(names=self.names, moves=(move,), on=on, weighed=weighed))
 
 
 def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> SiteServer:
@@ -225,7 +288,7 @@ def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> SiteServe
         raise RecordNotFound("No repository holds a folder of that server. Name one of those listed.", details=may)
     if command.server:
         return servers[command.server]
-    if (server := server_of(name)) is not None:
+    if (server := server_of(name) or leads_to(name)) is not None:
         return server
     if len(servers) != 1:
         raise RecordNotFound("No server serves that name yet. Name the one that is to, of those listed.", details=may)
@@ -245,54 +308,116 @@ def planned(command: PublishCommand | RemoveSiteCommand) -> SiteChange:
     """What ``command`` would write, or why it cannot be written."""
 
     name = normalized_hostname(command.hostname)
-    server = _able(_server(command, name))
-    _alone(name)
-    was, dns = server.site(name), resolves(name, server)
-    if led := _led(command.undoes, name):
-        dns = Resolves(dns.was, led)
+    given = normalized_hostname(command.renames) if isinstance(command, PublishCommand) else ""
+    # The name its site has now, and that again where another takes its place.
+    stands, renames = given or name, given if given != name else ""
+    server = _able(_server(command, stands))
+    for each in {name, stands}:
+        _alone(each)
+    was, undone = server.site(stands), _undone(command.undoes, stands)
     if isinstance(command, RemoveSiteCommand):
-        if led:
-            return SiteChange(name, server, was, dns=dns)
-        held = (
-            each.key
-            for each in enabled_resources()
-            if each.kind == NAME_KIND and normalized_hostname(each.spec.get("domain")) == name
-        )
-        named = next(held, "") if dns.was and dns.was == dns.now else ""
-        if was is None and not named:
-            served = {"names": [site["name"] for site in server.sites]}
-            raise RecordNotFound(
-                "No line of its server's file serves that name. Name one of those listed.", details=served
-            )
-        return SiteChange(name, server, was, dns=Resolves(dns.was, "") if named else NOWHERE, named=named)
-    if (taken := served_by(name, but=server)) is not None:
+        return _removal(name, server, was, undone)
+    if renames:
+        _gives_up(renames)
+        if was is None:
+            raise _unserved(server)
+    taken = (server.name, f"{server.repository} · {server.file}") if renames and server.site(name) else None
+    if (taken := taken or served_by(name, but=server)) is not None:
         machine, at = taken
         raise PolicyError(
             "That name is served already. Change it where that is, or try again in a moment if it was just removed.",
             details={"server": [machine], "changed_in": [at]},
         )
-    only = server.snippets[0] if len(server.snippets) == 1 else PLAIN
-    snippet = command.snippet or (was["snippet"] if was else only)
-    if snippet not in server.snippets:
-        raise RecordNotFound(
-            "That server's Caddyfile has no snippet of that name. Name one of those listed.",
-            details={"snippets": [*server.snippets]},
-        )
+    snippet = _snippet(command.snippet or "", name, server, was, undone.was)
     note = command.note if command.note is not None else was["note"] if was else ""
-    now = CaddySite(name=name, snippet=snippet, upstream=command.upstream, note=note.strip())
-    return SiteChange(name, server, was, now, dns)
+    now, dns = (
+        CaddySite(name=name, snippet=snippet, upstream=command.upstream, note=note.strip()),
+        resolves(name, server),
+    )
+    if not renames:
+        return SiteChange(name, server, was, now, Resolves(dns.was, undone.led) if undone.led else dns)
+    left, named = _left(renames, server, undone)
+    return SiteChange(name, server, was, now, dns, named, renames, left)
 
 
-def _led(undoes: str, name: str) -> str:
-    """Where ``name`` led before the publish ``undoes`` moved it; "" where that moved none."""
+def _removal(name: str, server: SiteServer, was: CaddySite | None, undone: _Undone) -> SiteChange:
+    _gives_up(name)
+    if was is None and (taken := served_by(name, but=server)) is not None:
+        machine, at = taken
+        raise PolicyError(
+            "That name is served by a text HQ does not change. Take it out of that first.",
+            details={"server": [machine], "changed_in": [at]},
+        )
+    left, named = _left(name, server, undone)
+    if was is None and not named and not undone.led:
+        raise _unserved(server)
+    return SiteChange(name, server, was, dns=left if named or undone.led else NOWHERE, named=named)
 
+
+def _unserved(server: SiteServer) -> RecordNotFound:
+    served = {"names": [site["name"] for site in server.sites]}
+    return RecordNotFound("No line of its server's file serves that name. Name one of those listed.", details=served)
+
+
+def stays(name: str) -> bool:
+    """Whether people reach HQ, or sign in to it, at ``name``."""
+
+    return name in (*hq_hostnames(), sign_in_hostname()) and bool(name)
+
+
+def _gives_up(name: str) -> None:
+    """Refuse to take away a name that ``stays``."""
+
+    if stays(name):
+        raise PolicyError("People reach HQ or sign in to it at that name, so its site keeps it.")
+
+
+def _snippet(asked: str, name: str, server: SiteServer, was: CaddySite | None, before: CaddySite | None) -> str:
+    """The snippet that serves ``name``: its site's own, or the one it had
+    ``before`` what is undone; else, of those any site may use, one that lets
+    in who is ``asked`` and has a certificate for it (``LETS_IN``)."""
+
+    its = [site["snippet"] for site in (was, before) if site]
+    asked = asked or next(iter(its), "")
+    if asked in its and asked in server.snippets and asked not in LETS_IN:
+        return asked
+    lets_in = [each for each in server.offered if not asked or LETS_IN[each] == LETS_IN.get(asked)]
+    if not lets_in:
+        raise RecordNotFound(
+            "That server's Caddyfile has no snippet of that name for this site. Name one of those listed.",
+            details={"snippets": [*server.offered]},
+        )
+    if was is not None and was["name"] == name and was["snippet"] in lets_in:
+        return was["snippet"]
+    fits = PLAIN if managed(name) else HOME
+    return fits if fits in lets_in else lets_in[0]
+
+
+@dataclass(frozen=True, slots=True)
+class _Undone:
+    """What the publish a change takes back found: its site then, and where
+    its name led before it moved it, "" where it moved none."""
+
+    was: CaddySite | None = None
+    led: str = ""
+
+
+def _undone(undoes: str, name: str) -> _Undone:
     if not undoes:
-        return ""
+        return _Undone()
     work = OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH, pk=undoes).first()
     names = named_by(work) if work is not None else {}
-    if names.get("hostname") != name:
+    if work is None or names.get("hostname") != name:
         raise RecordNotFound("No publish of that name has that id.")
-    return names["led"] if names["answer"] else ""
+    return _Undone((work.input or {}).get("was"), names["led"] if names["answer"] else "")
+
+
+def _left(name: str, server: SiteServer, undone: _Undone) -> tuple[Resolves, str]:
+    """What becomes of where ``name`` leads once its site has it no more, and
+    the record that goes with it. Undone, it leads where it did before."""
+
+    left, named = leaving(name, server)
+    return (Resolves(left.was, undone.led), "") if undone.led else (left, named)
 
 
 def _alone(name: str) -> None:
@@ -327,10 +452,11 @@ def changing(command: PublishCommand | RemoveSiteCommand) -> Change:
     return Change(
         kind=Kind.SERVICE,
         key=publish.name,
-        before=publish.written(publish.was, publish.dns.was),
-        after=publish.written(publish.now, publish.dns.said),
+        before=publish.written(publish.was, publish.dns.was, publish.left.was),
+        after=publish.written(publish.now, publish.dns.said, publish.left.said),
         label=f"{publish.server.repository} · {publish.server.file}",
         declares=(publish.declares,),
+        warnings=publish.warnings,
         flow=publish.flow,
     )
 
@@ -344,6 +470,11 @@ def publish_site(command: PublishCommand | RemoveSiteCommand, *, consented: Cons
     """Have the controller change the line and the server serve it."""
 
     publish = planned(command)
+    for work in waiting_on(publish.server):
+        # The change asked now takes the place of one that waits for another.
+        theirs = work.instance is not None and work.instance.key in (publish.name, publish.renames)
+        if theirs and work.input["now"] != publish.now:
+            go_on(work, {REFUSED: "Another change of that name was asked since."})
     return _asked(publish.names, publish.flow, consented=consented, was=publish.was, now=publish.now)
 
 
@@ -362,7 +493,7 @@ def _asked(
 def _spec(names: Mapping[str, str], site: CaddySite | None) -> dict[str, Any]:
     return {
         "connection_ref": names["connection_ref"],
-        "domain": names["hostname"],
+        "domain": site["name"] if site else names["hostname"],
         "upstream": site["upstream"] if site else "",
     }
 
@@ -386,30 +517,44 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     """Once a publish ended, read again what it changed. Once its server
     applied what git holds, have each name lead where it is served, and ask
     again for each change that waited on that. The name it was to settle is
-    ``left`` where it was moved to since."""
+    ``left`` where it was moved to since. One its server has yet to apply
+    waits for that, however it ended, until git is read holding something else (``_settled``)."""
 
     if operation.completed_at is None:
         return {}
     names = named_by(operation)
     ask(reads=(ROUTE_KIND, SERVER_KIND))
     ask(reads=(REPOSITORY_KIND,), subject=names["repository"])
-    server = site_servers().get(names["server"])
-    if server is None or not status_of(operation).applied:
+    server, said = site_servers().get(names["server"]), status_of(operation)
+    if not said.applied:
+        if said.put_back or operation.state == OperationRequest.State.CANCELLED:
+            return {}
+        return {WAITS: "Waits for approval of its Caddyfile" if said.waits_for else "Waits for HQ to try again"}
+    if server is None:
         return {}
-    left = _moved_since(names, server)
-    named = _named(operation, {**names, "answer": "", "name": ""} if left else names, server)
-    _go_on(server)
-    return {"names": [str(each.pk) for each in named], "left": left}
+    # A change asked before names could change says none.
+    if renames := names.get("renames"):
+        follow(renames, names["hostname"])
+    moved = _moved_since(names, server)
+    named = _named(operation, {**names, **dict.fromkeys(moved, "")}, server)
+    _go_on(server, loaded=True)
+    return {"names": [str(each.pk) for each in named], "left": get_text_list([*moved.values()], "and")}
 
 
-def _moved_since(names: Mapping[str, str], server: SiteServer) -> str:
-    """Where the name a change was to settle leads, once that is not the
-    change's to touch: one it takes away leads to another server, or one it
+def _moved_since(names: Mapping[str, str], server: SiteServer) -> dict[str, str]:
+    """What a change was to settle that is not its to touch any more, each by
+    where its name leads: one it takes away leads to another server, or one it
     writes is neither where the change saw it nor where it is to be."""
 
-    found = resolves(names["hostname"], server)
-    its = (found.now,) if names["name"] else (names["led"], names["answer"] or found.was)
-    return "" if found.was in ("", *its) else found.was
+    renames, known = names.get("renames"), {}
+    if renames or not names["name"]:
+        found = resolves(names["hostname"], server)
+        known["answer"] = found.was, (names["led"], names["answer"] or found.was)
+    for leaves in ("name", "back"):
+        if names.get(leaves):
+            found = resolves(renames or names["hostname"], server)
+            known[leaves] = found.was, (found.now, names[leaves])
+    return {what: leads for what, (leads, its) in known.items() if leads not in ("", *its)}
 
 
 def _named(operation: OperationRequest, names: Mapping[str, str], server: SiteServer) -> list[OperationRequest]:
@@ -425,6 +570,8 @@ def _named(operation: OperationRequest, names: Mapping[str, str], server: SiteSe
     }
     if names["answer"]:
         writes[names["hostname"]] = names["answer"]
+    if back := names.get("back"):
+        writes[names["renames"]] = back
     acting, flow = acting_for(operation), Flow(WORKFLOW, names["hostname"])
     with own_operation(operation, operation=PUBLISH, principal=acting):
         save = partial(save_carried, principal=acting)
@@ -446,12 +593,12 @@ class ApproveCaddyfileCommand(OperationCommand):
     """A changed Caddyfile a server waits to load, by its content."""
 
     server: Annotated[
-        str, Field(max_length=100, title="Server"), Describe("The machine that waits, by its name in HQ.")
+        str, Field(max_length=100, title="Server"), Describe(api="The machine that waits, by its name in HQ.")
     ] = field(kw_only=True)
     caddyfile: Annotated[
         str,
         Field(pattern=r"^[0-9a-f]{40}$", title="Caddyfile"),
-        Describe("The Caddyfile you read, by its git blob."),
+        Describe(api="The Caddyfile you read, by its git blob."),
     ] = field(kw_only=True)
 
 
@@ -481,18 +628,27 @@ def _whole(work: OperationRequest, *, approved: str = "") -> tuple[Mapping[str, 
     return names, given, Flow(WORKFLOW, names["hostname"], carried(work.instance) if work.instance else None)
 
 
-def _go_on(server: SiteServer) -> bool:
-    """Ask again for each change of ``server`` that is unfinished, as who asked for it: whether there was any."""
+def _go_on(server: SiteServer, *, loaded: bool = False) -> bool:
+    """Ask again for each change of ``server`` that is unfinished, as who
+    asked for it, and, once it ``loaded`` its folder, for each load someone
+    asked that waits: whether there was any."""
 
     works = unfinished(server)
+    if loaded:
+        theirs = (each for each in waiting_on(server) if not is_hq(each.requested_actor, each.requested_interface))
+        works += tuple(each for each in theirs if each.instance is not None and each.instance.key == server.name)
     for work in works:
-        names, given, flow = _whole(work)
-        acting = acting_for(work)
-        with own_operation(work, operation=PUBLISH, principal=acting):
-            route = _route(names, acting, given["now"])
-        once = f"again:{work.pk}"
-        queue_carried(route, OperationRequest.Action.PUBLISH, asked=work, once=once, carries={**given}, flow=flow)
+        carry_on(work, _again)
     return bool(works)
+
+
+def _again(work: OperationRequest) -> dict[str, str]:
+    names, given, flow = _whole(work)
+    acting, once = acting_for(work), f"again:{work.pk}"
+    with own_operation(work, operation=PUBLISH, principal=acting):
+        route = _route(names, acting, given["now"])
+    again = queue_carried(route, OperationRequest.Action.PUBLISH, asked=work, once=once, carries={**given}, flow=flow)
+    return {"again": str(again.pk)}
 
 
 def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
@@ -504,9 +660,22 @@ def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
     if not {REPOSITORY_KIND, SERVER_KIND}.intersection(kinds):
         return
     for server in site_servers().values():
+        _settled(server)
         behind = Behind.of(server)
         if behind.due and not _go_on(server):
             _bring(behind, principal)
+        elif server.answers and server.caddy is not None and server.caddy.installed == server.files:
+            _go_on(server, loaded=True)
+
+
+def _settled(server: SiteServer) -> None:
+    """End the wait of each change git was read since holding something else for."""
+
+    for work in waiting_on(server):
+        key, now = work.instance.key if work.instance is not None else "", (work.input or {}).get("now")
+        read = work.completed_at and server.files_at and server.files_at > work.completed_at
+        if read and key != server.name and server.site(key) != now:
+            go_on(work, {REFUSED: "Git holds something else for it."})
 
 
 def _bring(behind: Behind, principal: Principal) -> None:
@@ -553,7 +722,7 @@ class LoadSitesCommand(OperationCommand):
     """A server to bring to what its folder in git holds."""
 
     server: Annotated[
-        str, Field(max_length=100, title="Server"), Describe("The machine that loads it, by its name in HQ.")
+        str, Field(max_length=100, title="Server"), Describe(api="The machine that loads it, by its name in HQ.")
     ] = field(kw_only=True)
 
 
@@ -583,12 +752,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             subject_resource="services",
             label="Publish a site",
             verb="Publish",
-            variants=((CHANGE, "Change"), (UNDO, "Undo"), (AGAIN, "Publish again"), (RETRY, "Change and try again")),
+            variants=((CHANGE, EDIT), (UNDO, "Undo"), (AGAIN, "Publish again"), (RETRY, f"{EDIT} and try again")),
             wants="publish a site",
             execution_notes=(
                 "Change the name's one line in the server's file, commit it, open a pull request and merge it at once.",
                 "Have the server load it and ask each of its sites. One that stops answering puts the change back.",
                 "Write its name in AdGuard Home once it answers, where HQ writes names in its domain.",
+                "Take the name it gives up out of AdGuard Home, where HQ keeps it and it leads to that server.",
                 "Wait for an operator to approve the server's Caddyfile where that changed too.",
                 "Say in the change the address it is to have, and the one it moves from.",
                 "Undo sends the lines as they were.",

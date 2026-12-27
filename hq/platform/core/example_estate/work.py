@@ -78,6 +78,7 @@ from hq.platform.core.audit import stamped
 from hq.platform.core.models import ReleaseSnapshot
 
 from . import doors, events, rehearsals
+from .docker import HOST_NETWORK, HOST_NETWORK_PORT
 from .names import (
     APPLY_REVISION,
     BUILT,
@@ -308,7 +309,7 @@ def repositories():
             }
         if name == APPS:
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
-            record["compose_images"] = [_built()]
+            record["compose_images"] = [_service(BUILT, build=True), DNS_SERVER]
             record["updater"] = UPDATER
             record["caddy_folders"] = [*CADDY_FOLDERS]
             # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
@@ -1163,11 +1164,15 @@ def landed(each: dict, sha: str, subject: str, *apps: str) -> dict:
     return {"head": {"sha": sha}, "history": [_landed(sha, subject, each["head"]["sha"], *apps), *each["history"]]}
 
 
-def _built() -> dict:
-    """The service of the apps repository whose image its host builds."""
+def _service(name: str, **said: Any) -> dict[str, Any]:
+    """One app's service as the apps repository's Compose file declares it: the image its host runs, and what is ``said``."""
 
-    image = next(image for name, _port, image in CONTAINERS if name == BUILT)
-    return {"path": f"compose/{BUILT}/compose.yaml", "service": BUILT, "image": image, "build": True}
+    image = next(image for each, _port, image in CONTAINERS if each == name)
+    return {"path": f"compose/{name}/compose.yaml", "service": name, "image": image, **said}
+
+
+# The app on its machine's network, whose port nothing but its own health check says.
+DNS_SERVER = _service(HOST_NETWORK, health=f"http://127.0.0.1:{HOST_NETWORK_PORT}")
 
 
 def _states(record: dict, newer: dict[str, str]) -> dict:
@@ -1177,7 +1182,8 @@ def _states(record: dict, newer: dict[str, str]) -> dict:
         **record,
         "compose": [*kept, f"compose/{UNMATCHED_APP}/docker-compose.yml"],
         "compose_images": [
-            _built(),
+            _service(BUILT, build=True),
+            DNS_SERVER,
             {
                 "path": f"compose/{MERGED_APP}/compose.yaml",
                 "service": MERGED_APP,

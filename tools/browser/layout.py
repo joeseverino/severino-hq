@@ -225,12 +225,3 @@ class LayoutBrowserTests(BrowserGate):
         self.open_every_disclosure(name)
         self.page.evaluate(SETTLE)
         self.assertEqual(self.table_defects_at_every_width(), {})
-
-    def card_rows(self, cards):
-        """The cards of one dashboard grid, grouped by the row they sit on."""
-        rows: dict[int, list[dict]] = {}
-        for box in self.page.locator(self.css(cards)).evaluate_all(
-            "elements => elements.map(e => { const r = e.getBoundingClientRect(); return {top: r.top, left: r.left}; })"
-        ):
-            rows.setdefault(round(box["top"]), []).append(box)
-        return list(rows.values())

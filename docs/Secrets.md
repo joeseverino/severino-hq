@@ -201,7 +201,7 @@ the lock the launcher holds shared while it copies them, taken before the
 first write.
 
 A changed application environment is followed by a new web container, which
-takes over from the one that serves once it is healthy
+takes over from the one that serves once it is healthy and has visited its pages
 ([Handing over](Deployment.md#handing-over)). Where none does, HQ goes on as it
 was. That restart is owed from before the file is written until HQ is healthy
 on it. The renderer keeps `web-restart-pending.json` on
@@ -210,6 +210,11 @@ the tmpfs, naming the environment by salted digest.
 Each run pays an owed restart, whether the render succeeded, failed or found
 the vault unchanged, and only onto the file the mark names. A run that fails as
 `web_unhealthy` keeps failing that way, hourly, until HQ serves on it.
+
+A changed connections document restarts the event listener, which reads it as
+it starts. The restart is queued before the document takes its place, while the
+renderer holds the lock the listener's start waits for, so no run ends with the
+document changed and the restart unasked.
 
 An unchanged vault is not re-read item by item. The renderer keeps a root-only
 state file on the tmpfs with the vault's content version and a salted digest of

@@ -45,6 +45,11 @@ class InstalledPageTests(test_rendered.RenderedPageTests):
     def expects(self, route):
         return _mounted(route) and super().expects(route)
 
+    def derived(self):
+        """The host's own crawl runs the host's."""
+
+        return set()
+
     def crawl(self, refused, asked=None):
         """Each page of the extension's that no menu lists also names the page it opens from."""
 

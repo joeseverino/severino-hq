@@ -13,18 +13,19 @@ from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare, managing_everything, operator
 
 from .. import restore
-from ..app_update_open import FIX
+from ..app_update_open import FIX, fixes_due
 from ..app_updates import app_updates, update_state
 from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..dashboard import readable_queue
 from ..decisions import decision
 from ..github_estate_testing import check_runs
+from ..instance_rows import REFUSED, THEN
 from ..instances import instances
 from ..machines import Machine
 from ..report_testing import bridged
-from ..resource_operations import REFUSED, THEN
 from ..roles import Role, assign
+from ..work_runs import CANCEL, call_work
 from . import test_app_update_approval as approval
 from .inventory_records import a_sweep
 from .procedures import Supply
@@ -177,6 +178,16 @@ class ProposedFixTests(TestCase):
         self.assertFalse([press for press in decision(row)["actions"] if press.capability])
 
     def test_what_ends_the_press_merges_nothing_then_or_later_and_its_step_says_why(self):
+        def closed():
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER)
+            fixes_due()
+
+        def cancelled():
+            sent = {"operation_id": str(self.proposals().get().pk)}
+            self.assertTrue(
+                enveloped(run_capability(CANCEL, sent, principal=PERSON, idempotency_key="example-cancel"))["ok"]
+            )
+
         def failing():
             self.read(check_runs(scan="failure"))
 
@@ -185,6 +196,9 @@ class ProposedFixTests(TestCase):
             self.read(PASSED)
 
         def another_commit():
+            self.read(PASSED, head="d" * 40)
+            opened = pull(moves=()) | {"branch": PROPOSED, "head": "d" * 40, "check_runs": PASSED}
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened])
             self.read(PASSED, head="d" * 40)
 
         def another_file():
@@ -196,6 +210,8 @@ class ProposedFixTests(TestCase):
             self.read(PASSED)
 
         for ended, step, said in (
+            (closed, "", ""),
+            (cancelled, "", ""),
             (failing, "Checks", "scan"),
             (restored_from_a_backup, "Approve", restore.RESTORED),
             (may_no_longer_run_its_playbook, "Approve", ""),
@@ -205,13 +221,18 @@ class ProposedFixTests(TestCase):
             with self.subTest(ended.__name__), transaction.atomic():
                 self.propose()
                 self.opened()
+                self.read(check_runs(scan=""))
+                self.assertTrue(call_work(self.proposals().get()).standing.live)
                 ended()
 
+                work = call_work(self.proposals().get())
+                self.assertEqual((work.standing.state, work.cancelled), ("failed", ended is cancelled), work.said)
                 self.assertFalse(self.merges().exists())
-                self.assertEqual(self.step("Approve").standing.state, "failed")
-                self.assertEqual(self.step(step).standing.state, "failed")
-                self.assertIn(said, self.step(step).line)
-                if ended is failing:
+                if step:
+                    self.assertEqual(self.step("Approve").standing.state, "failed")
+                    self.assertEqual(self.step(step).standing.state, "failed")
+                    self.assertIn(said, self.step(step).line)
+                if ended in (cancelled, failing):
                     # A later pass is not what the press approved.
                     self.read(PASSED)
                     self.assertFalse(self.merges().exists())

@@ -282,7 +282,6 @@ def _ability_nodes(graph: IntegrationGraph) -> dict[str, tuple[TopologyNode, ...
             kind="ability",
             label=ability.label,
             subtitle=spec.label,
-            detail=ability.summary,
             url=_focus_url(node_id),
             actions=(read_link("focus", "Show links", _focus_url(node_id)),),
             presses=(Press(ability.capability, name="command"),) if ability.capability else (),
@@ -533,7 +532,6 @@ def _resource_nodes(resources, principal: Principal) -> dict[str, TopologyNode]:
             applied=resource.applied,
             reason=str((resource.conditions or [{}])[0].get("reason", "")).strip(),
             managed=resource.enabled,
-            on_demand=bool((resource.spec or {}).get("on_demand")),
             unconfirmed_fields=_unconfirmed(resource, provider),
             actions=open_link(node_name(node), resource.get_absolute_url()),
             presses=(

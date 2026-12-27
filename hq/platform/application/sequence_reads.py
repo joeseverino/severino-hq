@@ -5,35 +5,51 @@ answer the API, MCP and each page that draws a workflow share."""
 
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
+from django.db.models import BooleanField, ExpressionWrapper, Q
+from django.utils import timezone
 from pydantic import Field
 
+from hq.domains.control_plane.models import ApprovalState, WorkflowEnd, WorkflowInstance
+from hq.domains.jobs.models import JobState
+
 from . import run_reads
+from .answer_fields import PageUrl
+from .answers.managed import AskedAt
 from .answers.page import ResourceCollection
 from .asks import StandingAnswer
 from .call_envelope import InstanceName
-from .describe import Describe
+from .describe import Describe, listed
 from .held_answer import HELD
-from .instance_rows import by_id, named_to, newest, open_row, way
-from .integration_specs import DetailRead, ListRead, Named, ResourceSpec
-from .projection import page_of, projected, projection_scope
+from .instance_rows import asker, by_id, named_to, newest, newest_named, open_row, rows, told, way
+from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, Named, ResourceSpec
+from .labels import say
+from .projection import iso, page_of, projected, projection_scope
+from .quoted import Quoted
 from .record_errors import RecordNotFound
-from .resources import BoundedQuery
+from .resources import BoundedQuery, HeldText
 from .security import Capability, Principal
-from .sequence_steps import Sequence
+from .sequence_steps import Sequence, Step
 from .sequences import SequenceSpec, declared, named
+from .tone import Toned
+from .ui import ended
+from .work_runs import NEEDS_YOU
+lazy from .capabilities import command_spec
 lazy from .dashboard import readable_queue
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import WorkflowInstance
-
     from .findings.told import Told
 
-# The resource that reads one workflow instance, and the field an answer names one by.
+# The resource that reads one workflow instance, the one that lists them, and the field an answer names one by.
 SEQUENCES = "sequences"
+INSTANCES = "workflow_runs"
+# The state of one that has not ended, and the column that puts it first, as its index holds it.
+OPEN = "open"
+_IS_OPEN: Final = ExpressionWrapper(Q(ended_at__isnull=True), output_field=BooleanField())
 NAMES_ITS_INSTANCE = "instance"
 
 
@@ -144,6 +160,98 @@ class Addressed:
         return bool(self.way.steps) and (self.item is not None or moving)
 
 
+class InstanceItem(TypedDict):
+    """One time through a workflow, as Runs lists it."""
+
+    id: Annotated[str, Describe(f"Its id, which `{SEQUENCES}` reads its steps by.")]
+    url: PageUrl
+    title: Annotated[str, Describe("What it is of.")]
+    state: Annotated[str, Describe(ended(f"`{OPEN}`, or how it ended: {listed(WorkflowEnd)}"))]
+    state_label: Annotated[str, Describe("`state` as its row says it, an open one's by the step it stands at.")]
+    tone: Annotated[str, Describe("The tone `state_label` is drawn in.")]
+    step: Annotated[str, Describe("The step it stands at, or stopped at; empty once every step is done.")]
+    asked_by: Annotated[str, Describe("Who first asked in it; empty where HQ alone has.")]
+    opened_at: AskedAt
+    ended_at: Annotated[str | None, Describe("When it ended; null while it is open.")]
+    duration_seconds: Annotated[float | None, Describe("How long it ran, in seconds; null while it is open.")]
+
+
+def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | None = None) -> Toned:
+    """How a way stands, as its page's badge and its row on Runs say it: as
+    ``row`` ended, else by the step it stands at."""
+
+    at, yours, ended_as = way.at, way.yours, row.ended_as if row is not None else None
+    if ended_as and ended_as != WorkflowEnd.DONE:
+        return WorkflowEnd(ended_as)
+    if at is None or ended_as:
+        return NEEDS_YOU if any(step.standing.mark is NEEDS_YOU for step in way.steps) else WorkflowEnd.DONE
+    if (mark := at.standing.mark) is not None:
+        return mark
+    step = spec.declared(yours) if yours is not None else None
+    approves = step is not None and step.takes and command_spec(step.takes).approves
+    return ApprovalState.PENDING if yours is not None and (yours.held or approves) else JobState.QUEUED
+
+
+def _item(row: WorkflowInstance, reader: Principal) -> InstanceItem:
+    spec = named(row.workflow)
+    if spec is None or (said := way(spec, row, reader)) is None:
+        raise RecordNotFound(NO_WAY)
+    word = state_word(spec, said, row)
+    return {
+        "id": str(row.pk),
+        "url": spec.url(row),
+        "title": Quoted(said.about),
+        "state": row.ended_as or OPEN,
+        "state_label": str(word.label),
+        "tone": str(word.tone),
+        "step": said.at.title if said.at is not None else "",
+        "asked_by": asker(row, reader),
+        "opened_at": iso(row.opened_at) or "",
+        "ended_at": iso(row.ended_at),
+        "duration_seconds": (row.ended_at - row.opened_at).total_seconds() if row.ended_at else None,
+    }
+
+
+def list_instances(*, principal: Principal, query: str = "", limit: int = 50) -> ResourceCollection:
+    """Each time through a workflow ``principal`` may be told of (``instance_rows.told``)."""
+
+    with projection_scope():
+        item = partial(_item, reader=principal)
+        found = rows().filter(told(principal), workflow__in=[spec.name for spec in declared()]).annotate(open=_IS_OPEN)
+        if query:
+            # What an open one is called is read live, never stored.
+            live = [row.pk for row in found.filter(ended_at=None) if query.casefold() in item(row)["title"].casefold()]
+            found = found.filter(Q(title__icontains=query) | Q(pk__in=live))
+        return page_of(found, limit, each=item)
+
+
+def get_instance(instance_id: str, *, principal: Principal) -> InstanceItem:
+    """One of them by its id, as the list says it."""
+
+    if (row := by_id(instance_id)) is None:
+        raise RecordNotFound(NO_WAY)
+    return _item(row, principal)
+
+
+class InstanceQuery(BoundedQuery):
+    query: HeldText = ""
+
+
+def _open_first() -> tuple[str, ...]:
+    """One still open leads those that ended, however long ago it opened."""
+
+    now, ids = timezone.now(), []
+    for ago, ends in (
+        (5, {}),
+        (1, {"ended_at": now, "ended_as": WorkflowEnd.DONE}),
+        (3, {"ended_at": now, "ended_as": WorkflowEnd.DONE}),
+    ):
+        work = run_reads.applied(f"example-{ago}", "web", [])
+        WorkflowInstance.objects.filter(operations=work).update(opened_at=now - timedelta(hours=ago), **ends)
+        ids.append(str(work.instance_id))
+    return tuple(ids)
+
+
 class SequenceQuery(BoundedQuery):
     all: bool = Field(
         default=False,
@@ -165,10 +273,16 @@ def list_sequences(*, principal: Principal, limit: int = 50, all: bool = False) 
         ]
         # A time through whose subject has gone on to another still waits while its row does.
         behind = rows.keys() - {each.name for each in found} - {None}
+        last = newest_named(behind)
+
+        def stored(name: str, live: bool) -> WorkflowInstance | None:
+            row = last.get(name) if name in behind else _stored(name, live)
+            return None if live and row is not None and row.ended_at is not None else row
+
         for name in sorted(behind):
             # One whose row they may read and whose way they may not.
             with suppress(RecordNotFound):
-                found.append(addressed(name, principal))
+                found.append(_named(name, None, principal, stored, rows.get))
         return page_of([each for each in found if all or each.current], limit, each=_said)
 
 
@@ -186,16 +300,52 @@ def addressed(address: str, reader: Principal) -> Addressed:
     filed under, open or the last that ended, or one instance by its id."""
 
     row = by_id(address)
-    name, _, own = (address if row is None else row.name).partition(":")
-    drawn = partial(_row, reader)
+    return _named(address if row is None else row.name, row, reader, _stored, partial(_row, reader))
+
+
+def _stored(name: str, live: bool) -> WorkflowInstance | None:
+    """The instance named ``name``, the open one alone where ``live``."""
+
+    workflow, _, key = name.partition(":")
+    return (open_row if live else newest)(workflow, key)
+
+
+def _named(
+    address: str,
+    row: WorkflowInstance | None,
+    reader: Principal,
+    stored: Callable[[str, bool], WorkflowInstance | None],
+    drawn: Callable[[str], Told | None],
+) -> Addressed:
+    """What ``address``, a workflow's name and a key, names, or ``row`` where
+    its id did: one instance or each of a list's, by how ``stored`` reads them
+    and ``drawn`` their rows on Needs you."""
+
+    name, _, own = address.partition(":")
     if (spec := named(name)) is not None:
         if row is None or row.ended_at is None:
-            if (found := spec.subject_of(own, reader)) is not None:
-                return _of_subject(spec, *found, partial(open_row, spec.name), drawn, reader)
-            row = newest(spec.name, own)
+            found = spec.subject_of(own, reader)
+            filed = spec.instance(*found) if found is not None else own
+            # A key its own work alone is filed under (``filed_as``) names that work once it ended too.
+            row = stored(f"{spec.name}:{filed}", found is not None and filed == found[0])
+            if found is not None and (row is None or row.ended_at is None):
+                return _of_subject(spec, *found, lambda _filed: row, drawn, reader)
         if row is not None and (told := way(spec, row, reader)) is not None:
+            told = replace(told, steps=tuple(_naming_the_next(spec, step, reader) for step in told.steps))
             return Addressed(spec, row.key, told, row, drawn(row.name))
     raise RecordNotFound(NO_WAY)
+
+
+def _naming_the_next(spec: SequenceSpec[Any], step: Step, reader: Principal) -> Step:
+    """``step``, naming the workflow that replaced it by the title its page has now."""
+
+    if not (key := step.replaced_by):
+        return step
+    row = by_id(key) or _stored(key, live=False)
+    found = way(spec, row, reader) if row is not None else None
+    if found is None:
+        return replace(step, standing=replace(step.standing, note="", url=""))
+    return replace(step, standing=replace(step.standing, note=say(t"Replaced by {Quoted(found.about)}")))
 
 
 # What a name that no instance has, and one its reader may not read, are both answered.
@@ -290,6 +440,38 @@ def resources() -> tuple[ResourceSpec, ...]:
             listing=ListRead(list_sequences, SequenceQuery, item=InstanceAnswer),
             detail=DetailRead(get_sequence, example="certificate_renewal:wildcard-example-com"),
             identifier="key",
+            pass_principal=True,
+        ),
+        ResourceSpec(
+            INSTANCES,
+            "Workflow runs",
+            f"Each time through a workflow, open or ended, as Runs lists it. `{SEQUENCES}` reads one whole by its id, "
+            "and `work` lists every job and operation behind them.",
+            Capability.READ,
+            listing=ListRead(
+                list_instances,
+                InstanceQuery,
+                InstanceItem,
+                sorts=(
+                    ListSort("open", "Open first", ("-open", "-opened_at"), example=_open_first),
+                    ListSort("-open", "Open last", ("open", "-opened_at")),
+                    *ListSort.both("-opened_at", "Newest first", "Oldest first"),
+                ),
+                filters=(
+                    ListFilter(
+                        "state",
+                        "State",
+                        ((OPEN, "Open"), *WorkflowEnd.choices),
+                        narrows=lambda states: (
+                            Q(ended_as__in=states) | (Q(ended_at=None) if OPEN in states else Q(pk=None))
+                        ),
+                    ),
+                ),
+                counted=False,
+            ),
+            detail=DetailRead(get_instance),
+            identifier="id",
+            web_route="jobs:list",
             pass_principal=True,
         ),
     )

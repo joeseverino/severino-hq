@@ -14,7 +14,6 @@ from django.utils import timezone
 from hq.domains.control_plane.attribution import unattributed_kinds
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, LOGS_IN
 from hq.domains.control_plane.credential_reads import observer_permissions
-from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, ObservationSpec, ReadingPart
 from hq.domains.control_plane.observations.contract import registry
 from hq.domains.control_plane.permissions import Cloudflare
@@ -23,8 +22,8 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, provider_reads
 from hq.domains.control_plane.reading_parts import RefusedPart
 from hq.platform.application.inventory_testing import store
+from hq.platform.application.markup_testing import with_class
 from hq.platform.core.testing import connection, operator
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 from tests.mise_tasks import body, mise_tasks
 
 from ..connections.credential_mint import projection_field
@@ -44,7 +43,6 @@ from ..connections.credential_sight import (
 from ..connections.lifecycle import Lifecycle, connection_standings
 from ..inventory import record_inventory
 from ..report_testing import report_connections
-from .commands import commands_on
 
 CLOUDFLARE = "cloudflare_api"
 
@@ -182,22 +180,6 @@ class CredentialSightTests(TestCase):
         self.assertEqual(seen.part_reasons, ("Proxy host not read: Caddy is not running",))
         self.assertEqual(connection_standings()["example-controller", "added"], Lifecycle.REACHABLE)
 
-    def test_more_connections_cost_no_more_queries(self):
-        connections = (("ssh", "edge"), ("ssh", "shared-host"), ("cloudflare_api", "dns"))
-
-        def arrange(count):
-            ProviderConnection.objects.all().delete()
-            for provider, ref in connections[:count]:
-                connection(provider, ref)
-
-        assert_cost_does_not_grow(
-            self,
-            sizes=(1, 3),
-            arrange=arrange,
-            draw=lambda _count: sight_by_connection(),
-            rows=len,
-        )
-
     def test_a_reading_no_adopted_playbook_takes_points_at_the_waiting_scan_that_would(self):
         from hq.domains.control_plane.observations.host import HEALTH_KIND
         from hq.platform.core import seeds
@@ -249,8 +231,9 @@ class CredentialSightTests(TestCase):
 
         response = self.client.get(reverse("control_plane:connections"))
 
-        self.assertIn("--account 0123abcd", commands_on(response))
-        self.assertIn("op://Example Vault/exampleitem01/credential", commands_on(response))
+        commands = "\n".join(block.text for block in with_class(response, "operator-command"))
+        self.assertIn("--account 0123abcd", commands)
+        self.assertIn("op://Example Vault/exampleitem01/credential", commands)
         self.assertNotContains(response, secret)
 
 

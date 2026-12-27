@@ -46,7 +46,7 @@ from .facts import snapshots_of
 from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
 from .github_estate import check_state, check_step, repository_for
-from .instance_rows import Carried, Move, Place, Said, Weighed, carried
+from .instance_rows import Carried, Move, Place, Said, Weighed, carried, refusal
 from .labels import capfirst, dotted, lower_first, say
 from .projection import projected
 from .quoted import Quoted
@@ -66,7 +66,7 @@ lazy from .app_update_approval import (
     rows_naming,
 )
 lazy from .history import asked_by
-lazy from .resource_operations import OperationAsked, operation_asked, refusal
+lazy from .resource_operations import OperationAsked, operation_asked
 lazy from .work_runs import run_rows, standing_of
 
 if TYPE_CHECKING:

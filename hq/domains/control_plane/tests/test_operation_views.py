@@ -165,8 +165,8 @@ class PressTests(Estate):
         page = reverse("jobs:run", kwargs={"pk": run.pk})
 
         self.assertIn(page, {step.opens for step in chains_made(run)})
-        (acts_on,) = (fact for fact in self.client.get(page).context["view"].body()[0].body if fact.label == "Acts on")
-        self.assertEqual(acts_on.value.url, reverse("control_plane:detail", kwargs={"key": "example-web"}))
+        (acts_on,) = (fact for fact in self.client.get(page).context["view"].body()[1].body if fact.label == "Acts on")
+        self.assertEqual(acts_on.value.items[0].url, reverse("control_plane:detail", kwargs={"key": "example-web"}))
 
     def test_the_page_follows_the_read_and_then_offers_start(self):
         page = reverse("control_plane:detail", kwargs={"key": "example-web"})

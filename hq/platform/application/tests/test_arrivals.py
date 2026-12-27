@@ -1,6 +1,5 @@
 """HQ's record of which devices reached it: private, throttled, bounded."""
 
-import json
 from datetime import timedelta
 from unittest import mock
 
@@ -9,9 +8,8 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.observations import OBSERVATIONS
-from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.core.models import Arrival
 from hq.platform.core.sqlite import base as sqlite
 from hq.platform.core.testing import READER, declare, operator
 from hq.platform.core.tests.forwarding import arrived
@@ -54,9 +52,14 @@ def a_request(address=LAPTOP, method="post", **extra):
     )
 
 
+def a_source(source, **fields):
+    now = timezone.now()
+    held = {"channel": "tailnet", "first_seen": now, "last_seen": now, "window_start": now, "count": 40, **fields}
+    Arrival.objects.create(source=source, address=source, **held)
+
+
 def stored():
-    row = ProviderInventory.objects.filter(kind=ARRIVAL_KIND).first()
-    return row.records if row is not None else []
+    return list(Arrival.objects.all())
 
 
 def refusing_writes(execute, sql, params, many, context):
@@ -79,22 +82,18 @@ class ArrivalTests(TestCase):
     def test_an_arrival_names_the_device_and_how_it_came(self):
         arrivals.note(a_request())
 
-        (record,) = stored()
-        self.assertEqual(record["device"], "a-laptop")
-        self.assertEqual(record["address"], LAPTOP)
-        self.assertEqual(record["channel"], "tailnet")
-        self.assertEqual(record["carried"], "relayed")
-        self.assertEqual(record["forwarded_by"], PROXY)
-        self.assertEqual(record["count"], 1)
+        (row,) = stored()
+        self.assertEqual(
+            (row.source, row.address, row.channel, row.carried, row.forwarded_by, row.count),
+            ("a-laptop", LAPTOP, "tailnet", "relayed", PROXY, 1),
+        )
 
     def test_nothing_the_request_carried_beyond_the_source_is_kept(self):
         arrivals.note(a_request())
 
-        text = json.dumps(stored())
+        text = repr(Arrival.objects.values_list())
         for planted in ("planted-query", "private/path", "planted-agent", "planted-cookie", "planted-referer"):
             self.assertNotIn(planted, text)
-        fields = set(OBSERVATIONS[ARRIVAL_KIND].record.model_fields)
-        self.assertLessEqual(set(stored()[0]), fields)
 
     def test_a_source_is_written_at_most_once_per_interval(self):
         arrivals.note(a_request())
@@ -104,43 +103,24 @@ class ArrivalTests(TestCase):
                 arrivals.note(a_request())
         self.clock += 300
         arrivals.note(a_request())
-        self.assertEqual(stored()[0]["count"], 7)
+        self.assertEqual(stored()[0].count, 7)
 
-    def test_records_past_the_window_are_dropped_on_write_and_ignored_on_read(self):
-        old = (timezone.now() - arrivals.WINDOW - timedelta(days=1)).isoformat()
-        ProviderInventory.objects.create(
-            kind=ARRIVAL_KIND,
-            observed_at=timezone.now(),
-            records=[{"address": "100.64.0.99", "last_seen": old, "window_start": old, "count": 3}],
-        )
-        self.assertEqual(arrivals.arrivals(), {})
+    def test_a_source_past_the_window_is_dropped_on_write_and_ignored_on_read(self):
+        a_source("100.64.0.99", last_seen=timezone.now() - arrivals.WINDOW)
+        self.assertIsNone(arrivals.last_from("100.64.0.99"))
 
         arrivals.note(a_request())
 
-        self.assertEqual([record["address"] for record in stored()], [LAPTOP])
+        self.assertEqual([row.address for row in stored()], [LAPTOP])
 
     def test_the_count_restarts_with_a_new_window(self):
-        old = (timezone.now() - arrivals.WINDOW - timedelta(hours=1)).isoformat()
-        recent = timezone.now().isoformat()
-        ProviderInventory.objects.create(
-            kind=ARRIVAL_KIND,
-            observed_at=timezone.now(),
-            records=[
-                {
-                    "address": LAPTOP,
-                    "device": "a-laptop",
-                    "last_seen": recent,
-                    "window_start": old,
-                    "first_seen": old,
-                    "count": 40,
-                }
-            ],
-        )
+        old = timezone.now() - arrivals.WINDOW - timedelta(hours=1)
+        a_source("a-laptop", first_seen=old, window_start=old)
 
         arrivals.note(a_request())
 
-        self.assertEqual(stored()[0]["count"], 1)
-        self.assertEqual(stored()[0]["first_seen"], old)
+        (row,) = stored()
+        self.assertEqual((row.count, row.first_seen), (1, old))
 
     def test_at_most_max_sources_are_kept(self):
         with mock.patch.object(arrivals, "MAX_SOURCES", 2):
@@ -171,8 +151,7 @@ class ArrivalTests(TestCase):
         self.assertEqual(stored(), [])
         self.client.post(reverse("dashboard_glance"), **arrived(REMOTE_ADDR=PROXY, HTTP_X_FORWARDED_FOR=LAPTOP))
 
-        self.assertEqual(stored()[0]["device"], "a-laptop")
-        self.assertEqual(stored()[0]["count"], 2)
+        self.assertEqual([(row.source, row.count) for row in stored()], [("a-laptop", 2)])
 
     def test_the_machine_says_when_the_device_last_reached_hq(self):
         declare("a-laptop", "machine", {"name": "a-laptop", "addresses": [LAPTOP]})

@@ -74,6 +74,8 @@
    (`.toned`), and a choice that is a stand, not the neutral default, is
    edged in it too. */
 select.toned:not(.tone-neutral) { border-color: currentColor; }
+/* A value shown and never typed reads as text. */
+.field input:disabled { padding-inline: 0; border-color: transparent; background: none; color: inherit; opacity: 1; }
 /* Never shorter than a few lines, however little is in it (`field-sizing`). */
 .field textarea { resize: vertical; min-height: 80px; }
 /* A field shown only when another field's value calls for it: data-when names
@@ -122,6 +124,10 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .choice-card > input { grid-row: 1 / span 2; margin: var(--space-1) 0 0; }
 .field .choice-card > label { margin: 0; font-size: var(--text-md); cursor: pointer; }
 .choice-card-what { grid-column: 2; margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
+/* A box its list opens: drawn only while the option that asks for it is
+   chosen, read by the stylesheet so the form is right from its first frame. */
+.select-other { margin-block-start: var(--space-3); }
+select:not(:has(option[value="other"]:checked)) + .select-other { display: none; }
 /* A unit after its box (`SuffixedInput`), so a percentage never reads as a
    count. */
 .input-suffix { display: flex; align-items: center; gap: var(--space-2); }

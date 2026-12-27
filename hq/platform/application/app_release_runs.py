@@ -61,10 +61,11 @@ lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .github_estate import repositories, repository_for
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import handed, named_by
+lazy from .instance_rows import handed, named_by, refusal
 lazy from .projection import read_once
-lazy from .resource_operations import declare_one, queue_carried, refusal
+lazy from .resource_operations import declare_one, queue_carried
 lazy from .run_evidence import stated
+lazy from .run_outcome import HEARD_LATE
 lazy from .security import held_now
 lazy from .site import site_url
 lazy from .work_runs import run_url, standing as run_standing
@@ -243,6 +244,8 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
         return {}
     if outdated(asked):
         raise PolicyError(CHANGED)
+    if (run.result or {}).get(HEARD_LATE):
+        raise PolicyError("Its report came after HQ gave the run up.")
     revision = str(asked["parameters"][REVISION])
     return release_after(run, revision, once=f"release:{run.pk}", onto=revision)
 

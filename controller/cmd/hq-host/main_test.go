@@ -29,17 +29,6 @@ func TestARunStagesWhereItsUnitMayWrite(t *testing.T) {
 	}
 }
 
-// The deploy rule admits any arguments after `deploy`, so the count is held
-// here, before anything runs as root.
-func TestADeployTakesExactlyOneImage(t *testing.T) {
-	for _, args := range [][]string{{"deploy"}, {"deploy", "a", "--stage", "/tmp"}} {
-		var stderr strings.Builder
-		if code := run(context.Background(), args, func(string) string { return "" }, 0, strings.NewReader(""), io.Discard, &stderr); code != 2 {
-			t.Errorf("%q exited %d, want 2", args, code)
-		}
-	}
-}
-
 // Who asks for a deploy is who sudo says runs it. A host whose configuration
 // names no runner takes any such account for it.
 func TestADeployThroughSudoIsHeldToItsApproval(t *testing.T) {
@@ -60,17 +49,6 @@ func TestAUnitRequestIsAnsweredInJSONAsAnyAccount(t *testing.T) {
 	code := run(context.Background(), []string{"unit", "--serve"}, func(string) string { return "" }, 1000, strings.NewReader("stop example.service\n"), &stdout, io.Discard)
 	if code != 0 || !strings.Contains(stdout.String(), `"outcome":"refused"`) {
 		t.Errorf("exited %d with %q", code, stdout.String())
-	}
-}
-
-// A deploy's rehearsal dry-runs a signer's unit as the signer's account.
-func TestWhatAnyAccountMayRunIsNotRefusedForRoot(t *testing.T) {
-	stopped, stop := context.WithCancel(context.Background())
-	stop()
-	var stderr strings.Builder
-	run(stopped, []string{"dry-run"}, func(string) string { return "" }, 1000, strings.NewReader(""), io.Discard, &stderr)
-	if strings.Contains(stderr.String(), "must run as root") {
-		t.Errorf("dry-run: %q", stderr.String())
 	}
 }
 

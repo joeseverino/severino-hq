@@ -77,7 +77,7 @@ from .command_fields import Describe
 from .command_target import Addressed
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
-from .record_errors import HostRefusal, PolicyError, RecordNotFound, Refused
+from .record_errors import PolicyError, RecordNotFound, Refused
 from .security import Capability
 lazy from .action_links import Press
 lazy from .app_update_approval import applies_on, held_back, merge_fix, reaching, releasing
@@ -92,14 +92,12 @@ lazy from .containers.standard import STANDARD
 lazy from .dependency_updates import Branch, asked_at, last_run, opted_in, request_open
 lazy from .findings.model import matter_key
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import Carried, Move, named_by
+lazy from .instance_rows import REFUSED, WAITS, Carried, Move, go_on, named_by, refusal, waits
 lazy from .labels import dotted
 lazy from .resource_operations import (
-    REFUSED,
-    THEN,
     OperationAsked,
+    carry_on,
     declare_one,
-    refusal,
     request_step,
 )
 lazy from .standards import Standing as Met
@@ -304,11 +302,12 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented, current: _F
 
 
 def proposed(operation: OperationRequest) -> dict[str, Any]:
-    """Once a proposal ended, read its repository again, so its pull request and its checks are read."""
+    """Once a proposal ended, read its repository again, so its pull request and its checks
+    are read; one that opened it waits for those before its merge (``fixes_due``)."""
 
     if operation.completed_at is not None:
         ask(reads=REPOSITORY_KINDS, subject=named_by(operation).get("repository", ""))
-    return {}
+    return {WAITS: "Waits for its checks"} if operation.state == OperationRequest.State.SUCCEEDED else {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,27 +341,18 @@ def fixes_due() -> None:
     and ends it: only a new press carries the fix on."""
 
     for fix in _waiting():
-        try:
-            with transaction.atomic():
-                merge_fix(fix.asked, fix.head)
-        except HostRefusal as refused:
-            _refuse(fix, str(refused))
+        carry_on(fix.asked, partial(merge_fix, head=fix.head))
 
 
 def refuse_fixes(said: str) -> None:
     """Refuse the merge of every fix still waiting for its checks, in the words of ``said``."""
 
     for fix in _waiting():
-        _refuse(fix, said)
+        go_on(fix.asked, {REFUSED: said})
 
 
 def _waiting() -> list[Fix]:
-    return [fix for fix in map(fix_in, SEQUENCE.open().values()) if fix is not None and fix.refused is None]
-
-
-def _refuse(fix: Fix, said: str) -> None:
-    result = {**(fix.asked.result or {}), THEN: {REFUSED: said}}
-    OperationRequest.objects.filter(pk=fix.asked.pk).update(result=result)
+    return [fix for fix in map(fix_in, SEQUENCE.open().values()) if fix is not None and waits(fix.asked)]
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:

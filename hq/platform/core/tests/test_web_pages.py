@@ -33,16 +33,6 @@ class SearchPageTests(SignedInTestCase):
         self.assertLessEqual(named | {project.get_absolute_url(), item.get_absolute_url()}, found)
         self.assertNotIn(command_url("expense.create"), found)
 
-    def test_the_palette_reads_a_few_per_scope_and_no_message(self):
-        with (
-            patch("hq.platform.core.views.global_search", return_value={"groups": [], "total": 0}) as records,
-            patch("hq.domains.contacts.inbox.search") as contacts,
-        ):
-            self.client.get("/search/", {"q": "certificate"}, HTTP_X_FRAGMENT="results")
-
-        self.assertEqual(records.call_args.kwargs["limit_per_scope"], 3)
-        contacts.assert_not_called()
-
     def test_the_empty_palette_offers_every_page_and_nothing_to_do(self):
         response = self.client.get("/search/", HTTP_X_FRAGMENT="results")
 

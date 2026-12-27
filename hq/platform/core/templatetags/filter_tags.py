@@ -28,7 +28,7 @@ def filter_bar_frame(name: str, given: dict[str, Any]) -> dict[str, Any]:
     that sends it (Filter unless told, and Apply where it stands with choices
     that fold, so it never stands beside the Filters control that opens
     them), the way back to everything when it
-    narrows, its count and what it holds back, and its ``data-`` attributes."""
+    narrows, its count, the link to the rest, and its ``data-`` attributes."""
 
     filtered = bool(given.get("filtered"))
     if filtered and not given.get("clear"):
@@ -37,13 +37,10 @@ def filter_bar_frame(name: str, given: dict[str, Any]) -> dict[str, Any]:
     counted = shown not in (None, "")
     if counted != (total not in (None, "")):
         raise template.TemplateSyntaxError(f"{name} takes shown= and total= together")
-    held = tuple(given.get("held") or ())
     # An empty list says so in its own place, and a whole one is what its page
     # already counts, so only a count of part of the list, or of a list
     # something narrows, is said.
-    counted = counted and bool(total) and (shown != total or filtered or bool(held))
-    if held and not given.get("more"):
-        raise template.TemplateSyntaxError(f"{name} held= is given more=, the page that shows what it holds back")
+    counted = counted and bool(total) and (shown != total or filtered)
     return {
         "classes": " ".join(("filter-bar", given.get("css") or "")).strip(),
         "action": given.get("action") or "",
@@ -52,8 +49,7 @@ def filter_bar_frame(name: str, given: dict[str, Any]) -> dict[str, Any]:
         "clear": given.get("clear") if filtered else "",
         "shown": f"{shown:,}" if counted else "",
         "total": f"{total:,}" if counted else "",
-        "held": held,
-        "more": given.get("more") if held else "",
+        "more": given.get("more") if counted and shown != total else "",
         "named": given.get("id") or "",
         "search": given.get("search") or "",
         "query": given.get("query") or "",
@@ -95,10 +91,9 @@ FILTER_BAR = Part(
     control is never cut beside it and the two never part.
 
     The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none or
-    where nothing narrows or is held back and every one shows. Then
-    comes what the page holds back without being asked (`held=`, each part counted, as the map's main
-    lanes hold back its context), and the one link that shows it (`more=`). Last are the page's own facts about what shows (`{%
-    summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never
+    where nothing narrows and every one shows. Then, while some are left out, comes the one link that
+    shows every one (`more=`), as the map's main lanes leave out its context. Last are the page's own
+    facts about what shows (`{% summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never
     the sentence. A list's table toolbar is the same bar, its count its pager's. A state no control
     holds is the bar's `keep=`, the query's other fields as the view hands them, each sent again while
     it has a value. The search takes the line's room; every other control is as wide as what it says,
@@ -123,8 +118,7 @@ FILTER_BAR = Part(
         "css": Option(about="The classes of where it stands."),
         "shown": Option(default=None, about="How many it shows, of `total`."),
         "total": Option(default=None, about="How many there are."),
-        "held": Option(about="What the page holds back, each counted."),
-        "more": Option(about="The page that shows what it holds back."),
+        "more": Option(about="The page that shows every one, linked while some are left out."),
         "id": Option(about="Its name, where a page draws two whose choices send the same names."),
         "keep": Option(about="The query's other fields, each sent again as it stands."),
     },

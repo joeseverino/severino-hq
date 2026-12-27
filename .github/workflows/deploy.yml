@@ -31,8 +31,10 @@ name: Deploy
 #
 # Only a dispatch starts it. Any branch's workflow can name the self-hosted
 # runner, so what keeps a release behind its approval is root on the host:
-# hq-host deploys for the runner only on GitHub's signed word that this
-# workflow on main asks (controller/host/approval.go).
+# hq-host deploys for the runner only where GitHub signs that this workflow on
+# main asks and GitHub's record of the run says a person approved it for
+# production (controller/host/approval.go). A re-run of the failed jobs alone
+# asks nobody, so it deploys nothing: re-run all of them, or start a new run.
 on:
   workflow_dispatch:
     inputs:
@@ -157,9 +159,9 @@ jobs:
   # The half of a release's rehearsal that needs no approval (Rehearse,
   # controller/host/rehearse.go): root's installed hq-host verifies the
   # signature itself, and runs the image only in containers with no network, on
-  # a copy it removes. It holds no id-token, which root would take for the
-  # approval, no environment and no key of HQ's app, and shares no concurrency
-  # group with Deploy, so it never cancels one that was approved.
+  # a copy it removes. It holds no id-token, which root would take for a run
+  # that asks to deploy, no environment and no key of HQ's app, and shares no
+  # concurrency group with Deploy, so it never cancels one that was approved.
   rehearse:
     name: Rehearse
     needs: resolve
@@ -285,9 +287,10 @@ jobs:
       # Only to pull the image: the token is handed to root for that and kept
       # nowhere on this machine.
       packages: read
-      # So GitHub states to root that this approved job asks. No other job on
-      # the runner may hold it, since root takes it for the approval. It signs
-      # as this workflow, whose signature root takes on no image.
+      # So GitHub states to root which run asks, whose approval root then
+      # reads. No other job on the runner may hold it, since root would deploy
+      # for that job once the run is approved. It signs as this workflow, whose
+      # signature root takes on no image.
       id-token: write
     # Kept when the step fails, so Report can say whether the release stands.
     outputs:

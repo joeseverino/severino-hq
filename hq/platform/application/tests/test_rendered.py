@@ -13,14 +13,21 @@ twice, a place for each link and control that names one, and no em dash or count
 draws as nothing. No answer, a fragment's included, writes a style: HQ's policy takes one only from
 a sheet of its own origin.
 
+Drawing them runs every derivation the host declares, each refused a table it did not name
+(``SEVERINO_STRICT_READS``), and each answer is stored, read back equal and held until the clock it
+read would move it.
+
 A viewer then opens each address that crawl asked, and each their own pages
 link to: every one answers, if only to refuse them, and every link they are drawn opens.
 """
 
 import logging
+import pickle
 import re
-from collections import deque
+import sys
+from collections import Counter, deque
 from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import is_dataclass
 from html.parser import HTMLParser
 from unittest import mock
@@ -28,19 +35,23 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import caches
 from django.http import HttpResponse
 from django.template import VariableDoesNotExist
 from django.test import Client, TestCase, override_settings, tag
-from django.urls import resolve
+from django.urls import resolve, reverse
+from django.utils import timezone
 from django.views.generic.base import TemplateResponseMixin
 
 from hq.platform.api.testing import ContractClient
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
-from hq.platform.core import revisions, seeds
+from hq.platform.core import derived_cache, revisions, seeds
 from hq.platform.core.example_estate.agents import example_viewer
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import SignedInTestCase
 
+from .. import answer_clock, automation_sources, derivations, derived_store, expiry, moments
+from ..projection import projection_scope
 from ..record_pages import RecordListMixin, RecordPageMixin
 from ..routes import routed
 from .addresses import address
@@ -328,6 +339,47 @@ class Crawl:
         return True
 
 
+# What reads the clock for a derivation, and holds its answer to the moment it read.
+_CLOCK_PRIMITIVES = frozenset(
+    each.__file__ for each in (answer_clock, derivations, derived_store, derived_cache, moments, expiry)
+)
+
+
+@contextmanager
+def _answers_held(problems: list[str]) -> Iterator[Counter[str]]:
+    """How many times each derivation runs in the block, begun with nothing
+    stored; one whose answer is not read back as it was, or that reads the
+    clock past the primitives, so that nothing says when it lapses, is added to ``problems``."""
+
+    now, pickled, host = timezone.now, derived_store.pickled, str(settings.BASE_DIR / "hq")
+    found: set[str] = set()
+
+    def read():
+        caller = sys._getframe(1)
+        while caller.f_code.co_filename == timezone.__file__:
+            caller = caller.f_back
+        where, frame = caller.f_code.co_filename, answer_clock.FRAME.get()
+        # A test's clock stands in for the cache's, which stamps what it stores.
+        ours = where.startswith(host) and not where.endswith("testing.py")
+        if frame is not None and ours and where not in _CLOCK_PRIMITIVES:
+            found.add(f"{where.removeprefix(host)}:{caller.f_lineno} reads the clock itself inside {frame.name}")
+        return now()
+
+    def kept(value):
+        if (stored := pickled(value)) is None or pickle.loads(stored) != value:
+            found.add(f"a derived {type(value).__qualname__} is not read back as it was: {value!r:.200}")
+        return stored
+
+    caches[derived_cache.CACHE_ALIAS].clear()
+    with (
+        mock.patch.object(timezone, "now", read),
+        mock.patch.object(derived_store, "pickled", kept),
+        derivations.counting() as (ran, _served),
+    ):
+        yield ran
+    problems.extend(sorted(found))
+
+
 # The machine API configured, so the guide to adding an agent is drawn whole.
 @tag("walk")
 @override_settings(OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE)
@@ -349,6 +401,19 @@ class RenderedPageTests(Crawl, SignedInTestCase):
 
         return _draws_records(route.view)
 
+    def derived(self) -> set[str]:
+        """Every derivation the crawl must run: each the host declares, less
+        those it declares as it meets a provider or a rule, which learn what they read."""
+
+        return {
+            name
+            for name, declared in derivations.DERIVATIONS.items()
+            if self.seed
+            and declared.compute.__module__.startswith("hq.")
+            and not declared.learns
+            and not name.startswith("test.")
+        }
+
     def test_every_page_keeps_the_rules(self):
         problems: list[str] = []
         crawled: dict[str, _Page] = {}
@@ -358,8 +423,14 @@ class RenderedPageTests(Crawl, SignedInTestCase):
         self.addCleanup(lookups.setLevel, lookups.level)
         lookups.setLevel(logging.DEBUG)
         asked: set[str] = set()
-        for path, page in self.crawl(problems, asked):
-            crawled[path] = page
+        with _answers_held(problems) as ran:
+            crawled.update(self.crawl(problems, asked))
+            # Two answers no page asks: the count a page polls, and the held runs a waiting playbook scan ends.
+            self.client.get(reverse("action_item_count"))
+            with projection_scope():
+                automation_sources._ends()
+        self.assertEqual(self.derived() - ran.keys(), set(), "no page asks these derivations")
+        for path, page in crawled.items():
             text = " ".join(" ".join(page.text).split())
             if page.h1 != 1:
                 problems.append(f"{path}: {page.h1} h1 elements")
@@ -397,6 +468,12 @@ class RenderedPageTests(Crawl, SignedInTestCase):
         reached = {resolve(path).view_name for path in crawled}
         self.assertEqual({route.name for route in routed() if self.expects(route)} - reached, set())
         if self.seed:
+            # The layout gate and dev:look read each page a demo names, one no list links to included.
+            problems.extend(
+                f"{address}: a demo names it, and it answered {answered}"
+                for address in seeds.demo_pages()
+                if address not in asked and (answered := self.client.get(address).status_code) != 200
+            )
             self.client.force_login(example_viewer())
             problems.extend(f"as a viewer, {each}" for each in self.failing(asked))
         self.assertEqual([*problems, *sorted(missing)], [])

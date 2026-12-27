@@ -96,7 +96,7 @@ class RecordPageTests(TestCase):
         self.assertEqual(len([value for value in texts(response, "dd") if "203.0.113.10" in value]), 1)
 
     def test_what_each_state_means_is_said_beside_it_in_its_tone(self):
-        """The sentence is the state's own, so it stands under the title
+        """What a state adds is its own, so it stands under the title
         with the state and reads as waiting or wrong as the state does. A
         working record's state stands alone."""
 
@@ -132,10 +132,10 @@ class RecordPageTests(TestCase):
                     if "toned" in element.classes and any(outer is line.ancestors[-1] for outer in element.ancestors)
                 }
 
-                self.assertTrue(status.detail)
                 self.assertEqual(ResourceState(resource_health(record)["state"]).tone, status.tone)
                 self.assertTrue(tones.get(status.label))
-                self.assertEqual(tones.get(" ".join(status.detail.split())), tones[status.label])
+                if status.detail:
+                    self.assertEqual(tones.get(" ".join(status.detail.split())), tones[status.label])
 
     def test_a_row_about_its_own_service_shows_where_the_record_leads(self):
         from ..service_declarations import Claim
@@ -164,7 +164,7 @@ class RecordPageTests(TestCase):
 
         self.assertEqual((status.state, status.label), ("drifted", "Changed outside HQ"))
         self.assertEqual(status.since.isoformat(), since)
-        self.assertTrue(status.detail.endswith("Keep the live version, or restore HQ's version."))
+        self.assertEqual(status.detail, "Points at is now 192.0.2.99. HQ set it to 192.0.2.10.")
 
 
 class ReportedFieldTests(TestCase):

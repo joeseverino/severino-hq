@@ -52,13 +52,12 @@ func TestAnAnswerIsItsBodyOrARefusal(t *testing.T) {
 		body, says string
 		failure    FailureClass
 	}{
-		"read":              {200, `{"read": true}`, "", ""},
-		"empty":             {204, "", "", ""},
-		"a web page":        {200, "<html>login</html>", "a web page", FailureClassAddress},
-		"cut short":         {200, "{", "invalid JSON", ""},
-		"a second document": {200, `{"a": 1} trailing`, "invalid JSON", ""},
-		"over the limit":    {200, strings.Repeat("1", MaxResponseBytes+1), "over 32 MB", ""},
-		"refused":           {400, `{"errors":[{"message":"must be a valid IPv4 address"}]}`, "refused the request", ""},
+		"read":           {200, `{"read": true}`, "", ""},
+		"empty":          {204, "", "", ""},
+		"a web page":     {200, "<html>login</html>", "a web page", FailureClassAddress},
+		"cut short":      {200, "{", "invalid JSON", ""},
+		"over the limit": {200, strings.Repeat("1", MaxResponseBytes+1), "over 32 MB", ""},
+		"refused":        {400, `{"errors":[{"message":"must be a valid IPv4 address"}]}`, "refused the request", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

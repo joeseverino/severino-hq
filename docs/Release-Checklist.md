@@ -5,9 +5,11 @@ only by a merged pull request.
 
 ## 1. Before pushing
 
-- [ ] `mise run check` passes.
-- [ ] A change to templates or CSS passes `mise run browser` and has been
-      walked in a real browser through the workflow it serves.
+- [ ] `mise run fast` passes on the branch's tip, with the tests the change
+      touches (`mise run test <labels>`). GitHub runs the whole-tree suites on
+      the pushed branch.
+- [ ] A change to templates or CSS has been walked in a real browser through
+      the workflow it serves.
 - [ ] A changed route, capability, SDK export or connection shape has its
       derived files regenerated: `mise run fix`.
 - [ ] A new constraint on a table that holds rows has passed

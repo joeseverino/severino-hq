@@ -2,31 +2,29 @@
 
 The one reading HQ takes of real traffic rather than of an API: which device or
 address reached HQ, how (the tailnet leg, the proxy that forwarded it), when it
-last did, and how many requests in the current window. The record schema
-(``control_plane.observations.hq.ArrivalRecord``) admits nothing else: no path,
-query, header value, body or user agent.
+last did, and how many requests in the current window (``core.Arrival``).
+It is no part of what the estate is derived from, so a request moves no answer.
 """
 
 import logging
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from time import monotonic
-from typing import Any
 
 from django.conf import settings
+from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.hq import ARRIVAL_KIND, ArrivalRecord
+from hq.platform.core.models import Arrival
 from hq.platform.core.write_bounds import Bound
 lazy from hq.platform.core.network import client_ip
 
-from .answer_clock import reached
+from .projection import projected
 from .reach import NETWORKS, network_of
 lazy from . import tailnet
-lazy from .facts import last_held, stored_snapshot
-lazy from .inventory import record_inventory
-lazy from .moments import moment
+lazy from .answers.machine import ArrivalPart
 lazy from .request.channel import forwarding_of
 
 logger = logging.getLogger(__name__)
@@ -38,7 +36,7 @@ MAX_SOURCES = 64
 
 ARRIVALS = Bound(
     "arrivals",
-    f"one stored reading of at most {MAX_SOURCES} sources, each written at most once an interval",
+    f"one row for each of at most {MAX_SOURCES} sources, each written at most once an interval",
 )
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
@@ -49,7 +47,7 @@ class _Pending:
     # When this process last wrote the source, and requests counted since.
     written: float | None = None
     count: int = 0
-    arrival: dict[str, Any] | None = None
+    arrival: Arrival | None = None
 
 
 _pending: dict[str, _Pending] = {}
@@ -109,7 +107,7 @@ def _trim() -> None:
             _pending.pop(stale, None)
 
 
-def _due(every: int) -> list[tuple[dict[str, Any], int]]:
+def _due(every: int) -> list[tuple[Arrival, int]]:
     """Each counted source not written within ``every``, marked written now."""
 
     now = monotonic()
@@ -132,54 +130,44 @@ def forget() -> None:
         _pending.clear()
 
 
-def _write(due: list[tuple[dict[str, Any], int]]) -> None:
-    """Merge each ``(arrival, count)`` into the stored reading, in one write."""
-
-    if not due:
-        return
+def _write(due: list[tuple[Arrival, int]]) -> None:
+    """Store each ``(arrival, count)`` over its source's row, and drop every
+    row past the window or the newest ``MAX_SOURCES``."""
 
     now = timezone.now()
-    stored = stored_snapshot(ARRIVAL_KIND)
-    kept = {
-        _key(item): item
-        for item in (stored.records if stored is not None else ())
-        if isinstance(item, dict) and _current(moment(item.get("last_seen")))
-    }
-    for fresh, count in due:
-        key = _key(fresh)
-        previous = kept.get(key) or {}
-        restart = not _current(moment(previous.get("window_start")))
-        kept[key] = {
-            **fresh,
-            "first_seen": previous.get("first_seen") or now.isoformat(),
-            "last_seen": now.isoformat(),
-            "window_start": now.isoformat() if restart else previous["window_start"],
-            "count": count + (0 if restart else int(previous.get("count") or 0)),
-        }
-    newest = sorted(kept.values(), key=lambda item: item["last_seen"], reverse=True)
-    record_inventory({ARRIVAL_KIND: {"ok": True, "records": newest[:MAX_SOURCES]}})
+    # Under the write lock from the start, so no count another process adds is lost.
+    with transaction.atomic():
+        kept = Arrival.objects.in_bulk([fresh.source for fresh, _count in due])
+        rows: dict[str, Arrival] = {}
+        for fresh, count in due:
+            last = rows.get(fresh.source) or kept.get(fresh.source)
+            fresh.first_seen, fresh.last_seen = last.first_seen if last else now, now
+            fresh.window_start, fresh.count = now, count
+            if last is not None and last.window_start > now - WINDOW:
+                fresh.window_start, fresh.count = last.window_start, last.count + count
+            rows[fresh.source] = fresh
+        Arrival.objects.bulk_create(
+            rows.values(), update_conflicts=True, unique_fields=["source"], update_fields=_WRITTEN
+        )
+        newest = Arrival.objects.order_by("-last_seen").values("pk")[:MAX_SOURCES]
+        Arrival.objects.filter(Q(last_seen__lte=now - WINDOW) | ~Q(pk__in=newest)).delete()
 
 
-def _arrival(request, address: str) -> dict[str, Any]:
+_WRITTEN = [field.name for field in Arrival._meta.concrete_fields if not field.primary_key]
+
+
+def _arrival(request, address: str) -> Arrival:
     """What identifies the source and how it arrived; nothing else."""
 
     device = tailnet.device_at(address)
     forwarding = forwarding_of(request)
-    return {
-        "address": address,
-        "device": device.key if device is not None else "",
-        "channel": forwarding.channel.id,
-        "carried": device.peer_path if device is not None else "",
-        "forwarded_by": forwarding.peer if forwarding.trusted else "",
-    }
-
-
-def _key(item: dict[str, Any]) -> str:
-    return str(item.get("device") or item.get("address") or "")
-
-
-def _current(seen: datetime | None) -> bool:
-    return seen is not None and not reached(seen + WINDOW)
+    return Arrival(
+        source=device.key if device is not None else address,
+        address=address,
+        channel=forwarding.channel.id,
+        carried=device.peer_path if device is not None else "",
+        forwarded_by=forwarding.peer if forwarding.trusted else "",
+    )
 
 
 # ----- Reading it back -----------------------------------------------------------
@@ -196,42 +184,24 @@ _CHANNELS = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class Arrival:
-    """The last time one source reached HQ, and how."""
+def last_from(source: str) -> ArrivalPart | None:
+    """The last request that came to HQ from ``source`` within the window, and how."""
 
-    address: str
-    device: str
-    channel: str
-    carried: str
-    forwarded_by: str
-    last_seen: datetime
-    count: int
-
-    @property
-    def how(self) -> str:
-        way = _CARRIED.get(self.carried) or _CHANNELS.get(self.channel, "from an address HQ cannot place")
-
-        # A proxy on HQ's own machine is how every request arrives.
-        if not self.forwarded_by or network_of(self.forwarded_by) == "loopback":
-            return way
-        return f"{way}, through the proxy at {self.forwarded_by}"
+    found = _current().get(source)
+    return {"last_seen": found.last_seen.isoformat(), "how": _how(found)} if found is not None else None
 
 
-def arrivals() -> dict[str, Arrival]:
-    """Each current arrival by its device's key, else its address."""
+@projected
+def _current() -> dict[str, Arrival]:
+    """Each arrival within the window by its source, read once for every machine a list shows."""
 
-    found: dict[str, Arrival] = {}
-    for _snapshot, item in last_held(ArrivalRecord):
-        if item.last_seen is None or not _current(item.last_seen):
-            continue
-        found[item.device or item.address] = Arrival(
-            address=item.address,
-            device=item.device,
-            channel=item.channel,
-            carried=item.carried,
-            forwarded_by=item.forwarded_by,
-            last_seen=item.last_seen,
-            count=item.count,
-        )
-    return found
+    return {each.source: each for each in Arrival.objects.filter(last_seen__gt=timezone.now() - WINDOW)}
+
+
+def _how(arrival: Arrival) -> str:
+    way = _CARRIED.get(arrival.carried) or _CHANNELS.get(arrival.channel, "from an address HQ cannot place")
+
+    # A proxy on HQ's own machine is how every request arrives.
+    if not arrival.forwarded_by or network_of(arrival.forwarded_by) == "loopback":
+        return way
+    return f"{way}, through the proxy at {arrival.forwarded_by}"

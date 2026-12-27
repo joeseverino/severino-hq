@@ -5,7 +5,7 @@ run ends, a request is decided or a report is stored. An open instance's
 steps are read live (``SequenceSpec.live``); an ended one's are the row's, and
 what a reader may see of either is decided as they read (``way``)."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
@@ -13,13 +13,16 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from django.db.models import F, Prefetch, Q, QuerySet
+from django.db.models import Exists, F, OuterRef, Prefetch, Q, QuerySet, Subquery
+from django.utils import timezone
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
     ApprovalRequest,
+    ApprovalState,
     OperationRequest,
+    WorkflowEnd,
     WorkflowInstance,
 )
 from hq.domains.jobs.models import JobState
@@ -30,7 +33,7 @@ from .asks import DONE, FAILED, IDLE, Standing, decided, declared_word
 from .card_items import Answer
 from .display_words import Code
 from .entity_links import EntityLink, declared_link
-from .labels import as_opening, dotted, say
+from .labels import Listed, as_opening, dotted, say
 from .projection import projected, projection_scope
 from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
@@ -130,11 +133,26 @@ class Move(_Stored):
 
 
 class Place(_Stored):
-    """One thing an instance acts on, by the page that is its own."""
+    """One thing an instance acts on or weighs, by the page that is its own,
+    and what stands beside it on its line."""
 
     name: str
     url: str = ""
     detail: str = ""
+    beside: tuple[Place, ...] = ()
+
+    @classmethod
+    def of(cls, line: Any) -> Place:
+        one, *beside = line if isinstance(line, Listed) else (line,)
+        rest = tuple(map(cls.of, beside))
+        if isinstance(one, EntityLink):
+            return cls(name=one.label, url=one.url, detail=one.detail, beside=rest)
+        return cls(name=str(Cell.saying(one).text), beside=rest)
+
+    @property
+    def line(self) -> Any:
+        one = replace(declared_link(self.name, self.url), detail=self.detail) if self.url else self.name
+        return dotted(one, *(each.line for each in self.beside)) if self.beside else one
 
 
 class Weighed(_Stored):
@@ -151,23 +169,14 @@ class Weighed(_Stored):
 
     @classmethod
     def of(cls, label: str, answer: Answer) -> Weighed:
-        each = [
-            Place(name=one.label, url=one.url, detail=one.detail)
-            if isinstance(one, EntityLink)
-            else Place(name=str(Cell.saying(one).text))
-            for one in answer.each
-        ]
         said, tone = words_and_tone(as_opening(answer.lead))
         because = str(dotted(*answer.worded))
-        return cls(label=label, said=said, tone=str(tone), because=because, each=tuple(each))
+        return cls(label=label, said=said, tone=str(tone), because=because, each=tuple(map(Place.of, answer.each)))
 
     @property
     def answer(self) -> Answer:
         lead = Phrase(self.said, self.tone, as_written=True)
-        each = (
-            replace(declared_link(one.name, one.url), detail=one.detail) if one.url else one.name for one in self.each
-        )
-        return Answer(lead, (self.because,), each=tuple(each))
+        return Answer(lead, (self.because,), each=tuple(one.line for one in self.each))
 
 
 class Carried(_Stored):
@@ -207,6 +216,67 @@ def handed(work: OperationRequest) -> Mapping[str, str | list[str]]:
     return carried(work.instance).hands.get(str(work.pk), {}) if work.instance is not None else {}
 
 
+# The key of an operation's result saying what HQ does after it: what it
+# queued, else why it refused to (``REFUSED``), else what it waits for before
+# it goes on (``WAITS``), which whatever is filed next in its workflow ends.
+THEN = "then"
+REFUSED = "refused"
+WAITS = "waits"
+# Set beside a refusal where its asker called off what was to follow.
+CALLED_OFF = "called_off"
+
+
+def go_on(work: OperationRequest, said: Mapping[str, Any]) -> None:
+    """Keep on ``work``, which ended or begins, what HQ does after it, as ``said``."""
+
+    work.result = {**(work.result or {}), THEN: dict(said)}
+    OperationRequest.objects.filter(pk=work.pk).update(result=work.result)
+
+
+def _then(work: OperationRequest | None, key: str) -> Any:
+    then = (work.result or {}).get(THEN) if work is not None else None
+    return then.get(key) if isinstance(then, dict) else None
+
+
+def refusal(work: OperationRequest | None) -> Standing | None:
+    """How what follows ``work`` stands where HQ refused to queue it: failed,
+    in the refusal's words, or called off; None where it did not."""
+
+    said = str(_then(work, REFUSED) or "")
+    return Standing(FAILED, said, word=JobState.CANCELLED if _then(work, CALLED_OFF) else "Refused") if said else None
+
+
+def filed_after(work: OperationRequest) -> QuerySet[OperationRequest]:
+    """What was filed under the workflow and key of ``work`` since it was asked, the first first."""
+
+    row = work.instance
+    if row is None:
+        return OperationRequest.objects.none()
+    at = {"instance__workflow": row.workflow, "instance__key": row.key}
+    return OperationRequest.objects.filter(**at, created_at__gt=work.created_at).order_by("created_at", "pk")
+
+
+def taken_on(work: OperationRequest) -> OperationRequest | None:
+    """The operation that ended the wait of ``work``, whoever asked it; None while it waits, or never did."""
+
+    return filed_after(work).first() if _then(work, WAITS) else None
+
+
+def waiting(among: QuerySet[OperationRequest]) -> QuerySet[OperationRequest]:
+    """Those of ``among`` that wait to go on (``waits``), in one query however many ever did."""
+
+    at = {each: OuterRef(each) for each in ("instance__workflow", "instance__key")}
+    later = OperationRequest.objects.filter(**at, created_at__gt=OuterRef("created_at"))
+    return among.filter(~Exists(later), **{f"result__{THEN}__has_key": WAITS})
+
+
+def waits(work: OperationRequest) -> str:
+    """What ``work``, which ended, waits for before HQ goes on from it, "" for nothing."""
+
+    said = str(_then(work, WAITS) or "")
+    return said if said and not filed_after(work).exists() else ""
+
+
 def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
     return _STEPS.validate_python(row.steps)
 
@@ -222,7 +292,9 @@ def rows() -> QuerySet[WorkflowInstance]:
 def recent_rows() -> tuple[WorkflowInstance, ...]:
     """Each instance that is open or ended today or the day before, oldest first, in one read for every asker."""
 
-    return tuple(rows().filter(Q(ended_at=None) | Q(ended_at__gte=as_yesterday_began())))
+    # Found by their end and sorted here: SQLite, asked to sort them, reads every instance by when it opened.
+    found = rows().filter(Q(ended_at=None) | Q(ended_at__gte=as_yesterday_began())).order_by()
+    return tuple(sorted(found, key=lambda row: (row.opened_at, row.pk)))
 
 
 @projected
@@ -236,12 +308,23 @@ def open_rows() -> Mapping[str, Mapping[str, WorkflowInstance]]:
     return found
 
 
+# The order that puts the one standing under a key first: the open one, else the last that ended.
+_STANDING = (F("ended_at").desc(nulls_first=True), "-opened_at")
+
+
 def newest(workflow: str, key: str) -> WorkflowInstance | None:
     """The instance under ``key`` that is open, else the last that ended; None for none."""
 
-    return (
-        rows().filter(workflow=workflow, key=key).order_by(F("ended_at").desc(nulls_first=True), "-opened_at").first()
-    )
+    return rows().filter(workflow=workflow, key=key).order_by(*_STANDING).first()
+
+
+def newest_named(names: Set[str]) -> Mapping[str, WorkflowInstance]:
+    """What ``newest`` answers for each of ``names`` (``<workflow>:<key>``) that has one, in one read of them all."""
+
+    own = WorkflowInstance.objects.filter(workflow=OuterRef("workflow"), key=OuterRef("key")).order_by(*_STANDING)
+    workflows, keys = ({name.partition(":")[at] for name in names} for at in (0, 2))
+    found = rows().filter(workflow__in=workflows, key__in=keys, pk=Subquery(own.values("pk")[:1]))
+    return {row.name: row for row in found if row.name in names}
 
 
 def open_row(workflow: str, key: str) -> WorkflowInstance | None:
@@ -288,10 +371,23 @@ def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> 
 
 def may_read(row: WorkflowInstance, reader: Principal | None) -> bool:
     """Whether ``reader`` may be told of ``row`` at all: a run in it is every
-    reader's, and one that holds only requests is told to those who may read
-    one of them, and to HQ itself, None, never."""
+    reader's, one that holds only requests is told to those who may read one
+    of them, one whose work was all pruned to those who read every held
+    request, and to HQ itself, None, only the first."""
 
-    return bool(row.runs) or any(reads(str(held.pk), reader) for held in row.requests)
+    if row.runs or reader is None:
+        return bool(row.runs)
+    return any(reads(str(held.pk), reader) for held in row.requests) if row.requests else reads_every_hold(reader)
+
+
+def told(reader: Principal) -> Q:
+    """``may_read`` as the condition a list keeps the instances ``reader`` may be told of by."""
+
+    if reads_every_hold(reader):
+        return Q()
+    runs = OperationRequest.objects.exclude(instance=None)
+    asked = ApprovalRequest.objects.filter(**askers.asked_as(reader)).exclude(instance=None)
+    return Q(pk__in=runs.values("instance")) | Q(pk__in=asked.values("instance"))
 
 
 def reads(held: str, reader: Principal | None) -> bool:
@@ -359,12 +455,14 @@ def _failures(step: Step, runs: tuple[OperationRequest, ...]) -> tuple[str, ...]
         return ()
     if not earlier:
         return ()
-    now, does = as_of(OPERATION_LAPSE, earlier), _does(runs[at])
-    failed = (run for run in earlier if _does(run) == does and seen_state(run, now) in (JobState.FAILED, JobState.LOST))
+    now, did = as_of(OPERATION_LAPSE, earlier), does(runs[at])
+    failed = (run for run in earlier if does(run) == did and seen_state(run, now) in (JobState.FAILED, JobState.LOST))
     return tuple(str(run.pk) for run in failed)
 
 
-def _does(run: OperationRequest) -> tuple[Any, ...]:
+def does(run: OperationRequest) -> tuple[Any, ...]:
+    """What ``run`` does and to what, the same for a run that tries it again."""
+
     return run.action, run.resource_id, CHECK in (run.input or {})
 
 
@@ -420,6 +518,22 @@ def _stopped(sequence: Sequence) -> bool:
     return at is not None and at.standing.state == FAILED and sequence.next is None and not sequence.live
 
 
+def _ended_as(sequence: Sequence) -> WorkflowEnd:
+    """How ``sequence``, which nothing moves now, ended: by the step it stands at."""
+
+    if (at := sequence.at) is None:
+        return WorkflowEnd.DONE
+    match at.standing.mark:
+        case ApprovalState.STALE:
+            return WorkflowEnd.SUPERSEDED
+        case JobState.LOST:
+            return WorkflowEnd.LOST
+        case JobState.CANCELLED | ApprovalState():
+            return WorkflowEnd.CANCELLED
+        case _:
+            return WorkflowEnd.FAILED
+
+
 def work_ended(row: WorkflowInstance, steps: tuple[Step, ...]) -> datetime | None:
     """When ``row``, none of whose work is ``unended``, ended standing at
     ``steps``: its last work, its last request or the last of its steps (a
@@ -450,16 +564,29 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
         serialized(partial(_end, some))
 
 
-def close_replaced(row: WorkflowInstance) -> None:
-    """End ``row`` where it stands failed, as its subject goes through its
-    workflow again under another key: nothing settles it from then on, and
-    only until then does its subject say its steps."""
+def replacing(row: WorkflowInstance, url: str) -> Callable[[], None] | None:
+    """What ends ``row``, None for nothing, as its subject goes through its workflow again under
+    another key at ``url``: where it stands failed, else, while nothing in it acted,
+    superseded at the step it had reached. A request that waited
+    there is stale once it ends (``held_answer.stands``); what acted ends as its work does."""
 
     with projection_scope(apart=True):
         row, spec = rows().get(pk=row.pk), named(row.workflow)
-        said = spec.live(row) if spec is not None and row.ended_at is None and not _waited_on(row) else None
-    if said is not None and _stopped(said):
-        _end([(row, said)])
+        if spec is None or row.ended_at is not None:
+            return None
+        way = spec.live(row)
+    if (at := way.at) is None:
+        return None
+    if not _stopped(way):
+        if any(CHECK not in (run.input or {}) for run in row.runs):
+            return None
+        now = timezone.now()
+        stands = Standing(FAILED, since=now, word=ApprovalState.STALE, url=url, ended=now)
+        left = replace(at, standing=stands, held="", approval="", parts=())
+        way = replace(way, steps=(*way.steps[: way.steps.index(at)], left))
+    elif unended(row):
+        return None
+    return partial(_end, [(row, way)])
 
 
 def reopen(work: OperationRequest) -> None:
@@ -468,14 +595,17 @@ def reopen(work: OperationRequest) -> None:
 
     row = work.instance
     if row is not None and open_row(row.workflow, row.key) is None:
-        WorkflowInstance.objects.filter(pk=row.pk).update(ended_at=None, steps=[])
+        WorkflowInstance.objects.filter(pk=row.pk).update(ended_at=None, ended_as=None, steps=[])
 
 
 def _end(closing: Iterable[tuple[WorkflowInstance, Sequence]]) -> None:
     for row, sequence in closing:
         said = [Said.of(step).model_dump(mode="json", exclude_defaults=True) for step in sequence.steps]
         WorkflowInstance.objects.filter(pk=row.pk, ended_at=None).update(
-            title=sequence.about, steps=said, ended_at=work_ended(row, sequence.steps) or row.opened_at
+            title=sequence.about,
+            steps=said,
+            ended_at=work_ended(row, sequence.steps) or row.opened_at,
+            ended_as=_ended_as(sequence),
         )
 
 

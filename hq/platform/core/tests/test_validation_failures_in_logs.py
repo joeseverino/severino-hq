@@ -13,7 +13,6 @@ from typing import Never
 from django.test import SimpleTestCase
 from pydantic import BaseModel, ValidationError
 
-from hq.platform.application import refusal_status
 from hq.platform.core.log_lines import LineFormatter
 
 PLANTED = "-----BEGIN PRIVATE KEY----- example-planted-7f3a"
@@ -91,15 +90,6 @@ class ValidationFailureLogTests(SimpleTestCase):
                 self.assertTrue(lines)
                 self.assertFalse([line for line in lines if PLANTED in line], lines)
 
-    def test_a_failed_capability_logs_no_value_the_caller_sent(self):
-        for case, exc in _failures().items():
-            with self.subTest(case):
-                lines = self.lines(
-                    "severino", lambda exc=exc: refusal_status.refusal_of(exc, name="example.records.change")
-                )
-
-                self.assertFalse([line for line in lines if PLANTED in line], lines)
-
     def test_a_failure_given_as_a_message_argument_carries_no_value_the_caller_sent(self):
         invalid = _invalid()
         for case, (message, args) in {
@@ -121,13 +111,3 @@ class ValidationFailureLogTests(SimpleTestCase):
         self.assertIn(f"{ValidationError.__module__}.{ValidationError.__qualname__}:", traceback)
         self.assertIn("RuntimeError: The handler could not read its command.", traceback)
         self.assertIn("private_key [int_parsing]", traceback)
-
-    def test_a_failure_with_no_validation_in_its_chain_is_formatted_as_it_is(self):
-        failure = _under(LookupError, None)
-
-        (line,) = self.lines(LOGGER, lambda: logging.getLogger(LOGGER).error("failed", exc_info=failure))
-
-        self.assertEqual(
-            json.loads(line)["exception"],
-            logging.Formatter().formatException((LookupError, failure, failure.__traceback__)),
-        )

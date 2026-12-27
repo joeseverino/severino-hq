@@ -314,7 +314,9 @@ Moment = Annotated[
 
 # A delete's confirmation: the identifier of what it deletes, sent again, so
 # no caller deletes a record it named only once. ``confirm`` checks it.
-type Confirm = Annotated[str, Describe("The identifier of the record to delete, entered again to confirm.")]
+type Confirm = Annotated[
+    str, Describe("Its identifier again.", api="The one of the record to delete, sent twice to confirm.")
+]
 
 # A record's one-line summary, which a person may leave empty. Several
 # extensions' records carry one, so the composed API document says it once.

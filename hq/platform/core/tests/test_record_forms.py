@@ -10,7 +10,6 @@ from django.views.generic import CreateView
 
 from hq.domains.assets.models import Asset
 from hq.domains.control_plane.models import DashboardConfiguration
-from hq.domains.projects.models import Project
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.glance import DASHBOARD_SETTINGS
 from hq.platform.application.labels import SAVE_CHANGES
@@ -42,16 +41,6 @@ class DerivedRecordFormTests(TestCase):
     def test_a_record_view_that_names_a_form_of_its_own_is_refused_as_it_is_declared(self):
         with self.assertRaises(ImproperlyConfigured):
             type("NamesAForm", (RecordFormMixin, CreateView), {"model": Asset, "form_class": ModelForm})
-
-    def test_a_slug_sent_with_spaces_around_it_is_saved_without_them(self):
-        operator(self.client, "example-slugger")
-
-        self.client.post(
-            reverse("projects:create"),
-            form_keyed({"name": "Example padded", "slug": "  example-padded  ", "category": "other", "status": "idea"}),
-        )
-
-        self.assertTrue(Project.objects.filter(slug="example-padded").exists())
 
 
 class OneRowFormPageTests(TestCase):

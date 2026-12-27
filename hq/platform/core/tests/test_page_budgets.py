@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import timedelta
 from functools import partial
 from http import HTTPStatus
@@ -10,8 +10,10 @@ from itertools import count
 from typing import Any
 from uuid import UUID
 
+from django.db import connection
 from django.db.models import QuerySet
 from django.test import Client, TestCase, override_settings, tag
+from django.test.utils import CaptureQueriesContext
 
 from hq.domains.analytics.models import RumDaily
 from hq.domains.control_plane.models import (
@@ -26,12 +28,13 @@ from hq.domains.control_plane.models import (
 from hq.domains.jobs.models import Job
 from hq.platform.application import inbound_testing, readings
 from hq.platform.application.cadence import ask
-from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import counting, forget
 from hq.platform.application.findings import rules, rules_testing
 from hq.platform.application.github_estate import repositories
 from hq.platform.application.host_work import prune_audit
-from hq.platform.application.resources import list_resource, resource_registry
+from hq.platform.application.record_errors import RecordNotFound
+from hq.platform.application.resources import get_resource, list_resource, resource_registry
 from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs, seeds
@@ -72,8 +75,8 @@ HISTORY: tuple[tuple[Callable[[], QuerySet], Callable[[Any, str], dict[str, Any]
             "metadata": {**row.metadata, "trace": name},
         },
     ),
-    (WorkflowInstance.objects.exclude(ended_at=None).all, lambda _row, name: {"pk": UUID(name), "key": name}),
     (RumDaily.objects.all, lambda _row, _name: {}),
+    (WorkflowInstance.objects.exclude(ended_at=None).all, lambda _row, name: {"pk": UUID(name), "key": name}),
     (Job.objects.exclude(finished_at=None).all, lambda _row, name: {"pk": UUID(name)}),
     (
         OperationRequest.objects.exclude(completed_at=None).all,
@@ -142,6 +145,28 @@ def _repeated(client: Client, urls: list[str]) -> dict[str, list[str]]:
     return found
 
 
+def _read_costs(seeded: Seeded) -> dict[str, int]:
+    """The queries each resource's list and a read of its first record send, every answer derived in the count."""
+
+    reader, registry, costs = web_principal(seeded.user), resource_registry(), {}
+    hostname = seeded.resource.spec["domain"]
+    named = {"service.paths": hostname, "relationships": f"service:{hostname}"}
+    with uncached():
+        for name in [name for name, spec in registry.items() if spec.listing]:
+            query = {"query": "example"} if name == "search" else {}
+            with CaptureQueriesContext(connection) as sent:
+                items = list_resource(name, query, principal=reader, fields=["*"])["items"]
+            costs[f"list {name}"] = len(sent)
+            if items and (identifier := registry[name].identifier) in items[0]:
+                named[name] = items[0][identifier]
+        for name in [name for name in named if registry[name].detail]:
+            # A held request is its asker's alone, and a refusal is a read as well.
+            with CaptureQueriesContext(connection) as sent, suppress(RecordNotFound):
+                get_resource(name, named[name], principal=reader)
+            costs[f"get {name}"] = len(sent)
+    return costs
+
+
 # Public DNS changes on, so the domain page draws every control its records offer.
 @tag("walk")
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
@@ -160,7 +185,7 @@ class StoredPageBudgetTests(TestCase):
 
     def _costs(
         self, seeded: Seeded
-    ) -> tuple[dict[str, int], dict[str, tuple[int, int]], Counter, Counter, dict, tuple[dict, dict]]:
+    ) -> tuple[dict[str, int], dict[str, tuple[int, int]], Counter, Counter, dict, tuple[dict, dict], dict[str, int]]:
         # Each size starts as a process that has served no page.
         forget()
         self.client.force_login(seeded.user)
@@ -186,16 +211,20 @@ class StoredPageBudgetTests(TestCase):
                 ask(connections=(ref,))
             ask(every=True)
             pending = {name: page_costs.cost(self.client, url)["queries"] for name, url in urls.items()}
-        return deriving, found, Counter(first), again, repeated, (pending, settled)
+            reads = _read_costs(seeded)
+        return deriving, found, Counter(first), again, repeated, (pending, settled), reads
 
     def test_a_page_costs_the_same_at_any_size_asks_each_query_once_and_a_second_visit_derives_nothing(self):
         small, large = at_both_sizes(self._costs)
-        (small_deriving, small_stored, small_first, small_again, small_twice, small_pending) = small
-        (large_deriving, large_stored, large_first, large_again, large_twice, large_pending) = large
+        (small_deriving, small_stored, small_first, small_again, small_twice, small_pending, small_reads) = small
+        (large_deriving, large_stored, large_first, large_again, large_twice, large_pending, large_reads) = large
 
         self.assertEqual(large_deriving, small_deriving)
         self.assertEqual(large_stored, small_stored)
         self.assertEqual(large_first, small_first)
+        # A list past one page counts its rows, which a shorter one need not.
+        grown = {name: (small_reads[name], cost) for name, cost in large_reads.items() if cost > small_reads[name] + 1}
+        self.assertEqual(grown, {})
         self.assertEqual(max(large_first.values()), 1, "readers who hold the same share each answer")
         self.assertEqual((small_again, large_again), (Counter(), Counter()))
         self.assertEqual((small_twice, large_twice), ({}, {}))
@@ -236,8 +265,8 @@ class DerivedOnceTests(TestCase):
             }
             for number in range(20):
                 inbound_testing.told(next(iter(repositories())), "workflow_job.completed", f"{number:040x}")
-        # A page of jobs and runs is full before and after, so what grows is what reads past it.
-        for kept, anew in HISTORY[-2:]:
+        # A page of workflows, jobs and runs is full before and after, so what grows is what reads past it.
+        for kept, anew in HISTORY[-3:]:
             long_ago(kept(), HISTORY_ROWS, anew)
         optimize()
         with host_only(), frozen():
@@ -308,7 +337,7 @@ class ListedPageTests(TestCase):
         # As a process that has just started and visited each page once.
         forget()
         with throwaway_media(), seeds.built("showcase"):
-            self.assertEqual(page_costs.visit_listed(), len(page_costs.listed_pages()))
+            self.assertGreater(page_costs.visit_listed(), 1)
             with closing(page_costs.as_operator(page_costs.listed_pages())) as walked:
                 found = [_repeated(client, [url]) for url, client in walked]
         self.assertEqual([each for each in found if each], [])

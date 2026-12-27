@@ -2,8 +2,7 @@
 # an agent that may only read. Each extends the audit template (mise.toml), so
 # mise's OS sandbox refuses every write but to temporary and cache paths,
 # whatever words the task is handed; audit:memory also keeps its run in the
-# gitignored var/perf/. audit:refusals writes as it measures and runs outside it,
-# read by what it runs. The sandbox refuses a lazy tool's
+# gitignored var/perf/. The sandbox refuses a lazy tool's
 # install on first use, so a task names each lazy tool it runs to setup:sandbox
 # (depends = ["setup:sandbox ripgrep"]), which installs it first. One whose
 # body is more than a line is a file under mise-tasks/audit/.

@@ -120,7 +120,9 @@ def input_type(operation_id: str, inputs: Mapping[str, AdoptedInput]) -> type[Ba
             annotation: Any = tuple.__class_getitem__((element, ...))
         else:
             annotation = _scalar(spec.type, spec.choices, spec.bound)
-        described = Annotated[annotation, Describe(spec.description)] if spec.description else annotation
+        # An agent has only words to go by; a form has the input's name.
+        api = "" if spec.description else f"The {name} input of the playbook."
+        described = Annotated[annotation, Describe(spec.description, api=api)]
         if spec.required:
             fields[name] = (described, ...)
         elif spec.default is None:
@@ -176,10 +178,6 @@ def _input(option: str, terms: Mapping[str, Any], bound: InputBound | None, inpu
         return f"The input {option} takes {kind}, a free-form type; name each value it allows."
     if kind == "list" and terms.get("elements") is None:
         return f"The list input {option} names no type for its elements."
-    # A run's command is published with each input's words, and a model
-    # filling one in has only them to go by.
-    if not _description(terms.get("description")).strip():
-        return f"The input {option} says nothing of what it is; give it a description in its argument_specs."
     try:
         adopted = AdoptedInput.model_validate_json(
             json.dumps(

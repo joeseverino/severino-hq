@@ -3,10 +3,17 @@ what its playbook stated beside it (``RunStated``), and what it wrote of each ma
 
 import json
 from collections.abc import Collection
+from datetime import timedelta
 from enum import StrEnum
 from typing import Annotated, TypedDict
 
 from pydantic import Field, with_config
+
+# How long a run HQ gave up on has its worker started for the report its
+# journal may hold: a few of the timer's passes. Its call is under way until then.
+REPORT_AWAITED = timedelta(hours=1)
+# Marks the result of a run whose report came after that, which starts no step after it.
+HEARD_LATE = "heard_late"
 
 
 class Ending(StrEnum):

@@ -6,26 +6,28 @@ it ended, the press its row offers, and every audit entry of its chain."""
 from dataclasses import dataclass
 from typing import Any
 
-from hq.domains.control_plane.models import ApprovalState, WorkflowInstance
-from hq.domains.jobs.models import JobState
+from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
 
 from .action_links import READ_NOW_CAPABILITY, Press, offer
-from .decisions import Doing, decision, doing
+from .app_update_approval import reach_fact
+from .decisions import decision
 from .entity_links import EntityLink, declared_link, entity_link, record_link
 from .history import ENTRIES, chains_made
+from .host_recap import changed_on, states_recap
 from .instance_rows import Carried, asker, carried, reads
 from .labels import Listed
 from .moments import Span
 from .page_body import History, Section, Steps
 from .pages import PageAction, offered
+from .playbook_about import change_facts
 from .projection import projection_scope
 from .quoted import Quoted
 from .routes import reverse
+from .run_pages import run_diffs
 from .security import web_principal
-from .sequence_reads import addressed
+from .sequence_reads import addressed, state_word
 from .tables import Fact
 from .tone import Toned
-from .work_runs import NEEDS_YOU
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,9 +52,8 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         subject = found.subject[1] if found.subject is not None else None
         held = spec.carried_now(subject) or (carried(row) if row is not None else Carried())
         listed = decision(item) if item is not None else None
-        asks = ApprovalState.PENDING if item is not None and doing(item) == Doing.APPROVE else None
-        left = any(step.standing.mark is NEEDS_YOU for step in sequence.steps)
-        done = NEEDS_YOU if left else JobState.SUCCEEDED if sequence.steps else None
+        # What is moved by name says what it changes already.
+        changed = _changed(row.runs) if row is not None and row.runs and not held.moves else None
         actions = (
             tuple(PageAction.of(each) for each in listed["actions"] if each.url != url and offered(user, each.url))
             if listed and (row is None or row.ended_at is None)
@@ -68,26 +69,38 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         log = chains_made(*asked, *row.runs) if row and offered(user, reverse("core:audit_list")) else ()
         return WorkflowPage(
             (
-                Section("Workflow", _facts(held, row, asker(row, principal) if row else "")),
+                Section("Workflow", _facts(held, changed, row, asker(row, principal) if row else "")),
                 Section("Steps", Steps(sequence, actions)),
+                *(run_diffs(changed) if changed is not None else ()),
                 Section(ENTRIES, History(log), folded=True),
             ),
-            (sequence.at.standing.mark if sequence.at else done) or asks,
+            state_word(spec, sequence, row) if sequence.steps else None,
             actions,
             sequence.follows or "estate",
             sequence.live,
         )
 
 
-def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:
+def _changed(runs: tuple[OperationRequest, ...]) -> OperationRequest | None:
+    """The newest of ``runs``, newest first, to state what it changes, None
+    where that is nothing. Only of the playbook the first was of: what
+    follows it, as a release, is weighed on its own."""
+
+    own = (run for run in runs if run.resource_id == runs[-1].resource_id)
+    told = next((run for run in own if states_recap(run) or changed_on(run)), None)
+    return told if told is not None and changed_on(told) else None
+
+
+def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str) -> tuple[Fact, ...]:
     """What it changes and acts on, and who asked; none before it is asked with nothing of its own to say."""
 
-    changes, on = _changes(held), _acts_on(held, row)
-    if not (row or changes or on):
+    on = _acts_on(held, row)
+    if not (row or held.moves or on):
         return ()
     return (
-        Fact("Changes", tuple(changes)),
-        *(Fact(each.label, each.answer) for each in held.weighed),
+        Fact("Changes", _changes(held)),
+        *(change_facts(changed) if changed is not None else ()),
+        *(reach_fact(each.label, each.answer) for each in held.weighed),
         Fact("Acts on", Listed(*on)),
         Fact("Asked by", Quoted(asked_by)),
         Fact("Opened", row.opened_at if row else None),

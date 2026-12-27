@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.jobs.models import JobState
 
 from .automation_adoption import operation_registry
 from .capabilities import capability_spec
@@ -17,20 +18,21 @@ from .instance_rows import way
 from .labels import Listed
 from .linked import Linked
 from .moments import moment
-from .page_body import History, Readout, Section
+from .page_body import Body, History, Readout, Section
 from .pages import offered
 from .pieces import Partial
-from .playbook_about import reading_words
+from .playbook_about import change_facts, reading_words
 from .quoted import Quoted
 from .references import Kind
 from .routes import reverse
 from .run_evidence import RunEvidence, TaskOutcome
+from .run_outcome import LEFT_OUT
 from .run_preview import MachinePreview, Play, Step
 from .run_reads import evidence_of
 from .security import web_principal
 from .sequences import named
 from .tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, names
-from .work_runs import shown_result, worked_for
+from .work_runs import ENDED_BADLY, shown_result, worked_for
 lazy from .instances import workflow_of
 
 
@@ -43,87 +45,112 @@ def _weighed(work: OperationRequest, record: Mapping[str, Any]) -> tuple[Fact, .
     return tuple(Fact(each.label, each.answer) for each in now.weighed) if now is not None else ()
 
 
+# The pieces of its evidence a run's page says outright: what it does now, and what it found served.
+_SAID_OUTRIGHT = frozenset({"Now", "Certificate"})
+
+
 def run_sections(
     work: OperationRequest, record: Mapping[str, Any], *, workflow: EntityLink | None, user: Any
 ) -> tuple[Section, ...]:
-    """The page of the run ``work`` for ``user``, who may open Runs: what it was asked and
-    how it went, what its playbook wrote of each machine's changes, its
-    readings, the chain it ran in (the press, approval and merge that set it
-    going) where they may read the audit log, and what its worker answered, whole."""
+    """The page of the run ``work`` for ``user``, who may open Runs: what it
+    changed, who asked and how it ended, then folded what its playbook wrote,
+    how its worker went about it, the chain it ran in (the press, approval
+    and merge that set it going) where they may read the audit log, and what
+    its worker answered, whole."""
 
-    capability = record["kind"]
     who = asked_by(OperationRequest, (work,)).get(str(work.pk), NOBODY)
-    evidence, result = evidence_of(record), shown_result(work.result or {})
+    result = shown_result(work.result or {})
     steps = chains_made(work) if offered(user, reverse("core:audit_list")) else ()
+    changed = change_facts(work)
+    shown = [Fact(piece.words, Cell(piece=piece)) for piece in pieces(evidence_of(record))]
+    # What it changed is its result, once it ended well.
+    said = result.get(LEFT_OUT) if changed and record["state"] == JobState.SUCCEEDED else record["headline"]
+    acts_on = [entity_link("machine", host) for host in record["hosts"]]
+    if record["resource"] and not record["playbook"]:
+        acts_on = [entity_link(Kind.RESOURCE, record["resource"])]
     asked = (
+        Fact("Result", Quoted(said or "")),
+        *_weighed(work, record),
+        *(each for each in shown if each.label in _SAID_OUTRIGHT),
+        Fact("Acts on", Listed(*acts_on)),
         Fact("Workflow", workflow),
+        # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
+        Fact("Asked by", who.asker, Linked(who.approved, who.approval_url)),
+        Fact("Reason", Quoted(record["reason"])),
+        Fact("Asked", moment(record["created_at"])),
+        Fact("Finished", moment(record["finished_at"])),
+        Fact("Took", worked_for(record["duration_seconds"])),
+    )
+    capability = record["kind"]
+    details = (
         # A playbook no longer adopted has no command to link to.
         Fact(
             "Playbook",
             Quoted(record["title"]) if record["playbook"] else None,
             url=command_url(capability) if capability_spec(capability) else "",
         ),
-        # A playbook's run is named by its playbook above.
-        Fact(
-            "Acts on",
-            Cell.of(entity_link(Kind.RESOURCE, record["resource"]))
-            if record["resource"] and not record["playbook"]
-            else None,
-        ),
-        # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
-        Fact("Asked by", who.asker, Linked(who.approved, who.approval_url)),
-        Fact("Asked", moment(record["created_at"])),
-        Fact("Reason", Quoted(record["reason"])),
         Fact("Started", moment(record["started_at"])),
-        Fact("Finished", moment(record["finished_at"])),
-        Fact("Duration", worked_for(record["duration_seconds"])),
-        Fact("Result", Quoted(record["headline"])),
         _declared_reading(record),
-        *_weighed(work, record),
-        *(Fact(piece.words, Cell(piece=piece)) for piece in pieces(evidence)),
+        *(each for each in shown if each.label not in _SAID_OUTRIGHT),
     )
     return (
+        Section("Changes", changed),
         Section("Run", asked),
-        *changes(record),
+        *diffs(tuple((each["host"], tuple(each["lines"])) for each in record["preview"])),
+        # Why it failed is among its tasks.
+        Section("Details", details, folded=True, opened=record["state"] in ENDED_BADLY),
         Section(ENTRIES, History(steps, whole=chain_url(steps[0].events[0].trace) if steps else ""), folded=True),
         Section("Raw data", Readout(json.dumps(result, indent=2, sort_keys=True) if result else ""), folded=True),
     )
 
 
-def changes(record: Mapping[str, Any]) -> tuple[Section, ...]:
-    """What the playbook of the run ``record`` wrote of what it changes, a section for each machine."""
+def run_diffs(run: OperationRequest) -> tuple[Section, ...]:
+    """What the playbook of ``run`` wrote of what it changes, folded, a section for each machine it ran on."""
 
-    named = evidence_of(record).names_each_machine
-    return tuple(_changes(each["host"], tuple(each["lines"]), named=named) for each in record["preview"])
+    written = run.hosts.exclude(preview="").order_by("host").values_list("host", "preview")
+    return diffs(tuple((host, tuple(text.splitlines())) for host, text in written))
 
 
-def _changes(host: str, lines: tuple[str, ...], *, named: bool) -> Section:
-    """What the run's playbook wrote of what it changes on ``host``: a row for
-    each step that changes something or failed, then the rest it wrote, folded
-    but where no step did and it wrote no recap: it stopped before it had one,
-    and the rest says why."""
+def diffs(written: tuple[tuple[str, tuple[str, ...]], ...]) -> tuple[Section, ...]:
+    return tuple(_diff(host, lines, named=len(written) > 1) for host, lines in written)
+
+
+def _diff(host: str, lines: tuple[str, ...], *, named: bool) -> Section:
+    """What the run's playbook wrote on ``host``: a row for each step that
+    changes something or failed, then the rest it wrote and its recap. A run
+    that stopped before either wrote why, so that is drawn open."""
 
     wrote = MachinePreview(lines)
-    machine = Cell(parts=Listed(Cell.of(entity_link("machine", host))), fit=True) if named else Cell()
     around = Readout(wrote.around)
     if not (wrote.plays or wrote.recap):
-        return Section("Changes", (machine, around))
+        return Section("Output", (_machine(host, named=named), around))
+    whole = (Section("Other output", around, folded=True), Section("Recap", Readout(wrote.recap), folded=True))
+    return _steps(host, wrote, *whole, named=named)
+
+
+def _machine(host: str, *, named: bool) -> Cell:
+    return Cell(parts=Listed(Cell.of(entity_link("machine", host))), fit=True) if named else Cell()
+
+
+def _steps(host: str, wrote: MachinePreview, *also: Body, named: bool) -> Section:
+    """A row for each step of ``wrote`` that changes something on ``host`` or failed, then ``also``."""
+
     several = len(wrote.machines) > 1
     return Section(
-        "Changes",
+        "Diff",
         (
-            machine,
+            _machine(host, named=named),
             DataTable(
-                "Changes",
+                "Diff",
                 (Field("Step"), Field("Outcome", kind="status")),
                 groups=tuple(_play(play, several=several) for play in wrote.plays),
                 headed=False,
                 region={"empty": "No changes."},
             ),
-            Section("Other output", around, folded=True),
-            Section("Recap", Readout(wrote.recap), folded=True),
+            *also,
         ),
         counted=tuple(step for step in wrote.steps if step.changes),
+        folded=True,
     )
 
 

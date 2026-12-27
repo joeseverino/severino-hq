@@ -72,6 +72,7 @@ from .resource_operations import (
 from .run_outcome import (
     LEFT_OUT,
     OUTCOME,
+    REPORT_AWAITED,
     Ending,
     RunOutcome,
     RunPreview,
@@ -450,9 +451,6 @@ def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
 
 
 _ATTEMPT_LENGTH = 64
-# How long a run HQ gave up on has its worker started for the report its
-# journal may hold: a few of the timer's passes.
-_REPORT_AWAITED = timedelta(hours=1)
 # Marks the result of work a spent allowance refused, queued again (``_next_round``).
 LIMITED = "limited"
 
@@ -535,12 +533,12 @@ def waiting_profiles(profiles: tuple[str, ...], *, capabilities: tuple[tuple[str
 
     The host asks as a pass starts and none is under way, so a claimed run's
     worker died: it starts too, for the report its journal holds, as does
-    one whose run HQ gave up on within ``_REPORT_AWAITED``."""
+    one whose run HQ gave up on within ``REPORT_AWAITED``."""
 
     now = timezone.now()
     release_lapsed(now)
     unreported = OperationRequest.objects.filter(action=OperationRequest.Action.RUN, claim_attempt__gt="").filter(
-        Q(state=OperationRequest.State.CLAIMED) | Q(updated_at__gt=now - _REPORT_AWAITED)
+        Q(state=OperationRequest.State.CLAIMED) | Q(updated_at__gt=now - REPORT_AWAITED)
     )
     work = (
         rows.order_by().values_list("resource__spec__privilege", flat=True)
@@ -929,10 +927,12 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
     if report.success and operation.action == OperationRequest.Action.DELETE:
         # The declaration outlived the thing it described. Keeping it would put
         # a row on the board for something that is no longer anywhere, and the
-        # next reconcile would recreate what was just removed. Its operations
-        # go with it, since nothing else is about them; the audit trail is
-        # written separately, and outlives both.
-        OperationRequest.objects.filter(resource=resource).delete()
+        # next reconcile would recreate what was just removed. Its earlier
+        # operations go with it, since nothing else is about them. The one
+        # that removed it answers whoever asked it, and stays with its record
+        # unset, as ``release_anchor`` leaves one; the audit trail is written
+        # separately, and outlives them all.
+        OperationRequest.objects.filter(resource=resource).exclude(pk=operation.pk).delete()
         # The stored list still holds the record: struck here, where HQ learns
         # it is gone, so no reader of a stored list takes it back on.
         strike_removed(resource.kind, resource.spec)

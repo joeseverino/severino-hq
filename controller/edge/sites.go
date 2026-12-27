@@ -174,7 +174,10 @@ func (s Site) Lines() []string {
 // form admits (contract.gen.go), so none ends its line and starts another. An
 // upstream is a port, so no line reaches another machine, a Unix socket,
 // another scheme or a path. A note holds no brace, since Caddy replaces {$VAR}
-// before it knows a comment. A name is in the one spelling it is compared by.
+// before it knows a comment. A name is in the one spelling it is compared by,
+// and may be a lone label: it holds no wildcard, placeholder, port, slash or
+// address, and Caddy refuses the one word its syntax could take for a directive
+// in a site's place ("import").
 //
 //go:generate yq --input-format json --output-format yaml --split-exp "\"contract.gen.go\"" --from-file contract.yq ../api/hq-controller.openapi.json
 func (s Site) Holds() bool {

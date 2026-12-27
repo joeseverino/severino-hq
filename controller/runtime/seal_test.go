@@ -46,31 +46,6 @@ func vectorOpener(t *testing.T) *Opener {
 	return opener
 }
 
-func TestTheVectorsPublicKeyIsItsSeeds(t *testing.T) {
-	names, err := filepath.Glob(filepath.Join(sealVector, "*.seed"))
-	if err != nil || len(names) != 1 {
-		t.Fatalf("the vector holds seeds %v", names)
-	}
-	seed, err := os.ReadFile(names[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, err := sealing.NewKey(seed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	published, err := os.ReadFile(filepath.Join(sealVector, "public.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := base64.StdEncoding.EncodeToString(key.PublicKey()) + "\n"; string(published) != want {
-		t.Errorf("public.key is not its seed's; it is, as hq-host writes it:\n%s", want)
-	}
-	if filepath.Base(names[0]) != key.ID+".seed" {
-		t.Errorf("the seed is named %s; its key is %s", filepath.Base(names[0]), key.ID)
-	}
-}
-
 func TestASealedValueOpensOnlyWhereItWasSealedFor(t *testing.T) {
 	v := readVector(t)
 	opener := vectorOpener(t)

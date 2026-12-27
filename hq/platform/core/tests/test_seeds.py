@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -19,7 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.config import sandbox
-from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import OperationRequest, WorkflowEnd, WorkflowInstance
 from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
 from hq.platform.application.action_items import row_value
@@ -52,7 +53,6 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import ActionItemRead, AuditLog
 from hq.platform.core.stored_json import refusals
 from hq.platform.core.testing import person, thrown_away
-from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser import estate_pages
 from hq.platform.search_index.backends import DRAWN
 from hq.platform.search_index.in_place import index_of
@@ -62,16 +62,17 @@ from hq.platform.search_index.registry import by_scope
 # import would leave to whichever test read one first.
 import_module("hq.platform.core.tests.crowding")
 import_module("hq.platform.core.tests.test_browser_derived_fixtures")
+# How a condition's own fields would open a line of a search result.
+_CONDITION = ("Status: ", "Reason: ", "Message: ", "Since: ")
+
+
+def _hash(line: str) -> bool:
+    """Whether ``line`` says a commit or a content digest whole, and nothing else."""
+
+    return bool(re.fullmatch(r"(?:.*: )?(?:[0-9a-f]{40}|[0-9a-f]{64})", line))
 
 
 class RegistryTests(SimpleTestCase):
-    def test_a_name_is_registered_once_and_an_unknown_one_refused_with_every_known(self):
-        self.assertIs(seeds.get("crowded").plant, crowding.build)
-        with self.assertRaisesMessage(LookupError, ", ".join(seeds.SEEDS)):
-            seeds.get("no-such-set")
-        with self.assertRaisesMessage(ValueError, "showcase"):
-            seeds.register("showcase", seeds.SEEDS["empty"])
-
     def test_the_server_side_of_the_registry_loads_no_test_module(self):
         probe = (
             "import django, json, sys; django.setup()\n"
@@ -127,6 +128,13 @@ class BuiltTests(TestCase):
                 with connection.cursor() as cursor:
                     for index in (DRAWN, *(index_of(each) for each in by_scope().values() if each.in_place)):
                         cursor.execute(f"INSERT INTO {index}({index}, rank) VALUES ('integrity-check', 1)")
+                    # No result shows a condition's fields or a hash for a value, whatever kind it is.
+                    shown = [
+                        f"SELECT body FROM {index_of(each)}_words" for each in by_scope().values() if each.in_place
+                    ]
+                    cursor.execute(" UNION ALL ".join(("SELECT body FROM search_index_searchdocument", *shown)))
+                    lines = {line for (body,) in cursor.fetchall() for line in body.splitlines()}
+                    self.assertEqual([each for each in lines if each.startswith(_CONDITION) or _hash(each)], [])
             pages = {}
             with projection_scope():
                 waiting = pending(principal=web_principal(owner), limit=None)
@@ -355,9 +363,10 @@ class BuiltTests(TestCase):
 
         once = cost()
         with thrown_away():
-            for ended in (None, timezone.now()):
+            for ended, how in ((None, None), (timezone.now(), WorkflowEnd.DONE)):
                 WorkflowInstance.objects.bulk_create(
-                    WorkflowInstance(workflow=spec.name, key=f"{key}-{n}", ended_at=ended) for n in range(20)
+                    WorkflowInstance(workflow=spec.name, key=f"{key}-{n}", ended_at=ended, ended_as=how)
+                    for n in range(20)
                 )
             self.assertEqual(cost(), once, spec.name)
 
@@ -397,11 +406,11 @@ def _ids() -> dict[tuple[str, str], set]:
     }
 
 
-def _with_demo(written: list, pages=(), seed=None) -> tuple:
-    """A synthetic extension whose demo records who it was written for, or runs ``seed``."""
+def _with_demo(seed) -> tuple:
+    """A synthetic extension whose demo runs ``seed``."""
 
     manifest, integration = plugin_testing.sibling(identifier="example.demo", name="Demo")
-    return manifest, replace(integration, demo_seed=seed or written.append, demo_pages=lambda: pages)
+    return manifest, replace(integration, demo_seed=seed)
 
 
 def _project() -> Project:
@@ -417,19 +426,6 @@ class DemoTests(TestCase):
         self.enterContext(mock.patch.dict(seeds.SEEDS, {"example-set": beside}))
         self.enterContext(throwaway_media())
 
-    def test_a_set_on_the_estate_writes_each_extensions_demo_for_its_owner_and_one_of_its_own_none(self):
-        written: list = []
-        with plugin_testing.installed(_with_demo(written)):
-            with thrown_away(), seeds.built("empty"):
-                self.assertEqual(written, [])
-            with seeds.built("example-set") as owner:
-                self.assertEqual(written, [owner])
-
-    def test_the_estates_record_pages_hold_each_page_an_extensions_demo_names(self):
-        with plugin_testing.installed(_with_demo([], pages=("/examples/demo/7/",))):
-            self.assertIn("/examples/demo/7/", estate_pages.records())
-            self.assertIn("/examples/demo/7/", estate_pages.estate_pages())
-
     def test_a_record_a_demo_made_by_hand_is_the_owners_in_the_browser_when_it_says(self):
         made = timezone.now() - timedelta(days=35)
 
@@ -437,7 +433,7 @@ class DemoTests(TestCase):
             with seeds.seeded_by_hand(reverse("projects:create"), at=made):
                 _project()
 
-        with plugin_testing.installed(_with_demo([], seed=seed)), seeds.built("example-set") as owner:
+        with plugin_testing.installed(_with_demo(seed)), seeds.built("example-set") as owner:
             (event,) = AuditLog.objects.filter(
                 object_type="Project", object_id=str(Project.objects.get(slug="example-demo").pk)
             )
@@ -457,22 +453,20 @@ class DemoTests(TestCase):
         self.assertFalse(Project.objects.exists())
 
         with (
-            plugin_testing.installed(_with_demo([], seed=lambda _owner: _project())),
+            plugin_testing.installed(_with_demo(lambda _owner: _project())),
             self.assertRaises(Unattributed),
             seeds.built("example-set"),
         ):
             pass
 
     def test_a_deployments_process_writes_no_demo_even_into_a_new_database(self):
-        written: list = []
         outside_a_run = {name: value for name, value in os.environ.items() if name != sandbox.RUN}
         with (
             mock.patch.dict(os.environ, outside_a_run, clear=True),
-            plugin_testing.installed(_with_demo(written)),
+            plugin_testing.installed(_with_demo(lambda _owner: self.fail("a demo was written"))),
             override_settings(DEBUG=False),
             self.assertRaisesMessage(seeds.SeedRefused, "development server or a test run"),
         ):
             seeds.plant("showcase", example_owner())
 
-        self.assertEqual(written, [])
         self.assertEqual(seeds.records_held(), {})

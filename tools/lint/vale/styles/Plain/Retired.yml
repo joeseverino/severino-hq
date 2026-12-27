@@ -38,3 +38,25 @@ swap:
   Unchecked: Not checked
   Not managed by HQ: Not managed
   None managed here: Not managed
+  Map neighborhood: Map
+  View on map: Map
+  Adopt container: Manage in HQ
+  Manage domain: Manage in HQ
+  Forget connection: Stop tracking
+  Forget a connection: Stop tracking a connection
+  Remove from HQ: Stop tracking
+  Apply config: Apply HQ's config
+  Read Pocket ID now: Apply HQ's config
+  Save note: Save changes
+  Set aside action items: Dismiss action items
+  Bring back action items: Restore action items
+  Delete left-over: Remove left-over
+  Delete challenge records: Remove challenge records
+  Change record: Edit record
+  Change target: Edit target
+  Change internal record: Edit internal record
+  Change public record: Edit public record
+  Change link: Edit link
+  Change setting: Edit setting
+  Change compose file: Edit compose file
+  Change plan: Edit plan

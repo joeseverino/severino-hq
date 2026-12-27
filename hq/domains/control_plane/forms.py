@@ -6,7 +6,6 @@ from typing import ClassVar
 
 from django import forms
 
-from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.forms import ChoiceCards, FieldWords, ListField, ReadAt, SuffixedInput
 from hq.platform.application.mail_policy import (
     DMARC_LABEL,
@@ -21,7 +20,6 @@ from hq.platform.application.mail_policy import (
     parse_spf,
 )
 from hq.platform.application.printable import format_html
-from hq.platform.application.ui import counted
 
 from .names import is_hostname, normalized_hostname
 
@@ -69,10 +67,6 @@ class MailPolicyForm(forms.Form):
         super().__init__(data, auto_id=f"{self.SECTION}-%s", **kwargs)
         self.fields["section"].initial = self.SECTION
 
-    @property
-    def note(self) -> str:
-        return f"Saving publishes the {self.record} record. {APPLIES_SHORTLY}"
-
     def record_name(self, zone: str) -> str:
         """The name its record is published at in ``zone``."""
 
@@ -104,9 +98,7 @@ class MailSendersForm(MailPolicyForm):
         super().__init__(*args, **kwargs)
         self.fields["rule"].initial = [term.rule for term in policy.senders]
         self.fields["rule"].help_text = format_html(
-            "Usually <code>include:</code> plus a mail service that sends for you. Each one costs a DNS lookup."
-            " Receivers ignore SPF past {}. This record uses {} of {}.",
-            counted(SPF_LOOKUP_LIMIT, "lookup"),
+            "Usually <code>include:</code> plus a mail service. Uses {} of {} lookups.",
             policy.lookups,
             SPF_LOOKUP_LIMIT,
         )

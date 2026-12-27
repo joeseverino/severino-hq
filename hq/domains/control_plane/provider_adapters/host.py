@@ -8,17 +8,18 @@ controller acts on them through root's unit socket on its own machine
 itself; nothing here starts or enables a unit unasked.
 """
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
+from hq.platform.application.describe import Describe
 lazy from hq.platform.application.unit_flow import held_failed
 
 from ..inbound_spec import InboundSpec
 from ..observations import host as readings
 from ..observations.github import DEPENDENCY_RUN_KIND
 from ..observations.host import SystemdName, UnitName
-from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, applies, key_from, locked
+from ..provider_spec import SAVED_ONLY, ProviderModel, ProviderSpec, ReadoutRow, applies, key_from
 from .pocket_id import API_KIND
 
 
@@ -26,11 +27,13 @@ class HostUnitSpec(ProviderModel):
     """One unit HQ's release installs, by name, asked only not to have
     failed, since its unit file is the release's and HQ does not edit it."""
 
-    unit: UnitName = Field(title="Unit", description="The unit's name, as systemd knows it.")
-    failure: Literal[""] = Field(
+    unit: Annotated[UnitName, Describe(api="The unit's name, as systemd knows it.")] = Field(title="Unit")
+    failure: Annotated[
+        Literal[""],
+        Describe(api="The failed state systemd reports for the unit, with its result. A declaration leaves it empty."),
+    ] = Field(
         default="",
         title="Failure",
-        description="The failed state systemd reports for the unit, with its result. A declaration leaves it empty.",
     )
 
 
@@ -68,7 +71,7 @@ UNIT = ProviderSpec(
     actions={
         # Nothing converges and nothing runs unasked: a deploy stops some of
         # these on purpose while it replaces the release.
-        "reconcile": locked("Saved in HQ. Its unit file is the release's and does not change."),
+        "reconcile": SAVED_ONLY,
         "start": applies(),
         "restart": applies(),
         "reset-failed": applies(),
@@ -89,15 +92,23 @@ UNIT = ProviderSpec(
     listed_whole=lambda spec: "",
     identity=_unit_identity,
     key_hint=lambda spec: key_from(spec.get("unit", "")),
-    removal_note=lambda spec: (
-        f"HQ stops tracking {spec.get('unit', 'this unit')} until its next reading. The unit keeps running."
-    ),
+    removal_note=lambda _spec: "The next reading records it again.",
     declaration_only=True,
 )
 
 DEFINITIONS = (UNIT,)
 # The readings module's declarations, which admitting this adapter admits.
 OBSERVATIONS = readings.OBSERVATIONS
+# What happened to a container, by the action Docker names it with.
+_CONTAINER_EVENTS = {
+    f"{readings.DOCKER_CONTAINER}.{action}": words
+    for action, words in {
+        "start": "Container started",
+        "die": "Container stopped",
+        "oom": "Container ran out of memory",
+        "destroy": "Container removed",
+    }.items()
+}
 INBOUND = {
     readings.PROVIDER: InboundSpec(
         {
@@ -117,7 +128,7 @@ INBOUND = {
                 for result in readings.WENT_WRONG
             },
             **{f"{readings.MANAGER_KEY}.{result}": (API_KIND, readings.UNIT_KIND) for result in readings.WENT_WRONG},
-            readings.DOCKER_CONTAINER: readings.CONTAINER_CHANGED,
+            **dict.fromkeys((readings.DOCKER_CONTAINER, *_CONTAINER_EVENTS), readings.CONTAINER_CHANGED),
         },
         named={
             **{f"{readings.UNIT_JOB}.{result}": readings.ended("Unit job", result) for result in readings.JOB_ENDS},
@@ -134,7 +145,9 @@ INBOUND = {
                 f"{readings.MANAGER_KEY}.{result}": readings.ended("Manager key probe", result)
                 for result in readings.JOB_ENDS
             },
-            readings.DOCKER_CONTAINER: "Container changed",
+            # Its health is said with Docker's own word after it.
+            readings.DOCKER_CONTAINER: "Container",
+            **_CONTAINER_EVENTS,
         },
         # A unit's event names it as systemd does; a container's name holds
         # no escape, so it reads the same.

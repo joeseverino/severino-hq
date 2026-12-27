@@ -51,8 +51,18 @@ type fakeWeb struct {
 	env, loaded string
 	refuses     error
 	restarts    int
+	// relistens is how often the listener's restart was queued, and unheard why
+	// none is.
+	relistens int
+	unheard   error
 }
 
+func (w *fakeWeb) Relisten(context.Context) error {
+	if w.unheard == nil {
+		w.relistens++
+	}
+	return w.unheard
+}
 func (w *fakeWeb) Installed(context.Context) bool { return w.installed }
 func (w *fakeWeb) Restart(context.Context) error {
 	w.restarts++
@@ -247,7 +257,11 @@ func (h *machine) files() map[string]kept {
 	found := map[string]kept{}
 	for _, path := range paths {
 		if info, err := os.Lstat(path); err == nil {
-			found[filepath.Base(path)] = kept{uint64(info.Sys().(*syscall.Stat_t).Ino), read(h.t, path)}
+			content := "a directory"
+			if !info.IsDir() {
+				content = read(h.t, path)
+			}
+			found[filepath.Base(path)] = kept{uint64(info.Sys().(*syscall.Stat_t).Ino), content}
 		}
 	}
 	return found
@@ -408,6 +422,9 @@ func TestARunRendersWhatChangedAndNothingElse(t *testing.T) {
 		{"a rotated credential", func() { h.hold(id(1), secretToken+"-rotated") }, []string{document}},
 		{"a rotated writer's token", func() { h.hold(id(4), secretWriter+"-rotated") }, []string{document}},
 		{"a rotated application secret", h.rotate, []string{env}},
+		{"a shorter application secret", func() {
+			h.fake.Edit(func(vault *connecttest.State) { *vault.Items[len(vault.Items)-1].Fields[1].Value = "s" })
+		}, []string{env}},
 		{"a rotated identity", func() {
 			h.fake.Edit(func(vault *connecttest.State) { vault.Items[2] = keyItem(other) })
 		}, []string{"edge", "edge.pub"}},
@@ -418,9 +435,19 @@ func TestARunRendersWhatChangedAndNothingElse(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{document}},
+		{"a directory at the document's name", func() {
+			if err := errors.Join(os.Remove(h.document()), os.MkdirAll(filepath.Join(h.document(), "nested"), 0o700)); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{document}},
 		{"a removed identity", func() { os.Remove(h.ssh("edge")) }, []string{"edge"}},
 		{"a removed application environment", func() { os.Remove(h.appEnv()) }, []string{env}},
 		{"an identity of no connection", func() { h.put(h.ssh("planted"), "x", 0o400) }, []string{"planted"}},
+		{"a stray directory among the identities", func() {
+			if err := os.MkdirAll(filepath.Join(h.ssh("stray"), "deep"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"stray"}},
 		{"a connection removed with its identity", func() {
 			h.fake.Edit(func(vault *connecttest.State) { vault.Items = slices.Delete(slices.Clone(vault.Items), 1, 3) })
 		}, []string{document, "edge", "edge.pub", "known_hosts"}},
@@ -639,25 +666,20 @@ func TestAVaultWithNoConnectionsNeverReplacesInstalledOnes(t *testing.T) {
 
 // A host that is not as the renderer needs it is refused before the
 // credential is read or Connect asked, and a destination that is not its own
-// file is never written through.
+// file is never written through. Each way a directory or a file is unsafe is
+// the install package's to refuse.
 func TestAnUnsafeHostIsRefused(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(h *machine, system string) error
 		// reads is a refusal that comes only as the file is installed.
 		reads bool
 	}{
-		"disk-backed runtime": {change: func(h *machine, _ string) error {
-			h.mountErr = errors.Join(install.ErrHost, errors.New("controller secret directory must be on tmpfs"))
-			return nil
-		}},
 		"swappable runtime": {change: func(h *machine, _ string) error {
 			h.runner.Mounts = func(dir string) error {
 				return install.CheckMountInfo([]byte("90 25 0:50 / "+dir+" rw - tmpfs tmpfs rw,nosuid,noswapfile\n"), dir)
 			}
 			return nil
 		}},
-		"runtime open to others":    {change: func(h *machine, _ string) error { return os.Chmod(h.layout().RuntimeDir, 0o755) }},
-		"a symlinked environment":   {func(h *machine, system string) error { return os.Symlink(system, h.appEnv()) }, true},
 		"a hard-linked environment": {func(h *machine, system string) error { return os.Link(system, h.appEnv()) }, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -721,6 +743,47 @@ func TestARestartIsOwedUntilTheContainerIsHealthy(t *testing.T) {
 			t.Fatalf("%s: status %+v", step.why, status.LastAttempt)
 		}
 	}
+}
+
+// The listener is restarted for a changed connections document and nothing
+// else. A run that ends as the document takes its place has queued the restart,
+// and one that could not queue it leaves the document for the next.
+func TestAChangedConnectionsDocumentRestartsTheListenerWhereverARunStops(t *testing.T) {
+	h := newHost(t, apiToken(1, "example", "EXAMPLE"))
+	h.ok()
+	settled := func(why string, relistens int) {
+		t.Helper()
+		h.ok()
+		if h.web.relistens != relistens || !strings.Contains(read(t, h.document()), "EXAMPLE-"+why) {
+			t.Fatalf("%s: the listener was restarted %d times, not %d", why, h.web.relistens, relistens)
+		}
+	}
+	change := func(why string) { h.hold(id(1), "EXAMPLE-"+why) }
+	change("changed")
+	settled("changed", 2)
+	h.rotate()
+	settled("changed", 2)
+
+	change("ended")
+	h.runner.fault = func(at string) error {
+		if at == "controller" {
+			return errors.New("injected failure")
+		}
+		return nil
+	}
+	if _, err := h.run(); err == nil || h.web.relistens != 3 {
+		t.Fatalf("a run ended with the document in place and %d restarts queued: %v", h.web.relistens, err)
+	}
+	h.runner.fault = nil
+	settled("ended", 3)
+
+	change("refused")
+	h.web.unheard = errors.New("no systemd")
+	if _, err := h.run(); Class(err) != RenderFailureHost || strings.Contains(read(t, h.document()), "EXAMPLE-refused") {
+		t.Fatalf("a document nothing was restarted for is in place: %v", err)
+	}
+	h.web.unheard = nil
+	settled("refused", 4)
 }
 
 // rotate changes one application variable in the vault.
@@ -974,7 +1037,7 @@ case "$1" in show) cat "` + dir + `/state" ;; restart | reload) exit "$(cat "` +
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("CREDENTIALS_DIRECTORY", "/run/credentials/example")
 	t.Setenv("SEVERINO_SECRETS_VAULT", connecttest.VaultName)
-	web := UnitWeb{Unit: "severino-hq-web.service"}
+	web := UnitWeb{Unit: "severino-hq-web.service", Listener: ListenerUnit}
 	// One that serves goes on until another does; one still starting may have
 	// read the environment before this one.
 	for state, how := range map[string]string{"activating": "restart", "active": "reload", "reloading": "reload"} {
@@ -986,6 +1049,9 @@ case "$1" in show) cat "` + dir + `/state" ;; restart | reload) exit "$(cat "` +
 		}
 		if calls := read(t, filepath.Join(dir, "calls")); !strings.HasSuffix(calls, "\n"+how+" severino-hq-web.service\n") {
 			t.Fatalf("%s: called %s", state, calls)
+		}
+		if err := web.Relisten(context.Background()); err != nil || !strings.HasSuffix(read(t, filepath.Join(dir, "calls")), "\nrestart --no-block severino-hq-listener.service\n") {
+			t.Fatalf("%s: the listener's restart was not queued: %v", state, err)
 		}
 	}
 	if env := read(t, filepath.Join(dir, "env")); strings.Contains(env, "CREDENTIALS_DIRECTORY") || strings.Contains(env, "SEVERINO_") {

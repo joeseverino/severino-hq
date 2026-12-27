@@ -163,6 +163,40 @@ class SuffixedInput(forms.TextInput):
         return context
 
 
+# The option that says the answer is none of those offered, whose label names the box it opens.
+OTHER = "other"
+
+
+class OpenSelect(forms.Select):
+    """A list whose last option (``OTHER``) opens a box for an answer of the
+    person's own, which is read as the field's value (its Part in ``included_parts``)."""
+
+    template_name = "django/forms/widgets/open_select.html"
+
+    @override
+    def get_context(self, name, value, attrs):
+        named = {str(each["value"]): each["label"] for _, group, _ in self.optgroups(name, []) for each in group}
+        own = "" if value is None or str(value) in named else str(value)
+        context = super().get_context(name, OTHER if own else value, attrs)
+        context["widget"]["other"] = {"name": f"{name}_{OTHER}", "value": own, "label": named[OTHER]}
+        return context
+
+    @override
+    def value_from_datadict(self, data, files, name):
+        chosen = super().value_from_datadict(data, files, name)
+        return (data.get(f"{name}_{OTHER}") or "").strip() if chosen == OTHER else chosen
+
+
+class OpenChoiceField(forms.TypedChoiceField):
+    """A choice of what is offered, or a value of the person's own."""
+
+    widget = OpenSelect
+
+    @override
+    def valid_value(self, value):
+        return True
+
+
 class ListWidget(forms.Widget):
     """One input per item, with a row to add and a control to remove.
 

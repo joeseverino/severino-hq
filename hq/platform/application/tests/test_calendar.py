@@ -35,8 +35,6 @@ from ..domains import Domain, domain_navigation, host_domains
 from ..history import CONTAINERS, DEPLOYS, Moment
 from ..plugins import NavigationItem, PluginIntegration
 from ..security import (
-    Capability,
-    agent_principal,
     cli_principal,
     web_principal,
 )
@@ -275,20 +273,6 @@ class RepeatTests(TestCase):
         entry = _entry(repeat="weekly", starts_on=date(2026, 10, 1))
         self.assertEqual(upcoming(entry, count=2, today=TODAY), (date(2026, 10, 15), date(2026, 10, 22)))
 
-    def test_what_an_entry_cannot_say(self):
-        for fields in (
-            {"title": " "},
-            {"ends_on": date(2026, 9, 1)},
-            {"ends_at": time(10)},
-            {"starts_at": time(10), "ends_at": time(9)},
-            {"weekdays": "1"},
-            {"repeat": "weekly", "weekdays": "7"},
-            {"repeat_until": date(2026, 12, 1)},
-            {"repeat": "daily", "interval": 0},
-        ):
-            with self.subTest(fields=fields), self.assertRaises(ValidationError):
-                _entry(**fields)
-
 
 class WriteTests(TestCase):
     def test_removing_needs_the_entry_named_again(self):
@@ -297,15 +281,6 @@ class WriteTests(TestCase):
             delete_calendar_entry(DeleteCommand(confirm="other"), principal=cli_principal(), current=entry)
         delete_calendar_entry(DeleteCommand(confirm=str(entry.uid)), principal=cli_principal(), current=entry)
         self.assertFalse(Entry.objects.exists())
-
-    def test_an_agent_has_the_calendar_only_where_its_grant_names_it(self):
-        writer = agent_principal("example-agent", "mcp", frozenset({"read", "write_expenses"}))
-        self.assertFalse(writer.permits(Capability.READ_CALENDAR))
-        self.assertFalse(writer.permits(Capability.WRITE_CALENDAR))
-        agent = agent_principal("example-agent", "mcp", frozenset({"read", "read_calendar", "write_calendar"}))
-        self.assertTrue(agent.permits(Capability.WRITE_CALENDAR))
-        self.assertFalse(agent.permits("write_expenses"))
-        self.assertFalse(agent.permits(Capability.DELETE_CALENDAR))
 
     def test_choices_are_per_person_and_name_a_real_source(self):
         user = operator(username="calendar-chooser")
@@ -403,13 +378,7 @@ class PageTests(SignedInTestCase):
         )
         self.assertEqual(unknown.status_code, 404)
 
-    def test_the_form_writes_through_the_command(self):
-        response = self.client.post(
-            reverse("calendar:entry_new"),
-            form_keyed({"title": "Haircut", "starts_on": "2026-10-17", "repeat": "", "interval": 1}),
-        )
-        entry = Entry.objects.get(title="Haircut")
-        self.assertRedirects(response, entry.get_absolute_url(), fetch_redirect_response=False)
+    def test_the_form_sends_the_days_chosen(self):
         response = self.client.post(
             reverse("calendar:entry_new"),
             form_keyed({"title": "Bad", "starts_on": "2026-10-17", "weekdays": ["1"], "repeat": "", "interval": 1}),

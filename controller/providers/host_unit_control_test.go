@@ -30,20 +30,16 @@ func lineService(t *testing.T, said string) (path string, sent chan string) {
 	return path, sent
 }
 
-// The socket is sent one line and answers one result. An answer two readers
-// could read differently is no result.
+// The socket is sent one line and answers one result, read strictly.
 func TestTheUnitSocketSendsOneLineAndReadsItsResult(t *testing.T) {
 	for name, test := range map[string]struct {
 		answer string
 		done   bool
 		says   string
 	}{
-		"done":                   {`{"outcome":"done","verb":"stop","unit":"web.service"}`, true, ""},
-		"refused":                {`{"outcome":"refused","reason":"web.service does not start web"}`, false, "does not start web"},
-		"a name given twice":     {`{"outcome":"refused","outcome":"done"}`, false, ""},
-		"a name in another case": {`{"Outcome":"done"}`, false, ""},
-		"trailing data":          {`{"outcome":"done"}]`, false, ""},
-		"a second result":        {`{"outcome":"done"}{"outcome":"refused"}`, false, ""},
+		"done":                 {`{"outcome":"done","verb":"stop","unit":"web.service"}`, true, ""},
+		"refused":              {`{"outcome":"refused","reason":"web.service does not start web"}`, false, "does not start web"},
+		"a member not its own": {`{"outcome":"done","note":"example"}`, false, ""},
 	} {
 		path, sent := lineService(t, test.answer)
 		err := unitSocket{path: path, machine: estateMachine}.Act(t.Context(), estateMachine, "stop", "web.service")

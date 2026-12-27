@@ -56,9 +56,6 @@ logger = logging.getLogger("severino.adoption")
 ADOPT = "infrastructure.resource.adopt"
 ADOPT_SERVICE = "infrastructure.service.adopt"
 
-# What every adoption says of the live record, which it only reads.
-NOTHING_LIVE_CHANGED: Final = "Nothing live was changed."
-
 NO_CONNECTION: Final = (
     "No connection for this change has reported, so HQ cannot make it. The Connections page says how to set one up."
 )
@@ -537,7 +534,7 @@ def adopt_service(
         "ok": True,
         "hostname": current.hostname,
         "adopted": adopted,
-        "message": f"HQ now manages {current.hostname} as {ended(', '.join(adopted))} {NOTHING_LIVE_CHANGED}",
+        "message": f"HQ now manages {current.hostname} as {ended(', '.join(adopted))}",
     }
 
 
@@ -547,11 +544,11 @@ def adopt_service(
 class AdoptCommand:
     kind: Annotated[str, Field(title="Type"), Describe(api="The type of record to bring under HQ's management.")]
     hostname: Annotated[str, Describe(api="The hostname whose record to adopt.")] = ""
-    key: Annotated[str, Describe("The key the managed record is stored under; blank derives one.")] = ""
+    key: Annotated[str, Describe("Blank derives one.", api="The key the managed record is stored under.")] = ""
     # Set when adopting one specific record rather than everything a hostname
     # answers with. Takes precedence: it identifies exactly one row, where a
     # hostname may match several.
-    token: Annotated[str, Describe("The token HQ gave the one live record when it read it.")] = ""
+    token: Annotated[str, Describe(api="The token HQ gave the one live record when it read it.")] = ""
 
 
 FOUND = Addressed(
@@ -613,7 +610,7 @@ def take_on(found: Unmanaged, *, principal: Principal, key: str = "", enabled: b
     # Adopting is the operator managing it again.
     let_in(found.kind, found.token)
     named = record_name(found.kind, result.get("resource", {}).get("spec") or {}, key)
-    return {**result, "message": f"HQ now manages “{named}”. {NOTHING_LIVE_CHANGED}"}
+    return {**result, "message": f"HQ now manages “{named}”."}
 
 
 def _record_as_observed(key: str, found: Unmanaged) -> None:

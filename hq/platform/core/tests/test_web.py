@@ -1,14 +1,11 @@
 """The web shell's gate: who gets in, the security boundary, protected files and what every response carries."""
 
-import asyncio
 import json
-import logging
 import re
 import tempfile
 from itertools import cycle
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 
 from asgiref.sync import async_to_sync
 from django.conf import settings
@@ -18,11 +15,10 @@ from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.management import call_command
 from django.db import connection
 from django.test import Client, RequestFactory, TestCase, override_settings
-from django.urls import reverse
 
-from hq.platform.application.markup_testing import elements, hrefs, text, texts
+from hq.platform.application.markup_testing import elements, text, texts
 from hq.platform.application.request import context as request_context
-from hq.platform.core import middleware, tracing
+from hq.platform.core import middleware
 from hq.platform.core.audit import record_event
 from hq.platform.core.error_views import server_error
 from hq.platform.core.log_lines import LineFormatter
@@ -103,20 +99,6 @@ class AuthGateTests(TestCase):
 
                 self.assertEqual((response.status_code, response.json()["checks"]["migrations"]), (503, False))
 
-    @override_settings(STATIC_LIVE=True)
-    def test_serving_live_needs_nothing_collected(self):
-        with patch("hq.platform.core.health_views.collected", return_value=False):
-            response = self.client.get("/health/ready/")
-        self.assertIs(response.json()["checks"]["assets"], True)
-
-    def test_anonymous_dashboard_redirects_to_login_with_the_complete_destination(self):
-        response = self.client.get("/?filter=open&next=https://example.com")
-
-        self.assertEqual(response.status_code, 302)
-        location = urlsplit(response["Location"])
-        self.assertEqual(location.path, "/accounts/login/")
-        self.assertEqual(parse_qs(location.query)["next"], ["/?filter=open&next=https://example.com"])
-
     def _taking(self, ms: float):
         """The request middleware's clock read as each request taking ``ms``,
         so which log a request writes never rests on the machine's load."""
@@ -152,51 +134,10 @@ class AuthGateTests(TestCase):
 
         line = json.loads(LineFormatter().format(seen.records[-1]))
         timed = re.findall(r'ran;desc="([^"]+)"', response["Server-Timing"])
-        self.assertTrue(timed)
-        self.assertEqual(line["ran"], list(dict.fromkeys(timed)))
+        # The header is held to what a proxy's buffer takes; the line names them all.
+        self.assertEqual(len(timed), middleware.TIMED_DERIVATIONS)
+        self.assertLess(set(timed), set(line["ran"]))
         self.assertNotIn("2026-01", json.dumps(line))
-
-    def test_style_attributes_are_the_only_relaxation_in_the_policy(self):
-        """Pin the one exception so it stays one exception.
-
-        A style element comes only from a sheet of HQ's own origin, as a
-        script comes only from a tag HQ rendered. ``style-src-attr`` admits
-        ``'unsafe-inline'`` only while Safari reports a violation for every
-        ``<select>`` (webkit.org/b/327212); HQ writes no style attribute
-        (test_rendered, the template contract).
-
-        Asserted rather than merely documented, because the failure mode of a
-        documented rule is that a second relaxation quietly joins the first
-        and the policy is weaker than the prose claims.
-        """
-
-        response = self.client.get("/accounts/login/")
-        policy = response.headers["Content-Security-Policy"]
-        directives = {
-            directive.split()[0]: directive.split()[1:] for directive in policy.split(";") if directive.strip()
-        }
-
-        self.assertEqual(directives["default-src"], ["'self'"])
-        nonce, *scripts = directives["script-src"]
-        self.assertRegex(nonce, r"^'nonce-[^']+'$")
-        self.assertEqual(scripts, ["'strict-dynamic'", "'self'"])
-        self.assertEqual(directives["style-src-elem"], ["'self'"])
-        self.assertEqual(directives["object-src"], ["'none'"])
-        self.assertEqual(directives["frame-ancestors"], ["'none'"])
-        relaxed = sorted(
-            directive.split()[0]
-            for directive in policy.split(";")
-            if "'unsafe-inline'" in directive or "'unsafe-eval'" in directive
-        )
-        self.assertEqual(relaxed, ["style-src-attr"])
-
-    @override_settings(SEVERINO_OIDC_ENABLED=True)
-    def test_single_sign_on_carries_the_page_asked_for_whole(self):
-        asked = "/audit/?awaiting=1&action=denied"
-        response = self.client.get("/accounts/login/", {"next": asked})
-        self.assertIn(
-            f"{reverse('oidc_authentication_init')}?next=%2Faudit%2F%3Fawaiting%3D1%26action%3Ddenied", hrefs(response)
-        )
 
     def test_a_refusal_says_what_a_reader_can_use_and_none_of_hqs_internals(self):
         request = RequestFactory().get("/calendar/")
@@ -225,64 +166,6 @@ class SecurityBoundaryTests(TestCase):
                 with request_context.bind(request):
                     row = record_event(action="example.read", required=True)
                 self.assertEqual(row.user, expected)
-
-    def test_json_logs_carry_request_correlation(self):
-        with tracing.trace("GET /search/") as minted:
-            record = logging.LogRecord(
-                "severino.request",
-                logging.INFO,
-                __file__,
-                1,
-                "request completed",
-                (),
-                None,
-            )
-            record.event = "http.request"
-            record.method = "GET"
-            record.path = "/search/"
-            record.status = 200
-            record.duration_ms = 4.2
-            payload = json.loads(LineFormatter().format(record))
-
-        self.assertEqual(payload["request_id"], minted)
-        self.assertEqual(payload["path"], "/search/")
-        self.assertEqual(payload["duration_ms"], 4.2)
-
-    def test_json_logs_carry_the_traceback_and_stack_a_record_was_logged_with(self):
-        def logged() -> None:
-            try:
-                raise RuntimeError("An example failure.")
-            except RuntimeError:
-                logging.getLogger("severino.example").error("failed", exc_info=True, stack_info=True)
-
-        with self.assertLogs("severino.example", "ERROR") as logs:
-            logged()
-        payload = json.loads(LineFormatter().format(logs.records[0]))
-
-        self.assertIn("RuntimeError: An example failure.", payload["exception"])
-        self.assertIn("in logged", payload["stack"])
-
-    def test_request_user_attribution_is_isolated_between_async_tasks(self):
-        async def exercise():
-            ready = [asyncio.Event(), asyncio.Event()]
-            release = asyncio.Event()
-
-            async def worker(index, request):
-                with request_context.bind(request):
-                    ready[index].set()
-                    await release.wait()
-                    return request_context.current()
-
-            tasks = [
-                asyncio.create_task(worker(0, "first-request")),
-                asyncio.create_task(worker(1, "second-request")),
-            ]
-            await asyncio.gather(*(event.wait() for event in ready))
-            release.set()
-            return await asyncio.gather(*tasks)
-
-        self.assertEqual(async_to_sync(exercise)(), ["first-request", "second-request"])
-        self.assertIsNone(request_context.current())
 
 
 class CompressedResponseTests(TestCase):

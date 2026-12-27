@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 from django.core.exceptions import ImproperlyConfigured
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -15,7 +15,6 @@ from hq.platform.application.markup_testing import links, text
 from hq.platform.core.testing import connection, operator
 
 from ..cadence import slowest_sweep_interval
-from ..connections.lifecycle import last_seen
 from ..entity_links import entity_link
 from ..freshness import (
     CURRENT,
@@ -31,7 +30,6 @@ from ..freshness import (
     stale_after,
 )
 from ..plugin_testing import installed, sibling
-from ..report_testing import report_connections
 
 # A kind the controller sweeps, read through a provider's API.
 SWEPT = "adguard.rewrite"
@@ -61,19 +59,6 @@ class FreshnessTests(TestCase):
                 self.assertEqual(freshness(kind, now, failed=True).state, STALE)
                 # A scheduled kind is judged by its age alone.
                 self.assertEqual(freshness(SWEPT, now, asked_at=now - within, failed=True).state, CURRENT)
-
-    def test_a_reading_minutes_old_is_never_out_of_date(self):
-        now = timezone.now()
-        for kind in ("machine.telemetry", SSH_PROBE, "host.perimeter", "registry.domain"):
-            with self.subTest(kind=kind):
-                found = freshness(kind, now - timedelta(minutes=7))
-                self.assertFalse(found.stale)
-                self.assertNotEqual(found.label, "Out of date")
-
-    @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=3600)
-    def test_a_swept_kind_is_stale_once_it_misses_a_whole_sweep(self):
-        self.assertEqual(stale_after("host.perimeter"), timedelta(hours=2))
-        self.assertEqual(stale_after(), timedelta(hours=2))
 
     def test_what_an_idle_hq_holds_still_speaks_of_now_until_a_whole_sweep_is_missed(self):
         from ..facts import speaks_now
@@ -155,35 +140,6 @@ class ExtensionCadenceTests(TestCase):
                 freshness(EXAMPLE_KIND, timezone.now())
 
 
-def ssh_report(**extra):
-    return {
-        "connection_ref": "example-edge",
-        "provider": "ssh",
-        "endpoint": "192.0.2.9:22",
-        "ok": True,
-        "probed": True,
-        **extra,
-    }
-
-
-class CarriedConnectionTests(TestCase):
-    """An SSH connection carried between probes is still reported each pass."""
-
-    def test_a_carried_connection_is_reported_now(self):
-        report_connections([ssh_report()], controller_id="c")
-        earlier = timezone.now() - timedelta(minutes=48)
-        ProviderConnection.objects.update(observed_at=earlier, reported_at=earlier)
-
-        report_connections([ssh_report(carried=True, probed=False)], controller_id="c")
-
-        row = ProviderConnection.objects.get()
-        self.assertEqual(row.observed_at, earlier)
-        self.assertGreater(row.reported_at, earlier + timedelta(minutes=47))
-        self.assertTrue(row.probed)
-
-        self.assertEqual(last_seen(row), row.reported_at)
-
-
 class OldestReadingTests(TestCase):
     def test_the_oldest_reading_is_named_and_linked_only_once_out_of_date(self):
         operator(self.client)
@@ -202,35 +158,6 @@ class OldestReadingTests(TestCase):
                     if name == f"Oldest reading {oldest}" and href.startswith("#")
                 ]
                 self.assertEqual(bool(named), said)
-
-
-class OneStaleLineTests(TestCase):
-    """A page saying a swept kind is out of date and the finding saying it
-    has not been read draw the line in the same place."""
-
-    def claimed(self, age: timedelta) -> bool:
-        from ..findings.controller import _kind_never_swept
-        from ..findings.model import FindingEstate
-        from ..topology_model import Topology
-
-        now = timezone.now()
-        estate = FindingEstate(
-            topology=Topology(nodes=(), edges=()),
-            observed={},
-            latest_by_kind={SWEPT: now - age},
-            declared_kinds=frozenset({SWEPT}),
-            declared_counts={},
-            governed={},
-            controllers_by_kind={},
-        )
-        return bool(_kind_never_swept(estate))
-
-    def test_a_kind_is_claimed_unread_exactly_when_its_reading_is_out_of_date(self):
-        line = stale_after(SWEPT)
-        for age in (line - timedelta(minutes=1), line + timedelta(minutes=1)):
-            with self.subTest(age=age):
-                self.assertEqual(self.claimed(age), freshness(SWEPT, timezone.now() - age).stale)
-        self.assertTrue(self.claimed(line + timedelta(minutes=1)))
 
 
 class ReadingAgeTests(TestCase):

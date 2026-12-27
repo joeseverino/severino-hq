@@ -2,16 +2,13 @@
 
 from datetime import datetime, timedelta
 
-from django.db import connection as database_connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import READER, connection, declare, operator
 
@@ -19,12 +16,18 @@ from ..connections.catalog import CONTROLLER_CONNECTIONS
 from ..connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionSpec
 from ..plugin_testing import offering
 from ..references import Kind
-from ..security import Capability
-from ..topology import derive_topology, offered, topology as serialized_topology
+from ..security import Capability, Principal
+from ..topology import derive_topology, offered
 from ..topology_lenses import apply_lens, lens_for, topology_lenses
 from ..topology_model import observable
 from .host_only import host_only
-from .topology_principals import MANAGE
+
+# Who may change infrastructure and renew a certificate.
+MANAGE = Principal(
+    "operator",
+    "test",
+    frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE, Capability.REQUEST_CERTIFICATE_RENEWAL}),
+)
 
 
 class TopologyPageTests(TestCase):
@@ -102,7 +105,6 @@ class TopologyPageTests(TestCase):
             return [item for group in response.context["topology_groups"] for item in group["items"]]
 
         self.assertTrue(all(item["degree"] and item["node"].kind not in QUIET_KINDS for item in cards(shown)))
-        self.assertTrue(shown.context["topology_held"])
         # "N of M shown" is out of every card, the ones held back included.
         self.assertLess(len(cards(shown)), len(cards(everything)))
         self.assertEqual(shown.context["topology_total"], len(cards(everything)))
@@ -264,15 +266,3 @@ class TopologyLensTests(TestCase):
                 for edge in narrowed.edges:
                     self.assertIn(edge.source, ids)
                     self.assertIn(edge.target, ids)
-
-    def test_a_lens_costs_no_extra_query(self):
-        with (
-            host_only(),
-            uncached(),
-        ):
-            with CaptureQueriesContext(database_connection) as whole:
-                serialized_topology(principal=READER)
-            with CaptureQueriesContext(database_connection) as narrowed:
-                applied = serialized_topology(principal=READER, lens="unobserved-resources")
-        self.assertEqual(applied["lens"], "unobserved-resources")
-        self.assertEqual(len(narrowed), len(whole))

@@ -8,15 +8,15 @@ every side already carries it, and storing the tie again would make two answers.
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime, timedelta
 from itertools import compress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.application.labels import capfirst, dotted
-lazy from hq.domains.control_plane.models import ApprovalRequest
+from hq.platform.application.labels import capfirst, dotted, lower_first
+lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.network import split_host_port
@@ -32,7 +32,7 @@ from .published_sites import projects_by_hostname
 from .quoted import Quoted
 from .tables import Cell, DataTable, Fact, Field, Row
 from .tone import Phrase, Tone
-from .ui import counted, ended
+from .ui import counted
 lazy from . import history, machines, worker_sections
 lazy from .automation_runs import PREVIEW
 lazy from .automation_workers import machines_cell
@@ -42,19 +42,22 @@ lazy from .github_estate import last_push, repository_for
 lazy from .held_answer import reads_every_hold
 lazy from .infrastructure import ResourceState
 lazy from .pages import PageBadge, page_reader, reads_page
-lazy from .path_dependencies import consequence_of
+lazy from .path_model import ANSWERS, Hop, Route
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
 lazy from .run_reads import work_item
 lazy from .security import Principal
-lazy from .service_facets import CERTIFICATE_FACET
+lazy from .service_facets import CERTIFICATE_FACET, RUNTIME_FACET
 lazy from .work_runs import WorkRun, cancel_action, worked_for
 
 if TYPE_CHECKING:
     from django.db.models import Model, QuerySet
 
     from hq.platform.core.models import AuditLog
+
+    from .pages import PageAction
+    from .service_declarations import Claim
 
 
 def sections_for(service) -> tuple[Section, ...]:
@@ -240,9 +243,13 @@ def _playbook_lead(run: WorkRun) -> tuple[Cell, ...]:
 
 def _change_lead(run: WorkRun) -> tuple[Cell, ...]:
     """The record it was of and the change. A record a change ended (a pull
-    request its merge closed) is gone, the change kept."""
+    request its merge closed) is gone, the change kept. A playbook's record
+    has its run's title, so the change is that it ran."""
 
-    return (Cell.of(run.record) if run.record else Cell("Record ended", muted=True), *_run_lead(run))
+    if not run.record:
+        return (Cell("Record ended", muted=True), *_run_lead(run))
+    change = OperationRequest.Action.RUN.label if run.procedure and not run.preview else run.title
+    return (Cell.of(run.record), Cell(change, run.url))
 
 
 def _traffic(service) -> Fact | None:
@@ -275,13 +282,12 @@ def _traffic(service) -> Fact | None:
 
 
 def service_summary(service) -> tuple[Fact, ...]:
-    """What it is, where it runs, and whether it is healthy.
+    """Whether it is healthy, and where it runs.
 
     Not the path: the path section follows at once and draws it hop by hop,
     so a one-line copy here would say it twice.
     """
 
-    what = _what(service)
     return tuple(
         item
         for item in (
@@ -294,9 +300,6 @@ def service_summary(service) -> tuple[Fact, ...]:
             # Where it runs only when there is no path to show it: the path
             # names the machine and the container hop by hop.
             None if service.path.routes else replace(_where(service.path), icon="server"),
-            # Only when it says something: "declared" is true of nearly every
-            # name on the board, and first on the page it tells nobody anything.
-            Fact("What it is", what, icon="layers") if what else None,
             _certificate(service.path),
             _project(service),
             _traffic(service),
@@ -323,21 +326,6 @@ def _health_detail(service) -> tuple[str | Listed[str], ...]:
     found = running.check if running else None
     check = found.said if found is not None and found.said not in said else ""
     return lines(check, service.health.detail)
-
-
-def _what(service) -> str:
-    if service.is_hq:
-        return "HQ's own service"
-    if service.is_observed:
-        seen = ", ".join(
-            dict.fromkeys(
-                f"{hop.source.label} {hop.name}".strip() if hop.source else hop.name for hop in service.path.observed
-            )
-        )
-        return f"Read through {ended(seen)} Not in HQ's config." if seen else "Read"
-    # Declared or not is what Health already says ("Nothing declared"), so
-    # repeating it here would be the same fact twice.
-    return ""
 
 
 def _where(path) -> Fact:
@@ -420,107 +408,74 @@ def _repository_detail(repo) -> tuple[str | Listed[str], ...]:
     return lines(*parts)
 
 
-@dataclass(frozen=True, slots=True)
-class PartRow:
-    """One part of a service, with everything the page knows about it.
-
-    A hop of the path, joined by its resource to the declaration that supplies
-    it (its health, and where to edit it) and to what changing it would do. A
-    declaration no hop reaches is a row too, with no hop, so nothing the
-    service is made of goes unshown.
-    """
-
-    hop: Any = None
-    claim: Any = None
-    consequence: str = ""
-    # The declaration behind the certificate this hop serves, when HQ holds one.
-    certificate_claim: Any = None
-    # ``(label, tone)`` from whatever reading covers a hop no declaration
-    # supplies: a machine's presence, the tailnet link, a container's state.
-    observed_health: tuple[str, Tone] | None = None
-    # Where the hop's value was read, when the hop itself carries none: the
-    # tailnet link is the machine's tailnet device, a forward the proxy's.
-    read_from: Any = None
-    # The hop's detail, unless a neighboring row says it: a proxy's forward
-    # target is the "Forwards to" row after it, a machine's address the
-    # network row before it.
-    detail: str = ""
-
-    @property
-    def label(self) -> str:
-        return self.hop.label if self.hop is not None else kind_label(self.claim.kind)
-
-    @property
-    def health(self) -> tuple[str, Tone] | None:
-        """``(label, tone)``; read from an out-of-date reading, what it
-        was when last read, in no tone of its own."""
-
-        found: tuple[str, Tone] | None
-        if self.claim is not None:
-            found = (self.claim.health["label"], ResourceState(self.claim.health["state"]).tone)
-        else:
-            found = self.observed_health
-        if found is not None and found[0] != NOT_READ and self.read_from is not None and self.read_from.stale:
-            return (f"{found[0]} when last read", Tone.NEUTRAL)
-        return found
-
-
-def part_rows(service, route) -> tuple[PartRow, ...]:
-    """Each hop of ``route`` joined to its declaration, its health and its
-    consequence, then the declarations no hop reached."""
+def walked(service, route: Route, *, here: str = "") -> Route:
+    """``route`` as the page about the name draws it: each stop with what it was
+    last read doing, by its declaration or the reading that covers it, where
+    that was read, and with ``here`` its edit, which returns there."""
 
     claims = {claim.url: claim for claim in service.claims}
-    # Indexed in the whole walk, whose neighbors say what a row leaves out.
-    shown = {id(hop) for hop in route.step_hops}
-    rows = [_part_row(route.hops, index, claims) for index, hop in enumerate(route.hops) if id(hop) in shown]
-    used = {item.url for row in rows for item in (row.claim, row.certificate_claim) if item is not None}
-    rows.extend(PartRow(claim=claim) for url, claim in claims.items() if url not in used)
-    return tuple(rows)
+    return replace(route, hops=tuple(_stop(route.hops, index, claims, here) for index in range(len(route.hops))))
 
 
-def _part_row(hops, index: int, claims: dict[str, Any]) -> PartRow:
-    """The row of ``hops[index]``, joined to the declarations in ``claims``."""
-
+def _stop(hops: tuple[Hop, ...], index: int, claims: Mapping[str, Claim], here: str) -> Hop:
     hop = hops[index]
-    claim = claims.get(hop.link.url) if hop.link and hop.link.url else None
-    certificate = hop.certificate
-    certificate_claim = claims.get(certificate.link.url) if certificate is not None and certificate.link else None
-    neighbors = {
-        _shown(item)
-        for item in (hops[index - 1] if index else None, hops[index + 1] if index + 1 < len(hops) else None)
-        if item is not None
-    }
-    return PartRow(
-        hop=hop,
-        claim=claim,
-        consequence=consequence_of(hop),
-        certificate_claim=certificate_claim,
-        observed_health=None if claim is not None else _observed_health(hops, index),
-        read_from=hop.source or _read_from(hops, index),
-        detail="" if str(hop.detail) in neighbors else str(hop.detail),
+    claim = claims.get(hop.link.url) if hop.link else None
+    source = hop.source or _link_source(hops, index)
+    declared = _claim_state(claim) if claim else None
+    observed = _observed_health(hops, index)
+    # Docker says whether a container runs; its declaration, only that HQ watches it.
+    found = observed or declared if hop.step == "container" else declared or observed
+    if found is not None and str(found) != NOT_READ and source is not None and source.stale:
+        found = Phrase(f"{found} when last read", Tone.NEUTRAL)
+    certificate = claims.get(hop.certificate.link.url) if hop.certificate and hop.certificate.link else None
+    fault = (
+        Phrase(f"Certificate {lower_first(certificate.health['label'])}", _claim_state(certificate).tone)
+        if certificate and certificate.health["state"] != ResourceState.HEALTHY
+        else None
+    )
+    return replace(
+        hop, source=source, states=tuple(filter(None, (found, fault))), presses=_edit(claim, here) if claim else ()
     )
 
 
-def _shown(hop) -> str:
-    """What a hop's row shows as its value: its link's name, else its own."""
-
-    if hop.link is not None and hop.link.url:
-        return hop.link.label
-    return hop.name or str(hop.detail)
+def _claim_state(claim: Claim) -> Phrase:
+    return Phrase(claim.health["label"], ResourceState(claim.health["state"]).tone)
 
 
-def _read_from(hops, index: int):
-    """The reading behind a hop that is derived from its neighbor: a tailnet
-    link from the machine's tailnet device, a forward from its proxy."""
+def _edit(claim: Claim, here: str) -> tuple[PageAction, ...]:
+    edit = claim.offered.edit_in_row(claim.resource_key, here) if here and claim.offered else None
+    return (edit,) if edit else ()
 
-    step = hops[index].step
-    if step == "network" and _on_the_tailnet(hops[index]):
-        after = _next_step(hops, index, "machine")
-        return after.source if after is not None else None
-    if step == "upstream":
-        before = _previous_step(hops, index, "ingress")
-        return before.source if before is not None else None
-    return None
+
+def off_the_path(service, *, here: str = "") -> tuple[Fact, ...]:
+    """Each declaration about the name no route of it meets."""
+
+    met = {
+        link.url
+        for route in service.path.routes
+        for hop in route.hops
+        for link in (hop.link, hop.certificate.link if hop.certificate else None)
+        if link is not None
+    }
+    return tuple(
+        Fact(
+            kind_label(claim.kind),
+            claim.within_service,
+            tuple(filter(None, (claim.reading, _claim_state(claim)))),
+            press=_edit(claim, here),
+        )
+        for claim in service.claims
+        if claim.url not in met
+    )
+
+
+def _link_source(hops, index: int):
+    """The reading behind a tailnet link: its machine's tailnet device."""
+
+    if hops[index].step != "network" or not _on_the_tailnet(hops[index]):
+        return None
+    after = _next_step(hops, index, "machine")
+    return after.source if after is not None else None
 
 
 def _next_step(hops, index: int, step: str):
@@ -535,24 +490,24 @@ def _previous_step(hops, index: int, step: str):
     return next((item for item in reversed(hops[:index]) if item.step == step), None)
 
 
-def _observed_health(hops, index: int) -> tuple[str, Tone] | None:
+def _observed_health(hops, index: int) -> Phrase | None:
     """A hop's health from the reading that covers it, when no declaration does."""
 
     reader = _HEALTH_READERS.get(hops[index].step)
     return reader(hops, index) if reader is not None else None
 
 
-def _machine_health(hops, index: int) -> tuple[str, Tone] | None:
+def _machine_health(hops, index: int) -> Phrase | None:
     """A machine's own state pill."""
 
     found = machines.machine(hops[index].name)
-    return (capfirst(found.state), found.state.tone) if found else None
+    return Phrase(capfirst(found.state), found.state.tone) if found else None
 
 
-def _route_health(hops, index: int) -> tuple[str, Tone] | None:
-    """A route read from the proxy that serves it."""
+def _route_health(hops, index: int) -> Phrase | None:
+    """The proxy, as its container runs, else that its route was read from it."""
 
-    return ("In place", Tone.NEUTRAL) if hops[index].source else None
+    return _container_health(hops, index) or (Phrase("In place") if hops[index].source else None)
 
 
 def _on_the_tailnet(hop) -> bool:
@@ -562,7 +517,7 @@ def _on_the_tailnet(hop) -> bool:
     return network_of(str(hop.detail)) == "tailnet"
 
 
-def _link_health(hops, index: int) -> tuple[str, Tone] | None:
+def _link_health(hops, index: int) -> Phrase | None:
     """A tailnet hop's link, read from the tailnet presence of the machine the
     address belongs to: the next machine hop."""
 
@@ -573,32 +528,23 @@ def _link_health(hops, index: int) -> tuple[str, Tone] | None:
     if found is None or found.presence is None:
         return None
     if found.presence.online is None:
-        return NOT_READ, Tone.NEUTRAL
-    return ("Connected", Tone.GOOD) if found.presence.online else ("Disconnected", Tone.SERIOUS)
+        return Phrase(NOT_READ)
+    return Phrase("Connected", Tone.GOOD) if found.presence.online else Phrase("Disconnected", Tone.SERIOUS)
 
 
-def _container_health(hops, index: int) -> tuple[str, Tone] | None:
-    """A container's state, or for a forward the state of the container behind
-    it, as the machine before it last saw it running."""
+def _container_health(hops, index: int) -> Phrase | None:
+    """A container's state, as the machine before it last saw it."""
 
-    hop = hops[index]
-    container = hop if hop.step == "container" else _next_step(hops, index, "container")
     on = _previous_step(hops, index, "machine")
-    found = machines.machine(on.name) if on else None
-    if container is None or found is None:
-        return None
-    running = next((item for item in found.containers if item.name == container.name), None)
-    if running is None:
-        return None
-    return (capfirst(running.state), running.state.tone)
+    running = machines.running_on(on.name, hops[index].name) if on else None
+    return Phrase(capfirst(running.state.label), running.state.behind_a_name) if running else None
 
 
 # The step each reading covers, and how its health is read.
-_HEALTH_READERS: dict[str, Callable[[Any, int], tuple[str, Tone] | None]] = {
+_HEALTH_READERS: dict[str, Callable[[Any, int], Phrase | None]] = {
     "machine": _machine_health,
     "network": _link_health,
     "ingress": _route_health,
-    "upstream": _container_health,
     "container": _container_health,
 }
 
@@ -649,21 +595,30 @@ def missing_facets(service: Any) -> list[Any]:
     # A name served somewhere HQ does not reach is routed and certified there,
     # so nothing HQ could add for those parts would be the one it is served by.
     elsewhere = not service.served_here
+    shown = _shown_on(service.path)
     return [
         facet
         for facet in service.facets
-        if facet.missing and not (elsewhere and (facet.routes or facet.id == CERTIFICATE_FACET))
+        if facet.missing
+        and not (elsewhere and (facet.routes or facet.id == CERTIFICATE_FACET))
+        and (facet.observed or facet.id not in shown)
+        # One nothing can be added for says only that the path lacks it.
+        and (facet.observed or (not service.is_hq and (facet.not_visible or facet.additions or facet.unavailable)))
     ]
 
 
-def service_badges(reach: Mapping[str, Any], *, own: bool) -> tuple[Any, ...]:
-    """Beside the hostname: who can reach it (its record's ``exposure.reach``),
-    and whether HQ may change it."""
+def _shown_on(path) -> frozenset[str]:
+    """The parts a name's own path shows it has: the certificate a client is
+    served, and what answers, which where a proxy answers or forwards is no container of its own."""
 
-    found = []
-    if reach["label"]:
-        tone = Tone.GOOD if reach["tailnet_only"] else Tone.NEUTRAL
-        found.append(PageBadge(reach["label"], tone, reach["detail"]))
-    if own:
-        found.append(PageBadge("Read-only", title="HQ's own name: changed by deploying HQ"))
-    return tuple(found)
+    hops = [hop for route in path.routes for hop in route.hops]
+    certified = any(hop.certificate is not None and hop.certificate.name for hop in hops)
+    answered = any(hop.step in ("ingress", *ANSWERS) for hop in hops)
+    return frozenset((CERTIFICATE_FACET,) * certified + (RUNTIME_FACET,) * answered)
+
+
+def service_badges(reach: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Beside the hostname: who can reach it (its record's ``exposure.reach``)."""
+
+    tone = Tone.GOOD if reach["tailnet_only"] else Tone.NEUTRAL
+    return (PageBadge(reach["label"], tone, reach["detail"]),) if reach["label"] else ()

@@ -485,8 +485,7 @@ def _enqueue_run(
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = one_flow(flow, head_flow(manifest, bound))
-    if CHECK in bound:
-        previewing(filed)
+    leaves = previewing(filed) if CHECK in bound else None
     operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flow=filed)
     if queued:
         delegated = delegated_hosts(manifest, bound["hosts"])
@@ -497,6 +496,8 @@ def _enqueue_run(
         # The worker pulls the run over the bridge; the ring only says one
         # waits, and only once it is stored for the claim to find.
         ask(doorbell="automation")
+        if leaves is not None:
+            leaves()
     return operation, queued
 
 
@@ -668,8 +669,8 @@ def _reviewed_notes(manifest: AdoptedProcedure) -> tuple[str, ...]:
 
     said = terms(manifest)
     leads = (
-        ("Before it works, the playbook checks:", said["preconditions"]),
-        ("It shows it worked when:", said["verification"]),
+        ("Before:", said["preconditions"]),
+        ("After:", said["verification"]),
         ("If it fails:", said["recovery"]),
     )
     return (

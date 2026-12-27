@@ -25,9 +25,11 @@ from .tables import Fact
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
 lazy from .moments import when
+lazy from .references import Kind
 lazy from .ui import ended
 
 if TYPE_CHECKING:
+    from .pages import PageAction
     from .standards import CheckResult
 
 
@@ -109,13 +111,12 @@ class HopSource:
 
     @property
     def phrase(self) -> str:
-        """Where the hop was read, as a step's line opens: "Read from tailnet
-        device through example-tailnet"."""
+        """Where the hop was read, as a step's line opens: "Read from Portainer"."""
 
         if self.declared:
             return f"In HQ as {self.declared}, not read"
-        read = f"Read from {lower_first(self.label)}"
-        return f"{read} through {self.connection}" if self.connection else read
+        read = entity_link(Kind.CONNECTION, self.connection).label if self.connection else lower_first(self.label)
+        return f"Read from {read}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,8 +134,6 @@ class Certificate:
     # What the controller found the name serving, when it matched what HQ
     # installed: an attestation, not a declaration.
     verified_fingerprint: Annotated[str, Field(exclude=True)] = ""
-    # The name it is served for, so a browser on that name can add what it saw.
-    serves: Annotated[str, Field(exclude=True)] = ""
     # "87 days left": the expiry as the one number worth reading at a glance.
     left: Annotated[str, Field(exclude=True)] = ""
 
@@ -151,21 +150,6 @@ class Certificate:
 
         confirmed = self.source.observed_at if self.source else None
         return say(t"confirmed on this site {when(confirmed)}") if confirmed else "confirmed on this site"
-
-    @property
-    def confirmed_on(self) -> str:
-        """The name a browser on it may add that it trusts the certificate too,
-        once the controller confirmed it."""
-
-        return self.serves if self.verified_fingerprint else ""
-
-    @property
-    def tip(self) -> str:
-        """The hover card: the verdict, then which certificate, who, how long."""
-
-        verdict = "Confirmed" if self.attestation else "Not confirmed yet"
-        facts = dotted(self.name, self.issuer, self.left)
-        return f"{verdict}\n{facts}" if facts else verdict
 
     @property
     def statement(self) -> str:
@@ -228,6 +212,16 @@ class Hop:
     # On a proxy's hop: the network it lets requests in from
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""
+    # On a page about the name (``service_context.walked``): what the stop was
+    # last read doing, and what may be asked of its record.
+    states: tuple[Phrase, ...] = ()
+    presses: tuple[PageAction, ...] = ()
+
+    @property
+    def record(self) -> bool:
+        """Whether it was read from a record of a kind HQ can declare, over a reading that stands for one."""
+
+        return self.source is not None and self.source.kind in PROVIDERS
 
     @property
     def icon(self) -> str:
@@ -278,13 +272,16 @@ class Hop:
     @property
     def standing(self) -> str:
         """How the stop stands on a route: as its check does, else as the
-        worst of its checks, unavailable where HQ could not read it, and ""
-        where no check reads it."""
+        worst of its checks, else of its states, unavailable where HQ could not
+        read it, and "" where nothing says how it stands."""
 
         if self.check is not None:
             return self.check.state
         if found := self.marks:
             return next(state for state in (Standing.UNMET, Standing.UNAVAILABLE, Standing.MET) if state in found)
+        worst = Tone.worst((state.tone for state in self.states if state.tone), Tone.NEUTRAL)
+        if worst is not Tone.NEUTRAL:
+            return next(standing for standing in Standing if standing.tone is worst)
         if self.unread or (self.certificate is not None and self.certificate.unread):
             return Standing.UNAVAILABLE
         return ""
@@ -307,6 +304,8 @@ class Hop:
         return self.name or self.label
 
 
+# The steps at which something HQ names answers in place of a machine.
+ANSWERS = frozenset({"served", "external", "redirect"})
 # How a step reads in the one-line path: by what it is, or by what and which.
 _NAMED_BY_LABEL = frozenset({"dns", "edge", "network", "ingress"})
 _NAMED_BY_BOTH = frozenset({"redirect", "served", "external"})
@@ -317,7 +316,7 @@ _DETAIL_ONLY = frozenset({"upstream"})
 def last_machine(hops: tuple[Hop, ...]) -> str:
     """The machine a walk of hops ends on, or "" when it reaches none."""
 
-    return next((hop.name for hop in reversed(hops) if hop.step == "machine"), "")
+    return next((hop.name for hop in reversed(hops) if hop.step == "machine" and not hop.unread), "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -416,6 +415,13 @@ class Route:
         return next((hop.name for hop in self.hops if hop.step == "redirect"), "")
 
     @property
+    def answer(self) -> str:
+        """The address or name the last DNS record on the route answers with,
+        "" where no record HQ reads names one."""
+
+        return next((hop.name for hop in reversed(self.hops) if hop.step == "dns" and hop.record), "")
+
+    @property
     def answers(self) -> Forward:
         """Where the route lands: the last address a proxy forwards to, else
         the machine its walk ends on, each "" where HQ places none."""
@@ -453,6 +459,8 @@ class ServicePath:
     # The readings that name this host as something that answers
     # (``names_services``), each as an "observed" hop.
     observed: tuple[Hop, ...] = ()
+    # Where the proxy that holds the name would send it, for one no DNS record leads to.
+    unled: tuple[Route, ...] = ()
 
     @property
     def observed_line(self) -> Listed[str]:
@@ -481,7 +489,8 @@ class ServicePath:
         """The machine and container that answer the name: where the first
         route that lands on a machine lands. What serves what is this, grouped."""
 
-        return next((route.answers for route in self.routes if route.answers.machine), Forward(""))
+        walked = [route.answers for route in (*self.routes, *self.unled)]
+        return max(walked, key=lambda found: (bool(found.machine), bool(found.address)), default=Forward(""))
 
     @property
     def machine(self) -> str:

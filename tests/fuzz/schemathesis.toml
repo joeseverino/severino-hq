@@ -10,6 +10,11 @@ max-examples = 10
 # without it, so no generated case spends its one mutation there.
 with-security-parameters = false
 
+[phases.coverage]
+# One method no path declares, asked of each path: the refusal is Django's one
+# dispatch, whichever method meets it.
+unexpected-methods = ["patch"]
+
 # Every built-in check runs, these three held to HQ's answers.
 
 # No connection leaves the suite's process, so a call that reaches a service

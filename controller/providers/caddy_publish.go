@@ -26,8 +26,9 @@ import (
 //
 //   - only a repository HQ's update plan names;
 //   - only the sites file of a server that has one there (sitesFile);
-//   - only the one site it was asked for, and the note above it (withSite), and
-//     only while git holds that site as whoever asked saw it;
+//   - only the one site it was asked for, and the note above it (withSite),
+//     under another name too where no server has that, and only while git holds
+//     that site as whoever asked saw it;
 //   - only a site edge.Site.Holds admits, in a file edge.ReadSites accepts,
 //     which is what the server judges it by again;
 //   - only from a branch under sitesBranch, onto the head it read.
@@ -309,13 +310,16 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	}
 	p.name = site.Name
 	for _, each := range []*edge.Site{was, now} {
-		if each != nil && (each.Name != p.name || !each.Holds()) {
-			return false, "", refusedPublish("%q is not a site %s takes for %s.", strings.Join(each.Lines(), "\n"), sitesFile(p.server), p.name)
+		if each != nil && !each.Holds() {
+			return false, "", refusedPublish("%q is not a site %s takes.", strings.Join(each.Lines(), "\n"), sitesFile(p.server))
 		}
 	}
 	verb, title := "put", "Serve "+p.name+" on "+p.server
-	if now == nil {
+	switch {
+	case now == nil:
 		verb, title = "remove", "Stop serving "+p.name+" on "+p.server
+	case was != nil && was.Name != now.Name:
+		title = "Serve " + now.Name + " on " + p.server + " in place of " + was.Name
 	}
 	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
 		return false, "", err
@@ -463,20 +467,30 @@ func (p *publishing) front(ctx context.Context, branch string) (front, error) {
 }
 
 // edited is the server's file with the site as now in place of was, or nil
-// where it holds that already. A site git holds another way is someone's change
-// whoever asked has not seen.
+// where it holds that already. A site git holds another way, or one that has
+// the name was is to take, is someone's change whoever asked has not seen.
 func (p *publishing) edited(held front, was, now *edge.Site) (*string, error) {
 	files := held.DefaultBranchRef.Target.File
 	sites, text, err := files.folder(p.server).sites()
 	if err != nil {
 		return nil, refusedPublish("%s could not be read: %v.", sitesFile(p.server), err)
 	}
-	stands := siteNamed(sites, p.name)
-	if same(stands, now) {
+	named := func(site *edge.Site) *edge.Site {
+		if site == nil {
+			return nil
+		}
+		return siteNamed(sites, site.Name)
+	}
+	stands, taken := named(cmp.Or(was, now)), named(now)
+	renames := was != nil && now != nil && was.Name != now.Name
+	if same(taken, now) && (now != nil && !renames || stands == nil) {
 		return nil, nil
 	}
+	if renames && taken != nil {
+		return nil, refusedPublish("%s is on %s already.", now.Name, p.server)
+	}
 	if !same(stands, was) {
-		return nil, refusedPublish("%s holds %s another way than this change replaces. Look at it again, then ask for the change once more.", sitesFile(p.server), p.name)
+		return nil, refusedPublish("%s holds %s another way than this change replaces. Look at it again, then ask for the change once more.", sitesFile(p.server), cmp.Or(was, now).Name)
 	}
 	for _, server := range files.Object.Entries {
 		other := files.folder(server.Name)
@@ -485,10 +499,10 @@ func (p *publishing) edited(held front, was, now *edge.Site) (*string, error) {
 		}
 		others, _, err := other.sites()
 		if err != nil {
-			return nil, refusedPublish("%s could already hold %s: %v.", sitesFile(server.Name), p.name, err)
+			return nil, refusedPublish("%s could already hold %s: %v.", sitesFile(server.Name), now.Name, err)
 		}
-		if siteNamed(others, p.name) != nil {
-			return nil, refusedPublish("%s is on %s already.", p.name, server.Name)
+		if siteNamed(others, now.Name) != nil {
+			return nil, refusedPublish("%s is on %s already.", now.Name, server.Name)
 		}
 	}
 	return new(withSite(text, stands, now)), nil

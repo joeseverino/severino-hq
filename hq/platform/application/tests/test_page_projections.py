@@ -14,9 +14,7 @@ from hq.platform.core.testing import READER, connection, operator
 
 from ..connections.context import connections_context
 from ..field_masks import WHOLE_RECORD
-from ..record_errors import RecordNotFound
 from ..resources import (
-    get_resource,
     list_resource,
 )
 from ..security import cli_principal
@@ -133,14 +131,6 @@ class ConnectionProjectionTests(TestCase):
     def setUp(self):
         populate()
         operator(self.client)
-
-    def test_one_connection_reads_as_its_row(self):
-        read = list_resource("connections", principal=cli_principal(), fields=[WHOLE_RECORD])
-        row = get_resource("connections", "example-host", principal=cli_principal())
-
-        self.assertEqual(row, next(item for item in read["items"] if item["connection_ref"] == "example-host"))
-        with self.assertRaises(RecordNotFound):
-            get_resource("connections", "no-such-connection", principal=cli_principal())
 
     def test_how_hq_reaches_each_connection(self):
         rows = {

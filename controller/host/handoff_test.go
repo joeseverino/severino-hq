@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 )
 
@@ -235,6 +236,12 @@ func TestAHandoffNoGrantAdmitsIsDropped(t *testing.T) {
 				t.Errorf("said %q", said)
 			}
 		})
+	}
+	// Once read, a token is struck from the log, its hand-off refused or not.
+	const token = exampleToken + "-refused"
+	_, err := ParseHandoff(handoffDocument(t, func(run, _ map[string]any) { run["owner"], run["token"] = "not an owner", token }))
+	if said := mask.Text(token); err == nil || said != mask.Redacted {
+		t.Errorf("the token of a hand-off refused with %v is logged as %q", err, said)
 	}
 }
 

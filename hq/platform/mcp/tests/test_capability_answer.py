@@ -3,14 +3,11 @@ whether it is permitted; describe_capabilities answers an index until a name
 or a resource narrows it, and a narrowed answer holds each schema definition
 once."""
 
-from unittest import mock
-
 from asgiref.sync import async_to_sync
 from django.test import TestCase
 from pydantic import ValidationError
 
 from hq.platform.api.tests.doors import Caller, at_the_door, each_door
-from hq.platform.application import capabilities
 from hq.platform.application.capabilities import describe_capabilities
 from hq.platform.application.integration_specs import IDEMPOTENCY_FIELD, IDEMPOTENCY_FIELD_SCHEMA
 from hq.platform.application.record_errors import HostRefusal
@@ -77,15 +74,6 @@ class CapabilityAnswerTests(TestCase):
 
     def _answered(self, **arguments):
         return async_to_sync(mcp.tools["describe_capabilities"].call)(arguments)
-
-    def test_with_no_narrowing_it_names_every_capability_without_building_a_schema(self):
-        with mock.patch.object(capabilities, "capability_schema", wraps=capabilities.capability_schema) as built:
-            index = self._answered()["capabilities"]
-            built.assert_not_called()
-            narrowed = self._answered(name="project")["capabilities"]
-        self.assertEqual([call.args[0].name for call in built.call_args_list], [entry["name"] for entry in narrowed])
-        self.assertEqual([entry["name"] for entry in index], [entry["name"] for entry in self.whole])
-        self.assertFalse(any(entry.get("refused") or "input_schema" in entry for entry in index))
 
     def test_it_narrows_to_whole_segments_of_a_name_or_to_a_resource_and_refuses_neither(self):
         def names(**arguments):

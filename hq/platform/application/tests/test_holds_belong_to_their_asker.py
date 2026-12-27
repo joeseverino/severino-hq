@@ -108,8 +108,13 @@ class HoldsBelongToTheirAskerTests(TestCase):
 class AFindingsAskTests(TestCase):
     """An ask from a finding waits for as long as the finding does."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.enterClassContext(throwaway_media())
+        cls.estate = cls.enterClassContext(seeds.shared("fix-from-finding"))
+
     def test_the_end_of_a_fix_asks_for_what_its_finding_rests_on(self):
-        with throwaway_media(), seeds.built("fix-from-finding"):
+        with self.estate.holding("fix-from-finding"):
             run = OperationRequest.objects.filter(instance__workflow="finding_run").latest("created_at")
             nothing_asked()
             for ended, reads in ((None, []), (timezone.now(), ["host.filesystem"])):
@@ -123,7 +128,7 @@ class AFindingsAskTests(TestCase):
             ("fix-from-finding", "finding_run", "disk_cleanup", "host.filesystem", {"free_bytes": 20 * 2**30}),
         )
         for seed, workflow, playbook, kind, change in cleared:
-            with self.subTest(workflow), transaction.atomic(), throwaway_media(), seeds.built(seed) as owner:
+            with self.subTest(workflow), self.estate.holding(seed) as owner:
                 capability = capability_name(f"homelab.{playbook}")
                 ruled(owner, capability, CapabilityRule.Rule.APPROVE)
                 agent = token_principal(CLAIMS, MCP_INTERFACE)
@@ -162,4 +167,3 @@ class AFindingsAskTests(TestCase):
                 lapse_expired()
                 held.refresh_from_db()
                 self.assertEqual(held.state, "stale")
-                transaction.set_rollback(True)

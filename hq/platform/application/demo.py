@@ -157,7 +157,7 @@ def identifier_for(real: str, key: str) -> str:
 class DemoCommand:
     """Whether this browser shows stand-in values."""
 
-    showing: Annotated[bool, Describe("Whether this browser shows stand-in values in place of real ones.")]
+    showing: Annotated[bool, Describe(api="Whether this browser shows stand-in values in place of real ones.")]
 
 
 class DemoSet(TypedDict):

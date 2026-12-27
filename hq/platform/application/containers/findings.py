@@ -481,7 +481,8 @@ def _on_machines(estate: FindingEstate) -> Iterator[Measured]:
 
     machines = {node.id for node in estate.nodes() if node.kind == "machine"}
     for item in containers():
-        if (node := Kind.MACHINE.of(item.machine.name)) in machines:
+        # How a container is run is a fault of one that runs.
+        if item.running.seen.state.running and (node := Kind.MACHINE.of(item.machine.name)) in machines:
             yield Measured(
                 measurement=item.posture,
                 name=item.running.name,
@@ -526,7 +527,7 @@ HARDENING_STANDARD = Standard(
     subjects=_on_machines,
     raises=Per.SUBJECT,
     remedy=Yours(
-        Do("Make the compose change on the container's page.", label="Change compose file"),
+        Do("Make the compose change on the container's page.", label="Edit compose file"),
         "HQ has no change it can propose for the check here.",
     ),
     primary=_containers,

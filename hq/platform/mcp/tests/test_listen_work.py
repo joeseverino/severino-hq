@@ -1,8 +1,7 @@
-"""What a listen stream costs HQ: bounded by what it may name, and in
-proportion to what changed. A stream is refused past its resources, a
-resource is read again only when a table its read read was written, one pass
-runs at a time, and an answer whose words moved with the clock alone is no
-change. Opening, refusing and hearing through the door are ``test_listen``'s.
+"""What a listen stream costs HQ, in proportion to what changed: a resource is
+read again only when a table its read read was written, one pass runs at a
+time, and an answer whose words moved with the clock alone is no change.
+Opening, refusing and hearing through the door are ``test_listen``'s.
 """
 
 import asyncio
@@ -57,20 +56,6 @@ class ListenWorkTests(TransactionTestCase):
     def reads_of(self, uri):
         with self.lock:
             return self.read.count(uri)
-
-    def test_a_listen_naming_more_resources_than_a_stream_watches_is_refused_as_invalid_params(self):
-        Project.objects.bulk_create(Project(name=f"Example {n}", slug=f"example-{n}") for n in range(17))
-        asked = _listen(1, resourceSubscriptions=[f"hq://projects/example-{n}" for n in range(17)])
-
-        async def steps(application):
-            async with listening(application, AGENT, asked) as reply:
-                return reply, await reply.message()
-
-        reply, refused = _run(steps)
-
-        self.assertEqual(refused["error"]["code"], -32602)
-        self.assertFalse(reply.headers.get(b"content-type", b"").startswith(b"text/event-stream"), "no stream opened")
-        self.assertEqual(agent_limits.limits().held(), 0, "a refused listen holds no stream")
 
     def test_a_write_to_a_table_no_watched_read_read_reads_nothing_again(self):
         asked = _listen(1, resourceSubscriptions=[NAMED, COUNTED])

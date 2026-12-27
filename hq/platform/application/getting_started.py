@@ -19,7 +19,6 @@ lazy from .connections.catalog import connection_added
 lazy from .findings.controller import pocket_id_reading
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog
-lazy from .page_reads import here
 lazy from .pocket_id_manager import manager_url, registration
 lazy from .ui import ended
 
@@ -52,16 +51,14 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
         SetupStep(
             "connection",
             "Add a connection",
-            "Cloudflare, Tailscale, Portainer or your proxy: whatever HQ should read.",
+            "",
             reverse("control_plane:connections"),
             connection_added(principal=principal),
         ),
         SetupStep(
             "machine",
             "Choose a machine for the dashboard",
-            "Its load and containers then show at the top of this page."
-            if here(("portainer",))
-            else "Its load then shows at the top of this page.",
+            "",
             reverse("control_plane:machines"),
             bool(dashboard_machines()),
         )

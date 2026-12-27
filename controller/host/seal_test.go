@@ -112,49 +112,26 @@ func TestASealDirectoryThatCannotBeReadIsNotOneWithNoKey(t *testing.T) {
 	}
 }
 
-func TestHQIsGivenOnlyRootsPublicKey(t *testing.T) {
-	uid := os.Getuid()
-	for _, test := range []struct {
-		name  string
-		plant func(t *testing.T, path string)
-		bound bool
+// What else is not root's own file there is ownfile's to refuse.
+func TestHQIsGivenOnlyThePublicKeyNoOtherAccountCanChoose(t *testing.T) {
+	for name, c := range map[string]struct {
+		dir, file os.FileMode
+		bound     bool
 	}{
-		{"absent", func(*testing.T, string) {}, false},
-		{"root's", func(t *testing.T, path string) { writeKey(t, path, 0o644) }, true},
-		{"writable by others", func(t *testing.T, path string) { writeKey(t, path, 0o666) }, false},
-		{"in a directory others can write", func(t *testing.T, path string) {
-			writeKey(t, path, 0o644)
-			if err := os.Chmod(filepath.Dir(path), 0o777); err != nil {
-				t.Fatal(err)
-			}
-		}, false},
-		{"a directory at the name", func(t *testing.T, path string) {
-			if err := os.MkdirAll(path, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}, false},
+		"root's alone":                    {0o755, 0o644, true},
+		"a file others can write":         {0o755, 0o666, false},
+		"in a directory others can write": {0o777, 0o644, false},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "seal", "public.key")
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			test.plant(t, path)
-			runner := &WebRunner{SealPublic: path, RootUID: uid}
-			if got := runner.sealPublic(); got != test.bound {
-				t.Errorf("a key %s is bound: %v", test.name, got)
-			}
-			if bound := (&WebRunner{SealPublic: path, RootUID: uid + 1}).sealPublic(); bound {
-				t.Error("a key another account owns is bound")
-			}
-		})
-	}
-}
-
-func writeKey(t *testing.T, path string, mode os.FileMode) {
-	t.Helper()
-	put(t, path, "a key\n")
-	if err := os.Chmod(path, mode); err != nil {
-		t.Fatal(err)
+		path := filepath.Join(t.TempDir(), "seal", "public.key")
+		put(t, path, "a key\n")
+		if err := errors.Join(os.Chmod(path, c.file), os.Chmod(filepath.Dir(path), c.dir)); err != nil {
+			t.Fatal(err)
+		}
+		if got := (&WebRunner{SealPublic: path, RootUID: os.Getuid()}).sealPublic(); got != c.bound {
+			t.Errorf("a key %s is bound: %v", name, got)
+		}
+		if (&WebRunner{SealPublic: path, RootUID: os.Getuid() + 1}).sealPublic() {
+			t.Errorf("a key %s of another account's is bound", name)
+		}
 	}
 }

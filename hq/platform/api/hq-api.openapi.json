@@ -1636,6 +1636,35 @@
         },
         "style": "form"
       },
+      "InstanceItemFields": {
+        "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "id",
+              "url",
+              "title",
+              "state",
+              "state_label",
+              "tone",
+              "step",
+              "asked_by",
+              "opened_at",
+              "ended_at",
+              "duration_seconds",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
       "KeyIdentifier": {
         "description": "The record's `key`, as each item of the list carries it.",
         "example": "example.photo-library.43",
@@ -3604,6 +3633,15 @@
           "type": "array"
         },
         "style": "form"
+      },
+      "WorkflowRunsIdIdentifier": {
+        "description": "The record's `id`, as each item of the list carries it.",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "responses": {
@@ -4218,6 +4256,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/InstanceAnswerSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "InstanceItemSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/InstanceItemSuccess"
             }
           }
         },
@@ -6502,7 +6555,7 @@
                 "$ref": "#/components/schemas/App"
               },
               "head_sha": {
-                "description": "The default branch's head you saw. The repository's `head`; a head that moved since is refused.",
+                "description": "The default branch's head you saw, the repository's `head`; a head that moved since is refused.",
                 "pattern": "^[0-9a-f]{40}$",
                 "type": "string"
               },
@@ -6538,7 +6591,7 @@
             "description": "The update to approve, at the head commit you reviewed.",
             "properties": {
               "head_sha": {
-                "description": "The head commit you reviewed. The update's `head`; a head that moved since is refused.",
+                "description": "The head commit you reviewed, the update's `head`; a head that moved since is refused.",
                 "pattern": "^[0-9a-f]{40}$",
                 "type": "string"
               },
@@ -6549,7 +6602,7 @@
                 "type": "integer"
               },
               "repository": {
-                "description": "The repository it is open in, as owner/name.",
+                "description": "As owner/name. The repository it is open in.",
                 "maxLength": 140,
                 "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
                 "type": "string"
@@ -8680,7 +8733,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The time it starts; blank for all day.",
+                "description": "Blank for all day. The time it starts.",
                 "title": "From"
               },
               "starts_on": {
@@ -8751,7 +8804,7 @@
         "title": "Calendar entry ends on"
       },
       "CalendarEntryInterval": {
-        "description": "The gap between repeats: 2 with weekly is every other week.",
+        "description": "2 with weekly is every other week. The gap between repeats.",
         "maximum": 366,
         "minimum": 1,
         "type": "integer"
@@ -8873,7 +8926,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "The time it starts; blank for all day.",
+                "description": "Blank for all day. The time it starts.",
                 "title": "From"
               },
               "starts_on": {
@@ -8914,7 +8967,7 @@
         "type": "string"
       },
       "CalendarEntryWeekdays": {
-        "description": "For one that repeats weekly, the days of the week it falls on. Monday as 0. Empty otherwise.",
+        "description": "Weekly only. The days of the week it falls on, Monday as 0. Empty otherwise.",
         "items": {
           "enum": [
             0,
@@ -8999,7 +9052,7 @@
             "description": "The command: the fields its input schema names.",
             "properties": {
               "address": {
-                "description": "The iCalendar feed's https or webcal URL. HQ stores it encrypted and never shows it again.",
+                "description": "Its iCalendar URL. Not shown again once saved. https or webcal, stored encrypted.",
                 "maxLength": 2048,
                 "minLength": 1,
                 "pattern": "^(?:https|webcals?)://[!\"$-.0-9;->A-Z^-~]+(?::[0-9]*)?(?:[/?#][!-~]*)?$",
@@ -9792,7 +9845,7 @@
         "properties": {
           "covers": {
             "default": "",
-            "description": "One line. The certificates this authority signs.",
+            "description": "The certificates it signs.",
             "maxLength": 300,
             "title": "Issues",
             "type": "string"
@@ -9808,19 +9861,19 @@
               }
             ],
             "default": "",
-            "description": "ISO date, e.g. 2036-05-02. Blank if it does not expire.",
+            "description": "Blank if it does not expire.",
             "title": "Expires"
           },
           "issued_with": {
             "default": "",
-            "description": "The signing tool, if any.",
+            "description": "The signing tool.",
             "maxLength": 160,
             "title": "Issued with",
             "type": "string"
           },
           "key_location": {
             "default": "",
-            "description": "Where the private key is stored. Never paste the key.",
+            "description": "Never paste the key. Where the private key is stored.",
             "maxLength": 300,
             "title": "Key location",
             "type": "string"
@@ -10634,12 +10687,12 @@
               }
             ],
             "default": null,
-            "description": "MX only. Lower numbers are tried first.",
+            "description": "MX only. Lowest first.",
             "title": "Priority"
           },
           "proxied": {
             "default": false,
-            "description": "A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address and adds caching, WAF and its certificate. Off: visitors reach your address directly.",
+            "description": "A, AAAA and CNAME only. Off: visitors reach your address directly.",
             "title": "Proxy through Cloudflare",
             "type": "boolean"
           },
@@ -10658,7 +10711,7 @@
           },
           "ttl": {
             "default": 1,
-            "description": "Seconds resolvers may cache this. 1 is automatic.",
+            "description": "Seconds. 1 is automatic.",
             "maximum": 86400,
             "minimum": 1,
             "title": "TTL",
@@ -10908,7 +10961,7 @@
         "type": "object"
       },
       "Confirm": {
-        "description": "The identifier of the record to delete, entered again to confirm.",
+        "description": "Its identifier again. The one of the record to delete, sent twice to confirm.",
         "type": "string"
       },
       "ConfirmPrune": {
@@ -12837,7 +12890,7 @@
               },
               "slug": {
                 "default": "",
-                "description": "Its address in HQ; blank derives one from the title.",
+                "description": "Blank uses the title. Its address in HQ.",
                 "maxLength": 220,
                 "pattern": "^$|^[-a-zA-Z0-9_]+$",
                 "type": "string"
@@ -12858,7 +12911,7 @@
               },
               "tags": {
                 "default": "",
-                "description": "Tags, separated by commas.",
+                "description": "Separated by commas. Its tags.",
                 "maxLength": 300,
                 "type": "string"
               },
@@ -13397,7 +13450,7 @@
                 }
               },
               "slug": {
-                "description": "Its address in HQ; blank derives one from the title.",
+                "description": "Blank uses the title. Its address in HQ.",
                 "maxLength": 220,
                 "pattern": "^$|^[-a-zA-Z0-9_]+$",
                 "type": "string"
@@ -13416,7 +13469,7 @@
                 }
               },
               "tags": {
-                "description": "Tags, separated by commas.",
+                "description": "Separated by commas. Its tags.",
                 "maxLength": 300,
                 "type": "string"
               },
@@ -14195,7 +14248,7 @@
                 "type": "string"
               },
               "weather_point": {
-                "description": "Where the weather is read for, as latitude, longitude; blank hides it.",
+                "description": "Latitude, longitude. Blank hides it. Where the weather is read for.",
                 "maxLength": 64,
                 "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:[+-]?(?:90(?:\\.0+)?|[1-8]?[0-9](?:\\.[0-9]+)?)[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*,[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[+-]?(?:180(?:\\.0+)?|(?:1[0-7][0-9]|[1-9]?[0-9])(?:\\.[0-9]+)?)[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*)?$",
                 "title": "Weather location",
@@ -14769,11 +14822,11 @@
         "type": "string"
       },
       "DocNotes": {
-        "description": "Index notes only. No runbook text or secrets.",
+        "description": "No runbook text or secrets. Notes for the index only.",
         "type": "string"
       },
       "DocSensitivity": {
-        "description": "Who may read it; a restricted doc never reaches an agent.",
+        "description": "Restricted docs never reach an agent. Who may read it.",
         "enum": [
           "public",
           "internal",
@@ -16532,7 +16585,7 @@
         "type": "string"
       },
       "ExpenseAbout": {
-        "description": "The record it was for, if no related record already says. A `type:key` reference; empty for none.",
+        "description": "If no related record says. The record it was for, as a `type:key` reference; empty for none.",
         "type": "string",
         "x-hq-reference": {
           "field": "about",
@@ -18683,7 +18736,7 @@
         "description": "A held request you asked for: what it asks, where it stands, and once done what the call answered.",
         "properties": {
           "answer": {
-            "description": "What the call answered once done: its command's own answer, carrying its work as it ended, or a refusal coded `operator_rejected`, `expired`, `stale`, `withdrawn` or `operation_failed`; empty until then.",
+            "description": "What the call answered once done: its command's own answer, carrying that work as it ended, or a refusal coded `operator_rejected`, `expired`, `stale`, `withdrawn` or `operation_failed`; empty until then.",
             "type": "object"
           },
           "asks": {
@@ -18699,7 +18752,7 @@
             "$ref": "#/components/schemas/HeldRequest/properties/content_fingerprint"
           },
           "done": {
-            "description": "Whether it is settled: rejected, lapsed, overtaken or withdrawn, or approved and its work ended.",
+            "description": "Whether it is settled: rejected, lapsed, overtaken or withdrawn, or approved and all its work ended.",
             "type": "boolean"
           },
           "expires_at": {
@@ -18712,7 +18765,7 @@
             "$ref": "#/components/schemas/FiledIn"
           },
           "operation": {
-            "description": "The id of the work its call queued once approved, which `runs` reads a playbook's run by; empty while it waits, or for a call that queued nothing.",
+            "description": "The id of the work its call queued first once approved, which `runs` reads a playbook's run by; empty while it waits, or for a call that queued nothing.",
             "type": "string"
           },
           "reason": {
@@ -19277,7 +19330,7 @@
             "description": "The command: the fields its input schema names.",
             "properties": {
               "assets": {
-                "description": "Assets to import. A matching slug updates that asset.",
+                "description": "A matching slug updates that asset. Assets to import.",
                 "items": {
                   "$ref": "#/components/schemas/ImportedAsset"
                 },
@@ -19289,7 +19342,7 @@
                 "type": "boolean"
               },
               "projects": {
-                "description": "Projects to import. A matching slug updates that project.",
+                "description": "A matching slug updates that project. Projects to import.",
                 "items": {
                   "$ref": "#/components/schemas/ImportedProject"
                 },
@@ -20269,7 +20322,7 @@
               },
               "key": {
                 "default": "",
-                "description": "The key the managed record is stored under; blank derives one.",
+                "description": "Blank derives one. The key the managed record is stored under.",
                 "maxLength": 180,
                 "pattern": "^$|^[-a-zA-Z0-9_]+$",
                 "type": "string"
@@ -20384,7 +20437,7 @@
             "properties": {
               "enabled": {
                 "default": true,
-                "description": "Whether HQ keeps the live record as it expects.",
+                "description": "Off: HQ does not apply or check it.",
                 "title": "Managed by HQ",
                 "type": "boolean"
               },
@@ -20603,7 +20656,7 @@
             "description": "A field left out keeps its value.",
             "properties": {
               "enabled": {
-                "description": "Whether HQ keeps the live record as it expects.",
+                "description": "Off: HQ does not apply or check it.",
                 "title": "Managed by HQ",
                 "type": "boolean"
               },
@@ -21151,6 +21204,189 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/InstanceAnswerPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "InstanceItem": {
+        "additionalProperties": false,
+        "description": "One time through a workflow, as Runs lists it.",
+        "properties": {
+          "asked_by": {
+            "description": "Who first asked in it; empty where HQ alone has.",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long it ran, in seconds; null while it is open."
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it ended; null while it is open."
+          },
+          "id": {
+            "description": "Its id, which `sequences` reads its steps by.",
+            "type": "string"
+          },
+          "opened_at": {
+            "$ref": "#/components/schemas/AskedAt"
+          },
+          "state": {
+            "description": "`open`, or how it ended: `done`, `failed`, `lost`, `cancelled` or `superseded`.",
+            "type": "string"
+          },
+          "state_label": {
+            "description": "`state` as its row says it, an open one's by the step it stands at.",
+            "type": "string"
+          },
+          "step": {
+            "description": "The step it stands at, or stopped at; empty once every step is done.",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is of.",
+            "type": "string"
+          },
+          "tone": {
+            "description": "The tone `state_label` is drawn in.",
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PageUrl"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "title",
+          "state",
+          "state_label",
+          "tone",
+          "step",
+          "asked_by",
+          "opened_at",
+          "ended_at",
+          "duration_seconds"
+        ],
+        "type": "object"
+      },
+      "InstanceItemPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/InstanceItemPartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "InstanceItemPartial": {
+        "additionalProperties": false,
+        "description": "One time through a workflow, as Runs lists it.",
+        "properties": {
+          "asked_by": {
+            "$ref": "#/components/schemas/InstanceItem/properties/asked_by"
+          },
+          "duration_seconds": {
+            "$ref": "#/components/schemas/InstanceItem/properties/duration_seconds"
+          },
+          "ended_at": {
+            "$ref": "#/components/schemas/InstanceItem/properties/ended_at"
+          },
+          "id": {
+            "$ref": "#/components/schemas/InstanceItem/properties/id"
+          },
+          "opened_at": {
+            "$ref": "#/components/schemas/AskedAt"
+          },
+          "state": {
+            "$ref": "#/components/schemas/InstanceItem/properties/state"
+          },
+          "state_label": {
+            "$ref": "#/components/schemas/InstanceItem/properties/state_label"
+          },
+          "step": {
+            "$ref": "#/components/schemas/InstanceItem/properties/step"
+          },
+          "title": {
+            "$ref": "#/components/schemas/InstanceItem/properties/title"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/InstanceItem/properties/tone"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PageUrl"
+          }
+        },
+        "type": "object"
+      },
+      "InstanceItemSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InstanceItemPartial"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -22362,7 +22598,7 @@
             "type": "array"
           },
           "name": {
-            "description": "The machine's name in HQ. No slashes.",
+            "description": "No slashes.",
             "maxLength": 160,
             "minLength": 1,
             "pattern": "^[^/]+$",
@@ -25901,7 +26137,7 @@
               },
               "up": {
                 "default": false,
-                "description": "Move it up; otherwise down.",
+                "description": "Off moves it down. Move it up.",
                 "type": "boolean"
               }
             },
@@ -26641,7 +26877,7 @@
               "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
               "type": "string"
             },
-            "description": "Checks it fails on purpose, by id, each with the reason, such as DNS on the host network. HQ shows the reason instead of a problem.",
+            "description": "Such as {\"not-root\": \"It binds port 53.\"}, each check with its reason.",
             "propertyNames": {
               "enum": [
                 "confined",
@@ -26672,18 +26908,6 @@
               "resource": "connections"
             }
           },
-          "hidden": {
-            "default": false,
-            "description": "HQ still watches and controls it. Collapse it on the machine's page.",
-            "title": "Collapse on machine page",
-            "type": "boolean"
-          },
-          "holds_docker_socket": {
-            "default": false,
-            "description": "A socket proxy or agent whose job is Docker. Its socket access is listed, not flagged.",
-            "title": "Holds the Docker socket",
-            "type": "boolean"
-          },
           "host": {
             "description": "The machine the container runs on.",
             "maxLength": 160,
@@ -26696,30 +26920,6 @@
             "maxLength": 200,
             "minLength": 1,
             "title": "Container",
-            "type": "string"
-          },
-          "on_demand": {
-            "default": false,
-            "description": "Usually stopped and removed, so HQ does not flag it as missing.",
-            "title": "Runs on demand",
-            "type": "boolean"
-          },
-          "serves_ports": {
-            "description": "Host-network containers only. Docker reports no ports for them, so list the ports here to link a proxy to it.",
-            "items": {
-              "maximum": 65535,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "title": "Answers on",
-            "type": "array"
-          },
-          "source": {
-            "default": "",
-            "description": "The GitHub repository its image is built from, for an image that does not say. HQ reads its releases and advisories.",
-            "maxLength": 300,
-            "pattern": "^(?:https://(?:www\\.)?github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*/?)?$",
-            "title": "Built from",
             "type": "string"
           }
         },
@@ -29219,7 +29419,7 @@
             "type": "string"
           },
           "read_by": {
-            "description": "Who takes the reading, `controller`, `hq`, `request`, `runner` or `run`: a controller through a connection's credential, HQ from a public registry, HQ from the requests it serves, or HQ's playbook worker through its own logins.",
+            "description": "Who takes the reading, `controller`, `hq`, `runner` or `run`: a controller through a connection's credential, HQ from a public registry, or HQ's playbook worker through its own logins.",
             "type": "string"
           },
           "records": {
@@ -34204,8 +34404,16 @@
                   }
                 ],
                 "default": null,
-                "description": "Kept above its line in git. Plain letters, digits and marks, without {, |, } or ~. Null keeps the note there, and empty removes it.",
+                "description": "Kept above its line in git, in plain letters, digits and marks, without {, |, } or ~. Null keeps the note there, and empty removes it.",
                 "title": "Note"
+              },
+              "renames": {
+                "default": "",
+                "description": "The name its site has now. `hostname` takes its place: its line, its DNS record and everyone's pins of it. Empty for none.",
+                "maxLength": 253,
+                "pattern": "^(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?)?$",
+                "title": "Name now",
+                "type": "string"
               },
               "server": {
                 "$ref": "#/components/schemas/ServerName",
@@ -34223,7 +34431,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The snippet of the server's Caddyfile that serves it: `app` forwards it as it is, and `signed_in`, where the server has it, asks for sign-in first. Null keeps the one it has, and is `app` for a name nothing serves yet, or the one snippet its server has. One it lacks is refused with the ones it has.",
+                "description": "The snippet of the server's Caddyfile that serves it: `app` lets in anyone who can reach it, and `signed_in`, where the server has it, asks for sign-in first. `home` lets in whom `app` does, for a name no certificate HQ manages covers, and HQ picks between the two. Null keeps who may open it now, and is anyone for a new name. Any other snippet is made for the site that has it, and no other may ask for it.",
                 "title": "Who can open it"
               },
               "undoes": {
@@ -34876,12 +35084,12 @@
           "app.example.com"
         ],
         "maxLength": 253,
-        "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
+        "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
         "title": "Hostname",
         "type": "string"
       },
       "Slug": {
-        "description": "Its address in HQ; blank derives one from the name.",
+        "description": "Blank uses the name. Its address in HQ.",
         "type": "string"
       },
       "Source": {
@@ -35066,7 +35274,7 @@
             "description": "When it came to stand so, an ISO 8601 date-time; null when unsaid."
           },
           "state": {
-            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded` or `unread`.",
+            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded`, `unread` or `stopped`.",
             "type": "string"
           },
           "tone": {
@@ -35614,7 +35822,6 @@
           "host.render_status",
           "host.tailnet_lock",
           "host.unit",
-          "hq.request_path",
           "machine",
           "machine.telemetry",
           "network",
@@ -35697,7 +35904,6 @@
           "host.render_status": "Credentials refresh",
           "host.tailnet_lock": "Tailnet lock",
           "host.unit": "HQ unit",
-          "hq.request_path": "Requests reaching HQ",
           "machine": "Machine",
           "machine.telemetry": "Machine figures",
           "network": "Network",
@@ -35744,7 +35950,7 @@
             "type": "string"
           },
           "domains": {
-            "description": "Wildcards are allowed. Each domain must be in a Cloudflare zone HQ can edit, for the Let's Encrypt DNS challenge.",
+            "description": "Wildcards allowed. Each in a Cloudflare zone HQ can edit.",
             "items": {
               "type": "string"
             },
@@ -35868,7 +36074,7 @@
             }
           },
           "install_domains": {
-            "description": "cPanel only. A site and its aliases share one certificate. Leave empty to install on every site that serves a checked name.",
+            "description": "cPanel only. Blank installs on every site that serves a checked name.",
             "items": {
               "type": "string"
             },
@@ -35877,7 +36083,7 @@
           },
           "item": {
             "default": "",
-            "description": "1Password only. An existing item HQ writes the certificate's details to.",
+            "description": "1Password only. An existing item. HQ writes the certificate's details to it.",
             "maxLength": 160,
             "title": "Item",
             "type": "string"
@@ -35893,7 +36099,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The certificate's name on the target. Used only by the certificate below.",
+            "description": "The certificate's name on the target, used only by `certificate_resource`.",
             "maxLength": 160,
             "minLength": 1,
             "title": "Name at target",
@@ -35901,13 +36107,13 @@
           },
           "vault": {
             "default": "",
-            "description": "1Password only. The item's vault.",
+            "description": "1Password only.",
             "maxLength": 160,
             "title": "Vault",
             "type": "string"
           },
           "verify_domains": {
-            "description": "HQ connects to each name to confirm it serves the new certificate. Leave empty to check every name it covers.",
+            "description": "Blank checks every name it covers. HQ connects to each to confirm it serves the new certificate.",
             "items": {
               "type": "string"
             },
@@ -36430,7 +36636,7 @@
               },
               "routes": {
                 "default": [],
-                "description": "Empty approves each route the device offers now. Name each as the device's `unapproved_routes` does. Any it no longer offers, `details.gone`, refuse the call.",
+                "description": "Blank approves every route offered. Name each as the device's `unapproved_routes` does. Any it no longer offers, `details.gone`, refuse the call.",
                 "items": {
                   "maxLength": 64,
                   "minLength": 1,
@@ -36950,9 +37156,6 @@
           "observed_at": {
             "$ref": "#/components/schemas/TopologyRecord/properties/observed_at"
           },
-          "on_demand": {
-            "$ref": "#/components/schemas/TopologyRecord/properties/on_demand"
-          },
           "pageviews": {
             "$ref": "#/components/schemas/TopologyRecord/properties/pageviews"
           },
@@ -37014,7 +37217,6 @@
           "applied",
           "reason",
           "managed",
-          "on_demand",
           "unconfirmed_fields",
           "facts",
           "pageviews",
@@ -37126,11 +37328,6 @@
             ],
             "default": ""
           },
-          "on_demand": {
-            "default": false,
-            "description": "Whether it is expected to be absent most of the time, so a read not finding it is no problem.",
-            "type": "boolean"
-          },
           "pageviews": {
             "anyOf": [
               {
@@ -37225,7 +37422,6 @@
           "applied",
           "reason",
           "managed",
-          "on_demand",
           "unconfirmed_fields",
           "facts",
           "pageviews",
@@ -39222,7 +39418,8 @@
                 "services",
                 "tailnet",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }
@@ -39331,7 +39528,7 @@
             ]
           }
         ],
-        "summary": "Bring back action items",
+        "summary": "Restore action items",
         "tags": [
           "hq.dashboard"
         ],
@@ -39406,7 +39603,7 @@
             ]
           }
         ],
-        "summary": "Set aside action items",
+        "summary": "Dismiss action items",
         "tags": [
           "hq.dashboard"
         ],
@@ -40108,7 +40305,7 @@
     },
     "/api/v2/capabilities/automation.run.cancel/": {
       "post": {
-        "description": "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing more. An agent may cancel only a run it asked for.",
+        "description": "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing more, or one that ended and waits for a check, an approval or another try before its next step. An agent may cancel only a run it asked for.",
         "operationId": "automationRunCancelV2",
         "parameters": [
           {
@@ -42217,7 +42414,7 @@
     },
     "/api/v2/capabilities/infrastructure.connection.remove/": {
       "post": {
-        "description": "Forget a connection no controller reports, once it was removed on purpose.",
+        "description": "Stop tracking a connection no controller reports, once it was removed on purpose.",
         "operationId": "infrastructureConnectionRemoveV2",
         "parameters": [
           {
@@ -42282,7 +42479,7 @@
             ]
           }
         ],
-        "summary": "Forget a connection",
+        "summary": "Stop tracking a connection",
         "tags": [
           "hq.connections"
         ],
@@ -43477,7 +43674,7 @@
             ]
           }
         ],
-        "summary": "Delete left-over challenge records",
+        "summary": "Remove left-over challenge records",
         "tags": [
           "hq.infrastructure"
         ],
@@ -45636,7 +45833,8 @@
                 "services",
                 "tailnet",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }
@@ -50702,7 +50900,6 @@
                 "host.boot",
                 "machine.telemetry",
                 "nws.forecast",
-                "hq.request_path",
                 "registry.address",
                 "dns.reverse",
                 "registry.domain",
@@ -50771,7 +50968,6 @@
                   "carried",
                   "certificate_authority",
                   "changed_files",
-                  "channel",
                   "checked",
                   "city",
                   "client_count",
@@ -50786,7 +50982,6 @@
                   "container",
                   "containers",
                   "copies",
-                  "count",
                   "country",
                   "cpu_limit",
                   "cpu_percent",
@@ -50797,7 +50992,6 @@
                   "default_branch",
                   "description",
                   "destinations",
-                  "device",
                   "devices",
                   "devices_approval_on",
                   "devices_auto_updates_on",
@@ -50829,12 +51023,10 @@
                   "filtering_enabled",
                   "fingerprint",
                   "firewall_unit",
-                  "first_seen",
                   "followers",
                   "following",
                   "foreign",
                   "foreign_interface_dropped",
-                  "forwarded_by",
                   "free_bytes",
                   "handle",
                   "head",
@@ -51007,7 +51199,6 @@
                   "website",
                   "whole",
                   "window_hours",
-                  "window_start",
                   "working_dir",
                   "zone"
                 ]
@@ -51108,7 +51299,6 @@
                 "github",
                 "github_app",
                 "host",
-                "hq",
                 "ical",
                 "image_registry",
                 "nws",
@@ -52866,6 +53056,193 @@
         "x-hq-resource": "work"
       }
     },
+    "/api/v2/resources/workflow_runs/": {
+      "get": {
+        "description": "Each time through a workflow, open or ended, as Runs lists it. `sequences` reads one whole by its id, and `work` lists every job and operation behind them.",
+        "operationId": "listWorkflowRunsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/HeldText"
+          },
+          {
+            "description": "Only the records whose state is one of these, comma-separated; absent, every one.",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "open",
+                  "done",
+                  "failed",
+                  "lost",
+                  "cancelled",
+                  "superseded"
+                ],
+                "type": "string"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "title": "State",
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "The order the records come in; absent, open first.",
+            "explode": true,
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "-open",
+                "-opened_at",
+                "opened_at"
+              ],
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/InstanceItemFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceItemPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getWorkflowRunsV2": {
+                "operationId": "getWorkflowRunsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/items/0/id"
+                }
+              },
+              "listWorkflowRunsV2": {
+                "operationId": "listWorkflowRunsV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next",
+                  "query.query": "$request.query.query",
+                  "query.sort": "$request.query.sort",
+                  "query.state": "$request.query.state"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Workflow runs: the list",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-resource": "workflow_runs"
+      }
+    },
+    "/api/v2/resources/workflow_runs/{identifier}/": {
+      "get": {
+        "description": "One record of Workflow runs, by its `id`.",
+        "operationId": "getWorkflowRunsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkflowRunsIdIdentifier"
+          },
+          {
+            "$ref": "#/components/parameters/InstanceItemFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/InstanceItemSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Workflow runs: one by id",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-identifier": "id",
+        "x-hq-resource": "workflow_runs"
+      }
+    },
     "/api/v2/resources/{name}/": {
       "get": {
         "description": "One resource's records, narrowed by the query its schema checks.",
@@ -52915,7 +53292,8 @@
                 "services",
                 "tailnet",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }
@@ -53000,7 +53378,8 @@
                 "service.paths",
                 "services",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }

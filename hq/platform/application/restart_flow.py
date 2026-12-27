@@ -145,7 +145,6 @@ def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
         "Schedule restart",
         "shutdown -r 03:00",
         Why.NOT_GRANTED,
-        ("HQ reads the time back and shows it here.",),
     )
 
 

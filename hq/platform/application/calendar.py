@@ -206,7 +206,6 @@ class SourceView:
     group: str
     slot: int
     shown: bool
-    description: str = ""
     url: str = ""
     count: int = 0
     # Why it could not be read this time, or blank.
@@ -468,7 +467,6 @@ def gather(
             group=group,
             slot=slots[source.id],
             shown=choices.get(source.id, source.shown),
-            description=source.description,
             url=source.url,
             count=len(events),
             failure=failure,

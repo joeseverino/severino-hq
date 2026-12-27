@@ -1,14 +1,11 @@
 """The example estate reads like an HQ that has run for months: every page the
-navigation offers has something on it, its history is spread over that time by
-the people and machines that made it, through the doors they come through, and
-every action its records offer can be pressed."""
+navigation offers has something on it, and every press a page draws rests on
+what it did."""
 
-from collections import defaultdict
 from datetime import timedelta
 from unittest import mock
 from urllib.parse import unquote, urljoin, urlsplit
 
-from django.db.models import Q
 from django.test import Client, TestCase, override_settings, tag
 from django.urls import reverse
 from django.utils import timezone
@@ -16,13 +13,11 @@ from django.utils import timezone
 from hq.domains.analytics import services as analytics
 from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
-from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.join_keys import keys_of
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, STORED_KINDS
-from hq.domains.jobs import runner
-from hq.domains.jobs.models import Job
 from hq.domains.jobs.views import JobListView
 from hq.platform.application import adoption, approval_review, github_profile, held_answer, roles
 from hq.platform.application.action_items import item_key
@@ -31,13 +26,12 @@ from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.automation_runs import readers, resource_key
 from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.connections.rows import connection_rows
-from hq.platform.application.dashboard import estate_rows, readable_queue, work_queue
+from hq.platform.application.dashboard import estate_rows, readable_queue
 from hq.platform.application.facts import part_refusals
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.findings.read import findings
 from hq.platform.application.infrastructure import serialize_resource
-from hq.platform.application.inventory_testing import store
 from hq.platform.application.linked_accounts import linked_login
 from hq.platform.application.markup_testing import all_elements, elements, select, within
 from hq.platform.application.page_reads import pages_reading, readers as connections_reading
@@ -45,22 +39,18 @@ from hq.platform.application.projection import projection_scope
 from hq.platform.application.resource_capabilities import kind_converges, resource_capabilities
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
-    API_INTERFACE,
-    MCP_INTERFACE,
-    WEB_INTERFACE,
     cli_principal,
     web_principal,
 )
+from hq.platform.application.tone import Tone
 from hq.platform.application.topology import derive_topology
 from hq.platform.core import seeds
-from hq.platform.core.audit import ANONYMOUS, audited_labels
 from hq.platform.core.example_estate import LEFT_ON_PURPOSE, automation, failures, infra
 from hq.platform.core.example_estate.agents import AGENT, REWRITE, example_viewer
 from hq.platform.core.example_estate.names import MACHINE, SERVICES
 from hq.platform.core.example_estate.rehearsals import RUNNING
 from hq.platform.core.example_estate.testing import as_production, sign_in, throwaway_media
-from hq.platform.core.models import AgentIdentity, AuditLog, LinkedAccount
-from hq.platform.core.test_runner import TEST_INTERFACE
+from hq.platform.core.models import LinkedAccount
 from hq.platform.core.testing import declare
 from hq.platform.core.tests.browser.estate_pages import (
     each_route,
@@ -71,8 +61,6 @@ from hq.platform.core.tests.browser.estate_pages import (
     press_each,
 )
 
-# The operation a test's arrangement is bound under (``test_runner.bind_test_arrangement``).
-ARRANGEMENT = "test"
 # A capability no role grants.
 UNHELD = "example.unheld"
 State = OperationRequest.State
@@ -206,95 +194,8 @@ class ExampleEstateTests(TestCase):
         self.assertLessEqual({"filesystem-nearly-full", "reboot-pending"}, read)
         self.assertEqual([rule for rule in read if f"finding:{rule}:{machine}" not in raised], [])
 
-    def test_a_name_one_reading_holds_twice_is_one_item_and_no_source_repeats_a_key(self):
-        # The queue knows an item by its key; a source answering two under one
-        # has given it one item it cannot tell apart, row or dismissal. An edge
-        # certificate whose renewal is failing, beside the one it replaced,
-        # which has run out: one name held twice by one reading.
-        kind = "cloudflare.edge_certificate"
-        (edge, *_rest) = ProviderInventory.objects.get(kind=kind).records
-        held_twice = f"legacy.{edge['zone']}"
-        store(
-            kind,
-            edge,
-            *(
-                {
-                    **edge,
-                    "id": f"example-advanced-{days}",
-                    "hosts": [held_twice],
-                    "expires_on": (timezone.now() + timedelta(days=days, hours=1)).isoformat(),
-                }
-                for days in (5, -3)
-            ),
-        )
-
-        page = self.page(reverse("action_items"))
-
-        ids = [element.attrs["id"] for element in all_elements(page) if element.attrs.get("id")]
-        self.assertEqual(sorted({name for name in ids if ids.count(name) > 1}), [])
-        # The name is judged by the certificate that serves it, the newer one,
-        # and raised once: by the finding, which names it among what it serves.
-        (item,) = [
-            item
-            for group in page.context["view"].groups
-            for item in group["items"]
-            if held_twice in " ".join((item["title"], *(fact["value"] for fact in item["evidence"])))
-        ]
-        self.assertIn("expires in 5\xa0days", item["title"])
-        with projection_scope():
-            keys = [item["key"] for item in work_queue()]
-        self.assertEqual(sorted({key for key in keys if keys.count(key) > 1}), [])
-
     # ----- Each event came through the door its real counterpart comes through, dated as its
     # record says.
-
-    def test_every_event_names_who_acted_through_the_door_they_come_through(self):
-        events = AuditLog.objects.all()
-        doors = lambda rows: set(rows.values_list("interface", flat=True))  # noqa: E731
-        asked = [str(pk) for pk in ApprovalRequest.objects.filter(requested_actor=AGENT).values_list("pk", flat=True)]
-
-        self.assertEqual([str(event) for event in events if event.actor_label == ANONYMOUS], [])
-        harness = events.filter(Q(interface=TEST_INTERFACE) | Q(metadata__operation=ARRANGEMENT))
-        self.assertEqual([str(event) for event in harness], [])
-        # What an agent did for the owner names them too, with the agent as its actor.
-        self.assertEqual(doors(events.filter(user=self.user, actor=self.user.get_username())), {WEB_INTERFACE})
-        self.assertLessEqual(doors(events.filter(actor=AGENT)), {API_INTERFACE, MCP_INTERFACE})
-        self.assertEqual(doors(events.filter(object_id__in=asked, action=AuditLog.Action.CREATED)), {MCP_INTERFACE})
-        self.assertLessEqual(
-            {self.user.get_username(), AGENT, runner.SCHEDULER}, {event.actor_label for event in events}
-        )
-
-    def test_the_log_spans_months_and_each_event_is_dated_as_its_record_says(self):
-        events, now = AuditLog.objects.all(), timezone.now()
-        moments = [event.created_at for event in events]
-        self.assertLess(min(moments), now - timedelta(days=180))
-        self.assertLessEqual(max(moments), now)
-        # Each thing done by hand is a request of its own.
-        days = defaultdict(set)
-        for operation, at in events.filter(user=self.user).values_list("operation_id", "created_at"):
-            days[operation].add(at.date())
-        self.assertNotIn("", days)
-        self.assertEqual({operation: on for operation, on in days.items() if len(on) > 1}, {})
-        # The Agents page reads the record and the audit log reads the event.
-        label = audited_labels()[AgentIdentity]
-        for identity in AgentIdentity.objects.all():
-            for action, moment in (
-                (AuditLog.Action.CREATED, identity.first_seen),
-                (AuditLog.Action.UPDATED, identity.blocked_at),
-            ):
-                if moment is None:
-                    continue
-                with self.subTest(agent=identity.pk, action=action):
-                    told = events.filter(object_type=label, object_id=str(identity.pk), action=action)
-                    self.assertEqual(
-                        {timezone.localdate(event.created_at) for event in told}, {timezone.localdate(moment)}
-                    )
-
-    def test_each_scheduled_run_is_one_row_dated_to_when_it_ended(self):
-        for job in Job.objects.filter(actor=runner.SCHEDULER, finished_at__isnull=False):
-            with self.subTest(kind=job.kind):
-                (ending,) = AuditLog.objects.filter(object_type=runner.AUDIT_TYPE, object_id=str(job.pk))
-                self.assertEqual(ending.created_at, job.finished_at)
 
     # ----- A set-up HQ acting through its connections: every action a record offers is enabled and
     # rests on what it did.
@@ -433,6 +334,16 @@ class ExampleEstateTests(TestCase):
             state=State.QUEUED, completed_at=None, claimed_by="", claimed_at=None
         )
         self.assertEqual([live(url) for url in (self.machine, self.procedure)], ["run", "run"])
+
+    def test_the_queue_keeps_only_the_urgency_it_is_asked_for(self):
+        every = self.page(reverse("action_items")).context["view"].queue[0]
+        self.assertTrue(every)
+        for urgency in (tone.value for tone in Tone if tone.acted_on):
+            with self.subTest(urgency):
+                kept = self.page(f"{reverse('action_items')}?severity={urgency}").context["view"].queue[1]
+                self.assertEqual(
+                    [item["key"] for item in kept], [item["key"] for item in every if item["severity"] == urgency]
+                )
 
     def test_a_playbook_s_runs_say_which_were_previews(self):
         previewed, ran = self.runs(input__operation=automation.CACHE_FLUSH).order_by("-created_at", "-id")[:2]

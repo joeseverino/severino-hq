@@ -22,6 +22,7 @@ from django.views.generic import FormView, TemplateView
 from hq.domains.control_plane.forms import MailFailuresForm, MailPolicyForm, MailSendersForm
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.action_links import Press
+from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, entity_link, page_url
@@ -158,7 +159,7 @@ class ZoneIndexView(PageMixin, TemplateView):
     def get_page_lede(self):
         if not self.zones:
             return ""
-        return "HQ can see these domains at Cloudflare and manages none of them yet. Managing one changes nothing at Cloudflare."
+        return "Managing one changes nothing at Cloudflare."
 
     @override
     def body(self):
@@ -285,10 +286,7 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
             Section(
                 "Mail",
                 Band(
-                    tuple(
-                        Fact(each.label, each.answer, (each.question, each.detail), url=mail.place(each))
-                        for each in mail.sections
-                    )
+                    tuple(Fact(each.label, each.answer, (each.detail,), url=mail.place(each)) for each in mail.sections)
                 ),
             ),
             Section("Senders (SPF)", self._form(MailSendersForm), id="senders"),
@@ -317,7 +315,7 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
 
     def _form(self, policy: type[MailPolicyForm]) -> Form:
         form = self.policies[policy.SECTION].form
-        return Form(form, form.verb, note=form.note)
+        return Form(form, form.verb, note=APPLIES_SHORTLY)
 
     def _records(self, heading: str, records: tuple[ZoneRecord, ...], *, typed: bool = False) -> DataTable:
         """The records themselves, each its name and what it says, edited from its row."""

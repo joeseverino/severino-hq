@@ -23,6 +23,7 @@ from ..observations import cloudflare as readings
 from ..observations.contract import ObservationRecord, ReadingPart
 from ..permissions import Cloudflare, Permission
 from ..provider_spec import (
+    SAVED_ONLY,
     ConnectionKind,
     NameContext,
     Observes,
@@ -31,7 +32,6 @@ from ..provider_spec import (
     ReadoutRow,
     SharedValue,
     applies,
-    locked,
     named_page,
 )
 
@@ -42,10 +42,9 @@ ZONE_KIND = "cloudflare.zone"
 class CloudflareDNSRecordSpec(ProviderModel):
     """One DNS record in a Cloudflare zone, as HQ keeps it."""
 
-    zone: RequiredText = Field(
+    zone: Annotated[RequiredText, Describe(api="The record's domain, e.g. example.com.")] = Field(
         max_length=253,
         title="Zone",
-        description="The record's domain, e.g. example.com.",
     )
     name: RequiredText = Field(
         max_length=253,
@@ -66,23 +65,19 @@ class CloudflareDNSRecordSpec(ProviderModel):
         ge=0,
         le=65535,
         title="Priority",
-        description="MX only. Lower numbers are tried first.",
+        description="MX only. Lowest first.",
     )
     proxied: bool = Field(
         default=False,
         title="Proxy through Cloudflare",
-        description=(
-            "A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address "
-            "and adds caching, WAF and its certificate. Off: visitors reach "
-            "your address directly."
-        ),
+        description="A, AAAA and CNAME only. Off: visitors reach your address directly.",
     )
     ttl: int = Field(
         default=1,
         ge=1,
         le=86400,
         title="TTL",
-        description="Seconds resolvers may cache this. 1 is automatic.",
+        description="Seconds. 1 is automatic.",
         json_schema_extra={LABELS: {"1": "automatic"}},
     )
 
@@ -141,7 +136,7 @@ _PROXIED_TTL = Reason("dns_proxied_ttl", "proxies a record, whose TTL stays auto
 _VALUE_FORM = {
     record_type.id: Reason(
         f"dns_{record_type.id.lower()}_value",
-        f"has a {record_type.id} value not in its form: {record_type.value_help.removesuffix('.')}",
+        f"has a {record_type.id} value not in its form: {record_type.value_form}",
     )
     for record_type in DNS_RECORD_TYPES
     if record_type.value_pattern
@@ -185,10 +180,9 @@ class CloudflareZoneSpec(ProviderModel):
     Cloudflare.
     """
 
-    zone: RequiredText = Field(
+    zone: Annotated[RequiredText, Describe(api="The domain itself, e.g. example.com.")] = Field(
         max_length=253,
         title="Domain",
-        description="The domain itself, e.g. example.com.",
     )
 
 
@@ -495,7 +489,7 @@ ZONE = ProviderSpec(
     "A domain HQ manages. HQ changes records only in domains added here.",
     CloudflareZoneSpec,
     actions={
-        "reconcile": locked("A domain has no settings to apply."),
+        "reconcile": SAVED_ONLY,
     },
     label="Domain",
     fixed_fields=("zone",),
@@ -599,7 +593,6 @@ CONTACT_INBOX = ProviderSpec(
     name=lambda _spec: "Contact inbox",
     key_hint=lambda _spec: "contact-inbox",
     created_from="contacts",
-    unobserved_reason="Messages shows the messages. This record holds only your changes to them.",
     removal_gap="Changes to messages are made on Messages.",
     # Reviews carry the operator's notes on what people sent; only Messages,
     # under the contacts capability, shows them.
@@ -644,7 +637,6 @@ ZONE_TLS = ProviderSpec(
     name=lambda spec: f"TLS settings of {spec.get('zone', '')}",
     # Forgetting it leaves the domain as it is.
     declaration_only=True,
-    unobserved_reason="Its apply reads the domain's TLS settings.",
 )
 
 WORKERS_DEV_KIND = "cloudflare.workers_dev"
@@ -684,7 +676,6 @@ WORKERS_DEV = ProviderSpec(
     name=lambda spec: f"{spec.get('worker', '')} off workers.dev",
     # Forgetting it leaves the Worker as it is; nothing reopens it.
     declaration_only=True,
-    unobserved_reason="Its apply reads the Worker's workers.dev address and Preview URLs.",
 )
 
 ACCESS_NAMES_KIND = "cloudflare.access_names"
@@ -730,7 +721,6 @@ ACCESS_NAMES = ProviderSpec(
     name=lambda spec: f"Names off Access application {spec.get('app_id', '')}",
     declaration_only=True,
     ends_with="reconcile",
-    unobserved_reason="Its apply reads the application's destinations.",
 )
 
 DEFINITIONS = (DNS_RECORD, ZONE, CONTACT_INBOX, ZONE_TLS, WORKERS_DEV, ACCESS_NAMES)

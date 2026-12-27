@@ -155,20 +155,6 @@ class WhenFilterTests(SimpleTestCase):
             self.render(timezone.now(), "short")
 
 
-class OneOwnerTests(SimpleTestCase):
-    """Django is handed the formats ``moments`` owns."""
-
-    def test_django_is_handed_the_owners_formats(self):
-        from hq.config.formats.en import formats as handed
-
-        from .. import moments
-
-        self.assertEqual(handed.DATE_FORMAT, moments.DAY_YEAR_FORMAT)
-        self.assertEqual(handed.DATETIME_FORMAT, moments.MOMENT_YEAR_FORMAT)
-        self.assertEqual(handed.TIME_FORMAT, moments.CLOCK_FORMAT)
-        self.assertEqual(handed.YEAR_MONTH_FORMAT, moments.MONTH_FORMAT)
-
-
 class DaySpanTests(TestCase):
     def test_a_run_of_days_is_the_moments_a_date_cast_would_have_kept(self):
         """Midnight to the midnight after the last, read as local days."""

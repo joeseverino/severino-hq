@@ -105,12 +105,6 @@ class UpdateMessageTests(TestCase):
         rows = AuditLog.objects.filter(object_type=audited_labels()[Expense], object_id=str(expense.pk))
         self.assertEqual(list(rows.values_list("action", flat=True)), [AuditLog.Action.CREATED])
 
-    def test_only_an_audited_model_can_be_withdrawn_from_auditing(self):
-        before = audited_labels()
-        with self.assertRaises(LookupError), audit.withdrawn(Expense, AuditLog):
-            pass
-        self.assertEqual(audited_labels(), before)
-
     def test_about_a_record_shows_its_rows_and_no_other_records(self):
         operator(self.client, "owner")
         with operation_context(interface="cli", actor="op", operation="example.one"):

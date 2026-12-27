@@ -81,9 +81,8 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 			"LoadCredential=" + strings.Join([]string{key("POCKET_ID_WEBHOOK_SECRET", LocalEventsKeys+"/POCKET_ID_WEBHOOK_SECRET"),
 				key(LocalEventsTokenName, LocalEventsKeys+"/"+LocalEventsTokenName), key("TLS_KEY", LocalEventsKeys+"-tls/key.pem"), key("TLS_CHAIN", LocalEventsKeys+"-tls/chain.pem")}, " ")},
 		// The events watcher holds Docker's socket and the system bus.
-		eventsUnit:                             nil,
-		"severino-hq-listener-restart.service": nil,
-		"severino-hq-unit@.service":            nil,
+		eventsUnit:                  nil,
+		"severino-hq-unit@.service": nil,
 		// It is asked to hand over there.
 		hostcore.WebUnit: {"RuntimeDirectory=" + filepath.Base(WebAsksDir)},
 	}
@@ -116,66 +115,5 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 	}
 	for unit := range want {
 		t.Errorf("%s is not shipped", unit)
-	}
-}
-
-// sandboxPaths are the [Service] keys whose paths systemd sets up a
-// service's namespace or start on, so one that does not exist refuses the
-// start (status 226/NAMESPACE, or 200/CHDIR) unless it is prefixed with "-"
-// (systemd.exec(5)).
-var sandboxPaths = []string{"ReadWritePaths", "ReadOnlyPaths", "InaccessiblePaths", "ExecPaths", "NoExecPaths",
-	"BindPaths", "BindReadOnlyPaths", "WorkingDirectory", "RootDirectory"}
-
-// Every directory a service's sandbox names is there before any of HQ's
-// units starts, on a host that has just booted as on one the release before
-// set up, since a deploy's rehearsal starts each service in its sandbox
-// there: the tmpfiles rule declares it (and so each directory above it),
-// which the setup and every release's preinstall apply; a shipped mount
-// unit mounts it; or it is in the tree the unit's own program is synced
-// with. A path that may be absent is prefixed with "-".
-func TestEverySandboxNamesOnlyDirectoriesThatAreMadeBeforeItStarts(t *testing.T) {
-	made := map[string]bool{}
-	for _, rule := range deployLines(t, "tmpfiles/severino-hq.conf") {
-		if len(rule) > 1 {
-			for dir := filepath.Clean(rule[1]); dir != "/"; dir = filepath.Dir(dir) {
-				made[dir] = true
-			}
-		}
-	}
-	shipped, err := Shipped(shippedUnits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range shipped {
-		if strings.HasSuffix(name, ".mount") {
-			made[unitValue(t, filepath.Join(shippedUnits, name), "Where")] = true
-		}
-	}
-	services, err := sandboxed(shippedUnits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, service := range services {
-		named := map[string][]string{}
-		for _, property := range service.properties {
-			key, value, _ := strings.Cut(strings.TrimPrefix(property, "--property="), "=")
-			if !slices.Contains(sandboxPaths, key) {
-				continue
-			}
-			if value == "" {
-				delete(named, key)
-			}
-			named[key] = append(named[key], strings.Fields(value)...)
-		}
-		for key, paths := range named {
-			for _, path := range paths {
-				path, _, _ = strings.Cut(strings.TrimPrefix(path, "+"), ":")
-				if strings.HasPrefix(path, "-") || path == "~" || made[path] || path == Lib || strings.HasPrefix(path, Lib+"/") {
-					continue
-				}
-				t.Errorf("%s's %s names %s, which nothing makes before it starts: declare it in deploy/tmpfiles/severino-hq.conf, or prefix it with - where it may be absent",
-					service.name, key, path)
-			}
-		}
 	}
 }

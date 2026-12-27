@@ -8,7 +8,6 @@ docs/Derived-Facts.md#exposure.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from ipaddress import ip_address
 
 from hq.domains.control_plane.names import access_covers, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -23,8 +22,7 @@ from .projection import projected, read_once
 from .reach import LOCAL_NETWORK, PUBLIC, UNKNOWN as UNKNOWN_REACH, Reach, narrowed, network_of, reach_of
 from .tone import Tone, TonedChoices
 lazy from . import paths
-lazy from .containers.running import containers
-lazy from .paths import path_to, routed_names
+lazy from .paths import crossed, path_to
 
 
 class Level(TonedChoices):
@@ -61,9 +59,6 @@ _SERIOUS_AT = {
     UNKNOWN: Tone.SERIOUS,
     UNROUTED: Tone.NEUTRAL,
 }
-# The ports a machine's front door answers on: a request routed to the machine
-# lands on whichever container publishes one of them.
-FRONT_DOOR_PORTS = frozenset({80, 443})
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,107 +302,9 @@ def exposure_of_container(item) -> Exposure:
     return read_once(f"exposure.container:{item.address}", lambda: _exposure_of_container(item))
 
 
-@projected
-def routed_containers() -> dict[tuple[str, str], frozenset[str]]:
-    """``{(machine, container): names}``: every container a walked route ends at.
-
-    From the paths themselves, so a route HQ only reads (a line of a
-    server's own files) counts as much as one it declares.
-    """
-
-    found: dict[tuple[str, str], set[str]] = {}
-    for name in routed_names():
-        for route in path_to(name).routes:
-            machine = ""
-            for hop in route.hops:
-                if hop.step == "machine":
-                    machine = hop.name
-                elif hop.step == "container" and machine:
-                    found.setdefault((machine, hop.name), set()).add(name)
-                elif hop.step == "ingress" and machine:
-                    # Through the machine's front door: "" stands for whichever
-                    # container publishes it, which the route does not name.
-                    found.setdefault((machine, ""), set()).add(name)
-    return {place: frozenset(names) for place, names in found.items()}
-
-
-def listening_ports(item) -> tuple[int, ...]:
-    """The host ports a container answers on: what it publishes, or, on the
-    host's own network, what its image exposes, since there it binds them
-    directly. An exposed port is the image's guess, and a port Docker
-    publishes on every address for another container on the machine is held
-    by that one, so the guess yields to it."""
-
-    if not _on_host_network(item):
-        return item.running.ports
-    taken = published_ports().get(item.machine.name, frozenset())
-    return tuple(port for port in item.runtime.exposed_ports if port not in taken) if item.runtime else ()
-
-
-def may_answer_names(item) -> bool:
-    """Whether a container answers on a web port, or may: what one on its
-    machine's network listens on is known only once its settings are read."""
-
-    return bool(FRONT_DOOR_PORTS.intersection(listening_ports(item))) or (
-        item.runtime is None and _on_host_network(item)
-    )
-
-
-def _on_host_network(item) -> bool:
-    return ((item.runtime and item.runtime.network_mode) or item.running.network_mode) == "host"
-
-
-def _binds_every_address(host_ip: str) -> bool:
-    """Whether a binding's address is none, or the unspecified one, which binds every address."""
-
-    if not host_ip:
-        return True
-    try:
-        return ip_address(host_ip).is_unspecified
-    except ValueError:
-        return False
-
-
-@projected
-def published_ports() -> dict[str, frozenset[int]]:
-    """``{machine: ports}``: what Docker publishes on every address of each
-    machine for its containers; without a runtime read, every port it lists."""
-
-    found: dict[str, set[int]] = {}
-    for item in containers():
-        if _on_host_network(item):
-            continue
-        runtime = item.runtime
-        ports = (
-            item.running.ports
-            if runtime is None
-            else (
-                int(binding.host_port)
-                for binding in runtime.port_bindings
-                if _binds_every_address(binding.host_ip) and binding.host_port.isdigit()
-            )
-        )
-        found.setdefault(item.machine.name, set()).update(ports)
-    return {machine: frozenset(ports) for machine, ports in found.items()}
-
-
-def front_door_names(item) -> frozenset[str]:
-    """The names routed through this container's machine's ingress, when this
-    container is the one publishing the front door: a proxy is as exposed as
-    the worst route it takes in, though no route names it."""
-
-    if not FRONT_DOOR_PORTS.intersection(listening_ports(item)):
-        return frozenset()
-    return routed_containers().get((item.machine.name, ""), frozenset())
-
-
 def _exposure_of_container(item) -> Exposure:
-    names = {
-        *item.serves,
-        *routed_containers().get((item.machine.name, item.running.name), ()),
-        *front_door_names(item),
-    }
-    named = exposure_of_names(names)
+    # A proxy is as exposed as the worst route it takes in.
+    named = exposure_of_names(crossed().get((item.machine.name, item.running.name), ()))
     machine = item.machine
     answering = publicly_answering((*machine.addresses, machine.address))
     ports = sorted(port for port in item.running.ports if port in answering)

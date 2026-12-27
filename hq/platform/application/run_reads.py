@@ -328,7 +328,7 @@ def _jobs(*made: tuple[str, str, JobState, int]) -> list[str]:
     return ids
 
 
-def _applied(key: str, interface: str, conditions: list[dict[str, Any]]) -> OperationRequest:
+def applied(key: str, interface: str, conditions: list[dict[str, Any]]) -> OperationRequest:
     """An apply of a new record holding ``conditions``, asked through ``interface``."""
 
     record = ManagedResource.objects.create(
@@ -347,7 +347,7 @@ def _failed_on(key: str, *, hours: float, ready_since_hours: float) -> str:
     now = timezone.now()
     since = (now - timedelta(hours=ready_since_hours)).isoformat()
     ready = [{"type": READY, "status": True, "reason": "Observed", "message": "", "since": since}]
-    operation = _applied(key, "web", ready)
+    operation = applied(key, "web", ready)
     # Ended and dated after the insert: the column stamps itself on create.
     ended = now - timedelta(hours=hours)
     OperationRequest.objects.filter(pk=operation.pk).update(
@@ -376,7 +376,7 @@ def _routine() -> tuple[tuple[str, ...], tuple[()]]:
     """A job and an operation that were HQ's own upkeep, which the toggle brings back."""
 
     job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, routine=True)
-    operation = _applied("example-unchanged", CONTROLLER_INTERFACE, [])
+    operation = applied("example-unchanged", CONTROLLER_INTERFACE, [])
     OperationRequest.objects.filter(pk=operation.pk).update(
         state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now(), routine=True
     )

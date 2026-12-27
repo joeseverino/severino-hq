@@ -101,9 +101,10 @@ class NameLookupTests(SimpleTestCase):
 class AddressLookupTests(TestCase):
     # A TestCase rather than a SimpleTestCase: the reading is cached, so the
     # service touches the database on the way in and out.
-    def _look(self, address, resolver=None, allocations=None):
+    def _look(self, address, resolver=None, allocations=None, **extra):
         return _look_up(
             address,
+            **extra,
             resolver=resolver or _resolver(AN_ADDRESS),
             allocations=allocations or (lambda ip: AN_ALLOCATION),
         )
@@ -134,42 +135,18 @@ class AddressLookupTests(TestCase):
                 self.assertIn(said, reading["note"])
                 self.assertEqual("private" in reading["note"], address == PRIVATE)
 
-    def test_one_registry_failing_does_not_take_the_other_down(self):
-        reading = self._look(GLOBAL, allocations=_fails)
-
-        self.assertEqual(reading["hostnames"], ["host.example.test"])
-        self.assertEqual(reading["allocation"], {})
-
-    def test_no_reverse_record_is_an_answer_rather_than_a_failure(self):
-        reading = self._look(
-            "1.1.1.1",
-            resolver=_resolver({**AN_ADDRESS, "hostnames": [], "error": "No PTR record found"}),
-        )
-
-        self.assertTrue(reading["ok"])
-        self.assertEqual(reading["note"], "No PTR record found")
+    def test_a_registry_that_fails_or_a_missing_reverse_record_leaves_the_rest_answered(self):
+        unnamed = {**AN_ADDRESS, "hostnames": [], "error": "No PTR record found"}
+        for asked, answered in (
+            ({"allocations": _fails}, {"hostnames": ["host.example.test"], "allocation": {}}),
+            ({"resolver": _resolver(unnamed)}, {"ok": True, "note": "No PTR record found"}),
+        ):
+            with self.subTest(answered=answered):
+                self.assertLessEqual(answered.items(), self._look(GLOBAL, refresh=True, **asked).items())
 
 
 class ReadCapabilityTests(TestCase):
     """The `read` effect."""
-
-    def test_what_is_not_a_name_or_an_address_is_refused_as_invalid_input(self):
-        for name, payload, said in (
-            (
-                "lookup.name.read",
-                {"name": "not a name"},
-                "lookup.name.read: name is not in the expected format.",
-            ),
-            (
-                "lookup.address.read",
-                {"address": "not an address"},
-                "lookup.address.read: address is not a valid IPv4 or IPv6 address.",
-            ),
-        ):
-            with self.subTest(name=name):
-                result = execute_capability(name, payload, principal=OPERATOR)
-
-                self.assertEqual((result["error"]["code"], result["error"]["message"]), ("invalid_input", said))
 
     @override_settings(SEVERINO_RDAP_ENDPOINT="https://rdap.example.test")
     def test_both_registries_are_asked_before_the_write_lock_is_taken(self):

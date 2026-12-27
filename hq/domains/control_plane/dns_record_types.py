@@ -24,11 +24,6 @@ class DNSRecordType:
     # DMARC policy as a service would put a hostname on the board that nothing
     # is expected to answer, and then report it as unserved forever.
     declares_service: bool
-    # What the value is called, and what a correct one looks like. The form is
-    # generated from the model, so a type-specific prompt has to come from here
-    # rather than from a single field description that is wrong for five types.
-    value_label: str
-    value_help: str
     # Cloudflare only proxies address records. Offering the toggle elsewhere
     # invites a change the API rejects a minute later, in a job result.
     proxyable: bool = False
@@ -43,8 +38,10 @@ class DNSRecordType:
     secondary: bool = False
     # Whether a record of this type is tried in an order, by a priority it must carry.
     takes_priority: bool = False
-    # What its value must look like, where Cloudflare holds it to a form.
+    # What its value must look like, where Cloudflare holds it to a form, and
+    # the words a value outside it is refused in.
     value_pattern: str = ""
+    value_form: str = ""
 
 
 # One expression, used both to validate a CAA value and to take it apart, so a
@@ -57,17 +54,13 @@ DNS_RECORD_TYPES: tuple[DNSRecordType, ...] = (
         "A",
         "A: IPv4 address",
         declares_service=True,
-        value_label="IPv4 address",
-        value_help="For example 203.0.113.10.",
         proxyable=True,
-        removal_impact="This name stops resolving. Anything served at it goes offline.",
+        removal_impact="This name stops resolving.",
     ),
     DNSRecordType(
         "AAAA",
         "AAAA: IPv6 address",
         declares_service=True,
-        value_label="IPv6 address",
-        value_help="For example 2001:db8::10.",
         proxyable=True,
         removal_impact="This name stops resolving over IPv6.",
     ),
@@ -75,17 +68,13 @@ DNS_RECORD_TYPES: tuple[DNSRecordType, ...] = (
         "CNAME",
         "CNAME: alias to another name",
         declares_service=True,
-        value_label="Target hostname",
-        value_help="The name this one is an alias for.",
         proxyable=True,
-        removal_impact="This name stops resolving. Anything served at it goes offline.",
+        removal_impact="This name stops resolving.",
     ),
     DNSRecordType(
         "TXT",
         "TXT: text record",
         declares_service=False,
-        value_label="Text value",
-        value_help="Quoted text, such as SPF policy or a verification challenge.",
         removal_impact=(
             "If this is SPF, DMARC or a domain verification, mail "
             "authentication weakens or the domain loses verification."
@@ -96,8 +85,6 @@ DNS_RECORD_TYPES: tuple[DNSRecordType, ...] = (
         "MX",
         "MX: mail exchanger",
         declares_service=False,
-        value_label="Mail server hostname",
-        value_help="The host that accepts mail for this domain.",
         removal_impact="Mail for this domain stops being delivered.",
         takes_priority=True,
     ),
@@ -105,8 +92,7 @@ DNS_RECORD_TYPES: tuple[DNSRecordType, ...] = (
         "CAA",
         "CAA: permitted certificate authority",
         declares_service=False,
-        value_label="CAA value",
-        value_help='Flags, tag and value, e.g. 0 issue "letsencrypt.org".',
+        value_form='flags, tag and value, e.g. 0 issue "letsencrypt.org"',
         removal_impact=("If this is the last CAA record, any certificate authority can issue for this domain."),
         secondary=True,
         value_pattern=CAA_VALUE_PARTS,

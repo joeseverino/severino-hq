@@ -34,6 +34,7 @@ from .names import (
     ADGUARD,
     CLOUDFLARE,
     GITHUB_LOGIN,
+    HOME_NAME,
     HQ,
     LAN,
     LAN_SUBNET,
@@ -138,24 +139,29 @@ ZONE_KEY = ZONE.replace(".", "-")
 def declare_rewrites():
     """Each name resolves on the LAN and the tailnet through AdGuard."""
 
-    for hostname, container, _port, _image in SERVICES:
-        # Declared as the rewrite AdGuard holds, which names the connection it was read through.
-        spec = record_spec("adguard.rewrite", RewriteRecord(**_rewrite(hostname)))
-        ManagedResource.objects.create(key=f"{container}-dns", kind="adguard.rewrite", spec=spec)
+    for hostname, container in (*((name, app) for name, app, _port, _image in SERVICES), (HOME_NAME, HOME_NAME)):
+        declare_rewrite(container, rewrite(hostname))
 
 
-def _rewrite(hostname):
+def declare_rewrite(name, held):
+    """Declared as the rewrite AdGuard holds, which names the connection it was read through."""
+
+    spec = record_spec("adguard.rewrite", RewriteRecord(**held))
+    return ManagedResource.objects.create(key=f"{name}-dns", kind="adguard.rewrite", spec=spec)
+
+
+def rewrite(hostname):
     return {"domain": hostname, "answer": TAILNET if hostname == HQ else LAN, "connection_ref": ADGUARD}
 
 
 def declare_zone():
     ManagedResource.objects.create(key=ZONE_KEY, kind="cloudflare.zone", spec={"zone": ZONE})
     for key, *fields in PUBLIC_RECORDS:
-        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**_record(*fields)))
+        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**record(*fields)))
         ManagedResource.objects.create(key=f"{ZONE_KEY}-{key}", kind="cloudflare.dns_record", spec=spec)
 
 
-def _record(name, kind, content, priority, proxied):
+def record(name, kind, content, priority, proxied):
     return {
         "zone": ZONE,
         "name": name,
@@ -172,7 +178,7 @@ def zone():
     """What Cloudflare and the public registry report about the domain."""
 
     expires = (now() + RENEWS_IN).isoformat()
-    store("cloudflare.dns_record", *(_record(*fields) for _key, *fields in PUBLIC_RECORDS))
+    store("cloudflare.dns_record", *(record(*fields) for _key, *fields in PUBLIC_RECORDS))
     store(
         "cloudflare.zone",
         {
@@ -364,12 +370,12 @@ def neglected():
     dropped = {"caa-wild", "caa-pki"}
     ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key in dropped]).delete()
     for key, *fields in NEGLECTED:
-        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**_record(*fields)))
+        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**record(*fields)))
         ManagedResource.objects.update_or_create(
             key=f"{ZONE_KEY}-{key}", defaults={"kind": "cloudflare.dns_record", "spec": spec}
         )
     kept = {key: fields for key, *fields in (*PUBLIC_RECORDS, *NEGLECTED) if key not in dropped}
-    store("cloudflare.dns_record", *(_record(*fields) for fields in kept.values()))
+    store("cloudflare.dns_record", *(record(*fields) for fields in kept.values()))
     store(
         "cloudflare.zone",
         {
@@ -430,7 +436,7 @@ MAIL_DOUBLED = (
 def mail_doubled():
     """The domain publishing ``MAIL_DOUBLED`` beside the SPF and DMARC records it declares."""
 
-    amend("cloudflare.dns_record", *(_record(*fields) for fields in MAIL_DOUBLED))
+    amend("cloudflare.dns_record", *(record(*fields) for fields in MAIL_DOUBLED))
 
 
 # A subdomain that sends mail through a service of its own: bounces return to
@@ -456,15 +462,15 @@ def subdomain_mail():
     """The domain with ``SUBDOMAIN_MAIL`` published beside its own mail, declared and live."""
 
     for key, *fields in SUBDOMAIN_MAIL:
-        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**_record(*fields)))
+        spec = record_spec("cloudflare.dns_record", DnsRecordRecord(**record(*fields)))
         ManagedResource.objects.create(key=f"{ZONE_KEY}-{key}", kind="cloudflare.dns_record", spec=spec)
-    amend("cloudflare.dns_record", *(_record(*fields) for _key, *fields in SUBDOMAIN_MAIL))
+    amend("cloudflare.dns_record", *(record(*fields) for _key, *fields in SUBDOMAIN_MAIL))
 
 
 def adguard():
     """The rewrites as AdGuard holds them, its settings, clients and lookups."""
 
-    store("adguard.rewrite", *(_rewrite(hostname) for hostname, *_rest in SERVICES))
+    store("adguard.rewrite", *(rewrite(hostname) for hostname, *_rest in SERVICES), rewrite(HOME_NAME))
     store(
         "adguard.dns",
         {

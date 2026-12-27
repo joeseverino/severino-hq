@@ -50,7 +50,7 @@ lazy from .sequence_steps import Lines, Sequence
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import WorkflowInstance
-    from hq.domains.control_plane.observations.github import Upgrade
+    from hq.domains.control_plane.observations.github import ComposeImage, Upgrade
     from hq.domains.control_plane.observations.public_registry import (
         DigestRecord,
         VulnerabilitiesRecord,
@@ -330,30 +330,37 @@ def _managed() -> dict[str, Managed]:
     return found
 
 
-def builds(files: tuple[str, ...], service: str) -> bool:
-    """Whether a repository HQ reads declares ``service`` of the Compose files
-    ``files`` as one that builds its image on its host."""
+def composed(files: tuple[str, ...], service: str) -> ComposeImage | None:
+    """``service`` of the Compose files ``files``, as the repository HQ reads
+    that holds them declares it on its default branch; None where none does."""
 
     with projection_scope():
-        built = _builds()
-    return any((_tail(path), service) in built for path in files)
+        held = _composed()
+    return next((held[at] for path in files if (at := (_tail(path), service)) in held), None)
 
 
 @projected
-def _builds() -> frozenset[tuple[str, str]]:
-    return frozenset(
-        (_tail(str(each.get("path") or "")), str(each.get("service") or ""))
+def _composed() -> dict[tuple[str, str], ComposeImage]:
+    return {
+        (_tail(str(each.get("path") or "")), str(each.get("service") or "")): each
         for repository in repositories().values()
         for each in repository.compose_images or ()
-        if each.get("build")
-    )
+    }
+
+
+# The names Compose looks for by itself, its own first choice leading
+# (https://docs.docker.com/compose/intro/compose-application-model/#the-compose-file).
+_DEFAULT_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
 
 
 def _tail(path: str) -> str:
     """A Compose file as its app's directory and its name, ``<app>/<file>``:
-    where a repository's path and a machine's meet."""
+    where a repository's path and a machine's meet. Every name Compose looks
+    for by itself is one, since a machine keeps the old one until its app's
+    next release."""
 
-    return "/".join(path.rsplit("/", 2)[-2:])
+    *folder, name = path.rsplit("/", 2)[-2:]
+    return "/".join((*folder, _DEFAULT_FILES[0] if name in _DEFAULT_FILES else name))
 
 
 def _app(path: str) -> str:

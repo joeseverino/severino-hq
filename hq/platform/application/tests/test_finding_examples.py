@@ -9,14 +9,18 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 from django.http import QueryDict
-from django.test import TestCase, override_settings, tag
+from django.test import override_settings, tag
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import WHOLE, StoredPart
+from hq.platform.core.command_views import SAVES_BLANKS
+from hq.platform.core.testing import SignedInTestCase
 
 from ..action_items import item_key
 from ..action_links import READ_NOW_CAPABILITY, read_now_payload
 from ..attention import finding_why, held_back, standings_of
+from ..capabilities import capability_spec
+from ..command_routes import command_url
 from ..dashboard import estate_rows, finding_rows, work_queue
 from ..decisions import doing
 from ..derivation_testing import uncached
@@ -25,10 +29,12 @@ from ..findings.derived import _estate, estate_findings, finding_key, raised_fin
 from ..findings.model import Finding, FindingRule, rule_of
 from ..findings.rules import rule_for
 from ..findings.steps import OfferedPress
+from ..markup_testing import Element, all_elements, text
 from ..projection import projection_scope
 from ..security import cli_principal
 from ..tone import Tone
 from ..topology_model import Topology
+from ..workflow_contracts import ActionLink
 from .finding_estates import as_examples_are, examples_of, rule_modules, standing
 from .finding_examples import Example, Raised, Stored
 from .finding_offers import every_door_offers_one_answer
@@ -170,16 +176,20 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
 
 
 @tag("walk")
-class EveryRuleTests(TestCase):
+class EveryRuleTests(SignedInTestCase):
     """Each rule raises what its examples say and nothing where they say
     nothing, and each finding it raises keeps every finding's promises: in
     title order, at a severity its rule declares a bar for, with a step to
-    take and something to open or press, a read gate derived from what it is
-    about, a row in the queue, and nothing raised of a reading that failed
-    that the reading would not raise, as if a failure read as nothing there."""
+    take and something to open or press, each form a press opens ready to send,
+    a read gate derived from what it is about, a row in the queue, and nothing
+    raised of a reading that failed that the reading would not raise, as if a
+    failure read as nothing there."""
 
     def setUp(self):
+        super().setUp()
         self.enterContext(as_examples_are())
+        # Opening a form is no use of HQ here, which would shorten the sweeps an example states.
+        self.enterContext(mock.patch("hq.platform.core.middleware.note_activity"))
 
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
         for module in rule_modules():
@@ -340,6 +350,8 @@ class EveryRuleTests(TestCase):
                 if press.capability == READ_NOW_CAPABILITY:
                     self.assertEqual(press.method, "POST", "reading again is a post, never the command's form")
                     self.assertTrue(read_now_payload(QueryDict(urlsplit(press.url).query)), "it reads what it rests on")
+                elif press.method == "GET":
+                    self._opens_ready(press)
             gate = read_gate(finding, walked.subjects.get(finding.subject))
             self.assertIsNotNone(gate, "its read gate is derived from what it is about")
             self.assertEqual(finding.read_capabilities, gate)
@@ -363,6 +375,26 @@ class EveryRuleTests(TestCase):
                 f"queued exactly when its row, drawn {status}, asks someone to act and is held back by nothing",
             )
             self.assertEqual(why in {fact["value"] for fact in row["evidence"]}, bool(why), "its row says why it waits")
+
+    def _opens_ready(self, press: ActionLink) -> None:
+        """What ``press`` opens holds its target, where it is its command's own
+        form that takes one, and no warning that a blank field is saved."""
+
+        page = self.client.get(press.url)
+        spec = capability_spec(press.capability)
+        named = {press.target} if spec and spec.target and press.url.startswith(command_url(spec.name)) else set()
+        with self.subTest(form=press.url):
+            self.assertEqual(page.status_code, 200)
+            self.assertLessEqual(named, {each.attrs.get("value") for each in all_elements(page) if _is_target(each)})
+            self.assertNotIn(SAVES_BLANKS, text(page))
+
+
+def _is_target(element: Element) -> bool:
+    """Whether ``element`` is a form's target as it opens: its field's text, or the option chosen in it."""
+
+    if element.tag == "option":
+        return "selected" in element.attrs and any(up.attrs.get("name") == "__target" for up in element.ancestors)
+    return element.tag == "input" and element.attrs.get("name") == "__target"
 
 
 def _others(rule: FindingRule, every: Iterable[Finding]) -> set[str]:

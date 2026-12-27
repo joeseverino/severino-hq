@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, override
 
@@ -23,11 +23,10 @@ from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.status_pill import tone_class
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, Said, codes, facts
+from hq.platform.application.tables import Cell, Fact, Field, Piece, Said, codes, facts
 from hq.platform.application.tone import Tally, Tone
 from hq.platform.application.topology import derive_topology
 from hq.platform.application.topology_lenses import (
-    QUIET_KINDS,
     apply_lens,
     apply_trace,
     kept_on_the_map,
@@ -51,30 +50,26 @@ from hq.platform.application.url_query import with_query
 
 from .providers import PROVIDERS
 
-# What a lane of the map is called, and what one card in it is counted as,
-# where the node kind registry's words are not what the map says.
-_LANE_NOUNS: dict[str, tuple[str, str, str]] = {
-    "ability": ("What HQ can read", "thing HQ can read", "things HQ can read"),
-    "dependency": ("Not in HQ", "thing not in HQ", "things not in HQ"),
-}
+# What a lane of the map is called where the node kind registry's words are not what the map says.
+_HEADINGS = {"ability": "What HQ can read", "dependency": "Not in HQ"}
 
 # A lane is one declared kind, so every card stands under the heading of what
 # it is: each node kind's, and in place of "record" a record's own kind, or
 # the kind of thing a record of it stands for (a tailnet device is a machine,
 # whether or not HQ's machines name it). A kind with no lane, or two lanes
-# under one heading, fail here, as the module loads.
+# under one heading, fail here, as the module loads. Each is its heading and
+# what one card in it is.
 _RECORD_LANES: dict[str, str] = {
     kind: spec.stands_for("", {})[0] if spec.stands_for else Kind.RESOURCE.of(kind) for kind, spec in PROVIDERS.items()
 }
-_LANES: dict[str, tuple[str, str, str]] = {
+_LANES: dict[str, tuple[str, str]] = {
     **{
-        kind: _LANE_NOUNS.get(kind)
-        or (capfirst(NODE_KINDS[kind].plural), NODE_KINDS[kind].noun, NODE_KINDS[kind].plural)
+        kind: (_HEADINGS.get(kind) or capfirst(NODE_KINDS[kind].plural), NODE_KINDS[kind].noun)
         for kind in NODE_KIND_ORDER
         if kind != Kind.RESOURCE
     },
     **{
-        Kind.RESOURCE.of(kind): (capfirst(spec.many), lower_first(spec.label), lower_first(spec.many))
+        Kind.RESOURCE.of(kind): (capfirst(spec.many), lower_first(spec.label))
         for kind, spec in PROVIDERS.items()
         if not spec.stands_for
     },
@@ -126,41 +121,13 @@ _TRACE_DIRECTIONS = (
 )
 
 
-def _lane(kind: str, items: list[dict[str, Any]]) -> dict[str, Any]:
-    """One lane of the map, named by its heading."""
+def _lanes(cards: list[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+    """``cards`` by lane, each lane named by its heading."""
 
-    return {"kind": kind, "label": _LANES[kind][0], "items": items}
-
-
-@dataclass(frozen=True, slots=True)
-class _Lanes:
-    """The map's cards by lane, and what was held back by lane."""
-
-    groups: tuple[dict[str, Any], ...]
-    shown: int
-    left_out: int
-    # Each lane's held-back cards, counted in its nouns: a quiet lane whole,
-    # and in any other only the cards nothing links to.
-    held: tuple[str, ...]
-
-    @classmethod
-    def of(cls, items: list[dict[str, Any]], *, everything: bool) -> _Lanes:
-        drawn: list[dict[str, Any]] = []
-        held: Counter[str] = Counter()
-        for item in items:
-            if everything or kept_on_the_map(item["node"].kind, item["degree"]):
-                drawn.append(item)
-            else:
-                held[item["lane"]] += 1
-        by_lane: dict[str, list[dict[str, Any]]] = {}
-        for item in sorted(drawn, key=lambda item: (NODE_KIND_ORDER[item["node"].kind], _LANES[item["lane"]][0])):
-            by_lane.setdefault(item["lane"], []).append(item)
-        return cls(
-            groups=tuple(_lane(lane, cards) for lane, cards in by_lane.items()),
-            shown=len(drawn),
-            left_out=held.total(),
-            held=tuple(_held(kind, count) for kind, count in held.items()),
-        )
+    by_lane: dict[str, list[dict[str, Any]]] = {}
+    for card in sorted(cards, key=lambda card: (NODE_KIND_ORDER[card["node"].kind], _LANES[card["lane"]][0])):
+        by_lane.setdefault(card["lane"], []).append(card)
+    return tuple({"kind": lane, "label": _LANES[lane][0], "items": items} for lane, items in by_lane.items())
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,16 +148,6 @@ class _Legend:
         )
 
 
-def _held(lane: str, count: int) -> str:
-    """A lane's held-back cards, counted: a quiet lane's every card, another's
-    unlinked ones."""
-
-    _, noun, plural = _LANES[lane]
-    if lane in QUIET_KINDS:
-        return counted(count, noun, plural)
-    return counted(count, f"{noun} with no links", f"{plural} with no links")
-
-
 def _reset_url(lens_name: str) -> str:
     """The map with no trace, keeping the view it was seen through."""
 
@@ -201,21 +158,6 @@ def _focus(topology: Topology, trace: TopologyTrace) -> str:
     """What a trace follows, by its name."""
 
     return next((node_link(node).label for node in topology.nodes if node.id == trace.focus), trace.focus)
-
-
-def _links(topology: Topology) -> DataTable:
-    by_id = {node.id: node for node in topology.nodes}
-    return DataTable(
-        "Links shown",
-        (
-            Field("From", kind="identifier"),
-            Field("Link", drop=3),
-            Field("To", kind="identifier", drop=2),
-            Field("State", kind="status"),
-        ),
-        tuple(_link_row(edge, by_id[edge.source], by_id[edge.target]) for edge in topology.edges),
-        region={"pane": True},
-    )
 
 
 class TopologyView(PageMixin, TemplateView):
@@ -248,12 +190,8 @@ class TopologyView(PageMixin, TemplateView):
         )
         drawn = self.drawn(topology, active_lens=active_lens, trace=trace, everything=view == EVERYTHING)
         return (
-            Cell(active_lens.summary, muted=True) if active_lens else None,
             self._trace(topology, trace, drawn["topology_view"]) if trace else None,
             Piece(Partial.TOPOLOGY_MAP, drawn, "Map"),
-            # The ledger restates every edge the node bodies already state
-            # from both ends, so it is drawn for a bounded trace only.
-            Section("Links shown", _links(topology), id="topology-relations") if trace else None,
         )
 
     @classmethod
@@ -266,24 +204,25 @@ class TopologyView(PageMixin, TemplateView):
         view = active_lens.name if active_lens else EVERYTHING if everything else ""
         # The main lanes hold the quiet lanes and unlinked cards back until
         # asked. A lens or a trace is already a question, and shows its answer.
-        lanes = _Lanes.of(
-            cls.cards(topology, view),
-            everything=bool(active_lens or trace or everything),
-        )
+        cards = cls.cards(topology, view)
+        kept = [
+            card
+            for card in cards
+            if active_lens or trace or everything or kept_on_the_map(card["node"].kind, card["degree"])
+        ]
+        lanes = _lanes(kept)
         return {
-            "topology_groups": lanes.groups,
+            "topology_groups": lanes,
             # The map's kind filter: a toggle for each lane, every one shown.
             "topology_kinds": tuple(
-                {"value": group["kind"], "label": group["label"], "checked": True} for group in lanes.groups
+                {"value": group["kind"], "label": group["label"], "checked": True} for group in lanes
             ),
             # The focused node's, drawn once in the panel beside the lanes, never in its card.
             "topology_detail": cls.detail(topology, trace.focus, view, trace) if trace else None,
-            "topology_legend": _Legend.of(lanes.groups),
-            # The cards drawn, out of every card the view holds, those held
-            # back too, and what is held back.
-            "topology_shown": lanes.shown,
-            "topology_total": lanes.left_out + lanes.shown,
-            "topology_held": lanes.held,
+            "topology_legend": _Legend.of(lanes),
+            # The cards drawn, out of every card the view holds, those held back too.
+            "topology_shown": len(kept),
+            "topology_total": len(cards),
             "topology_more": with_query(reverse("control_plane:topology"), {"lens": EVERYTHING}, fragment="map"),
             "topology_views": _views(),
             "topology_view": view,
@@ -498,12 +437,11 @@ def _traffic(node) -> Fact:
 
 
 def _reading(node) -> Fact:
-    """When it was last read, and by what."""
+    """When it was last read."""
 
     if not observable(node):
         return Fact("Reading", "None", "HQ does not read this")
-    by = f"Reported by the controller on {node.controller_id}" if node.controller_id else ()
-    return Fact("Reading", Cell.reading(at=moment(node.observed_at, naive="keep")), by)
+    return Fact("Reading", Cell.reading(at=moment(node.observed_at, naive="keep")))
 
 
 def _record_named(record) -> Said:
@@ -512,19 +450,3 @@ def _record_named(record) -> Said:
     link = node_link(record)
     state = Cell.toned(record.status_label, record.status) if record.status_label else None
     return Listed(link, Cell(link.kind_label, muted=True), state, join="spaced")
-
-
-def _link_row(edge, source, target) -> Row:
-    """One link a trace shows, from one end to the other, which the map finds by its ends."""
-
-    return Row(
-        (_end(source), Cell(edge.label), _end(target), Cell.state(state) if (state := edge_state(edge)) else Cell()),
-        data={"topology-edge": f"{edge.source} {edge.target}"},
-    )
-
-
-def _end(node) -> Cell:
-    """A link's end by its entity, with what kind of thing it is beneath."""
-
-    link = node_link(node)
-    return replace(Cell.of(link), lines=(Cell(link.kind_label, muted=True),))

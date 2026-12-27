@@ -15,13 +15,13 @@ from hq.platform.application.absence import NoneHeld
 from hq.platform.application.command_fields import Names, Reason, RequiredText, checked
 from hq.platform.application.describe import Describe
 from hq.platform.application.stored_columns import IPV4, IPV6
-from hq.platform.application.ui import ended
 lazy from hq.platform.application.entity_links import entity_link, record_name
 lazy from hq.platform.application.infrastructure import enabled_resources
 lazy from hq.platform.application.moments import stamp_day
 
 from ..connection_shapes import SERVICE_ACCOUNT, SSH_TRANSPORT, ConnectionRef
 from ..provider_spec import (
+    SAVED_ONLY,
     ConnectionKind,
     ProviderModel,
     ProviderSpec,
@@ -67,11 +67,10 @@ class NetworkSpec(ProviderModel):
         max_length=64,
         title="Gateway",
     )
-    purpose: str = Field(
+    purpose: Annotated[str, Describe(api="One line. What uses this range.")] = Field(
         default="",
         max_length=300,
         title="Purpose",
-        description=("One line. What uses this range."),
     )
 
 
@@ -88,36 +87,33 @@ class CertificateAuthoritySpec(ProviderModel):
     watching is the failure this records.
     """
 
-    name: RequiredText = Field(
+    name: Annotated[RequiredText, Describe(api="The issuer name, as it appears in certificates.")] = Field(
         max_length=160,
         title="Authority",
-        description="The issuer name, as it appears in certificates.",
     )
     covers: str = Field(
         default="",
         max_length=300,
         title="Issues",
-        description="One line. The certificates this authority signs.",
+        description="The certificates it signs.",
     )
     expires_on: Annotated[str, WithJsonSchema({"anyOf": [{"const": ""}, {"type": "string", "format": "date"}]})] = (
         Field(
             default="",
             max_length=10,
             title="Expires",
-            description="ISO date, e.g. 2036-05-02. Blank if it does not expire.",
+            description="Blank if it does not expire.",
         )
     )
-    key_location: str = Field(
+    key_location: Annotated[str, Describe("Never paste the key.", api="Where the private key is stored.")] = Field(
         default="",
         max_length=300,
         title="Key location",
-        description=("Where the private key is stored. Never paste the key."),
     )
-    issued_with: str = Field(
+    issued_with: Annotated[str, Describe("The signing tool.")] = Field(
         default="",
         max_length=160,
         title="Issued with",
-        description="The signing tool, if any.",
     )
 
     @field_validator("expires_on")
@@ -145,18 +141,18 @@ class MachineSpec(ProviderModel):
         max_length=160,
         pattern=rf"^{StringConverter.regex}$",
         title="Name",
-        description="The machine's name in HQ. No slashes.",
+        description="No slashes.",
     )
-    role: str = Field(
+    role: Annotated[str, Describe(api="One line. Shown wherever the machine is listed.")] = Field(
         default="",
         max_length=200,
         title="Purpose",
-        description="One line. Shown wherever the machine is listed.",
     )
-    addresses: list[str] = Field(
+    addresses: Annotated[
+        list[str], Describe(api="Its IP addresses. A route or record that points to one links to this machine.")
+    ] = Field(
         default_factory=list,
         title="Addresses",
-        description="Its IP addresses. A route or record that points to one links to this machine.",
     )
 
 
@@ -175,51 +171,54 @@ class TLSDeliveryTargetSpec(ProviderModel):
     # credential and when it runs out, so a certificate is *recorded* there,
     # declared and listed like any target, carrying no material
     # (``OnePasswordPublication``).
-    kind: Literal["caddy", "cpanel", "onepassword"] = Field(
+    kind: Annotated[
+        Literal["caddy", "cpanel", "onepassword"], Describe(api="Sets how the certificate is delivered and verified.")
+    ] = Field(
         title="Type",
-        description="Sets how the certificate is delivered and verified.",
     )
     connection_ref: Annotated[ConnectionRef, Describe(api="The connection HQ uses to reach this target.")] = Field(
         title="Connection",
     )
-    name: RequiredText = Field(
+    name: Annotated[
+        RequiredText, Describe(api="The certificate's name on the target, used only by `certificate_resource`.")
+    ] = Field(
         max_length=160,
         title="Name at target",
-        description=("The certificate's name on the target. Used only by the certificate below."),
     )
     # A certificate record's key, so a page names the record in its place.
-    certificate_resource: Annotated[str, Names("infrastructure")] = Field(
+    certificate_resource: Annotated[
+        str, Names("infrastructure"), Describe(api="The certificate that uses the name above. Blank if none.")
+    ] = Field(
         default="",
         max_length=160,
         title="Certificate using this name",
-        description=("The certificate that uses the name above. Blank if none."),
     )
-    verify_domains: list[str] = Field(
+    verify_domains: Annotated[
+        list[str],
+        Describe(
+            "Blank checks every name it covers.", api="HQ connects to each to confirm it serves the new certificate."
+        ),
+    ] = Field(
         default_factory=list,
         title="Check these names",
-        description=(
-            "HQ connects to each name to confirm it serves the new certificate. Leave empty to check every name it covers."
-        ),
     )
     install_domains: list[str] = Field(
         default_factory=list,
         title="Install only on the sites serving these names",
-        description=(
-            "cPanel only. A site and its aliases share one certificate. "
-            "Leave empty to install on every site that serves a checked name."
-        ),
+        description=("cPanel only. Blank installs on every site that serves a checked name."),
     )
     vault: str = Field(
         default="",
         max_length=160,
         title="Vault",
-        description="1Password only. The item's vault.",
+        description="1Password only.",
     )
-    item: str = Field(
+    item: Annotated[
+        str, Describe("1Password only. An existing item.", api="HQ writes the certificate's details to it.")
+    ] = Field(
         default="",
         max_length=160,
         title="Item",
-        description=("1Password only. An existing item HQ writes the certificate's details to."),
     )
 
     @model_validator(mode="after")
@@ -383,7 +382,7 @@ def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> t
     # recognizes: the key already says which connection it is.
     rows = [
         ReadoutRow("Name at target", "", str(spec.get("name", "")), ("name",)),
-        ReadoutRow("Type", "", str(spec.get("kind", "")), ("kind",)),
+        ReadoutRow("Type", "", _KIND_LABELS.get(spec.get("kind", ""), ""), ("kind",)),
         ReadoutRow("Connection", "", str(spec.get("connection_ref", "")), ("connection_ref",)),
         ReadoutRow(
             "Name used by",
@@ -401,10 +400,10 @@ def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> t
 
 NETWORK = ProviderSpec(
     NETWORK_KIND,
-    "An address range. HQ uses it to tell which network an address is on.",
+    "An address range.",
     NetworkSpec,
     actions={
-        "reconcile": locked("Saved in HQ only. Nothing changes on the network."),
+        "reconcile": SAVED_ONLY,
     },
     label="Network",
     declaration_only=True,
@@ -413,28 +412,20 @@ NETWORK = ProviderSpec(
     # No ``_from_record``: nothing sweeps a range. What HQ observes are the
     # things that answer inside one.
     key_hint=_network_key_hint,
-    removal_note=lambda spec: (
-        f"HQ deletes its record of {ended(spec.get('name', 'this network'))} Addresses in it are no longer linked to a network."
-    ),
-    unobserved_reason=("Kept in HQ only, so there is nothing live to read."),
 )
 
 AUTHORITY = ProviderSpec(
     AUTHORITY_KIND,
-    "A certificate authority you trust, including an offline root. HQ records it and does not renew it.",
+    "A certificate authority you trust.",
     CertificateAuthoritySpec,
     actions={
-        "reconcile": locked("The authority is kept offline. HQ does not reach it."),
+        "reconcile": SAVED_ONLY,
     },
     label="Certificate authority",
     declaration_only=True,
     hostnames=None,
     readout=_authority_readout,
     key_hint=_authority_key_hint,
-    removal_note=lambda spec: (
-        f"HQ deletes its record of {ended(spec.get('name', 'this authority'))} Certificates it issued are no longer linked to it."
-    ),
-    unobserved_reason=("Kept offline, so there is nothing to read."),
 )
 
 MACHINE = ProviderSpec(
@@ -442,12 +433,11 @@ MACHINE = ProviderSpec(
     "A machine no connection reports, added by hand with its addresses.",
     MachineSpec,
     actions={
-        "reconcile": locked("Saving records it in HQ. Nothing changes on the machine."),
+        "reconcile": SAVED_ONLY,
     },
     label="Machine",
     stands_for=lambda _key, spec: ("machine", str(spec.get("name", ""))),
     home=lambda resource: named_page("control_plane:machine", resource, "name"),
-    unobserved_reason=("What HQ sees of it comes through its connections, on its machine page."),
     declaration_only=True,
     hostnames=None,
     readout=_machine_readout,
@@ -461,17 +451,15 @@ MACHINE = ProviderSpec(
     # also the key that ties HQ's name for a machine to the tailnet's
     # different one, so this marks which is which rather than locking it.
     notes="hq.platform.application.provider_choices:machine_address_notes",
-    removal_note=lambda spec: (
-        f"HQ deletes its record of {ended(spec.get('name', 'this machine'))} Anything forwarding to its addresses shows an unknown host."
-    ),
+    removal_note=lambda _spec: "Anything forwarding to its addresses shows an unknown host.",
 )
 
 DELIVERY_TARGET = ProviderSpec(
     DELIVERY_TARGET_KIND,
-    "A place certificates are installed, and how they get there. Certificates install only on targets added here.",
+    "A place certificates are installed.",
     TLSDeliveryTargetSpec,
     actions={
-        "reconcile": locked("Saved in HQ. Certificates installed here use it when next applied."),
+        "reconcile": locked("Its certificates use it when next applied."),
     },
     label="Certificate target",
     # A record of where its certificate is installed, so the certificate's.
@@ -489,11 +477,7 @@ DELIVERY_TARGET = ProviderSpec(
     # why it has to be stated.
     key_hint=_delivery_target_key_hint,
     choices="hq.platform.application.provider_choices:delivery_target",
-    removal_note=lambda spec: (
-        f"Certificates stop being installed on {ended(spec.get('name', 'this target'))} "
-        "HQ flags any certificate that still lists it."
-    ),
-    unobserved_reason=("Nothing to read. Each certificate shows its own install."),
+    removal_note=lambda _spec: "Certificates stop being installed on it.",
 )
 
 # Declarations only: the controller half is still the core's.

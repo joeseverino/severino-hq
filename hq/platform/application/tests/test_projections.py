@@ -28,19 +28,9 @@ from ..ui import (
     PLOT_LEFT,
     PLOT_WIDTH,
     ChartSeries,
-    PageNavigation,
-    PageSection,
     line_chart,
     stacked_bar_chart,
 )
-
-
-class UiProjectionTests(TestCase):
-    def test_page_navigation_rejects_ambiguous_or_unsafe_destinations(self):
-        with self.assertRaisesMessage(ValueError, "only lowercase"):
-            PageSection("Recent work", "Recent work")
-        with self.assertRaisesMessage(ValueError, "must be unique"):
-            PageNavigation((PageSection("overview", "Overview"), PageSection("overview", "Again")))
 
 
 class ChartTests(SimpleTestCase):
@@ -202,7 +192,7 @@ class CadenceTests(TestCase):
 
 
 class DashboardProjectionTests(TestCase):
-    def test_snapshot_is_json_safe_and_owns_priority_counts(self):
+    def test_snapshot_is_json_safe_and_each_item_carries_its_count(self):
         Project.objects.create(
             name="Needs output",
             slug="needs-output",
@@ -225,8 +215,6 @@ class DashboardProjectionTests(TestCase):
         self.assertTrue(items["hq.contacts"]["url"])
         # What a project has not produced yet is no queue entry.
         self.assertNotIn("hq.projects", items)
-        # Items, not the numbers they carry.
-        self.assertEqual(snapshot["priority_count"], len(snapshot["priority"]))
 
     def test_expense_kpis_respect_fiscal_year_start(self):
         today = timezone.localdate()

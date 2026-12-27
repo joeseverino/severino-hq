@@ -5,11 +5,11 @@ A finding that follows from another that stands, as its rule declares
 the one item, at the worst severity of them all, and nothing that follows from
 it stands beside it. Where the cause leaves (held back, set aside, or withheld
 from its reader), what follows from it stands by itself again (``released``).
-One rule saying the same of several things of one kind is one cause, said
-once for them all with each beneath it (``one_per_cause``).
+One rule saying the same of several things of one kind, settled by one step,
+is one cause, said once for them all with each beneath it (``one_per_cause``).
 """
 
-from collections.abc import Callable, Container, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import cast
 
@@ -19,12 +19,10 @@ from ..labels import capfirst, say
 from ..references import Reference
 from ..tone import Phrase
 from ..ui import counted, unended
-from .model import Cause, Fact, Finding, FindingRule, Joined, matter_key, opens
-from .steps import Do, Plays, Step
+from .model import Cause, Fact, Finding, FindingRule, Joined, matter_key
+from .steps import Plays, Step
 lazy from ..display_words import Code
 lazy from ..finding_flow import FINDING_RUN
-lazy from ..routes import reverse
-lazy from ..url_query import with_query
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
@@ -155,18 +153,18 @@ def _name(finding: Finding) -> str:
     return finding.subject_link.label if finding.subject_link else finding.subject
 
 
-def one_per_cause(findings: Iterable[Finding], moving: Container[str] = ()) -> tuple[Finding, ...]:
+def one_per_cause(findings: Iterable[Finding]) -> tuple[Finding, ...]:
     """``findings`` with those one rule says alike of several things of one
     kind as one finding, where the first stood: one release or one setting is
     one item naming how many it reaches, each beneath it as it says itself.
 
-    Alike is the same claim at the same tone, told to the same readers: a
-    claim never names its subject, so the same words of two are one fact. One
-    whose workflow instance is among ``moving``, its work under way, stands alone."""
+    Alike is the same claim at the same tone, told to the same readers and
+    settled by one step for them all (``_settled``): a claim never names its
+    subject, so the same words of two are one fact."""
 
     alike: dict[object, list[Finding]] = {}
     for place, finding in enumerate(findings):
-        alike.setdefault((finding.instance not in moving and _cause(finding)) or place, []).append(finding)
+        alike.setdefault(_cause(finding) or place, []).append(finding)
     return tuple(_one(members) for members in alike.values())
 
 
@@ -180,11 +178,12 @@ def _kind(finding: Finding) -> str:
 
 def _cause(finding: Finding) -> tuple[object, ...] | None:
     """What ``finding`` is alike with others in, None where it stands alone:
-    about one part of its subject, a request a person decides, or a cause
-    already said to have others. Two settled different ways (one a
-    playbook's, one its operator's) are two items, each asking its own."""
+    about one part of its subject, a cause already said to have others, or
+    the row of a workflow instance, whose step is its own, unless one run settles it with others."""
 
-    if not _kind(finding) or finding.part or finding.held or not all(each.quiet for each in finding.consequences):
+    settled = _settled(finding)
+    own = finding.part or (finding.instance and not isinstance(settled, str))
+    if own or not _kind(finding) or not all(each.quiet for each in finding.consequences):
         return None
     return (
         finding.rule,
@@ -193,8 +192,26 @@ def _cause(finding: Finding) -> tuple[object, ...] | None:
         finding.notice,
         finding.read_capabilities,
         _kind(finding),
-        type(finding.remedy),
+        settled,
     )
+
+
+def _settled(finding: Finding) -> str | tuple[Step | Press, ...]:
+    """The one step that settles ``finding`` and every other it is alike
+    with: the command of the playbook its rule names, one run of which takes
+    every machine, else its own steps, word for word. Two settled by steps of
+    their own are two items, each asking its own."""
+
+    runs = {press.capability for press in finding.presses if press.refused is None}
+    if isinstance(finding.remedy, Plays) and finding.one_press and len(runs) == 1 and _hosts(finding):
+        return runs.pop()
+    return finding.steps
+
+
+def _hosts(finding: Finding) -> tuple[str, ...]:
+    """The machines its presses run on."""
+
+    return tuple(host for press in finding.presses if press.refused is None for host in press.given.get("hosts", ()))
 
 
 def _one(members: list[Finding]) -> Finding:
@@ -221,6 +238,7 @@ def _one(members: list[Finding]) -> Finding:
         else "",
         count=len(members),
         remedy=first.remedy,
+        steps=first.steps,
         # The page they all lead with, where it is one.
         primary=first.primary if all(member.primary == first.primary for member in members) else None,
         since=min(since) if since else None,
@@ -229,32 +247,9 @@ def _one(members: list[Finding]) -> Finding:
         notice=first.notice,
         read_capabilities=first.read_capabilities,
     )
-    steps = _steps(members, named.noun, finding_key(cause))
-    # Where each says its own step, it leads with the list of them, which says each.
-    each = cause.primary is None and steps == _own(named.noun)
-    url = with_query(reverse("control_plane:findings"), {"rule": first.rule}) if each else ""
-    primary = opens(f"Open each {named.noun}", url) if url else cause.primary
-    return _with(replace(cause, steps=steps, primary=primary), members)
-
-
-def _own(noun: str) -> tuple[Do]:
-    return (Do(f"Each {noun} has its own step.", label=f"Open each {noun}"),)
-
-
-def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step | Press, ...]:
-    """What one cause says to do for all its ``members``: their step where it
-    is the same; one run over every member's machine where their rule's
-    playbook (``Plays``) runs the same one on each; else that each has its
-    own, which its row offers."""
-
-    steps = {member.steps for member in members}
-    if len(steps) == 1:
-        return steps.pop()
-    presses = [press for member in members for press in member.presses if press.refused is None]
-    capabilities = {press.capability for press in presses}
-    if isinstance(members[0].remedy, Plays) and len(capabilities) == 1 and all(member.one_press for member in members):
-        (capability,) = capabilities
-        hosts = tuple(dict.fromkeys(host for press in presses for host in press.given.get("hosts", ())))
-        if hosts:
-            return (Press(capability, given={"hosts": hosts, **FINDING_RUN.naming(key)}).asked(),)
-    return _own(noun)
+    if isinstance(command := _settled(first), str):
+        hosts = tuple(dict.fromkeys(host for each in members for host in _hosts(each)))
+        cause = replace(
+            cause, steps=(Press(command, given={"hosts": hosts, **FINDING_RUN.naming(finding_key(cause))}).asked(),)
+        )
+    return _with(cause, members)

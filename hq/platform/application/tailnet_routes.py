@@ -33,7 +33,7 @@ class ApproveRoutesCommand(OperationCommand):
     routes: Annotated[
         tuple[Annotated[RequiredText, Field(max_length=64)], ...],
         Describe(
-            "Empty approves each route the device offers now.",
+            "Blank approves every route offered.",
             api="Name each as the device's `unapproved_routes` does. Any it no longer offers, `details.gone`, refuse the call.",
         ),
     ] = ()

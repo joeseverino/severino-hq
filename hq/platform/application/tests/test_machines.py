@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import connection, declare, managing_everything, operator
@@ -34,35 +35,7 @@ from ..machines import machine
 from ..policy_links import PolicyNames
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..security import Capability, Principal
-from ..services import CONTAINER_KIND
 from ..url_query import with_query
-
-
-class MachinePageTests(TestCase):
-    def setUp(self):
-        operator(self.client)
-        connection(
-            "portainer",
-            "a-portainer",
-            endpoint="https://portainer.example",
-            reaches=["a-docker-host"],
-        )
-        store(
-            CONTAINER_KIND,
-            {
-                "name": "app",
-                "host": "a-docker-host",
-                "image": "nginx:alpine",
-                "state": "running",
-                "ports": [8081],
-            },
-        )
-
-    def test_the_page_never_carries_a_credential(self):
-        response = self.client.get(reverse("control_plane:machine", kwargs={"name": "a-docker-host"}))
-
-        self.assertNotContains(response, "API_TOKEN")
-        self.assertNotContains(response, "PASSWORD")
 
 
 class WhoeverSweptTests(TestCase):

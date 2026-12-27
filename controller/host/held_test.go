@@ -48,12 +48,7 @@ func TestOnlyRootsOwnDocumentIsRead(t *testing.T) {
 		"no records":           write(`{}`),
 		"a member not its own": write(`{"records":[{"record":"interface-binding","tailnet_only":true}],"refused":""}`),
 		"more than its bound":  write(whole + strings.Repeat(" ", heldMaxBytes)),
-		"a link": func(path string) error {
-			return errors.Join(write(whole)(path+".too"), os.Symlink(filepath.Base(path)+".too", path))
-		},
-		"another name":        func(path string) error { return errors.Join(write(whole)(path), os.Link(path, path+".too")) },
-		"others can write it": func(path string) error { return errors.Join(write(whole)(path), os.Chmod(path, 0o620)) },
-		"a directory":         func(path string) error { return os.Mkdir(path, 0o700) },
+		"others can write it":  func(path string) error { return errors.Join(write(whole)(path), os.Chmod(path, 0o620)) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

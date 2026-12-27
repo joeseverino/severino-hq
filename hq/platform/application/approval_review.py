@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ManagedResource
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.provider_spec import ProviderSpec, connection_fields
 lazy from hq.domains.control_plane.providers import PROVIDERS, read_spec
@@ -30,6 +30,8 @@ from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
 lazy from .asks import DONE, Standing, decided
+lazy from .automation_heads import brings
+lazy from .automation_runs import manifest_of
 lazy from .command_fields import named_records
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
@@ -45,7 +47,7 @@ lazy from .resource_operations import serialize_operation
 lazy from .resources import resource_registry
 lazy from .sensitivity import readable_records, reads_whole
 lazy from .tables import Cell
-lazy from .work_runs import cancel_action, standing as run_standing
+lazy from .work_runs import call_work, cancel_action
 
 
 @dataclass(frozen=True, slots=True)
@@ -585,7 +587,7 @@ def _command(held: ApprovalRequest) -> str:
     preview is of, else its command's title."""
 
     if held.resource_kind == OPERATION_KIND and held.baseline.get("operation"):
-        return held_title(held)
+        return brings(manifest_of(held.baseline), held.baseline, before=held.created_at) or held_title(held)
     return capabilities.capability_title(held.capability)
 
 
@@ -677,16 +679,8 @@ def _one_move(shown: ChangePreview) -> ChangeRow | None:
     return row
 
 
-def work(held: ApprovalRequest) -> tuple[OperationRequest, Standing] | None:
-    """The work an approved request's call queued and how it stands, which
-    its entry and its card follow until it ends; None for one that queued nothing."""
-
-    operation = held.queued
-    return None if operation is None else (operation, run_standing(operation))
-
-
 def following(shown: ChangePreview, standing: Standing | None, cancel: PageAction | None = None) -> dict[str, Any]:
-    """What a card says of the ``standing`` work an approved request queued,
+    """What a card says of the ``standing`` work an approved request started (``call_work``),
     beside ``shown``: a change that compares says it under each row's Status
     and opens the run as a button; one that only lists what it sends (a run's
     parameters, which have no state of their own) says it once, as its Run
@@ -718,7 +712,8 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     waiting for a decision, ``who`` who asked for it, and ``offer`` the
     decisions it offers them (``approvals.offers``)."""
 
-    standing = queued[1] if (queued := work(held)) is not None else None
+    work = call_work(held)
+    standing = work.standing if work is not None else None
     shown, warnings = marked(settled(preview(held, principal), held, standing), _warnings(held))
     asker, settler = who_did_each(asking(ApprovalRequest, (held,)), asking(ApprovalRequest, (held,), changed="state"))
     who = asker.get(str(held.pk), NOBODY)
@@ -728,7 +723,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     by_person = state in (ApprovalState.APPROVED, ApprovalState.REJECTED)
     sentence = asked(held, principal, shown=shown, who=who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
-    cancel = cancel_action(serialize_operation(queued[0]), principal) if queued is not None else None
+    cancel = cancel_action(serialize_operation(work.at), principal) if work is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     decided_by = settler.get(str(held.pk), NOBODY) if by_person else NOBODY

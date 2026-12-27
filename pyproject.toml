@@ -492,8 +492,7 @@ tools = [
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
     "griffelib==2.5.0",
     "hypothesis==6.177.3",
-    # Holds the layering contracts in [tool.importlinter] (lint:imports); its
-    # graph, grimp, counts the imports between the layers (audit:layers).
+    # Holds the layering contracts in [tool.importlinter] (lint:imports).
     "import-linter==2.18",
     "mypy==2.5.0",
     "ruff==0.17.8",

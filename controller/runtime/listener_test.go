@@ -108,18 +108,25 @@ func newHub(t *testing.T, serve func(context.Context, *websocket.Conn)) *hub {
 // holding opens each connection and keeps it until the listener leaves.
 var holding = opened(unresumed, nil)
 
-// hq is the bridge as the listener reaches it, answering every events call
-// and handing each batch to the test.
+// hq is the bridge as the listener reaches it, which keeps the last event each
+// batch names, says it when asked, and hands each batch to the test.
 func hq(t *testing.T) (*SocketBridge, chan InboundBatch) {
 	t.Helper()
 	batches := make(chan InboundBatch, 64)
+	var last atomic.Int64
 	bridge := served(t, func(rw http.ResponseWriter, r *http.Request) {
 		var batch InboundBatch
+		if r.URL.Path == "/last-event" {
+			rw.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(rw).Encode(LastEvent{OK: true, LastEventID: last.Load()})
+			return
+		}
 		data, _ := io.ReadAll(r.Body)
 		if r.URL.Path != "/events" || json.Unmarshal(data, &batch) != nil {
 			http.Error(rw, "not an events call", http.StatusBadRequest)
 			return
 		}
+		last.Store(batch.LastEventID)
 		select {
 		case batches <- batch:
 		default:
@@ -134,7 +141,7 @@ func listenerFor(t *testing.T, w *hub, bridge *SocketBridge) *Listener {
 	t.Helper()
 	connection := connections.Connection{Ref: "events", Provider: string(ConnectionProviderCloudflareEvents),
 		APIToken: &connections.APIToken{URL: "wss" + strings.TrimPrefix(w.URL, "https"), APIToken: secret.New(socketToken)}}
-	listener, err := NewListener(connection, w.Client(), bridge.Events, slog.New(slog.DiscardHandler))
+	listener, err := NewListener(connection, w.Client(), bridge, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +318,7 @@ func TestAReconnectResumesAfterTheLastEventHQTook(t *testing.T) {
 		case 4:
 			opened(pushEvent, nil)(ctx, conn)
 		default:
-			holding(ctx, conn)
+			opened(`{"last_event_id":12,"resumed":false}`, nil)(ctx, conn)
 		}
 	}
 	listener := listenerFor(t, w, bridge)
@@ -356,6 +363,11 @@ func TestAReconnectResumesAfterTheLastEventHQTook(t *testing.T) {
 	if batch := events(t, batches); len(batch.Events) != 0 {
 		t.Fatalf("an event with no opening before it was posted: %+v", batch)
 	}
+	// One started anew, as a release does, resumes from the id HQ holds.
+	run(t, listenerFor(t, w, bridge))
+	if presented := next(t, w.presented, "dial of a listener started anew"); presented != "12" {
+		t.Fatalf("a listener started anew presented %q, not the id HQ holds", presented)
+	}
 }
 
 // events is the next batch that holds events or asks HQ to read again, past
@@ -395,28 +407,16 @@ func localHub(t *testing.T, serve func(context.Context, *websocket.Conn)) (*hub,
 	return w, path
 }
 
-// answeredBy stands in the kernel's answer for who is at the other end of
-// each connection to the socket at path.
-func answeredBy(t *testing.T, path string, uid int) {
-	t.Helper()
-	previous := readPeerUID
-	t.Cleanup(func() { readPeerUID = previous })
-	readPeerUID = func(conn net.Conn) (int, error) {
-		if conn.RemoteAddr().String() == path {
-			return uid, nil
-		}
-		return previous(conn)
-	}
-}
-
 func TestAnEventFromThisHostsWorkerIsPostedFromItsOwnChannel(t *testing.T) {
 	bridge, batches := hq(t)
 	w, path := localHub(t, opened(unresumed, nil, asLogged(1, pushEvent)))
-	answeredBy(t, path, SocketActivator)
-	listener, err := NewLocalListener(path, secret.New(socketToken), bridge.Events, slog.New(slog.DiscardHandler))
+	listener, err := NewLocalListener(path, secret.New(socketToken), bridge, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
+	// systemd bound the socket on a host, which this test's account cannot.
+	systemd := func(net.Conn) (int, error) { return SocketActivator, nil }
+	listener.Client.Transport = &http.Transport{DialContext: dialAnswered(path, os.Geteuid(), SocketActivator, systemd)}
 	run(t, listener)
 
 	next(t, w.dialed, "connection to this host's Worker")
@@ -441,9 +441,8 @@ func (l lines) Write(p []byte) (int, error) {
 func TestThisHostsWorkerIsReachedOnlyOnTheSocketSystemdBound(t *testing.T) {
 	bridge, _ := hq(t)
 	w, path := localHub(t, holding)
-	answeredBy(t, path, os.Geteuid())
 	logged := make(lines, 64)
-	listener, err := NewLocalListener(path, secret.New(socketToken), bridge.Events, slog.New(slog.NewTextHandler(logged, nil)))
+	listener, err := NewLocalListener(path, secret.New(socketToken), bridge, slog.New(slog.NewTextHandler(logged, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

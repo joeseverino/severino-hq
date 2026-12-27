@@ -235,6 +235,13 @@ func (b *SocketBridge) Events(ctx context.Context, batch InboundBatch) error {
 	})
 }
 
+// LastEvent is the last event HQ took of source's log, zero for none.
+func (b *SocketBridge) LastEvent(ctx context.Context, source InboundSource) (LastEvent, error) {
+	return fetch[LastEvent](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+		return b.client.LastEvent(ctx, &LastEventParams{Source: source})
+	})
+}
+
 func (b *SocketBridge) SweepDue(ctx context.Context, controllerID string) (SweepVerdict, error) {
 	return fetch[SweepVerdict](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.SweepDue(ctx, &SweepDueParams{ControllerID: controllerID})

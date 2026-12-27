@@ -10,7 +10,7 @@ from hq.platform.core.testing import declare
 from .... import inbound_testing
 from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
-from ....findings.steps import Do
+from ....findings.steps import ByHand, Do, Why
 from ....github_estate_testing import check_runs
 from ....machines import Machine
 from ....tone import Tone
@@ -55,10 +55,7 @@ READ_ONLY = Do(
         target: "/data"
         read_only: true""",
     notes=(
-        (
-            "Writes there fail, docker cp included, so a deploy that copies a file into that path breaks. "
-            "This list replaces its volumes; every other mount is kept as it is."
-        ),
+        "Writes there fail, docker cp included.",
         "Then run docker compose up -d web in its directory.",
     ),
     label="Mount read-only",
@@ -126,6 +123,18 @@ SET_APP = Do(
     "On example-box, set the image of app where it is defined, then start it again.",
     value="image: ghcr.io/example/app:v1.3.0",
     label="Set image",
+)
+COMPOSED = ["/opt/apps/kuma/compose.yaml", "/opt/apps/kuma/compose.override.yaml"]
+SET_KUMA = Do(
+    f"On example-box, set the image of kuma in {COMPOSED[1]}.",
+    value="image: docker.io/example/kuma:2",
+    label="Set image",
+)
+START_KUMA = ByHand.on(
+    "example-box",
+    "Start container",
+    f"docker compose -f {COMPOSED[0]} -f {COMPOSED[1]} up -d kuma-web",
+    Why.NO_COMMAND,
 )
 PINNED = f"ghcr.io/example/app:v1.2.1@{TARGET}"
 PLANNED, LISTED = "/infrastructure/example-box-app/#upgrade", "/infrastructure/containers/"
@@ -543,8 +552,9 @@ STATES = (
         branches=[held_branch("ghcr.io/example/app", "v2.0.0"), held_branch("ghcr.io/example/app")],
         raises=(Raised(APP, presses=(OPEN_PR,)),),
     ),
-    # A release Renovate offers nothing for, or holds a branch of another image for, is no update.
-    update(compose=["compose/app/compose.yaml"], raises=()),
+    # A release Renovate offers nothing for, or holds a branch of another image for, is no update,
+    # and a file under another of Compose's own names is still the one the app runs from.
+    update(compose=["compose/app/docker-compose.yml"], raises=()),
     update(compose=["compose/app/compose.yaml"], branches=[held_branch("ghcr.io/example/cache")], raises=()),
     # Its pull request closed since the read, as its event says: nothing offers it.
     update(
@@ -559,13 +569,13 @@ STATES = (
     ),
     # Where HQ can't match the repository's files to what runs, it says so.
     update(
-        compose=["compose/app/docker-compose.yml"],
+        compose=["compose/app/compose.box.yaml"],
         raises=(
             Raised(
                 APP,
                 steps=(
                     Do(
-                        f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
+                        f"It holds compose/app/compose.box.yaml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
                         label="Match its Compose files",
                     ),
                 ),
@@ -639,6 +649,15 @@ EXAMPLES = (
                     ),
                     Raised(KUMA, opens="/infrastructure/machines/example-box/"),
                 ),
+            ),
+            # Where its project was read, the file that sets its image is named, and the command that starts it again.
+            Example(
+                given=lambda: (
+                    estate(),
+                    store("portainer.runtime", {"host": BOX, "container": "kuma", "service": "kuma-web"}),
+                    store("portainer.compose_project", {"host": BOX, "name": "kuma", "config_files": COMPOSED}),
+                ),
+                raises=(APP, Raised(KUMA, steps=(SET_KUMA, *START_KUMA))),
             ),
             box(advisories=[HIGH], reach=OPEN, raises=(Raised(APP, severity=Tone.SERIOUS), KUMA)),
             box(advisories=[HIGH], reach=PRIVATE, raises=(APP, KUMA)),
@@ -757,7 +776,7 @@ EXAMPLES = (
             box(),
             box(
                 runtimes=(runtime("web", **{**KEPT, "mounts": [SOCKET]}),),
-                declared={"web": {"holds_docker_socket": True}},
+                declared={"web": {"by_design": {"no-docker-socket": "Its job is Docker."}}},
             ),
         ),
     ),

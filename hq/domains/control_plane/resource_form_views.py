@@ -2,6 +2,7 @@
 
 import json
 import logging
+from dataclasses import replace
 from functools import cached_property
 from typing import get_origin, override
 
@@ -18,7 +19,7 @@ from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
 from hq.platform.application.naming import name_context
 from hq.platform.application.page_body import Form
 from hq.platform.application.page_reads import here
-from hq.platform.application.pages import PageMixin
+from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.provider_forms import (
     ResourceIdentityForm,
     spec_form_class,
@@ -28,12 +29,15 @@ from hq.platform.application.resource_capabilities import CREATE_CAPABILITY
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
 from hq.platform.application.short_lists import short_list
+from hq.platform.application.site_flow import site_presses
+from hq.platform.application.site_servers import NAME_KIND, server_of
 from hq.platform.application.tables import Cell
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.url_query import with_query
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from .models import ManagedResource, OperationRequest
+from .names import normalized_hostname
 from .provider_spec import NameContext
 from .providers import (
     PROVIDERS,
@@ -50,8 +54,7 @@ class ResourceKindView(PageMixin, TemplateView):
     """What can be added, from the provider registry, so a provider added to
     it is listed by its own name and description."""
 
-    page_title = "What do you want to add?"
-    page_lede = "HQ creates it and keeps it the way you set it."
+    page_title = "Add a record"
     page_trail = (("All records", reverse_lazy("control_plane:list")),)
 
     @override
@@ -178,6 +181,16 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
     def get_page_title(self):
         held = self.resource
         return f"Edit {record_name(held.kind, held.spec, held.key)}" if held else self.verb
+
+    @override
+    def get_page_actions(self):
+        """The way to the site a DNS record belongs to, whose edit moves its name too."""
+
+        name = self.resource.spec.get("domain") if self.resource and self.resource.kind == NAME_KIND else ""
+        if not name or server_of(name := normalized_hostname(name)) is None:
+            return ()
+        edit = site_presses(name)[0]
+        return (PageAction.of(replace(edit, intent=f"{edit.label} the site")),)
 
     @override
     def body(self):

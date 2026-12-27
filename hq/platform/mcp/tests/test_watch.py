@@ -1,5 +1,4 @@
-"""The shell's watch: the address it asks for is the one HQ's template reads,
-and each line says what moved."""
+"""The shell's watch: the address it asks for, and when it ends."""
 
 import asyncio
 import json
@@ -23,17 +22,6 @@ class WatchTests(SimpleTestCase):
 
         self.assertEqual(record_template("pull_requests", "key").match(uri), {"key": "example.app.12"})
         self.assertEqual(watch.address(uri), uri)
-
-    def test_a_line_says_each_value_that_moved_by_its_path(self):
-        was = {"checks": "Checks running", "failures": {}, "title": "Example"}
-        now = {"checks": "Checks failed", "failures": {"lint": {"step": "Check"}}, "title": "Example"}
-
-        line = watch.said("hq://pull_requests/x", watch.moved(was, now))
-
-        self.assertNotIn("\n", line)
-        self.assertIn('checks="Checks failed"', line)
-        self.assertIn('failures.lint={"step":"Check"}', line)
-        self.assertNotIn("title", line)
 
     def test_it_listens_again_while_hq_is_away_and_ends_when_hq_refuses(self):
         away = httpx2.ConnectError("All connection attempts failed")

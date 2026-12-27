@@ -40,20 +40,20 @@ const (
 // systemd bound for it (NewLocalListener); it sends nothing on the socket but the protocol's
 // pings; what it hears is held to the contract's InboundArrival before it is
 // posted, and an event carries only names, which HQ answers by reading with
-// its own credentials. It holds the id of the last event HQ took and presents
-// it on each reconnect, a number in a header beside the token, and the
-// Worker's Hub sends the events after it from its log; only when the log no
-// longer holds every one does HQ read everything again. Nothing outlives the
-// process, so a listener that starts presents no id and HQ reads again.
+// its own credentials. HQ holds the id of the last event it took, which each
+// batch names, and the listener presents it on each connection, its first
+// included: a number in a header beside the token, after which the Worker's
+// Hub sends the events from its log. Only when the log no longer holds every
+// one does HQ read everything again. The listener keeps nothing between
+// connections.
 type Listener struct {
 	// URL is the Worker's socket (wss://), Token its bearer.
 	URL   string
 	Token secret.Value
 	// Client makes the handshake; its timeout bounds the handshake alone.
 	Client *http.Client
-	// Post is the bridge's events action.
-	Post func(context.Context, InboundBatch) error
-	Log  *slog.Logger
+	HQ     EventsBridge
+	Log    *slog.Logger
 	// The pace, ListenerPing and NewBurst's unless a test sets its own: a
 	// ping every Ping, each ending the connection unless answered within
 	// PongWait (gorilla/websocket's pingPeriod and pongWait).
@@ -62,12 +62,16 @@ type Listener struct {
 	Reconnect
 	// Source is the channel each batch says it heard on.
 	Source InboundSource
-	// held is the id of the last event HQ took, zero before the Hub names one.
-	held int64
 }
 
-// lastEventID is the header a listener presents held in, 0 for none, as
-// Server-Sent Events name it (worker/src/hub.ts LAST_EVENT_ID).
+// EventsBridge is HQ as a listener reaches it: the events socket's actions.
+type EventsBridge interface {
+	Events(ctx context.Context, batch InboundBatch) error
+	LastEvent(ctx context.Context, source InboundSource) (LastEvent, error)
+}
+
+// lastEventID is the header a listener presents the last event HQ took in, 0
+// for none, as Server-Sent Events name it (worker/src/hub.ts LAST_EVENT_ID).
 const lastEventID = "Last-Event-ID"
 
 // opening is the Hub's first message on a socket (worker/src/hub.ts
@@ -85,7 +89,7 @@ type logged struct {
 }
 
 // NewListener is the listener for an events connection.
-func NewListener(connection connections.Connection, client *http.Client, post func(context.Context, InboundBatch) error, log *slog.Logger) (*Listener, error) {
+func NewListener(connection connections.Connection, client *http.Client, hq EventsBridge, log *slog.Logger) (*Listener, error) {
 	if connection.APIToken == nil || connection.APIToken.APIToken.IsZero() {
 		return nil, &ProviderError{Message: "the events connection", Err: ErrSettingMissing}
 	}
@@ -93,7 +97,7 @@ func NewListener(connection connections.Connection, client *http.Client, post fu
 		return nil, &ProviderError{Message: "the events connection's URL is not a wss:// address"}
 	}
 	return &Listener{
-		URL: connection.APIToken.URL, Token: connection.APIToken.APIToken, Client: client, Post: post, Log: log,
+		URL: connection.APIToken.URL, Token: connection.APIToken.APIToken, Client: client, HQ: hq, Log: log,
 		Ping: ListenerPing, PongWait: ListenerPing, Burst: NewBurst(), Reconnect: NewReconnect(), Source: InboundSourceWorker,
 	}, nil
 }
@@ -102,7 +106,7 @@ func NewListener(connection connections.Connection, client *http.Client, post fu
 // the socket systemd bound for it at path: a socket of this account's alone,
 // in a directory of its own, answered by systemd's socket (DialActivated), so
 // the token it presents never leaves the host and travels on no network.
-func NewLocalListener(path string, token secret.Value, post func(context.Context, InboundBatch) error, log *slog.Logger) (*Listener, error) {
+func NewLocalListener(path string, token secret.Value, hq EventsBridge, log *slog.Logger) (*Listener, error) {
 	if token.IsZero() {
 		return nil, &ProviderError{Message: "the local events Worker's token", Err: ErrSettingMissing}
 	}
@@ -110,7 +114,7 @@ func NewLocalListener(path string, token secret.Value, post func(context.Context
 	return &Listener{
 		// The host is the socket's; the URL names only the path the Worker serves its socket on.
 		URL: "ws://localhost/socket", Token: token, Client: &http.Client{Transport: transport, Timeout: DefaultRequestTimeout},
-		Post: post, Log: log, Ping: ListenerPing, PongWait: ListenerPing, Burst: NewBurst(), Reconnect: NewReconnect(),
+		HQ: hq, Log: log, Ping: ListenerPing, PongWait: ListenerPing, Burst: NewBurst(), Reconnect: NewReconnect(),
 		Source: InboundSourceLocal,
 	}, nil
 }
@@ -120,17 +124,21 @@ func (l *Listener) Run(ctx context.Context) {
 	l.Reconnect.Run(ctx, l.Log, "event socket lost", "listener.reconnect", l.session)
 }
 
-// session is one connection: HQ is told to read again when the listener
-// holds no id or the Hub could not send what followed it, then hears each
-// event in batches, and that the socket still answers, until either side
-// fails. A ping unanswered ends it, so a batch with no events says the socket
+// session is one connection: HQ is told to read again when the Hub cannot send
+// what followed the last event HQ took, then hears each event in batches, and
+// that the socket still answers, until either side fails. A ping unanswered ends it, so a batch with no events says the socket
 // answered within the last two pings.
 func (l *Listener) session(ctx context.Context) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	// presented is the id this connection asks to resume from.
-	presented := l.held
-	header := http.Header{"Authorization": {"Bearer " + l.Token.Reveal()}, lastEventID: {strconv.FormatInt(presented, 10)}}
+	taken, err := l.HQ.LastEvent(ctx, l.Source)
+	if err != nil {
+		return fmt.Errorf("HQ did not name the last event it took: %w", err)
+	}
+	// through is the id of the last event heard, which HQ holds once it takes
+	// the batch that names it.
+	through := taken.LastEventID
+	header := http.Header{"Authorization": {"Bearer " + l.Token.Reveal()}, lastEventID: {strconv.FormatInt(through, 10)}}
 	// The library closes the handshake's body itself (Dial's documentation).
 	conn, _, err := websocket.Dial(ctx, l.URL, &websocket.DialOptions{ //nolint:bodyclose // see above
 		HTTPClient: l.Client,
@@ -143,24 +151,15 @@ func (l *Listener) session(ctx context.Context) error {
 	conn.SetReadLimit(listenerReadLimit)
 
 	post := func(batch InboundBatch) error {
-		batch.Source = l.Source
+		batch.Source, batch.LastEventID = l.Source, through
 		if batch.Events == nil {
 			batch.Events = []InboundArrival{}
 		}
-		if err := l.Post(ctx, batch); err != nil {
+		if err := l.HQ.Events(ctx, batch); err != nil {
 			return fmt.Errorf("HQ refused the events: %w", err)
 		}
 		return nil
 	}
-	// Nothing to resume from: HQ reads everything again, whatever the Hub answers.
-	if presented == 0 {
-		if err := post(InboundBatch{Reconnected: true}); err != nil {
-			return err
-		}
-	}
-	// through is the id of the last event heard, which HQ has taken once the
-	// batch that holds it is posted.
-	through := l.held
 
 	heard := make(chan []byte)
 	go func() {
@@ -209,13 +208,11 @@ func (l *Listener) session(ctx context.Context) error {
 				}
 				answered = true
 				if !opened.Resumed {
-					if presented > 0 {
-						if err := post(InboundBatch{Reconnected: true}); err != nil {
-							return err
-						}
-					}
 					// HQ reads everything again, so what the log held is HQ's already.
-					l.held, through = opened.LastEventID, opened.LastEventID
+					through = opened.LastEventID
+					if err := post(InboundBatch{Reconnected: true}); err != nil {
+						return err
+					}
 				}
 				continue
 			}
@@ -237,7 +234,6 @@ func (l *Listener) session(ctx context.Context) error {
 		if err := post(InboundBatch{Events: burst.Take()}); err != nil {
 			return err
 		}
-		l.held = through
 	}
 }
 

@@ -22,7 +22,7 @@ ASKED = {
     "backup-host": ("machine", {"name": "backup-host-01", "role": "Holds the off-site backups"}),
     "photos-container": (
         "portainer.container",
-        {"connection_ref": PORTAINER, "host": MACHINE, "name": "photo-library", "on_demand": True},
+        {"connection_ref": PORTAINER, "host": MACHINE, "name": "photo-library"},
     ),
     "tablet": (
         "tailscale.device",

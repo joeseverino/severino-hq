@@ -1,7 +1,7 @@
 """What the operator declared about each name, in HQ or in the files of a proxy HQ reads.
 
-``declared_names`` says what stands at a name: its origin, its aliases and the
-certificates that cover it. ``declarations`` adds the claim each declaration
+``declared_names`` says what stands at a name: its aliases and the certificates
+that cover it. ``declarations`` adds the claim each declaration
 makes, with its health and what it offers. Each is read once per projection.
 """
 
@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import LEADS_TO, certificate_covers, names_a_host, normalized_hostname
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import ProviderSpec, origin_is_authoritative
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
 
@@ -78,12 +79,7 @@ class DeclaredNames(NamedTuple):
     rows: tuple[tuple[ManagedResource, ProviderSpec, tuple[str, ...]], ...]
     # Every name a declaration answers for or a route HQ reads serves.
     names: tuple[str, ...]
-    # Where each name is served. An alias has none: its target does.
-    origins: dict[str, str]
     aliases: dict[str, str]
-    # How a page says it knows: an origin an ingress declared forwards, an
-    # origin a record implied simply answers.
-    routed: frozenset[str]
 
     def covering(self, hostname: str) -> tuple[str, ...]:
         """The keys of the certificates that cover ``hostname``, wildcards included."""
@@ -116,25 +112,18 @@ def declared_names() -> DeclaredNames:
             continue
         hostnames, origin = read
         rows.append((resource, provider, hostnames))
-        rank = routed if origin_is_authoritative(provider) else resolved
-        for hostname in () if provider.covers else hostnames:
-            if origin:
-                rank.setdefault(hostname, origin)
+        if provider.covers:
+            continue
+        if origin:
+            said = routed if origin_is_authoritative(provider) else resolved
+            said |= {name: origin for name in hostnames if name not in said}
     served: list[str] = []
     for provider, spec in routes_read():
         hostnames, origin = _read_declaration(provider, spec)
         served += hostnames
         routed |= {name: origin for name in hostnames if origin and name not in routed}
-    origins = {**resolved, **routed}
     named = dict.fromkeys([name for _, provider, names in rows if not provider.covers for name in names] + served)
-    aliases = _aliases(named, origins)
-    return DeclaredNames(
-        tuple(rows),
-        tuple(named),
-        {name: origin for name, origin in origins.items() if name not in aliases},
-        aliases,
-        frozenset(routed),
-    )
+    return DeclaredNames(tuple(rows), tuple(named), _aliases(named, {**resolved, **routed}))
 
 
 def _read_declaration(provider: ProviderSpec, spec: dict[str, Any]) -> tuple[tuple[str, ...], str]:
@@ -239,20 +228,20 @@ def _aliases(declared, origins) -> dict[str, str]:
     return found
 
 
-def runtime_claim(origin: Origin | None, containers: dict[tuple[str, str], Any]) -> Claim | None:
-    """The declaration for the container this name is served from, if there is one.
+@projected
+def _watching() -> dict[tuple[str, str], ManagedResource]:
+    return {
+        (resource.spec.get("host", ""), resource.spec.get("name", "")): resource
+        for resource in enabled_resources()
+        if resource.kind == CONTAINER_KIND
+    }
 
-    Matched on what the origin already resolved: a machine and a container on
-    it. That is the same pair the declaration carries, so the two are the same
-    thing recognized from opposite directions: one authored, one observed.
-    """
 
-    if origin is None or not origin.host or not origin.container:
-        return None
-    resource = containers.get((origin.host, origin.container))
-    if resource is None:
-        return None
-    return _claim(resource, PROVIDERS[resource.kind])
+def runtime_claim(origin: Origin | None) -> Claim | None:
+    """The declaration for the container this name is served from, if there is one."""
+
+    resource = _watching().get((origin.host, origin.container)) if origin is not None else None
+    return _claim(resource, PROVIDERS[resource.kind]) if resource is not None else None
 
 
 @projected

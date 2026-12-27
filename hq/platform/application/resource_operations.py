@@ -5,8 +5,9 @@ each is checked against the provider's policy, queued atomically and audited
 before the controller runs it.
 """
 
+import logging
 import secrets
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Annotated, Any, Final, Literal, TypedDict, cast
@@ -32,11 +33,11 @@ from hq.platform.core.facets import Failure
 lazy from hq.platform.core.attribution import own_operation
 
 from . import askers
-from .adoption import NOTHING_LIVE_CHANGED, Live, found_live, keep_out_declaration, keeping, live_read
+from .adoption import Live, found_live, keep_out_declaration, keeping, live_read
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
 from .approval_subjects import Change, Declaration
-from .asks import FAILED, Asked, AskedAnswer, Standing
+from .asks import Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .checks import require
 from .command_fields import Describe, stored_in
@@ -50,7 +51,7 @@ from .infrastructure import (
 from .json_schemas import MESSAGE
 from .record_errors import HostRefusal, PolicyError
 from .records.saves import Created, held
-from .run_outcome import OUTCOME, Ending, ended_as
+from .run_outcome import HEARD_LATE, OUTCOME, REPORT_AWAITED, Ending, ended_as
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
@@ -60,17 +61,23 @@ lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .doors import is_hq
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
-lazy from .instance_rows import close_ended, reopen
+lazy from .host_recap import recapped
+lazy from .instance_rows import REFUSED, close_ended, go_on, reopen
 lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
 lazy from .projection import read_once
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
-lazy from .run_evidence import RUN_EVENTS, STATED, run_said
+lazy from .run_evidence import RUN_EVENTS, STATED, RunEvidence, run_said
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
+
+logger = logging.getLogger("severino.operations")
+
+# What a step says where an error of HQ's own kept what follows it from starting.
+BROKE = "HQ met an error as it started this. System's Errors holds it."
 
 type AskReason = Annotated[str, Describe(api="Why it is done, kept with the operation it queues.")]
 
@@ -235,10 +242,6 @@ def resource_history(resource: ManagedResource, *beside: Acts) -> list[Operation
 # The key of a reconcile's input holding the copy of a declaration an apply by
 # hand may only replace.
 REPLACES = "replaces"
-# The key of an operation's result saying what HQ queued after it, or why nothing (``follow``).
-THEN = "then"
-# The key of what an operation's step said once HQ refused to queue it (``refusal``).
-REFUSED = "refused"
 
 
 @MESSAGE
@@ -386,7 +389,8 @@ def end(
     (``work_ended``), under the binding in force, says how, so its record is
     written past its audit signal. Then what a run may have moved is asked for
     (``read_moved``), its workflow goes on (``follow``) and closes where this
-    was its last step, and the next run is rung. A claim
+    was its last step, and the next run is rung, none of which a failure of
+    another, or of its own, takes the end back for (``_apart``). A claim
     ``given_back`` is let go whole, so the work reads as never started
     (``automation_runs.NEVER_STARTED``); one that ``lapsed`` keeps its claim's
     name, under which its worker's own report still ends it, as it really did.
@@ -396,6 +400,8 @@ def end(
     ended_at = min(now, operation.lease.expires_at) if lapsed and operation.lease else now
     if operation.completed_at:
         reopen(operation)
+        if now - operation.updated_at > REPORT_AWAITED:
+            result = {**result, HEARD_LATE: True}
     outcome = result.get(OUTCOME) or {}
     cancelled = outcome.get("ending") == Ending.CANCELLED
     succeeded = state == OperationRequest.State.SUCCEEDED
@@ -424,7 +430,8 @@ def end(
     if cancelled:
         message = str(dotted(word, outcome["message"]))
     else:
-        message = (run_said(result) if outcome else str(result.get("message") or "")) or word
+        evidence = RunEvidence(events=tuple(result.get(RUN_EVENTS) or ()), stated=recapped(operation))
+        message = (run_said(result, evidence) if outcome else str(result.get("message") or "")) or word
     failure = Failure(message=message[:400], kind=str(outcome.get("ending") or result.get("reason") or state))
     seconds = (ended_at - operation.claimed_at).total_seconds() if operation.claimed_at else None
     ok = succeeded or cancelled
@@ -432,10 +439,8 @@ def end(
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
     # One cancelled before any worker took it began no step to go on from.
     if operation.attempt_count or not cancelled:
-        read_moved(operation)
-        follow(operation)
-    close_ended(operation)
-    ring_next_run(operation)
+        _apart(operation, read_moved, follow)
+    _apart(operation, close_ended, ring_next_run)
 
 
 def call_off(operation: OperationRequest) -> None:
@@ -778,7 +783,7 @@ def _forget_declaration(
         "forgotten": key,
         "released": contained,
         "reason": command.reason,
-        "message": f"{ended(f'Stopped tracking “{named}”{inside}')} {NOTHING_LIVE_CHANGED}",
+        "message": ended(f"Stopped tracking “{named}”{inside}"),
     }
 
 
@@ -863,7 +868,7 @@ def _live_version(resource: ManagedResource) -> Live:
     # Keeping an earlier read would declare the value HQ just undid.
     if not read_since_change(resource):
         raise PolicyError("HQ changed this record after its last read. Keep it once the next read lists it.")
-    # A field no sweep can observe (hidden, on demand) stays as it was declared.
+    # A field no sweep can observe (what is so by design) stays as it was declared.
     return keeping(found, resource.spec)
 
 
@@ -947,23 +952,33 @@ def follow(operation: OperationRequest) -> None:
     begins and once it ended, however it ended, and say on it what was queued
     or why nothing was, which its end's result replaces."""
 
-    if (then := after(operation)) is None:
-        return
+    carry_on(operation, lambda step: then.starts(step) if (then := after(step)) is not None else {})
+
+
+def carry_on(operation: OperationRequest, starts: Callable[[OperationRequest], Mapping[str, Any]]) -> None:
+    """Run what ``starts`` of ``operation``, and keep on it what that says,
+    or why HQ did not do it: refused, or stopped by an error of HQ's own,
+    which takes back only what it began."""
+
     try:
         with transaction.atomic():
-            said = then.starts(operation)
+            said = starts(operation)
     except HostRefusal as refused:
         said = {REFUSED: str(refused)}
-    if not said:
-        return
-    operation.result = {**(operation.result or {}), THEN: said}
-    OperationRequest.objects.filter(pk=operation.pk).update(result=operation.result)
+    except Exception:
+        logger.exception("What follows a step could not be started.", extra={"event": "work.follow.failed"})
+        said = {REFUSED: BROKE}
+    if said:
+        go_on(operation, said)
 
 
-def refusal(operation: OperationRequest | None) -> Standing | None:
-    """How the step that follows ``operation`` stands where HQ refused to
-    queue it (``follow``): failed, in the refusal's words; None where it did not."""
+def _apart(operation: OperationRequest, *done: Callable[[OperationRequest], object]) -> None:
+    """Do each of ``done`` with ``operation``, which ended: its end is
+    recorded whether or not any of them can be."""
 
-    then = (operation.result or {}).get(THEN) if operation is not None else None
-    said = str(then.get(REFUSED) or "") if isinstance(then, dict) else ""
-    return Standing(FAILED, said, word="Refused") if said else None
+    for each in done:
+        try:
+            with transaction.atomic():
+                each(operation)
+        except Exception:
+            logger.exception("What an end asks for could not be done.", extra={"event": "work.end.failed"})

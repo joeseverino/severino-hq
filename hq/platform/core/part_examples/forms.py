@@ -5,7 +5,14 @@ from typing import NoReturn, override
 
 from django import forms
 
-from hq.platform.application.forms import ChoiceCards, FileField, MultipleFileField, SuffixedInput
+from hq.platform.application.forms import (
+    OTHER,
+    ChoiceCards,
+    FileField,
+    MultipleFileField,
+    OpenChoiceField,
+    SuffixedInput,
+)
 from hq.platform.core.template_parts import Example
 
 
@@ -30,6 +37,14 @@ class ExampleChoices(forms.Form):
     )
     share = forms.IntegerField(
         label="Apply it to", min_value=0, max_value=100, widget=SuffixedInput(suffix="%"), help_text="Of every example."
+    )
+
+
+class ExampleOpen(forms.Form):
+    """A choice of what is known, or an answer of the person's own."""
+
+    place = OpenChoiceField(
+        label="Example place", choices=[("192.0.2.10", "example-01 at 192.0.2.10"), (OTHER, "Another address")]
     )
 
 
@@ -77,6 +92,13 @@ TOGGLES = [
 FIELD = Example("{{ field.as_field_group }}", context=lambda: {"field": ExampleForm()["name"]})
 CHOICE_CARDS = Example("{{ field.as_field_group }}", context=lambda: {"field": ExampleChoices()["answer"]})
 SUFFIXED = Example("{{ field.as_field_group }}", context=lambda: {"field": ExampleChoices()["share"]})
+OPEN_SELECT = Example("{{ field.as_field_group }}", context=lambda: {"field": ExampleOpen()["place"]})
+OPEN_SELECT_STATES = {
+    # The person's own answer, in the box its option opens.
+    "other": Example(
+        "{{ field.as_field_group }}", context=lambda: {"field": ExampleOpen(initial={"place": "192.0.2.99"})["place"]}
+    ),
+}
 DROPZONE = Example(context=lambda: {"field": ExampleFiles()["exports"]})
 _STORED = "{{{{ form.{field}.as_field_group }}}}"
 DROPZONE_STATES = {

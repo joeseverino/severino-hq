@@ -124,43 +124,26 @@ class IndexTests(TestCase):
         self.assertEqual(len(hits("inbound_events", "example-delivery-1")), 1)
         self.assertEqual(group("example-delivery-1", "inbound_events")["count"], 1)
 
-    def test_a_structured_field_is_indexed_as_words_on_one_line_each(self):
-        """The snippet under a result is cut out of the body, a fixed number of
-        characters around the match: Python's punctuation or a value's own line
-        breaks there would be shown in place of its context."""
+    def test_a_record_says_what_its_page_does_and_is_found_by_the_rest(self):
+        """What HQ files a record by, and what its conditions hold, are no
+        words of the page it leads to."""
 
-        policy = '{\r\n  "grants": [\r\n    {"dst": ["*"]}\r\n  ]\r\n}'
+        spec = {"zone": "example.com", "name": "app.example.com", "record_type": "CNAME", "content": "edge.example.net"}
         declare(
-            "example-node",
-            "example.device",
-            {"hostname": "alpha", "key_expiry_disabled": False, "tags": []},
-            conditions=[{"type": "Ready", "status": "True"}],
+            "example-record",
+            "cloudflare.dns_record",
+            {**spec, "proxied": True},
+            status={**spec, "connection_ref": "example-dns", "record_id": "example-id"},
+            conditions=[{"type": "Ready", "status": "True", "reason": "Reconciled"}],
         )
-        declare("example-policy", "example.policy", {"document": policy})
 
-        node = body("infrastructure", "example-node")
+        said = body("infrastructure", "example-record")
 
-        for said in ("Hostname: alpha", "Key expiry disabled: no", "Type: Ready"):
-            self.assertIn(said, node)
-        for python in ("{", "}", "[", "]", "'", "False"):
-            self.assertNotIn(python, node)
-        (document,) = [
-            line for line in body("infrastructure", "example-policy").split("\n") if line.startswith("Document:")
-        ]
-        self.assertIn('"grants"', document)
-        self.assertNotRegex(document, r"\r|  ")
-
-    def test_a_record_says_each_field_once_and_names_its_connection_only_to_be_found(self):
-        spec = {"zone": "example.com"}
-        status = {**spec, "connection_ref": "example-dns", "zone_id": "example-id"}
-        declare("example-zone", "cloudflare.zone", spec, status=status)
-
-        lines = body("infrastructure", "example-zone").splitlines()
-
-        self.assertEqual(lines.count("Domain: example.com"), 1)
-        self.assertIn("Zone ID: example-id", lines)
-        self.assertNotIn("example-dns", " ".join(lines))
-        self.assertEqual(hits("infrastructure", "example-dns"), ["example-zone"])
+        self.assertTrue(said.startswith("Record: CNAME edge.example.net\n"), said)
+        self.assertNotRegex(said, "example-dns|example-id|Reconciled")
+        for filed in ("example-dns", "example-id"):
+            self.assertEqual(hits("infrastructure", filed), ["example-record"])
+        self.assertEqual(hits("infrastructure", "reconciled"), [])
 
 
 class RemadeTableTests(TransactionTestCase):
@@ -265,7 +248,7 @@ class ResultTests(TestCase):
         for query, matched in (("lighthouse", ""), ("renew", "Renew")):
             with self.subTest(query=query):
                 (item,) = group(query, "documentation")["items"]
-                self.assertEqual((item["title"], item["badge"]), (doc.title, doc.doc_id))
+                self.assertEqual((item["title"], item["badge"]), (doc.title, "Runbook"))
                 self.assertEqual("".join(text for text, _hit in item["snippet"]), doc.notes)
                 self.assertEqual("".join(text for text, hit in item["snippet"] if hit), matched)
 

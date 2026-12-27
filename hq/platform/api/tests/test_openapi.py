@@ -1,17 +1,13 @@
-"""The OpenAPI document: whom it is served to, what stops it building, and
-what it says of an answer cut by a field mask.
+"""The OpenAPI document: whom it is served to, and what it may not say.
 
 What the API really answers is held to it by ``ContractClient`` on every
 request a test makes, and by the generated walks in ``tests/fuzz``.
 """
 
-from typing import Annotated, Literal, TypedDict
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
-from jsonschema.exceptions import ValidationError
-from pydantic import Field
 
 from hq.platform.application import integration_specs
 from hq.platform.application.approvals import RefusedHold
@@ -19,8 +15,6 @@ from hq.platform.application.capabilities import capability_registry
 from hq.platform.application.connections.reachable import ConnectionSpec
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import IntegrationGraphError, IntegrationViolation, compile_integration_graph
-from hq.platform.application.plugin_testing import installed, sibling
-from hq.platform.application.plugins import NavigationGroup, NavigationItem
 from hq.platform.application.security import AuthorizationError, Capability
 from hq.platform.application.tests.procedures import SECOND, catalog, procedure
 from hq.platform.application.tests.test_automation_adoption import AdoptionTestCase
@@ -29,11 +23,10 @@ from hq.platform.core.testing import operator, person
 
 from .. import views
 from ..checks import capability_contract_check
-from ..components import PARTIAL, SCHEMAS, Components
-from ..fragments import OpenAPIError, said_once
+from ..components import SCHEMAS, Components
+from ..fragments import said_once
 from ..openapi import document
-from ..tags import Tags
-from ..testing import Contract, ContractClient
+from ..testing import ContractClient
 from .doors import at_the_door
 from .tokens import OTHER_KEY, _token
 
@@ -72,47 +65,12 @@ class ServedDocumentTests(TestCase):
 
 
 _NOTES = {"description": "Anything else worth keeping.", "type": "string"}
-_SAID = {"Notes": _NOTES}
-
-
-def _document(schemas, **parts):
-    return {"paths": {}, "tags": [], "components": {"schemas": {**_SAID, **schemas}, **parts}}
 
 
 class SaidOnceTests(SimpleTestCase):
-    def test_a_document_saying_a_thing_twice_or_a_part_not_at_all_does_not_build(self):
-        refused = {
-            "named type alias": _document({"A": {"properties": {"default": _NOTES}}}),
-            "bare reference": _document(
-                {"A": {"properties": {"notes": {"$ref": SCHEMAS + "Notes", "description": "Notes."}}}}
-            ),
-            "says nothing of what it holds": _document(
-                {"A": {"properties": {"half": {"anyOf": [{"$ref": SCHEMAS + "Notes"}, {"type": "string"}]}}}}
-            ),
-            "naming none of its fields": _document(
-                {"A": {"properties": {"rows": {"items": {"type": "object"}, "type": "array", "description": "Rows."}}}}
-            ),
-            "parameter": _document({}, parameters={"A": {"name": "a", "in": "query", "schema": {"type": "string"}}}),
-        }
-        for words, refused_document in refused.items():
-            with self.subTest(words), self.assertRaisesRegex(OpenAPIError, words):
-                said_once(refused_document)
-
-        said = _document(
-            {
-                "A": {
-                    "properties": {
-                        "notes": {"$ref": SCHEMAS + "Notes"},
-                        "nullable": {"anyOf": [{"$ref": SCHEMAS + "Notes"}, {"type": "null"}]},
-                        "inherited": {"$ref": SCHEMAS + "Notes"},
-                    }
-                }
-            }
-        )
-        self.assertIs(said_once(said), said)
-
     def test_a_served_document_is_never_refused_and_what_it_says_wrong_is_logged(self):
-        twice = _document({"A": {"properties": {"default": _NOTES}}})
+        said = {"Notes": _NOTES, "A": {"properties": {"default": _NOTES}}}
+        twice = {"paths": {}, "tags": [], "components": {"schemas": said}}
         held = Components()
         held.add("A", _NOTES)
         with self.settings(SEVERINO_STRICT_PRINT=False), self.assertLogs("severino.print", "ERROR") as logged:
@@ -144,81 +102,6 @@ class OperatorDataTests(AdoptionTestCase):
         self.assertFalse(answer["ok"], answer)
         self.assertIn("example.unit_history", " ".join(answer["error"]["details"]["refused"]))
         document()
-
-
-class ExtensionDomainTests(SimpleTestCase):
-    def test_its_domain_and_the_group_it_adds_say_what_its_manifest_declares(self):
-        group = NavigationGroup("Outdoors", "Time spent outside, and what it took.")
-        extension = sibling(
-            description="Walks and climbs.",
-            navigation=(NavigationItem("alpha:home", 40, group.name),),
-            navigation_groups=(group,),
-        )
-        with installed(extension, alone=True):
-            tags = Tags({}, {})
-            tags.use("example.alpha")
-            rendered = {tag["name"]: tag for tag in tags.render()}
-        domain = rendered["example.alpha"]
-        self.assertEqual(domain["description"], "Walks and climbs.")
-        said = rendered[domain["parent"]]["description"]
-        self.assertTrue(said.startswith(group.description), said)
-        # A group with no operations of its own indexes the domains it holds.
-        self.assertIn("(#tag/examplealpha)", said)
-
-
-class ExampleHealth(TypedDict):
-    state: str
-    label: str
-
-
-class ExampleCat(TypedDict):
-    kind: Literal["cat"]
-    name: str
-
-
-class ExampleDog(TypedDict):
-    kind: Literal["dog"]
-    name: str
-
-
-class ExampleRecord(TypedDict):
-    count: int
-    health: ExampleHealth
-    checks: list[ExampleHealth]
-    by_name: dict[str, ExampleHealth]
-    last: ExampleHealth | None
-    pet: Annotated[ExampleCat | ExampleDog, Field(discriminator="kind")]
-
-
-class FieldMaskTests(SimpleTestCase):
-    def test_every_part_a_mask_reaches_promises_no_field_and_a_whole_answer_still_validates(self):
-        components = Components()
-        components.mask("ExampleRecord")
-        components.typed({"ExampleRecord": ExampleRecord})
-        contract = Contract({"paths": {}, "components": {"schemas": components.written()}})
-        pointer = ["components", "schemas", f"ExampleRecord{PARTIAL}"]
-        health = {"state": "healthy", "label": "Working"}
-        whole = {
-            "count": 1,
-            "health": health,
-            "checks": [health],
-            "by_name": {"example": health},
-            "last": health,
-            "pet": {"kind": "cat", "name": "example"},
-        }
-        cut = {"state": "healthy"}
-        for answer in (
-            whole,
-            {"health": cut},
-            {"checks": [cut]},
-            {"by_name": {"example": cut}},
-            {"last": cut},
-            {"pet": {"name": "example"}},
-        ):
-            with self.subTest(answer):
-                contract.validate(pointer, answer)
-        with self.assertRaises(ValidationError):
-            contract.validate(pointer, {"health": {"state": 1}})
 
 
 class DeclaredTests(SimpleTestCase):

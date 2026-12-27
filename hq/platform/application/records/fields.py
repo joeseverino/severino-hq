@@ -26,7 +26,7 @@ from ..command_fields import Day, Describe
 MOST_INTEGER = BigIntegerField.MAX_BIGINT
 RecordId = Annotated[int, Field(ge=1, le=MOST_INTEGER)]
 type Notes = Annotated[str, Describe(api="Anything else worth keeping.")]
-type Slug = Annotated[str, Describe("Its address in HQ; blank derives one from the name.")]
+type Slug = Annotated[str, Describe("Blank uses the name.", api="Its address in HQ.")]
 type TotalCost = Annotated[Decimal, Describe(api="Total cost.")]
 type PublishedAt = Annotated[Day | None, Describe(api="When it was published. Null when it is not.")]
 type PublishedUrl = Annotated[str, Describe(api="Where it is published. Empty for none.")]

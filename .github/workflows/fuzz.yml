@@ -10,6 +10,13 @@ name: Fuzz
 # ended. An input that fails is written to its package's testdata/fuzz, and
 # only those new inputs are uploaded, to be committed beside the fix
 # (`mise run failure-logs RUN_ID` fetches them).
+#
+# Workflow orders draws new orders of the events that move a workflow, where a
+# pull request walks the openings and a few fixed ones. Its log prints the
+# shortest order that breaks a promise, to be kept as an opening
+# (hq/platform/application/tests/workflow_orders.py) with the fix.
+#
+# HQ raises a run that failed here as it does any on the default branch.
 on:
   schedule:
     - cron: "41 6 * * 3"
@@ -61,3 +68,20 @@ jobs:
           path: ${{ runner.temp }}/failed
           if-no-files-found: ignore
           retention-days: 30
+
+  orders:
+    name: Workflow orders
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+        with:
+          # `mise run test` installs the lint tools a test label can reach.
+          npm: true
+      - name: Workflow orders
+        env:
+          HYPOTHESIS_PROFILE: search
+        run: mise run test hq.platform.application.tests.test_workflows.WorkflowTests

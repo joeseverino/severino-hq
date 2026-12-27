@@ -6,7 +6,7 @@ much work has run.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
@@ -18,6 +18,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
     UNENDED,
+    ApprovalRequest,
     ManagedResource,
     OperationHost,
     OperationLease,
@@ -26,10 +27,11 @@ from hq.domains.control_plane.models import (
 )
 from hq.domains.control_plane.provider_adapters.caddy import publish_title
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
+from hq.platform.core.attribution import queued_with
 from hq.platform.core.database import newest
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
-from .asks import DONE, FAILED, LIVE, UNSTATED, Standing, read_standing
+from .asks import DONE, FAILED, LIVE, RUNNING, UNSTATED, Standing, read_standing
 from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
 from .conditions import PROBLEMS, READY, held_since, holding
 from .doors import NOBODY, Attribution
@@ -37,9 +39,9 @@ from .moments import Fresh
 from .projection import Combined, projected, read_once
 from .quoted import Quoted
 from .run_evidence import STOPPED_REPORTING, RunEvidence, doing, run_events, run_said, stated, stopped_at
-from .run_outcome import OUTCOME, Ending
+from .run_outcome import OUTCOME, REPORT_AWAITED, Ending
 from .security import Capability, Principal
-from .tone import Tone, Toned
+from .tone import Phrase, Tone, Toned
 from .ui import counted
 lazy from . import automation_adoption, held_answer, pages
 lazy from .action_links import Press
@@ -51,7 +53,8 @@ lazy from .controller import held
 lazy from .derivations import as_of
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
-lazy from .labels import dotted
+lazy from .instance_rows import does, filed_after, refusal, taken_on, waits
+lazy from .labels import dotted, say
 lazy from .moments import Span
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
@@ -253,7 +256,9 @@ def operation_name(operation: OperationRequest) -> str:
         )
     if operation.action == OperationRequest.Action.PUBLISH:
         was, now = asked.get("was"), asked.get("now")
-        return publish_title(str(asked.get("server", "")), (now or was or {}).get("name", ""), was=was, now=now)
+        name = (now or was or {}).get("name", "")
+        renames = was["name"] if was and was["name"] != name else ""
+        return publish_title(str(asked.get("server", "")), name, was=was, now=now, renames=renames)
     if operation.action == _TRIES and operation.resource is not None:
         return f"{operation.get_action_display()}{_BETWEEN}{run_profile(operation)}"
     if operation.action in _ITS_OWN or operation.resource is None:
@@ -476,6 +481,104 @@ def standing(operation: OperationRequest) -> Standing:
 def _built(found: list[OperationRequest], who: Mapping[str, Attribution], now: datetime | None = None) -> list[WorkRun]:
     now = now or as_of(OPERATION_LAPSE, found)
     return [_run_row(operation, now, who.get(str(operation.pk), NOBODY)) for operation in found]
+
+
+@dataclass(frozen=True, slots=True)
+class CallWork:
+    """The steps of one call's work, the first asked first, and the one that
+    decides how all of it stands.
+
+    It is read from the operations, never from the workflow they are steps of:
+    each operation ends, since a claim nobody reports lapses, while a workflow
+    goes on to a reading or to someone else's press, and may be another
+    caller's as much as this one's."""
+
+    steps: tuple[OperationRequest, ...]
+    at: OperationRequest
+    standing: Standing
+
+    @property
+    def first(self) -> OperationRequest:
+        """The operation the call's own answer names."""
+
+        return self.steps[0]
+
+    @property
+    def cancelled(self) -> bool:
+        return self.standing.word == JobState.CANCELLED
+
+    @property
+    def said(self) -> str:
+        """How it stands, naming the step that decides it where there are
+        several, but never a step that was done and only what follows it refused."""
+
+        said, refused = self.standing.said, self.standing.state == FAILED and self.at.state == OperationState.SUCCEEDED
+        return said if refused or len(self.steps) == 1 else say(t"{Quoted(self.at.title)}: {Phrase(said)}")
+
+
+def call_work(asked: ApprovalRequest | OperationRequest) -> CallWork | None:
+    """The work the approved call ``asked``, or the call that queued ``asked``,
+    started, None for one that queued none: under way while any of it is or
+    waits to go on, then as the first step that failed, or that HQ refused
+    what follows, then as the first that found a problem, else as its last.
+    What it says once none is under way is final: nothing queues more for it."""
+
+    steps = _steps(asked)
+    # A step that waits is carried on by whatever is filed next in its workflow, whoever asked that.
+    while steps and (following := taken_on(steps[-1])) is not None:
+        steps = (*steps, *_steps(following))
+    if not steps:
+        return None
+    stood = [(step, _in_a_call(step, standing)) for step, standing in zip(steps, standings(steps), strict=True)]
+    # HQ asks again for what did not take, and only the last time says how it went.
+    last = {does(step): (step, _followed(step, standing)) for step, standing in stood}.values()
+    decides = (
+        *(each for each in stood if each[1].live),
+        *(each for each in last if each[1].state == FAILED),
+        *(each for each in last if each[1].word != JobState.SUCCEEDED),
+        stood[-1],
+    )
+    return CallWork(steps, *decides[0])
+
+
+def _steps(asked: ApprovalRequest | OperationRequest) -> tuple[OperationRequest, ...]:
+    """Each operation of the call, but one a step asked of its own (a
+    deployment said to GitHub), which that step says and which is filed in nothing."""
+
+    if isinstance(asked, ApprovalRequest):
+        its = Q(approval=asked)
+        # Work that waited already answers a call instead of its own.
+        if named := (asked.result or {}).get("operation"):
+            its |= Q(pk=named["id"])
+    elif asked.instance_id is None:
+        return (asked,)
+    else:
+        its = Q(pk=asked.pk) | Q(pk__in=filed_after(asked).filter(queued_with(asked.traceparent)).values("pk"))
+    found = (
+        OperationRequest.objects.filter(its)
+        .select_related("resource", "lease", "instance")
+        .order_by("created_at", "pk")
+    )
+    return tuple(each for at, each in enumerate(found) if not at or each.instance_id is not None)
+
+
+def _in_a_call(step: OperationRequest, standing: Standing) -> Standing:
+    """How ``step`` stands as part of a call: under way until HQ records its
+    end, though its worker stopped, while the report of a run HQ gave up on
+    may still come, and while it waits to go on, which it then says."""
+
+    unheard = step.claim_attempt and step.updated_at > timezone.now() - REPORT_AWAITED
+    if step.state in UNENDED or unheard:
+        return standing if standing.live else replace(standing, state=RUNNING)
+    return replace(standing, state=RUNNING, word=waiting, note="") if (waiting := waits(step)) else standing
+
+
+def _followed(step: OperationRequest, standing: Standing) -> Standing:
+    """``standing``, or how what follows ``step`` stands where HQ refused to queue that, or its asker called it off."""
+
+    if (refused := refusal(step)) is None or (standing.state != DONE and refused.word != JobState.CANCELLED):
+        return standing
+    return replace(refused, url=run_url(str(step.pk)), run=str(step.pk))
 
 
 def controllers_waiting() -> list[WorkRun]:

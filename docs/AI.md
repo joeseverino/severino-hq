@@ -161,7 +161,8 @@ where its names lead (`ProviderSpec.origin`, by the fields in `leads_by`).
 Every other field of those records stays an agent's to change.
 
 An agent publishes a site with one command, `service.publish`: the name, the
-port and, where there are several, the server. `service.remove` takes the name,
+port and, where there are several, the server. `renames` names a site that is to
+have that name in place of its own. `service.remove` takes the name,
 and takes its line out before its DNS name. Either takes back a publish named in
 `undoes`, which also gives a name that publish moved its former address. Each
 call waits for a person, who sees the lines it writes in git and where the DNS

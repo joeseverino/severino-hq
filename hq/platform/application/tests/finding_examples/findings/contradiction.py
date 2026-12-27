@@ -152,7 +152,7 @@ EXAMPLES = (
                     Raised(
                         STOPPED,
                         presses=("infrastructure.resource.adopt",),
-                        steps=(Do("Adopt shop, then start it.", label="Start container"),),
+                        steps=(Do("Manage shop in HQ, then start it.", label="Start container"),),
                     ),
                 ),
             ),
@@ -164,16 +164,6 @@ EXAMPLES = (
             ),
             on_estate(
                 {"caddy.route": (UNPUBLISHED_ROUTE,)},
-                raises=(Raised(UNPUBLISHED, severity=Tone.ATTENTION),),
-            ),
-            # A declaration of the port, for a container the reading no longer lists.
-            on_estate(
-                {"caddy.route": (UNPUBLISHED_ROUTE,)},
-                (
-                    "lab-1-report",
-                    "portainer.container",
-                    {**WATCHED, "host": "lab-1", "name": "report", "serves_ports": [8099]},
-                ),
                 raises=(Raised(UNPUBLISHED, severity=Tone.ATTENTION),),
             ),
         ),

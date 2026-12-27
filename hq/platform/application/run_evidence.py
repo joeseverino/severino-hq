@@ -249,7 +249,7 @@ class RunEvidence:
         )
 
 
-def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> str:
+def run_said(result: Mapping[str, Any], evidence: RunEvidence) -> str:
     """What an ended run did, in a sentence, from how it ended (``ended_as``),
     then what its report left out: one that ran to the end says what its
     readings say, else the result its playbook stated, else how its tasks
@@ -260,8 +260,6 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
     found = result.get(OUTCOME)
     if not found:
         return ""
-    if evidence is None:
-        evidence = RunEvidence(events=tuple(result.get(RUN_EVENTS) or ()), stated=stated(dict(result)))
     message = Quoted(found["message"])
     task, host = found["task"], found["host"]
     match Ending(found["ending"]):

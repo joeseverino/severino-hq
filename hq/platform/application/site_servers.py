@@ -11,10 +11,11 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Final
 
-from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.db.models import Q, QuerySet
 
-from hq.domains.control_plane.models import UNENDED, OperationRequest, OperationState
-from hq.domains.control_plane.names import normalized_hostname
+from hq.config.networks import is_loopback
+from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest, OperationState
+from hq.domains.control_plane.names import certificate_covers, is_hostname, normalized_hostname
 from hq.domains.control_plane.observations.adguard import RewriteRecord
 from hq.domains.control_plane.observations.caddy import (
     SERVER_KIND,
@@ -47,16 +48,21 @@ lazy from .facts import last_held, records_of, snapshots_of
 lazy from .github_estate import repositories
 lazy from .github_public import repository_key
 lazy from .infrastructure import enabled_resources
+lazy from .instance_rows import waiting
 lazy from .locate import machines_index
 lazy from .reading_due import RETRY_SOONEST, waited
+lazy from .service_declarations import declared_names
 
 # What a publish acts on, by its kind.
 ROUTE_KIND = CADDY_ROUTE_KIND
 NAME_KIND = REWRITE.kind
-# The snippet that forwards a site as it is.
-PLAIN = "app"
-# Who a snippet lets in, for those every server's Caddyfile may have; any other is said by its name.
-LETS_IN = {PLAIN: "Anyone who can reach it", "signed_in": "Only people who sign in"}
+# The snippets that forward a site as it is: with the certificate HQ installs, and
+# with one of the home's own for that name alone.
+PLAIN, HOME = "app", "home"
+_ANYONE = "Anyone who can reach it"
+# Who each snippet any site may use lets in, the first the one to prefer. Any
+# other is made for the sites whose lines have it, and is offered to no more.
+LETS_IN = {PLAIN: _ANYONE, HOME: _ANYONE, "signed_in": "Only people who sign in"}
 # The capability that has a server load what its repository holds.
 LOAD: Final = "service.sites.apply"
 START = ACTION_CAPABILITY[OperationRequest.Action.START]
@@ -177,6 +183,12 @@ class SiteServer:
     def file(self) -> str:
         return f"{folder_of(self.name)}/sites.caddy"
 
+    @property
+    def offered(self) -> tuple[str, ...]:
+        """The snippets of its Caddyfile a new site may use."""
+
+        return tuple(each for each in LETS_IN if each in self.snippets)
+
     def site(self, name: str) -> CaddySite | None:
         return next((site for site in self.sites if site["name"] == name), None)
 
@@ -239,6 +251,43 @@ def server_of(name: str) -> SiteServer | None:
     return next((server for server in site_servers().values() if server.site(name) is not None), None)
 
 
+def _records() -> dict[str, ManagedResource]:
+    """The DNS record HQ keeps of each name."""
+
+    return {
+        normalized_hostname(each.spec.get("domain")): each for each in enabled_resources() if each.kind == NAME_KIND
+    }
+
+
+def leads_to(name: str) -> SiteServer | None:
+    """The server a DNS record HQ keeps of ``name`` leads to, None where none does."""
+
+    record = _records().get(name) if is_hostname(name) else None
+    return site_servers().get(machines_index().resolve(record.spec.get("answer"))) if record is not None else None
+
+
+def machine_behind(server: SiteServer, name: str) -> str:
+    """The machine ``server`` hands ``name`` to: itself, or another by its
+    name or its address."""
+
+    routes = (each for each in records_of(CaddyRouteRecord) if each.connection_ref == server.connection_ref)
+    at = next((host_of(each.forwards_to) for each in routes if normalized_hostname(each.domain) == name), "")
+    return server.name if not at or is_loopback(at) else machines_index().resolve(at) or at
+
+
+def certified(name: str, server: SiteServer) -> bool:
+    """Whether ``server`` was read holding a certificate that covers ``name``."""
+
+    routes = (each for each in records_of(CaddyRouteRecord) if each.connection_ref == server.connection_ref)
+    return any(each.certificate and certificate_covers(name, each.certificate.domains) for each in routes)
+
+
+def managed(name: str) -> bool:
+    """Whether a certificate HQ manages covers ``name``."""
+
+    return bool(declared_names().covering(name))
+
+
 def served_by(name: str, *, but: SiteServer) -> tuple[str, str] | None:
     """The server that serves ``name`` and where that is changed, of every
     text a line of ``but``'s file may not repeat: another server's lines, and
@@ -296,11 +345,7 @@ def resolves(name: str, server: SiteServer) -> Resolves:
     over one that only AdGuard Home holds."""
 
     index = machines_index()
-    declared = {
-        normalized_hostname(each.spec.get("domain")): str(each.spec.get("answer", ""))
-        for each in enabled_resources()
-        if each.kind == NAME_KIND
-    }
+    declared = {each: str(record.spec.get("answer", "")) for each, record in _records().items()}
     live = {normalized_hostname(each.domain): each.answer for each in records_of(RewriteRecord)}
     domain, held = name.partition(".")[2], declared.get(name, live.get(name, ""))
     if held and index.resolve(held) == server.name:
@@ -313,6 +358,17 @@ def resolves(name: str, server: SiteServer) -> Resolves:
     if not any(each.partition(".")[2] == domain for each in declared):
         return Resolves(held, "", f"HQ writes no names in {domain}, so point it at {here} in that domain's DNS")
     return Resolves(held, here)
+
+
+def leaving(name: str, server: SiteServer) -> tuple[Resolves, str]:
+    """What becomes of where ``name`` leads once ``server`` serves it no more,
+    and the key of the record that goes with it: one HQ keeps that leads
+    there. Any other stays, and its key is ""."""
+
+    found, record = resolves(name, server), _records().get(name)
+    if record is None or found.was != found.now:
+        return Resolves(found.was, found.was), ""
+    return Resolves(found.was, ""), record.key
 
 
 def status_of(work: OperationRequest | None) -> CaddyPublishStatus:
@@ -328,24 +384,22 @@ def _asks(server: SiteServer) -> QuerySet[OperationRequest]:
     return OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH, hosts__host=server.name)
 
 
-_ENDED = (OperationState.SUCCEEDED, OperationState.FAILED)
+def waiting_on(server: SiteServer) -> tuple[OperationRequest, ...]:
+    """Each ask of ``server`` that waits to go on (``instance_rows.waits``), the first asked first."""
+
+    return tuple(waiting(_asks(server)).select_related("instance", "resource", "lease").order_by("created_at"))
 
 
 def unfinished(server: SiteServer) -> tuple[OperationRequest, ...]:
     """The last ask of each site whose change git holds and ``server`` has not
     applied, the first asked first: each is asked again whole once it can."""
 
-    later = _asks(server).filter(instance__key=OuterRef("instance__key"), created_at__gt=OuterRef("created_at"))
-    last = _asks(server).filter(~Exists(later), state__in=_ENDED).exclude(instance__key=server.name)
     return tuple(
-        [
-            work
-            for work in last.select_related("lease", "instance", "resource").order_by("created_at")
-            if work.instance is not None
-            and server.site(work.instance.key) == (work.input or {}).get("now")
-            and not (said := status_of(work)).applied
-            and not said.put_back
-        ]
+        work
+        for work in waiting_on(server)
+        if work.instance is not None
+        and work.instance.key != server.name
+        and server.site(work.instance.key) == (work.input or {}).get("now")
     )
 
 

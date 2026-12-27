@@ -1,5 +1,6 @@
 """How the code is laid out: delivery adapters, requests that never wait, and its dependencies."""
 
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -39,13 +40,9 @@ class DeliveryAdapterArchitectureTests(SimpleTestCase):
         # so no answer is encoded twice or by the coding a client takes least.
         self.assertIsInstance(django_route.app, CompressMiddleware)
         self.assertIs(django_route.app.app, asgi.django_application)
-        self.assertEqual([name for name in settings.MIDDLEWARE if "gzip" in name.lower()], [])
-
-    def test_static_assets_have_one_server(self):
-        from django.conf import settings
-
-        serving = [name for name in settings.MIDDLEWARE if "static" in name.lower() or "whitenoise" in name.lower()]
-        self.assertEqual(serving, [], "/static/ is served by the ASGI mount alone")
+        # And no second server of the static files.
+        second = [name for name in settings.MIDDLEWARE if re.search("gzip|static|whitenoise", name.lower())]
+        self.assertEqual(second, [])
 
     @override_settings(STATIC_LIVE=False)
     def test_versioned_static_assets_are_compressed_and_immutable(self):

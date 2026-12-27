@@ -71,7 +71,7 @@
   "ssh edge perimeter": {"public_addresses": "203.0.113.5", "firewall_unit": "active", "read_at": "2030-03-17T17:00:00Z"},
   "ssh edge reboot": {"read_at": "2030-01-01T00:00:00Z", "pending": false, "since": "", "packages": [], "scheduled_action": "", "scheduled_at": ""},
   "ssh hq preflight": "",
-  "ssh edge preflight": {"version": "7", "running": true},
+  "ssh edge preflight": {"version": "8", "running": true},
   "GET r2.example.com/example-backups": "<ListBucketResult><Contents><Key>severino-hq-20291231T031500Z.tar.gz.age</Key><LastModified>2029-12-31T03:20:00.000Z</LastModified><Size>1</Size></Contents></ListBucketResult>",
   "GET feeds.example.com/a.ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//example//EN\r\nBEGIN:VEVENT\r\nUID:one@example.com\r\nDTSTAMP:20300301T000000Z\r\nDTSTART:20300401T140000Z\r\nDTEND:20300401T150000Z\r\nSUMMARY:Exam\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
   "GET avatars.githubusercontent.com/u/1": "GIF89a",

@@ -220,8 +220,7 @@ detector's own constants and refused at import with no bar), as in "Free on /: 4
 
 An item a threshold raises also says what clears it (`FindingRule.clears`,
 or `Level.clears` where one level's differs), worded from the same constant as its
-bar; `queue_table.raised_by` adds it after the why, "Clears once free space is
-back above 2 GB or 10% of the disk." A page draws one panel, and what it says is
+bar, for whoever reads the item through the API or MCP. A page draws one panel, and what it says is
 asked of the item's own address as it opens.
 
 A rule is declared beside the detector that decides it: each module that raises
@@ -405,8 +404,8 @@ A running HQ reports the same per request. Every response carries
 `Server-Timing: app;dur=<ms>`, and the access log line (`severino.request`,
 `duration_ms`) is written from the same measurement. A request at or over
 `SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning, which
-names the derivations it `ran`, `awaited` from another thread and was served
-while `refreshing`, as its `Server-Timing` does.
+names every derivation it `ran`, `awaited` from another thread and was served
+while `refreshing`.
 
 `hq/platform/core/tests/test_page_budgets.py` pins what each page's whole
 response costs against the same seed, at two sizes where a per-row read would
@@ -451,19 +450,21 @@ def _derive(principal): ...
 has it:
 
 1. the projection in progress;
-2. the `derived` cache, when the answer stored there stands;
+2. the answers held to be stored, then the `derived` cache, when the one there stands;
 3. another thread deriving the same answer, waited on (single flight);
 4. the answer stored there that the keeper is refreshing
    ([below](#served-while-refreshed));
-5. running the function, which stores the result.
+5. running the function, whose result is held.
 
 The cache is Django's database cache in the same SQLite file. So every process
-reads one copy, and a value stored inside a transaction commits or rolls back
-with the rows it came from. It deletes an entry only once it has expired
-(`revisions.DerivedDatabaseCache`), never to make room, so an answer stands
-until a write it reads moves it or its own moment passes. A page's own questions are remembered by its
-address, so its next visit reads all their stored answers in one statement
-before the first is needed (`page_seed`).
+reads one copy. What a request, a tool call or a pass derives is held in
+memory, where every thread finds it, and stored in one transaction as it ends
+(`derived_store.together`); a request that finds the write lock taken leaves
+it held for the next to store. An answer derived inside a transaction is
+stored in it, and commits or rolls back with the rows it came from. A read
+writes nothing, and only the keeper's pass deletes, only what has expired
+(`core.derived_cache`). A page's next visit reads its own
+questions' answers in one statement (`page_seed`).
 
 Each name and variant has one entry: its key is the derivation's name and what
 `vary` returns for the arguments. The entry is stamped with the revision of
@@ -494,8 +495,8 @@ derivations run on every call.
 
 **The clock.** A threshold is asked of `answer_clock.reached` (and through it
 `expiry.days_until`, `moments.today`), which records the moment the answer
-stops being true. The value is stored with Django's cache `timeout=` ending at
-the earliest such moment, so a certificate crosses its warning threshold on
+stops being true. The value is stored with the earliest such moment and is a
+miss from then on, so a certificate crosses its warning threshold on
 time, with no write. An age `when`, `since_when`, `length` or a container's
 uptime words is a `moments.Age`, and text that quotes ages (a finding's gist
 and why, `last_read`, `expiry_words`) is a `moments.Reworded`, which
@@ -559,9 +560,10 @@ whether each lease ran out and whether a task is under way, and which task
 that is is a `work_runs.Doing`, `Fresh` words read from the lease each time a
 stored answer holding them is read back.
 
-`test_derivations` holds every declared derivation to its `reads` over the
-bench estate, each derived uncached as if it had learned nothing, and writes a row every way Django can to show the revision moves.
-It also holds each host derivation to reading the clock only through a
+`test_derivations` writes a row every way Django can to show the revision
+moves. The page walk (`test_rendered`) begins with nothing stored and runs every
+derivation the host declares, which holds each to its `reads`, to an answer
+that is stored and read back equal, and to reading the clock only through a
 function that holds what it reads: `reached`, `as_of` (the instant, held until
 the first of some rows lapses), `today`, a `Fresh` or `Elapsed`, and
 `expiry.days_until`.
@@ -649,8 +651,13 @@ stored for it either, since the cache's key carries the code's identity
 (`code_identity`). So once its first pass ends, the thread visits each listed
 page (`page_costs.visit_listed`), wherever templates are cached. It visits as the
 active operator who signed in last, through Django's test client in this
-process. Between two pages it waits for requests that are deriving and
-settles its duties. What the pages ask is stored and remembered like any
+process: where HQ opens first, then the pages its header opens, then the
+navigation in its order, and never the API reference, which costs the most and
+is opened least. Between two pages it settles its duties. A visit gives way to
+requests (`derived_flight.behind_requests`): before each statement it sends, it
+waits for those in flight, unless it is deriving, which a request may be waiting
+for. A web that takes over from another visits them before it has the port
+([Handing over](Deployment.md#handing-over)). What the pages ask is stored and remembered like any
 reader's, so the first visit a person makes finds it warm. The walk, the one
 `manage.py page_costs` measures pages with in perf and a release's rehearsal, reads
 through a session of its own because a page reads its session from the store
@@ -709,10 +716,11 @@ reader from one process, web, API and MCP alike, and a change made in a
 request records its row there. A process started afresh knows nobody's writes,
 so no answer stamped before its keeper's first pass is served this way.
 
-Each response's `Server-Timing` names, beside `app`, every derivation the
-request ran itself, as `ran` with its time, every answer it waited for another
-thread to derive, as `awaited` with the time it waited, and every answer it was
-served while refreshed, as `refreshing`.
+Each response's `Server-Timing` names, beside `app`, the longest of the
+derivations the request ran itself, as `ran` with its time, the answers it
+waited for another thread to derive, as `awaited` with the time it waited, and
+those it was served while refreshed, as `refreshing`: ten at most
+(`middleware.TIMED_DERIVATIONS`), so the headers fit a reverse proxy's buffer.
 
 | Of the pass | Rule |
 |---|---|
@@ -727,10 +735,9 @@ served while refreshed, as `refreshing`.
 | `ahead=` on a derivation | how many ways of asking are kept current (eight by default); a way nobody asked for in a day is forgotten |
 | A question asked ahead | counts as HQ being in use |
 
-Every declared derivation is in `derivations.DERIVATIONS`, by name. `SAMPLES`
-in `test_derivations` holds one call of each the host declares, and the test
-holds the two to the same names, so a new one is a decorator and a line in
-`SAMPLES`.
+Every declared derivation is in `derivations.DERIVATIONS`, by name, and one the
+host declares that no page asks fails the page walk, so a new one is a
+decorator and a page that reads it.
 `derivation_testing.uncached()` bypasses the store. It is for budgets on what a
 derivation itself costs, and for tests that replace an input no stored answer
 varies by.
@@ -1299,7 +1306,7 @@ Three verbs exist beyond reconciliation:
 | Verb | What it does | Why |
 |---|---|---|
 | **Delete** | removes the record at the provider, and only then lets HQ forget its declaration | dropping the row alone would abandon the record |
-| **Rename** | works because the contract carries what the provider was last seen holding | without it a changed hostname would create a second record beside the one it meant to move |
+| **Rename** | works where the provider keeps an id of its own, which the contract carries as last seen | without one another name is another record, so the kind holds that field fixed (`fixed_fields`) |
 | **Adopt** | writes a record the provider holds into a new declaration with its live settings | the first reconciliation after adopting changes nothing |
 
 Two surfaces read those declarations and store nothing:
@@ -1946,7 +1953,14 @@ that found nothing to change, that a newer one replaced, or whose playbook was
 adopted anew since is refused, wherever it is drawn or asked; one that could
 not tell is offered. The preview's page draws what each machine would change,
 and so does a held apply's, beside the commits it brings since the playbook
-last succeeded there (`automation_heads.commits_applied`).
+last succeeded there (`automation_heads.commits_applied`). The way's own page
+says the same at every step and once it ended (`workflow_pages`): what its
+newest run to state a `host.recap` (the preview, then the apply) changes on each
+machine (`host_recap.changed_on`), each change the playbook names, then the files
+and the steps Ansible's output shows beside them (`run_preview.Touch`), by path
+and name alone, never a file's lines. The way is called by the commit it brings
+and how many more came with it (`automation_heads.brings`), or by its playbook where HQ
+has not read that commit.
 
 The press approves the release of the commit's apps too, where the playbook sets
 up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file
@@ -1975,7 +1989,9 @@ A release that failed or was refused raises the way's finding until a later
 run leaves none of its commits to apply (`released_since`), and an apply that
 failed until a later run of the playbook at that head succeeds. The way stays
 open for that run (`StepSpec.retried`), and ends as it was last said once a
-preview of another head replaces it (`automation_heads.previewing`).
+preview of another head replaces it (`automation_heads.previewing`). A head
+nobody approved by then ends superseded, linked to the one that took its place,
+and a request held there is settled stale; one whose apply runs ends as that does.
 
 A request that would apply a head is held in that head's workflow, whichever
 command asks (`Change.flow`): the preview's apply, or a run of the playbook at
@@ -2019,7 +2035,10 @@ asked, what it changes and what it acts on for good. One instance of a workflow
 and key is open at a time. While it is open its name, unless a finding gave it
 one, and its steps are read live, so it is never called by a step it has left
 (`SequenceSpec.live`); it ends when its own steps do, where the fact that ends
-it arrives (`instance_rows.close_ended`), and keeps both as they were last said. Its page is at its id, so the address
+it arrives (`instance_rows.close_ended`), and keeps both as they were last said, with how
+it ended (`ended_as`, a `WorkflowEnd`), which no reader works out from its steps. Runs lists
+the instances its reader may be told of, open ones first (`sequence_reads.list_instances`, the
+`workflow_runs` resource), and with `everything=true` the jobs and operations behind them (`work`). Its page is at its id, so the address
 an approval opened is the whole workflow's for good. A record that is its own
 instance (a unit, a certificate, a deploy) has its record's page.
 
@@ -2751,8 +2770,8 @@ operation's page does, ends with what the worker answered, whole, folded under R
 A `host.recap` record may name what changes in its playbook's own words:
 `changes`, a list of `{change, name, said}` whose `change` is `added`,
 `removed` or `changed` (`host_recap.NamedChange`). A list is drawn a line each,
-an empty one says the playbook compared and found nothing changed, and with
-no `changes` nothing is said; one HQ cannot read says so. The run's page lists them all, and the card
+and one HQ cannot read says so. What the run's output shows it did besides
+follows, a line for each verb. The run's page lists them all, and the card
 an apply is approved on the first few, then a count of the rest
 (`playbook_about.run_preview`). They are escaped text. Their bounds are
 those of all a run states: 500 characters a text, past which the machine's

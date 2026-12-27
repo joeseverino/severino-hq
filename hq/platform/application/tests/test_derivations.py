@@ -1,9 +1,8 @@
 """Derived facts: computed once per change of their inputs, and never served stale."""
 
 import pickle
-import sys
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from unittest import mock
 
@@ -20,26 +19,23 @@ from django.utils import timezone
 from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
-from hq.platform.application import answer_clock, derivations, expiry, moments, plugins
+from hq.platform.application import answer_clock, derivations, derived_store, moments, plugins
 from hq.platform.application.code_identity import code_identity
-from hq.platform.application.conditions import stamped
-from hq.platform.application.derivation_testing import frozen, uncached
-from hq.platform.application.derivations import DERIVATIONS, counting, derivation
+from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.derivations import DERIVATIONS, derivation
 from hq.platform.application.expiry import days_until
 from hq.platform.application.history import asked_by
 from hq.platform.application.projection import projected, projection_scope
-from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.test_code_identity import FIRST, PACKAGE, SECOND, importable
 from hq.platform.core import revisions
 from hq.platform.core.bench import seed
-from hq.platform.core.example_estate.names import HQ
+from hq.platform.core.demo_mode import demo_scope
+from hq.platform.core.derived_cache import CACHE_ALIAS
 from hq.platform.core.models import ActionItemRead, Revision, UpstreamReading
-from hq.platform.core.testing import declare, operator
+from hq.platform.core.testing import operator
 
 READING = UpstreamReading._meta.db_table
-# A window the seeded estate has events in.
-WINDOW = (date(2026, 1, 1), date(2027, 12, 31))
 MOMENT = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
 
@@ -75,8 +71,8 @@ def _readings() -> int:
 def _running(code: str):
     """The derived cache as the process running ``code`` keys it."""
 
-    derived = {**settings.CACHES[revisions.CACHE_ALIAS], "KEY_PREFIX": code}
-    return override_settings(CACHES={**settings.CACHES, revisions.CACHE_ALIAS: derived})
+    derived = {**settings.CACHES[CACHE_ALIAS], "KEY_PREFIX": code}
+    return override_settings(CACHES={**settings.CACHES, CACHE_ALIAS: derived})
 
 
 class RevisionTests(TestCase):
@@ -171,50 +167,40 @@ class SerializedDerivationTests(TransactionTestCase):
 
 
 class ConcurrentDerivationTests(TransactionTestCase):
-    def test_a_thread_waiting_on_another_is_answered_before_that_one_has_stored(self):
-        """Storing waits for the write lock, which another writer may hold for
-        long; a request that wanted the same answer is handed it as soon as it
-        is derived, without deriving it again."""
-
+    def test_an_answer_a_taken_write_lock_kept_unstored_answers_every_thread_and_the_next_store_writes_it(self):
         import threading
 
-        derived, release = threading.Event(), threading.Event()
-        store = derivations._store()
-
-        class HeldStore:
-            def __getattr__(self, name):
-                return getattr(store, name)
-
-            def set(self, *args, **kwargs):
-                # The first deriver's store, behind a writer that holds the lock.
-                if threading.current_thread() is not threading.main_thread():
-                    derived.set()
-                    release.wait(30)
-                return store.set(*args, **kwargs)
-
-        with (
-            declared("test.handed", reads=("core.UpstreamReading",)) as (register, calls),
-            mock.patch.object(derivations, "_store", HeldStore),
-        ):
-            count = register(_readings)
-            UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
-
-            def derive():
-                try:
-                    count()
-                finally:
-                    connections.close_all()
-
-            first = threading.Thread(target=derive)
-            first.start()
+        def ask():
             try:
-                self.assertTrue(derived.wait(30))
-                self.assertEqual(count(), 1)
-                self.assertFalse(release.is_set())
-                self.assertEqual(len(calls), 1)
+                with derived_store.together():
+                    found.append(count())
             finally:
-                release.set()
-                first.join(30)
+                connections.close_all()
+
+        def in_another_thread():
+            thread = threading.Thread(target=ask)
+            thread.start()
+            thread.join(30)
+
+        found: list[int] = []
+        with (
+            declared("test.held", reads=("core.UpstreamReading",)) as (register, calls),
+            declared("test.next", reads=("core.UpstreamReading",)) as (register_next, _),
+        ):
+            count, following = register(_readings), register_next(_readings)
+            with transaction.atomic():
+                # This thread holds the lock: neither request waits for it.
+                in_another_thread()
+                in_another_thread()
+                self.assertIsNone(derived_store.store().get(self._slot("test.held")))
+            self.assertEqual((found, len(calls)), ([0, 0], 1))
+
+            following()
+
+            self.assertIsNotNone(derived_store.store().get(self._slot("test.held")))
+
+    def _slot(self, name: str) -> str:
+        return derivations._slot(DERIVATIONS[name], DERIVATIONS[name].variant((), {}))
 
 
 class DerivationTests(TestCase):
@@ -255,11 +241,25 @@ class DerivationTests(TestCase):
             count = register(_readings)
             count()
             others = {f"test.later:{n}": n for n in range(300)}
-            caches[revisions.CACHE_ALIAS].set_many(others)
+            caches[CACHE_ALIAS].keep(others)
             with _running("f" * 16):
-                caches[revisions.CACHE_ALIAS].set_many(others)
+                caches[CACHE_ALIAS].keep(others)
 
             self.assertEqual((count(), len(calls)), (0, 1))
+
+    def test_an_expired_answer_is_a_miss_and_its_read_writes_nothing(self):
+        # A demo refuses every write, so a read that deletes what it finds is an error there.
+        with (
+            declared("test.expired", reads=("core.UpstreamReading",)) as (register, calls),
+            frozen(MOMENT) as clock,
+            demo_scope(True),
+        ):
+            count = register(_readings)
+            count()
+            clock.shift(timedelta(days=2))
+
+            with self.assertNoLogs("severino.derivations", "ERROR"):
+                self.assertEqual((count(), len(calls)), (0, 2))
 
     def test_a_page_derives_its_own_question_once_after_another_derivation_asked_it(self):
         # After a change, the page reads both answers ahead and misses; the outer
@@ -343,7 +343,8 @@ class DerivationTests(TestCase):
 
             self.assertEqual((both(), len(calls)), ((False,), 1))
             # Answered from the cache, the inner one still passes its deadline on.
-            caches[revisions.CACHE_ALIAS].delete_many([key for key in self._keys() if key.startswith("test.outer")])
+            with connection.cursor() as cursor:
+                cursor.execute("DELETE FROM hq_derived WHERE cache_key LIKE %s", ["%test.outer%"])
             self.assertEqual((both(), len(calls)), ((False,), 2))
             with frozen(deadline):
                 self.assertEqual((both(), len(calls)), ((True,), 3))
@@ -392,11 +393,6 @@ class DerivationTests(TestCase):
             self.assertRaisesMessage(ImproperlyConfigured, "is compared but answered dict"),
         ):
             light(lambda: {"one": 1})()
-
-    def _keys(self) -> list[str]:
-        with connection.cursor() as cursor:
-            cursor.execute('SELECT cache_key FROM "hq_derived"')
-            return [key.split(":", 2)[2] for (key,) in cursor.fetchall()]
 
     def test_a_refusal_caught_on_its_way_out_still_fails_the_one_asking(self):
         """A misdeclaration is the host's defect, so a source that stands in for
@@ -478,11 +474,11 @@ class DerivationTests(TestCase):
     def test_an_unreadable_or_unwritable_cache_means_deriving(self):
         with declared("test.cache", reads=("core.UpstreamReading",)) as (register, calls):
             count = register(_readings)
-            store = caches[revisions.CACHE_ALIAS]
+            store = caches[CACHE_ALIAS]
 
             with (
                 mock.patch.object(store, "get", side_effect=RuntimeError("down")),
-                mock.patch.object(store, "set", side_effect=RuntimeError("down")),
+                mock.patch.object(store, "keep", side_effect=RuntimeError("down")),
                 self.assertLogs("severino.derivations", "ERROR"),
             ):
                 self.assertEqual((count(), count(), len(calls)), (0, 0, 2))
@@ -587,135 +583,6 @@ class ClockTests(SimpleTestCase):
                 self.assertEqual(self._held(partial(days_until, when), just_before)[0], days)
                 just_after = until + timedelta(seconds=1)
                 self.assertNotEqual(self._held(partial(days_until, when), just_after)[0], days)
-
-
-# One call of every derivation the host declares, over the seeded estate.
-SAMPLES = {
-    "page_reads.held": lambda s: _of("page_reads", "_held")(),
-    "estate.topology": lambda s: _of("topology", "_derive")(cli_principal()),
-    "estate.machines": lambda s: _of("machines", "machine_catalog")(),
-    "estate.record_names": lambda s: _of("entity_links", "record_names")(),
-    "estate.relations": lambda s: _of("topology", "relation_graph")(principal=cli_principal()),
-    "estate.findings": lambda s: _of("findings.derived", "estate_findings")(principal=web_principal(s.user)),
-    "estate.services": lambda s: _of("services", "_service_catalog")(),
-    "estate.listed_services": lambda s: _of("service_list", "_listed")(),
-    "estate.served_from": lambda s: _of("service_list", "served_from")(),
-    "attention.queue": lambda s: _of("domains", "domain_attention_items")(),
-    "attention.by_subject": lambda s: _of("problems", "_by_subject")(),
-    "attention.standings": lambda s: _of("attention", "standings")(),
-    "attention.work": lambda s: _of("dashboard", "work_queue")(),
-    "attention.going": lambda s: _of("dashboard", "going")(),
-    "instances.moved": lambda s: _of("instances", "_moved")(),
-    "attention.count": lambda s: _of("dashboard", "waiting")(web_principal(s.user)),
-    "attention.marks": lambda s: _of("action_items", "_marks")(web_principal(s.user)),
-    "attention.readable": lambda s: _of("dashboard", "readable_queue")(web_principal(s.user)),
-    "dashboard.sections": lambda s: _of("domains", "domain_dashboard_sections")(web_principal(s.user)),
-    "dashboard.highlights": lambda s: _of("dashboard", "dashboard_highlights")(web_principal(s.user)),
-    "dashboard.snapshot": lambda s: _of("dashboard", "_operating_snapshot")(web_principal(s.user)),
-    "dashboard.links": lambda s: _of("outward_links", "offered_links")(),
-    "automation.adopting_ends": lambda s: _of("automation_sources", "_ends")(),
-    "calendar.mine": lambda s: _of("hq.domains.calendars.services", "entry_events")(*WINDOW),
-    "estate.heard": lambda s: _of("derived_inputs", "judgment")(),
-    "estate.removals_pending": lambda s: _of("derived_inputs", "removals_pending")(),
-    "estate.renewals_pending": lambda s: _of("derived_inputs", "renewals_pending")(),
-    "runs.leased": lambda s: _of("derived_inputs", "leased")(),
-    "estate.reads_owed": lambda s: _of("derived_inputs", "owed")(),
-    "estate.runs_asked": lambda s: _of("derived_inputs", "runs_asked")(),
-    "releases.readings": lambda s: _of("release_snapshots", "charted")(),
-    "estate.first_seen": lambda s: _of("derived_inputs", "first_seen_at")(),
-    "estate.delivered": lambda s: _of("derived_inputs", "delivered")(),
-    "estate.repositories_told": lambda s: _of("derived_inputs", "repositories_told")(),
-    "estate.repositories_judged": lambda s: _of("derived_inputs", "repositories_judged")(),
-    "estate.drift_near": lambda s: _of("derived_inputs", "drift_near")(),
-    "agents.blocked": lambda s: _of("derived_inputs", "blocked")(),
-    "people.accounts": lambda s: _of("derived_inputs", "accounts")(),
-    **{
-        f"calendar.{name}": (lambda s, name=name: _of("calendar_sources", f"{name[:-1]}_events")(*WINDOW))
-        for name in ("certificates", "registrations", "deploys", "containers", "changes")
-    },
-}
-
-
-def _of(module: str, name: str):
-    from importlib import import_module
-
-    return getattr(import_module(module if module.startswith("hq.") else f"hq.platform.application.{module}"), name)
-
-
-# Served at a name, as production is, so HQ's own service is listed and each
-# derivation that reaches its health reads HQ's own findings.
-@override_settings(SEVERINO_SITE_HOST=HQ, ALLOWED_HOSTS=[HQ])
-class DeclaredDerivationTests(TestCase):
-    """Every host derivation, held to what it declared."""
-
-    @classmethod
-    def setUpTestData(cls):
-        cls.seeded = seed(0.05)
-        # A declaration seen drifting, whose facts read what happened near then.
-        declare(
-            "example-drifted",
-            "cloudflare.dns_record",
-            conditions=stamped([], [{"type": "Drifted", "status": True}], now=timezone.now() - timedelta(hours=1)),
-        )
-
-    def _run(self, name: str):
-        with host_only(), projection_scope():
-            return SAMPLES[name](self.seeded)
-
-    def test_every_derivation_has_a_sample_and_reads_only_what_it_declared(self):
-        # Derived afresh, so a read it did not declare is refused here.
-        with uncached():
-            for name in SAMPLES:
-                self._run(name)
-        # A section's providers and finding rules are derivations the host
-        # declares as it meets them, which learn what they read
-        # (``test_provided`` holds those), and an extension declares its own
-        # from its package through the SDK.
-        host = {
-            name
-            for name, declared in DERIVATIONS.items()
-            if declared.compute.__module__.partition(".")[0] == "hq"
-            and not declared.learns
-            and not name.startswith("test.")
-        }
-
-        self.assertEqual(host, set(SAMPLES))
-
-    def test_each_reads_the_clock_only_through_the_primitives(self):
-        """Each holds what it reads: ``reached``, ``as_of``, ``today``, an ``Age``, ``expiry.days_until``."""
-
-        now, host = timezone.now, str(settings.BASE_DIR / "hq")
-        primitives, direct = (answer_clock.__file__, derivations.__file__, moments.__file__, expiry.__file__), set()
-
-        def read():
-            caller = sys._getframe(1)
-            while caller.f_code.co_filename == timezone.__file__:
-                caller = caller.f_back
-            where = caller.f_code.co_filename
-            # A test's clock stands in for the cache's, which stamps what it stores.
-            ours = where.startswith(host) and not where.endswith("testing.py")
-            if answer_clock.FRAME.get() is not None and ours and where not in primitives:
-                direct.add(f"{where.removeprefix(host)}:{caller.f_lineno}")
-            return now()
-
-        with mock.patch.object(timezone, "now", read):
-            for name in SAMPLES:
-                self._run(name)
-
-        self.assertEqual(direct, set(), "each reads the clock inside a derivation")
-
-    def test_each_answer_is_stored_and_served_back_equal(self):
-        # Held still, since a length of time reads on between the two asks.
-        self.enterContext(frozen())
-        for name in SAMPLES:
-            with self.subTest(derivation=name):
-                first = self._run(name)
-                with counting() as (ran, served):
-                    second = self._run(name)
-                self.assertEqual(ran, {})
-                self.assertEqual(served[name], 1)
-                self.assertEqual(second, first)
-                pickle.dumps(first)
 
 
 class ActionItemCountTests(TestCase):

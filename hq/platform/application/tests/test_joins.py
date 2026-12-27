@@ -226,6 +226,12 @@ class ServiceColumnTests(TestCase):
         declare_record("parked", "parked.example.org", "A", "192.0.2.1", zone="example.org")
         declare_record("nowhere", "nowhere.example.org", "A", "0.0.0.0", zone="example.org")
         declare_record("hosted", "hosted.example.com", "A", "203.0.113.7")
+        read = (
+            ("parked.example.org", "192.0.2.1"),
+            ("nowhere.example.org", "0.0.0.0"),
+            ("hosted.example.com", "203.0.113.7"),
+        )
+        store("cloudflare.dns_record", *({**proxied(name, "A", at), "proxied": False} for name, at in read))
         store(
             ADDRESS_KIND,
             {"address": "203.0.113.7", "organization": "Example Hosting", "read_at": timezone.now().isoformat()},

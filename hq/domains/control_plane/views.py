@@ -14,7 +14,7 @@ from django.views.generic import TemplateView
 from hq.platform.application.action_links import Press
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.capabilities import capability_words, command_spec
-from hq.platform.application.command_forms import command_form_class
+from hq.platform.application.command_forms import CONFIRMATION, command_form_class
 from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.display_words import Code as Verbatim
@@ -25,9 +25,10 @@ from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
 from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
-from hq.platform.application.labels import Listed, field_label, say
-from hq.platform.application.machines import supervision
+from hq.platform.application.labels import Listed, capfirst, field_label, say
+from hq.platform.application.machines import Serving, served_by, supervision
 from hq.platform.application.moments import moment
+from hq.platform.application.outward_links import site_press
 from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
 from hq.platform.application.pages import PAGE, PageAction, page_context
 from hq.platform.application.payload_words import value_words
@@ -94,12 +95,14 @@ if TYPE_CHECKING:
     from hq.platform.application.topology_model import RelationGroup
 
 
-def _removal_reason():
+def _removal_reason(variant: str):
     """Why a record is removed, as its removal takes it. The confirmation
     button posts through the page's shared form (``POST_FORM_ID``), so the
     field joins that form by its ``form`` attribute."""
 
-    form = command_form_class(command_spec(REMOVAL_CAPABILITY), fields=("reason",))()
+    form = command_form_class(command_spec(REMOVAL_CAPABILITY), fields=("reason",), variant=variant)()
+    if CONFIRMATION in form.fields:
+        form.fields[CONFIRMATION].label = "I understand the live record is deleted."
     form.fields["reason"].widget.attrs["form"] = POST_FORM_ID
     return form
 
@@ -234,7 +237,9 @@ class ResourceRemoveView(CommandPress):
         resource = get_object_or_404(ManagedResource, key=key)
         capabilities = resource_capabilities(resource)
         forget = capabilities.removal == "forget"
-        removal = PageAction.of(Press(REMOVAL_CAPABILITY, key, confirms=True, variant=capabilities.removal_variant))
+        removal = PageAction.of(
+            Press(REMOVAL_CAPABILITY, key, confirms=True, variant=capabilities.removal_variant), primary=forget
+        )
         named = record_name(resource.kind, resource.spec, resource.key)
         rows = _removal_rows(resource)
         # Said by the provider, because what breaks depends on which record
@@ -243,10 +248,10 @@ class ResourceRemoveView(CommandPress):
         costs = _removal_note(resource)
         refused = capabilities.removal == "unavailable"
         does = (
-            f"HQ stops tracking {named}{' and the records in it' if PROVIDERS[resource.kind].contains else ''}. "
-            "Nothing live is deleted. HQ leaves it alone until you manage it again."
+            f"{'The records in it stop being tracked too. ' if PROVIDERS[resource.kind].contains else ''}"
+            "Nothing live is deleted."
             if forget
-            else "HQ deletes the live record, then its own record once the deletion is confirmed."
+            else "The live record is deleted."
         )
         said = (
             Notice("", capabilities.removal_reason, tone="error") if refused else Cell(does),
@@ -257,7 +262,12 @@ class ResourceRemoveView(CommandPress):
         )
         press = None if refused else removal
         # The reason travels with the press, so it is asked only beside it.
-        confirm = Confirm(said, press, resource.get_absolute_url(), asks=_removal_reason() if press else None)
+        confirm = Confirm(
+            said,
+            press,
+            resource.get_absolute_url(),
+            asks=_removal_reason(capabilities.removal_variant) if press else None,
+        )
         title = f"{capabilities.removal_words}: {named}?"
         return render(request, PAGE, {**page_context(title, trail=_above(resource, named)), "sections": (confirm,)})
 
@@ -387,13 +397,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
     def get_page_title(self):
         return self.record["name"]
 
-    @override
-    def get_page_lede(self):
-        # Its kind is the heading of its first section, or its own page's parts
-        # say it, so only a record named for its type says what it does here.
-        kind = self.record["kind"]
-        return PROVIDERS[kind].summary if kind_label(kind) == self.get_page_title() else ""
-
     @cached_property
     def all_relationships(self):
         """Every relation, for what the page derives from them (its home)."""
@@ -441,7 +444,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
                 verb,
                 key,
                 origin=self.request.get_full_path(),
-                primary=verb == "renew",
+                # What a stopped one is waiting for leads its page.
+                primary=verb in ("renew", "start"),
                 # Applying a record that only reports on itself reads it again.
                 variant=READS_AGAIN if verb == "reconcile" and provider.reported_fields else "",
             )
@@ -465,6 +469,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         if console:
             actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
+        if self.container:
+            actions.insert(0, site_press(*self.container.serves))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
         if remove := capabilities.offered.remove(key):
@@ -572,9 +578,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         related_here = replace(found.without(installs, said=own), readouts=())
         config, reading = _json(record["spec"]), _json(record["status"])
         return (
-            Notice("Removal in progress", "HQ deletes this record once the deletion is confirmed.")
-            if record["removal"]["pending"]
-            else None,
+            Notice("Removal in progress", "") if record["removal"]["pending"] else None,
             self._awaiting(),
             Problems(),
             *(self.container.sections(self.home, self.region("upgrade")) if self.container else ()),
@@ -607,7 +611,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         names = get_text_list([str(asked.get(str(item.pk), NOBODY).words) for item in held], "and")
         return Notice(
             counted(len(held), "change waiting for your approval", "changes waiting for your approval"),
-            say(t"Requested by {Phrase(names)}. Nothing is written or queued yet."),
+            say(t"Requested by {Phrase(names)}."),
             (PageAction("Review and decide", with_query(reverse("core:audit_list"), {"awaiting": 1}), primary=True),),
         )
 
@@ -826,20 +830,23 @@ class OperationView(AskMixin, View):
         name = record_name(resource.kind, resource.spec, resource.key)
         label = f"{capability_words(ACTION_CAPABILITY[self.action])} {name}"
         press = PageAction.of(Press(ACTION_CAPABILITY[self.action], key, request.GET.dict(), confirms=True))
-        confirm = Confirm(
-            tuple(_stopped(name, resource)), press, safe_next(request, fallback=resource.get_absolute_url())
-        )
+        confirm = Confirm(tuple(_stopped(resource)), press, safe_next(request, fallback=resource.get_absolute_url()))
         return render(
             request, PAGE, {**page_context(f"{label}?", trail=_above(resource, name)), "sections": (confirm,)}
         )
 
 
-def _stopped(name: str, resource: ManagedResource) -> Iterator[Body]:
-    """What stops with ``resource``: the unit that runs it, and HQ's own way of
-    reaching a machine, said before the press, since HQ cannot undo it from here."""
+def _stopped(resource: ManagedResource) -> Iterator[Body]:
+    """What stops with ``resource``: each name it serves, the unit that runs it,
+    and HQ's own way of reaching a machine, said before the press, since HQ
+    cannot undo it from here."""
 
-    serves = "stops running, and whatever it serves stops answering until it is started again."
-    yield Cell(name, name=True, parts=Listed(Cell(serves), join="spaced"))
+    held = served_by().get((resource.spec.get("host", ""), resource.spec.get("name", "")), Serving())
+    yield tuple(
+        Fact(capfirst(does), Listed(*(entity_link("service", each) for each in names)))
+        for does, names in (("serves", held.names), *held.through)
+        if names
+    )
     if by := supervision(resource):
         rest = "runs it, so HQ stops the unit and everything else it runs with it."
         yield Cell(

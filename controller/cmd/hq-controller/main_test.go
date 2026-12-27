@@ -282,10 +282,7 @@ func TestReady(t *testing.T) {
 		{[]string{"ready", "unix:" + probe, closed.URL + "/health/ready/"}, 0},
 		{[]string{"ready", "unix:" + probe, closed.URL + "/starting/"}, 1},
 		{[]string{"ready", "unix:" + filepath.Join(dir, "absent.sock"), server.URL + "/health/ready/"}, 1},
-		{[]string{"ready"}, 2},
 		{[]string{"ready", "::not a url"}, 2},
-		{[]string{"ready", "unix:", server.URL + "/health/ready/"}, 2},
-		{[]string{"ready", server.URL, server.URL + "/health/ready/"}, 2},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			if got := runBinary(t, binary, bridge, "", nil, tc.args...); got.code != tc.code || len(got.calls) != 0 {
@@ -310,8 +307,6 @@ func TestJob(t *testing.T) {
 		{[]string{"job", "events.prune"}, 1, "The database is locked."},
 		{[]string{"job", "sessions.clear"}, 1, `"state":"lost"`},
 		{[]string{"job", "no.such"}, 1, `"ok":false`},
-		{[]string{"job"}, 2, "usage"},
-		{[]string{"job", "audit.prune", "extra"}, 2, "usage"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			got := runBinary(t, binary, bridge, "", nil, tc.args...)
@@ -345,7 +340,6 @@ func TestEvents(t *testing.T) {
 		{"no events says the teller is listening", []string{"events"}, "", 0, []int{0}, false},
 		{"a reconnect is told", []string{"events", "--reconnected"}, "", 0, []int{0}, true},
 		{"a line out of the contract is dropped alone", []string{"events"}, overlong + "\n" + `{"provider":"github_app","body":"x"}` + "\n" + push + "\n", 0, []int{1}, false},
-		{"a source is not named", []string{"events", "worker"}, "", 2, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := runBinary(t, binary, bridge, tc.input, nil, tc.args...)

@@ -264,7 +264,7 @@ def offer(press: Press, reader: Principal) -> ActionLink | None:
     return _built(
         name=press.name,
         label=press.label,
-        effect=spec.effect,
+        effect=spec.does(press.variant),
         url=url,
         method=method,
         capability=press.capability,
@@ -298,7 +298,6 @@ def read_now(read: ControllerSweepCommand, name: str = "read_now") -> Press:
         {key: value for key, value in given.items() if value},
         variant="all" if read.every_connection else "",
         name=name,
-        reason="Reads it again now.",
         asks=True,
     )
 
@@ -351,7 +350,6 @@ class Investigation:
 
     name: str
     label: str
-    reason: str
     direction: str = ""
     depth: int | None = None
 
@@ -360,11 +358,10 @@ class Investigation:
 INVESTIGATIONS = {
     investigation.name: investigation
     for investigation in (
-        Investigation("topology", "Map neighborhood", "What this is connected to."),
+        Investigation("topology", "Map"),
         Investigation(
             "impact",
             "Impact",
-            "What stops working if this does.",
             direction="inbound",
             depth=3,
         ),
@@ -380,7 +377,6 @@ def topology_investigation_links(node_id: str) -> tuple[ActionLink, ...]:
             investigation.name,
             investigation.label,
             topology_url(node_id, direction=investigation.direction, depth=investigation.depth),
-            reason=investigation.reason,
         )
         for investigation in INVESTIGATIONS.values()
     )
@@ -396,7 +392,7 @@ def connection_relationship_link(spec_name: str, instance_id: str) -> ActionLink
     )
     if not url:
         return None
-    return read_link("relationships", "Show links", url, reason="What it reads, reaches and changes.")
+    return read_link("relationships", "Show links", url)
 
 
 def recommend_connection_action(
