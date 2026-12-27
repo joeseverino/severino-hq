@@ -322,7 +322,17 @@ def role_spec(scratch: Path) -> RoleSpec:
                 quiet=True,
                 timeout=DOC_TIMEOUT_SECONDS,
             )
-        return entry_point(role, response)
+        if response:
+            return entry_point(role, response)
+        # ansible-doc answers an empty object for a role it cannot find, one with
+        # no spec and one whose spec it cannot read, told apart only in warnings
+        # that name the worker's own paths, so the role's own files say which.
+        home = next((at for base in (playbook_dir, project_dir) if (at := base / "roles" / role).is_dir()), None)
+        if home is None:
+            raise Refused("NoArgumentSpec", f"Role {role} is missing. Add it at roles/{role}/ in the repository.")
+        if any(home.glob("meta/argument_specs.*")):
+            raise Refused("NoArgumentSpec", f"Ansible can't read the argument spec of role {role}.")
+        return None
 
     return read
 
@@ -357,16 +367,9 @@ def modules(scratch: Path) -> Modules:
 
 def entry_point(role: str, response: Any) -> Mapping[str, Any] | None:
     """The ``main`` entry point of ``role`` in what ``ansible-doc -t role -j``
-    answered, or None when the role declares no argument spec.
+    answered, or None when the role declares no argument spec there."""
 
-    ansible-doc answers an empty object for a role it cannot find, and says
-    why only in warnings that name the worker's own paths, so those are not
-    repeated.
-    """
-
-    if not isinstance(response, Mapping) or not response:
-        raise Refused("NoArgumentSpec", f"Role {role} is missing. Add it at roles/{role}/ in the repository.")
-    found = response.get(role)
+    found = response.get(role) if isinstance(response, Mapping) else None
     if not isinstance(found, Mapping):
         raise Refused("NoArgumentSpec", f"Ansible described another role in place of {role}.")
     points = found.get("entry_points")
