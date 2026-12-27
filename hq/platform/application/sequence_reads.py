@@ -27,16 +27,16 @@ from .describe import Describe, listed
 from .held_answer import HELD
 from .instance_rows import asker, by_id, named_to, newest, newest_named, open_row, rows, told, way
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, Named, ResourceSpec
-from .labels import say
+from .labels import dotted, say
 from .projection import iso, page_of, projected, projection_scope
 from .quoted import Quoted
 from .record_errors import RecordNotFound
 from .resources import BoundedQuery, HeldText
 from .security import Capability, Principal
-from .sequence_steps import Sequence, Step
+from .sequence_steps import PERSON, Sequence, Step
 from .sequences import SequenceSpec, declared, named
 from .tone import Toned
-from .ui import ended
+from .ui import ended, unended
 from .work_runs import NEEDS_YOU
 lazy from .capabilities import command_spec
 lazy from .dashboard import readable_queue
@@ -170,6 +170,13 @@ class InstanceItem(TypedDict):
     state_label: Annotated[str, Describe("`state` as its row says it, an open one's by the step it stands at.")]
     tone: Annotated[str, Describe("The tone `state_label` is drawn in.")]
     step: Annotated[str, Describe("The step it stands at, or stopped at; empty once every step is done.")]
+    said: Annotated[
+        str,
+        Describe(
+            "What that step says, such as where it failed and why, or what the last one changed; its name "
+            "first where `state_label` leaves which it is unsaid. Empty for nothing."
+        ),
+    ]
     asked_by: Annotated[str, Describe("Who first asked in it; empty where HQ alone has.")]
     opened_at: AskedAt
     ended_at: Annotated[str | None, Describe("When it ended; null while it is open.")]
@@ -192,6 +199,19 @@ def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | N
     return ApprovalState.PENDING if yours is not None and (yours.held or approves) else JobState.QUEUED
 
 
+def _line(way: Sequence, word: Toned) -> str:
+    """The one line a row says beside how it stands, ``word``: what the step
+    it stands at says, else the last that said anything. That step is named
+    where several could stand there and an approval's own word is not its state."""
+
+    step = way.at or next((each for each in reversed(way.steps) if each.detail), None)
+    if step is None:
+        return ""
+    several = sum(each.by != PERSON for each in way.steps) > 1
+    unsaid = way.at is not None and several and not isinstance(word, ApprovalState)
+    return str(dotted(step.title if unsaid else "", unended(step.detail)))
+
+
 def _item(row: WorkflowInstance, reader: Principal) -> InstanceItem:
     spec = named(row.workflow)
     if spec is None or (said := way(spec, row, reader)) is None:
@@ -205,6 +225,7 @@ def _item(row: WorkflowInstance, reader: Principal) -> InstanceItem:
         "state_label": str(word.label),
         "tone": str(word.tone),
         "step": said.at.title if said.at is not None else "",
+        "said": Quoted(_line(said, word)),
         "asked_by": asker(row, reader),
         "opened_at": iso(row.opened_at) or "",
         "ended_at": iso(row.ended_at),

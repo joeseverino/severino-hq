@@ -22,7 +22,7 @@ from .automation_runs import manifest_of, playbook_named
 from .freshness import FIRST_SEEN
 from .instance_rows import recent_rows, steps_said
 from .integration_specs import Offer, capability_fields
-from .projection import projected
+from .projection import projected, read_once
 from .readings import stored
 from .security import Principal, cli_principal
 from .sequence_steps import INSTANCE, PERSON
@@ -76,7 +76,7 @@ def _settled(way: FindingRun) -> Read | None:
     ended = way.run.completed_at
     if standing(way.run).state != DONE or ended is None:
         return Read(Standing(IDLE))
-    look = stored(FIRST_SEEN)
+    look = read_once("finding_flow.look", lambda: stored(FIRST_SEEN))
     if look is None or look.observed_at < ended:
         return Read(Standing(RUNNING, since=ended, word="Reading again"))
     if way.key not in (look.value or {}):

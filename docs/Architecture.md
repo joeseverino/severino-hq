@@ -1306,7 +1306,7 @@ Three verbs exist beyond reconciliation:
 | Verb | What it does | Why |
 |---|---|---|
 | **Delete** | removes the record at the provider, and only then lets HQ forget its declaration | dropping the row alone would abandon the record |
-| **Rename** | works where the provider keeps an id of its own, which the contract carries as last seen | without one another name is another record, so the kind holds that field fixed (`fixed_fields`) |
+| **Rename** | works where the provider keeps an id of its own, which the contract carries as last seen | without one another name is another record, so the kind holds that field fixed (`fixed_fields`), and an edit that would change its identity another way (an internal name's IPv4 answer made IPv6) is refused the same |
 | **Adopt** | writes a record the provider holds into a new declaration with its live settings | the first reconciliation after adopting changes nothing |
 
 Two surfaces read those declarations and store nothing:
@@ -2465,9 +2465,16 @@ Its update is its repository's: any change under `compose/<app>/` is that
 app's change, a Dockerfile or a lock file moving no image
 (`github_compose.go`'s `appChanges`), so an open pull request that changes
 what it is built from is Approve, and what it brings is never called clean,
-since no scan reads a build's inputs. Once merged, it is Apply while its
-directory was changed by a commit of the record's `history` since the revision its
-machine last released it at (`app_releases.commits_since`). That revision is
+since no scan reads a build's inputs. Once merged, it is Apply as any app's is.
+
+An app whose default branch moves no pin is Apply while a file its release reads
+differs between the head and the revision its machine last released it at
+(`app_releases.brought_by`): a file of its folder, less its Markdown and what the
+`paths` of a setup take, which that setup applies. The two are compared by the
+files their scans hold, so it waits for the head's scan and reads GitHub no more
+than before. No version moves, so it reads "Settings changed" (`Move.said`), its
+card lists the commits and the files, and it answers no advisory of the image. What a release under way applies
+already raises nothing (`app_release_runs.under_way`). The revision is
 the `revision` of the newest run on the machine, however it ended, whose
 `apps.pull` reading has every service of the app with `result` "ok"
 (`app_release_runs.applied_at`).

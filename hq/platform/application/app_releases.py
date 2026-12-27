@@ -2,7 +2,7 @@
 the commits a release at a revision applies to the apps that pull names: each
 moves to the revision, whether or not its pin does."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
@@ -11,12 +11,15 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from .run_readings import Stated, StatedKind
 from .tone import Tone
 lazy from .absence import NoneHeld, Unreadable
-lazy from .images import ImageRef
+lazy from .automation_manifest import selects
+lazy from .images import ImageRef, version
 lazy from .labels import capfirst, dotted, short_commit
+lazy from .projection import read_once
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.observations.github import MainCommit
 
+    from .containers.running import Container
     from .github_estate import Repository
     from .run_reads import StatedReading
 
@@ -214,6 +217,121 @@ def commits_since(repository: Repository, applied: str, revision: str) -> tuple[
 
     new = held_by(revision) - held_by(applied)
     return tuple(each for sha, each in history.items() if sha in new)
+
+
+# The names Compose looks for by itself, its own first choice leading
+# (https://docs.docker.com/compose/intro/compose-application-model/#the-compose-file).
+_DEFAULT_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
+
+
+def tail(path: str) -> str:
+    """A Compose file as its app's directory and its name, ``<app>/<file>``:
+    where a repository's path and a machine's meet. Every name Compose looks
+    for by itself is one, since a machine keeps the old one until its app's
+    next release."""
+
+    *folder, name = path.rsplit("/", 2)[-2:]
+    return "/".join((*folder, _DEFAULT_FILES[0] if name in _DEFAULT_FILES else name))
+
+
+def app_in(path: str) -> str:
+    return tail(path).partition("/")[0]
+
+
+def first_step[T](item: Container, moves: Iterable[T], target: Callable[[T], ImageRef | None]) -> T | None:
+    """Of the moves offered ``item`` (a pull request's pin, the default
+    branch's, a branch Renovate's run left), the one to the lowest version
+    (``images.version``) it does not run yet, which its card offers:
+    Renovate keeps a pin's major release on a branch of its own beside the
+    smaller step, and the major is offered once the smaller one runs. A move
+    to what it runs is applied, whatever a reading of GitHub or Renovate's
+    report still names; one that names no image (a rebuild) stands."""
+
+    left = [(image, move) for move in moves if (image := target(move)) is None or not _runs(item, image)]
+    return min(left, key=lambda each: version(each[0].tag if each[0] else ""))[1] if left else None
+
+
+def _runs(item: Container, image: ImageRef) -> bool:
+    """Whether ``item`` runs ``image``."""
+
+    return same_release(image, item.standing.tag, item.standing.digest)
+
+
+def same_release(image: ImageRef, tag: str, digest: str) -> bool:
+    """Whether ``image`` names the release ``tag`` and ``digest`` do: its tag,
+    and its digest where both name one."""
+
+    return image.tag == tag and not (image.digest and digest and image.digest != digest)
+
+
+def at_head(repository: Repository, tails: set[str], service: str) -> Iterator[ImageRef]:
+    """The images the default branch's head pins in the Compose files
+    ``tails``, for ``service`` where both say one, in the order it declares them."""
+
+    pins = _head_pins(repository)
+    for _at, pinned_service, pinned in sorted(
+        (each for path in tails for each in pins.get(path, ())), key=lambda each: each[0]
+    ):
+        if not (service and pinned_service and pinned_service != service):
+            yield pinned
+
+
+def _head_pins(repository: Repository) -> dict[str, list[tuple[int, str, ImageRef]]]:
+    """The images the default branch's head pins, by their Compose file's
+    tail, each with its place among them and its service: parsed once per
+    repository in a projection, however many containers ask of it."""
+
+    def index() -> dict[str, list[tuple[int, str, ImageRef]]]:
+        found: dict[str, list[tuple[int, str, ImageRef]]] = {}
+        for at, each in enumerate(repository.compose_images or ()):
+            if (pinned := ImageRef.parse(str(each.get("image") or ""))) is not None:
+                found.setdefault(tail(str(each.get("path") or "")), []).append(
+                    (at, str(each.get("service") or ""), pinned)
+                )
+        return found
+
+    return read_once(f"app_updates.head_pins:{repository.name}", index)
+
+
+def files_read(
+    folder: str, before: Mapping[str, str] | None, after: Mapping[str, str] | None, setups: Iterable[tuple[str, ...]]
+) -> tuple[str, ...] | None:
+    """The files of an app's ``folder`` that a release of it reads and that
+    differ between two commits, each commit's by their object ids: not its
+    Markdown, nor what a setup's paths take (``setups``), which that setup
+    applies. None where HQ holds no scan of one."""
+
+    if before is None or after is None:
+        return None
+    changed = (path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+    own = (path for path in changed if path.startswith(folder) and not path.endswith(".md"))
+    return tuple(sorted(path for path in own if not any(selects(paths, path) for paths in setups)))
+
+
+@dataclass(frozen=True, slots=True)
+class Brought:
+    """What a default branch brings an app beside its pins: the newest commit
+    that changed a file its release reads, and each such file."""
+
+    commit: str = ""
+    files: tuple[str, ...] = ()
+
+
+def brought_by(
+    repository: Repository, app: str, applied: str, reads: Callable[[str, str], tuple[str, ...] | None]
+) -> Brought:
+    """What ``repository``'s newest commit brings ``app`` since ``applied``,
+    by the files its release ``reads`` that differ between two commits:
+    nothing where no release of it is read, or no scan of either end."""
+
+    head = repository.history[0]["sha"] if repository.history else ""
+    found = [each for each in commits_since(repository, applied, head) if app in each.get("apps", ())]
+    files = reads(applied, head) if applied and found else None
+    if not files:
+        return Brought()
+    # A commit whose scan, or its parent's, HQ lacks may have changed one.
+    changed = (each["sha"] for each in found if reads(next(iter(each.get("parents", ())), ""), each["sha"]) != ())
+    return Brought(next(changed, found[0]["sha"]), files)
 
 
 # What a release does to the apps' directories, by the label a fact says it under.

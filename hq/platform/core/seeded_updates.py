@@ -190,6 +190,12 @@ def ahead_of_setup(owner: AbstractBaseUser) -> None:
     automation.asks_to_approve(work.app_update(name), automation.SOURCE_REPOSITORY)
 
 
+def settings_changed(owner: AbstractBaseUser) -> None:
+    """An app behind by a setting of its Compose file alone (``automation.setting_changed``)."""
+
+    example_estate.automation.setting_changed(web_principal(owner))
+
+
 def checks_failed(*, refused: bool = False) -> Callable[[Any], None]:
     def seed(owner: AbstractBaseUser) -> None:
         updates(owner)

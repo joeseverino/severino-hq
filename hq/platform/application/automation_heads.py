@@ -12,8 +12,11 @@ read from the runs filed under the playbook's record: docs/Architecture.md,
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from functools import cached_property
+from functools import cached_property, reduce
+from operator import or_
 from typing import Any
+
+from django.db.models import Q
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
@@ -29,6 +32,7 @@ from .automation_runs import APPLY as APPLY_PRESS
 from .automation_sources import commits_between, source_head, subject_of, waiting_changes
 from .findings.steps import Do, Yours
 from .host_recap import Changes, InSync, NotTold
+from .instance_rows import did_again
 from .labels import say
 from .projection import projected, read_once
 from .quoted import Quoted
@@ -54,6 +58,7 @@ lazy from .automation_verdict import OUTDATED, outdated, told
 lazy from .github_estate import repositories
 lazy from .instance_rows import Carried, Weighed, handed, refusal, replacing
 lazy from .instances import flow_of
+lazy from .problems import grouped
 lazy from .work_runs import run_url, standings
 
 # HQ's own ask for the previews of a new head.
@@ -339,18 +344,35 @@ def commits_applied(
     given ``in_sync``, since a preview last found nothing to change there;
     given ``before``, by what had succeeded then."""
 
-    ran = OperationRequest.objects.filter(
-        resource__key=resource_key(manifest.id), state=OperationRequest.State.SUCCEEDED
-    ).order_by("-created_at")
-    if before is not None:
-        ran = ran.filter(created_at__lt=before)
-    settled = (
-        run.input["parameters"]
-        for run in (ran if in_sync else ran.exclude(input__has_key=CHECK))[:HISTORY_KEPT].iterator(chunk_size=10)
-        if set(hosts) <= set(run.input["hosts"]) and (CHECK not in run.input or isinstance(told(run), InSync))
-    )
-    since = str(next(settled, dict[str, Any]()).get(REVISION, ""))
+    key = resource_key(manifest.id)
+    if in_sync:
+        ran = OperationRequest.objects.filter(resource__key=key, state=OperationRequest.State.SUCCEEDED)
+        settled = (
+            run.input
+            for run in ran.order_by("-created_at")[:HISTORY_KEPT].iterator(chunk_size=10)
+            if set(hosts) <= set(run.input["hosts"]) and (CHECK not in run.input or isinstance(told(run), InSync))
+        )
+    else:
+        settled = (
+            asked
+            for at, asked in _applied().get(key, ())
+            if (before is None or at < before) and set(hosts) <= set(asked["hosts"])
+        )
+    since = next((str(asked["parameters"].get(REVISION, "")) for asked in settled), "")
     return commits_between((since,), revision)
+
+
+@projected
+def _applied() -> Mapping[str, tuple[tuple[datetime, dict[str, Any]], ...]]:
+    """When each run that applied a playbook that previews each head was
+    asked, and with what, the newest ``HISTORY_KEPT`` of each first, by its
+    record's key: one read for every head a page says the commits of."""
+
+    keys = [resource_key(each.id) for each in operation_registry().values() if each.previews_head]
+    ran = OperationRequest.objects.filter(state=OperationRequest.State.SUCCEEDED).exclude(input__has_key=CHECK)
+    newest = [ran.filter(resource__key=key).order_by("-created_at").values("pk")[:HISTORY_KEPT] for key in keys]
+    kept = ran.filter(reduce(or_, (Q(pk__in=each) for each in newest), Q(pk=None))).order_by("-created_at")
+    return grouped((key, (at, asked)) for key, at, asked in kept.values_list("resource__key", "created_at", "input"))
 
 
 @projected
@@ -469,6 +491,7 @@ HEAD = SequenceSpec(
     carries=_carries,
     # A head is applied once, by whichever command asked.
     needs=lambda way, _capability: way.asked[1] is None,
+    again=did_again,
     finds=WAITS,
     examples={
         # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.

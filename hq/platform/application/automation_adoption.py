@@ -47,6 +47,7 @@ from .record_errors import PolicyError, RecordNotFound
 from .records.fields import RecordId
 from .security import Capability, Principal, internal_principal
 lazy from . import agent_registry
+lazy from .app_release_runs import pulls
 lazy from .approval_review import SUMMARY
 lazy from .automation_heads import preview_heads
 lazy from .automation_runs import (
@@ -194,9 +195,12 @@ def scanned_files(revision: str) -> dict[str, str] | None:
     """Each file of ``revision`` by its object id, as its newest scan read
     it; None while HQ holds no scan of it."""
 
-    scans = SourceProposal.objects.filter(revision=revision).order_by("-pk")
-    files = scans.values_list("files", flat=True).first()
-    return None if files is None else {entry["path"]: entry["object"] for entry in files}
+    def read() -> dict[str, str] | None:
+        scans = SourceProposal.objects.filter(revision=revision).order_by("-pk")
+        files = scans.values_list("files", flat=True).first()
+        return None if files is None else {entry["path"]: entry["object"] for entry in files}
+
+    return read_once(f"automation.scanned_files:{revision}", read)
 
 
 def operation_registry(digest: str | None = None) -> Mapping[str, AdoptedProcedure]:
@@ -813,8 +817,9 @@ def reject(command: RejectProposal, *, principal: Principal, current: Decided) -
 
 def prune_proposals() -> int:
     """Delete proposals older than the routine audit window that nothing
-    still needs: never the newest, the one adopted now or one a playbook
-    was adopted from (``_bound_as``). Returns how many."""
+    still needs: never the newest, the one adopted now, one a playbook was
+    adopted from (``_bound_as``) or one a machine last released an app at,
+    which says what changed since. Returns how many."""
 
     cutoff = timezone.now() - timedelta(days=int(settings.SEVERINO_AUDIT_ROUTINE_DAYS))
     newest = SourceProposal.objects.order_by("-pk").values_list("pk", flat=True).first()
@@ -822,6 +827,7 @@ def prune_proposals() -> int:
     keep = [kept for kept in (newest, adopted) if kept is not None]
     stale = SourceProposal.objects.filter(created_at__lt=cutoff).exclude(pk__in=keep)
     stale = stale.exclude(revision__in={row.revision for row in operation_registry().values()})
+    stale = stale.exclude(revision__in=set(pulls().released.values()))
     return delete_by_rows(stale)[SourceProposal._meta.label]
 
 

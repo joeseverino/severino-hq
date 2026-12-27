@@ -574,6 +574,8 @@ RESTART = SequenceSpec(
     finds=PENDING,
     # A schedule asked for waits only while its machine waits on a restart none has scheduled.
     needs=lambda restart, _capability: restart.waiting and restart.scheduled_at is None,
+    # A later restart of its machine.
+    again=lambda failed, later: failed.key.rpartition("@")[0] == later.key.rpartition("@")[0],
     examples={
         "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
         "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),

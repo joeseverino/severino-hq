@@ -57,6 +57,7 @@ lazy from .app_release_runs import (
     release_after,
     run_input,
     still_approved,
+    under_way,
 )
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import (
@@ -64,6 +65,7 @@ lazy from .app_updates import (
     AppUpdate,
     Managed,
     app_updates,
+    brought,
     head_of,
     managed_by,
     managed_containers,
@@ -77,13 +79,12 @@ lazy from .approval_review import ChangePreview, asked_with
 lazy from .approval_subjects import Change, every_call
 lazy from .automation_heads import ahead_of_setup
 lazy from .automation_procedures import AdoptedProcedure
-lazy from .automation_runs import (
-    queue_run,
-)
+lazy from .automation_runs import queue_run
 lazy from .automation_verdict import runnable
 lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
 lazy from .containers.running import Container
+lazy from .display_words import Code
 lazy from .entity_links import Kind, declared_link, entity_link
 lazy from .findings.model import opens
 lazy from .github_estate import repository_for
@@ -179,10 +180,12 @@ FILES = "Files changed"
 # label of the other apps its pull releases.
 _INTERRUPTS = {"serves": "Interrupts serving", "resolves": "Interrupts resolving", "routes": "Interrupts routing"}
 ALSO = "Also releases"
+# The files of the apps it applies where their default branch moves no image.
+EDITS = "Edits"
 # What a setup goes on to, and the most apps it names on a machine before it counts them.
 THEN_RELEASES = "Then releases"
 _NAMED: Final = 3
-REACHES = (ALSO, *CARRIED, *_INTERRUPTS.values())
+REACHES = (ALSO, *CARRIED, EDITS, *_INTERRUPTS.values())
 
 
 def also_released(items: tuple[Container, ...]) -> tuple[Container, ...]:
@@ -204,7 +207,8 @@ def also_released(items: tuple[Container, ...]) -> tuple[Container, ...]:
 
 def releases_of(items: tuple[Container, ...]) -> dict[str, str]:
     """What ``items`` are released to, by app and any service named apart
-    from it: the image their default branch pins, else the commit it builds.
+    from it: the image their default branch pins, else the commit that changed
+    what its release reads.
     Keyed by app, since a request's title names each record of a list it holds."""
 
     return {
@@ -251,18 +255,24 @@ def reach_fact(label: str, answer: Answer) -> Fact:
         return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
     if label == THEN_RELEASES:
         return Fact(label, answer.each)
-    return Fact(label, answer.short, answer.each) if label in (APPLIES, UNDOES) else Fact(label, answer)
+    return Fact(label, answer.short, answer.each) if label in (APPLIES, UNDOES, EDITS) else Fact(label, answer)
 
 
 def releasing(items: tuple[Container, ...]) -> dict[str, Any]:
     """What a release of ``items`` at their default branch's head moves beside
-    them, as a request binds it: each other app it releases (``releases_of``)
-    and each commit it applies (``carried_by``)."""
+    them, as a request binds it: each other app it releases (``releases_of``),
+    each commit it applies (``carried_by``) and each file those that move no
+    image bring (``brought``)."""
 
     managed = managed_by(items[0]) if items else None
     hosts = sorted({normalized_hostname(item.machine.name) for item in items})
     commits = carries(hosts, head_of(managed.repository) if managed else "")
-    return {"also": releases_of(also_released(items)), "commits": commits}
+    files = sorted({path for item in items if not merged_as(item)[0] for path in brought(item).files})
+    return {
+        "also": releases_of(also_released(items)),
+        "commits": commits,
+        **({"files": files} if files else {}),
+    }
 
 
 def beside_said(items: tuple[Container, ...], bound: Mapping[str, Any]) -> str:
@@ -276,15 +286,18 @@ def beside_said(items: tuple[Container, ...], bound: Mapping[str, Any]) -> str:
     return str(dotted(also, *commits, "some commits unknown" if carried.get(UNKNOWN) else ""))
 
 
-def reached(items: tuple[Container, ...], bound: Mapping[str, Any] | None = None) -> tuple[tuple[str, Answer], ...]:
+def reached(
+    items: tuple[Container, ...], bound: Mapping[str, Any] | None = None, *, edits: Iterable[str] = ()
+) -> tuple[tuple[str, Answer], ...]:
     """What a run that applies ``items`` does beside moving them, by its label
     (``REACHES``), the one rule every place it is pressed says it by: the other
-    apps it releases and the commits it applies, as a request ``bound`` them
-    or as they stand now, and each name it interrupts while a container
-    restarts."""
+    apps it releases, the commits it applies and the files they change, as a
+    request ``bound`` them or as they stand now, beside those an open pull
+    request ``edits``, and each name it interrupts while a container restarts."""
 
     others = also_released(items)
     bound = releasing(items) if bound is None else bound
+    files = tuple(map(Code, sorted({*(bound.get("files") or ()), *edits})))
     released = [
         f"{app} {short_commit(to) if _COMMIT.fullmatch(to) or image is None else image.said}"
         for app, to in (bound.get("also") or {}).items()
@@ -293,6 +306,7 @@ def reached(items: tuple[Container, ...], bound: Mapping[str, Any] | None = None
     return (
         *(((ALSO, Answer(Quoted(get_text_list(released, "and")))),) if released else ()),
         *carried_said(bound.get("commits") or {}, items),
+        *(((EDITS, Answer(counted(len(files), "file"), each=files)),) if files else ()),
         *interrupts((*items, *others)),
     )
 
@@ -615,7 +629,7 @@ class ApplyUpdateCommand:
 
 
 def _behind(named: Mapping[str, Any]) -> tuple[Container, ...] | None:
-    """The containers of the app ``named`` that run something older than its default branch pins."""
+    """The containers of the app ``named`` that run ``behind`` its default branch."""
 
     repository = repository_for(named.get("repository", ""))
     return (merged_of(repository.name, named.get("app", "")) if repository else ()) or None
@@ -644,7 +658,7 @@ def apply_update(
     command: ApplyUpdateCommand, *, consented: Consented, current: tuple[Container, ...]
 ) -> OperationAsked:
     """Run the playbook that applies app updates at the default branch's head,
-    where a container of the app still runs a pin from before it."""
+    where a container of the app still runs ``behind`` it."""
 
     if (repeated := _at_work(current)) is not None:
         return repeated
@@ -654,6 +668,17 @@ def apply_update(
     flow = SEQUENCE.flow(row.key if row is not None else f"{command.repository}:{command.app}")
     bound = run_input(manifest, command.head_sha, hosts)
     return queue_run(manifest, bound, reason="", consented=consented, flow=flow)
+
+
+def releasing_now(item: Container) -> bool:
+    """Whether a release under way applies what ``item`` is ``behind`` by."""
+
+    if (managed := managed_by(item)) is None or (held := repository_for(managed.repository)) is None:
+        return False
+    changed = (each["sha"] for each in held.history if managed.app in each.get("apps", ()))
+    commit = merged_as(item)[1] or next(changed, "")
+    page = f"{normalized_hostname(item.machine.name)} {APPLIES} {managed.app} {held.url}/commit/{commit}"
+    return bool(commit) and page in under_way()
 
 
 def apply_merged(merge: OperationRequest) -> dict[str, str]:
@@ -707,14 +732,14 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             APPLY,
-            "Apply the release an app's default branch pins where it runs something older.",
+            "Apply an app's default branch where the app runs something from before it.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ApplyUpdateCommand,
             apply_update,
             addressed=Addressed(
                 find=_behind,
-                missing="Every container of that app runs what its default branch pins.",
+                missing="Every container of that app runs what its default branch holds.",
                 by=("repository", "app"),
             ),
             change=_applying,

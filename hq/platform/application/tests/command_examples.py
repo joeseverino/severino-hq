@@ -33,7 +33,6 @@ from hq.domains.control_plane.models import (
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.playbook_models import SourceProposal
-from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
@@ -49,7 +48,6 @@ from ..adoption import Unmanaged, unmanaged
 from ..agent_access import AgentAccessCommand, set_agents_paused
 from ..automation_adoption import operation_registry
 from ..automation_heads import HEAD as HEAD_WAY
-from ..automation_sources import propose
 from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
 from ..command_testing import ALREADY, MISSING, Broke, CommandExample
@@ -65,7 +63,7 @@ from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
 from .finding_examples.site_flow import site_server
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
-from .procedures import APP, RESTART_RUN, catalog, procedure, reported, run_payload
+from .procedures import APP, RESTART_RUN, catalog, procedure, reported, run_payload, scan_found
 from .test_app_update_approval import APP as UPDATED, HEAD
 from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
 from .test_approvals import POLICY_KEY, declare_policy
@@ -218,11 +216,7 @@ no_login = partial(mock.patch, "hq.platform.application.playbook_reach.runner_re
 def scanned() -> dict[str, int]:
     """A scan of the playbooks that found one HQ has not adopted."""
 
-    declare("example-source", OPERATION_KIND, {})
-    operation = OperationRequest.objects.create(
-        resource=ManagedResource.objects.get(key="example-source"), action=OperationRequest.Action.SCAN
-    )
-    return {"proposal": propose(operation, catalog(procedure("logs"))).pk}
+    return {"proposal": scan_found(catalog(procedure("logs"))).pk}
 
 
 def scan_of_the_adopted() -> None:

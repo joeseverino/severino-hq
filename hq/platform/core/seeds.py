@@ -753,6 +753,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-conflicted": _on_estate(seeded_updates.conflicted),
     # An app update whose release applies a commit its machine's setup has not applied.
     "app-update-ahead-of-setup": _on_estate(seeded_updates.ahead_of_setup),
+    # An app whose default branch changed a setting its release reads, and no image.
+    "app-update-settings": _on_estate(seeded_updates.settings_changed),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # An open update of the sources the built app's image is built from, checks passing.

@@ -21,10 +21,12 @@ from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
     ApprovalRequest,
     ApprovalState,
+    ManagedResource,
     OperationRequest,
     WorkflowEnd,
     WorkflowInstance,
 )
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.domains.jobs.models import JobState
 from hq.platform.core.database import ROWS, serialized
 
@@ -39,11 +41,15 @@ from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
 from .sequences import SequenceSpec, named
 from .tone import Phrase, words_and_tone
+lazy from .agent_access import client_names
 lazy from .approval_review import change_said
+lazy from .automation_manifest import REVISION_INPUT
 lazy from .automation_runs import CHECK
+lazy from .automation_verdict import told as would_change
 lazy from .derivations import as_of
 lazy from .finding_flow import said_of
 lazy from .held_answer import held_in, reads_every_hold, unread_since
+lazy from .host_recap import InSync
 lazy from .moments import as_yesterday_began
 lazy from .tables import Cell
 lazy from .work_runs import seen_state
@@ -117,18 +123,29 @@ class Said(_Stored):
 
 class Move(_Stored):
     """One thing an instance changes, from what to what: ``pin`` the image it
-    is moved to, as written, and ``url`` its release's page, "" for none."""
+    is moved to, as written, and ``url`` its release's page, "" for none.
+    ``settings`` where its files change and its image stays, between two commits."""
 
     what: str
     before: str = ""
     after: str = ""
     pin: str = ""
     url: str = ""
+    settings: bool = False
 
     @property
     def said(self) -> str:
-        """``2.16.0 to 2.17.1``, or what it moves to alone where nothing says what ran; "" where nothing names that."""
+        """What it changes, in a row's few words: its versions, or that its settings did."""
 
+        return "Settings changed" if self.settings else self.versions
+
+    @property
+    def versions(self) -> str:
+        """``2.16.0 to 2.17.1``, or what it moves to alone where nothing says
+        what ran; "" where nothing names that, or its image stays."""
+
+        if self.settings:
+            return ""
         return say(t"{Code(self.before)} to {Code(self.after)}") if self.before and self.after else Code(self.after)
 
 
@@ -308,6 +325,15 @@ def open_rows() -> Mapping[str, Mapping[str, WorkflowInstance]]:
     return found
 
 
+def beside(work: OperationRequest) -> tuple[OperationRequest, ...]:
+    """The work of every open instance of the workflow ``work`` is filed in,
+    itself among it, so what one needs is read once for all; ``work`` alone where its own is not open."""
+
+    rows = open_rows().get(work.instance.workflow, {}).values() if work.instance is not None else ()
+    every = tuple(run for row in rows for run in row.runs)
+    return every if work in every else (work,)
+
+
 # The order that puts the one standing under a key first: the open one, else the last that ended.
 _STANDING = (F("ended_at").desc(nulls_first=True), "-opened_at")
 
@@ -404,7 +430,7 @@ def asker(row: WorkflowInstance, reader: Principal) -> str:
 
     first = next(reversed(row.requests), None)
     hidden = first is not None and first.state != first.State.APPROVED and not reads(str(first.pk), reader)
-    return "" if hidden else row.asked_by
+    return "" if hidden else client_names().get(row.asked_by, row.asked_by)
 
 
 def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None = None) -> Sequence | None:
@@ -442,7 +468,7 @@ def _failures(step: Step, runs: tuple[OperationRequest, ...]) -> tuple[str, ...]
     """The runs among ``runs``, newest first, that failed at what ``step``
     does before the one it stands on: the same act on the same record."""
 
-    if step.standing.state == IDLE or step.by == PERSON:
+    if step.standing.state == IDLE or (step.by == PERSON and not step.instead):
         return ()
     ids = [str(run.pk) for run in runs]
     if step.standing.run in ids:
@@ -464,6 +490,38 @@ def does(run: OperationRequest) -> tuple[Any, ...]:
     """What ``run`` does and to what, the same for a run that tries it again."""
 
     return run.action, run.resource_id, CHECK in (run.input or {})
+
+
+def did_again(failed: WorkflowInstance, later: WorkflowInstance) -> bool:
+    """Whether work of ``later`` did what failed in ``failed``: the same act
+    on the same record, asked the same but for the commit it runs at, on every
+    machine that was to have it. Where that acts, a preview did it only if it found nothing to change."""
+
+    if (was := _failed(failed)) is None or was.resource_id is None:
+        return False
+    asked, hosts = _asked(was)
+    return any(
+        run.state == run.State.SUCCEEDED
+        and (run.action, run.resource_id, _asked(run)[0]) == (was.action, was.resource_id, asked)
+        and hosts <= _asked(run)[1]
+        and (CHECK in (was.input or {}) or CHECK not in run.input or isinstance(would_change(run), InSync))
+        for run in later.runs
+    )
+
+
+def _failed(row: WorkflowInstance) -> OperationRequest | None:
+    """The newest work of ``row`` where it ended badly, None where it did not."""
+
+    run = next(iter(row.runs), None)
+    return run if run is not None and run.completed_at and run.state != run.State.SUCCEEDED else None
+
+
+def _asked(run: OperationRequest) -> tuple[dict[str, Any], set[str]]:
+    """What ``run`` was asked with, but for the commit it runs at, and the machines it was for."""
+
+    given = run.input or {}
+    parameters = given.get("parameters") or {}
+    return {key: value for key, value in parameters.items() if key != REVISION_INPUT}, set(given.get("hosts") or ())
 
 
 def _told(step: Step, reader: Principal | None, held: ApprovalRequest | None) -> Step:
@@ -548,20 +606,70 @@ def work_ended(row: WorkflowInstance, steps: tuple[Step, ...]) -> datetime | Non
 
 
 def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
-    """End each open instance whose own steps ended, or only those ``work``
-    is filed in, keeping its title and its steps as they are said now: called where such a
-    fact arrives, never by a read. What ended is decided before anything is
-    written, and only a row still open is."""
+    """End each open instance whose own steps ended, or whose failure is
+    behind it (``_passed``), or only those of the workflow ``work`` is filed
+    in, keeping its title and its steps as they are said now: called where such a
+    fact arrives, never by a read. What was done ends first, since another's
+    failure may be behind it, and only a row still open is written."""
 
     waiting = rows().filter(ended_at=None)
     if work is not None:
-        if work.instance_id is None:
+        if work.instance is None:
             return
-        waiting = waiting.filter(pk=work.instance_id)
+        waiting = waiting.filter(workflow=work.instance.workflow)
     with projection_scope(apart=True):
-        closing = [(row, said) for row in waiting if (said := _last_said(row)) is not None]
+        stood = [
+            (row, spec, spec.live(row)) for row in waiting if (spec := named(row.workflow)) and not _waited_on(row)
+        ]
+        _close([(row, way) for row, _spec, way in stood if way.at is None])
+        passed = _passed([each for each in stood if (at := each[2].at) and at.standing.state == FAILED])
+        ends = [(row, passed.get(row.pk) or _last_said(row, spec, way)) for row, spec, way in stood if way.at]
+        _close([(row, way) for row, way in ends if way is not None])
+
+
+def _close(closing: list[tuple[WorkflowInstance, Sequence]]) -> None:
     for some in batched(closing, ROWS, strict=False):
         serialized(partial(_end, some))
+
+
+def _passed(failed: list[tuple[WorkflowInstance, SequenceSpec[Any], Sequence]]) -> dict[UUID, Sequence]:
+    """The way each of ``failed`` ends with, by its row, where its failure is
+    behind it: a later instance went through its work and ended done
+    (``SequenceSpec.again``), which it names, else the record it is a change
+    or a time through of is gone (``_gone``)."""
+
+    if not failed:
+        return {}
+    since = min(row.opened_at for row, *_ in failed)
+    workflows = {spec.name for _row, spec, _way in failed if spec.again is not None}
+    done = tuple(rows().filter(workflow__in=workflows, ended_as=WorkflowEnd.DONE, opened_at__gt=since))
+    found = {}
+    for row, spec, way in failed:
+        later = (each for each in done if each.workflow == spec.name and each.opened_at > row.opened_at)
+        by = next((each for each in later if spec.again is not None and spec.again(row, each)), None)
+        if by is not None and by.ended_at is not None:
+            found[row.pk] = _superseded(way, by.ended_at, spec.url(by))
+        elif (spec.record or spec.asks) and row.runs and _gone(row.runs[-1].resource):
+            found[row.pk] = _superseded(way, work_ended(row, way.steps) or row.opened_at)
+    return found
+
+
+def _gone(record: ManagedResource | None) -> bool:
+    """Whether the record work was queued on is no more: deleted, or dropped
+    by its source and kept as the anchor of that work alone (``ProviderSpec.retired``)."""
+
+    return record is None or ((kind := PROVIDERS.get(record.kind)) is not None and kind.retired(record))
+
+
+def _superseded(way: Sequence, when: datetime, url: str = "") -> Sequence:
+    """``way`` ended ``when`` something took its place at the step it stands
+    at, by its page ``url``, "" for none, naming the run that failed there (``Step.instead``)."""
+
+    if (at := way.at) is None:
+        return way
+    stands = Standing(FAILED, since=when, word=ApprovalState.STALE, url=url, ended=when)
+    left = replace(at, standing=stands, held="", approval="", parts=(), instead=at.standing.run)
+    return replace(way, steps=(*way.steps[: way.steps.index(at)], left))
 
 
 def replacing(row: WorkflowInstance, url: str) -> Callable[[], None] | None:
@@ -575,15 +683,12 @@ def replacing(row: WorkflowInstance, url: str) -> Callable[[], None] | None:
         if spec is None or row.ended_at is not None:
             return None
         way = spec.live(row)
-    if (at := way.at) is None:
+    if way.at is None:
         return None
     if not _stopped(way):
         if any(CHECK not in (run.input or {}) for run in row.runs):
             return None
-        now = timezone.now()
-        stands = Standing(FAILED, since=now, word=ApprovalState.STALE, url=url, ended=now)
-        left = replace(at, standing=stands, held="", approval="", parts=())
-        way = replace(way, steps=(*way.steps[: way.steps.index(at)], left))
+        way = _superseded(way, timezone.now(), url)
     elif unended(row):
         return None
     return partial(_end, [(row, way)])
@@ -609,20 +714,25 @@ def _end(closing: Iterable[tuple[WorkflowInstance, Sequence]]) -> None:
         )
 
 
-def _last_said(row: WorkflowInstance) -> Sequence | None:
-    """The way ``row`` ends with, None while it has not ended: while its
-    work has not ended or a request in it waits, a step is left, or it stands failed only
-    by a reading that may be unread (``unread_since``). One whose only request
+def _last_said(row: WorkflowInstance, spec: SequenceSpec[Any], sequence: Sequence) -> Sequence | None:
+    """The way ``row``, in which nothing waits, ends with, None while it has
+    not ended: a step is left, or it stands failed by a reading
+    (``SequenceSpec.stands_on``) that may be unread (``unread_since``), as
+    HQ's own work never is. One whose only request
     was refused, or taken back, ends at the step that asked it, whatever is unread."""
 
-    spec = named(row.workflow)
-    if spec is None or _waited_on(row):
-        return None
-    sequence = spec.live(row)
     if not row.runs and row.requests and (held := row.requests[0]).state != ApprovalRequest.State.APPROVED:
         at = next((step for step in sequence.steps if not step.done), None)
         steps = (Step(step.title, decided(held), held=str(held.pk)) if step is at else step for step in sequence.steps)
         return replace(sequence, steps=tuple(steps))
-    if not over(sequence) or (sequence.at and unread_since(row.opened_at, f"{row.key} {row.carries}")):
+    if not over(sequence):
         return None
-    return sequence
+    if (
+        sequence.at is None
+        or sequence.at.standing.own
+        or spec.stands_on is None
+        or (subject := spec.being(row)) is None
+    ):
+        return sequence
+    kinds = {age.kind for age in spec.stands_on(subject) if age is not None}
+    return None if unread_since(row.opened_at, f"{row.key} {row.carries}", kinds) else sequence

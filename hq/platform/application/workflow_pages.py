@@ -109,13 +109,16 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
 
 
 def _changes(held: Carried) -> tuple[EntityLink | str, ...]:
-    """What it moves, linked to the release it moves to, each named where it moves several, as its title names one."""
+    """Each version it moves, linked to the release it moves to and named
+    where it moves several, as its title names one."""
 
     named = len(held.moves) > 1
     return tuple(
-        declared_link(f"{each.what} {each.said}" if named else each.said, each.url) if each.url else each.said
+        declared_link(f"{each.what} {each.versions}" if named else each.versions, each.url)
+        if each.url
+        else each.versions
         for each in held.moves
-        if each.said
+        if each.versions
     )
 
 

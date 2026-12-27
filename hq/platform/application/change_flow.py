@@ -9,6 +9,7 @@ from hq.domains.control_plane.models import ApprovalRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import FAILED, IDLE, RUNNING
+from .instance_rows import did_again
 from .sequence_steps import PERSON
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec
 lazy from .approval_review import title, titled
@@ -56,6 +57,7 @@ CHANGE = SequenceSpec(
     # Work another workflow files is never filed here (``instances.file_in``).
     subject=lambda filed: filed if filed.runs or filed.held else None,
     asks=True,
+    again=did_again,
     stands_on=None,
     examples={
         "asked": Example("held-run-asked", _UPGRADE, DECISION, IDLE, DECISION, row="approve"),

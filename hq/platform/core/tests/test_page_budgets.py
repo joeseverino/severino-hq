@@ -14,6 +14,7 @@ from django.db import connection
 from django.db.models import QuerySet
 from django.test import Client, TestCase, override_settings, tag
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from hq.domains.analytics.models import RumDaily
 from hq.domains.control_plane.models import (
@@ -33,9 +34,13 @@ from hq.platform.application.derivations import counting, forget
 from hq.platform.application.findings import rules, rules_testing
 from hq.platform.application.github_estate import repositories
 from hq.platform.application.host_work import prune_audit
+from hq.platform.application.instance_rows import Carried, Move
+from hq.platform.application.instances import file_in
 from hq.platform.application.record_errors import RecordNotFound
 from hq.platform.application.resources import get_resource, list_resource, resource_registry
-from hq.platform.application.security import cli_principal, web_principal
+from hq.platform.application.security import CONTROLLER_INTERFACE, cli_principal, web_principal
+from hq.platform.application.sequence_reads import list_instances
+from hq.platform.application.sequence_steps import Flow
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs, seeds
 from hq.platform.core.bench import Seeded, seed
@@ -45,7 +50,7 @@ from hq.platform.core.database import optimize
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog, ServerError
 
-from .estate_sizes import SMALL, at_both_sizes, long_ago, steps_by
+from .estate_sizes import SMALL, assert_cost_does_not_grow, at_both_sizes, long_ago, steps_by
 
 # What only accrues, as it stands once it is done with, and how much of each is laid behind the
 # estate: enough that reading one whole, a step a row at the least, is told from what a page moves.
@@ -341,3 +346,47 @@ class ListedPageTests(TestCase):
             with closing(page_costs.as_operator(page_costs.listed_pages())) as walked:
                 found = [_repeated(client, [url]) for url, client in walked]
         self.assertEqual([each for each in found if each], [])
+
+    def test_runs_costs_the_same_however_many_workflows_are_open(self):
+        """What an open row says is read live: a head's commits, an update's work and who
+        asked it, a fix's last look. The search reads what each is called too."""
+
+        with throwaway_media(), seeds.built("head-untold"):
+            assert_cost_does_not_grow(
+                self,
+                sizes=(8, 26),
+                arrange=_open_to,
+                draw=lambda _size: [
+                    list_instances(principal=cli_principal(), query=query, limit=100)["items"] for query in ("", "a")
+                ],
+                rows=lambda found: sum(item["state"] == "open" for item in found[0]),
+            )
+
+
+def _open_to(size: int) -> None:
+    """Workflows filed until ``size`` are open: heads with a run that waits, updates whose
+    apply failed, and fixes whose finding is yet to be read again."""
+
+    head = WorkflowInstance.objects.filter(workflow="head_apply", ended_at=None)[0]
+    preview = head.operations.latest("created_at")
+    for index in range(WorkflowInstance.objects.filter(ended_at=None).count(), size):
+        flow, state = (
+            (Flow("head_apply", f"{preview.resource.key}@{index:040x}"), "queued"),
+            (Flow("app_update", f"example/homelab#{index}", _MOVES), "failed"),
+            (Flow("finding_run", f"finding:example:machine:{index}"), "succeeded"),
+        )[index % 3]
+        work = OperationRequest.objects.create(
+            resource=preview.resource,
+            action="run",
+            input=preview.input if state == "queued" else {"hosts": [], "parameters": {}},
+            state=state,
+            requested_actor="controller",
+            requested_interface=CONTROLLER_INTERFACE,
+            idempotency_key=f"example-open-{index}",
+            traceparent=f"00-{index:032x}-{index:016x}-01",
+            completed_at=None if state == "queued" else timezone.now(),
+        )
+        file_in(work, flow)
+
+
+_MOVES = Carried(names={"repository": "example/homelab"}, moves=(Move(what="example"),))

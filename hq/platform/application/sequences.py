@@ -367,6 +367,10 @@ class SequenceSpec[Subject]:
     # Whether a subject still needs the capability a request held as its press asks, where
     # that ends before it does (a restart whose flag went); None while it stands.
     needs: Callable[[Subject, str], bool] | None = None
+    # Whether the second instance, which ended done, went through the work of
+    # the first again, opened before it under another key. None where work is
+    # tried again under its own key, whose one open instance takes it.
+    again: Callable[[WorkflowInstance, WorkflowInstance], bool] | None = None
     # What speaks of a step that failed and declares no finding of its own,
     # which a workflow of a record declares so that no failure goes unsaid.
     finds: Found | None = None

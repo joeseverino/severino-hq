@@ -455,12 +455,12 @@ def _held(operation: OperationRequest, seen: JobState) -> str:
     return read_once("work_runs.held", lambda: held(OperationRequest.objects.all())).get(str(operation.pk), "")
 
 
-def run_rows(operations: Iterable[OperationRequest]) -> list[WorkRun]:
+def run_rows(operations: Iterable[OperationRequest], who: Mapping[str, Attribution] | None = None) -> list[WorkRun]:
     """Operations as the row every list of work draws, built from what the
-    caller read, who asked for each read in one query."""
+    caller read, who asked for each as ``who`` says, else read in one query."""
 
     found = list(operations)
-    return _built(found, asked_by(OperationRequest, found))
+    return _built(found, asked_by(OperationRequest, found) if who is None else who)
 
 
 def standings(operations: Iterable[OperationRequest], now: datetime | None = None) -> list[Standing]:

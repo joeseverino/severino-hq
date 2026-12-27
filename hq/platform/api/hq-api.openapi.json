@@ -1652,6 +1652,7 @@
               "state_label",
               "tone",
               "step",
+              "said",
               "asked_by",
               "opened_at",
               "ended_at",
@@ -21253,6 +21254,10 @@
           "opened_at": {
             "$ref": "#/components/schemas/AskedAt"
           },
+          "said": {
+            "description": "What that step says, such as where it failed and why, or what the last one changed; its name first where `state_label` leaves which it is unsaid. Empty for nothing.",
+            "type": "string"
+          },
           "state": {
             "description": "`open`, or how it ended: `done`, `failed`, `lost`, `cancelled` or `superseded`.",
             "type": "string"
@@ -21285,6 +21290,7 @@
           "state_label",
           "tone",
           "step",
+          "said",
           "asked_by",
           "opened_at",
           "ended_at",
@@ -21360,6 +21366,9 @@
           },
           "opened_at": {
             "$ref": "#/components/schemas/AskedAt"
+          },
+          "said": {
+            "$ref": "#/components/schemas/InstanceItem/properties/said"
           },
           "state": {
             "$ref": "#/components/schemas/InstanceItem/properties/state"
@@ -39613,7 +39622,7 @@
     },
     "/api/v2/capabilities/app_update.apply/": {
       "post": {
-        "description": "Apply the release an app's default branch pins where it runs something older.",
+        "description": "Apply an app's default branch where the app runs something from before it.",
         "operationId": "appUpdateApplyV2",
         "parameters": [
           {

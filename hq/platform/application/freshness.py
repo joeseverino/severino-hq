@@ -330,6 +330,8 @@ class Freshness:
     unanswered: bool = False
     # What reads its kind, which a reading never taken names.
     by: str = "HQ"
+    # The kind it is a reading of, "" where nothing asks.
+    kind: str = ""
 
     @property
     def every(self) -> timedelta:
@@ -420,14 +422,14 @@ def freshness(
     found = cadence(kind)
     unanswered = found.on_open and asked_at is not None and reached(asked_at + found.stale_after)
     if observed_at is None:
-        return Freshness(NEVER, None, found, unanswered=unanswered, by=reader(kind))
+        return Freshness(NEVER, None, found, unanswered=unanswered, by=reader(kind), kind=kind)
     if (failed or unanswered) if found.on_open else reached(observed_at + found.stale_after):
         state = STALE
     elif reached(observed_at + found.every):
         state = DUE
     else:
         state = CURRENT
-    return Freshness(state, observed_at, found, unanswered=unanswered, by=reader(kind))
+    return Freshness(state, observed_at, found, unanswered=unanswered, by=reader(kind), kind=kind)
 
 
 def record_age(resource: ManagedResource) -> Freshness:

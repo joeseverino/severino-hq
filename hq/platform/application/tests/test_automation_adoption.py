@@ -463,18 +463,23 @@ class StaleRunTests(AdoptionTestCase):
 
 
 class RetentionTests(AdoptionTestCase):
-    def test_old_proposals_go_past_the_routine_window_but_the_newest_and_the_adopted_stay(self):
+    def test_old_proposals_go_past_the_routine_window_but_the_newest_the_adopted_and_the_released_stay(self):
         from hq.domains.control_plane.playbook_models import SourceProposal
 
+        from ..app_releases import Pulls
         from ..automation_adoption import prune_proposals
 
         adopted = self.proposed(catalog(procedure("check")))
         self.adopt(adopted)
         old = self.proposed(catalog(procedure("other"), revision=SECOND))
+        released = self.proposed(catalog(procedure("other"), revision="4" * 40))
         newest = self.proposed(catalog(procedure("check"), revision="3" * 40))
         SourceProposal.objects.update(created_at=timezone.now() - timedelta(days=400))
 
-        prune_proposals()
+        # What changed since a machine last released an app is read against the scan of that commit.
+        pulls = Pulls(released={("example-box", "app"): "4" * 40})
+        with patch("hq.platform.application.automation_adoption.pulls", return_value=pulls):
+            prune_proposals()
 
-        self.assertEqual(set(SourceProposal.objects.values_list("pk", flat=True)), {adopted, newest})
+        self.assertEqual(set(SourceProposal.objects.values_list("pk", flat=True)), {adopted, released, newest})
         self.assertNotIn(old, SourceProposal.objects.values_list("pk", flat=True))
