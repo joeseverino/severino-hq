@@ -111,7 +111,7 @@ def _observed(nodes, edges, estate: _Estate) -> None:
     """Each estate node's newest reading, record or declaration observation."""
 
     for edge in edges.values():
-        if edge.kind == "served_through" and edge.target in nodes:
+        if edge.kind in {"served_through", "runs_in"} and edge.target in nodes:
             estate.saw(edge.source, nodes[edge.target].observed_at)
     for node_id, stamps in estate.seen.items():
         node = nodes.get(node_id)
@@ -199,7 +199,7 @@ def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
             ),
             status=service.base_health.tone,
             status_label=service.base_health.label,
-            answers=service.base_health.answers,
+            serves_site=service.path.serves_site,
             detail=service.faults[0] if service.faults else "",
             url=service.url,
             kind_key="service",
@@ -219,7 +219,8 @@ def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
         )
         for claim in service.declared_claims:
             if Kind.RESOURCE.of(claim.resource_key) in nodes:
-                relation = edge_between(node_id, Kind.RESOURCE.of(claim.resource_key), "served_through")
+                by = "runs_in" if claim.kind == CONTAINER_KIND else "served_through"
+                relation = edge_between(node_id, Kind.RESOURCE.of(claim.resource_key), by)
                 edges[relation.id] = relation
         machine = machine_node(service.answers.machine)
         if machine:

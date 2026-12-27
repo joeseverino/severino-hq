@@ -19,6 +19,7 @@ from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
 from hq.platform.application.naming import name_context
 from hq.platform.application.page_body import Form
 from hq.platform.application.page_reads import here
+from hq.platform.application.page_relations import press_trail
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.provider_forms import (
     ResourceIdentityForm,
@@ -27,7 +28,7 @@ from hq.platform.application.provider_forms import (
 from hq.platform.application.references import Kind
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next
+from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.short_lists import short_list
 from hq.platform.application.site_flow import site_presses
 from hq.platform.application.site_servers import NAME_KIND, server_of
@@ -181,6 +182,11 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
     def get_page_title(self):
         held = self.resource
         return f"Edit {record_name(held.kind, held.spec, held.key)}" if held else self.verb
+
+    @override
+    def get_page_trail(self):
+        held = self.resource
+        return press_trail(held, principal=web_principal(self.request.user)) if held else ()
 
     @override
     def get_page_actions(self):

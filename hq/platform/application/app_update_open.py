@@ -294,7 +294,7 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented, current: _F
     # The update its pull request will be, found again by its branch, and the finding
     # its check raises, whichever page it was pressed on.
     names = {"repository": repository, "branch": branch}
-    carries = Carried(names=names, moves=(Move(what=app),), on=acted_on((item,)))
+    carries = Carried(names=names, moves=(Move(what=app, settings=True),), on=acted_on((item,)))
     rule = next(each.raised_by for each in STANDARD if each.id == command.check)
     finding = matter_key(rule, machine_node(item.machine.name), item.running.name) if rule else ""
     flow = SEQUENCE.flow(f"{repository}@{branch}", carries, finding, {**applies, "path": spec["path"]})

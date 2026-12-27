@@ -8,6 +8,7 @@ update's identity."""
 
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
@@ -46,9 +47,9 @@ from .facts import snapshots_of
 from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
 from .github_estate import check_state, check_step, repository_for
-from .instance_rows import Carried, Move, Place, Said, Weighed, carried, refusal
+from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, refusal
 from .labels import capfirst, dotted, lower_first, say
-from .projection import projected
+from .projection import projected, read_once
 from .quoted import Quoted
 from .routes import reverse
 from .sequence_steps import PERSON, Step
@@ -131,9 +132,13 @@ def _of(row: WorkflowInstance, head: str, *, listed: bool) -> _Asked:
     runs = (each for each in asked if each.action == "run")
     apply = next((each for each in runs if not merge or each.created_at >= merge.created_at), None)
     proposal = next((each for each in asked if each.action == "propose"), None)
-    found = [each.pk for each in (merge, apply, proposal) if each is not None]
-    rows = run_rows(OperationRequest.objects.filter(pk__in=found).select_related("resource", "lease")) if found else []
-    approver = asked_by(OperationRequest, (merge,)).get(str(merge.pk)) if merge is not None else None
+    found = [each for each in (merge, apply, proposal) if each is not None]
+    if not found:
+        return _Asked()
+    every = dict.fromkeys((*beside(found[0]), *found))
+    who = read_once(f"app_update_flow.askers.{next(iter(every)).pk}", partial(asked_by, OperationRequest, every))
+    rows = run_rows(found, who)
+    approver = who.get(str(merge.pk)) if merge is not None else None
     return _Asked(merge, apply, proposal, {row.id: row for row in rows}, approver.named if approver else "")
 
 
@@ -376,10 +381,11 @@ def _health(state: UpdateState) -> Read | None:
     released = [item for item in read if not state.behind(item)]
     if not released:
         return WAITING
-    read_at = max(item.running.observed_at for item in read)
+    read_at = max(at for item in read if (at := item.running.observed_at))
     seen = [(item, item.running.seen) for item in released]
-    said = [(item, each.check if each.state.running else each.state) for item, each in seen]
-    said = [(item, word) for item, word in said if word is not None]
+    said = [
+        (item, word) for item, each in seen if (word := each.check if each.state.running else each.state) is not None
+    ]
     if not said:
         return Read(replace(NO_CHECK, ended=read_at))
     parts = tuple(
@@ -481,7 +487,14 @@ def moves_of(state: UpdateState) -> tuple[Move, ...]:
     if (update := state.update) is not None:
         head = (made_in(state.row) if state.row is not None else "") or update.head
         return tuple(
-            move_of(each.containers[0] if each.containers else None, each.app, target, head, _released(each))
+            move_of(
+                each.containers[0] if each.containers else None,
+                each.app,
+                target,
+                head,
+                _released(each),
+                settings=each.settings,
+            )
             for each in _scope(state).pulls
             for target in each.targets or ("",)
         )
@@ -490,7 +503,10 @@ def moves_of(state: UpdateState) -> tuple[Move, ...]:
     if (managed := state.managed) is None or state.kind != UpdateKind.MERGED:
         return (state.move,)
     pins = {merged_as(item)[0]: item for item in _scope(state).items}
-    return tuple(move_of(item, managed.app, pin, head_of(managed.repository)) for pin, item in pins.items())
+    head = head_of(managed.repository)
+    return tuple(
+        move_of(item, managed.app, pin, head, settings=not pin and state.settings) for pin, item in pins.items()
+    )
 
 
 def _released(update: AppUpdate) -> str:
@@ -500,13 +516,14 @@ def _released(update: AppUpdate) -> str:
     return next((plan.release.url for plan in plans if plan.release), "")
 
 
-def _weighed(scope: _Scope) -> tuple[Weighed, ...]:
+def _weighed(state: UpdateState) -> tuple[Weighed, ...]:
     """What its reader weighs before they approve it, each once: what it
     fixes and brings, the data it may rewrite and what checks it afterwards."""
 
+    scope = _scope(state)
     plans: dict[str, Plan] = {}
     for item in scope.items:
-        plan, managed = plan_for(item), managed_by(item)
+        plan, managed = None if state.settings else plan_for(item), managed_by(item)
         if plan is not None and managed is not None:
             plans.setdefault(managed.app, plan)
     fixes = {each.app: each.fixes_said for each in scope.pulls} or {app: plan.fixes_said for app, plan in plans.items()}
@@ -517,7 +534,10 @@ def _weighed(scope: _Scope) -> tuple[Weighed, ...]:
         ("Data", {app: plan.data_said for app, plan in plans.items()}),
         ("Checks after", {app: plan.verified_said for app, plan in plans.items()}),
     )
-    weighed = (*((label, _together(answers)) for label, answers in found if answers), *reached(scope.items))
+    # A pull request that moves no version is said by the files it edits.
+    edits = {path for each in scope.pulls if each.settings for path in each.files or ()}
+    known = ((label, _together(answers)) for label, answers in found if answers)
+    weighed = (*known, *reached(scope.items, edits=edits))
     return tuple(Weighed.of(label, answer) for label, answer in weighed)
 
 
@@ -543,13 +563,13 @@ def _carries(state: UpdateState) -> Carried | None:
     if update is None and state.row is not None:
         held = carried(state.row)
         kept = [each for each in held.weighed if each.label not in REACHES]
-        now = [each for each in _weighed(scope) if each.label in REACHES] if state.row.ended_at is None else ()
+        now = [each for each in _weighed(state) if each.label in REACHES] if state.row.ended_at is None else ()
         return held.model_copy(update={"moves": moves_of(state), "weighed": (*kept, *now)})
     if update is None:
         assert state.managed is not None  # noqa: S101 - an update with no pull request moved is in a repository HQ manages
         commit = next((made for _pin, made in map(merged_as, scope.items) if made), "")
         names = {"repository": state.managed.repository, "commit": commit}
-        return Carried(names=names, moves=moves_of(state), on=acted_on(scope.items), weighed=_weighed(scope))
+        return Carried(names=names, moves=moves_of(state), on=acted_on(scope.items), weighed=_weighed(state))
     return Carried(
         names={
             "repository": update.repository,
@@ -557,11 +577,20 @@ def _carries(state: UpdateState) -> Carried | None:
             "branch": update.branch,
         },
         moves=moves_of(state),
-        weighed=_weighed(scope),
+        weighed=_weighed(state),
         on=acted_on(scope.items),
         # The steps an approval is given on, each as it stands.
         steps=tuple(Said.of(step) for spec in (PULL_REQUEST, CHECKS) if (step := spec.of(state)) is not None),
     )
+
+
+def _again(failed: WorkflowInstance, later: WorkflowInstance) -> bool:
+    """Whether ``later`` moved each app ``failed`` was to, in its repository."""
+
+    was, since = carried(failed), carried(later)
+    apps = {move.what for move in was.moves}
+    same = was.names.get("repository") == since.names.get("repository")
+    return same and bool(apps) and apps <= {move.what for move in since.moves}
 
 
 def acted_on(items: Iterable[Container]) -> tuple[Place, ...]:
@@ -617,6 +646,7 @@ UPDATE = SequenceSpec(
     carries=_carries,
     # An approval asked for waits only while the update still offers that press.
     needs=lambda state, capability: state.action is not None and state.action.capability == capability,
+    again=_again,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST, row="run"),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING, row="waiting"),
@@ -668,6 +698,8 @@ UPDATE = SequenceSpec(
         "applying-built": Example("update-built-applying", _SOURCE, APPLY, RUNNING, row="waiting"),
         "applied-built": Example("update-built-applied", _SOURCE, row="yours"),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY, row="run"),
+        # Its default branch changed a setting its release reads, and no image.
+        "settings": Example("app-update-settings", "example/playbooks:jellyfin", APPLY, IDLE, APPLY, row="approve"),
         # No playbook that applies updates is adopted, so its apply is held back saying so.
         "merged-unadopted": Example("standard", _MERGED, APPLY, IDLE, APPLY, row="yours"),
         # Another playbook releases it on its machine, so its apply is held back saying so.

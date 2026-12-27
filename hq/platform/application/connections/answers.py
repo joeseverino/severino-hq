@@ -105,16 +105,6 @@ class PolicyRulePart(TypedDict):
     destinations: Annotated[list[WrittenName], Describe("Each of its destinations, with the machine it stands for.")]
 
 
-class GrantPortPart(TypedDict):
-    entry: Annotated[str, Describe("A port entry, as the grant writes it.")]
-    name: Annotated[str, Describe("What the port is for, such as `HTTPS`; empty when not known.")]
-
-
-@with_config(ConfigDict(extra="allow"))
-class PolicyGrantPart(PolicyRulePart):
-    ports: Annotated[list[GrantPortPart], Describe("The ports it opens, each with what it is for.")]
-
-
 class GroupPart(TypedDict):
     name: Annotated[str, Describe("The group's name, as the policy writes it, such as `group:admins`.")]
     members: Annotated[list[str], Describe("Its members, as the policy writes them.")]
@@ -152,7 +142,7 @@ class Tailnet(TypedDict):
     ]
     counts: PolicyCounts
     settings: Annotated[list[SettingPart], Describe("The tailnet's settings.")]
-    grants: Annotated[list[PolicyGrantPart], Describe("The policy's grants as written.")]
+    grants: Annotated[list[PolicyRulePart], Describe("The policy's grants as written.")]
     ssh_rules: Annotated[list[PolicyRulePart], Describe("The policy's SSH rules as written.")]
     groups: Annotated[list[GroupPart], Describe("The policy's groups.")]
     tags: Annotated[list[TagPart], Describe("The policy's tags.")]

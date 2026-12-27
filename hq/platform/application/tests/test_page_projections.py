@@ -102,7 +102,6 @@ class TailnetProjectionTests(TestCase):
         settings = {item["label"]: item for item in tailnet["settings"]}
         self.assertEqual(settings["New devices"]["value"], "Join without approval")
         self.assertEqual(settings["Resolves through"]["machines"][0]["link"]["label"], "example-host (100.64.0.5)")
-        self.assertEqual(tailnet["grants"][0]["ports"], [{"entry": "tcp:22", "name": "SSH"}])
         self.assertEqual(tailnet["grants"][0]["destinations"][0]["link"]["label"], "example-host")
         self.assertEqual(tailnet["ssh_rules"][0]["action"], "check")
         self.assertEqual(tailnet["tags"][0]["machines"][0]["label"], "example-host")

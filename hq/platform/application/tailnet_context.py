@@ -16,7 +16,6 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.url_query import with_query
 
 from .answers.page import ResourceCollection
-from .connections.answers import PolicyGrantPart
 from .connections.credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, Sight, credential_sight
 from .entity_links import EntityLink, entity_link
 from .findings.derived import estate_findings
@@ -41,7 +40,6 @@ from .tailnet import (
     devices,
     policy,
 )
-from .tailnet_ports import grant_ports
 from .tailnet_signers import Signer, signers
 from .tone import Tone
 from .topology import derive_topology
@@ -63,8 +61,6 @@ class NamedRule[R: (PolicyGrant, PolicySSHRule)]:
     rule: R
     sources: tuple[PolicyName, ...]
     destinations: tuple[PolicyName, ...]
-    # Each port entry a grant opens, with its name.
-    ports: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,7 +160,7 @@ class TailnetContext:
                 }
                 for label, value in self.settings.items()
             ],
-            "grants": [_grant(item) for item in self.grants],
+            "grants": [_rule(item) for item in self.grants],
             "ssh_rules": [_rule(item) for item in self.ssh_rules],
             "groups": [{"name": group.name, "members": list(group.members)} for group in found.groups],
             "tags": [
@@ -192,13 +188,6 @@ class TailnetContext:
 
 def _names(names: tuple[PolicyName, ...]) -> list[dict[str, Any]]:
     return [as_written(name) for name in names]
-
-
-def _grant(item: NamedRule[PolicyGrant]) -> PolicyGrantPart:
-    return {
-        **_rule(item),
-        "ports": [{"entry": entry, "name": name} for entry, name in item.ports],
-    }
 
 
 def _rule(item: NamedRule[PolicyGrant] | NamedRule[PolicySSHRule]) -> PolicyRulePart:
@@ -308,10 +297,7 @@ def tailnet_context(*, principal: Principal) -> TailnetContext:
             settings=dict(_settings(found.facts, names, held)),
             problems=_setting_problems(findings),
             signers=signers(),
-            grants=tuple(
-                NamedRule(grant, names.of(grant.src), names.of(grant.dst), ports)
-                for grant, ports in grant_ports(found.grants)
-            ),
+            grants=tuple(NamedRule(grant, names.of(grant.src), names.of(grant.dst)) for grant in found.grants),
             ssh_rules=tuple(NamedRule(rule, names.of(rule.src), names.of(rule.dst)) for rule in found.ssh_rules),
             tags=tuple(
                 TagRow(

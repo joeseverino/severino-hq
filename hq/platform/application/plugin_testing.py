@@ -134,18 +134,21 @@ def providers_derived_again(plugin_id: str) -> list[str]:
             asked[f"calendar {source.id}"] = partial(source.events, first, last)
         return asked
 
+    def asked_at(moment: datetime, ask: Any) -> tuple[Any, bool]:
+        """What ``ask`` answers at ``moment``, and whether it stands a minute or less."""
+
+        with frozen(moment), projection_scope():
+            answer = ask()
+            held = read_once("derivation.answered", dict[Any, datetime | None]).values()
+            return answer, any(until and until <= moment + timedelta(minutes=1) for until in held)
+
     # Held at noon, so an answer that lapses with the clock is not mistaken
     # for one that was never kept, nor a day's for an instant's.
     noon = timezone.make_aware(datetime.combine(timezone.localdate(), time(12)))
     with frozen(noon):
-        stored, again = {}, []
-        for name, ask in questions().items():
-            with projection_scope():
-                stored[name] = ask()
-                held = read_once("derivation.answered", dict[Any, datetime | None]).values()
-            if any(until and until <= noon + timedelta(minutes=1) for until in held):
-                again.append(f"{name}: derived again within a minute, it words an age as text; draw it through when")
-        again += _refused(plugin_id, stored)
+        asked = {name: asked_at(noon, ask) for name, ask in questions().items()}
+        stored = {name: answer for name, (answer, _) in asked.items()}
+        again = _refused(plugin_id, stored)
         for name, ask in questions().items():
             with projection_scope(), counting() as (ran, served):
                 answer = ask()
@@ -153,6 +156,11 @@ def providers_derived_again(plugin_id: str) -> list[str]:
                 again.append(f"{name}: derived again, its answer was not kept")
             elif answer != stored[name]:
                 again.append(f"{name}: the stored answer is not equal to the one derived")
+        # An age worded as text lapses every minute. A reading that goes out
+        # of date just past noon lapses once.
+        for name, ask in questions().items():
+            if asked[name][1] and asked_at(noon + timedelta(minutes=2), ask)[1]:
+                again.append(f"{name}: derived again within a minute, it words an age as text; draw it through when")
     return again
 
 

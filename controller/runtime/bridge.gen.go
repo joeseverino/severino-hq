@@ -299,6 +299,27 @@ func (e FailureClass) Valid() bool {
 	}
 }
 
+// Defines values for FirewallPathLeads.
+const (
+	Between FirewallPathLeads = "between"
+	In      FirewallPathLeads = "in"
+	Out     FirewallPathLeads = "out"
+)
+
+// Valid indicates whether the value is a known member of the FirewallPathLeads enum.
+func (e FirewallPathLeads) Valid() bool {
+	switch e {
+	case Between:
+		return true
+	case In:
+		return true
+	case Out:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubDeliveryProduction.
 const (
 	GitHubDeliveryProductionCurrent GitHubDeliveryProduction = "Every extension at the commit main pins, confirmed on GitHub"
@@ -2992,6 +3013,46 @@ type DomainRegistration struct {
 // FailureClass Why a read got no usable answer: refused, the wrong service answered, or nothing answered. Empty when unclassified.
 type FailureClass string
 
+// FirewallEnd Who asks or what is opened, by the name a server's list gives it.
+type FirewallEnd struct {
+	App  bool   `json:"app"`
+	Name string `json:"name"`
+	Said string `json:"said"`
+}
+
+// FirewallList A folder “firewall/<server>/“ of the default branch: every path the machine it is named for lets through.
+type FirewallList struct {
+	Fault  string         `json:"fault"`
+	Files  []GitFile      `json:"files"`
+	Paths  []FirewallPath `json:"paths"`
+	Server string         `json:"server"`
+}
+
+// FirewallPath One path a server's firewall lets through.
+type FirewallPath struct {
+	Fixed     bool              `json:"fixed"`
+	Leads     FirewallPathLeads `json:"leads"`
+	Name      string            `json:"name"`
+	Ports     []int             `json:"ports"`
+	Protocols []string          `json:"protocols"`
+	Reason    string            `json:"reason"`
+
+	// Source Who asks or what is opened, by the name a server's list gives it.
+	Source FirewallEnd `json:"source"`
+
+	// Target Who asks or what is opened, by the name a server's list gives it.
+	Target FirewallEnd `json:"target"`
+}
+
+// FirewallPathLeads defines model for FirewallPath.Leads.
+type FirewallPathLeads string
+
+// GitFile A file of a repository, by the name git gives its content.
+type GitFile struct {
+	Object string `json:"object"`
+	Path   string `json:"path"`
+}
+
 // GitHubAllowanceRecord One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.
 type GitHubAllowanceRecord struct {
 	Account       string `json:"account"`
@@ -3010,6 +3071,7 @@ type GitHubAppsHeld struct {
 	CaddyFolders  []CaddyFolder  `json:"caddy_folders"`
 	Compose       []string       `json:"compose"`
 	ComposeImages []ComposeImage `json:"compose_images"`
+	Firewalls     []FirewallList `json:"firewalls"`
 	Head          string         `json:"head"`
 	History       []MainCommit   `json:"history"`
 }
@@ -3264,6 +3326,7 @@ type GitHubRepositoryRecord struct {
 	Environments      []DeployEnvironment       `json:"environments"`
 	Failures          map[string]JobFailure     `json:"failures"`
 	Fingerprint       string                    `json:"fingerprint"`
+	Firewalls         *[]FirewallList           `json:"firewalls,omitempty"`
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
 	Pins              *[]WorkflowPin            `json:"pins,omitempty"`

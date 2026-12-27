@@ -9,9 +9,9 @@ from dataclasses import dataclass
 
 from hq.domains.control_plane.observations.tailscale import PolicyGrant
 
+from .machine_ports import Port, grant_machines, single_port, tailnet_ports
 from .projection import projected
 from .tailnet import policy
-from .tailnet_ports import Port, grant_machines, single_port, tailnet_ports
 
 # A fact on the tailnet connection: a grant port only loopback listens on.
 GRANT_REACHES_ONLY_LOOPBACK = "grant-reaches-only-loopback"

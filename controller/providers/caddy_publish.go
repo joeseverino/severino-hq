@@ -80,12 +80,20 @@ const frontStoodQuery = `query($owner: String!, $name: String!, $caddyfile: GitO
   }
 }`
 
-// frontTree is every file of each server's folder, as part of a commit.
-const frontTree = `file(path: "` + edge.FrontDoor + `") { object { ... on Tree { entries { name object { ... on Tree { entries { name object { ... on Blob { oid text isTruncated } } } } } } } } }`
+// frontTree is every file of each server's Caddy folder, as part of a commit.
+const frontTree = `file(path: "` + edge.FrontDoor + `") ` + serverFiles
 
-// frontFolders is what frontTree answers.
-type frontFolders struct {
-	Object githubEntries[githubEntries[githubBlob]] `json:"object"`
+// serverFiles is every file of a folder and of each server's folder in it.
+const serverFiles = `{ object { ... on Tree { entries { name object { ` + wholeText + ` ... on Tree { entries { name object { ` + wholeText + ` } } } } } } } }`
+
+const wholeText = `... on Blob { oid text isTruncated }`
+
+// serverFolders is what serverFiles answers: a file has text, a folder entries.
+type serverFolders struct {
+	Object githubEntries[struct {
+		githubBlob
+		githubEntries[githubBlob]
+	}] `json:"object"`
 }
 
 // githubBlob is a text file, whose text GitHub leaves out where it is not one.
@@ -116,7 +124,7 @@ type front struct {
 		Target struct {
 			Oid     string        `json:"oid"`
 			History githubHistory `json:"history"`
-			File    frontFolders  `json:"file"`
+			File    serverFolders `json:"file"`
 		} `json:"target"`
 	} `json:"defaultBranchRef"`
 	PullRequests struct {
@@ -134,7 +142,7 @@ type front struct {
 // serverFolder is one server's files, by their names.
 type serverFolder map[string]githubBlob
 
-func (f frontFolders) folder(server string) serverFolder {
+func (f serverFolders) folder(server string) serverFolder {
 	files := serverFolder{}
 	for _, each := range f.Object.Entries {
 		if each.Name == server {
@@ -178,7 +186,7 @@ func faultOf(err error) *runtime.CaddyFault {
 // servers is each server whose Caddy takes its sites from the repository, as
 // its folder holds them, or why its files could not be used. One that keeps
 // either file is one, so deleting the other hides no server.
-func (f frontFolders) servers() []runtime.CaddyFolder {
+func (f serverFolders) servers() []runtime.CaddyFolder {
 	found := []runtime.CaddyFolder{}
 	for _, server := range f.Object.Entries {
 		files := f.folder(server.Name)

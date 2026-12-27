@@ -33,6 +33,7 @@ from .docker import FRONT_DOOR
 from .names import (
     ADGUARD,
     CLOUDFLARE,
+    FIREWALL,
     GITHUB_LOGIN,
     HOME_NAME,
     HQ,
@@ -547,6 +548,26 @@ def short_named():
 # The proxy's admin port, which the grant opens beside 443 and the proxy binds
 # only to loopback.
 ADMIN_PORT = 2019
+
+
+def firewall_unread():
+    """The machine's list with an entry HQ cannot read, so none of it is."""
+
+    fault = f"firewall/{MACHINE}/paths.yml: path 3 (dns-house) opens no port HQ can read"
+    _firewall({"paths": [], "fault": fault})
+
+
+def firewall_newer():
+    """The machine's list changed in git since its playbook last ran there."""
+
+    _firewall({"files": [{**each, "object": hexed(each["path"], "newer", length=40)} for each in FIREWALL["files"]]})
+
+
+def _firewall(change):
+    def changed(record):
+        return {**record, "firewalls": [{**each, **change} for each in record["firewalls"] or ()]}
+
+    amend("github.repository", change=lambda record: changed(record) if record.get("firewalls") else record)
 
 
 def loopback_granted():

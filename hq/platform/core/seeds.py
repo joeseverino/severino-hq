@@ -408,6 +408,13 @@ def _short_named(owner: AbstractBaseUser) -> None:
     example_estate.network.short_named()
 
 
+def _firewall_newer(owner: AbstractBaseUser) -> None:
+    """The example estate with a firewall's list changed since it was last applied."""
+
+    example_estate.automation.head_applying(web_principal(owner), "released")
+    example_estate.network.firewall_newer()
+
+
 def _loopback_granted(owner: AbstractBaseUser) -> None:
     """The example estate with the tailnet grant opening the proxy's admin
     port, which the proxy binds only to loopback, so the machine's page, the
@@ -639,6 +646,8 @@ SEEDS: dict[str, Seed] = {
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
+    "firewall-unread": _on_estate(lambda _owner: example_estate.network.firewall_unread()),
+    "firewall-newer": _on_estate(_firewall_newer),
     "retired": _on_estate(_retired),
     "host-network": _on_estate(_host_network),
     # The certificate inside its renewal window, inside a week of expiry with its renewal not run, and past it.
@@ -753,6 +762,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-conflicted": _on_estate(seeded_updates.conflicted),
     # An app update whose release applies a commit its machine's setup has not applied.
     "app-update-ahead-of-setup": _on_estate(seeded_updates.ahead_of_setup),
+    # An app whose default branch changed a setting its release reads, and no image.
+    "app-update-settings": _on_estate(seeded_updates.settings_changed),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # An open update of the sources the built app's image is built from, checks passing.

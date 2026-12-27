@@ -794,7 +794,7 @@ class WithheldTests(TestCase):
             (remove, "example-hq", {}),
             (remove, "example-sign-in", {}),
             (update, "example-sign-in", {"spec": moved}),
-            (update, "example-app", {"spec": theirs | {"name": "HQ.example.com."}}),
+            (update, "example-app", {"spec": theirs | {"name": "HQ.example.com.", "content": "198.51.100.10"}}),
             (create, None, {"key": "c", "kind": "adguard.rewrite", "spec": moved | {"domain": wildcard}}),
             ("service.publish", None, {"hostname": "hq.example.com", "server": EDGE, "upstream": "9000"}),
             ("service.publish", None, {"hostname": sign_in, "server": EDGE, "upstream": "9000"}),

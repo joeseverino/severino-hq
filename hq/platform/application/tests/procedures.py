@@ -6,14 +6,18 @@ from typing import Any
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.utils import timezone
 
-from hq.domains.control_plane.playbook_models import AdoptedCatalog
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
+from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 from hq.platform.core.example_estate import automation as estate
 
 from .. import automation_adoption
 from ..automation_inputs import AdoptedInput, InputBound
 from ..automation_manifest import ProcedureTerms
 from ..automation_procedures import AdoptedProcedure
+from ..automation_sources import propose
 from ..cadence import note_automation
 from ..machines import Machine
 
@@ -141,6 +145,28 @@ def catalog(*procedures: dict[str, Any], revision: str = FIRST, **found: Any) ->
     profiles = [(each["declaration"] or {}).get("privilege") or "read" for each in procedures]
     reaches = [{"machine": APP, "profile": profile} for profile in profiles]
     return estate.catalog(procedures, revision, **{"repository": SOURCE, "reaches": reaches, **found})
+
+
+def scan_found(found: Mapping[str, Any]) -> SourceProposal:
+    """What a scan of the source found, as the worker reports it (``catalog``)."""
+
+    source, _new = ManagedResource.objects.get_or_create(key="example-source", defaults={"kind": OPERATION_KIND})
+    scan = OperationRequest.objects.create(
+        resource=source,
+        action=OperationRequest.Action.SCAN,
+        state=OperationRequest.State.SUCCEEDED,
+        completed_at=timezone.now(),
+        idempotency_key=found["revision"],
+    )
+    return propose(scan, dict(found))
+
+
+def commits_scanned(files: Mapping[str, Mapping[str, str]], **found: Any) -> None:
+    """The scan of each commit, its files by their object ids, and what else each ``found``."""
+
+    for revision, held in files.items():
+        named = [{"path": path, "object": name} for path, name in held.items()]
+        scan_found(catalog(revision=revision, files=named, **found))
 
 
 class Supply:

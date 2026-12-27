@@ -348,6 +348,12 @@ def ports_held(machine: str, container: str) -> tuple[int, ...]:
     return tuple(sorted(port for (at, port), names in _ports().held.items() if at == machine and container in names))
 
 
+def held_ports(machine: str) -> frozenset[int]:
+    """The ports of ``machine`` its running containers hold."""
+
+    return frozenset(port for at, port in _ports().held if at == machine)
+
+
 def hands_on(machine: str, container: str) -> str:
     """The one address a sign-in in front of another app sends whom it let in
     to, as its Compose file in git says it; "" for any other container."""

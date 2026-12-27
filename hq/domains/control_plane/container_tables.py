@@ -108,7 +108,6 @@ MACHINE_COLUMNS = (
     Field("Image", kind="identifier", drop=4),
     Field("Vulnerabilities", kind="status", drop=3),
     Field("Update", kind="status", drop=2),
-    Field("Ports", kind="identifier", css="optional-col", drop=1),
     Field("Status", kind="status", css="key-col"),
 )
 
@@ -141,7 +140,6 @@ def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any
             replace(name, lines=quiet(stack)),
             image,
             *(standing_cells(item) if item else (Cell(), Cell())),
-            Cell(container.published),
             status_cell(container, (item.uptime if item else "") or container.uptime),
         )
 
@@ -231,12 +229,14 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
     # An update no plan weighs (one its host builds) is its update's words.
     standing, plan, said, state = group["standing"], group["plan"], group.get("said"), group.get("state")
     release = plan.release if plan else None
+    changes = Cell.toned(said, said.tone) if said else Cell("No newer release", muted=True)
     image = (
         replace(
             change(standing.label, state.target, url=release.url if release else "", code=True), lines=_later(state)
         )
         if state is not None and state.target
-        else Cell(standing.label, readout=True)
+        # A version it moves to stands beside its label; any other change is its line in a narrow box.
+        else Cell(standing.label, readout=True, lines=(replace(changes, shows="narrow"),) if said else ())
     )
     known = Cell.toned("Vulnerable", standing.vulnerability_tone)
     if plan and plan.fixes:
@@ -254,11 +254,7 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
         runs = (*runs, Cell(unoffered, muted=True))
     return (
         replace(image, below=(Below("", _need_lines(standing, plan, said)),)),
-        Cell(plan.change_label, lines=(Cell(f"risk {plan.risk}", muted=True),))
-        if plan
-        else Cell.toned(said, said.tone)
-        if said
-        else Cell("No newer release", muted=True),
+        Cell(plan.change_label, lines=(Cell(f"risk {plan.risk}", muted=True),)) if plan else changes,
         known,
         Cell(lines=runs),
     )

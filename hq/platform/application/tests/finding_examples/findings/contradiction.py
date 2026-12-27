@@ -79,10 +79,11 @@ def declared(*rows: Callable[[], object], raises: tuple[str, ...] = ()) -> Examp
     return Example(given=lambda: [row() for row in rows], raises=raises)
 
 
-def rewrite(key: str, domain: str, answer: str) -> Callable[[], object]:
-    """An internal answer HQ declares, read healthy."""
+def public(key: str, record_type: str, content: str) -> Callable[[], object]:
+    """A public answer for one name HQ declares, read healthy."""
 
-    return lambda: healthy(declare(key, "adguard.rewrite", {"domain": domain, "answer": answer}))
+    spec = {"zone": "example.com", "name": "app.example.com", "record_type": record_type, "content": content}
+    return lambda: healthy(declare(key, "cloudflare.dns_record", spec))
 
 
 CONSISTENT = on_estate({})
@@ -315,17 +316,17 @@ EXAMPLES = (
         fires=(
             declared(
                 lambda: declare_world(containers=True),
-                rewrite("dns-a", "app.example.com", "10.0.0.10"),
-                rewrite("dns-b", "app.example.com", "10.0.0.10"),
-                raises=(on("app.example.com", "Two internal DNS records are set up for this name"),),
+                public("dns-a", "A", "10.0.0.10"),
+                public("dns-b", "A", "10.0.0.11"),
+                raises=(on("app.example.com", "Two public DNS records are set up for this name"),),
             ),
         ),
-        # An internal rewrite per address family does not compete.
+        # A record per address family does not compete.
         quiet=(
             declared(
                 lambda: declare_world(containers=True),
-                rewrite("dns-a", "app.example.com", "10.0.0.10"),
-                rewrite("dns-b", "app.example.com", "fd00::10"),
+                public("dns-a", "A", "10.0.0.10"),
+                public("dns-b", "AAAA", "2001:db8::20"),
             ),
         ),
     ),

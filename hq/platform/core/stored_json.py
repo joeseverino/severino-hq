@@ -39,6 +39,11 @@ class StoredJSONField(models.JSONField):
     def load(self) -> Callable[[Any], object]:
         return import_string(self.load_path)
 
+    def read(self, row: models.Model) -> object:
+        """The row's value through ``load``, or the error of one the shape refuses."""
+
+        return self.load(row)
+
     def check(self, **kwargs: Any) -> list[checks.CheckMessage]:
         errors = super().check(**kwargs)
         try:
@@ -54,6 +59,29 @@ class StoredJSONField(models.JSONField):
     def clone(self) -> StoredJSONField:
         _name, _path, args, kwargs = super().deconstruct()
         return type(self)(*args, load=self.load_path, **kwargs)
+
+
+class DerivedJSONField(StoredJSONField):
+    """A JSON column whose value is what ``load`` makes of the row's other
+    columns, for one the database compares and cannot itself derive.
+
+    Django asks a field for its value before it validates the row and before
+    it writes it, so nothing assigns one. What ``load`` makes of a row moves
+    with the code, and a stored value it no longer makes is refused.
+    """
+
+    def read(self, row: models.Model) -> object:
+        made = self.load(row)
+        if made != self.value_from_object(row):
+            raise ValueError("The stored value is not what its row says now.")
+        return made
+
+    def clean(self, value: Any, model_instance: models.Model | None) -> Any:
+        return self.load(model_instance)
+
+    def pre_save(self, model_instance: models.Model, add: bool) -> Any:
+        setattr(model_instance, self.attname, self.load(model_instance))
+        return super().pre_save(model_instance, add)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +109,7 @@ def refusals() -> Iterator[Refusal]:
             for row in model._default_manager.order_by("pk").iterator() if fields else ():
                 for field in fields:
                     try:
-                        field.load(row)
+                        field.read(row)
                     except (ValueError, TypeError) as error:
                         yield Refusal(model._meta.db_table, str(row.pk), model._meta.label, field.name, _reasons(error))
 

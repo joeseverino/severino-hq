@@ -477,6 +477,16 @@ if HYPOTHESIS:
             now = self.test.supply.procedures
             self.test.supply(*(each.model_copy(update=anew) if each.id == playbook else each for each in now))
 
+        def playbook_leaves_its_repository(self):
+            self.left = self.test.supply.procedures
+            self.test.supply(*(each for each in self.left if each.id != HOST_APPLY.id))
+            self._acting(close_ended)
+            left = every_row().filter(workflow="head_apply").exclude(ended_as="superseded")
+            assert not left, f"{list(left)} failed at a playbook that is gone, and did not end superseded"
+
+        def playbook_comes_back(self):
+            self.test.supply(*self.left)
+
         @rule()
         def report_is_stored(self):
             """What HQ does once a report is stored: end what ended."""
@@ -590,6 +600,12 @@ if HYPOTHESIS:
         def person_runs_the_head(self):
             self._ask(capability_name(HOST_APPLY.id), self._at_the_head(), self.test.person)
 
+        def person_runs_the_playbook_at(self, head):
+            """At a commit HQ previewed nothing at, since it changes none of the playbook's files."""
+
+            given = {"hosts": list(HOST_APPLY.hosts), "parameters": {"revision": head}}
+            self._ask(capability_name(HOST_APPLY.id), given, self.test.person)
+
         # The clock.
 
         @rule(minutes=sampled_from((1, 16, 6 * 60, 25 * 60)))
@@ -619,6 +635,7 @@ if HYPOTHESIS:
                 self._presses_wait_their_turn()
                 self._a_head_is_applied_once()
                 self._one_head_waits_for_each_playbook()
+                self._no_failure_outlives_its_work_done_again()
                 self._holds_are_their_askers(listed)
             self._calls_are_answered_once_their_work_ended()
             self._runs_are_their_claimants()
@@ -825,6 +842,21 @@ if HYPOTHESIS:
                 for left in rows[:-1]:
                     acted = left.operations.exclude(input__has_key="check")
                     assert acted.exists(), f"{left} waits though {rows[-1]} was previewed after it"
+
+        def _no_failure_outlives_its_work_done_again(self) -> None:
+            """What stands failed is open only while someone may try it again:
+            never a run nobody presses again, nor a head whose playbook ended
+            well at a later one, or is gone."""
+
+            for row in every_row().filter(ended_at=None):
+                if not row.runs or row.runs[0].state != OperationRequest.State.FAILED:
+                    continue
+                run = row.runs[0]
+                assert row.workflow != "change", f"{row} failed for good and is open"
+                if row.workflow == "head_apply" and "check" not in run.input:
+                    later = every_row().filter(workflow="head_apply", opened_at__gt=row.opened_at, ended_as="done")
+                    past = later.filter(operations__resource=run.resource, operations__state="succeeded")
+                    assert not past, f"{row} is open though {list(past)} got past it"
 
         def _presses_wait_their_turn(self) -> None:
             """A press a row once offered opens only while its instance waits on the person, whatever moved it since."""
@@ -1067,6 +1099,10 @@ class WorkflowTests(TestCase):
         self.person = web_principal(self.user)
         self.agent = AGENT
         self.other_agent = replace(AGENT, actor="example-other-agent")
+        # A provider nobody connected, asked on every sweep: what HQ never reads holds nothing open.
+        ProviderInventory.objects.create(
+            controller_id="controller-example", kind="calendar.feed", connected=False, observed_at=timezone.now()
+        )
         # What the promises read of the estate every example opens on, stored
         # before any of them writes, so each is served it.
         forget_this_process()

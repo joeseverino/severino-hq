@@ -34,9 +34,6 @@ class Health:
     # Each part of a label that counts several kinds, in its own tone, so a
     # row says them as separate states that wrap between them.
     counts: tuple[tuple[Tone, str], ...] = ()
-    # Whether anything HQ knows answers at the name: false for a name HQ
-    # holds only a DNS record of, or nothing at all.
-    answers: bool = True
 
     @property
     def tone(self) -> Tone:
@@ -116,7 +113,7 @@ def _in_place(service: Any) -> Health:
     # A certificate that covers the name serves nothing by itself.
     set_up = any(facet.state and facet.id not in ("dns", CERTIFICATE_FACET) for facet in service.facets)
     answered = set_up or any(hop.step in ANSWERS or (hop.step == "ingress" and hop.source) for hop in hops)
-    return Health(None, "In place") if answered else Health(None, "DNS record only", answers=False)
+    return Health(None, "In place") if answered else Health(None, "DNS record only")
 
 
 def _running(running: Any) -> Health:
@@ -152,7 +149,7 @@ def _undeclared(service: Any) -> Health:
 
     path = service.path
     if not path.observed_line:
-        return _in_place(service) if path.primary else Health(None, "Nothing set up in HQ", answers=False)
+        return _in_place(service) if path.primary else Health(None, "Nothing set up in HQ")
     said: list[str | Listed[str]] = [path.observed_line]
     if not path.routes and path.gaps:
         said.append(_dns_state(path.gaps[0]))

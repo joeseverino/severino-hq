@@ -44,7 +44,7 @@ from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
-lazy from ..app_update_approval import beside_said, releasing
+lazy from ..app_update_approval import beside_said, releasing, releasing_now
 lazy from ..app_update_flow import UPDATE as UPDATE_FLOW, moves_of
 lazy from ..app_update_open import OPEN as OPENS_PULL
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
@@ -101,7 +101,8 @@ def _of(running: list[Container], subject: str) -> Iterator[tuple[str, Finding]]
     lead = _lead(running)
     state = update_state(lead)
     plan = state.plan if state is not None else None
-    if state is not None and has_update(lead):
+    # An update of its settings alone leaves the image, so it answers no advisory.
+    if state is not None and has_update(lead) and not state.settings:
         if not state.workflow:
             yield from _offered(running, subject)
     elif standing.state == VULNERABLE and needs_you(running):
@@ -120,9 +121,17 @@ def _offered(running: list[Container], subject: str) -> Iterator[tuple[str, Find
     # pages say why. One whose work a person set going is under way is its
     # workflow instance's row until that work ends, and a fix HQ proposed is
     # the row of the finding it was pressed on. One read too long ago waits
-    # on HQ's next read, which its machine's own finding asks for.
+    # on HQ's next read, which its machine's own finding asks for. One that a
+    # release under way applies already is that run's.
     fixes = state.row is not None and state.row.finding
-    if not (fixes or _held_on_github(lead, state) or state.approval.waits or state.flow.unread or _set_going(state)):
+    if not (
+        fixes
+        or _held_on_github(lead, state)
+        or state.approval.waits
+        or state.flow.unread
+        or _set_going(state)
+        or (state.kind == UpdateKind.MERGED and all(map(releasing_now, running)))
+    ):
         yield UPDATE, _update(running, subject, state)
 
 
@@ -139,7 +148,7 @@ def _moved_together() -> dict[str, list[Container]]:
 
 
 _UPDATE_LEVELS = (
-    Level(Tone.ATTENTION, "a newer release of a container's image is out"),
+    Level(Tone.ATTENTION, "a newer release of a container's image is out, or its settings changed"),
     Level(Tone.SERIOUS, "a container anyone may reach has a serious vulnerability the newer release fixes"),
 )
 
@@ -152,7 +161,7 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     upgrade = _upgrade(running, plan, state)
     severity = Tone.ATTENTION
     vulnerable = [item.standing for item in running if item.standing.state == VULNERABLE]
-    if vulnerable:
+    if vulnerable and not state.settings:
         standing = next((each for each in vulnerable if each.serious), vulnerable[0])
         exposed, reached = _reach(running)
         severity = Tone.worst((severity, status_at(Tone.SERIOUS if standing.serious else Tone.ATTENTION, exposed)))
@@ -296,7 +305,9 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     lead = _lead(running)
     # HQ plans only what it watches; the containers page stands in for any other.
     page = opens("Upgrade plan", f"{lead.url}#upgrade") if plan is not None and lead.running.watcher else _containers()
-    state = state or update_state(lead)
+    if state is None and (state := update_state(lead)) is not None and state.settings:
+        # An update of its settings moves no image: it is another card's.
+        return {"primary": page}
     # An image built on its host offers whatever its repository's state does.
     if state is None or (not lead.standing.built_here and not has_update(lead)):
         return {"primary": page}

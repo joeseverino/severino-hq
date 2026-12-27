@@ -505,7 +505,7 @@ func TestAServerWhoseSitesCannotBeReadSaysWhy(t *testing.T) {
 			map[string]any{"name": "edge", "object": map[string]any{"entries": append(c.files, file(edge.CaddyfileName, "(app) {\n\t{args[0]} {args[1]}\n}\nimport sites.caddy\n"))}},
 			map[string]any{"name": "docs", "object": map[string]any{"entries": []any{}}},
 		}}})
-		var folders frontFolders
+		var folders serverFolders
 		if err := json.Unmarshal(said, &folders); err != nil {
 			t.Fatal(err)
 		}

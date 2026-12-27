@@ -52,6 +52,7 @@ type githubLayout struct {
 	compose []string
 	images  []runtime.ComposeImage
 	folders []runtime.CaddyFolder
+	walls   []runtime.FirewallList
 	history []runtime.MainCommit
 	updater string
 }
@@ -74,7 +75,7 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 // A commit is in its own history, so an empty one was never read.
 func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (githubLayout, error) {
 	if held := g.laidOut; held != nil && held.Head == head && len(held.History) > 0 {
-		return githubLayout{compose: held.Compose, images: held.ComposeImages, folders: held.CaddyFolders, history: held.History}, nil
+		return githubLayout{compose: held.Compose, images: held.ComposeImages, folders: held.CaddyFolders, walls: held.Firewalls, history: held.History}, nil
 	}
 	compose, err := g.composeFiles(ctx, branch)
 	if err != nil {
@@ -103,7 +104,7 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 			})
 		}
 	}
-	if layout.history, layout.folders, err = g.history(ctx, head, sortedKeys(files)); err != nil {
+	if layout.history, layout.folders, layout.walls, err = g.history(ctx, head, sortedKeys(files)); err != nil {
 		return githubLayout{}, err
 	}
 	return layout, nil
@@ -123,9 +124,9 @@ type githubHistory struct {
 }
 
 // history is head's newest commits, each with the apps whose directory it
-// changed, and the front folders it holds: one GraphQL query with an alias for
+// changed, and the front folders and firewalls it holds: one GraphQL query with an alias for
 // each app's directory, which costs one point of GraphQL's hour for up to 99 apps.
-func (g *githubRepository) history(ctx context.Context, head string, apps []string) ([]runtime.MainCommit, []runtime.CaddyFolder, error) {
+func (g *githubRepository) history(ctx context.Context, head string, apps []string) ([]runtime.MainCommit, []runtime.CaddyFolder, []runtime.FirewallList, error) {
 	var declares, asks strings.Builder
 	variables := map[string]any{"head": head, "kept": githubHistoryKept}
 	for i, app := range apps {
@@ -135,12 +136,12 @@ func (g *githubRepository) history(ctx context.Context, head string, apps []stri
 	}
 	query := `query($owner: String!, $name: String!, $head: String!, $kept: Int!` + declares.String() + `) {
   repository(owner: $owner, name: $name) { object(expression: $head) { ... on Commit {
-    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` front: ` + frontTree + ` } } }
+    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` front: ` + frontTree + ` firewall: ` + firewallTree + ` } } }
 }`
 	answer, err := queried[struct {
 		Object map[string]struct {
 			githubHistory
-			frontFolders
+			serverFolders
 		} `json:"object"`
 	}](ctx, g, githubRead, query, variables, "commit history")
 	found, at := []runtime.MainCommit{}, map[string]int{}
@@ -158,7 +159,7 @@ func (g *githubRepository) history(ctx context.Context, head string, apps []stri
 			}
 		}
 	}
-	return found, answer.Object["front"].servers(), err
+	return found, answer.Object["front"].servers(), answer.Object["firewall"].firewalls(), err
 }
 
 // composeApp is the app a path's Compose file belongs to: a file directly in

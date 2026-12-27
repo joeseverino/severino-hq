@@ -10,7 +10,7 @@ from .topology_lenses import TRACE_DIRECTIONS
 from .topology_model import TopologyEdge, TopologyNode
 
 # The shape topology answers in; it moves when that shape does.
-TOPOLOGY_SCHEMA_VERSION = 2
+TOPOLOGY_SCHEMA_VERSION = 3
 
 
 class TraceHop(TypedDict):

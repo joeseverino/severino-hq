@@ -70,7 +70,6 @@ class ReferencePageTests(TestCase):
 
         self._sign_in()
         dashboard = self.client.get(reverse("dashboard"))
-        self.assertContains(dashboard, f'href="{self.url}"')
         application = dashboard["Content-Security-Policy"]
         page = self.client.get(self.url)["Content-Security-Policy"]
         removed = {d.split()[0] for d in _directives(application) - _directives(page)}

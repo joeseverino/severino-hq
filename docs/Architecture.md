@@ -239,8 +239,8 @@ error raises; served, it is logged with its traceback, which Errors keeps as
 the request's server error (`display_words.refused`), and one finding of
 `check-could-not-run` stands in the rule's place, under Errors. There too, a
 finding about a name that serves no site HQ knows of
-(`FindingEstate.unserved`: a service nothing answers at past its DNS record, a
-domain none of whose services answers, each with no visitor counted) is never
+(`FindingEstate.unserved`: a service that only redirects or has a DNS record
+alone, a domain none of whose services serves one, each with no visitor counted) is never
 raised, unless its rule declares `unserved_names`, as a domain's mail and
 registration rules do.
 
@@ -1306,7 +1306,7 @@ Three verbs exist beyond reconciliation:
 | Verb | What it does | Why |
 |---|---|---|
 | **Delete** | removes the record at the provider, and only then lets HQ forget its declaration | dropping the row alone would abandon the record |
-| **Rename** | works where the provider keeps an id of its own, which the contract carries as last seen | without one another name is another record, so the kind holds that field fixed (`fixed_fields`) |
+| **Rename** | works where the provider keeps an id of its own, which the contract carries as last seen | without one another name is another record, so the kind holds that field fixed (`fixed_fields`), and an edit that would change its identity another way (an internal name's IPv4 answer made IPv6) is refused the same |
 | **Adopt** | writes a record the provider holds into a new declaration with its live settings | the first reconciliation after adopting changes nothing |
 
 Two surfaces read those declarations and store nothing:
@@ -1336,6 +1336,16 @@ install and hold.
 changed through. The database derives each into an indexed `GeneratedField` of
 the same name (`ManagedResource.zone`, `ManagedResource.connection_ref`). So a
 filter or join reads a column that cannot differ from the spec.
+
+One declaration stands for one provider record. What makes it that record is
+declared once per type (`ProviderSpec.identity`) and written to
+`ManagedResource.identity` at every save, where a unique rule over type and
+identity refuses a second. It leaves out the connection unless a type's
+identity names it, since a declaration may name none. A save says which
+declaration already manages the record (`inventory.hold_apart`), one whose own
+change has not been read back included. Where a change at the provider makes
+two declarations one record, the sweep that reads it stops tracking the
+younger.
 
 A name that matches nothing is allowed, because a declaration may name what HQ
 only reads. The `names-nothing` finding
@@ -2455,9 +2465,16 @@ Its update is its repository's: any change under `compose/<app>/` is that
 app's change, a Dockerfile or a lock file moving no image
 (`github_compose.go`'s `appChanges`), so an open pull request that changes
 what it is built from is Approve, and what it brings is never called clean,
-since no scan reads a build's inputs. Once merged, it is Apply while its
-directory was changed by a commit of the record's `history` since the revision its
-machine last released it at (`app_releases.commits_since`). That revision is
+since no scan reads a build's inputs. Once merged, it is Apply as any app's is.
+
+An app whose default branch moves no pin is Apply while a file its release reads
+differs between the head and the revision its machine last released it at
+(`app_releases.brought_by`): a file of its folder, less its Markdown and what the
+`paths` of a setup take, which that setup applies. The two are compared by the
+files their scans hold, so it waits for the head's scan and reads GitHub no more
+than before. No version moves, so it reads "Settings changed" (`Move.said`), its
+card lists the commits and the files, and it answers no advisory of the image. What a release under way applies
+already raises nothing (`app_release_runs.under_way`). The revision is
 the `revision` of the newest run on the machine, however it ended, whose
 `apps.pull` reading has every service of the app with `result` "ok"
 (`app_release_runs.applied_at`).

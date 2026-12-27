@@ -50,6 +50,7 @@ class PlanTests(TestCase):
             "updater": "hq-example[bot]",
             "compose_images": [],
             "caddy_folders": [],
+            "firewalls": [],
             "history": [],
         }
         # A release still waiting is sent no approver, one that left waiting with none an empty one.

@@ -13,6 +13,7 @@ asks as a browser does through HQ's proxy: over HTTPS, at the site's own host. A
 process visits the listed pages the same way once (``visit_listed``).
 """
 
+import gc
 import logging
 import re
 import time
@@ -92,8 +93,9 @@ def walk(pages: list[str]) -> dict[str, Any]:
 def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
     """Ask each listed page but the API reference once, behind every reader's request, while
     ``between``, run before each, says to go on; how many were asked. A starting process does, so
-    no reader's visit is its first (ahead.keeping), and a handover and a release's rehearsal wait
-    for what it logs at the end (controller/host/run.go, webVisited)."""
+    no reader's visit is its first (ahead.keeping), what it has loaded by the end is left out of
+    later collections (``_keep_loaded``), and a handover and a release's rehearsal wait for what it
+    logs then (controller/host/run.go, webVisited)."""
 
     started, visited = time.monotonic(), 0
     pages = [page for page in listed_pages() if page != reverse(_UNVISITED)]
@@ -106,8 +108,22 @@ def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
     except _NoOperator:
         host.info("ahead.first_visits_no_operator")
     finally:
+        _keep_loaded()
         host.info("ahead.first_visits pages=%d ms=%d", visited, (time.monotonic() - started) * 1000)
     return visited
+
+
+def _keep_loaded() -> None:
+    """Leave what this process has loaded out of every collection to come.
+
+    A full collection walks every object the collector tracks while every thread waits, and most
+    of them, the modules, models, routes and templates, live as long as the process. A frozen
+    object is still freed when its last reference goes. Only a cycle among them never is, so what
+    is already garbage is collected first.
+    """
+
+    gc.collect()
+    gc.freeze()
 
 
 def as_operator(pages: list[str], between: Callable[[], bool] = lambda: True) -> Generator[tuple[str, Client]]:

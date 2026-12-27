@@ -687,15 +687,8 @@ def declare_one[Said](kind: str, spec: dict[str, Any], save: Callable[..., Said]
     """The one declaration of ``kind`` for its identity, as ``spec`` now, and
     what ``save`` (``save_managed_resource``, ``save_carried``) answered as it wrote it."""
 
-    identity = record_identity(kind, spec)
-    current = next(
-        (
-            each
-            for each in ManagedResource.objects.select_for_update().filter(kind=kind)
-            if record_identity(kind, each.spec) == identity
-        ),
-        None,
-    )
+    same = ManagedResource.objects.select_for_update().filter(kind=kind, identity=list(record_identity(kind, spec)))
+    current = same.first()
     key = current.key if current else suggest_key(kind, spec)
     said = save(ManagedResourceCommand(key=key, kind=kind, spec=spec), current=current)
     return ManagedResource.objects.select_for_update().get(key=key), said

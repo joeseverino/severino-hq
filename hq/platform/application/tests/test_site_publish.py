@@ -5,6 +5,7 @@ Caddyfile, and what a server has yet to apply is asked again whole."""
 from datetime import timedelta
 from unittest import mock
 
+from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -40,7 +41,7 @@ from ..site_publish import (
     planned,
     waits_on,
 )
-from ..site_servers import Behind, Reason, leads_to, site_servers
+from ..site_servers import Behind, Reason, leads_to, resolves, site_servers
 from ..work_runs import call_work
 from ..workflow_pages import workflow_page
 
@@ -268,6 +269,25 @@ class SitePublishTests(TestCase):
             row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.ELSEWHERE)
             page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
             self.assertEqual(page.state.label, "Done, needs you")
+
+    def test_a_name_kept_at_another_family_of_answer_is_never_given_an_address_beside_it(self):
+        """AdGuard follows a CNAME, or an IPv6 answer, whatever address stands beside it."""
+
+        name = f"new.{site_steps.SITE.partition('.')[2]}"
+        with self.sites.holding("site-done"):
+            server = site_servers()[EDGE]
+            here = resolves(name, server).writes
+            self.assertTrue(here)
+            for answer, writes in (
+                ("192.0.2.99", here),
+                ("AAAA", here),
+                ("else.example.net", ""),
+                ("2001:db8::99", ""),
+            ):
+                with self.subTest(answer), transaction.atomic():
+                    declare("new-dns", "adguard.rewrite", {"domain": name, "answer": answer})
+                    self.assertEqual(resolves(name, server).writes, writes)
+                    transaction.set_rollback(True)
 
     def test_undoing_a_publish_that_moved_a_name_gives_it_its_former_address(self):
         with self.sites.holding("site-moves") as owner:

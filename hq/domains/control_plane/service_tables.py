@@ -221,7 +221,6 @@ def _found_running(facet: ServiceFacet, running: Running) -> Fact:
     where = "Portainer" if running.portainer_managed else f"a compose file on {running.host}, where HQ cannot read it"
     each = (
         Listed("Image", Code(running.image_label), join="spaced") if running.image else None,
-        f"Publishes {running.published}" if running.published else None,
         running.status or None,
         Listed("Compose project", stack, join="spaced") if stack else None,
         Cell.reading(at=running.observed_at),

@@ -55,7 +55,8 @@ else:
 
 KIND = "adguard.rewrite"
 DOMAINS = ("app.example.com", "tool.example.com", "wiki.example.com")
-ANSWERS = ("192.0.2.10", "192.0.2.20")
+# Two answers for one record of a name, and one for the other it may hold beside it.
+ANSWERS = ("192.0.2.10", "192.0.2.20", "2001:db8::10")
 CONTROLLER = "example-controller"
 CARRIED = {"ok": True, "records": [], "carried": True}
 FAILED = {"ok": False, "records": [], "error": "unreachable"}
@@ -66,7 +67,7 @@ READ_EVERY = timedelta(minutes=20)
 # The record an order made last.
 KEY = object()
 APP = DOMAINS[0]
-FIRST, OTHER = ANSWERS
+FIRST, OTHER, BESIDE = ANSWERS
 APPLIED = (("create", APP, FIRST), ("apply", KEY))
 # Orders the machine found, each replayed after it, so CI holds what one local run met.
 ORDERS = {
@@ -95,7 +96,7 @@ ORDERS = {
             ("switch_on", KEY),
             ("look_at_findings",),
         )
-        for live in ANSWERS
+        for live in (FIRST, OTHER)
     },
     "a read its removal overtook, which the controller carries, takes nothing back": (
         *APPLIED,
@@ -115,6 +116,19 @@ ORDERS = {
         ("keep_what_is_live", KEY),
         ("look_at_findings",),
     ),
+    "a record another declaration stands for is not declared again": (
+        ("create", APP, FIRST),
+        ("create", APP, OTHER),
+    ),
+    "a name's IPv4 and IPv6 records live and go apart": (
+        *APPLIED,
+        ("create", APP, BESIDE),
+        ("apply", KEY),
+        ("sweep",),
+        ("remove", KEY),
+        ("sweep",),
+        ("at_adguard", APP, FIRST),
+    ),
     # A failed first read is no read; one after an empty read keeps that read's moment.
     "a kind's read moment is only ever a read that answered": (
         ("sweep_failing_read",),
@@ -128,8 +142,8 @@ ORDERS = {
 OWN_DOING = ("never-observed", "reconciled-but-still-wrong", "skipped-by-a-sweep", "reporting-a-fault")
 
 
-def _identity(domain: str) -> tuple[str, ...]:
-    return record_identity(KIND, {"domain": domain})
+def _identity(domain: str, answer: str) -> tuple[str, ...]:
+    return record_identity(KIND, {"domain": domain, "answer": answer})
 
 
 if HYPOTHESIS:
@@ -153,18 +167,19 @@ if HYPOTHESIS:
             self._moment = self._clock.__enter__()
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
-            # AdGuard's rewrites, domain to answer, in the order it lists them.
-            self.live: dict[str, str] = {}
-            # Domains HQ removed at AdGuard that no sweep since has listed.
-            self.removed: list[str] = []
-            # Domains changed at AdGuard since HQ last read or wrote them.
-            self.disturbed: list[str] = []
+            # AdGuard's rewrites, each a domain and its answer by what makes
+            # it that record, in the order it lists them.
+            self.live: dict[tuple[str, ...], tuple[str, str]] = {}
+            # Records HQ removed at AdGuard that no sweep since has listed.
+            self.removed: list[tuple[str, ...]] = []
+            # Records changed at AdGuard since HQ last read or wrote them.
+            self.disturbed: list[tuple[str, ...]] = []
             self.last_sweep: dict | None = None
             # Whether the controller acted on the kind since the last report.
             self.acted = False
             # When a sweep last read the kind with an answer, and what it listed.
             self.answered_at = None
-            self.listed: set[str] = set()
+            self.listed: set[tuple[str, ...]] = set()
             self.asked = 0
 
         def teardown(self):
@@ -176,14 +191,18 @@ if HYPOTHESIS:
 
         @rule(target=declarations, domain=sampled_from(DOMAINS), answer=sampled_from(ANSWERS))
         def create(self, domain, answer):
-            if self._declared(domain):
-                return multiple()
+            identity = _identity(domain, answer)
+            holder = ManagedResource.objects.filter(kind=KIND, identity=list(identity)).first()
             key = self._ask("declared")
-            save_managed_resource(
-                ManagedResourceCommand(key=key, kind=KIND, spec={"domain": domain, "answer": answer}),
-                consented=consented(self.principal),
-            )
-            self._forget_removed(domain)
+            try:
+                save_managed_resource(
+                    ManagedResourceCommand(key=key, kind=KIND, spec={"domain": domain, "answer": answer}),
+                    consented=consented(self.principal),
+                )
+            except PolicyError as refused:
+                assert holder is not None and holder.key in str(refused), f"{domain} was refused: {refused}"
+                return multiple()
+            self.removed = [other for other in self.removed if other != identity]
             return key
 
         @rule(key=declarations)
@@ -207,9 +226,8 @@ if HYPOTHESIS:
             # What it kept is what HQ read, so unless AdGuard changed since,
             # the press settles it.
             kept = ManagedResource.objects.get(key=key)
-            domain = kept.spec["domain"]
-            if kept.enabled and domain not in self.disturbed:
-                assert f"resource:{key}" in self._settled(), f"keeping the live {domain} left it unsettled"
+            if kept.enabled and tuple(kept.identity) not in self.disturbed:
+                assert f"resource:{key}" in self._settled(), f"keeping the live {kept.identity} left it unsettled"
 
         @rule(key=declarations)
         def switch_off(self, key):
@@ -237,19 +255,19 @@ if HYPOTHESIS:
 
         @rule(domain=sampled_from(DOMAINS), answer=sampled_from(ANSWERS))
         def changed_at_adguard(self, domain, answer):
-            self.live[domain] = answer
-            self._disturb(domain)
+            self.live[_identity(domain, answer)] = domain, answer
+            self._disturb(_identity(domain, answer))
 
-        @rule(domain=sampled_from(DOMAINS))
-        def deleted_at_adguard(self, domain):
-            self.live.pop(domain, None)
-            self._disturb(domain)
+        @rule(domain=sampled_from(DOMAINS), answer=sampled_from(ANSWERS))
+        def deleted_at_adguard(self, domain, answer):
+            self.live.pop(_identity(domain, answer), None)
+            self._disturb(_identity(domain, answer))
 
         # What the controller reads.
 
         @rule(target=declarations)
         def sweep(self):
-            payload = a_sweep(**{KIND: [self._record(domain, answer) for domain, answer in self.live.items()]})
+            payload = a_sweep(**{KIND: [self._record(*each) for each in self.live.values()]})
             self.disturbed = []
             self._moment.shift(READ_EVERY)
             return self._sweep(payload)
@@ -289,9 +307,10 @@ if HYPOTHESIS:
             raised = [(rule, subject) for rule, subject in rules if rule in OWN_DOING and subject in settled]
             assert not raised, f"HQ raised a finding about a record it settled itself: {raised}"
             listed = [
-                resource.spec["domain"]
-                for resource in ManagedResource.objects.filter(kind=KIND, spec__domain__in=self.listed)
-                if ("skipped-by-a-sweep", f"resource:{resource.key}") in rules
+                resource.identity
+                for resource in ManagedResource.objects.filter(kind=KIND)
+                if tuple(resource.identity) in self.listed
+                and ("skipped-by-a-sweep", f"resource:{resource.key}") in rules
             ]
             assert not listed, f"HQ called missing a record its last read listed: {listed}"
             read = dict(topology.kinds_read).get(KIND)
@@ -306,7 +325,7 @@ if HYPOTHESIS:
         @invariant()
         def promises_hold(self):
             identities = [record_identity(KIND, spec) for spec in self._specs()]
-            back = [domain for domain in self.removed if _identity(domain) in identities]
+            back = [identity for identity in self.removed if identity in identities]
             assert not back, f"HQ declared again a record it removed: {back}"
             twice = sorted({identity for identity in identities if identities.count(identity) > 1})
             assert not twice, f"two declarations hold one record: {twice}"
@@ -319,18 +338,19 @@ if HYPOTHESIS:
             while (claim := claim_next_operation(CONTROLLER, capabilities=((KIND, action),)))["operation"]:
                 operation = OperationRequest.objects.select_related("resource").get(pk=claim["operation"]["id"])
                 spec = claim["resource"]["spec"]
-                domain = spec["domain"]
+                domain, answer = spec["domain"], spec["answer"]
+                identity = _identity(domain, answer)
                 self.acted = True
                 if action == "reconcile":
                     assert claim["resource"]["enabled"], f"HQ handed its controller a change to switched-off {domain}"
-                    self.live[domain] = spec["answer"]
-                    status = self._record(domain, spec["answer"])
+                    self.live[identity] = domain, answer
+                    status = self._record(domain, answer)
                     reason, said = "Reconciled", "The AdGuard record is as HQ set it."
                 else:
-                    reason = "Removed" if self.live.pop(domain, None) is not None else "Absent"
+                    reason = "Removed" if self.live.pop(identity, None) is not None else "Absent"
                     status, said = {"domain": domain, "removed": True}, ""
-                    self.removed.append(domain)
-                self._forget_disturbed(domain)
+                    self.removed.append(identity)
+                self.disturbed = [other for other in self.disturbed if other != identity]
                 report_operation(
                     str(operation.pk),
                     ControllerReport(
@@ -344,8 +364,10 @@ if HYPOTHESIS:
 
         def _sweep(self, payload):
             # A read that lists a record HQ removed is AdGuard's word that it is back.
-            listed = [record["domain"] for record in payload.get(KIND, {}).get("records", ())]
-            self.removed = [domain for domain in self.removed if domain not in listed]
+            listed = [
+                _identity(record["domain"], record["answer"]) for record in payload.get(KIND, {}).get("records", ())
+            ]
+            self.removed = [identity for identity in self.removed if identity not in listed]
             self.last_sweep = payload
             self.acted = False
             report = payload.get(KIND, {})
@@ -372,26 +394,22 @@ if HYPOTHESIS:
             self.asked += 1
             return f"{verb}-{self.asked}"
 
-        def _disturb(self, domain):
-            if domain not in self.disturbed:
-                self.disturbed.append(domain)
-
-        def _forget_disturbed(self, domain):
-            self.disturbed = [other for other in self.disturbed if other != domain]
-
-        def _forget_removed(self, domain):
-            self.removed = [other for other in self.removed if other != domain]
+        def _disturb(self, identity):
+            if identity not in self.disturbed:
+                self.disturbed.append(identity)
 
         def still_answers(self, key, answer):
             """An order's own step: ``key`` declares ``answer``."""
 
             assert ManagedResource.objects.get(key=key).spec["answer"] == answer
 
+        def at_adguard(self, *each):
+            """An order's own step: AdGuard holds ``each``, one domain and its answer, and nothing else."""
+
+            assert [*self.live.values()] == [each]
+
         def _specs(self):
             return list(ManagedResource.objects.filter(kind=KIND).order_by("pk").values_list("spec", flat=True))
-
-        def _declared(self, domain):
-            return _identity(domain) in [record_identity(KIND, spec) for spec in self._specs()]
 
         def _declared_state(self):
             return {
@@ -410,8 +428,8 @@ if HYPOTHESIS:
                 for resource in ManagedResource.objects.filter(kind=KIND, enabled=True)
                 if resource.last_observed_at
                 and resource.observed_generation == resource.generation
-                and self.live.get(resource.spec["domain"]) == resource.spec["answer"]
-                and resource.spec["domain"] not in self.disturbed
+                and self.live.get(tuple(resource.identity)) == (resource.spec["domain"], resource.spec["answer"])
+                and tuple(resource.identity) not in self.disturbed
             ]
 
 

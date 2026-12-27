@@ -142,7 +142,8 @@ class NavigationTests(SignedInTestCase):
                 active = [
                     each["label"] for held in entries for each in held.get("items") or [held] if each.get("active")
                 ]
-                self.assertEqual(active, [page_name(entry.route)])
+                # One that opens from another is no entry of its own.
+                self.assertEqual(active, [] if entry.under else [page_name(entry.route)])
 
     def test_a_page_with_no_entry_lights_the_section_that_holds_it_and_system_is_last(self):
         holder = next(item.group for item in domain_navigation() if item.route == "expenses:list")

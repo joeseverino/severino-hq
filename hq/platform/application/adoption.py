@@ -369,7 +369,8 @@ def unmanaged() -> tuple[Unmanaged, ...]:
             bound.setdefault(kind, set()).add(str(status[field]))
 
     manages = manages_through()
-    found: list[Unmanaged] = []
+    # One for each identity, since one declaration stands for it, read through a connection that manages where one does.
+    found: dict[tuple[str, tuple[str, ...]], Unmanaged] = {}
     for snapshot in every_snapshot():
         provider = PROVIDERS.get(snapshot.kind)
         if provider is None or not provider.sweeps:
@@ -383,21 +384,21 @@ def unmanaged() -> tuple[Unmanaged, ...]:
             identity = record_identity(snapshot.kind, spec)
             if not identity or identity in known:
                 continue
+            if (held := found.get((snapshot.kind, identity))) and not held.observed_only:
+                continue
             connection_ref = record.through
-            found.append(
-                Unmanaged(
-                    kind=snapshot.kind,
-                    identity=identity,
-                    hostnames=service_hostnames(snapshot.kind, spec),
-                    live=_live(snapshot.kind, spec),
-                    record=record.stored(),
-                    observed_at=snapshot.read_of(record),
-                    adoptable=not provider.read_only and (provider.adopts is None or provider.adopts(record)),
-                    connection_ref=connection_ref,
-                    observed_only=provider.read_only or not manages(snapshot.kind, connection_ref),
-                )
+            found[snapshot.kind, identity] = Unmanaged(
+                kind=snapshot.kind,
+                identity=identity,
+                hostnames=service_hostnames(snapshot.kind, spec),
+                live=_live(snapshot.kind, spec),
+                record=record.stored(),
+                observed_at=snapshot.read_of(record),
+                adoptable=not provider.read_only and (provider.adopts is None or provider.adopts(record)),
+                connection_ref=connection_ref,
+                observed_only=provider.read_only or not manages(snapshot.kind, connection_ref),
             )
-    return tuple(sorted(found, key=lambda item: (item.identity, item.kind)))
+    return tuple(sorted(found.values(), key=lambda item: (item.identity, item.kind)))
 
 
 @dataclass(frozen=True, slots=True)

@@ -110,14 +110,24 @@ def _mounts_socket(mounts: Iterable[RuntimeMount]) -> bool:
     return any(mount.type == "bind" and mount.source in DOCKER_SOCKETS for mount in mounts)
 
 
+def _finds_a_socket(mounts: Iterable[RuntimeMount]) -> bool:
+    """Whether a bind puts something where a container looks for the socket:
+    the socket, or the directory it is in, which a machine may keep it in
+    under another name so that a restarted Docker's new socket is seen."""
+
+    places = {*DOCKER_SOCKETS, *(socket.rpartition("/")[0] for socket in DOCKER_SOCKETS)}
+    return _mounts_socket(mounts) or any(mount.type == "bind" and mount.destination in places for mount in mounts)
+
+
 @projected
 def socket_holders() -> frozenset[tuple[str, str]]:
     """Each container, by machine and name, whose declaration says holding the
-    Docker socket is its job. One read to mount none holds none, whatever that says."""
+    Docker socket is its job. One read to mount nothing that could be it holds
+    none, whatever that says."""
 
     read = {(record.host, record.container): record.mounts for _at, record in last_held(RuntimeRecord)}
     noted = (at for at, checks in by_design().items() if SOCKET_CHECK in checks)
-    return frozenset(at for at in noted if at not in read or _mounts_socket(read[at]))
+    return frozenset(at for at in noted if at not in read or _finds_a_socket(read[at]))
 
 
 def holds_socket(container: Any) -> bool:

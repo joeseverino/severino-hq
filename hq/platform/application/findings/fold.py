@@ -165,7 +165,7 @@ def one_per_cause(findings: Iterable[Finding]) -> tuple[Finding, ...]:
     alike: dict[object, list[Finding]] = {}
     for place, finding in enumerate(findings):
         alike.setdefault(_cause(finding) or place, []).append(finding)
-    return tuple(_one(members) for members in alike.values())
+    return tuple(as_one(members) for members in alike.values())
 
 
 def _kind(finding: Finding) -> str:
@@ -214,7 +214,9 @@ def _hosts(finding: Finding) -> tuple[str, ...]:
     return tuple(host for press in finding.presses if press.refused is None for host in press.given.get("hosts", ()))
 
 
-def _one(members: list[Finding]) -> Finding:
+def as_one(members: list[Finding]) -> Finding:
+    """``members``, alike (``_cause``), as the one finding that says them all."""
+
     first = members[0]
     if len(members) == 1:
         return first
@@ -237,6 +239,7 @@ def _one(members: list[Finding]) -> Finding:
         if first.gist
         else "",
         count=len(members),
+        grouped=True,
         remedy=first.remedy,
         steps=first.steps,
         # The page they all lead with, where it is one.

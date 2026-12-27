@@ -1,4 +1,4 @@
-"""How the tailnet policy is read: the names of the ports it opens, whom it admits, and what its page marks."""
+"""How the tailnet policy is read: whom it admits, and what its page marks."""
 
 import json
 from unittest import mock
@@ -6,10 +6,8 @@ from unittest import mock
 from django.test import TestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 from hq.domains.control_plane.observations.tailscale import TailnetDeviceRecord
 from hq.domains.control_plane.providers import PROVIDERS
-from hq.platform.application.markup_testing import texts
 from hq.platform.core.testing import SignedInTestCase, connection
 
 from .. import tailnet
@@ -42,39 +40,6 @@ class ReadPolicyTests(SignedInTestCase):
             {"New devices": reverse("control_plane:findings") + "?rule=devices-join-without-approval"},
         )
         self.assertEqual({row.tag.name: row.unworn for row in found.tags}, {"tag:server": False, "tag:spare": True})
-
-    def test_a_granted_port_is_named_by_what_answers_it_on_the_machine_it_opens(self):
-        store(
-            "tailscale.device",
-            {"name": "example-host", "online": True, "tags": ["tag:server"], "addresses": ["100.64.0.5"]},
-        )
-        connection("ssh", "example-host", endpoint="100.64.0.5:7722")
-        connection("adguard", "example-dns", controller_id="example-host", endpoint="http://127.0.0.1:3001")
-        admin = {"host": "example-host", "name": "example-admin", "ports": [9000], "state": "running"}
-        store("portainer.container", admin)
-        named = {
-            "tcp:7722": "SSH",
-            "tcp:9000": "example-admin",
-            "tcp:3001": CONNECTION_LABELS["adguard"],
-            # What nothing HQ reads answers falls back to the registry.
-            "tcp:443": "HTTPS",
-            "53": "DNS",
-        }
-        unnamed = ["tcp:8123", "tcp:80-90", "*"]
-        policy(
-            grants=[
-                {"src": ["*"], "dst": ["tag:server"], "ip": [*named, *unnamed]},
-                {"src": ["*"], "dst": ["tag:other"], "ip": ["tcp:7722", "tcp:3001"]},
-            ]
-        )
-
-        rows = texts(self.client.get(reverse("control_plane:tailnet")), "td")
-
-        for port, name in named.items():
-            with self.subTest(port=port):
-                self.assertTrue(any(f"{port} {name}" in row for row in rows), rows)
-        (elsewhere,) = [row for row in rows if "7722" in row and "9000" not in row]
-        self.assertEqual(sorted(elsewhere.replace("·", " ").split()), ["tcp:3001", "tcp:7722"])
 
     def test_access_rules_written_as_acls_are_read_from_the_document(self):
         rules = [

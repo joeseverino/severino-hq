@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from functools import cached_property
-from typing import Literal, override
+from typing import Any, Literal, override
 
 from django.http import Http404
 from django.urls import reverse_lazy
@@ -21,7 +21,7 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.sequence_reads import INSTANCES
 from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
-lazy from hq.domains.control_plane.models import ApprovalState, OperationRequest
+lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.platform.application import outbound_work, work_runs
 lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_findings import worker_problems
@@ -52,19 +52,33 @@ def _title(row: dict) -> Cell:
     return Cell(row["title"], row["url"], role="data", parts=Listed(began, join="spaced"))
 
 
-def _way(row: dict) -> Cell:
-    """How a workflow stands, and the step it is at where its word names none, as an approval's does."""
+def _result(row: dict, **drawn: Any) -> Cell:
+    """What a workflow says of how it stands, held to a line or two; its page has the whole."""
 
-    word = declared_word(row["state_label"], row["tone"])
-    step = Cell(row["step"], muted=True) if row["step"] and not isinstance(word, ApprovalState) else None
-    return replace(Cell.toned(word, row["tone"]), parts=Listed(step, join="spaced"))
+    return Cell(Truncator(row["said"]).chars(120), **drawn)
+
+
+def _workflow(row: dict) -> Cell:
+    """``_title``, in a box too narrow for its result's column with that
+    beneath it, but for one that went well: that is in its open row."""
+
+    told = row["said"] and row["tone"] != Tone.GOOD
+    lines = (_result(row, muted=True, shows="narrow"),) if told else ()
+    return replace(_title({**row, "created_at": row["opened_at"]}), lines=lines)
 
 
 # The flag that shows the work behind the workflows, and Runs' columns without it.
 EVERYTHING = "everything"
 WORKFLOWS = (
-    Field("Run", kind="prose", value=lambda row: _title({**row, "created_at": row["opened_at"]})),
-    Field("State", sort="open", css="key-col", kind="status", value=_way),
+    Field("Run", kind="prose", value=_workflow),
+    Field(
+        "State",
+        sort="open",
+        css="key-col",
+        kind="status",
+        value=lambda row: Cell.toned(declared_word(row["state_label"], row["tone"]), row["tone"]),
+    ),
+    Field("Result", kind="prose", value=_result),
     Field("Asked", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
     Field("Took", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
     Field("Asked by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),

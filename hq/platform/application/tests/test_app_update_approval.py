@@ -618,21 +618,26 @@ class ApproveUpdateTests(TestCase):
 
     def test_an_app_built_on_its_host_is_applied_at_main_only_while_changed_since_its_release(self):
         from hq.domains.control_plane.container_tables import standing_cells
+        from hq.domains.control_plane.playbook_models import SourceProposal
 
+        from .procedures import commits_scanned
         from .test_containers import built
 
         self.merged()
         released = {"project": "thumb", "service": "thumb", "image": "example-thumb:local", "running_digest": ""}
         self.worked(stated=receipt(apps=[{**released, "health": "healthy", "result": "ok", "changed": True}]))
         self.container_page("thumb")
-        # The commits since the last that changed its directory, the head first.
-        for commits, tone in ((("d" * 40, MERGED, "e" * 40), "good"), (("d" * 40, "e" * 40), "attention")):
-            with self.subTest(tone):
-                history = [
-                    {"sha": sha, "parents": [parent], "apps": ["thumb"] if sha == "e" * 40 else []}
-                    for sha, parent in pairwise((*commits, "9" * 40))
-                ]
-                built(head={"sha": commits[0]}, history=history)
+        head, dockerfile = "d" * 40, "compose/thumb/Dockerfile"
+        history = [{"sha": head, "parents": [MERGED], "apps": ["thumb"]}, {"sha": MERGED, "apps": ["thumb"]}]
+        for case, files, tone in (
+            ("only its words changed", {dockerfile: "a", "compose/thumb/README.md": "b"}, "good"),
+            ("what it is built from changed", {dockerfile: "b"}, "attention"),
+        ):
+            with self.subTest(case):
+                SourceProposal.objects.all().delete()
+                OperationRequest.objects.filter(action=OperationRequest.Action.SCAN).delete()
+                commits_scanned({MERGED: {dockerfile: "a"}, head: files})
+                built(head={"sha": head}, history=history)
                 page = self.client.get(reverse("control_plane:detail", args=["example-box-thumb"]))
                 container = page.context["view"].container
                 _known, row = standing_cells(container.item)

@@ -108,8 +108,11 @@ class ResourceFormViewTests(TestCase):
         moved = {**REWRITE, "answer": "10.0.0.11"}
         self.assertEqual((resource.key, resource.spec), (created.key, moved))
         other = Declaration(kind=resource.kind, key=resource.key, spec=renamed, was=resource)
+        # So is its answer's family: an IPv6 one is a record beside it.
+        beside = {**REWRITE, "answer": "2001:db8::10"}
         self.assertEqual(
-            [broken((SAME_RECORD,), each) is None for each in (other, replace(other, spec=moved))], [False, True]
+            [broken((SAME_RECORD,), replace(other, spec=each)) is None for each in (renamed, beside, moved)],
+            [False, False, True],
         )
         self.assertEqual(resource.generation, created.generation + 1)
 
@@ -118,12 +121,9 @@ class ResourceFormViewTests(TestCase):
         problem. A create never stops to demand a different value for a field
         that is not shown and does not matter.
         """
-        declare("app-example-com-dns", "adguard.rewrite", REWRITE)
+        declare("app-example-com-dns", "adguard.rewrite", {**REWRITE, "domain": "other.example.com"})
 
-        self.client.post(
-            reverse("control_plane:create") + "?kind=adguard.rewrite",
-            form_keyed({**REWRITE, "answer": "10.0.0.99"}),
-        )
+        self.client.post(reverse("control_plane:create") + "?kind=adguard.rewrite", form_keyed(REWRITE))
 
         self.assertTrue(ManagedResource.objects.filter(key="app-example-com-dns-2").exists())
 

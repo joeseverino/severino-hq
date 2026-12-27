@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -57,9 +58,9 @@ func (r *Registry) adguardReconcile(ctx context.Context, spec, _ runtime.AdGuard
 		return Result{}, err
 	}
 	desired := rewritePair(spec.Domain, spec.Answer)
-	matches := matchingRewrites(rewrites, spec.Domain)
+	matches := matchingRewrites(rewrites, spec)
 	if len(matches) > 1 {
-		return Result{}, &ProviderError{Message: "AdGuard holds more than one rewrite for " + spec.Domain}
+		return Result{}, &ProviderError{Message: "AdGuard holds more than one " + rewriteFamily(spec.Answer) + " rewrite for " + spec.Domain}
 	}
 	var live adguardapi.RewriteEntry
 	if len(matches) == 1 {
@@ -88,10 +89,26 @@ func (r *Registry) adguardReconcile(ctx context.Context, spec, _ runtime.AdGuard
 	return result(changed, status, "Reconciled", "The AdGuard record is as HQ set it.", message), nil
 }
 
-func matchingRewrites(rewrites []adguardapi.RewriteEntry, domain string) []adguardapi.RewriteEntry {
+// rewriteFamily is the record AdGuard reads an answer as: an IPv4 or an IPv6
+// address, the special values A and AAAA, which pass that type upstream, or a
+// name. HQ tells a name's rewrites apart by it (provider_adapters/adguard.py).
+func rewriteFamily(answer string) string {
+	address, err := netip.ParseAddr(answer)
+	switch {
+	case answer == "A" || err == nil && address.Is4():
+		return "A"
+	case answer == "AAAA" || err == nil:
+		return "AAAA"
+	}
+	return "CNAME"
+}
+
+// matchingRewrites is what AdGuard holds of the record spec declares: its
+// name, in its answer's family.
+func matchingRewrites(rewrites []adguardapi.RewriteEntry, spec runtime.AdGuardRewriteSpec) []adguardapi.RewriteEntry {
 	found := []adguardapi.RewriteEntry{}
 	for _, rewrite := range rewrites {
-		if deref(rewrite.Domain) == domain {
+		if deref(rewrite.Domain) == spec.Domain && rewriteFamily(deref(rewrite.Answer)) == rewriteFamily(spec.Answer) {
 			found = append(found, rewrite)
 		}
 	}
@@ -104,7 +121,7 @@ func (r *Registry) adguardDelete(ctx context.Context, spec runtime.AdGuardRewrit
 	if err != nil {
 		return Result{}, err
 	}
-	matches := matchingRewrites(rewrites, spec.Domain)
+	matches := matchingRewrites(rewrites, spec)
 	status := runtime.AdGuardRewriteDeleteStatus{Domain: spec.Domain, Removed: true}
 	if len(matches) == 0 {
 		return result(false, status, "Absent", "No such record in AdGuard.", "AdGuard record was already gone."), nil

@@ -55,7 +55,7 @@ lazy from .entity_links import record_name
 lazy from .facts import read_now, read_through
 lazy from .freshness import NOT_READ, OUT_OF_DATE, behind, last_read, never_read, record_age
 lazy from .instances import record_way
-lazy from .inventory import observe_last_read
+lazy from .inventory import hold_apart, observe_last_read
 lazy from .locate import names_at
 lazy from .machines import running_on
 lazy from .page_reads import here
@@ -462,6 +462,7 @@ def saved(command: ManagedResourceCommand | None, current: ManagedResource | Map
         spec = writable(current.kind, current.spec)
         held = Declaration(kind=current.kind, key=current.key, spec=spec, enabled=current.enabled, was=current)
         return Change(kind=held.kind, key=held.key, declares=(held,), again=True)
+    hold_apart(command.kind, command.spec, current)
     about = command if current is None else current
     return Change(
         kind=about.kind,
@@ -608,6 +609,7 @@ def _save(
         # locked, so a gated record is not rewritten as another kind either.
         for kind in {command.kind, resource.kind or command.kind}:
             consent(consented).require(kind)
+    hold_apart(command.kind, command.spec, None if created else resource)
     provider = PROVIDERS[command.kind]
     changed = write_desired(
         resource, dict(declaration.spec), key=command.key, kind=command.kind, enabled=command.enabled

@@ -41,7 +41,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins
 from hq.platform.application.agent_registry import observe
-from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDATE
+from hq.platform.application.app_update_approval import APPLY as APPLY_UPDATE, APPROVE as APPROVE_UPDATE
 from hq.platform.application.approvals import APPROVE, is_held
 from hq.platform.application.automation_adoption import ADOPT, catch_up, judged, operation_registry
 from hq.platform.application.automation_catalog import SourceCatalog
@@ -85,6 +85,7 @@ from .names import (
     EDGE,
     EDGE_CONTAINER,
     EDGE_CONTAINERS,
+    FIREWALL,
     GITHUB_LOGIN,
     MACHINE,
     back,
@@ -602,6 +603,7 @@ _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
 _UNTOLD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/untold-head")
 _APPLYING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/applying-head")
 _ASKED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/asked-head")
+_SETTING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/setting-head")
 _BARRED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/barred-head")
 _STALE = uuid5(NAMESPACE_URL, "https://example.com/stale-preview")
 # An app's Compose file, which the pull releases and no playbook reads, the
@@ -618,6 +620,10 @@ CHANGED_APPS = ("forgejo", EDGE_CONTAINER)
 # One HQ knows no release of.
 UNREAD_APP = "relay"
 _SETUP = {SETUP_ROLE: "changed"}
+# An app whose release reads a setting of its Compose file, and its words, which none does.
+SETTING_APP = "jellyfin"
+SETTING = {"compose/jellyfin/compose.yaml": "read-only"}
+_WORDS = {"compose/jellyfin/README.md": "written"}
 DISK_ROLE = "roles/disk/tasks/main.yml"
 
 
@@ -668,8 +674,9 @@ def _host_catalog(revision: str, *also: dict[str, Any], **changed: str) -> dict[
         *also,
     )
     moved = {RELEASED: "", RENDERED: "", **changed}
+    named = {path: hexed("playbooks", path, name, length=40) for path, name in moved.items()}
     return catalog(
-        procedures, revision, moved={path: hexed("playbooks", path, name, length=40) for path, name in moved.items()}
+        procedures, revision, moved={**{each["path"]: each["object"] for each in FIREWALL["files"]}, **named}
     )
 
 
@@ -678,7 +685,8 @@ def _source_read() -> None:
 
     known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
     read = {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}", "history": []}
-    amend(REPOSITORY_KIND, read)
+    # Its firewall is a list there, beside the playbook that sets it up.
+    amend(REPOSITORY_KIND, read, change={"firewalls": []}, repository=known["repository"])
     _head_read(HOST_REVISION, "Preview host.yml at each head of main (#40)")
 
 
@@ -735,12 +743,14 @@ def _heads_previewed(
     releases: bool = False,
     unread: tuple[str, ...] = (),
     beside: Ended | None = None,
+    settings: bool = False,
 ) -> None:
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, and HQ's own preview ended as ``ended`` at the head before the
     newest and again at the newest, which changed what its unit sets up and
     asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``; given
-    ``beside``, the edge machine's firewall previewed at each too, ended so."""
+    ``beside``, the edge machine's firewall previewed at each too, ended so; given
+    ``settings``, the two change an app's setting and then its words instead (``SETTING``)."""
 
     also = (*([_apply((MACHINE, EDGE))] if releases else ()), *([_firewall_apply()] if beside else ()))
     ends = {HOST_APPLY: ended, **({FIREWALL_APPLY: beside} if beside else {})}
@@ -755,11 +765,18 @@ def _heads_previewed(
     previews = OperationRequest.objects.filter(
         resource__key__in=map(resource_key, ends), state=OperationRequest.State.QUEUED
     )
-    for head, subject, ago, changed in (
-        (EARLIER_HEAD, "Keep the journal for 30 days (#41)", timedelta(hours=6), {}),
-        (NEWEST_HEAD, _SETUP_CHANGED, timedelta(hours=3), _SETUP),
-    ):
-        _head_read(head, subject, *(CHANGED_APPS if releases and changed else ()))
+    heads: tuple[tuple[str, str, timedelta, dict[str, str], tuple[str, ...]], ...] = (
+        (EARLIER_HEAD, "Keep the journal for 30 days (#41)", timedelta(hours=6), {}, ()),
+        (NEWEST_HEAD, _SETUP_CHANGED, timedelta(hours=3), _SETUP, CHANGED_APPS if releases else ()),
+    )
+    if settings:
+        app = (SETTING_APP,)
+        heads = (
+            (EARLIER_HEAD, "Mount Jellyfin's library read-only (#41)", timedelta(hours=6), SETTING, app),
+            (NEWEST_HEAD, "Say where Jellyfin's library is kept (#42)", timedelta(hours=3), {**SETTING, **_WORDS}, app),
+        )
+    for head, subject, ago, changed, brought in heads:
+        _head_read(head, subject, *brought)
         scan = _scanned(f"example-scan-{head}", _host_catalog(head, *also, **changed), "Read the playbooks.", ago)
         if judged(scan.result["proposal"]).changes:
             raise RuntimeError("A commit that changes only what the host's unit plays waits to be adopted.")
@@ -885,6 +902,20 @@ def head_unread(person: Principal) -> None:
 
     with numbered(_APPLYING_HEAD):
         _heads_previewed(person, HOST_CHANGES, releases=True, unread=(UNREAD_APP,))
+
+
+def setting_changed(person: Principal) -> None:
+    """An app's setting changed at the head before the newest and its words
+    at the newest (``_heads_previewed``), its image as it runs and its setup
+    in sync: its release waits for ``person``, and the agent's ask of it is held."""
+
+    agent = token_principal(CLAIMS, MCP_INTERFACE)
+    with numbered(_SETTING_HEAD):
+        _heads_previewed(person, HOST_IN_SYNC, releases=True, settings=True)
+        asked = {"repository": SOURCE_REPOSITORY, "app": SETTING_APP, "head_sha": NEWEST_HEAD}
+        with doors.mcp():
+            observe(agent)
+            doors.held(run_capability(APPLY_UPDATE, asked, principal=agent, idempotency_key="example-apply-setting"))
 
 
 def head_untold(person: Principal) -> None:

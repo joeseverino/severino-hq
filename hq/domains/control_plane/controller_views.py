@@ -39,10 +39,7 @@ class ControllerView(PageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        return (
-            PageAction("Events", reverse("control_plane:events")),
-            PageAction("Connections", reverse("control_plane:connections")),
-        )
+        return (PageAction("Events", reverse("control_plane:events")),)
 
     @cached_property
     def controller(self) -> ControllerPage:

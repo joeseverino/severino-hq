@@ -4,16 +4,20 @@ from unittest import mock
 
 from django.utils import timezone
 
+from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare
 
 from .... import inbound_testing
+from ....cadence import note_automation
 from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
 from ....findings.steps import ByHand, Do, Why
 from ....github_estate_testing import check_runs
 from ....machines import Machine
+from ....playbook_reach import login_profile
 from ....tone import Tone
+from ...procedures import commits_scanned
 from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
 from ...test_app_updates import RUNNING, UPDATER, arranged, moved, pull
 from ...test_container_standard import KEPT, NO_PLAYBOOK, runtime
@@ -185,6 +189,8 @@ def update(
     pulled: tuple[str, ...] = (),
     told: tuple[tuple[str, str, dict], ...] = (),
     silent: bool = False,
+    commits: dict[str, dict[str, str]] | None = None,
+    releasing: str = "",
     **held,
 ) -> Example:
     """example-box's app, held in example/alpha with ``pulls`` open and the
@@ -195,7 +201,9 @@ def update(
     (``waiting_run``) where ``queued`` says whose, None for none, the
     apps example-box states it releases, where ``pulled`` names any,
     each event, what it is about and what it says ``told`` since the read,
-    and the playbook worker that applies it gone ``silent`` an hour ago."""
+    the playbook worker that applies it gone ``silent`` an hour ago, the scan
+    of each of ``commits`` (``commits_scanned``), and a release at the
+    commit ``releasing`` under way."""
 
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
@@ -213,6 +221,12 @@ def update(
             waiting_run(own=queued)
         if pulled:
             pulled_on_box(*pulled)
+        if commits:
+            # The worker that applies it has reported and reaches the box.
+            note_automation(login_profile(applies()))
+            commits_scanned(commits, reaches=[{"machine": BOX, "profile": login_profile(applies())}])
+        if releasing:
+            waiting_run(own=False, revision=releasing)
         if silent:
             return worker_silent(applied_on(*on))
         return applied_on(*on) if on is not None else None
@@ -238,31 +252,31 @@ def held_by(why: str, press: str = APPROVE) -> Raised:
     return Raised(APP, presses=(press,), steps=(), reason=why)
 
 
-def waiting_run(*, own: bool) -> None:
+def waiting_run(*, own: bool, revision: str = "") -> None:
     """The update's own merge, filed as its step, or a run of the playbook
-    that applies app updates waiting on example-box, in its way."""
+    that applies app updates waiting on example-box, in its way or, given
+    ``revision``, at that commit."""
 
     from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
     from ....app_update_flow import UPDATE
     from ....app_updates import app_updates
     from ....automation_runs import resource_key
-    from ....cadence import note_automation
-    from ....playbook_reach import login_profile
     from ....resource_operations import asked_fields, enqueue
 
     # The worker that takes it has reported, so the run waits on nothing but its turn.
     note_automation(login_profile(applies()))
-    playbook = declare(resource_key(APPLIER), OPERATION_KIND)
-    (found,) = app_updates()
+    playbook, _new = ManagedResource.objects.get_or_create(key=resource_key(APPLIER), defaults={"kind": OPERATION_KIND})
     if own:
+        (found,) = app_updates()
         # The merge its approval asks, at the head reviewed.
         spec = {"repository": found.repository, "number": found.number, "head_sha": found.head}
         pull_request = declare("example-pull-request", "github.pull_request", spec)
         merge = asked_fields(PERSON, reason="", head_sha=found.head)
         enqueue("merge", lambda: (pull_request, merge), flow=UPDATE.flow(found.pull_request))
         return
-    asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX])
+    at = {"parameters": {"revision": revision}} if revision else {}
+    asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX], **at)
     enqueue("run", lambda: (playbook, asked))
 
 
@@ -273,9 +287,7 @@ def worker_silent(applied: ExitStack) -> ExitStack:
     from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
     from ....automation_runs import pinned, resource_key
-    from ....cadence import note_automation
     from ....derivation_testing import frozen
-    from ....playbook_reach import login_profile
 
     with applied:
         declare(resource_key(APPLIER), OPERATION_KIND, pinned(applies()))
@@ -293,12 +305,12 @@ def pulled_on_box(*apps: str) -> None:
     from hq.domains.control_plane.models import OperationRequest
     from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
-    from ....automation_runs import resource_key
+    from ....automation_runs import pinned, resource_key
 
     kept = [{"project": app, "result": "ok", "changed": False, "health": "healthy"} for app in apps]
     receipt = {"revision": "d" * 40, "last_attempt": "d" * 40, "ok": True, "releases": list(apps)}
     OperationRequest.objects.create(
-        resource=declare(resource_key(APPLIER), OPERATION_KIND),
+        resource=declare(resource_key(APPLIER), OPERATION_KIND, pinned(applies())),
         action=OperationRequest.Action.RUN,
         state=OperationRequest.State.SUCCEEDED,
         completed_at=timezone.now(),
@@ -405,6 +417,23 @@ def unpassed(*evidence: tuple[str, str]) -> Raised:
         reason="Its checks are not passing. Approve it once they pass.",
         primary=("Open workflow", "/jobs/workflows/app_update:example/alpha%237/"),
     )
+
+
+# The app's files at the commit example-box last released it at (``pulled_on_box``), and with a setting moved.
+RELEASED = {"compose/app/compose.yaml": "a", "compose/app/README.md": "a"}
+SETTING = {**RELEASED, "compose/app/compose.yaml": "b"}
+
+
+def settled(files: dict[str, str] | None) -> dict:
+    """The app released at one commit and changed by the next, which holds
+    ``files``; None where no scan of that one is stored."""
+
+    history = [{"sha": "abc", "subject": "Change app", "parents": ["d" * 40], "apps": ["app"]}]
+    return {
+        "pulled": ("app",),
+        "history": [*history, {"sha": "d" * 40, "subject": "Add app", "parents": [], "apps": ["app"]}],
+        "commits": {"d" * 40: RELEASED, **({"abc": files} if files is not None else {})},
+    }
 
 
 # An app a repository holds, in each state its update can stand in.
@@ -540,6 +569,24 @@ STATES = (
             ),
         ),
     ),
+    # Its default branch changed a file its release reads since the box last released it, the
+    # image as it runs: one press applies it, said by its commits since no version moves.
+    update(
+        **settled(SETTING),
+        raises=(
+            Raised(
+                APP,
+                gist="Settings changed\xa0· applies 1 commit\xa0· Merged in example/alpha, not applied.",
+                presses=(APPLY,),
+                look_into=LookInto(revision="abc"),
+            ),
+        ),
+    ),
+    # One that changed only its words, or that HQ has not scanned yet, brings nothing; and one a
+    # release under way applies already is that run's.
+    update(**settled({**RELEASED, "compose/app/README.md": "b"}), raises=()),
+    update(**settled(None), raises=()),
+    update(**settled(SETTING), releasing="abc", raises=()),
     # Renovate holds its branch for the image: one press has it open the pull request.
     update(
         compose=["compose/app/compose.yaml"],

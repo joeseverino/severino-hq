@@ -67,6 +67,8 @@ RELATIONS: dict[str, RelationKind] = {
     # A service to each record HQ keeps that names it: a DNS record, a proxy
     # host or a route is a thing of its own, and may serve several names.
     "served_through": RelationKind("Served through", "Serves", 80, "source"),
+    # A service to the container of the app that answers it.
+    "runs_in": RelationKind("Runs in", "Runs", 79, "source"),
     "carries": RelationKind("Holds", "Held on", 85, "target"),
     "used_by": RelationKind("Reads", "Read through", 85, ""),
     "enables": RelationKind("Can read", "Read through", 85, "target"),
@@ -216,12 +218,13 @@ class TopologyRecord:
         int | None,
         Describe("Pages served under this hostname over the last 7 days; null, never 0, when nothing measures it."),
     ] = None
-    # A finding about a name that serves nothing is no one's to act on
-    # (``FindingEstate.live``).
-    answers: Annotated[
+    # A finding about a name that serves no site is no one's to act on
+    # (``FindingEstate.unserved``).
+    serves_site: Annotated[
         bool,
         Describe(
-            "Whether something HQ knows answers at a service's name, past its DNS record; false on any other node."
+            "Whether a site HQ knows of is served at a service's name: false where it only redirects or has a DNS "
+            "record alone, and on any other node."
         ),
     ] = False
     visits: Annotated[

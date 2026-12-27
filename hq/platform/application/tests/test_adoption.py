@@ -19,8 +19,9 @@ from hq.platform.core.testing import connection, declare, managing_everything, o
 from .. import adoption
 from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, manages_through, unmanaged, unmanaged_services
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..infrastructure import ResourceState, managed, resource_health
+from ..infrastructure import ManagedResourceCommand, ResourceState, managed, resource_health, save_managed_resource
 from ..inventory import record_inventory
+from ..record_errors import PolicyError
 from ..report_testing import bridged, refused_part
 from ..resource_operations import OperationCommand, request_removal
 from ..security import cli_principal
@@ -39,6 +40,7 @@ RECORD = {
     "proxied": False,
     "ttl": 1,
 }
+OTHER = {**RECORD, "record_id": "r2", "content": "192.0.2.20"}
 CONTAINER = {
     "name": "example-web",
     "host": "example-host",
@@ -51,8 +53,9 @@ def swept(**kinds):
     return bridged("inventory", {kind: {"ok": True, "records": records} for kind, records in kinds.items()})
 
 
-def swept_dns():
-    return swept(**{ZONE_KIND: [{"zone": "example.com", "connection_ref": "example-dns"}], RECORD_KIND: [RECORD]})
+def swept_dns(*records):
+    zones = [{"zone": "example.com", "connection_ref": "example-dns"}]
+    return swept(**{ZONE_KIND: zones, RECORD_KIND: records or [RECORD]})
 
 
 def held():
@@ -95,6 +98,46 @@ class AdoptionTests(TestCase):
         declared.update(spec={**declared.get().spec, "content": "192.0.2.20"})
 
         self.assertEqual((swept_dns()["adopted"], declared.count()), ([], 1))
+
+    def test_a_change_never_lands_on_the_record_another_declaration_holds(self):
+        """One being changed holds its live record until the change is read back."""
+
+        connection("cloudflare_api", "example-dns", manages=True)
+        swept_dns(RECORD, OTHER)
+        first, second = ManagedResource.objects.filter(kind=RECORD_KIND).order_by("spec__content")
+
+        def says(content, over=None):
+            key = over.key if over else "third"
+            command = ManagedResourceCommand(key=key, kind=RECORD_KIND, spec={**first.spec, "content": content})
+            return save_managed_resource(command, consented=consented(cli_principal()), current=over)
+
+        with self.assertRaisesMessage(PolicyError, first.key):
+            says(RECORD["content"], managed().record(second.key))
+        says("192.0.2.30", managed().record(first.key))
+        with self.assertRaisesMessage(PolicyError, first.key):
+            says(RECORD["content"])
+        self.assertFalse(OperationRequest.objects.exclude(resource__key=first.key).exists())
+
+    def test_a_change_at_the_provider_that_makes_two_declarations_one_record_keeps_the_older(self):
+        connection("cloudflare_api", "example-dns", manages=True)
+        swept_dns(RECORD, OTHER)
+        kept, let_go = ManagedResource.objects.filter(kind=RECORD_KIND).order_by("created_at")
+        ids = {record["content"]: record["record_id"] for record in (RECORD, OTHER)}
+        mine, theirs = ids[kept.spec["content"]], ids[let_go.spec["content"]]
+
+        # Each took the other's value: both records are still there.
+        swept_dns(
+            {**RECORD, "content": kept.spec["content"], "record_id": theirs},
+            {**RECORD, "content": let_go.spec["content"], "record_id": mine},
+        )
+        self.assertEqual(ManagedResource.objects.filter(kind=RECORD_KIND).count(), 2)
+
+        # Then one of them alone, holding the other's value.
+        swept_dns({**RECORD, "content": let_go.spec["content"], "record_id": theirs})
+        self.assertEqual(ManagedResource.objects.get(kind=RECORD_KIND).key, kept.key)
+        gone = AuditLog.objects.get(object_id=str(let_go.pk), action=AuditLog.Action.DELETED)
+        self.assertIn(kept.key, gone.message)
+        self.assertFalse(OperationRequest.objects.exists())
 
     def test_what_a_person_stopped_managing_stays_so_until_they_manage_it_again(self):
         connection("cloudflare_api", "example-dns", manages=True)

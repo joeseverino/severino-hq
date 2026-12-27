@@ -431,7 +431,8 @@ class ProviderSpec[R: ObservationRecord = Any]:
     advanced_fields: tuple[str, ...] = ()
     # Fields that say what a record is, where another value is another record
     # (the domain HQ tracks): a kind whose every field is one offers no edit
-    # (``editable``).
+    # (``editable``). Its provider keeps no id for it, so a kind that names one
+    # takes no edit that changes its ``identity`` either (``record_needs``).
     fixed_fields: tuple[str, ...] = ()
     # What changing a field actually causes, as ``((field, sentence), ...)``.
     # Saving a new name onto a certificate is not "saving": HQ notices the
@@ -511,8 +512,8 @@ class ProviderSpec[R: ObservationRecord = Any]:
     fronts: str = ""
     # What decides whether two records of this kind on one name replace each
     # other: they do when this answers the same. A name's A and AAAA records sit
-    # side by side (dual stack), so a DNS kind answers its record type or
-    # address family. Unset: one record of the kind per name.
+    # side by side (dual stack), so a DNS kind answers its record type. Unset:
+    # one record of the kind per name.
     slot: Callable[[dict[str, Any]], str] | None = None
     # From an observed record: the address ranges it lets in to its names,
     # everyone else refused; None where whom it lets in was not read.
@@ -588,10 +589,10 @@ class ProviderSpec[R: ObservationRecord = Any]:
     expires: str = ""
     # ----- Identity ----------------------------------------------------------
     # How to tell that a live record and a declaration are the same thing.
-    # Unset, it is ``hostnames``, right where a name has one record (an AdGuard
-    # rewrite). A provider holding several records for one
-    # name (a zone apex's TXT, CAA and MX records), or records of policy that
-    # name no host, says its own, so none collapse into another or go unadopted.
+    # Unset, it is ``hostnames``, right where a name has one record. A provider
+    # holding several records for one name (a zone apex's TXT, CAA and MX
+    # records), or records of policy that name no host, says its own, so none
+    # collapse into another or go unadopted.
     identity: Callable[[dict[str, Any]], tuple[str, ...]] | None = None
     # The real thing a record of this kind describes, as a Backstage-style
     # entity reference ``(kind, name)``: the map draws it once and attaches

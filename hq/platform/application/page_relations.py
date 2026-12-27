@@ -12,13 +12,15 @@ from typing import Any
 
 from django.utils.text import get_text_list
 
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.portainer import IMAGE_KIND, RUNTIME_KIND, STACK_KIND, VOLUME_KIND
 
-from .entity_links import EntityLink
+from .command_targets import page_named
+from .entity_links import EntityLink, record_name
 from .labels import Listed, say
 from .page_body import Part, Readout, Section
-from .pages import PageAction
+from .pages import Crumb, PageAction
 from .references import Kind
 from .relationships import Relationships, relationships_for
 from .security import Principal
@@ -26,6 +28,23 @@ from .tables import Cell
 from .tone import Phrase
 from .topology_model import RELATIONS
 lazy from .routes import reverse
+
+
+def record_trail(found: Relationships) -> tuple[Crumb, ...]:
+    """What a record's page hangs from: the machine, service or domain it
+    belongs to, else the list of every record."""
+
+    home = found.home
+    return ((home.label, home.url),) if home and home.url else (page_named("control_plane:list"),)
+
+
+def press_trail(resource: ManagedResource, *, principal: Principal) -> tuple[Crumb, ...]:
+    """What a page that changes ``resource`` hangs from: the record, below what
+    that hangs from, or that alone where the record is what declares it and so has its name."""
+
+    home = record_trail(relationships_for(Kind.RESOURCE.of(resource.key), principal=principal))
+    name = record_name(resource.kind, resource.spec, resource.key)
+    return home if name == home[-1][0] else (*home, (name, resource.get_absolute_url()))
 
 
 def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) -> Relationships:
@@ -49,6 +68,7 @@ def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) 
     shown = [
         RELATIONS["runs_on"].phrase,
         RELATIONS["served_through"].phrase,
+        RELATIONS["runs_in"].phrase,
         RELATIONS["contains"].inverse,
         *(spec.relation for spec in OBSERVATIONS.values() if spec.facet in on_the_path and spec.relation),
         *(OBSERVATIONS[kind].relation for section in sections for kind in section.renders if kind in OBSERVATIONS),
@@ -84,7 +104,7 @@ def for_container(found: Relationships) -> Relationships:
     shown = (OBSERVATIONS[kind] for kind in (IMAGE_KIND, RUNTIME_KIND, STACK_KIND, VOLUME_KIND))
     return found.without(
         RELATIONS["runs_on"].phrase,
-        RELATIONS["served_through"].inverse,
+        RELATIONS["runs_in"].inverse,
         RELATIONS["used_by"].inverse,
         *(spec.relation_to("containers") for spec in shown),
     )

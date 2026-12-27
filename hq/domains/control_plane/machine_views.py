@@ -11,7 +11,6 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.action_links import Press
 from hq.platform.application.containers.state import ContainerCount, ContainerState
-from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
 from hq.platform.application.hq_self import own_machine
@@ -53,6 +52,7 @@ lazy from hq.platform.application.containers.tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
 lazy from hq.platform.application.findings.model import CONTAINERS_CARD, TAILNET_CARD
 lazy from hq.platform.application.instances import moving
+lazy from hq.platform.application.machine_ports import port_order
 lazy from hq.platform.application.page_relations import for_machine, relations
 lazy from hq.platform.application.policy_links import names_said
 lazy from hq.platform.application.problems import beside, grouped, problems_by_part
@@ -67,6 +67,7 @@ lazy from hq.platform.application.tone import Phrase, Tone
 from .container_tables import last_reads, machine_containers
 from .models import ManagedResource, OperationRequest
 from .names import normalized_hostname
+from .port_tables import machine_ports
 from .provider_adapters.declarations import MACHINE_KIND
 
 if TYPE_CHECKING:
@@ -253,7 +254,6 @@ class TailnetView(PageMixin, TemplateView):
                 modal=policy_dialog(policy_test(self.request)),
             ),
             *((edit,) if edit else ()),
-            PageAction("All machines", reverse("control_plane:machines")),
         )
 
     @cached_property
@@ -304,7 +304,13 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
             "Grants",
             (Field("From"), Field("To", css="key-col"), Field("Ports", kind="identifier", css="key-col")),
             tuple(
-                Row((names_said(each.sources), names_said(each.destinations), _ports(each.ports)))
+                Row(
+                    (
+                        names_said(each.sources),
+                        names_said(each.destinations),
+                        codes(sorted(each.rule.ip, key=port_order)),
+                    )
+                )
                 for each in found.grants
             ),
             region={"empty": "No grants."},
@@ -376,12 +382,6 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
             policy.app_connectors,
         ),
     }
-
-
-def _ports(ports: tuple[tuple[str, str], ...]) -> Cell:
-    """A grant's ports, each before its name where it has one."""
-
-    return Cell(parts=Listed(*(Cell(Code(ip), readout=True, after=f" {name}" if name else "") for ip, name in ports)))
 
 
 def _checks(action: str) -> Cell:
@@ -545,6 +545,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             else None,
             self.region(RUNS_SECTION),
             self._containers(held, docker),
+            *machine_ports(found),
             # One Docker environment is the line beside the containers; its table is for several.
             *(section for section in sections if not (docker and section.id == "docker-environment")),
             self._tailnet(),

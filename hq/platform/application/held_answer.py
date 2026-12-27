@@ -5,7 +5,7 @@ door reads, and each workflow, which is handed a hold by ``held_in`` alone
 (``SequenceSpec.now``), so an instance says no more of a request than the
 request's own read does."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
@@ -211,20 +211,22 @@ def _ended_under(held: ApprovalRequest) -> bool:
     return not unread_since(held.created_at, f"{row.key} {held.resource_key} {held.payload}")
 
 
-def unread_since(since: datetime, names: str) -> bool:
-    """Whether a reading that was good at ``since`` is late or unreachable
-    now, or failed for the moment on a part that names something ``names``
-    does, so what it does not say may only be unread: one already lost by
-    then hid nothing its asker saw."""
+def unread_since(since: datetime, names: str, kinds: Collection[str] | None = None) -> bool:
+    """Whether a reading of ``kinds``, or of any for None, that was good at
+    ``since`` is late or unreachable now, or failed for the moment on a part
+    that names something ``names`` does, so what it does not say may only be
+    unread: one already lost by then hid nothing its asker saw, and one whose
+    connection is not set up is never read again."""
 
-    return any(_unread(snapshot, since, names) for snapshot in every_snapshot())
+    among = (each for each in every_snapshot() if kinds is None or each.kind in kinds)
+    return any(_unread(snapshot, since, names) for snapshot in among)
 
 
 def _unread(snapshot: ProviderInventory, since: datetime, names: str) -> bool:
     read = snapshot.observed_at
-    if read is None or read + stale_after(snapshot.kind) <= since:
+    if not snapshot.connected or read is None or read + stale_after(snapshot.kind) <= since:
         return False
-    if not (snapshot.connected and snapshot.reachable) or freshness(snapshot.kind, read).stale:
+    if not snapshot.reachable or freshness(snapshot.kind, read).stale:
         return True
     return any(part.scope in names for part in refused_parts(snapshot) if part.passing)
 

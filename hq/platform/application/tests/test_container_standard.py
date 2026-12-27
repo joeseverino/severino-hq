@@ -67,11 +67,15 @@ class StandardTests(TestCase):
 
     def test_a_note_that_docker_is_its_job_excuses_nothing_of_one_that_mounts_no_socket(self):
         container("web", by_design={"no-docker-socket": "Its job is Docker."})
-        data, socket = (
-            {"type": "bind", "source": source, "destination": source, "read_only": False}
-            for source in ("/var/lib/docker/volumes", "/var/run/docker.sock")
+        data, socket, its_directory = (
+            {"type": "bind", "source": source, "destination": destination, "read_only": False}
+            for source, destination in (
+                ("/var/lib/docker/volumes", "/var/lib/docker/volumes"),
+                ("/var/run/docker.sock", "/var/run/docker.sock"),
+                ("/run/example-socket", "/var/run"),
+            )
         )
-        for mounts, unmet in (([data, socket], False), ([data], True)):
+        for mounts, unmet in (([data, socket], False), ([data, its_directory], False), ([data], True)):
             with self.subTest(mounts=mounts), projection_scope():
                 found = on_the_host_network(mounts=mounts).posture
                 self.assertEqual("no-system-path-writable" in {result.check.id for result in found.unmet}, unmet)

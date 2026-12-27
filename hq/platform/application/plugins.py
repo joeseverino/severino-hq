@@ -103,7 +103,7 @@ def _distinct(values: tuple[str, ...], _: Any) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class NavigationItem:
-    """A page's place in the menu, which calls it what the page calls itself (``domains.page_name``)."""
+    """A page's place in HQ, which calls it what the page calls itself (``domains.page_name``)."""
 
     route: str
     order: int = 500
@@ -112,6 +112,11 @@ class NavigationItem:
     # one click, and so existing manifests keep their current placement.
     group: str = ""
     _: KW_ONLY
+    # The route of the page it opens from, which draws the link to it and heads
+    # its trail (``pages``). The menu then leaves it out, and its group still
+    # says which section it is in. One under the search page is found there,
+    # among every page HQ lists.
+    under: str = ""
 
     def __post_init__(self) -> None:
         if violations := _violations(self, NAVIGATION_CHECKS):

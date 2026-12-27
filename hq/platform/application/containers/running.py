@@ -61,7 +61,6 @@ lazy from ..machines import Machine, Serving, machine as machine_named, served_b
 lazy from ..osv import grouped
 lazy from ..supply_chain import supply_chain_of
 lazy from ..web_addresses import web_url
-lazy from ..whereabouts import ports_held
 lazy from .hardening import hardening_of, help_for
 lazy from .usage import NO_SAMPLE, usage_of
 
@@ -148,15 +147,6 @@ class Running(ContainerRecord):
         """It as last read, now or before."""
 
         return self.was or self
-
-    @property
-    def published(self) -> str:
-        """The ports of its machine it answers on, those HQ knows of where it
-        shares the machine's network, which Docker reports none of."""
-
-        shares = self.network_mode == "host"
-        ports = ", ".join(map(str, self.ports or (ports_held(self.host, self.name) if shares else ())))
-        return f"{ports} on the host network".lstrip() if shares else ports
 
     @property
     def token(self) -> str:
@@ -300,8 +290,8 @@ class ImageStanding(ImageStandingWords):
 
 @dataclass(frozen=True, slots=True)
 class Container:
-    running: Any
-    machine: Any
+    running: Running
+    machine: Machine
     standing: ImageStanding
     # How it is run, from Docker's inspect; None where that was not read.
     runtime: RuntimeRecord | None = None
@@ -476,7 +466,7 @@ def running_containers() -> list[Container]:
     return [container_on(machine, running) for machine in machines.machine_catalog() for running in machine.containers]
 
 
-def container_on(machine: Any, running: Any) -> Container:
+def container_on(machine: Machine, running: Running) -> Container:
     """One running container of a catalog machine, derived alone: what a
     caller wanting one pays, never every container's standing."""
 

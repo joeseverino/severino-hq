@@ -318,7 +318,6 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
                 part_label=item.running.name,
                 claim=f"Open to the internet on {agreed(len(open_ports), 'port')} "
                 f"{', '.join(str(port) for port in open_ports)}",
-                gist=ended(f"Published as {item.running.published}"),
                 evidence=(("Container", item.link),),
                 steps=(
                     bind,
@@ -420,6 +419,7 @@ WIRING_INCOMPLETE = FindingRule(
         Do("Change the service's records on its page so they agree.", label="Align records"),
         "HQ cannot tell which of the records is meant.",
     ),
+    unserved_names=True,
 )
 RULES: tuple[FindingRule, ...] = (
     FindingRule(

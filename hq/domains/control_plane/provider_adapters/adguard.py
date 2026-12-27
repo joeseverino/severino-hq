@@ -1,5 +1,6 @@
 """AdGuard: the internal DNS rewrites HQ declares. The controller reads and writes them."""
 
+from ipaddress import ip_address
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -8,6 +9,7 @@ from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
 
 from ..connection_shapes import LOGIN
+from ..names import normalized_hostname
 from ..observations import adguard as readings
 from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, applies
 
@@ -21,10 +23,26 @@ def _hostnames(spec: dict[str, Any]) -> tuple[str, ...]:
     return (spec["domain"],)
 
 
-def _family(spec: dict[str, Any]) -> str:
-    """A rewrite answers with an IPv4 or an IPv6 address; the two coexist."""
+def family(answer: str) -> str:
+    """The record AdGuard reads an answer as: an IPv4 or an IPv6 address, the
+    special values A and AAAA, which pass that type upstream, or a name. The
+    controller finds a rewrite by the same rule (controller/providers/adguard.go)."""
 
-    return "AAAA" if ":" in str(spec.get("answer", "")) else "A"
+    if answer in {"A", "AAAA"}:
+        return answer
+    try:
+        return "A" if ip_address(answer).version == 4 else "AAAA"
+    except ValueError:
+        return "CNAME"
+
+
+def _family(spec: dict[str, Any]) -> str:
+    return family(str(spec.get("answer", "")).strip())
+
+
+def _identity(spec: dict[str, Any]) -> tuple[str, ...]:
+    name = normalized_hostname(spec["domain"])
+    return (name, _family(spec)) if name else ()
 
 
 def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
@@ -85,10 +103,12 @@ DEFINITION = ProviderSpec(
     hostnames=_hostnames,
     choices="hq.platform.application.provider_choices:dns_answer",
     seed=_seed,
-    # AdGuard keeps no id for a rewrite: another name is another one.
+    # AdGuard keeps no id for a rewrite: another name is another one, and so
+    # is another family of answer.
     fixed_fields=("domain",),
-    answers=_answers,
+    identity=_identity,
     slot=_family,
+    answers=_answers,
     origin=_origin,
     _from_record=_from_record,
     record=readings.RewriteRecord,

@@ -13,7 +13,8 @@ is how each deployment stands, never the state HQ asked for."""
 
 import re
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from functools import partial
+from functools import partial, reduce
+from operator import or_
 from pathlib import PurePosixPath
 from typing import Any, Final
 
@@ -32,6 +33,7 @@ lazy from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.observations.github import HISTORY_KEPT
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.attribution import queued_with
+lazy from hq.platform.core.tracing import chain_of
 
 from .asks import DONE, FAILED, RUNNING, Standing
 from .labels import capfirst
@@ -47,12 +49,13 @@ lazy from .app_releases import (
     Pulls,
     carried_by,
     commit_lines,
+    files_read,
     pulls_applied,
     receipt_in,
     released_apps,
 )
 lazy from .app_updates import managed_containers
-lazy from .automation_adoption import operation_registry, scan_result
+lazy from .automation_adoption import operation_registry, scan_result, scanned_files
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import CHECK, manifest_of, may_run, queue_follow_up, resource_key
@@ -61,7 +64,7 @@ lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .github_estate import repositories, repository_for
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import handed, named_by, refusal
+lazy from .instance_rows import beside, handed, named_by, refusal
 lazy from .projection import read_once
 lazy from .resource_operations import declare_one, queue_carried
 lazy from .run_evidence import stated
@@ -103,6 +106,14 @@ def _app_files() -> frozenset[str]:
     return frozenset(
         each["path"] for each in (scan.files if scan is not None else ()) if each["path"].startswith(folders)
     )
+
+
+def files_released(folder: str, before: str, after: str) -> tuple[str, ...] | None:
+    """What a release of the app in ``folder`` at ``after`` reads anew since
+    ``before``, as the two commits' scans hold it (``files_read``)."""
+
+    setups = [manifest.paths for manifest in operation_registry().values() if sets_up_apps(manifest)]
+    return files_read(folder, scanned_files(before), scanned_files(after), setups)
 
 
 def applier() -> AdoptedProcedure:
@@ -180,6 +191,28 @@ def named_on(hosts: Iterable[str], revision: str) -> list[str]:
     each of ``hosts``, as one step hands them to the next."""
 
     return [f"{host} {line}" for host in hosts for line in commit_lines(carries((host,), revision))]
+
+
+@projected
+def under_way() -> frozenset[str]:
+    """Each commit a release under way applies, or that a setup under way
+    hands on to the release after it, in ``named_on``'s lines."""
+
+    playbooks = {
+        resource_key(manifest.id): releases_apps(manifest)
+        for manifest in operation_registry().values()
+        if releases_apps(manifest) or sets_up_apps(manifest)
+    }
+    runs = OperationRequest.objects.filter(resource__key__in=playbooks, state__in=UNENDED).exclude(input__has_key=CHECK)
+    found = set[str]()
+    for run in runs.select_related("instance"):
+        asked = run.input or {}
+        if playbooks[resource_key(str(asked.get("operation")))]:
+            revision = str((asked.get("parameters") or {}).get(REVISION, ""))
+            found.update(named_on(asked.get("hosts") or (), revision))
+        else:
+            found.update(handed(run).get("commits") or ())
+    return frozenset(found)
 
 
 def release_of(setup: AdoptedProcedure, revision: str) -> dict[str, Any]:
@@ -382,7 +415,7 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
         page = deployments_page(repository, host)
         if state:
             standing = Standing(_STANDS.get(state, RUNNING), word=capfirst(state.replace("_", " ")), url=page)
-        elif (ask := read_once(f"app_release_runs.asks.{run.pk}", partial(_asks, run)).get(host)) is not None:
+        elif (ask := _asks(run).get(host)) is not None:
             standing = run_standing(ask)
         else:
             continue
@@ -397,8 +430,16 @@ def _asks(run: OperationRequest) -> dict[str, OperationRequest]:
     """The newest ask for each machine's deployment that ``run`` itself made,
     by machine: the reconciles queued in its chain (``ask_deployment``)."""
 
-    made = OperationRequest.objects.filter(
-        queued_with(run.traceparent), action=OperationRequest.Action.RECONCILE, resource__kind=DEPLOYMENT_KIND
-    )
-    made = made.select_related("resource").order_by("created_at")
-    return {str(each.resource.spec.get("environment") or ""): each for each in made if each.resource is not None}
+    runs = beside(run)
+
+    def made() -> list[OperationRequest]:
+        asked = reduce(or_, (queued_with(each.traceparent) for each in runs if each.action == run.action))
+        kept = OperationRequest.objects.filter(
+            asked, action=OperationRequest.Action.RECONCILE, resource__kind=DEPLOYMENT_KIND
+        )
+        return list(kept.select_related("resource").order_by("created_at"))
+
+    chain = chain_of(run.traceparent)
+    found = read_once(f"app_release_runs.asks.{runs[0].pk}", made)
+    own = (each for each in found if chain and chain_of(each.traceparent) == chain)
+    return {str(each.resource.spec.get("environment") or ""): each for each in own if each.resource is not None}
