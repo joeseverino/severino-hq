@@ -17,13 +17,13 @@ from hq.platform.application.records.fields import OneOf
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..observations import portainer as readings
 from ..provider_spec import (
+    SAVED_ONLY,
     ConnectionKind,
     ProviderModel,
     ProviderSpec,
     ReadoutRow,
     applies,
     key_from,
-    locked,
 )
 
 # A check of the container standard, by id.
@@ -45,51 +45,52 @@ class PortainerContainerSpec(ProviderModel):
         max_length=160,
         title="Runs on",
     )
-    name: RequiredText = Field(
+    name: Annotated[RequiredText, Describe(api="The container name, as Docker reports it.")] = Field(
         max_length=200,
         title="Container",
-        description="The container name, as Docker reports it.",
     )
-    on_demand: bool = Field(
+    on_demand: Annotated[bool, Describe("HQ does not flag it as missing.", api="Usually stopped and removed.")] = Field(
         default=False,
         title="Runs on demand",
-        description=("Usually stopped and removed, so HQ does not flag it as missing."),
     )
-    holds_docker_socket: bool = Field(
+    holds_docker_socket: Annotated[
+        bool,
+        Describe("Its socket access is listed, not flagged.", api="A socket proxy or agent whose job is Docker."),
+    ] = Field(
         default=False,
         title="Holds the Docker socket",
-        description="A socket proxy or agent whose job is Docker. Its socket access is listed, not flagged.",
     )
     by_design: dict[CheckId, Annotated[str, Field(pattern=r"\S")]] = Field(
         default_factory=dict,
         title="Checks its job requires",
-        description=(
-            "Checks it fails on purpose, by id, each with the reason, such as DNS "
-            "on the host network. HQ shows the reason instead of a problem."
-        ),
+        description='Such as {"not-root": "It binds port 53."}, each check with its reason.',
     )
-    hidden: Annotated[bool, Describe("HQ still watches and controls it.", api="Collapse it on the machine's page.")] = (
+    hidden: Annotated[bool, Describe(api="Collapse it on the machine's page. HQ still watches and controls it.")] = (
         Field(
             default=False,
             title="Collapse on machine page",
         )
     )
-    serves_ports: list[Annotated[int, Field(ge=1, le=65535)]] = Field(
+    serves_ports: Annotated[
+        list[Annotated[int, Field(ge=1, le=65535)]],
+        Describe(
+            "The ports of a host-network container.",
+            api="Docker reports no ports for them, so these link a proxy to it.",
+        ),
+    ] = Field(
         default_factory=list,
         title="Answers on",
-        description=(
-            "Host-network containers only. Docker reports no ports for them, "
-            "so list the ports here to link a proxy to it."
-        ),
     )
-    source: GitHubRepositoryURL = Field(
+    source: Annotated[
+        GitHubRepositoryURL,
+        Describe(
+            "Its GitHub repository, for an image that does not say.",
+            api="HQ reads its releases and advisories.",
+        ),
+    ] = Field(
         default="",
         max_length=300,
         title="Built from",
-        description=(
-            "The GitHub repository its image is built from, for an image that "
-            "does not say. HQ reads its releases and advisories."
-        ),
     )
 
     @field_validator("by_design")
@@ -153,7 +154,7 @@ CONTAINER = ProviderSpec(
     PortainerContainerSpec,
     record=readings.ContainerRecord,
     actions={
-        "reconcile": locked("Saved in HQ. Its compose file does not change."),
+        "reconcile": SAVED_ONLY,
         # Any container, even one Portainer did not create: these are
         # Docker's verbs, not Portainer's.
         "restart": applies(),

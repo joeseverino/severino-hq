@@ -198,7 +198,7 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
                 bar=body.bar,
             )
         case Way():
-            return Drawing(context).included("core/_route.html", route=body.route, tabled=body.tabled)
+            return Drawing(context).included("core/_route.html", route=body.route)
         case Change():
             return placed(CHANGE_TABLE, context, body.of)
         case Asked():

@@ -1084,8 +1084,8 @@ RULES: tuple[FindingRule, ...] = (
         _skipped_by_a_sweep,
         remedy=Yours(
             Do(
-                "Remove it from HQ if it is gone, or mark it as running only sometimes.",
-                label="Remove from HQ",
+                "Stop tracking it if it is gone, or mark it as running only sometimes.",
+                label="Stop tracking",
             ),
             "HQ cannot tell whether it was removed on purpose.",
         ),
@@ -1151,7 +1151,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             RECONCILE,
             otherwise=Yours(
-                Do("Apply HQ's config to read them back.", label="Apply config"),
+                Do("Apply HQ's config to read them back.", label="Apply HQ's config"),
                 "HQ cannot read this setting from the service.",
             ),
         ),
@@ -1198,7 +1198,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             RECONCILE,
             otherwise=Yours(
-                Do("Apply HQ's config to it to read it back.", label="Apply config"),
+                Do("Apply HQ's config to it to read it back.", label="Apply HQ's config"),
                 "HQ does not change this type. Change it at its source.",
             ),
         ),

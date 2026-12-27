@@ -148,11 +148,7 @@ def _held(standing: AgentStanding, *, given: bool) -> tuple[Below, ...]:
         else:
             confirmed = Cell(moment=standing.role_confirmed)
             lines.append(Cell("Role confirmed", parts=Listed(confirmed, join="spaced"), data={"role": standing.role}))
-    streams = standing.streams
-    if streams.open and not streams.full:
-        said = f"{streams.open} of {counted(streams.cap, 'live update stream', 'live update streams')} open."
-        lines.append(Cell(said, data={"streams": "open"}))
-    for watched in streams.watching:
+    for watched in standing.streams.watching:
         changed = (
             Listed(Cell("changed"), Cell(moment=watched.changed_at), join="spaced") if watched.changed_at else None
         )
@@ -289,19 +285,16 @@ def _device(device: DeviceRow, actions: Any) -> Row:
 
 
 def _record(record: Any) -> tuple[Below, ...]:
-    """Whom a device's calls are for, who approves it, and when it was approved or blocked."""
+    """When a device was approved or blocked, and by whom."""
 
     if record is None:
         return ()
-    if record.person:
-        lines = [Cell(f"Calls for {record.person.get_username()}, who approves it.")]
-    else:
-        lines = [Cell("Calls as itself, so anyone who governs agents approves it.")]
+    lines = []
     if record.approved_at:
         lines.append(Cell(_by(f"Approved {when(record.approved_at)}", record.approved_by)))
     if record.blocked_at:
         lines.append(Cell(_by(f"Blocked {when(record.blocked_at)}", record.blocked_by)))
-    return (Below("", tuple(lines)),)
+    return (Below("", tuple(lines)),) if lines else ()
 
 
 def offers(endpoint: Any) -> DataTable:

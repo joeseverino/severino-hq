@@ -476,7 +476,20 @@ forwards to whichever host the request names: its record keeps the placeholder
 and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted
 ([Sites from git](Deployment.md#sites-from-git)). A
 container name an ingress forwards to resolves on the ingress's own machine
-first.
+first, and an address on loopback is that machine's, so `whereabouts.locate`
+takes the machine an address was read on and never guesses one.
+
+Which container answers on a port is one index (`whereabouts.holder`): what a
+running container publishes or its record says it serves, then 80 and 443 for
+a Caddy on the machine's own network where the server says its Caddy runs, then
+a port one container's image alone exposes. A container that is not running
+holds none, and is named only where nothing else answers. The proxy's hop is
+named for the container that is its machine's front door.
+
+A service's page draws each route as its stops (`service_context.walked`):
+each hop with what it was last read doing, where that was read, and its
+record's edit. `/connection/` draws the same part with the checks the request
+settles. What HQ keeps about the name that no route meets is listed after them.
 
 HQ's own names end at HQ, with the address and port the request reached it on.
 `paths.hq_path(request)` starts from the caller's device and joins each hop to
@@ -537,8 +550,7 @@ says who it admits, worst first:
 
 A container's exposure is the worst of the names routed to it (`serves`) and of
 any port it publishes that the host's perimeter check saw answer publicly. The
-container on a machine's front door (it publishes 80 or 443, or on the host
-network its image exposes them) also takes the worst of every route entering
+container running at a machine's front door (it holds 80 or 443) also takes the worst of every route entering
 that machine through an ingress. A route passes through a proxy rather than
 ending at it, so without that rule the one container every public name crosses would read
 as reached by none. A problem is as urgent as the worst exposure of what it is
@@ -730,7 +742,7 @@ share one.
   renewal's sequence).
 
 The machine, service, domain and declaration pages render the section, with
-the node's investigations ("Map neighborhood" and "Impact",
+the node's investigations ("Map" and "Impact",
 `action_links.topology_investigation_links`), which a queue row whose title
 opens the page leaves to it, one "Not readable" line linking to the
 connections page, and each source's raw records under a disclosure.
@@ -1314,9 +1326,8 @@ Minting is in [Secrets](Secrets.md#minting-observer-credentials).
 
 Each connection's row folds in what its provider's credential can see: every
 reading it feeds and every resource kind a sweep reads
-(`providers.provider_reads`). A kind is read back from a sweep or says why
-not in `unobserved_reason`, exactly one (`ProviderSpec.sweeps`); one nothing
-sweeps is not listed. Each kind is one of:
+(`providers.provider_reads`). A kind nothing sweeps
+(`ProviderSpec.sweeps`) is not listed. Each kind is one of:
 
 - **Readable**, with its record count and age.
 - **Refused**. The controller reports `refusal` on the kind. It is `permission`
@@ -1387,9 +1398,8 @@ declaration was observed holding the provider's own id for it
 saved change applied still finds the old value under that id, and it is never
 taken on as a second declaration.
 
-"Stop managing" an adopted record stores a `NotManaged` row (kind, record
-token, who, when), and sweeps skip it. Managing it again ("Manage domain",
-or adopting the record) clears the row. Both are audited.
+"Stop tracking" an adopted record stores a `NotManaged` row (kind, record
+token, who, when), and sweeps skip it. Managing it again ("Manage in HQ") clears the row. Both are audited.
 
 A deployment that relies on a sweep adopting sets `manages` to `1` on each
 connection it adopts through; for Cloudflare that is the production Cloudflare

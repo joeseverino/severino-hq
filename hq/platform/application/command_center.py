@@ -12,6 +12,7 @@ from .command_targets import as_here, page_named, starting_page
 from .connections.catalog import connection_catalog
 from .connections.reachable import ConnectionAbility, ConnectionSpec
 from .contracts import route_url
+from .effects import Effect
 from .entity_links import entity_link
 from .facts import in_zone
 from .findings.checks import check_url
@@ -142,10 +143,11 @@ def _command_item(spec: CapabilitySpec, executors: tuple[str, ...]) -> Discovery
         kind="command",
         name=spec.name,
         label=spec.title,
-        summary=spec.summary,
+        summary=spec.summary if spec.effect is Effect.DESTRUCTIVE else "",
         url=url,
         destination_label=destination,
         badges=(spec.effect.label, *(f"via {label}" for label in executors)),
+        search_terms=(spec.summary,),
     )
 
 
@@ -401,12 +403,13 @@ def _connection_items(permitted: tuple[ConnectionSpec, ...], query: str) -> tupl
             kind="connection",
             name=spec.name,
             label=spec.label,
-            summary=spec.summary,
+            summary="",
             url=route_url(spec.web_route),
             destination_label="",
             badges=_matching_ability_labels(spec, query),
-            search_terms=tuple(
-                term for ability in spec.abilities for term in (ability.name, ability.label, ability.summary)
+            search_terms=(
+                spec.summary,
+                *(term for ability in spec.abilities for term in (ability.name, ability.label, ability.summary)),
             ),
         )
         for spec in permitted
@@ -429,10 +432,11 @@ def _questions(principal: Principal) -> tuple[tuple[DiscoveryItem, ...], tuple[D
             kind="view",
             name=lens.name,
             label=lens.label,
-            summary=lens.summary,
+            summary="",
             url=_lens_url(lens.name),
             destination_label="",
             badges=(),
+            search_terms=(lens.summary,),
         )
         for lens in topology_lenses()
     )

@@ -17,8 +17,8 @@ from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.provider_spec import ConnectionKind, ConnectionShape, Setting
 
 from .contracts import ConnectionSpec
+lazy from ..labels import prose
 lazy from ..page_reads import need
-lazy from ..ui import ended
 lazy from ..web_addresses import web_url
 lazy from .credential_sight import credential_sight
 
@@ -132,9 +132,7 @@ def _setup(provider: str, sight) -> ProviderSetup:
 
 
 def _reaches(kind: ConnectionKind) -> str:
-    return kind.shape.reaches or (
-        f"This credential reaches the whole account, since {kind.label} offers nothing narrower. Make one for HQ alone."
-    )
+    return kind.shape.reaches or "Reaches the whole account."
 
 
 def _item_type(shape: ConnectionShape) -> str:
@@ -152,25 +150,22 @@ def _fields(provider: str, shape: ConnectionShape) -> tuple[ItemField, ...]:
     """The item's fields: the three that make it a connection, then the credential's."""
 
     return (
-        ItemField(
-            "connection_ref", provider.replace("_", "-"), "A name no other connection has; how HQ refers to this one."
-        ),
-        ItemField("projection", shape.name, "The shape HQ reads the item as."),
-        ItemField("env_prefix", provider.upper(), "Says which service it is for."),
+        ItemField("connection_ref", provider.replace("_", "-"), "Unique among connections."),
+        ItemField("projection", shape.name, ""),
+        ItemField("env_prefix", provider.upper(), ""),
         *(_field(setting) for setting in shape.settings),
-        ItemField(MANAGES_FIELD, "1", f"{shape.manages} Lets HQ make changes through it, not only read."),
+        ItemField(MANAGES_FIELD, "1", f"{shape.manages} Lets HQ make changes."),
     )
 
 
 def _field(setting: Setting) -> ItemField:
-    optional = " Optional." if setting.optional else ""
+    optional = "Optional." if setting.optional else ""
     if setting.item_field:
         name = _BUILT_IN.get(setting.item_field, setting.item_field)
-        return ItemField(name, "", f"The item's own {name} field.{optional}", setting.secret)
+        return ItemField(name, "", optional, setting.secret)
     if setting.url is not None:
-        return ItemField("website", "", f"The item's website: the service's address.{optional}", setting.secret)
-    holds = setting.holds or ended(f"A field labeled {setting.label}")
-    return ItemField(setting.label, "", f"{holds}{optional}", setting.secret)
+        return ItemField("website", "", prose("The service's address.", optional), setting.secret)
+    return ItemField(setting.label, "", prose(setting.holds, optional), setting.secret)
 
 
 REFERENCE_HEADER = """# Connections

@@ -320,7 +320,7 @@ REPOSITORY_STANDARD = Standard(
     remedy=Yours(
         Do(
             "In each repository that fails the check, change the setting it names.",
-            label="Change setting",
+            label="Edit setting",
         ),
         "HQ's GitHub App reads a repository's settings and holds no permission to change them.",
     ),

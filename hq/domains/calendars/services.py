@@ -196,7 +196,7 @@ def repeat_label(entry: Entry) -> str:
 type CalendarEntryTitle = Annotated[str, Describe(api="Entry title.")]
 type CalendarEntryStartsOn = Annotated[date, Describe(api="The day it starts.")]
 type CalendarEntryEndsOn = Annotated[
-    date | None, Describe("The day it ends, for one that spans days.", api="Null for one that ends the day it starts.")
+    date | None, Describe(api="The day it ends, for one that spans days. Null for one that ends the day it starts.")
 ]
 type CalendarEntryLocation = Annotated[str, Describe(api="Where it happens. Empty when not recorded.")]
 Repeat = Literal["", "daily", "weekly", "monthly", "yearly"]
@@ -206,11 +206,11 @@ type CalendarEntryRepeat = Annotated[
 type CalendarEntryInterval = Annotated[
     int,
     Field(ge=INTERVAL_MINIMUM, le=INTERVAL_MAXIMUM),
-    Describe("The gap between repeats: 2 with weekly is every other week."),
+    Describe("2 with weekly is every other week.", api="The gap between repeats."),
 ]
 type CalendarEntryWeekdays = Annotated[
     Sequence[Annotated[int, Choices((int(day), month_lengths.day_abbr[day]) for day in month_lengths.Day)]],
-    Describe("For one that repeats weekly, the days of the week it falls on.", api="Monday as 0. Empty otherwise."),
+    Describe("Weekly only.", api="The days of the week it falls on, Monday as 0. Empty otherwise."),
 ]
 type CalendarEntryRepeatUntil = Annotated[date | None, Describe(api="The last day it repeats. Null for no last day.")]
 
@@ -248,9 +248,9 @@ class EntryCommand:
     title: CalendarEntryTitle
     starts_on: Annotated[CalendarEntryStartsOn, Field(title="Day")]
     ends_on: Annotated[CalendarEntryEndsOn, Field(title="Until day")] = None
-    starts_at: Annotated[ClockTime | None, Field(title="From"), Describe("The time it starts; blank for all day.")] = (
-        None
-    )
+    starts_at: Annotated[
+        ClockTime | None, Field(title="From"), Describe("Blank for all day.", api="The time it starts.")
+    ] = None
     ends_at: Annotated[ClockTime | None, Field(title="To"), Describe(api="The time it ends.")] = None
     location: CalendarEntryLocation = ""
     notes: Notes = ""

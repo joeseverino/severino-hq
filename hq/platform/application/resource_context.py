@@ -17,7 +17,7 @@ lazy from django.db.models import QuerySet
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
-from hq.domains.control_plane.provider_spec import ReadoutRow
+from hq.domains.control_plane.provider_spec import ReadoutRow, origin_is_authoritative
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows, resource_home
 
 from .asks import APPLIES_SHORTLY
@@ -50,7 +50,7 @@ lazy from .history import asking
 lazy from .pages import Offering
 lazy from .security import Principal, operator_capabilities
 lazy from .services import certificate_use
-lazy from .whereabouts import machine_link
+lazy from .whereabouts import machine_link, opened_by
 
 
 def origin_machine(resource):
@@ -60,7 +60,9 @@ def origin_machine(resource):
     if provider is None or provider.origin is None:
         return None
     origin = read_spec(resource.kind, resolved_spec(resource), provider.origin)
-    return machine_link(origin) if origin else None
+    # Only a proxy's record says an address as the machine it runs on reads it.
+    ref = str((resource.spec or {}).get("connection_ref") or "") if origin_is_authoritative(provider) else ""
+    return machine_link(origin, on=opened_by(ref) if ref else "") if origin else None
 
 
 def provider_machine(resource):
@@ -171,7 +173,7 @@ def _fault_status(resource, health: HealthPart) -> RecordStatus | None:
         return RecordStatus(
             RecordState.DRIFTED,
             health["label"],
-            f"{health['message']} Keep the live version, or restore HQ's version.".strip(),
+            health["message"],
             held_since(resource.conditions, DRIFTED),
             read_at,
         )
@@ -203,22 +205,16 @@ def record_status(resource, *, health: HealthPart | None = None) -> RecordStatus
         return RecordStatus(
             RecordState.PENDING,
             health["label"],
-            held.said
-            if held
-            else APPLIES_SHORTLY
-            if applies and applies.automatic
-            else f"Press {OperationRequest.Action.RECONCILE.label} to apply it.",
+            held.said if held else APPLIES_SHORTLY if applies and applies.automatic else "",
             None,
             read_at,
         )
-    if state in (ResourceState.UNSEEN, ResourceState.UNREAD, ResourceState.STALE):
+    if state in (ResourceState.UNSEEN, ResourceState.UNREAD, ResourceState.STALE, ResourceState.STOPPED):
         return RecordStatus(RecordState(state), health["label"], health["message"], None, read_at)
     if state is ResourceState.HEALTHY:
         return RecordStatus(RecordState.WORKING, health["label"], "", None, read_at)
     if not applies:
-        return RecordStatus(
-            RecordState.RECORDED, "Recorded only", "HQ only records this. Nothing is applied.", None, read_at
-        )
+        return RecordStatus(RecordState.RECORDED, "Recorded only", "", None, read_at)
     return RecordStatus(RecordState.UNREAD, health["label"], health["message"], None, read_at)
 
 
@@ -466,9 +462,9 @@ class RecordList:
 
 
 def _unsettled(row: Any) -> bool:
-    """Whether there is something to look at: a working record is the only one with nothing."""
+    """Whether it asks to be looked at: one nothing checks says no more than that."""
 
-    return row["standing"]["tone"] != Tone.GOOD
+    return Tone(row["standing"]["tone"]).acted_on
 
 
 def _grouped(rows: list[Any]) -> tuple[RecordGroup, ...]:

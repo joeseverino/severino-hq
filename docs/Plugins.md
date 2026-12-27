@@ -559,7 +559,7 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
 | `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Checks page after "urgent once". It says what the gist leaves unsaid, never its rating |
-| `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the panel says it after the bar. A `Level` one thing clears and its rule's others another says its own `clears` |
+| `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the API and MCP answer it with the item. A `Level` one thing clears and its rule's others another says its own `clears` |
 
 An item the queue shows with none of a fix, a step, a remedy, a page or a
 held request's decision is refused when its source is read
@@ -1638,9 +1638,9 @@ def integration():
 
 `demo_seed(owner)` writes the records, owned by the operator the set signs
 up. `demo_pages()` names, by address, a record's page of each kind it writes:
-the layout gate and dev:look's `all` read them beside the host's own, and
-`DemoPageTests` in the host's `test_plugins`, which an extension's CI runs,
-holds each to answering. They are declared because which records stand for a
+the layout gate and dev:look's `all` read them beside the host's own, and the
+host's page walk, which an extension's CI runs over its pages
+(`installed_pages`), holds each to answering. They are declared because which records stand for a
 kind (two kinds of record may share one page) is the domain's to say.
 `examples/extension` is a small one.
 

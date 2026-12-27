@@ -12,6 +12,7 @@ lazy from django.utils.text import slugify
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, write_desired
 from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.declarations import (
     DELIVERY_TARGET_KIND,
     MACHINE_KIND,
@@ -49,13 +50,14 @@ lazy from .approvals import baseline_of
 lazy from .asks import APPLIES_SHORTLY
 lazy from .cadence import ask, swept
 lazy from .capabilities import Consent, Consented, consent
+lazy from .containers.running import Running
 lazy from .entity_links import record_name
 lazy from .facts import read_now, read_through
-lazy from .freshness import NOT_READ, OUT_OF_DATE, behind, cadence, last_read, never_read, record_age
+lazy from .freshness import NOT_READ, OUT_OF_DATE, behind, last_read, never_read, record_age
 lazy from .instances import record_way
 lazy from .inventory import observe_last_read
 lazy from .locate import names_at
-lazy from .moments import Span
+lazy from .machines import containers_by_host
 lazy from .page_reads import here
 lazy from .record_needs import EDITED_HERE, declaring, writable
 lazy from .resource_capabilities import kind_converges
@@ -141,9 +143,7 @@ class ManagedResourceCommand:
     key: ManagedResourceKey
     kind: Annotated[ManagedResourceKind, AmongNow(_kinds_offered), Field(title="Type")]
     spec: Annotated[ManagedResourceSpec, Field(title="Config")]
-    enabled: Annotated[
-        bool, Field(title="Managed by HQ"), Describe("Whether HQ keeps the live record as it expects.")
-    ] = True
+    enabled: Annotated[bool, Field(title="Managed by HQ"), Describe("Off: HQ does not apply or check it.")] = True
 
     @classmethod
     def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, Any]:
@@ -292,6 +292,8 @@ class ResourceState(Toned):
     UNSEEN = "unseen", Tone.NEUTRAL
     # Its connection has not answered since it was last found.
     UNREAD = "unread", Tone.NEUTRAL
+    # A container that is not running: a name that leads to it makes that a fault, said there.
+    STOPPED = "stopped", Tone.NEUTRAL
     # Found as declared, on a reading older than its kind's cadence allows.
     STALE = "stale", Tone.ATTENTION
     PENDING = "pending", Tone.ATTENTION
@@ -318,6 +320,7 @@ class RecordState(Toned):
     WORKING = "working", Tone.GOOD
     RECORDED = "recorded", Tone.NEUTRAL
     UNREAD = ResourceState.UNREAD
+    STOPPED = ResourceState.STOPPED
 
 
 # What a drifted resource reads as. The finding that offers the two ways out
@@ -354,14 +357,20 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         return _health(ResourceState.PENDING, "Change waiting to apply")
     read_at = resource.last_observed_at
     if behind(read_at, read_through(resource.kind, resource.connection_ref)):
-        return _health(ResourceState.UNSEEN, "Not found lately", message="The others of its type have been read since.")
+        return _health(ResourceState.UNSEEN, "Not found lately")
     if read_at is not None and not read_now(resource.kind, resource.connection_ref):
         return _health(ResourceState.UNREAD, NOT_READ, message=ended(last_read(read_at)))
+    working = "Working"
+    if (container := _container(resource)) is not None:
+        # A container stands as Docker says it does.
+        working = capfirst(container.state.label)
+        if not container.state.running:
+            state = ResourceState.UNREAD if container.was is not None else ResourceState.STOPPED
+            return _health(state, working, message=container.status)
     if (ready := active.get(READY)) is not None:
         if read_at is None or record_age(resource).stale:
-            said = f"HQ reads it every {Span(cadence(resource.kind).every)}."
-            return _health(ResourceState.STALE, OUT_OF_DATE, ready.get("reason", ""), said)
-        return _health(ResourceState.HEALTHY, "Working", ready.get("reason", ""), ready.get("message", ""))
+            return _health(ResourceState.STALE, OUT_OF_DATE, ready.get("reason", ""))
+        return _health(ResourceState.HEALTHY, working, ready.get("reason", ""), ready.get("message", ""))
     # Nothing converges this kind, or nothing reads it back past the apply
     # that reported no state, so "not read yet" would never change.
     if kind_converges(resource.kind) is None or unswept(resource.kind):
@@ -369,6 +378,16 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     # The finding that says HQ could not check it keys on this head.
     absent = never_read(resource.kind)
     return _health(ResourceState.UNKNOWN, absent.head, message=ended(capfirst(absent.detail)))
+
+
+def _container(resource: ManagedResource) -> Running | None:
+    """The container a record watches, as Docker last said it stands; None for
+    any other record, and for one its machine no longer lists."""
+
+    if resource.kind != CONTAINER_KIND:
+        return None
+    host, name = resource.spec.get("host", ""), resource.spec.get("name", "")
+    return next((each for each in containers_by_host().get(host, ()) if each.name == name), None)
 
 
 def _health(state: ResourceState, label: str, reason: str = "", message: str = "") -> HealthPart:

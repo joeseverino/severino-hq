@@ -178,7 +178,6 @@ class AdoptTests(AdoptionTestCase):
             "ansible.cfg": catalog(check, unpinned=[{"path": "ansible.cfg", "kind": "config"}]),
             "playbooks/check.hq.yml": catalog(taking(type="str", required=True, description="The cache.")),
             "free-form": catalog(taking(type="dict", description="The cache.")),
-            "cache says nothing": catalog(taking(type="str", choices=["web"])),
         }
         for n, (why, found) in enumerate(cases.items()):
             with self.subTest(why):

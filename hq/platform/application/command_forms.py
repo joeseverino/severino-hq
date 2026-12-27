@@ -22,7 +22,7 @@ from .command_fields import (
 from .command_targets import CommandTargetOption
 from .contracts import Effect
 from .describe import meanings
-from .forms import FieldWords, ListField, ReadAt, UploadField, mark
+from .forms import OTHER, FieldWords, ListField, OpenChoiceField, ReadAt, UploadField, mark
 from .input_errors import MISWRITTEN, SOMETHING, posted_field_error
 from .integration_specs import STALE_WRITE_KEYWORD, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
@@ -102,7 +102,7 @@ def _record_choice(
     """A field that names records, as a choice of those records.
 
     The choices are the records the caller may read, so a value outside them
-    is refused here, before the command runs.
+    is refused here, before the command runs, unless ``OTHER`` is among them.
     """
 
     if effective.get("type") == "array":
@@ -118,7 +118,9 @@ def _record_choice(
     if not offered:
         empty = NOTHING_TO_CHOOSE
     nullable = any(arm.get("type") == "null" for arm in effective.get("anyOf", ()))
-    return forms.TypedChoiceField(
+    # Offered beside another answer, it takes one of the person's own too.
+    choice = OpenChoiceField if any(option.value == OTHER for option in offered) else forms.TypedChoiceField
+    return choice(
         choices=(("", empty), *grouped_choices(offered)),
         coerce=int if effective.get("type") == "integer" else str,
         # None chooses no record where the field may name none.
@@ -409,8 +411,10 @@ class CapabilityCommandForm(forms.Form):
 
 def holding(field: forms.ChoiceField, held: Any, named: str = "") -> None:
     """Offer what the record holds even when its source no longer lists it,
-    so saving the form unchanged keeps it."""
+    so saving the form unchanged keeps it; an open choice holds it in its box."""
 
+    if isinstance(field, OpenChoiceField):
+        return
     values = held if isinstance(held, (list, tuple)) else [held]
     kept = [str(value) for value in values if value not in (None, "")]
     field.choices = keeping_held(options_of(field), [(value, named or value) for value in kept])
@@ -502,13 +506,15 @@ def command_form_class(
     record_choices: Mapping[str, tuple[CommandTargetOption, ...] | None] | None = None,
     fields: tuple[str, ...] | None = None,
     confirms: bool = True,
+    variant: str = "",
 ) -> type[CapabilityCommandForm]:
     """Build the complete browser form from one canonical capability spec.
 
     ``fields`` names the fields a page's own form draws, as
     ``modelform_factory`` takes them; a field left out is never sent.
     Without ``confirms`` it asks no confirmation of its effect, for a press
-    whose confirmation is its own (``Press.confirms``).
+    whose confirmation is its own (``Press.confirms``). ``variant`` is the mode
+    it runs the command in, whose effect is the one confirmed.
     """
 
     schema = command_schema(spec.command_type)
@@ -546,11 +552,12 @@ def command_form_class(
     )
     if fields is None:
         controls = _command_page_controls(spec, controls, target_options)
-    if confirms and spec.effect.rank >= Effect.INFRASTRUCTURE_CHANGE.rank:
+    effect = spec.does(variant)
+    if confirms and effect.rank >= Effect.INFRASTRUCTURE_CHANGE.rank:
         controls[CONFIRMATION] = forms.BooleanField(
             label=(
                 "I understand this changes a live system."
-                if spec.effect is Effect.INFRASTRUCTURE_CHANGE
+                if effect is Effect.INFRASTRUCTURE_CHANGE
                 else "I understand this stops or deletes something."
             )
         )
@@ -563,7 +570,7 @@ def command_form_class(
         (CapabilityCommandForm,),
         {
             "payload_schema": properties,
-            "effect": spec.effect,
+            "effect": effect,
             "record_names": tuple(name for name, choices in offered.items() if choices is not None),
             "nested": nested,
             "switch": switch_field(spec),

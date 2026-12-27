@@ -288,8 +288,8 @@ EMPTY_STATE_STATES = {
 }
 
 
-# A calendar's sources, each a toggle in its color: one shown with what it
-# shows, one hidden, one that could not be read; and a source's swatch.
+# A calendar's sources, each a toggle in its color: one shown, one
+# hidden, one that could not be read; and a source's swatch.
 CALENDAR_SOURCES = Example(
     context=lambda: {
         "sources": (
@@ -299,7 +299,6 @@ CALENDAR_SOURCES = Example(
                 group="",
                 slot=1,
                 shown=True,
-                description="Every example event, as it is planned.",
             ),
             SourceView(
                 "example.hidden",
@@ -307,7 +306,6 @@ CALENDAR_SOURCES = Example(
                 group="",
                 slot=4,
                 shown=False,
-                description="Each example that ran.",
             ),
             SourceView(
                 "example.failed",
@@ -664,7 +662,7 @@ WORK_QUEUE = Example(
 
 # Where on the map to look around a row's subject, as every finding about a node carries them.
 _INVESTIGATIONS = (
-    read_link("topology", "Map neighborhood", "/example/topology/"),
+    read_link("topology", "Map", "/example/topology/"),
     read_link("impact", "Impact", "/example/topology/?direction=inbound"),
 )
 
@@ -793,7 +791,7 @@ ORIGIN_PANEL = Example(
     lambda: {
         "item": {"observed_at": DRAWN_AT, "since": DRAWN_AT},
         "facts": (
-            Fact("Why", "Example.service failed 3 hours ago. Clears once it runs again."),
+            Fact("Why", "Example.service failed 3 hours ago."),
             Fact("Domain", "Example area"),
             Fact("Rule", Listed("Example stale", Code("example.stale"), join="spaced")),
             Fact("Severity", Cell.state(Tone.ATTENTION.urgency)),

@@ -443,7 +443,7 @@ def retired(person: Principal):
             if state
         ),
     )
-    amend("caddy.route", *(_route(hostname, port) for hostname, port, _state in ON_DEMAND.values()))
+    amend("caddy.route", *(route(hostname, port) for hostname, port, _state in ON_DEMAND.values()))
     amend(
         "adguard.rewrite",
         *({"connection_ref": ADGUARD, "domain": hostname, "answer": LAN} for hostname, _p, _s in ON_DEMAND.values()),
@@ -453,7 +453,7 @@ def retired(person: Principal):
     doors.done(ran)
 
 
-def _route(hostname, port):
+def route(hostname, port):
     """A route of the machine's Caddy, served with the certificate HQ installs there."""
 
     return {
@@ -475,7 +475,7 @@ def proxy():
     """The machine's Caddy: a route for each name it serves, and what it says of itself (``site_steps.holds``)."""
 
     store("caddy.server")
-    store("caddy.route", *(_route(hostname, port) for hostname, _container, port, _image in SERVICES))
+    store("caddy.route", *(route(hostname, port) for hostname, _container, port, _image in SERVICES))
 
 
 NO_RESTART = {"pending": False, "since": "", "packages": [], "scheduled_action": "", "scheduled_at": ""}

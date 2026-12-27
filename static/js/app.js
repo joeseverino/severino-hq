@@ -357,20 +357,11 @@ document.addEventListener("change", (event) => {
     tip.style.top = `${above < gap ? clientY + gap : above}px`;
   };
 
-  // What only this browser knows. A page is served over TLS or not at all, so
-  // on the very name a certificate is served for, this page loading in a
-  // secure context is the browser having trusted that name's certificate. And
-  // a queue row's mark says what a Cmd-click opens only where one can be made.
-  const textOf = (mark) => {
-    if (mark.matches("[data-origin] .is-mark") && window.matchMedia("(hover: hover)").matches) {
-      return `${mark.dataset.tip} ⌘-click for more.`;
-    }
-    const host = mark.dataset.tipHost;
-    const trusted = host && window.isSecureContext && location.hostname === host;
-    if (!trusted) return mark.dataset.tip;
-    const [verdict, ...rest] = mark.dataset.tip.split("\n");
-    return [`${verdict} · trusted by this browser`, ...rest].join("\n");
-  };
+  // A queue row's mark says what a Cmd-click opens only where one can be made.
+  const textOf = (mark) =>
+    mark.matches("[data-origin] .is-mark") && window.matchMedia("(hover: hover)").matches
+      ? `${mark.dataset.tip} ⌘-click for more.`
+      : mark.dataset.tip;
 
   const show = (mark, at) => {
     const text = textOf(mark);

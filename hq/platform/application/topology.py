@@ -282,7 +282,6 @@ def _ability_nodes(graph: IntegrationGraph) -> dict[str, tuple[TopologyNode, ...
             kind="ability",
             label=ability.label,
             subtitle=spec.label,
-            detail=ability.summary,
             url=_focus_url(node_id),
             actions=(read_link("focus", "Show links", _focus_url(node_id)),),
             presses=(Press(ability.capability, name="command"),) if ability.capability else (),

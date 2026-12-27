@@ -123,8 +123,8 @@ RULES: tuple[FindingRule, ...] = (
             "infrastructure.resource.update",
             otherwise=Yours(
                 Do(
-                    "Change the record to name a connection or domain HQ has, or add the missing one.",
-                    label="Change record",
+                    "Edit the record to name a connection or domain HQ has, or add the missing one.",
+                    label="Edit record",
                 ),
                 "HQ cannot tell which one was meant.",
             ),

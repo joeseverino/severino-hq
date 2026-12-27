@@ -1,8 +1,6 @@
 {% comment %}
 A `route` (path_model.Route) as its stops, from where a request starts to
-where it ends. A stop a check reads is ticked; one none reads draws what it
-is. Under a table of the same stops (`tabled`), a stop opens only to what that
-table leaves out.
+where it ends. A stop a check or a reading vouches for is ticked; one none does draws what it is.
 {% endcomment %}
 {% check_ladder route=True %}
   {% for hop, line in route.ladder %}
@@ -13,12 +11,10 @@ table leaves out.
     {% more %}
       {% if hop.checks %}{{ hop.checks|length|counted:"check,checks" }}{% else %}Details{% endif %}
     {% body %}
-      {% if tabled %}{% if hop.disagrees %}{% muted element="p" %}{{ hop.disagrees }}{% endmuted %}{% endif %}{% else %}{% for reason in hop.reasons %}{% muted element="p" %}{{ reason }}{% endmuted %}{% endfor %}{% endif %}
+      {% for reason in hop.reasons %}{% muted element="p" %}{{ reason }}{% endmuted %}{% endfor %}
       {% if hop.check.step %}{% notice tone="warning" %}{{ hop.check.step.text }}{% endnotice %}{% endif %}
-      {% if not tabled %}
       {% if hop.certificate %}{% muted element="p" %}{{ hop.certificate.statement }}{% endmuted %}{% endif %}
       {% for relation, link in hop.overlays %}{% muted element="p" %}{{ relation }} {% entity link %}{% endmuted %}{% endfor %}
-      {% endif %}
       {% if hop.facts %}
         {% facts items=hop.facts %}
       {% endif %}
@@ -26,7 +22,7 @@ table leaves out.
         {% check_ladder %}{% for result in hop.checks %}{% check_rung result=result data_connection_layer=result.check.id %}{% endfor %}{% endcheck_ladder %}
       {% endif %}
       {% comment %}The stop's page here, never in its summary, where a link would be a control inside the control that opens it.{% endcomment %}
-      {% if not tabled and hop.source or not tabled and hop.opens %}{% list kind="dots" muted=True %}{% if hop.source %}<li>{{ hop.source.phrase }}{% if hop.source.observed_at %}, {{ hop.source.observed_at|when }}{% endif %}</li>{% endif %}{% if hop.opens %}<li>{% entity hop.opens %}</li>{% endif %}{% endlist %}{% endif %}
+      {% if hop.states or hop.source or hop.opens %}{% list kind="dots" muted=True %}{% for state in hop.states %}<li>{% status state pill=False %}</li>{% endfor %}{% if hop.source %}<li>{{ hop.source.phrase }}{% if hop.source.observed_at %}, {{ hop.source.observed_at|when }}{% endif %}</li>{% endif %}{% if hop.opens %}<li>{% entity hop.opens %}</li>{% endif %}{% if hop.presses %}<li>{% include "partials/_action_links.html" with actions=hop.presses only %}</li>{% endif %}{% endlist %}{% endif %}
     {% endcheck_rung %}
   {% endfor %}
 {% endcheck_ladder %}

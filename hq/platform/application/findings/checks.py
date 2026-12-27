@@ -12,8 +12,6 @@ from ..labels import capfirst
 from ..routes import reverse
 from ..security import Principal
 from ..tables import Cell, DataTable, Field, Group, Row
-from ..tone import Tone
-from ..ui import ended
 from ..url_query import with_query
 from .derived import raised_findings
 from .model import FindingRule
@@ -45,12 +43,11 @@ def check_url(name: str) -> str:
 
 def _raised(rule: FindingRule) -> Cell:
     """The bar of each level it is raised at, a line each, led by the level's
-    name where there are several, then what clears it where that is said."""
+    name where there are several."""
 
     said = rated if len(rule.levels) > 1 else attrgetter("bar")
     first, *rest = (capfirst(said(level)) for level in rule.levels)
-    clears = (Cell(f"Clears once {rule.clears}", muted=True),) if rule.clears else ()
-    return Cell(first, lines=(*map(Cell, rest), *clears))
+    return Cell(first, lines=tuple(map(Cell, rest)))
 
 
 def _stands_in_for(rule: FindingRule) -> str:
@@ -123,11 +120,3 @@ def checks(principal: Principal) -> DataTable:
         COLUMNS,
         groups=tuple(Group(labels.get(domain, domain), tuple(rows), counted=True) for domain, rows in grouped.items()),
     )
-
-
-def tones() -> str:
-    """The four severities, most severe first, and which reach Needs you."""
-
-    every = get_text_list([tone.urgency for tone in Tone], "and")
-    reach = get_text_list([tone.urgency for tone in Tone if tone.acted_on], "and")
-    return f"Severities, most severe first: {ended(every)} {reach} reach Needs you."

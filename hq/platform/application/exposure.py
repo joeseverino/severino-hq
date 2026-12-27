@@ -8,7 +8,6 @@ docs/Derived-Facts.md#exposure.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from ipaddress import ip_address
 
 from hq.domains.control_plane.names import access_covers, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -23,8 +22,8 @@ from .projection import projected, read_once
 from .reach import LOCAL_NETWORK, PUBLIC, UNKNOWN as UNKNOWN_REACH, Reach, narrowed, network_of, reach_of
 from .tone import Tone, TonedChoices
 lazy from . import paths
-lazy from .containers.running import containers
 lazy from .paths import path_to, routed_names
+lazy from .whereabouts import FRONT_DOOR_PORTS, on_host_network, ports_held
 
 
 class Level(TonedChoices):
@@ -61,9 +60,6 @@ _SERIOUS_AT = {
     UNKNOWN: Tone.SERIOUS,
     UNROUTED: Tone.NEUTRAL,
 }
-# The ports a machine's front door answers on: a request routed to the machine
-# lands on whichever container publishes one of them.
-FRONT_DOOR_PORTS = frozenset({80, 443})
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,16 +328,9 @@ def routed_containers() -> dict[tuple[str, str], frozenset[str]]:
 
 
 def listening_ports(item) -> tuple[int, ...]:
-    """The host ports a container answers on: what it publishes, or, on the
-    host's own network, what its image exposes, since there it binds them
-    directly. An exposed port is the image's guess, and a port Docker
-    publishes on every address for another container on the machine is held
-    by that one, so the guess yields to it."""
+    """The ports of its machine a container holds (``whereabouts.ports_held``)."""
 
-    if not _on_host_network(item):
-        return item.running.ports
-    taken = published_ports().get(item.machine.name, frozenset())
-    return tuple(port for port in item.runtime.exposed_ports if port not in taken) if item.runtime else ()
+    return ports_held(item.running.host, item.running.name)
 
 
 def may_answer_names(item) -> bool:
@@ -349,46 +338,8 @@ def may_answer_names(item) -> bool:
     machine's network listens on is known only once its settings are read."""
 
     return bool(FRONT_DOOR_PORTS.intersection(listening_ports(item))) or (
-        item.runtime is None and _on_host_network(item)
+        item.running.seen.state.running and item.runtime is None and on_host_network(item.running, None)
     )
-
-
-def _on_host_network(item) -> bool:
-    return ((item.runtime and item.runtime.network_mode) or item.running.network_mode) == "host"
-
-
-def _binds_every_address(host_ip: str) -> bool:
-    """Whether a binding's address is none, or the unspecified one, which binds every address."""
-
-    if not host_ip:
-        return True
-    try:
-        return ip_address(host_ip).is_unspecified
-    except ValueError:
-        return False
-
-
-@projected
-def published_ports() -> dict[str, frozenset[int]]:
-    """``{machine: ports}``: what Docker publishes on every address of each
-    machine for its containers; without a runtime read, every port it lists."""
-
-    found: dict[str, set[int]] = {}
-    for item in containers():
-        if _on_host_network(item):
-            continue
-        runtime = item.runtime
-        ports = (
-            item.running.ports
-            if runtime is None
-            else (
-                int(binding.host_port)
-                for binding in runtime.port_bindings
-                if _binds_every_address(binding.host_ip) and binding.host_port.isdigit()
-            )
-        )
-        found.setdefault(item.machine.name, set()).update(ports)
-    return {machine: frozenset(ports) for machine, ports in found.items()}
 
 
 def front_door_names(item) -> frozenset[str]:

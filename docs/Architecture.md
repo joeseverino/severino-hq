@@ -220,8 +220,7 @@ detector's own constants and refused at import with no bar), as in "Free on /: 4
 
 An item a threshold raises also says what clears it (`FindingRule.clears`,
 or `Level.clears` where one level's differs), worded from the same constant as its
-bar; `queue_table.raised_by` adds it after the why, "Clears once free space is
-back above 2 GB or 10% of the disk." A page draws one panel, and what it says is
+bar, for whoever reads the item through the API or MCP. A page draws one panel, and what it says is
 asked of the item's own address as it opens.
 
 A rule is declared beside the detector that decides it: each module that raises
@@ -561,9 +560,10 @@ whether each lease ran out and whether a task is under way, and which task
 that is is a `work_runs.Doing`, `Fresh` words read from the lease each time a
 stored answer holding them is read back.
 
-`test_derivations` holds every declared derivation to its `reads` over the
-bench estate, each derived uncached as if it had learned nothing, and writes a row every way Django can to show the revision moves.
-It also holds each host derivation to reading the clock only through a
+`test_derivations` writes a row every way Django can to show the revision
+moves. The page walk (`test_rendered`) begins with nothing stored and runs every
+derivation the host declares, which holds each to its `reads`, to an answer
+that is stored and read back equal, and to reading the clock only through a
 function that holds what it reads: `reached`, `as_of` (the instant, held until
 the first of some rows lapses), `today`, a `Fresh` or `Elapsed`, and
 `expiry.days_until`.
@@ -735,10 +735,9 @@ those it was served while refreshed, as `refreshing`: ten at most
 | `ahead=` on a derivation | how many ways of asking are kept current (eight by default); a way nobody asked for in a day is forgotten |
 | A question asked ahead | counts as HQ being in use |
 
-Every declared derivation is in `derivations.DERIVATIONS`, by name. `SAMPLES`
-in `test_derivations` holds one call of each the host declares, and the test
-holds the two to the same names, so a new one is a decorator and a line in
-`SAMPLES`.
+Every declared derivation is in `derivations.DERIVATIONS`, by name, and one the
+host declares that no page asks fails the page walk, so a new one is a
+decorator and a page that reads it.
 `derivation_testing.uncached()` bypasses the store. It is for budgets on what a
 derivation itself costs, and for tests that replace an input no stored answer
 varies by.

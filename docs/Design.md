@@ -89,6 +89,14 @@ A thing has one name. Those a page most often reaches for:
 | a filter form's button | "Filter" |
 | making a new record, on its list, its form and its command | "Add" and the record: "Add an asset" (`labels.adding`) |
 | saving the form of a record that exists | "Save changes" (`labels.SAVE_CHANGES`) |
+| changing a record | "Edit" |
+| deleting a record HQ owns | "Delete" |
+| taking down a live thing | "Remove" |
+| letting go of what HQ watches | "Stop tracking" |
+| taking a live thing into HQ | "Manage in HQ" |
+| pushing what HQ says to a service | "Apply HQ's config" |
+| setting a queue item aside, and undoing it | "Dismiss", "Restore" |
+| the map opened at a thing | "Map" |
 | a wait | "shortly" |
 
 A capability and the button that runs it say the same words.
@@ -427,7 +435,7 @@ and read from there, so a page and the button it describes cannot disagree.
   refused in the same words. A page passes no reason of its own.
 - A finding's press says its command's words too, or the `intent` of the
   `Press` or `Runs` that names its command where the command's name would not
-  say what this press does ("Change internal record")
+  say what this press does ("Edit internal record")
   (`hq/platform/application/findings/steps.py`). Whether it is offered is its
   command's, as every press's is. An intent names no value: the row it stands
   in names the thing, and a name would stretch the button past a phone's

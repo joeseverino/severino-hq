@@ -3018,16 +3018,16 @@
             ],
             "x-go-type-skip-optional-pointer": false,
             "default": null,
-            "description": "MX only. Lower numbers are tried first."
+            "description": "MX only. Lowest first."
           },
           "proxied": {
             "default": false,
-            "description": "A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address and adds caching, WAF and its certificate. Off: visitors reach your address directly.",
+            "description": "A, AAAA and CNAME only. Off: visitors reach your address directly.",
             "type": "boolean"
           },
           "ttl": {
             "default": 1,
-            "description": "Seconds resolvers may cache this. 1 is automatic.",
+            "description": "Seconds. 1 is automatic.",
             "maximum": 86400,
             "minimum": 1,
             "type": "integer",
@@ -8812,12 +8812,12 @@
           },
           "on_demand": {
             "default": false,
-            "description": "Usually stopped and removed, so HQ does not flag it as missing.",
+            "description": "HQ does not flag it as missing. Usually stopped and removed.",
             "type": "boolean"
           },
           "holds_docker_socket": {
             "default": false,
-            "description": "A socket proxy or agent whose job is Docker. Its socket access is listed, not flagged.",
+            "description": "Its socket access is listed, not flagged. A socket proxy or agent whose job is Docker.",
             "type": "boolean"
           },
           "by_design": {
@@ -8825,7 +8825,7 @@
               "pattern": "\\S",
               "type": "string"
             },
-            "description": "Checks it fails on purpose, by id, each with the reason, such as DNS on the host network. HQ shows the reason instead of a problem.",
+            "description": "Such as {\"not-root\": \"It binds port 53.\"}, each check with its reason.",
             "propertyNames": {
               "enum": [
                 "confined",
@@ -8847,11 +8847,11 @@
           },
           "hidden": {
             "default": false,
-            "description": "HQ still watches and controls it. Collapse it on the machine's page.",
+            "description": "Collapse it on the machine's page. HQ still watches and controls it.",
             "type": "boolean"
           },
           "serves_ports": {
-            "description": "Host-network containers only. Docker reports no ports for them, so list the ports here to link a proxy to it.",
+            "description": "The ports of a host-network container. Docker reports no ports for them, so these link a proxy to it.",
             "items": {
               "maximum": 65535,
               "minimum": 1,
@@ -8861,7 +8861,7 @@
           },
           "source": {
             "default": "",
-            "description": "The GitHub repository its image is built from, for an image that does not say. HQ reads its releases and advisories.",
+            "description": "Its GitHub repository, for an image that does not say. HQ reads its releases and advisories.",
             "maxLength": 300,
             "pattern": "^(?:https://(?:www\\.)?github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*/?)?$",
             "type": "string"

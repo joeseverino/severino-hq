@@ -696,7 +696,7 @@ where that pattern writes `region`, so it is no landmark: the section or card ar
 one already, often by the same name. *Gates:*
 `test_a_region_that_scrolls_is_a_stop_named_for_its_table`,
 `test_a_section_and_the_table_in_it_are_one_landmark`. A pane (`pane=True`) is as tall as its rows
-up to a fixed reading height, as the map's ledger is, and scrolls past it. A table is never
+up to a fixed reading height, as a ledger is, and scrolls past it. A table is never
 swiped through: in a narrow box its ranked columns have left. A column of words every row must
 show, such as what a change sets (its After; its Before is spare and leaves first), is a
 `key-col`, which takes no rank and never leaves, nor does the closing figure of a table that marks
@@ -1499,6 +1499,13 @@ is a card of its radio, with its few words as the radio's name and what choosing
 description. The whole card is pressable. It draws through the form's own loop, so no page writes
 its markup. *Catalog:* `form/choice-cards`.
 
+#### django/forms/widgets/open_select.html
+
+A field that may hold a value HQ does not know offers `OTHER`
+(`hq/platform/application/forms.py`) as its last choice, labeled for what the person writes
+("Another address"). The box is drawn while that option is chosen, and the field's value is
+what it holds.
+
 #### django/forms/widgets/suffixed.html
 
 A number with a unit declares `SuffixedInput(suffix=...)`, the unit beside the box. It draws
@@ -1597,8 +1604,9 @@ as the stops of a route, the connection panel's path to HQ, and a ladder inside 
 draws its checks as rows of it.
 
 **A route reads in one direction.** A route is one surface, each stop on one line with its mark
-on the line; a stop no check reads draws what it is (its rung's `icon`), untoned, in place of the
-tick. It runs across its box, one equal column a stop, while no stop is open and each has room,
+on the line; a stop nothing vouches for draws what it is (its rung's `icon`), untoned, in place of the
+tick. A stop opens to one line of facts: its state in its tone, where it was read, its page, and
+the press that edits it. It runs across its box, one equal column a stop, while no stop is open and each has room,
 and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
 to the last one's, with any stop opened. A check names what it was read from right after its
 statement, or under it where the line is full, and that evidence is shown at every width.

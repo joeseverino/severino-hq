@@ -17,7 +17,7 @@ from .asks import StandingAnswer
 from .call_envelope import InstanceName
 from .describe import Describe
 from .held_answer import HELD
-from .instance_rows import by_id, named_to, newest, open_row, way
+from .instance_rows import by_id, named_to, newest, newest_named, open_row, way
 from .integration_specs import DetailRead, ListRead, Named, ResourceSpec
 from .projection import page_of, projected, projection_scope
 from .record_errors import RecordNotFound
@@ -165,10 +165,16 @@ def list_sequences(*, principal: Principal, limit: int = 50, all: bool = False) 
         ]
         # A time through whose subject has gone on to another still waits while its row does.
         behind = rows.keys() - {each.name for each in found} - {None}
+        last = newest_named(behind)
+
+        def stored(name: str, live: bool) -> WorkflowInstance | None:
+            row = last.get(name) if name in behind else _stored(name, live)
+            return None if live and row is not None and row.ended_at is not None else row
+
         for name in sorted(behind):
             # One whose row they may read and whose way they may not.
             with suppress(RecordNotFound):
-                found.append(addressed(name, principal))
+                found.append(_named(name, None, principal, stored, rows.get))
         return page_of([each for each in found if all or each.current], limit, each=_said)
 
 
@@ -186,14 +192,34 @@ def addressed(address: str, reader: Principal) -> Addressed:
     filed under, open or the last that ended, or one instance by its id."""
 
     row = by_id(address)
-    name, _, own = (address if row is None else row.name).partition(":")
-    drawn = partial(_row, reader)
+    return _named(address if row is None else row.name, row, reader, _stored, partial(_row, reader))
+
+
+def _stored(name: str, live: bool) -> WorkflowInstance | None:
+    """The instance named ``name``, the open one alone where ``live``."""
+
+    workflow, _, key = name.partition(":")
+    return (open_row if live else newest)(workflow, key)
+
+
+def _named(
+    address: str,
+    row: WorkflowInstance | None,
+    reader: Principal,
+    stored: Callable[[str, bool], WorkflowInstance | None],
+    drawn: Callable[[str], Told | None],
+) -> Addressed:
+    """What ``address``, a workflow's name and a key, names, or ``row`` where
+    its id did: one instance or each of a list's, by how ``stored`` reads them
+    and ``drawn`` their rows on Needs you."""
+
+    name, _, own = address.partition(":")
     if (spec := named(name)) is not None:
         if row is None or row.ended_at is None:
             found = spec.subject_of(own, reader)
             filed = spec.instance(*found) if found is not None else own
             # A key its own work alone is filed under (``filed_as``) names that work once it ended too.
-            row = (open_row if found is not None and filed == found[0] else newest)(spec.name, filed)
+            row = stored(f"{spec.name}:{filed}", found is not None and filed == found[0])
             if found is not None and (row is None or row.ended_at is None):
                 return _of_subject(spec, *found, lambda _filed: row, drawn, reader)
         if row is not None and (told := way(spec, row, reader)) is not None:

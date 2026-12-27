@@ -8,6 +8,7 @@ and one that asks whether it is well never read the same word two ways.
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import override
 
 from ..tone import Tone, Toned
 lazy from ..ui import measured
@@ -18,14 +19,15 @@ _CHECK = re.compile(r"\s*\((healthy|unhealthy|health: [^)]*)\)\s*$")
 
 class ContainerState(Toned):
     """A container's state, in the words of the Engine API's ``State.Status``.
-    Only a running container is up; every other state is one to look at."""
+    Only a running container is up. One that is stopped or was never started
+    may be so on purpose, so it is no fault of its own."""
 
     RUNNING = "running", Tone.GOOD
-    CREATED = "created", Tone.SERIOUS
+    CREATED = "created", Tone.NEUTRAL
     PAUSED = "paused", Tone.SERIOUS
     RESTARTING = "restarting", Tone.SERIOUS
     REMOVING = "removing", Tone.SERIOUS
-    EXITED = "exited", Tone.SERIOUS
+    EXITED = "exited", Tone.NEUTRAL
     DEAD = "dead", Tone.SERIOUS
     # A record that names no state Docker has.
     UNKNOWN = "unknown", Tone.SERIOUS
@@ -40,8 +42,21 @@ class ContainerState(Toned):
         return cls(word) if word in cls else cls.UNKNOWN
 
     @property
+    @override
+    def label(self) -> str:
+        """Its state as a person says it: Docker's own word, but for a stop."""
+
+        return {"exited": "stopped", "created": "not started"}.get(self, self.value)
+
+    @property
     def running(self) -> bool:
         return self is ContainerState.RUNNING
+
+    @property
+    def behind_a_name(self) -> Tone:
+        """Its tone where a name leads to it: there, one that does not run is down."""
+
+        return self.tone if self.running or self is ContainerState.NOT_READ else Tone.SERIOUS
 
 
 @dataclass(frozen=True, slots=True)

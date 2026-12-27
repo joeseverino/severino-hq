@@ -322,6 +322,10 @@ def locked(reason: Sentence) -> ControllerActionPolicy:
     return ControllerActionPolicy(mode="locked", reason=reason)
 
 
+# The apply of a kind whose declaration is the whole of it.
+SAVED_ONLY = locked("Saved in HQ only.")
+
+
 def origin_is_authoritative(provider: ProviderSpec) -> bool:
     """Whether this provider's origin says where a request is *finally* served.
 
@@ -465,10 +469,6 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # holds is that declaration's whatever either value says now, so a sweep
     # read before a change applied is never taken on as a second record.
     provider_id: str = ""
-    # Why nothing sweeps this kind, said exactly where ``_from_record`` is
-    # unset (``sweeps``): a sentence rather than a boolean, since "nothing can
-    # reach it" and "no collector has been written yet" are different states.
-    unobserved_reason: str = ""
     # What each action the controller may run reports as its status, by the
     # action, the apply first; None for one that reports nothing. The
     # controller is generated from these types beside the spec's.
@@ -695,11 +695,6 @@ class ProviderSpec[R: ObservationRecord = Any]:
         if (self.covers or self.hostnames or self.origin) and not self.facet:
             raise ValueError(
                 f"{self.kind!r} describes hostnames but names no part of a service, so nothing would ever read them."
-            )
-        if self.sweeps == bool(self.unobserved_reason):
-            raise ValueError(
-                f"{self.kind!r} is read back from a sweep (_from_record) or says why nothing sweeps it "
-                "(unobserved_reason), exactly one."
             )
         if self.facet and self.hostnames is None:
             raise ValueError(f"{self.kind!r} supplies {self.facet!r} but says no way to read its spec's hostnames.")

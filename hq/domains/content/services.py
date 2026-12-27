@@ -61,11 +61,11 @@ def published_on(urls) -> EntityLink | None:
 @dataclass(frozen=True, slots=True)
 class ContentCommand:
     title: ContentTitle
-    slug: Annotated[str, Describe("Its address in HQ; blank derives one from the title.")] = ""
+    slug: Annotated[str, Describe("Blank uses the title.", api="Its address in HQ.")] = ""
     content_type: ContentType = ContentItem.Type.ARTICLE
     status: ContentStatus = ContentItem.Status.DRAFT
     topic: Annotated[ContentTopic, Field(title="Description")] = ""
-    tags: Annotated[str, Describe("Tags, separated by commas.")] = ""
+    tags: Annotated[str, Describe("Separated by commas.", api="Its tags.")] = ""
     published_url: PublishedUrl = ""
     published_at: PublishedAt = None
     notes: Notes = ""

@@ -117,18 +117,14 @@ class Reach:
 TAILNET_ONLY = Reach(
     "tailnet",
     f"{NETWORKS['tailnet']} only",
-    "It resolves to a tailnet address, so only tailnet devices can connect.",
+    "Resolves to a tailnet address.",
 )
 LOCAL_NETWORK = Reach(
     "network",
     NETWORKS["network"],
-    "It resolves to a private address, so any device on your home network can reach it.",
+    "Resolves to a private address.",
 )
-PUBLIC = Reach(
-    "public",
-    NETWORKS["public"],
-    "It resolves to a public address.",
-)
+PUBLIC = Reach("public", NETWORKS["public"], "")
 UNKNOWN = Reach("unknown", "", "")
 # Widest audience first: the order a ranking compares.
 WIDEST_FIRST = (PUBLIC, LOCAL_NETWORK, TAILNET_ONLY, UNKNOWN)
@@ -138,7 +134,7 @@ LISTED = {
     "tailnet": Reach(
         "tailnet",
         TAILNET_ONLY.label,
-        "Its proxy admits only tailnet addresses, so only tailnet devices can connect.",
+        "Its proxy admits only tailnet addresses.",
     ),
     "network": Reach(
         "network",

@@ -28,7 +28,7 @@ from hq.platform.application.derivations import every_revision
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.glance import DASHBOARD_SETTINGS, controller_fact, glance_context
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import SAVE_CHANGES, dotted
 from hq.platform.application.linked import Linked
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.outward_links import link_choices, outward_links
@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 # and the work a person set going, while all of it is this many or fewer.
 NEEDS_YOU_IN_PLACE = 3
 # What the links chooser says above its boxes, in its dialog and on its page.
-LINKS_LEDE = "Check the links to show. With none checked, all of them show."
+LINKS_LEDE = "None checked shows them all."
 
 
 def _links_form(user, data=None):
@@ -332,7 +332,7 @@ class DashboardView(PageMixin, TemplateView):
 def _asked(form: BaseForm) -> Form:
     """The links chooser, in its dialog and on its page."""
 
-    return Form(form, "Save", cancel=reverse("dashboard"), action=reverse("dashboard_links"))
+    return Form(form, SAVE_CHANGES, cancel=reverse("dashboard"), action=reverse("dashboard_links"))
 
 
 def _highlight(domain: dict[str, Any]) -> Section:

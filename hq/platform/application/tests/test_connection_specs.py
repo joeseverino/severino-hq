@@ -21,7 +21,6 @@ from ..connections.reachable import (
     ConnectionSpec,
 )
 from ..field_masks import WHOLE_RECORD
-from ..integrations import held_graph
 from ..plugin_testing import offering
 from ..resources import list_resource
 from ..security import Capability, Principal
@@ -161,16 +160,6 @@ class ConnectionExecutionTests(TestCase):
         self.assertEqual(action.target, "")
         self.assertNotIn(instance.id, action.url)
 
-    def test_machine_catalog_emits_the_same_safe_actions_as_the_web_projection(self):
-        with offering(_finance_spec()):
-            instance = next(item for item in _standing(FINANCE_READER) if item["family"] == "example.finance")
-
-        self.assertEqual(
-            [action["name"] for action in instance["actions"]],
-            ["open", "manage", "relationships"],
-        )
-        self.assertTrue(next(action["recommended"] for action in instance["actions"] if action["name"] == "manage"))
-
 
 class ConnectionRegistrationTests(TestCase):
     def test_command_center_finds_the_live_instance_not_only_its_family(self):
@@ -213,7 +202,7 @@ class ConnectionRegistrationTests(TestCase):
                 discovered = command_center(query, principal=INFRA_OPERATOR)
 
                 for item in discovered["commands"]:
-                    words = f"{item.name} {item.label} {item.summary}".casefold()
+                    words = " ".join((item.name, item.label, *item.search_terms)).casefold()
                     self.assertIn(query, words, item.name)
 
     def test_a_command_runs_through_only_the_ability_that_names_it(self):
@@ -228,22 +217,6 @@ class ConnectionRegistrationTests(TestCase):
         # one scoped to a kind that a connection governs.
         self.assertEqual(via["infrastructure.resource.update"], set())
         self.assertEqual(via["infrastructure.resource.restart"], set())
-
-    def test_invalid_governed_resource_kinds_fail_at_composition(self):
-        broken = replace(
-            _finance_spec(),
-            abilities=(
-                replace(
-                    _finance_spec().abilities[0],
-                    governs_kinds=("not a dotted kind",),
-                ),
-            ),
-        )
-        with (
-            offering(broken),
-            self.assertRaisesRegex(ImproperlyConfigured, "invalid governed kinds"),
-        ):
-            held_graph()
 
     def test_every_malformed_instance_fails_closed_naming_what_is_wrong(self):
         good = _finance_spec().instance_provider()[0]

@@ -16,7 +16,6 @@ from functools import cache
 from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
-from django.utils import timezone
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, projections
 from hq.domains.control_plane.credential_reads import credential_permissions
@@ -26,6 +25,7 @@ from hq.domains.control_plane.observations.contract import ObservationRecord
 from hq.domains.control_plane.providers import KIND_OF_RECORD
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
+from ..answer_clock import reached
 from ..findings.steps import ByHand, Do, Why, told
 from ..projection import projected
 from ..ui import ended
@@ -135,11 +135,11 @@ class CredentialFix:
 
     @property
     def expiring(self) -> bool:
-        return self.expires_at is not None and self.expires_at - timezone.now() <= RENEWAL_WINDOW
+        return self.expires_at is not None and reached(self.expires_at - RENEWAL_WINDOW)
 
     @property
     def expired(self) -> bool:
-        return self.expires_at is not None and self.expires_at <= timezone.now()
+        return self.expires_at is not None and reached(self.expires_at)
 
     @property
     def needed(self) -> bool:

@@ -107,7 +107,7 @@ def _environment(status="up", docker_version="27.3.1", taken=timedelta(minutes=4
     }
 
 
-def _on_machine(**fields):
+def on_machine(**fields):
     return {"connection_ref": PORTAINER, "environment_id": 1, "host": MACHINE, "host_address": LAN, **fields}
 
 
@@ -155,7 +155,7 @@ def _pulled(name, image):
     # Docker keeps a build's tag as written, and its containerd store names
     # the build by a repository digest of its own, which no registry holds.
     built = name == BUILT
-    return _on_machine(
+    return on_machine(
         id=digest("image-id", name),
         tags=[image if built else f"{ref.name}:{ref.tag}"],
         digests=[f"{ref.name}@{digest('image-id', name) if built else running_digest(image)}"],
@@ -204,7 +204,7 @@ def _runtime(name, port):
     if name == FRONT_DOOR:
         mounts.append(_UNNAMED)
     on_host = name == HOST_NETWORK
-    return _on_machine(
+    return on_machine(
         container=name,
         stack=name,
         service=name,
@@ -242,7 +242,7 @@ def privileged():
 
 def _volumes():
     return [
-        _on_machine(
+        on_machine(
             type="volume",
             name=f"{name}_data",
             driver="local",
@@ -259,7 +259,7 @@ def _volumes():
         )
         for name, _port, _image in CONTAINERS
     ] + [
-        _on_machine(
+        on_machine(
             type="volume",
             name=_UNNAMED["source"],
             driver="local",
@@ -273,7 +273,7 @@ def _volumes():
 def stack(name):
     """The Compose project of the app ``name``, as its machine's reading holds it."""
 
-    return _on_machine(
+    return on_machine(
         name=name,
         source="compose",
         working_dir=f"/opt/apps/{name}",
@@ -283,7 +283,7 @@ def stack(name):
 
 
 def _network():
-    return _on_machine(
+    return on_machine(
         id=hexed("network", "proxy"),
         name="proxy",
         driver="bridge",

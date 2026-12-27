@@ -144,7 +144,11 @@ class Running(ContainerRecord):
         read in and when, or the moment alone where HQ holds no state."""
 
         known = self.state is not ContainerState.UNKNOWN
-        read = say(t"{self.state} when last read, {when(self.observed_at)}") if known else last_read(self.observed_at)
+        read = (
+            say(t"{Phrase(self.state.label)} when last read, {when(self.observed_at)}")
+            if known
+            else last_read(self.observed_at)
+        )
         return self.model_copy(update={"state": ContainerState.NOT_READ, "was": self, "status": read})
 
     @property

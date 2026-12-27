@@ -135,7 +135,7 @@ class AssetDetailView(RecordPageMixin, TemplateView):
 
 
 # What saving the asset's form does, said under it.
-SAVING = "Deductible estimate = cost × business use. Updated when you save."
+SAVING = "Deductible = cost × business use."
 
 
 class AssetCreateView(AssetPage, RecordFormMixin, CreateView):

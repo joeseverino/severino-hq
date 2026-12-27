@@ -155,13 +155,13 @@ type DocType = Annotated[str, _DOC_TYPE, Describe(api="What type of doc it is.")
 type DocEnvironment = Annotated[str, _ENVIRONMENT, Describe(api="Where that system runs.")]
 type DocStatus = Annotated[str, _STATUS, Describe(api="Doc status.")]
 type DocSensitivity = Annotated[
-    str, _SENSITIVITY, Describe("Who may read it; a restricted doc never reaches an agent.")
+    str, _SENSITIVITY, Describe("Restricted docs never reach an agent.", api="Who may read it.")
 ]
 type ObsidianPath = Annotated[str, Describe(api="The doc's path in the vault; empty for none.")]
 type GithubPath = Annotated[str, Describe(api="The doc's path in its repository; empty for none.")]
 type ExternalUrl = Annotated[str, Describe(api="Where it is published outside HQ. Empty for none.")]
 type LastReviewed = Annotated[Day | None, Describe(api="When the doc last changed in the vault. Null for unknown.")]
-type DocNotes = Annotated[str, Describe("Index notes only. No runbook text or secrets.")]
+type DocNotes = Annotated[str, Describe("No runbook text or secrets.", api="Notes for the index only.")]
 
 
 # A manifest entry's fields, each as the vault's manifest copies it from a

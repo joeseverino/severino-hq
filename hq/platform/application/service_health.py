@@ -9,8 +9,6 @@ the readings observing it say, and whether a DNS record names it.
 from dataclasses import dataclass
 from typing import Any
 
-from django.utils.text import get_text_list
-
 from hq.platform.application.labels import Listed, capfirst, dotted, prose
 
 from .containers.state import ContainerState
@@ -18,11 +16,13 @@ from .freshness import NOT_READ, OUT_OF_DATE
 from .labels import say
 from .projection import projected
 from .tone import Phrase, Tone
-from .ui import agreed, counted, ended
+from .ui import counted, ended
 lazy from . import hq_context
 lazy from .moments import when
+lazy from .path_model import ANSWERS
 lazy from .security import INTERNAL_INTERFACE, Capability, Principal
-lazy from .whereabouts import reads_containers_on
+lazy from .service_facets import CERTIFICATE_FACET
+lazy from .whereabouts import reads_ports_on
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,13 +58,23 @@ def service_health(service: Any, *, own_findings: bool = True) -> Health:
     findings are derived from.
     """
 
-    if service.declared_claims:
+    if not service.is_hq and (down := _down(service.container)) is not None:
+        found = _as_last_read(down, service)
+    elif service.declared_claims:
         found = _as_last_read(_declared(service), service)
     elif service.is_hq:
-        found = Health(Tone.GOOD, "Up", "Answering this request.")
+        found = Health(Tone.GOOD, "Up")
     else:
         return _undeclared(service)
     return _with_own_findings(found) if service.is_hq and own_findings else found
+
+
+def _down(running: Any) -> Health | None:
+    """That the container the name leads to does not run, whatever else is in place."""
+
+    if running is None or running.state.running or running.state is ContainerState.NOT_READ:
+        return None
+    return Health(running.state.behind_a_name, capfirst(running.state.label))
 
 
 def _declared(service: Any) -> Health:
@@ -83,17 +93,13 @@ def _declared(service: Any) -> Health:
     if Tone.ATTENTION in states:
         # Which parts, so the word comes with the thing to go and look at.
         waiting = [facet.label for facet in service.facets if facet.state == Tone.ATTENTION]
-        return Health(Tone.ATTENTION, "Not checked yet", f"Not checked yet: {', '.join(waiting)}")
+        return Health(Tone.ATTENTION, "Not checked yet", ", ".join(waiting))
     return _in_place(service)
 
 
-# What each part of a service is called in the sentence saying it was checked.
-_PART_NOUNS = {"dns": "DNS record", "proxy": "proxy", "certificate": "certificate", "runtime": "container"}
-
-
 def _in_place(service: Any) -> Health:
-    """Every part HQ set up is in place, and the proxy where its route was
-    read: which parts those are, and what answers behind it where HQ reads that.
+    """That every part HQ set up is in place, or what answers behind the proxy
+    where HQ reads that.
 
     HQ checks records, never a request. So the word is what was checked, and
     green only for something read running: records in place are configured, not
@@ -101,41 +107,19 @@ def _in_place(service: Any) -> Health:
     """
 
     route = service.path.primary
-    routed = route is not None and any(hop.step == "ingress" and hop.source for hop in route.hops)
-    parts = [
-        _PART_NOUNS.get(facet.id, facet.label.lower())
-        for facet in service.facets
-        if (facet.state and any(claim in service.declared_claims for claim in facet.claims))
-        or (facet.id == "proxy" and routed)
-    ]
-    checked = f"{get_text_list(parts, 'and')} {agreed(len(parts), 'is', 'are')} in place" if parts else ""
-    checked = capfirst(checked)
+    hops = route.hops if route is not None else ()
     end = route.forwards[-1] if route is not None and route.forwards else None
-    if end is None:
-        if parts == [_PART_NOUNS["dns"]]:
-            return Health(
-                None, "DNS record only", "A DNS record exists, but no service HQ knows answers at it.", answers=False
-            )
-        return Health(None, "In place", ended(checked))
-    if end.container:
-        return _running(
-            service.container,
-            ended(f"{checked} and {agreed(len(parts), 'forwards', 'forward')} to {end.container} on {end.machine}"),
-        )
-    if end.machine and reads_containers_on(end.machine):
-        return Health(
-            Tone.ATTENTION,
-            "Nothing on that port",
-            f"{ended(checked)} The proxy forwards to {end.address}, and no container on {end.machine} publishes that port.",
-        )
-    return Health(
-        None,
-        "In place",
-        f"{ended(checked)} The proxy forwards to {ended(end.address)} HQ does not read what runs there.",
-    )
+    if end is not None and end.container:
+        return _running(service.container)
+    if end is not None and end.machine and reads_ports_on(end.machine):
+        return Health(Tone.ATTENTION, "Nothing on that port", f"{end.address} on {end.machine}")
+    # A certificate that covers the name serves nothing by itself.
+    set_up = any(facet.state and facet.id not in ("dns", CERTIFICATE_FACET) for facet in service.facets)
+    answered = set_up or any(hop.step in ANSWERS or (hop.step == "ingress" and hop.source) for hop in hops)
+    return Health(None, "In place") if answered else Health(None, "DNS record only", answers=False)
 
 
-def _running(running: Any, detail: str) -> Health:
+def _running(running: Any) -> Health:
     """What the container behind the proxy was last read doing: its own health
     check where it has one, else whether it runs."""
 
@@ -143,10 +127,8 @@ def _running(running: Any, detail: str) -> Health:
         return Health(None, NOT_READ, ended(running.status))
     check = running.check if running is not None else None
     if check is not None:
-        return Health(check.tone, capfirst(check.said), detail)
-    if running is not None and running.state.running:
-        return Health(Tone.GOOD, "Running", detail)
-    return Health(None, "In place", detail)
+        return Health(check.tone, capfirst(check.said))
+    return Health(Tone.GOOD, "Running") if running is not None and running.state.running else Health(None, "In place")
 
 
 def _as_last_read(found: Health, service: Any) -> Health:

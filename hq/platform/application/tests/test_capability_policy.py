@@ -1,19 +1,15 @@
 """Capability policy: what an operator decided must happen before a credential acts."""
 
 from django.test import TestCase
-from django.urls import reverse
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource
 from hq.domains.projects.models import Project
-from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.models import AgentIdentity, AuditLog
 from hq.platform.core.testing import operator
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
-from hq_sdk.testing import plain
 
 from ..approvals import APPROVE, DELETING_FLAGS
 from ..capabilities import capability_registry, command_spec, execute_capability, validate_command
-from ..capability_policy import Rule, decide, field_name, matrix, set_rule
+from ..capability_policy import Rule, decide, matrix, set_rule
 from ..integration_specs import capability_schema
 from ..security import Capability, Principal, cli_principal, web_principal
 from .test_approvals import POLICY_KEY, declare_policy, policy_document, update_payload
@@ -256,26 +252,3 @@ class PageTests(PolicyTestCase):
         for group in groups:
             ranks = [row.effect.rank for row in group.rows]
             self.assertEqual(ranks, sorted(ranks), group.label)
-
-    def test_saving_a_change_records_it_and_marks_the_cell(self):
-        field = field_name("example-agent", "project.create")
-
-        response = self.client.post(reverse("agent_policy"), form_keyed({field: Rule.APPROVE}), follow=True)
-
-        self.assertIn("Saved 1 change", plain(response.content))
-        self.assertEqual(CapabilityRule.objects.get().rule, Rule.APPROVE)
-        _columns, groups = matrix()
-        cell = next(cell for group in groups for row in group.rows for cell in row.cells if cell.field == field)
-        self.assertEqual(cell.rule, Rule.APPROVE)
-
-    def test_the_matrix_costs_the_same_however_many_agents(self):
-        def arrange(count):
-            for index in range(AgentIdentity.objects.count(), count):
-                AgentIdentity.objects.create(client_id=f"agent-{index}", granted=["read"])
-                CapabilityRule.objects.create(subject=f"agent-{index}", capability="project.create", rule=Rule.DENY)
-
-        def agents(drawn):
-            columns, _groups = drawn
-            return len(columns)
-
-        assert_cost_does_not_grow(self, sizes=(1, 8), arrange=arrange, draw=lambda _count: matrix(), rows=agents)

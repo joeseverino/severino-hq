@@ -1,15 +1,17 @@
 """The records HQ manages: their commands and their readable resource."""
 
+from collections.abc import Mapping
 from functools import cache, partial
 from typing import Any, override
 
 from django.db.models import QuerySet
 from pydantic import Field, create_model
 
-from hq.domains.control_plane.models import REFERENCE_COLUMNS, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
-from hq.domains.control_plane.providers import PROVIDERS, spec_withheld
+from hq.domains.control_plane.provider_spec import ReadoutRow
+from hq.domains.control_plane.providers import PROVIDERS, readout_rows, shown_spec
 
 from . import (
     app_update_approval,
@@ -36,7 +38,9 @@ from .contracts import Effect
 from .entity_links import kind_label, page_url, record_name
 from .infrastructure import managed
 from .integration_specs import CapabilitySpec, DetailRead, Kept, ListFilter, ListRead, ResourceSpec, typed_keys
+from .json_schemas import fields as whole_fields
 from .labels import adding, lower_first, one
+from .payload_words import field_words, value_words
 from .policy_fixes import amends, opened_paths, without_empty_groups, without_loopback_ports
 from .record_needs import EDITED_HERE, REMOVABLE, acting
 from .records.commands import EDIT
@@ -163,6 +167,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             verb=OperationRequest.Action.DELETE.label,
             # A record HQ only watches is forgotten, and nothing live is touched.
             variants=(("forget", "Stop tracking"),),
+            milder=frozendict(forget=Effect.REMOTE_WRITE),
         ),
         *(
             CapabilitySpec(
@@ -344,62 +349,59 @@ class ResourceSearchDefinition(SearchDefinition):
 
     @override
     def columns(self, instance: Any) -> dict[str, str]:
-        # A field that names another record holds HQ's filing of it, so it
-        # is found and never shown.
         columns = super().columns(instance)
         return {**columns, "identifiers": "\n".join((columns["identifiers"], *search_lines(_filed(instance))))}
 
     @override
     def body(self, instance: Any) -> str:
-        """The indexed text: each declared field once, as its record's form
-        labels it. The status says only what it adds to the spec it
-        reproduces."""
+        """What the record's page would say first: its readout's first row,
+        then each setting its form shows, in the words the readout or the form
+        says it in, and nothing its title already says."""
 
-        titles, _named = _spec_fields(instance.kind)
-        status = instance.status if isinstance(instance.status, dict) else {}
-        spec = instance.spec if isinstance(instance.spec, dict) else {}
-        fields = {**_declared(instance), **{name: value for name, value in status.items() if name not in spec}}
-        filed = _filed(instance)
-        return "\n".join(
-            (
-                *search_lines({name: value for name, value in fields.items() if name not in filed}, titles),
-                *search_lines(instance.conditions),
-            )
+        spec, fields = shown_spec(instance.kind, instance.spec or {}), _spec_fields(instance.kind)
+        shown = {name: value for name, value in spec.items() if name in fields and not _files(name, fields[name])}
+        first, *rest = readout_rows(instance) or (ReadoutRow("", "", ""),)
+        rows = (first, *(row for row in rest if shown.keys() & {*row.covers}))
+        covered = {name for row in rows for name in row.covers}
+        said = (
+            *((row.label, row.desired or row.observed) for row in rows),
+            *(
+                (field_words(name, fields[name]), value_words(value, fields[name]))
+                for name, value in shown.items()
+                if name not in covered
+            ),
         )
+        title = self.title(instance)
+        lines = ((label, " ".join(words.split())) for label, words in said)
+        return "\n".join(f"{label}: {words}" for label, words in lines if words and words not in title)
 
 
-def _filed(instance: Any) -> dict[str, Any]:
-    """The fields of a record that name another one: the spec's (``Names``),
-    and a reference its reading carries beside the spec (``REFERENCE_COLUMNS``),
-    such as the connection a domain was read through."""
+def _filed(instance: Any) -> list[Any]:
+    """What a record is found by and never shown: each field of its spec and
+    its reading that holds an id, a hash or another record's name."""
 
-    _titles, named = _spec_fields(instance.kind)
-    spec = _declared(instance)
-    status = instance.status if isinstance(instance.status, dict) else {}
-    return {
-        **{name: value for name, value in spec.items() if name in named},
-        **{name: value for name, value in status.items() if name in REFERENCE_COLUMNS and name not in spec},
-    }
+    fields = _spec_fields(instance.kind)
+    held = shown_spec(instance.kind, {**(instance.status or {}), **(instance.spec or {})})
+    return [value for name, value in held.items() if _files(name, fields.get(name, {}))]
 
 
-def _declared(instance: Any) -> dict[str, Any]:
-    """The spec a record's index may hold; none for a withheld kind's (``ProviderSpec.withheld``)."""
+def _files(name: str, field: Mapping[str, Any]) -> bool:
+    """Whether the field ``name`` holds an id, a hash (its declared pattern is
+    hexadecimal), or the record another is filed under (``Names``)."""
 
-    return instance.spec if isinstance(instance.spec, dict) and not spec_withheld(instance.kind) else {}
+    return (
+        name.endswith(("_id", "_sha", "_sha256", "_ref"))
+        or str(field.get("pattern", "")).startswith("^[0-9a-f")
+        or bool(named_records(field) or named_records(field.get("items", {})))
+    )
 
 
 @cache
-def _spec_fields(kind: str) -> tuple[dict[str, str], frozenset[str]]:
-    """The titles a kind's spec gives its fields, which its record's form
-    labels them by, and the fields that name other records (``Names``)."""
+def _spec_fields(kind: str) -> dict[str, dict[str, Any]]:
+    """The schema of each field a record of ``kind`` declares."""
 
     provider = PROVIDERS.get(kind)
-    said = provider.schema().get("properties", {}) if provider is not None else {}
-    titles = {name: field["title"] for name, field in said.items() if "title" in field}
-    filed = frozenset(
-        name for name, field in said.items() if named_records(field) or named_records(field.get("items", {}))
-    )
-    return titles, filed
+    return whole_fields(provider.schema()) if provider is not None else {}
 
 
 InfrastructureResourceQuery = create_model(
@@ -414,7 +416,7 @@ InfrastructureResourceQuery = create_model(
 SEARCH = ResourceSearchDefinition.of(
     ManagedResource,
     "key",
-    ("spec", "status", "conditions"),
+    ("spec", "status"),
     # Found by its key, and titled by the name it stands for.
     identifiers=("kind", "key"),
     badge_field="kind_label",

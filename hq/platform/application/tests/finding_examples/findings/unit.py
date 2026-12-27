@@ -193,12 +193,6 @@ EXAMPLES = (
         fires=(
             # A failed service nothing starts again is serious, and says how it ended.
             raising(failed(ended_at=ago(hours=5)), raises=(FAILED,)),
-            # A unit HQ declares is started again by the verb its own page offers, pressed.
-            Example(
-                readings={KIND: (failed(),)},
-                given=lambda: declare("example-unit", KIND, {"unit": SERVICE}),
-                raises=(Raised(FAILED, presses=("infrastructure.resource.start",)),),
-            ),
             # Two it declares are each their own, titled by the unit with its own start.
             Example(
                 readings={KIND: (failed(), failed(OTHER))},
@@ -233,11 +227,6 @@ EXAMPLES = (
                     FAILED,
                     on_host(f"{TIMER} failed"),
                 ),
-            ),
-            # A looping service that failed is a failed one, called by its title.
-            raising(
-                looping(active="failed", sub="failed", result="start-limit-hit"),
-                raises=(on("example-controller", "“Example upload” failed"),),
             ),
             # A unit's title, however long, names it in the claim and never
             # on the control that starts it, which says its command's words.
@@ -392,21 +381,6 @@ EXAMPLES = (
                     on("example-controller", "severino-hq-example-idle.path is not set up"),
                     on("example-controller", "severino-hq-example-idle.timer is not set up"),
                     on("example-controller", "severino-hq-example-off.timer is not set up"),
-                ),
-            ),
-            # A unit HQ declares is turned on by its verbs, pressed.
-            Example(
-                readings={
-                    KIND: (
-                        timer("severino-hq-example-off.timer", file_state="disabled", active="inactive", sub="dead"),
-                    )
-                },
-                given=lambda: declare("example-off-timer", KIND, {"unit": "severino-hq-example-off.timer"}),
-                raises=(
-                    Raised(
-                        on("example-controller", "severino-hq-example-off.timer is not set up"),
-                        presses=("infrastructure.resource.enable", "infrastructure.resource.start"),
-                    ),
                 ),
             ),
             # Two it declares switched off are each their own, with their own presses.

@@ -168,36 +168,6 @@ class ProposedFixTests(TestCase):
         # Every step is the person's who pressed Fix.
         self.assertEqual({each.requested_actor for each in OperationRequest.objects.all()}, {PERSON.actor})
 
-    def test_a_fix_waiting_for_its_checks_is_under_way_until_its_merge_a_refusal_or_its_cancel(self):
-        def closed():
-            github(compose=["compose/app/compose.yaml"], updater=UPDATER)
-            fixes_due()
-
-        def moved():
-            self.read(PASSED, head="a" * 40)
-            opened = pull(moves=()) | {"branch": PROPOSED, "head": "a" * 40, "check_runs": PASSED}
-            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened])
-            self.read(PASSED, head="a" * 40)
-
-        def cancelled():
-            sent = {"operation_id": str(self.proposals().get().pk)}
-            self.assertTrue(
-                enveloped(run_capability(CANCEL, sent, principal=PERSON, idempotency_key="example-cancel"))["ok"]
-            )
-            self.read(PASSED)
-
-        for ends in (closed, moved, cancelled):
-            with self.subTest(ends.__name__), transaction.atomic():
-                self.propose()
-                self.opened()
-                self.read(check_runs(scan=""))
-                self.assertTrue(call_work(self.proposals().get()).standing.live)
-                ends()
-                work = call_work(self.proposals().get())
-                self.assertEqual((work.standing.state, work.cancelled), ("failed", ends is cancelled), work.said)
-                self.assertFalse(self.merges().exists())
-                transaction.set_rollback(True)
-
     def test_a_finding_is_the_row_of_the_fix_pressed_on_it(self):
         self.arrange(privileged=True)
         self.assertTrue(self.propose(check="not-privileged")["ok"])
@@ -208,6 +178,16 @@ class ProposedFixTests(TestCase):
         self.assertFalse([press for press in decision(row)["actions"] if press.capability])
 
     def test_what_ends_the_press_merges_nothing_then_or_later_and_its_step_says_why(self):
+        def closed():
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER)
+            fixes_due()
+
+        def cancelled():
+            sent = {"operation_id": str(self.proposals().get().pk)}
+            self.assertTrue(
+                enveloped(run_capability(CANCEL, sent, principal=PERSON, idempotency_key="example-cancel"))["ok"]
+            )
+
         def failing():
             self.read(check_runs(scan="failure"))
 
@@ -216,6 +196,9 @@ class ProposedFixTests(TestCase):
             self.read(PASSED)
 
         def another_commit():
+            self.read(PASSED, head="d" * 40)
+            opened = pull(moves=()) | {"branch": PROPOSED, "head": "d" * 40, "check_runs": PASSED}
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened])
             self.read(PASSED, head="d" * 40)
 
         def another_file():
@@ -227,6 +210,8 @@ class ProposedFixTests(TestCase):
             self.read(PASSED)
 
         for ended, step, said in (
+            (closed, "", ""),
+            (cancelled, "", ""),
             (failing, "Checks", "scan"),
             (restored_from_a_backup, "Approve", restore.RESTORED),
             (may_no_longer_run_its_playbook, "Approve", ""),
@@ -236,13 +221,18 @@ class ProposedFixTests(TestCase):
             with self.subTest(ended.__name__), transaction.atomic():
                 self.propose()
                 self.opened()
+                self.read(check_runs(scan=""))
+                self.assertTrue(call_work(self.proposals().get()).standing.live)
                 ended()
 
+                work = call_work(self.proposals().get())
+                self.assertEqual((work.standing.state, work.cancelled), ("failed", ended is cancelled), work.said)
                 self.assertFalse(self.merges().exists())
-                self.assertEqual(self.step("Approve").standing.state, "failed")
-                self.assertEqual(self.step(step).standing.state, "failed")
-                self.assertIn(said, self.step(step).line)
-                if ended is failing:
+                if step:
+                    self.assertEqual(self.step("Approve").standing.state, "failed")
+                    self.assertEqual(self.step(step).standing.state, "failed")
+                    self.assertIn(said, self.step(step).line)
+                if ended in (cancelled, failing):
                     # A later pass is not what the press approved.
                     self.read(PASSED)
                     self.assertFalse(self.merges().exists())

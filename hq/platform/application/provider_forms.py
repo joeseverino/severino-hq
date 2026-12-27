@@ -199,7 +199,7 @@ def spec_form_class(
     fields = schema_fields(schema, offered=live, said=meanings(provider.spec_type))
     for name in provider.worded_fields:
         fields.pop(name, None)
-    for name, effect in provider.change_effects:
+    for name, effect in provider.change_effects if lock_identity else ():
         if name in fields:
             mark(fields[name], change_effect=effect)
 
@@ -217,7 +217,7 @@ def spec_form_class(
             if name in provider.fixed_fields:
                 fields[name].disabled, fields[name].required = True, False
             else:
-                fields[name].help_text = "Changing this renames the live record. The old name stops resolving."
+                fields[name].help_text = "If you change it, the old name stops resolving."
     return type(
         f"{provider.spec_type.__name__}Form",
         (ProviderSpecForm,),

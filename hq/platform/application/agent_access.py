@@ -55,6 +55,7 @@ from .integration_specs import CapabilitySpec
 from .moments import moment
 from .projection import projected
 from .record_errors import InputError, Refused
+from .records.commands import EDIT
 from .records.saves import held
 from .refusal_codes import Code
 from .sessions import SIGN_OUT, SignOutCommand, sign_out
@@ -824,7 +825,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Grant an agent",
             verb="Grant",
-            variants=(("change", "Change"),),
+            variants=(("change", EDIT),),
             reached_from="agent_policy",
         ),
         CapabilitySpec(

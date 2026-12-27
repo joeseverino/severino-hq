@@ -63,7 +63,7 @@ class PinCommand:
 class MoveCommand:
     kind: Annotated[_KIND, Describe(api="What type of pin to move.")]
     key: Annotated[str, _NAMED, Describe(api="Which pin.")]
-    up: Annotated[bool, Describe("Move it up; otherwise down.")] = False
+    up: Annotated[bool, Describe("Off moves it down.", api="Move it up.")] = False
 
 
 @dataclass(frozen=True, slots=True)

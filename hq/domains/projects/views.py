@@ -425,10 +425,6 @@ class WatchingView(PageMixin, TemplateView):
         return linked_login(self.request.user, LinkedAccount.Provider.GITHUB)
 
     @override
-    def get_page_lede(self) -> str:
-        return "Your GitHub stars, with each project's latest release and advisories."
-
-    @override
     def get_page_actions(self):
         if not self.login:
             return []

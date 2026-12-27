@@ -9,9 +9,8 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label
-from hq.platform.application.freshness import never_read, reading_age
-from hq.platform.application.hq_self import LABEL as HQ_LABEL
-from hq.platform.application.labels import Listed, capfirst
+from hq.platform.application.freshness import never_read
+from hq.platform.application.labels import Listed
 from hq.platform.application.machines import Running
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
 from hq.platform.application.quoted import Quoted
@@ -19,12 +18,10 @@ from hq.platform.application.service_facets import (
     CERTIFICATE_FACET,
     DNS_FACET,
     RUNTIME_FACET,
-    ReadingLine,
     ServiceFacet,
 )
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, Said, quiet
-from hq.platform.application.tone import Phrase, Tone
-from hq.platform.application.ui import ended
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, quiet
+from hq.platform.application.tone import Phrase
 
 
 def services_table(
@@ -127,7 +124,14 @@ def _runs_on(service: Any) -> Cell:
         return Cell(path.ends_at.label, parts=Listed(unread))
     if service.origin:
         runtime = next((facet for facet in service.facets if facet.id == RUNTIME_FACET), None)
-        url = runtime.claims[0].url if runtime and runtime.claims else ""
+        machine = service.origin.host
+        url = (
+            runtime.claims[0].url
+            if runtime and runtime.claims
+            else entity_link("machine", machine).url
+            if machine
+            else ""
+        )
         qualifier = Listed(*quiet(service.origin.qualifier), join="spaced")
         return Cell(service.origin.headline, url, cut=True, parts=qualifier)
     if service.served_by:
@@ -169,122 +173,6 @@ def unmanaged_table(unmanaged: Sequence[tuple[Any, tuple[PageAction, ...]]]) -> 
     )
 
 
-PART_COLUMNS = (
-    Field("Step"),
-    Field("Name", kind="identifier", drop=3),
-    Field("State", kind="status", css="key-col"),
-    Field("Impact", drop=2),
-    Field("Read from", drop=1),
-)
-
-
-def parts_table(parts: Sequence[Any], *, read_only: bool, here: str) -> DataTable:
-    """One row per part of a service (``service_context.part_rows``): what it
-    is, its health from its declaration or the reading that covers it, what
-    changing it would do, and where the reading came from. A declaration no
-    hop reaches closes the table. Its edit returns to ``here``."""
-
-    return DataTable(
-        "Steps",
-        PART_COLUMNS,
-        tuple(
-            Row(
-                (
-                    Cell(part.label),
-                    _part_name(part),
-                    Cell.saying(Listed(*_part_states(part))),
-                    Cell(part.consequence, muted=True),
-                    _read_from(part),
-                ),
-                actions=_part_edit(part, read_only=read_only, here=here),
-            )
-            for part in parts
-        ),
-    )
-
-
-def _part_edit(part: Any, *, read_only: bool, here: str) -> tuple[PageAction, ...]:
-    """The edit its declaration offers, which comes back to ``here``."""
-
-    claim = None if read_only else part.claim
-    edit = claim.offered.edit_in_row(claim.resource_key, here) if claim and claim.offered else None
-    return (edit,) if edit else ()
-
-
-def _part_name(part: Any) -> Cell:
-    """The part by its link or name, the certificate it serves as a mark
-    after it, and beneath it what the row's neighbors leave unsaid."""
-
-    hop = part.hop
-    if hop is None:
-        reading = part.claim.reading
-        return replace(Cell.of(part.claim.within_service), lines=(Cell(reading, muted=True),) if reading else ())
-    named = bool(hop.link and hop.link.url) or bool(hop.name)
-    if hop.link and hop.link.url:
-        value = Cell.of(hop.link)
-    elif hop.name:
-        value = Cell(hop.name)
-    else:
-        value = Cell(part.detail)
-    certificate = hop.certificate
-    marks = None
-    if certificate is not None and not certificate.unread:
-        marks = Cell.toned(
-            certificate.statement,
-            "good" if certificate.attestation else "neutral",
-            icon="check-circle",
-            shown=False,
-            tip=certificate.tip,
-            data={"tip-host": certificate.confirmed_on},
-        )
-    lines = (
-        *((Cell(part.detail, muted=True, shows="narrow-more"),) if part.detail and named else ()),
-        *((Cell(certificate.line, muted=True),) if certificate is not None and certificate.unread else ()),
-        *(Cell(relation, muted=True, parts=Listed(Cell.of(link), join="spaced")) for relation, link in hop.overlays),
-        *quiet(capfirst(hop.unread)),
-    )
-    return replace(value, parts=Listed(marks, join="spaced"), lines=lines)
-
-
-def _part_states(part: Any) -> list[Cell]:
-    """Its health, and its certificate's where unhealthy."""
-
-    found = [Cell.toned(*part.health)] if part.health else []
-    certificate = part.certificate_claim
-    if certificate is not None and certificate.health["state"] != "healthy":
-        found.append(
-            Cell.toned(
-                f"Certificate {certificate.health['label'].lower()}",
-                certificate.health["state"],
-                title=f"Certificate {certificate.resource_key}",
-            )
-        )
-    return found
-
-
-def _read_from(part: Any) -> Cell:
-    """Where the part's value was read: in HQ alone, or by a connection, and how long ago."""
-
-    source = part.read_from
-    if source is not None and source.declared:
-        return Cell("In HQ, not read", muted=True)
-    if source:
-        age = Listed(
-            Cell(piece=reading_age(source.freshness), muted=True)
-            if source.freshness and source.freshness.said
-            else None
-        )
-        if source.connection:
-            through = Cell(
-                "through",
-                muted=True,
-                parts=Listed(Cell.of(entity_link("connection", source.connection)), join="spaced"),
-            )
-            return Cell(source.label, parts=age, lines=(through,))
-        return Cell(source.label, parts=age)
-    return Cell("In HQ, not on the path", muted=True) if part.hop is None else Cell()
-
-
 def summary_fact(part: Mapping[str, Any]) -> Fact:
     """One line of the record's summary (``SummaryPart``), as its read answered it."""
 
@@ -312,30 +200,17 @@ def aliases_table(aliases: Sequence[Any]) -> DataTable:
     return DataTable.of("Other names", ALIAS_COLUMNS, aliases)
 
 
-def missing_part(facet: ServiceFacet, *, read_only: bool, own: EntityLink | None) -> Fact:
-    """A part of a service nothing declares: supplied by a reading, found
-    running, HQ's own, one nothing HQ reads could show, or missing, with each
-    way to add it and why the others cannot be, since one that vanished
-    unexplained reads as a feature HQ lacks. Never a way to edit what HQ does
-    not manage."""
+def missing_part(facet: ServiceFacet) -> Fact:
+    """A part of a service nothing declares: found running, one nothing HQ
+    reads could show, or missing, with each way to add it and why the others
+    cannot be, since one that vanished unexplained reads as a feature HQ lacks."""
 
-    label, readings = facet.label, facet.reading_lines
-    lines = tuple(_reading_line(each) for each in readings)
-    if readings:
-        return Fact(label, readings[0].label, (_reading_line(readings[0], named=False), *lines[1:]))
     if facet.observed:
         return _found_running(facet, facet.observed)
-    if read_only and facet.id == RUNTIME_FACET and own:
-        return Fact(label, HQ_LABEL, Listed("Runs on", own, join="spaced"))
-    additions = () if read_only else facet.additions
     if facet.not_visible:
-        return Fact(label, "Not visible", facet.not_visible, press=additions)
-    if read_only:
-        return Fact(label, facet.absent)
-    unavailable = (f"{kind} {reason}" for kind, reason in facet.unavailable)
-    return Fact(
-        label, facet.absent, (ended(f"HQ has none for {facet.context.hostname}"), *unavailable), press=additions
-    )
+        return Fact(facet.label, "Not visible", facet.not_visible, press=facet.additions)
+    unavailable = tuple(f"{kind} {reason}" for kind, reason in facet.unavailable)
+    return Fact(facet.label, facet.absent, unavailable, press=facet.additions)
 
 
 def _found_running(facet: ServiceFacet, running: Running) -> Fact:
@@ -355,14 +230,3 @@ def _found_running(facet: ServiceFacet, running: Running) -> Fact:
     on = Listed(named, "on", facet.machine.link if facet.machine else Quoted(running.host), join="spaced")
     state = Phrase(running.state.label, running.state.tone)
     return Fact(facet.label, Answer(state, (on,), each=tuple(line for line in each if line)))
-
-
-def _reading_line(line: ReadingLine, *, named: bool = True) -> Said:
-    """What a reading says of a part: who issued it, else each record of it, and when the one that serves runs out."""
-
-    said = line.detail if line.issued else Listed(*line.entities)
-    return Listed(
-        Listed(line.label if named else None, said, join="spaced"),
-        line.expiry or None,
-        Cell.toned("Out of date", Tone.ATTENTION) if line.stale else None,
-    )

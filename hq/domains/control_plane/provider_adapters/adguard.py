@@ -51,10 +51,9 @@ class AdGuardRewriteSpec(ProviderModel):
         max_length=253,
         title="Hostname",
     )
-    answer: RequiredText = Field(
+    answer: Annotated[RequiredText, Describe(api="The IP address this hostname resolves to.")] = Field(
         max_length=253,
         title="Points at",
-        description="The IP address this hostname resolves to.",
     )
 
 
@@ -75,18 +74,16 @@ class AdGuardRewriteRemoval(ProviderModel):
 
 DEFINITION = ProviderSpec(
     "adguard.rewrite",
-    "Resolves a hostname to an IP on your network. HQ creates it in AdGuard if it does not exist.",
+    "Resolves a hostname to an IP on your network.",
     AdGuardRewriteSpec,
     actions={"reconcile": applies(automatic=True), "delete": applies()},
     reports={"reconcile": AdGuardRewriteStatus, "delete": AdGuardRewriteRemoval},
     label="Internal DNS record",
     connection_providers=("adguard",),
-    removal_note=lambda spec: (
-        f"{spec.get('domain', 'This name')} stops resolving on your "
-        "network. Anything reached by that name goes offline."
-    ),
+    removal_note=lambda spec: f"{spec.get('domain', 'This name')} stops resolving on your network.",
     facet="dns",
     hostnames=_hostnames,
+    choices="hq.platform.application.provider_choices:dns_answer",
     seed=_seed,
     # AdGuard keeps no id for a rewrite: another name is another one.
     fixed_fields=("domain",),

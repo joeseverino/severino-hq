@@ -1,0 +1,143 @@
+"""What serves a name, which container answers it and whether that runs: one
+fact, whichever page or record says it, over every name and container of an
+estate whose proxies and apps Docker's ports say nothing of."""
+
+from django.test import TestCase, tag
+from django.urls import reverse
+
+from hq.domains.control_plane.models import ManagedResource
+from hq.platform.application.containers.running import running_containers
+from hq.platform.application.exposure import front_door_names, listening_ports
+from hq.platform.application.findings.derived import raised_findings
+from hq.platform.application.infrastructure import resource_health
+from hq.platform.application.machines import served_by
+from hq.platform.application.markup_testing import elements
+from hq.platform.application.outward_links import served_sites
+from hq.platform.application.projection import projection_scope
+from hq.platform.application.resource_context import record_status
+from hq.platform.application.security import cli_principal
+from hq.platform.application.service_context import missing_facets
+from hq.platform.application.service_list import listed_service, listed_services
+from hq.platform.application.tailnet_ports import tailnet_ports
+from hq.platform.core import seeds
+from hq.platform.core.example_estate.testing import sign_in, throwaway_media
+
+ANSWERED = {"served", "external", "redirect", "ingress"}
+
+
+@tag("walk")
+class WhatServesWhatTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.enterClassContext(throwaway_media())
+        with seeds.built("host-network") as owner:
+            cls.user = owner
+
+    def setUp(self):
+        self.enterContext(projection_scope())
+        sign_in(self.client, self.user)
+
+    def test_a_name_says_what_its_path_ends_at(self):
+        serving = {at: found.names for at, found in served_by().items()}
+        sites = dict(served_sites())
+        apps = {(item.machine.name, item.running.name): item for item in running_containers()}
+        for service in listed_services():
+            route = service.path.primary
+            if route is None:
+                continue
+            end, origin = service.path.answers, service.origin
+            answered = any(hop.step in ANSWERED for hop in route.hops)
+            missing = {facet.id for facet in missing_facets(service) if not facet.observed}
+            with self.subTest("the machine and the container", name=service.hostname):
+                if route.forwards:
+                    # Each upstream here is on the machine the request had reached.
+                    self.assertEqual(end.machine, next(hop.name for hop in route.hops if hop.step == "machine"))
+                if route.forwards or (end.machine and origin):
+                    assert origin is not None
+                    self.assertEqual((origin.host, origin.container), (end.machine, end.container))
+                if end.container:
+                    self.assertIn(service.hostname, serving[end.machine, end.container])
+            with self.subTest("that it is answered", name=service.hostname):
+                self.assertTrue(service.health.answers or not answered, service.health.label)
+                self.assertFalse(answered and "runtime" in missing)
+            with self.subTest("the certificate it is served", name=service.hostname):
+                if any(hop.certificate and hop.certificate.name for hop in route.hops):
+                    self.assertNotIn("certificate", missing)
+            with self.subTest("the site itself", name=service.hostname):
+                if (served := next((hop for hop in route.hops if hop.step == "served"), None)) and origin:
+                    self.assertIn(served.name, origin.headline)
+                if site := sites.get(service.hostname):
+                    app = apps.get((origin.host, origin.container)) if origin else None
+                    for page in (service.url, *([app.url] if app else [])):
+                        links = {link.attrs.get("href") for link in elements(self.client.get(page), "a")}
+                        self.assertIn(site, links, page)
+
+    def test_a_container_says_how_docker_last_found_it_and_holds_a_port_only_while_it_runs(self):
+        records = {
+            (each.spec["host"], each.spec["name"]): each
+            for each in ManagedResource.objects.filter(kind="portainer.container")
+        }
+        raised = {(finding.rule, finding.part) for finding in raised_findings(principal=cli_principal())}
+        stopped, held = 0, dict[tuple[str, int], set[str]]()
+        for item in running_containers():
+            at = item.machine.name, item.running.name
+            running = item.running.state.running
+            for port in listening_ports(item):
+                held.setdefault((at[0], port), set()).add(at[1])
+            with self.subTest("its state", container=at):
+                self.assertEqual(resource_health(records[at])["state"] == "healthy", running)
+            if running:
+                continue
+            stopped += 1
+            with self.subTest("what it holds", container=at):
+                self.assertEqual(listening_ports(item), ())
+            serving = served_by().get(at)
+            with self.subTest("what it serves", container=at):
+                down = (
+                    [name for name in serving.names if listed_service(name).health.tone == "serious"] if serving else []
+                )
+                self.assertEqual((down, serving.through if serving else ()), ([*serving.names] if serving else [], ()))
+            with self.subTest("what it asks for", container=at):
+                if not serving:
+                    self.assertEqual([rule for rule, part in raised if part == at[1]], [])
+                self.assertNotContains(self.client.get(item.url), "Mark as intended")
+        self.assertTrue(stopped)
+        with self.subTest("one port, one container"):
+            self.assertEqual({at: names for at, names in held.items() if len(names) > 1}, {})
+        named = {name for _machine, name in records}
+        for at, port in tailnet_ports().items():
+            with self.subTest(port=at):
+                self.assertEqual(named & {*port.serves}, held.get(at, set()))
+
+    def test_a_record_asks_for_attention_only_where_something_is_wrong_with_it(self):
+        asking = {
+            record.key: status.label
+            for record in ManagedResource.objects.all()
+            for status in (record_status(record),)
+            if status.tone in ("attention", "serious")
+        }
+
+        self.assertEqual(asking, {})
+        page = self.client.get(reverse("control_plane:list")).content.decode()
+        self.assertNotRegex(page, r"\d needs? attention")
+
+    def test_a_route_is_carried_by_the_proxy_running_on_its_own_machine(self):
+        carried = {
+            name: at
+            for at, found in served_by().items()
+            for does, names in found.through
+            for name in names
+            if does == "routes"
+        }
+        routed = {
+            service.hostname: next(hop.name for hop in service.path.primary.hops if hop.step == "machine")
+            for service in listed_services()
+            if service.path.primary and any(hop.step == "ingress" for hop in service.path.primary.hops)
+        }
+
+        self.assertEqual({name: at[0] for name, at in carried.items()}, routed)
+        for item in running_containers():
+            at = item.machine.name, item.running.name
+            through = {name for name in carried if carried[name] == at}
+            with self.subTest(container=at):
+                self.assertEqual(front_door_names(item) & {*routed}, through)

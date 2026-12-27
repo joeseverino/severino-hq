@@ -236,7 +236,7 @@ class ServiceFacet:
         if not self.claims:
             return ""
         states = {claim.health["state"] for claim in self.claims}
-        if "degraded" in states:
+        if states & {"degraded", "stopped"}:
             return Tone.SERIOUS
         if states - {"healthy", "unread"}:
             return Tone.ATTENTION

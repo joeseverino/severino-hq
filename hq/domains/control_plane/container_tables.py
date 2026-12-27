@@ -20,7 +20,7 @@ from hq.platform.application.freshness import freshness
 from hq.platform.application.labels import Listed, capfirst, say
 from hq.platform.application.moments import when_day
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Row, quiet
-from hq.platform.application.tone import Severity, Tone
+from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
 from hq.platform.application.web_addresses import web_url
 
@@ -72,7 +72,8 @@ def status_cell(container: Any, up: str) -> Cell:
         was: ContainerState = container.was.state
         known = not was.running and was is not ContainerState.UNKNOWN
         return replace(
-            Cell.state(container.state), lines=(Cell(say(t"{was} when last read"), muted=True),) if known else ()
+            Cell.state(container.state),
+            lines=(Cell(say(t"{Phrase(was.label)} when last read"), muted=True),) if known else (),
         )
     check = container.check
     up = up or container.status

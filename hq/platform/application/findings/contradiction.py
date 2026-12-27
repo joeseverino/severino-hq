@@ -41,6 +41,7 @@ lazy from ..app_update_open import fix_press
 lazy from ..certificates import served
 lazy from ..containers.hardening import adopts
 lazy from ..containers.running import container_watchers, containers
+lazy from ..containers.state import ContainerState
 lazy from ..facts import readings, records_of
 lazy from ..infrastructure import enabled_resources
 lazy from ..inventory import record_token
@@ -48,6 +49,7 @@ lazy from ..path_model import Route
 lazy from ..paths import path_to, reads_every_route, reads_routes, reads_whole, routed_names, unanswered
 lazy from ..services import find_service
 lazy from ..topology_estate import machine_node
+lazy from ..whereabouts import reads_ports_on
 
 # A service's wiring fault (``services._faults``), one fact per fault on its node.
 SERVICE_FAULT = "service-fault"
@@ -136,7 +138,7 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                         ("Container on a web port", "none"),
                     ),
                     steps=(
-                        *(_update(key, intent="Change target") for key in keys),
+                        *(_update(key, intent="Edit target") for key in keys),
                         Do(
                             f"Remove the public record for {name} if nothing should answer "
                             f"there, or add the proxy route on {last.name} that serves it.",
@@ -158,7 +160,7 @@ def _container_states() -> dict[tuple[str, str], str]:
 def _dead_ends(route, states: Mapping[tuple[str, str], str]) -> list[tuple[str, str, str]]:
     """``(machine, container, state)`` for each container the route forwards
     to that is not running, and ``(machine, "", address)`` where it ends at a
-    port no container publishes on a machine whose containers HQ reads."""
+    port nothing holds on a machine whose ports HQ can say that of."""
 
     found = []
     for forward in route.forwards:
@@ -166,15 +168,9 @@ def _dead_ends(route, states: Mapping[tuple[str, str], str]) -> list[tuple[str, 
         if forward.container and state and state != "running":
             found.append((forward.machine, forward.container, state))
     end = route.forwards[-1] if route.forwards else None
-    if end is not None and end.machine and not end.container and any(host == end.machine for host, _name in states):
+    if end is not None and end.machine and not end.container and reads_ports_on(end.machine):
         found.append((end.machine, "", end.address))
     return found
-
-
-def _said(state: str) -> str:
-    """Docker's word for a container's state, as a person says it."""
-
-    return {"exited": "stopped", "dead": "stopped", "created": "not started"}.get(state, state)
 
 
 def _start(machine: str, container: str) -> tuple[Advice, ...]:
@@ -183,8 +179,8 @@ def _start(machine: str, container: str) -> tuple[Advice, ...]:
     if watcher := container_watchers().get((machine, container), ("", False))[0]:
         return (Press("infrastructure.resource.start", watcher),)
     return (
-        adopts(record_token(CONTAINER_KIND, (machine, container)), "Adopt container"),
-        Do(ended(f"Adopt {container}, then start it"), label="Start container"),
+        adopts(record_token(CONTAINER_KIND, (machine, container))),
+        Do(ended(f"Manage {container} in HQ, then start it"), label="Start container"),
     )
 
 
@@ -199,8 +195,8 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
         for route in path_to(name).routes:
             for machine, container, state in _dead_ends(route, states):
                 if container:
-                    claim = f"Leads to {container} on {machine}, which is {_said(state)}"
-                    shown = ("Container", _said(state))
+                    claim = f"Leads to {container} on {machine}, which is {ContainerState.read(state).label}"
+                    shown = ("Container", ContainerState.read(state).label)
                     steps: tuple[Advice, ...] = _start(machine, container)
                 else:
                     claim = f"Forwards to an unpublished port on {machine}"
@@ -295,8 +291,8 @@ def _split_horizon_finding(
         claim=f"Goes to {', '.join(sorted(public))} from the internet and {', '.join(sorted(internal))} from home",
         evidence=tuple(("Path", route.line) for route in routes),
         steps=(
-            *(_update(key, intent="Change internal record") for key in _declared(name, _dns_kinds(public=False))),
-            *(_update(key, intent="Change public record") for key in _declared(name, _dns_kinds(public=True))),
+            *(_update(key, intent="Edit internal record") for key in _declared(name, _dns_kinds(public=False))),
+            *(_update(key, intent="Edit public record") for key in _declared(name, _dns_kinds(public=True))),
             Do(
                 f"Point the internal record for {name} at the machine the public one reaches, or the other way round.",
                 label="Align records",

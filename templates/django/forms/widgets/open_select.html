@@ -1,0 +1,6 @@
+{% comment %}
+An OpenSelect (hq.platform.application.forms): the list, then the box its last
+option opens (forms.css, "A box its list opens").
+{% endcomment %}
+{% include "django/forms/widgets/select.html" %}
+<input class="select-other" type="text" name="{{ widget.other.name }}" value="{{ widget.other.value }}" aria-label="{{ widget.other.label }}" spellcheck="false" autocomplete="off">

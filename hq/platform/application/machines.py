@@ -18,7 +18,7 @@ from hq.domains.control_plane.observations.glance import MachineReading
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
-from hq.platform.core.network import host_of, join_endpoint
+from hq.platform.core.network import host_of
 
 from .containers.running import Running, container_watchers
 from .containers.state import ContainerCount
@@ -43,7 +43,7 @@ lazy from .machine_roles import role_context, roles_of
 lazy from .reach import network_of
 lazy from .service_facets import connected_kinds
 lazy from .service_list import served_from
-lazy from .whereabouts import locate
+lazy from .whereabouts import front_door, locate, opened_by
 
 
 class MachineState(Toned):
@@ -597,23 +597,23 @@ def connections_inside() -> dict[tuple[str, str], tuple[ProviderConnection, ...]
 
     found: dict[tuple[str, str], dict[str, ProviderConnection]] = {}
     for row in connection_rows():
-        origin = locate(row.endpoint, loopback_on=row.controller_id) if row.endpoint else None
+        origin = locate(row.endpoint, on=row.controller_id) if row.endpoint else None
         if origin is not None and origin.host and origin.container:
             found.setdefault((origin.host, origin.container), {}).setdefault(row.connection_ref, row)
     return {key: tuple(rows.values()) for key, rows in found.items()}
 
 
 def _proxies_at_logins() -> dict[str, tuple[str, str]]:
-    """By a login's ref, the container answering HTTPS on the machine it opens:
-    the proxy, where HQ holds a proxy's routes through that login. None where
-    a connection of its own opens that container, which would hold its routes."""
+    """By a login's ref, the container running as the front door of the machine
+    it opens: the proxy, where HQ holds a proxy's routes through that login.
+    None where a connection of its own opens that container, which would hold its routes."""
 
     found, inside = {}, connections_inside()
     for row in connection_rows():
-        if points_at_host(row.endpoint):
-            origin = locate(join_endpoint(host_of(row.endpoint), "443"), loopback_on=row.controller_id)
-            if origin.host and origin.container and (origin.host, origin.container) not in inside:
-                found[row.connection_ref] = (origin.host, origin.container)
+        if points_at_host(row.endpoint) and (host := opened_by(row.connection_ref)):
+            door = host, front_door(host)
+            if door[1] and door not in inside:
+                found[row.connection_ref] = door
     return found
 
 

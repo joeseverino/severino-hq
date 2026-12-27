@@ -124,6 +124,10 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .choice-card > input { grid-row: 1 / span 2; margin: var(--space-1) 0 0; }
 .field .choice-card > label { margin: 0; font-size: var(--text-md); cursor: pointer; }
 .choice-card-what { grid-column: 2; margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
+/* A box its list opens: drawn only while the option that asks for it is
+   chosen, read by the stylesheet so the form is right from its first frame. */
+.select-other { margin-block-start: var(--space-3); }
+select:not(:has(option[value="other"]:checked)) + .select-other { display: none; }
 /* A unit after its box (`SuffixedInput`), so a percentage never reads as a
    count. */
 .input-suffix { display: flex; align-items: center; gap: var(--space-2); }

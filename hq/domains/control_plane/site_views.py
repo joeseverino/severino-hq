@@ -22,10 +22,12 @@ from hq.platform.application.entity_links import page_url
 from hq.platform.application.input_errors import problem
 from hq.platform.application.instances import started
 from hq.platform.application.integration_specs import command_adapter, command_schema
+from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.machines import containers_by_host
 from hq.platform.application.page_body import Body, Change, Confirm, Empty, Form, Notice, Section
 from hq.platform.application.pages import PAGE, PageAction, PageMixin, page_context
 from hq.platform.application.record_errors import HostRefusal, RecordNotFound
+from hq.platform.application.records.commands import EDIT
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
 from hq.platform.application.site_publish import CHANGE, PUBLISH, RETRY, PublishCommand, changing, stays
@@ -173,7 +175,7 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
 
     @override
     def get_page_title(self):
-        return f"Change {self.named}" if self.changes else "Publish a site"
+        return f"{EDIT} {self.named}" if self.changes else "Publish a site"
 
     @override
     def get_initial(self):
@@ -216,7 +218,7 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
         back = (
             reverse("control_plane:service", args=[self.named]) if self.changes else reverse("control_plane:services")
         )
-        verb = "Change" if self.changes else "Publish"
+        verb = SAVE_CHANGES if self.changes else "Publish"
         return (Form(self.form, verb, cancel=back, fields="control_plane/_site_fields.html"), self._lines())
 
 

@@ -10,7 +10,7 @@ from hq.platform.core.testing import declare
 from .... import inbound_testing
 from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
-from ....findings.steps import Do
+from ....findings.steps import ByHand, Do, Why
 from ....github_estate_testing import check_runs
 from ....machines import Machine
 from ....tone import Tone
@@ -126,6 +126,18 @@ SET_APP = Do(
     "On example-box, set the image of app where it is defined, then start it again.",
     value="image: ghcr.io/example/app:v1.3.0",
     label="Set image",
+)
+COMPOSED = ["/opt/apps/kuma/compose.yaml", "/opt/apps/kuma/compose.override.yaml"]
+SET_KUMA = Do(
+    f"On example-box, set the image of kuma in {COMPOSED[1]}.",
+    value="image: docker.io/example/kuma:2",
+    label="Set image",
+)
+START_KUMA = ByHand.on(
+    "example-box",
+    "Start container",
+    f"docker compose -f {COMPOSED[0]} -f {COMPOSED[1]} up -d kuma-web",
+    Why.NO_COMMAND,
 )
 PINNED = f"ghcr.io/example/app:v1.2.1@{TARGET}"
 PLANNED, LISTED = "/infrastructure/example-box-app/#upgrade", "/infrastructure/containers/"
@@ -640,6 +652,15 @@ EXAMPLES = (
                     ),
                     Raised(KUMA, opens="/infrastructure/machines/example-box/"),
                 ),
+            ),
+            # Where its project was read, the file that sets its image is named, and the command that starts it again.
+            Example(
+                given=lambda: (
+                    estate(),
+                    store("portainer.runtime", {"host": BOX, "container": "kuma", "service": "kuma-web"}),
+                    store("portainer.compose_project", {"host": BOX, "name": "kuma", "config_files": COMPOSED}),
+                ),
+                raises=(APP, Raised(KUMA, steps=(SET_KUMA, *START_KUMA))),
             ),
             box(advisories=[HIGH], reach=OPEN, raises=(Raised(APP, severity=Tone.SERIOUS), KUMA)),
             box(advisories=[HIGH], reach=PRIVATE, raises=(APP, KUMA)),

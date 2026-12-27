@@ -25,21 +25,20 @@ if TYPE_CHECKING:
 COLUMNS = ("title", "identifiers", "body")
 
 
-def search_lines(value: Any, labels: Mapping[str, str] = frozendict()) -> Iterator[str]:
+def search_lines(value: Any) -> Iterator[str]:
     """One readable line per leaf of a field value, whatever shape it has.
 
     A body is read by the index and by a person: the snippet under a result
     is cut straight out of it. ``str()`` on a ``JSONField`` serves neither: it
     renders Python, and the punctuation carrying the meaning is what the
     tokenizer discards, so a key and its value would index as unrelated words.
-    Each key is said as its field is labeled (``labels`` the titles a
-    declaration gives them), and a list of plain values under one key is one
-    line, so a snippet reads as the record's own page does.
+    Each key is said as a field is labeled, and a list of plain values under
+    one key is one line, so a snippet reads as the record's own page does.
     """
 
     if isinstance(value, dict):
         for key, item in value.items():
-            label = field_label(str(key), labels.get(key))
+            label = field_label(str(key))
             leaves = list(search_lines(item))
             if _plain(item) and leaves:
                 yield f"{label}: {', '.join(leaves)}"
@@ -185,7 +184,8 @@ class SearchDefinition:
         return str(getattr(instance, self.title_field)) if self.title_field else str(instance)
 
     def badge(self, instance: Model) -> str:
-        return str(getattr(instance, self.badge_field)) if self.badge_field else ""
+        words = getattr(instance, f"get_{self.badge_field}_display", None)
+        return str(words() if words else getattr(instance, self.badge_field)) if self.badge_field else ""
 
     def timestamp(self, instance: Model) -> date | None:
         return getattr(instance, self.timestamp_field) if self.timestamp_field else None

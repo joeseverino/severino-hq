@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, override
 
@@ -23,7 +23,7 @@ from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.status_pill import tone_class
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Piece, Row, Said, codes, facts
+from hq.platform.application.tables import Cell, Fact, Field, Piece, Said, codes, facts
 from hq.platform.application.tone import Tally, Tone
 from hq.platform.application.topology import derive_topology
 from hq.platform.application.topology_lenses import (
@@ -203,21 +203,6 @@ def _focus(topology: Topology, trace: TopologyTrace) -> str:
     return next((node_link(node).label for node in topology.nodes if node.id == trace.focus), trace.focus)
 
 
-def _links(topology: Topology) -> DataTable:
-    by_id = {node.id: node for node in topology.nodes}
-    return DataTable(
-        "Links shown",
-        (
-            Field("From", kind="identifier"),
-            Field("Link", drop=3),
-            Field("To", kind="identifier", drop=2),
-            Field("State", kind="status"),
-        ),
-        tuple(_link_row(edge, by_id[edge.source], by_id[edge.target]) for edge in topology.edges),
-        region={"pane": True},
-    )
-
-
 class TopologyView(PageMixin, TemplateView):
     """The live, actionable graph derived by the application layer."""
 
@@ -248,12 +233,8 @@ class TopologyView(PageMixin, TemplateView):
         )
         drawn = self.drawn(topology, active_lens=active_lens, trace=trace, everything=view == EVERYTHING)
         return (
-            Cell(active_lens.summary, muted=True) if active_lens else None,
             self._trace(topology, trace, drawn["topology_view"]) if trace else None,
             Piece(Partial.TOPOLOGY_MAP, drawn, "Map"),
-            # The ledger restates every edge the node bodies already state
-            # from both ends, so it is drawn for a bounded trace only.
-            Section("Links shown", _links(topology), id="topology-relations") if trace else None,
         )
 
     @classmethod
@@ -498,12 +479,11 @@ def _traffic(node) -> Fact:
 
 
 def _reading(node) -> Fact:
-    """When it was last read, and by what."""
+    """When it was last read."""
 
     if not observable(node):
         return Fact("Reading", "None", "HQ does not read this")
-    by = f"Reported by the controller on {node.controller_id}" if node.controller_id else ()
-    return Fact("Reading", Cell.reading(at=moment(node.observed_at, naive="keep")), by)
+    return Fact("Reading", Cell.reading(at=moment(node.observed_at, naive="keep")))
 
 
 def _record_named(record) -> Said:
@@ -512,19 +492,3 @@ def _record_named(record) -> Said:
     link = node_link(record)
     state = Cell.toned(record.status_label, record.status) if record.status_label else None
     return Listed(link, Cell(link.kind_label, muted=True), state, join="spaced")
-
-
-def _link_row(edge, source, target) -> Row:
-    """One link a trace shows, from one end to the other, which the map finds by its ends."""
-
-    return Row(
-        (_end(source), Cell(edge.label), _end(target), Cell.state(state) if (state := edge_state(edge)) else Cell()),
-        data={"topology-edge": f"{edge.source} {edge.target}"},
-    )
-
-
-def _end(node) -> Cell:
-    """A link's end by its entity, with what kind of thing it is beneath."""
-
-    link = node_link(node)
-    return replace(Cell.of(link), lines=(Cell(link.kind_label, muted=True),))

@@ -107,13 +107,13 @@ class ApproveUpdateCommand:
     """The update to approve, at the head commit you reviewed."""
 
     repository: Annotated[
-        str, Field(pattern=REPOSITORY, max_length=140), Describe("The repository it is open in, as owner/name.")
+        str, Field(pattern=REPOSITORY, max_length=140), Describe("As owner/name.", api="The repository it is open in.")
     ]
     number: Annotated[RecordId, Describe("Its pull request's number.")]
     head_sha: Annotated[
         str,
         Field(pattern=COMMIT),
-        Describe("The head commit you reviewed.", api="The update's `head`; a head that moved since is refused."),
+        Describe(api="The head commit you reviewed, the update's `head`; a head that moved since is refused."),
     ]
 
 
@@ -595,9 +595,7 @@ class ApplyUpdateCommand:
     head_sha: Annotated[
         str,
         Field(pattern=COMMIT),
-        Describe(
-            "The default branch's head you saw.", api="The repository's `head`; a head that moved since is refused."
-        ),
+        Describe(api="The default branch's head you saw, the repository's `head`; a head that moved since is refused."),
     ]
 
 

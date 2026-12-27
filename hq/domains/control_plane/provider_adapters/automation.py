@@ -14,18 +14,15 @@ from pydantic import Field
 from hq.platform.application.automation_manifest import PLAYBOOK, PLAYBOOK_LONGEST, REVISION, RunTerms
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
-from hq.platform.application.ui import ended
 lazy from hq.platform.application.automation_adoption import operation_registry, playbook_titles
 lazy from hq.platform.application.automation_runs import (
     capability_name,
-    manifest_of,
     resource_key,
 )
 lazy from hq.platform.application.command_routes import command_url
 lazy from hq.platform.application.labels import short_commit
 lazy from hq.platform.application.payload_words import field_words
 lazy from hq.platform.application.playbook_about import terms
-lazy from hq.platform.application.playbook_reach import reachable
 lazy from hq.platform.application.routes import reverse
 
 from ..observations import automation as readings
@@ -67,20 +64,16 @@ def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow,
     """What was adopted. A run's own operation says what it found."""
 
     said = terms(spec)
-    runs_on = ", ".join(reachable(adopted)) if (adopted := manifest_of(spec)) else ""
     rows = (
+        ("effect", said["effect"], "effect"),
         ("adopted_commit", short_commit(spec.get("revision", "")), "revision"),
         ("playbook_file", str(spec.get("playbook", "")), "playbook"),
-        ("effect", said["effect"], "effect"),
         ("access", said["access"], "privilege"),
         ("record_types", ", ".join(spec.get("target_kinds", ())), "target_kinds"),
         ("timeout", said["timeout"], "timeout_seconds"),
         ("retry", said["retry"], "retry"),
     )
-    return (
-        ReadoutRow("Runs on", "", runs_on),
-        *(ReadoutRow(field_words(name), "", value, (covers,)) for name, value, covers in rows),
-    )
+    return tuple(ReadoutRow(field_words(name), "", value, (covers,)) for name, value, covers in rows)
 
 
 def _title(spec: dict[str, Any]) -> str:
@@ -124,10 +117,7 @@ OPERATION = ProviderSpec(
     name=_title,
     # It arrives with its adopted catalog, so nobody adds one from the picker.
     created_from="automation",
-    removal_note=lambda spec: (
-        f"HQ deletes its record of {ended(_title(spec) or 'this playbook')} The next read records it again while it is adopted."
-    ),
-    unobserved_reason="Each run reports what it found.",
+    removal_note=lambda _spec: "The next read records it again while it is adopted.",
 )
 
 
@@ -160,8 +150,7 @@ SOURCE = ProviderSpec(
     # scan, so no person edits or removes it by hand.
     sourced=lambda resource: resource.spec.get("named_by") == "host",
     created_from="automation",
-    removal_note=lambda _spec: "HQ deletes its scan results. The next scan records them again.",
-    unobserved_reason="Each scan reports what it found.",
+    removal_note=lambda _spec: "The next scan records its results again.",
 )
 
 DEFINITIONS = (OPERATION, SOURCE)

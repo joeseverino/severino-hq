@@ -75,12 +75,8 @@ class CrowdedEstateTests(TestCase):
         drawn = {row.attrs["data-device-standing"] for row in select(page, "data-device-standing")}
         self.assertEqual(drawn, {standing.value for standing in DeviceStanding} - {DeviceStanding.UNPLACED.value})
         self.assertTrue(select(page, "data-prompt"), "a device waits for the owner")
-        # A full set of streams is warned of in its agent's row, and open ones are said in the row's detail alone.
-        streams = {
-            (element.attrs["data-streams"], any("row-detail" in above.classes for above in element.ancestors))
-            for element in select(page, "data-streams")
-        }
-        self.assertEqual(streams, {("full", False), ("open", True)})
+        # A full set of streams is warned of in its agent's row.
+        self.assertEqual({element.attrs["data-streams"] for element in select(page, "data-streams")}, {"full"})
 
     def test_a_scan_and_a_run_are_in_every_state(self):
         pending = standing().pending

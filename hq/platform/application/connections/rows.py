@@ -312,7 +312,7 @@ def forget_connection(
         # No signal writes a connection's rows, which the controller's reports keep.
         record_operation(
             CONNECTION_AUDIT_TYPE,
-            "Forgotten",
+            "Stopped tracking",
             action=AuditLog.Action.DELETED,
             obj=row,
             metadata={"controller_id": row.controller_id, "provider": row.provider},
@@ -326,7 +326,7 @@ def forget_connection(
 def forget_capability() -> CapabilitySpec:
     return CapabilitySpec(
         FORGET,
-        "Forget a connection no controller reports, once it was removed on purpose.",
+        "Stop tracking a connection no controller reports, once it was removed on purpose.",
         Effect.REMOTE_WRITE,
         Capability.MANAGE_INFRASTRUCTURE,
         ConnectionForgetCommand,
@@ -337,7 +337,7 @@ def forget_capability() -> CapabilitySpec:
             "Remove what HQ keeps of the connection; what was read through it ages out with its reading.",
             "Change nothing in the vault or at the service. A controller that reports it again brings it back.",
         ),
-        label="Forget a connection",
-        verb="Forget connection",
+        label="Stop tracking a connection",
+        verb="Stop tracking",
         reached_from="control_plane:connections",
     )

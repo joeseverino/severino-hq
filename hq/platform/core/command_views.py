@@ -30,6 +30,7 @@ from hq.platform.application.command_targets import (
 )
 from hq.platform.application.contracts import route_url
 from hq.platform.application.domains import all_domains
+from hq.platform.application.effects import Effect
 from hq.platform.application.integration_specs import (
     ON_ITS_PAGE,
     answer_type,
@@ -324,8 +325,10 @@ class CommandView(CapabilityCommandMixin, FormView):
             Section(about.label, (about.facts,), id="command-about") if about and about.facts else None,
         )
         return {
-            # The summary under the title, as search shows it beside the command.
-            **page_context(self.spec.title, self.spec.summary, trail=trail),
+            # What a destructive command takes with it, as search says beside it.
+            **page_context(
+                self.spec.title, self.spec.summary if self.spec.effect is Effect.DESTRUCTIVE else "", trail=trail
+            ),
             "sections": tuple(each for each in sections if each is not None),
             "form": form,
             "submit": submit,

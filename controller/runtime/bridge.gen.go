@@ -2582,16 +2582,16 @@ type CloudflareDNSRecordSpec struct {
 	// Name The full name, e.g. app.example.com.
 	Name string `json:"name"`
 
-	// Priority MX only. Lower numbers are tried first.
+	// Priority MX only. Lowest first.
 	Priority *int `json:"priority,omitempty"`
 
-	// Proxied A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address and adds caching, WAF and its certificate. Off: visitors reach your address directly.
+	// Proxied A, AAAA and CNAME only. Off: visitors reach your address directly.
 	Proxied bool `json:"proxied"`
 
 	// RecordType The record's DNS type.
 	RecordType CloudflareDNSRecordSpecRecordType `json:"record_type"`
 
-	// TTL Seconds resolvers may cache this. 1 is automatic.
+	// TTL Seconds. 1 is automatic.
 	TTL int `json:"ttl"`
 
 	// Zone The record's domain, e.g. example.com.
@@ -4237,16 +4237,16 @@ type PortainerContainerRecord struct {
 
 // PortainerContainerSpec One container HQ is responsible for keeping up, not for defining. Identity and nothing else: its definition lives in whatever compose file created it, which HQ does not see, so declaring one says "this is mine to watch and to cycle", and reconciliation is locked with nothing to converge.
 type PortainerContainerSpec struct {
-	// ByDesign Checks it fails on purpose, by id, each with the reason, such as DNS on the host network. HQ shows the reason instead of a problem.
+	// ByDesign Such as {"not-root": "It binds port 53."}, each check with its reason.
 	ByDesign map[string]string `json:"by_design"`
 
 	// ConnectionRef The Portainer that manages this machine.
 	ConnectionRef string `json:"connection_ref"`
 
-	// Hidden HQ still watches and controls it. Collapse it on the machine's page.
+	// Hidden Collapse it on the machine's page. HQ still watches and controls it.
 	Hidden bool `json:"hidden"`
 
-	// HoldsDockerSocket A socket proxy or agent whose job is Docker. Its socket access is listed, not flagged.
+	// HoldsDockerSocket Its socket access is listed, not flagged. A socket proxy or agent whose job is Docker.
 	HoldsDockerSocket bool `json:"holds_docker_socket"`
 
 	// Host The machine the container runs on.
@@ -4255,13 +4255,13 @@ type PortainerContainerSpec struct {
 	// Name The container name, as Docker reports it.
 	Name string `json:"name"`
 
-	// OnDemand Usually stopped and removed, so HQ does not flag it as missing.
+	// OnDemand HQ does not flag it as missing. Usually stopped and removed.
 	OnDemand bool `json:"on_demand"`
 
-	// ServesPorts Host-network containers only. Docker reports no ports for them, so list the ports here to link a proxy to it.
+	// ServesPorts The ports of a host-network container. Docker reports no ports for them, so these link a proxy to it.
 	ServesPorts []int `json:"serves_ports"`
 
-	// Source The GitHub repository its image is built from, for an image that does not say. HQ reads its releases and advisories.
+	// Source Its GitHub repository, for an image that does not say. HQ reads its releases and advisories.
 	Source string `json:"source"`
 }
 

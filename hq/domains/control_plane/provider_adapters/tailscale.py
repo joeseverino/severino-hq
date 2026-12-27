@@ -11,7 +11,6 @@ from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
 from hq.platform.application.labels import capfirst
 from hq.platform.application.tone import Phrase, Tone
-from hq.platform.application.ui import ended
 
 from ..connection_shapes import OAUTH_CLIENT, BlankOrConnectionRef
 from ..consoles import tailscale_machine
@@ -215,15 +214,6 @@ DEVICE = ProviderSpec(
     # removal queues a delete this provider has no action for and is
     # refused, leaving the declaration impossible to remove.
     declaration_only=True,
-    change_effects=(
-        (
-            "key_expiry_disabled",
-            "Turning it off restores key expiry.",
-        ),
-    ),
-    removal_note=lambda spec: (
-        f"HQ stops managing {ended(spec.get('name', 'this device'))} Its current settings stay as they are."
-    ),
 )
 
 

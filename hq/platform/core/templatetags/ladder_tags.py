@@ -62,8 +62,9 @@ CHECK_LADDER = Part(
     draws its checks as rows of it.
 
     **A route reads in one direction.** A route is one surface, each stop on one line with its mark
-    on the line; a stop no check reads draws what it is (its rung's `icon`), untoned, in place of the
-    tick. It runs across its box, one equal column a stop, while no stop is open and each has room,
+    on the line; a stop nothing vouches for draws what it is (its rung's `icon`), untoned, in place of the
+    tick. A stop opens to one line of facts: its state in its tone, where it was read, its page, and
+    the press that edits it. It runs across its box, one equal column a stop, while no stop is open and each has room,
     and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
     to the last one's, with any stop opened. A check names what it was read from right after its
     statement, or under it where the line is full, and that evidence is shown at every width.

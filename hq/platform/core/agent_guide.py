@@ -28,8 +28,7 @@ def lede() -> str:
 
     if not mcp_address():
         return ""
-    said = "It signs in as you, in the browser it opens, then has a row in Agents."
-    return f"{said} Approve its device there unless it is one you own." if placement_posture() else said
+    return "Approve its device in Agents unless it is one you own." if placement_posture() else ""
 
 
 def _signed_in(address: str) -> Iterator[Section]:
@@ -45,7 +44,7 @@ def _signed_in(address: str) -> Iterator[Section]:
     yield Section(
         "Another agent",
         _code(address),
-        lede="Give it this address. Pocket ID lets it in once it allows the agent's metadata document.",
+        lede="Pocket ID must allow the agent's metadata document.",
         aside=Cell("Caller guide", web_url(agent_activity.CLIENT_SETUP), external=True),
     )
 

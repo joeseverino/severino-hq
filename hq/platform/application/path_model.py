@@ -28,6 +28,7 @@ lazy from .moments import when
 lazy from .ui import ended
 
 if TYPE_CHECKING:
+    from .pages import PageAction
     from .standards import CheckResult
 
 
@@ -133,8 +134,6 @@ class Certificate:
     # What the controller found the name serving, when it matched what HQ
     # installed: an attestation, not a declaration.
     verified_fingerprint: Annotated[str, Field(exclude=True)] = ""
-    # The name it is served for, so a browser on that name can add what it saw.
-    serves: Annotated[str, Field(exclude=True)] = ""
     # "87 days left": the expiry as the one number worth reading at a glance.
     left: Annotated[str, Field(exclude=True)] = ""
 
@@ -151,21 +150,6 @@ class Certificate:
 
         confirmed = self.source.observed_at if self.source else None
         return say(t"confirmed on this site {when(confirmed)}") if confirmed else "confirmed on this site"
-
-    @property
-    def confirmed_on(self) -> str:
-        """The name a browser on it may add that it trusts the certificate too,
-        once the controller confirmed it."""
-
-        return self.serves if self.verified_fingerprint else ""
-
-    @property
-    def tip(self) -> str:
-        """The hover card: the verdict, then which certificate, who, how long."""
-
-        verdict = "Confirmed" if self.attestation else "Not confirmed yet"
-        facts = dotted(self.name, self.issuer, self.left)
-        return f"{verdict}\n{facts}" if facts else verdict
 
     @property
     def statement(self) -> str:
@@ -228,6 +212,10 @@ class Hop:
     # On a proxy's hop: the network it lets requests in from
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""
+    # On a page about the name (``service_context.walked``): what the stop was
+    # last read doing, and what may be asked of its record.
+    states: tuple[Phrase, ...] = ()
+    presses: tuple[PageAction, ...] = ()
 
     @property
     def icon(self) -> str:
@@ -278,13 +266,16 @@ class Hop:
     @property
     def standing(self) -> str:
         """How the stop stands on a route: as its check does, else as the
-        worst of its checks, unavailable where HQ could not read it, and ""
-        where no check reads it."""
+        worst of its checks, else of its states, unavailable where HQ could not
+        read it, and "" where nothing says how it stands."""
 
         if self.check is not None:
             return self.check.state
         if found := self.marks:
             return next(state for state in (Standing.UNMET, Standing.UNAVAILABLE, Standing.MET) if state in found)
+        worst = Tone.worst((state.tone for state in self.states if state.tone), Tone.NEUTRAL)
+        if worst is not Tone.NEUTRAL:
+            return next(standing for standing in Standing if standing.tone is worst)
         if self.unread or (self.certificate is not None and self.certificate.unread):
             return Standing.UNAVAILABLE
         return ""
@@ -307,6 +298,8 @@ class Hop:
         return self.name or self.label
 
 
+# The steps at which something HQ names answers in place of a machine.
+ANSWERS = frozenset({"served", "external", "redirect"})
 # How a step reads in the one-line path: by what it is, or by what and which.
 _NAMED_BY_LABEL = frozenset({"dns", "edge", "network", "ingress"})
 _NAMED_BY_BOTH = frozenset({"redirect", "served", "external"})

@@ -316,6 +316,20 @@ PARTS = (
     Part(
         purpose=Purpose.FORMS,
         name="",
+        partial="django/forms/widgets/open_select.html",
+        about="A list of what HQ knows, whose last option opens a box for an answer of the person's own.",
+        example=forms.OPEN_SELECT,
+        states=forms.OPEN_SELECT_STATES,
+        rules="""
+        A field that may hold a value HQ does not know offers `OTHER`
+        (`hq/platform/application/forms.py`) as its last choice, labeled for what the person writes
+        ("Another address"). The box is drawn while that option is chosen, and the field's value is
+        what it holds.
+        """,
+    ),
+    Part(
+        purpose=Purpose.FORMS,
+        name="",
         partial="django/forms/widgets/suffixed.html",
         about="A text input with its unit after it.",
         example=forms.SUFFIXED,

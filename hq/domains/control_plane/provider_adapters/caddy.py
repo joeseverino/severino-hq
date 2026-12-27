@@ -76,12 +76,11 @@ class CaddyRouteSpec(ProviderModel):
         pattern=DOMAIN,
         title="Hostname",
     )
-    upstream: str = Field(
+    upstream: Annotated[str, Describe(api="Where Caddy sends the request, usually a container and port.")] = Field(
         default="",
         max_length=253,
         pattern=rf"^(?:|{UPSTREAM[1:-1]})$",
         title="Hands off to",
-        description=("Where Caddy sends the request, usually a container and port."),
     )
 
 

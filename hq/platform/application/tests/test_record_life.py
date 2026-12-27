@@ -65,7 +65,8 @@ FAILED = {"ok": False, "records": [], "error": "unreachable"}
 READ_EVERY = timedelta(minutes=20)
 # The record an order made last.
 KEY = object()
-APP, FIRST, OTHER = DOMAINS[0], *ANSWERS
+APP = DOMAINS[0]
+FIRST, OTHER = ANSWERS
 APPLIED = (("create", APP, FIRST), ("apply", KEY))
 # Orders the machine found, each replayed after it, so CI holds what one local run met.
 ORDERS = {

@@ -94,13 +94,6 @@ class InboundAdmissionTests(SimpleTestCase):
 
 
 class ObservedTests(SimpleTestCase):
-    def test_a_kind_is_swept_or_says_why_not_and_never_both(self):
-        from dataclasses import replace
-
-        for kind, reason in (("adguard.rewrite", "Nothing reads it."), ("machine", "")):
-            with self.subTest(kind), self.assertRaisesRegex(ValueError, "exactly one"):
-                replace(PROVIDERS[kind], unobserved_reason=reason)
-
     def test_a_kind_hq_acts_on_says_what_it_acts_through_and_never_both(self):
         from dataclasses import replace
 

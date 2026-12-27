@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -61,6 +62,14 @@ from hq.platform.search_index.registry import by_scope
 # import would leave to whichever test read one first.
 import_module("hq.platform.core.tests.crowding")
 import_module("hq.platform.core.tests.test_browser_derived_fixtures")
+# How a condition's own fields would open a line of a search result.
+_CONDITION = ("Status: ", "Reason: ", "Message: ", "Since: ")
+
+
+def _hash(line: str) -> bool:
+    """Whether ``line`` says a commit or a content digest whole, and nothing else."""
+
+    return bool(re.fullmatch(r"(?:.*: )?(?:[0-9a-f]{40}|[0-9a-f]{64})", line))
 
 
 class RegistryTests(SimpleTestCase):
@@ -119,6 +128,13 @@ class BuiltTests(TestCase):
                 with connection.cursor() as cursor:
                     for index in (DRAWN, *(index_of(each) for each in by_scope().values() if each.in_place)):
                         cursor.execute(f"INSERT INTO {index}({index}, rank) VALUES ('integrity-check', 1)")
+                    # No result shows a condition's fields or a hash for a value, whatever kind it is.
+                    shown = [
+                        f"SELECT body FROM {index_of(each)}_words" for each in by_scope().values() if each.in_place
+                    ]
+                    cursor.execute(" UNION ALL ".join(("SELECT body FROM search_index_searchdocument", *shown)))
+                    lines = {line for (body,) in cursor.fetchall() for line in body.splitlines()}
+                    self.assertEqual([each for each in lines if each.startswith(_CONDITION) or _hash(each)], [])
             pages = {}
             with projection_scope():
                 waiting = pending(principal=web_principal(owner), limit=None)

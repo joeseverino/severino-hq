@@ -20,7 +20,6 @@ from ..inventory_testing import store
 from ..page_reads import here, page_here
 from ..posture import Inputs, advanced, posture
 from ..report_testing import report_connections
-from ..service_context import missing_facets
 from ..services import find_service
 from ..tone import Tone
 from .test_rendered import Crawl, _Page
@@ -105,7 +104,7 @@ class AbsentToolTests(Crawl, TestCase):
             # A proxy HQ only reads does the job of one HQ declares, for the names it forwards.
             declare("plain-dns", "adguard.rewrite", {"domain": "plain.example.com", "answer": "10.100.200.214"})
             missing = {
-                name: [facet.id for facet in missing_facets(find_service(name))]
+                name: [facet.id for facet in find_service(name).facets if facet.missing and facet.id == "proxy"]
                 for name in ("hq.example.com", "photos.example.com", "plain.example.com")
             }
 
@@ -165,21 +164,17 @@ class ToolHereTests(TestCase):
                     _found, lock = self.lock()
                     self.assertEqual(lock.state, Standing.UNAVAILABLE)
 
-    def test_an_unmet_check_of_the_standard_is_a_fault_only_under_advanced_posture(self):
+    def test_advanced_posture_asks_the_whole_standard_of_any_install_and_counts_an_unmet_check_a_fault(self):
+        with override_settings(SEVERINO_POSTURE="advanced"):
+            found, lock = self.lock()
+        self.assertEqual((len(found.results), lock.state), (7, Standing.UNAVAILABLE))
+
         report_connections([CONNECTED])
         store(LOCK, {"record": "lock", "enabled": False})
-
         for setting, tone in (("", Tone.NEUTRAL), ("advanced", Tone.ATTENTION)):
             with self.subTest(setting=setting), override_settings(SEVERINO_POSTURE=setting):
                 _found, lock = self.lock()
                 self.assertEqual((lock.state, lock.enforced, lock.tone), (Standing.UNMET, advanced(), tone))
-
-    @override_settings(SEVERINO_POSTURE="advanced")
-    def test_advanced_posture_asks_the_whole_standard_of_any_install(self):
-        found, lock = self.lock()
-
-        self.assertEqual(len(found.results), 7)
-        self.assertEqual(lock.state, Standing.UNAVAILABLE)
 
     @override_settings(SEVERINO_TAILSCALED_SOCKET="/nonexistent/tailscaled.sock")
     def test_what_is_here_never_decides_who_is_let_in(self):

@@ -191,3 +191,25 @@ class HeldChoiceTests(TestCase):
         self.assertEqual(response.status_code, 302)
         saved = ManagedResource.objects.get().spec
         self.assertEqual({name: saved.get(name) for name in spec}, spec)
+
+    def test_a_name_points_at_a_machine_by_name_or_at_another_address(self):
+        """Whichever way it is chosen, the record holds the address."""
+
+        managing_everything()
+        operator(self.client)
+        declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.10"]})
+        declare("app-dns", "adguard.rewrite", REWRITE)
+        url = reverse("control_plane:edit", kwargs={"key": "app-dns"})
+
+        def held(**chosen):
+            posted = _as_posted(self.client.get(url).content.decode())
+            answer = self.client.post(url, {**posted, **chosen})
+            return answer.status_code, ManagedResource.objects.get(key="app-dns").spec["answer"]
+
+        self.assertIn("example-host", text(self.client.get(url).content.decode()))
+        # Drawn holding an address no machine has, and sent back untouched.
+        self.assertEqual(held(), (302, "10.0.0.10"))
+        self.assertEqual(held(answer="192.0.2.10"), (302, "192.0.2.10"))
+        self.assertEqual(held(answer="other", answer_other="192.0.2.99"), (302, "192.0.2.99"))
+        # Another address is asked for, never taken as blank.
+        self.assertEqual(held(answer="other", answer_other=""), (400, "192.0.2.99"))

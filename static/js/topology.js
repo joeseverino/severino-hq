@@ -9,8 +9,6 @@ const drawMap = (workspace) => {
   const nodes = [...workspace.querySelectorAll("[data-topology-node]")];
   const lanes = [...workspace.querySelectorAll("[data-topology-lane]")];
   const detail = workspace.querySelector("[data-topology-detail]");
-  const ledger = document.getElementById(workspace.dataset.topologyLedger);
-  const edges = [...(ledger?.querySelectorAll("[data-topology-edge]") || [])];
   const search = workspace.querySelector("[data-topology-search]");
   const kindControls = [...workspace.querySelectorAll('[data-toggle-set="kind"] input')];
   // The bar's count says its own words; this rewrites only the number shown.
@@ -100,19 +98,6 @@ const drawMap = (workspace) => {
         count.setAttribute("aria-label", label);
       }
     });
-    // The links listed are those between the cards drawn, and the count says so.
-    const drawn = new Set(nodes.filter((node) => !node.hidden).map((node) => node.dataset.topologyNode));
-    edges.forEach((edge) => {
-      const ends = edge.dataset.topologyEdge.split(" ");
-      edge.hidden = !ends.every((end) => drawn.has(end));
-      edge.toggleAttribute("data-emphasized", Boolean(selected) && ends.includes(focused));
-    });
-    if (ledger) {
-      const listed = edges.filter((edge) => !edge.hidden).length;
-      ledger.hidden = edges.length > 0 && listed === 0;
-      const count = ledger.querySelector(".section-head .count");
-      if (count) count.textContent = listed.toLocaleString("en-US");
-    }
     if (shown) shown.textContent = nodes.filter((node) => !node.hidden).length.toLocaleString("en-US");
   };
 

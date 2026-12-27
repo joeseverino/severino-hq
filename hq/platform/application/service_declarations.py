@@ -5,6 +5,7 @@ certificates that cover it. ``declarations`` adds the claim each declaration
 makes, with its health and what it offers. Each is read once per projection.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -18,7 +19,7 @@ from .entity_links import EntityLink, entity_link, kind_label
 from .infrastructure import enabled_resources, resolved_spec, resource_health
 from .projection import projected
 from .resource_context import HealthPart
-from .whereabouts import Origin
+from .whereabouts import Origin, opened_by
 lazy from .facts import routes_read
 lazy from .resource_capabilities import offered_changes
 
@@ -83,7 +84,8 @@ class DeclaredNames(NamedTuple):
     aliases: dict[str, str]
     # How a page says it knows: an origin an ingress declared forwards, an
     # origin a record implied simply answers.
-    routed: frozenset[str]
+    # Each such name to the machine its proxy runs on, whose own a loopback origin is.
+    routed: dict[str, str]
 
     def covering(self, hostname: str) -> tuple[str, ...]:
         """The keys of the certificates that cover ``hostname``, wildcards included."""
@@ -105,6 +107,13 @@ def declared_names() -> DeclaredNames:
     # Routed wins, resolved fills the gaps, whatever order the rows arrive in.
     routed: dict[str, str] = {}
     resolved: dict[str, str] = {}
+    proxied_on: dict[str, str] = {}
+
+    def forwards(names: tuple[str, ...], origin: str, spec: Mapping[str, Any]) -> None:
+        for name in names:
+            if origin and name not in routed:
+                routed[name], proxied_on[name] = origin, opened_by(str(spec.get("connection_ref") or ""))
+
     for resource in enabled_resources():
         provider = PROVIDERS.get(resource.kind)
         if provider is None or not provider.facet or provider.hostnames is None:
@@ -116,15 +125,17 @@ def declared_names() -> DeclaredNames:
             continue
         hostnames, origin = read
         rows.append((resource, provider, hostnames))
-        rank = routed if origin_is_authoritative(provider) else resolved
-        for hostname in () if provider.covers else hostnames:
-            if origin:
-                rank.setdefault(hostname, origin)
+        if provider.covers:
+            continue
+        if origin_is_authoritative(provider):
+            forwards(hostnames, origin, resource.spec)
+        elif origin:
+            resolved = {**dict.fromkeys(hostnames, origin), **resolved}
     served: list[str] = []
     for provider, spec in routes_read():
         hostnames, origin = _read_declaration(provider, spec)
         served += hostnames
-        routed |= {name: origin for name in hostnames if origin and name not in routed}
+        forwards(hostnames, origin, spec)
     origins = {**resolved, **routed}
     named = dict.fromkeys([name for _, provider, names in rows if not provider.covers for name in names] + served)
     aliases = _aliases(named, origins)
@@ -133,7 +144,7 @@ def declared_names() -> DeclaredNames:
         tuple(named),
         {name: origin for name, origin in origins.items() if name not in aliases},
         aliases,
-        frozenset(routed),
+        proxied_on,
     )
 
 

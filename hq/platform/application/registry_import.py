@@ -69,10 +69,10 @@ ImportedAsset: Any = laid_over(
 @dataclass(frozen=True, slots=True)
 class HQImportCommand:
     projects: Annotated[
-        list[ImportedProject], Describe("Projects to import. A matching slug updates that project.")
+        list[ImportedProject], Describe("A matching slug updates that project.", api="Projects to import.")
     ] = field(default_factory=list)
-    assets: Annotated[list[ImportedAsset], Describe("Assets to import. A matching slug updates that asset.")] = field(
-        default_factory=list
+    assets: Annotated[list[ImportedAsset], Describe("A matching slug updates that asset.", api="Assets to import.")] = (
+        field(default_factory=list)
     )
     check_only: Annotated[bool, Describe(api="Check the import without saving anything.")] = False
 

@@ -232,9 +232,11 @@ class _Evidence:
 
 def _container_bindings(item, number: int) -> tuple[Binding, ...]:
     """Where a container binds the port on its machine; every address where it
-    shares the host's network or its runtime was not read."""
+    shares the host's network or its runtime was not read, none while it is not running."""
 
     runtime = item.runtime
+    if not item.running.seen.state.running:
+        return ()
     if runtime is None:
         return (Binding(""),) if number in item.running.ports else ()
     if runtime.network_mode == "host":

@@ -266,6 +266,9 @@ class CapabilitySpec(Requires):
     # The words for a mode or state of the command, by name, where one
     # button cannot say them all: ``(("all", "Refresh all"),)``.
     variants: tuple[tuple[str, str], ...] = ()
+    # What a mode does, by name, where that is less than ``effect``. It says how
+    # a press looks and what it asks; what an agent may run follows ``effect``.
+    milder: Mapping[str, Effect] = frozendict()
     # The route of the page a person starts the command from, for one that
     # needs a value only that page hands out (a held change's id, a token HQ
     # gave a live record), or ``ON_ITS_PAGE`` for one the page of whatever it
@@ -428,6 +431,11 @@ class CapabilitySpec(Requires):
         if variant:
             return dict(self.variants)[variant]
         return self.verb or self.title
+
+    def does(self, variant: str = "") -> Effect:
+        """What a press of the command in the mode ``variant`` does."""
+
+        return self.milder.get(variant, self.effect)
 
     def requested(self, subject: str = "", *, again: bool = False) -> str:
         """What a press says once the command is asked for, in its own words."""

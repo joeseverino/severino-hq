@@ -309,7 +309,7 @@ DATA_TABLE = Part(
     one already, often by the same name. *Gates:*
     `test_a_region_that_scrolls_is_a_stop_named_for_its_table`,
     `test_a_section_and_the_table_in_it_are_one_landmark`. A pane (`pane=True`) is as tall as its rows
-    up to a fixed reading height, as the map's ledger is, and scrolls past it. A table is never
+    up to a fixed reading height, as a ledger is, and scrolls past it. A table is never
     swiped through: in a narrow box its ranked columns have left. A column of words every row must
     show, such as what a change sets (its After; its Before is spare and leaves first), is a
     `key-col`, which takes no rank and never leaves, nor does the closing figure of a table that marks

@@ -399,7 +399,17 @@ def _assemble(hostname: str) -> Service:
     found, names = declarations(), declared_names()
     by_name = stored_readings().about(Subject.of(hostnames=(hostname,)))
     address = names.origins.get(hostname, "")
-    origin = replace(locate(address), routed=hostname in names.routed, serving=_serving(address)) if address else None
+    # What runs on the name itself answers for it, whatever address its record holds a place with.
+    here = tuple(f"{item.label} {item.title}" for item in by_name if item.facet == RUNTIME_FACET and item.title)
+    origin = (
+        replace(
+            locate(address, on=names.routed.get(hostname, "")),
+            routed=hostname in names.routed,
+            serving=here or _serving(address),
+        )
+        if address
+        else None
+    )
     context = name_context(hostname)
     certificates = names.covering(hostname) if served_here(origin, by_name) else ()
     declared = found.declared.get(hostname, {})

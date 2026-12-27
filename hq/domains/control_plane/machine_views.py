@@ -227,8 +227,8 @@ def policy_test(request, default: str = "", *, target_default: str | None = None
 def policy_dialog(test: Mapping[str, Any]) -> PageDialog:
     """The policy test's dialog, which the tailnet page's head and a machine's page open."""
 
-    title, lede = "Policy test", "Check whether the policy allows a connection."
-    return PageDialog("whatif", title, (Piece(Partial.POLICY_TEST, test, words=title),), lede)
+    title = "Policy test"
+    return PageDialog("whatif", title, (Piece(Partial.POLICY_TEST, test, words=title),))
 
 
 class TailnetView(PageMixin, TemplateView):

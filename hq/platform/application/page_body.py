@@ -130,11 +130,9 @@ class Notice:
 
 @dataclass(frozen=True, slots=True)
 class Way:
-    """A route as its stops, from where a request starts to where it ends;
-    ``tabled`` over a table of the same stops, which says the rest of each."""
+    """A route as its stops, from where a request starts to where it ends."""
 
     route: Route
-    tabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)

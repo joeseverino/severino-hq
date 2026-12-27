@@ -33,7 +33,7 @@ from hq.platform.core.facets import Failure
 lazy from hq.platform.core.attribution import own_operation
 
 from . import askers
-from .adoption import NOTHING_LIVE_CHANGED, Live, found_live, keep_out_declaration, keeping, live_read
+from .adoption import Live, found_live, keep_out_declaration, keeping, live_read
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
 from .approval_subjects import Change, Declaration
@@ -781,7 +781,7 @@ def _forget_declaration(
         "forgotten": key,
         "released": contained,
         "reason": command.reason,
-        "message": f"{ended(f'Stopped tracking “{named}”{inside}')} {NOTHING_LIVE_CHANGED}",
+        "message": ended(f"Stopped tracking “{named}”{inside}"),
     }
 
 

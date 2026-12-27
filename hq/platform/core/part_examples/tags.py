@@ -756,14 +756,15 @@ CHECK_LADDER_STATES = {
         "{% endcheck_ladder %}{% endsection %}",
         {"proxy": "example-docker-proxy-01", "address": "192.0.2.214", "served": "example.example.com"},
     ),
-    # A stop no check reads, opened: its mark untoned, the route drawn down.
+    # A stop opened to its facts and its press, in a state no check vouches for: its mark untoned, the route drawn down.
     "route-unchecked": Example(
         '{% section "Example path 6" %}{% check_ladder route=True %}'
         '{% check_rung state="met" kind="Device" %}example-laptop{% more %}Details'
         "{% body %}<p>Read from example readings, just now</p>{% endcheck_rung %}"
         '{% check_rung icon="server" kind="Machine" open=True %}example-host-01{% more %}Details'
-        '{% body %}{% list kind="dots" muted=True %}<li>Read from example readings, just now</li>'
+        '{% body %}{% list kind="dots" muted=True %}<li>Not read</li><li>Read from example readings, just now</li>'
         '<li><a href="/example/machines/example-host-01/">Open machine example-host-01</a></li>'
+        '<li>{% button "Edit" "/example/machines/example-host-01/edit/" look="compact" %}</li>'
         "{% endlist %}{% endcheck_rung %}"
         "{% endcheck_ladder %}{% endsection %}",
     ),

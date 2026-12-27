@@ -152,7 +152,7 @@ EXAMPLES = (
                     Raised(
                         STOPPED,
                         presses=("infrastructure.resource.adopt",),
-                        steps=(Do("Adopt shop, then start it.", label="Start container"),),
+                        steps=(Do("Manage shop in HQ, then start it.", label="Start container"),),
                     ),
                 ),
             ),

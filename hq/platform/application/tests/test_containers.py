@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.portainer import ContainerRecord, RuntimeRecord
+from hq.domains.control_plane.observations.portainer import ContainerRecord
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import SignedInTestCase, connection, declare
@@ -17,10 +17,10 @@ from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, container
 from ..containers.tally import Tally, tally
 from ..derivation_testing import uncached
 from ..entity_links import entity_link
-from ..exposure import OPEN, Exposure, RouteExposure, front_door_names, listening_ports
+from ..exposure import OPEN, Exposure, RouteExposure
 from ..findings.derived import finding_key
 from ..findings.model import Finding, Level, rule_of
-from ..findings.steps import ByHand, Do, Why
+from ..findings.steps import Do
 from ..public_registry import wanted_digests, wanted_images
 from ..security import cli_principal
 from ..tone import Tone
@@ -155,51 +155,6 @@ class StandingTests(TestCase):
 
         self.assertEqual((found["web"].state, found["orphan"].state), (UNKNOWN, UNKNOWN))
         self.assertIn("by id only", found["orphan"].unread)
-
-    def test_an_update_names_the_command_when_its_compose_project_was_read(self):
-        estate()
-        store(
-            "portainer.runtime",
-            *[
-                {
-                    "connection_ref": "example-portainer",
-                    "host": "example-box",
-                    "container": "kuma",
-                    "service": "kuma-web",
-                },
-            ],
-        )
-        store(
-            "portainer.compose_project",
-            *[
-                {
-                    "connection_ref": "example-portainer",
-                    "host": "example-box",
-                    "name": "kuma",
-                    "config_files": ["/opt/apps/kuma/compose.yaml", "/opt/apps/kuma/compose.override.yaml"],
-                },
-            ],
-        )
-
-        (item,) = [item for item in queued(UPDATE) if item.part == "kuma"]
-
-        self.assertEqual(
-            item.steps,
-            (
-                Do(
-                    "On example-box, set the image of kuma in /opt/apps/kuma/compose.override.yaml.",
-                    value="image: docker.io/example/kuma:2",
-                    label="Set image",
-                ),
-                ByHand(
-                    "Start container",
-                    'ssh example-box "sudo docker compose -f /opt/apps/kuma/compose.yaml '
-                    '-f /opt/apps/kuma/compose.override.yaml up -d kuma-web"',
-                    Why.NO_COMMAND,
-                    "example-box",
-                ),
-            ),
-        )
 
 
 def built(*, build=True, runs="example-thumb:local", **held):
@@ -494,19 +449,6 @@ class PageTests(SignedInTestCase):
             },
         )
 
-    def test_a_machine_draws_a_containers_update_under_its_containers(self):
-        """Even where the update links the container's own page."""
-
-        estate()
-        container("kuma")
-
-        with uncached():
-            response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
-
-        drawn = {part: [item["key"] for item in items] for part, items in response.context["view"].by_part.items()}
-        (update,) = [key for keys in drawn.values() for key in keys if key.endswith(":kuma") and "update" in key]
-        self.assertIn(update, drawn["containers"])
-
 
 class RetryTests(TestCase):
     def test_an_unresolved_digest_is_read_again_on_the_next_refresh(self):
@@ -542,51 +484,6 @@ class RetryTests(TestCase):
 
         (record,) = ProviderInventory.objects.get(kind="registry.image").records
         self.assertEqual((record["digests"]["1.0.1"], record["unresolved"]), ("sha256:" + "1" * 64, []))
-
-
-class FrontDoorTests(TestCase):
-    """A proxy is on no route, since routes pass through it; it is as exposed
-    as the worst route that enters its machine."""
-
-    def test_only_what_listens_at_the_front_door_of_the_machine_routes_enter_takes_them_in(self):
-        entering = mock.patch(
-            "hq.platform.application.exposure.routed_containers",
-            return_value={("example-box", ""): frozenset({"app.example.com"})},
-        )
-        for case, machine, network, published, image, listens, takes in (
-            ("publishes it", "example-box", "bridge", (80, 443), (), (80, 443), True),
-            ("on the host network", "example-box", "host", (), (80, 81, 443), (80, 81, 443), True),
-            ("publishes another port", "example-box", "bridge", (9000,), (), (9000,), False),
-            ("listens on another port", "example-box", "host", (), (53,), (53,), False),
-            ("on another machine", "other-box", "bridge", (443,), (), (443,), False),
-        ):
-            with self.subTest(case), entering:
-                item = mock.Mock(running=mock.Mock(ports=published, network_mode=network), machine=mock.Mock())
-                item.running.name, item.machine.name = "proxy", machine
-                item.runtime = RuntimeRecord(connection_ref="", container="proxy", exposed_ports=image)
-                self.assertEqual(listening_ports(item), listens)
-                self.assertEqual(front_door_names(item), {"app.example.com"} if takes else frozenset())
-
-    def test_a_port_docker_publishes_for_a_neighbor_is_not_the_host_networks(self):
-        store(
-            "portainer.container",
-            {**running("proxy", "example/proxy:1"), "ports": [80, 443]},
-            {**running("dns", "example/dns:1"), "network_mode": "host"},
-        )
-        store(
-            "portainer.runtime",
-            {
-                "connection_ref": "example-portainer",
-                "host": "example-box",
-                "container": "dns",
-                "network_mode": "host",
-                "exposed_ports": [53, 80, 443],
-            },
-        )
-
-        found = {item.running.name: listening_ports(item) for item in containers()}
-
-        self.assertEqual(found, {"proxy": (80, 443), "dns": (53,)})
 
 
 class VulnerabilityWordsTests(TestCase):

@@ -18,7 +18,7 @@ from ..findings.read import findings
 from ..paths import hq_path, path_to, routed_names, why_unread
 from ..projection import projection_scope
 from ..security import cli_principal
-from ..service_context import part_rows
+from ..service_context import walked
 from ..tone import Tone
 
 CLOUDFLARE = "example-cloudflare"
@@ -407,11 +407,9 @@ class ServicePageTests(TestCase):
 
         response = self.client.get(reverse("control_plane:service", args=["home.example.com"]))
 
-        parts = part_rows(service := response.context["view"].service, service.path.primary)
-        (network,) = [part for part in parts if part.hop is not None and part.hop.step == "network"]
-        self.assertEqual(network.hop.name, "10.0.0.5")
-        self.assertIsNone(network.health)
-        self.assertIsNone(network.read_from)
+        route = walked(service := response.context["view"].service, service.path.primary)
+        (network,) = [hop for hop in route.hops if hop.step == "network"]
+        self.assertEqual((network.name, network.states, network.source), ("10.0.0.5", (), None))
 
 
 @PUBLIC_RANGE

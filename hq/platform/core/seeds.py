@@ -32,7 +32,7 @@ lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
-lazy from hq.platform.core.example_estate import doors, new_records, small
+lazy from hq.platform.core.example_estate import doors, loopback, new_records, small
 lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
@@ -391,6 +391,15 @@ def _retired(owner: AbstractBaseUser) -> None:
     example_estate.infra.retired(web_principal(owner))
 
 
+def _host_network(owner: AbstractBaseUser) -> None:
+    """The example estate with each machine's Caddy on the machine's own
+    network, forwarding to loopback, where Docker says no port of it
+    (``example_estate.loopback``): what serves each name, which container
+    answers it and whether that runs, each as one page says it and every other."""
+
+    loopback.behind_loopback()
+
+
 def _short_named(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's tailnet device named as the LAN
     names a service, so the machine's page is drawn beside a DNS name
@@ -631,6 +640,7 @@ SEEDS: dict[str, Seed] = {
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
     "retired": _on_estate(_retired),
+    "host-network": _on_estate(_host_network),
     # The certificate inside its renewal window, inside a week of expiry with its renewal not run, and past it.
     **{
         f"certificate-{at}": _on_estate(_certificate(days))

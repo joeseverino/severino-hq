@@ -2,6 +2,7 @@
 
 import json
 import logging
+from dataclasses import replace
 from functools import cached_property
 from typing import get_origin, override
 
@@ -16,7 +17,7 @@ from hq.platform.application.entity_links import kind_label, page_url, record_na
 from hq.platform.application.infrastructure import AUTHORED_KINDS, resolved_spec, suggest_key
 from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
 from hq.platform.application.naming import name_context
-from hq.platform.application.page_body import Form, Notice
+from hq.platform.application.page_body import Form
 from hq.platform.application.page_reads import here
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.provider_forms import (
@@ -53,8 +54,7 @@ class ResourceKindView(PageMixin, TemplateView):
     """What can be added, from the provider registry, so a provider added to
     it is listed by its own name and description."""
 
-    page_title = "What do you want to add?"
-    page_lede = "HQ creates it and keeps it the way you set it."
+    page_title = "Add a record"
     page_trail = (("All records", reverse_lazy("control_plane:list")),)
 
     @override
@@ -183,9 +183,18 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
         return f"Edit {record_name(held.kind, held.spec, held.key)}" if held else self.verb
 
     @override
+    def get_page_actions(self):
+        """The way to the site a DNS record belongs to, whose edit moves its name too."""
+
+        name = self.resource.spec.get("domain") if self.resource and self.resource.kind == NAME_KIND else ""
+        if not name or server_of(name := normalized_hostname(name)) is None:
+            return ()
+        edit = site_presses(name)[0]
+        return (PageAction.of(replace(edit, intent=f"{edit.label} the site")),)
+
+    @override
     def body(self):
         return (
-            *_of_a_site(self.resource),
             Form(
                 self.form,
                 self.verb,
@@ -194,19 +203,6 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
                 note=_apply_note(self.kind),
             ),
         )
-
-
-def _of_a_site(resource: ManagedResource | None) -> tuple[Notice, ...]:
-    """The way to the site a DNS record belongs to, whose change moves its name too."""
-
-    if resource is None or resource.kind != NAME_KIND:
-        return ()
-    name = normalized_hostname(resource.spec.get("domain"))
-    server = server_of(name)
-    if server is None:
-        return ()
-    said = f"It is a site of {server.name}, and its DNS record goes where the site does."
-    return (Notice(name, said, tuple(map(PageAction.of, site_presses(name)[:1])), tone="info"),)
 
 
 def _apply_note(kind: str) -> str:

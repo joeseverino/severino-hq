@@ -25,6 +25,8 @@ from .running import BUILT_HERE, Container, ImageStanding
 from .tally import Tally
 from .words import UP_TO_DATE
 lazy from ..app_updates import update_said
+lazy from ..outward_links import site_of
+lazy from ..service_list import listed_service
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.container_views import WatchedContainer
@@ -60,7 +62,18 @@ IMAGE = Field[ImageStanding]("Image", _image, kind="identifier", drop=5)
 
 
 def _serves(hostnames: Iterable[str]) -> Fact:
-    return Fact("Serves", Listed(*(entity_link("service", name) for name in hostnames)))
+    """Each name it serves by its own page, then the site itself."""
+
+    return Fact(
+        "Serves",
+        Listed(
+            *(
+                Listed(entity_link("service", name), Cell("Open", site, external=True) if site else None, join="spaced")
+                for name in hostnames
+                for site in (site_of(listed_service(name)),)
+            )
+        ),
+    )
 
 
 def container_band(
@@ -122,10 +135,9 @@ def _update(container: WatchedContainer, standing: ImageStanding) -> Fact:
         release = state.plan.release if state.plan else None
         said = Cell(update, readout=True).leading_to(release.url if release else "")
         lines: tuple[Any, ...] = (_dated("Released", release and release.published_at), state.later_said)
-    elif standing.update_state == UP_TO_DATE:
-        lines = ("No newer version.",)
     else:
-        lines = (standing.update_note if not update.tone else None,)
+        noted = not update.tone and standing.update_state != UP_TO_DATE
+        lines = (standing.update_note if noted else None,)
     return Fact("Update", said, (*lines, container.workflow, Cell.reading(reading=standing.reading)), icon="deploy")
 
 
@@ -273,7 +285,7 @@ def _usage(usage: Usage) -> tuple[Fact, Fact]:
             "CPU",
             "Not measured yet" if taken is None else f"{measured(taken, '%', -1)} of one core",
             (
-                "Measured once HQ has read it twice" if taken is None else "Since the read before",
+                "Measured once HQ has read it twice" if taken is None else None,
                 f"Limit {measured(usage.cpu_limit, 'CPUs', -2)}" if usage.cpu_limit else "No limit",
             ),
         ),

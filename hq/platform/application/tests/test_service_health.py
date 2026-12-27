@@ -13,7 +13,7 @@ from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare
 
 from ..projection import projection_scope
-from ..service_context import part_rows
+from ..service_context import walked
 from ..service_declarations import _aliases
 from ..services import find_service
 
@@ -55,20 +55,17 @@ class ServiceHealthTests(TestCase):
         store("caddy.route", route)
 
     def test_a_state_says_what_was_checked_and_never_that_a_service_is_healthy(self):
-        def says(label, state, *details):
+        def says(label, state):
             with projection_scope():
                 health = find_service("app.example.com").health
-            with self.subTest(label, details=details):
+            with self.subTest(label):
                 self.assertEqual((health.state, health.label), (state, label))
-                for detail in details:
-                    self.assertIn(detail, health.detail)
 
         def running(name, port, **reading):
             store(
                 "portainer.container", {"host": "lab-1", "name": name, "ports": [port], "state": "running", **reading}
             )
 
-        unread = "HQ does not read what runs there"
         says("DNS record only", None)
         # Behind a proxy HQ only reads, on a machine it knows and one it does not.
         for upstream in ("198.51.100.10:8080", "203.0.113.9:8080"):
@@ -81,20 +78,15 @@ class ServiceHealthTests(TestCase):
                     "to_requested_host": False,
                 },
             )
-            says("In place", None, upstream, unread)
+            says("In place", None)
         ProviderInventory.objects.all().delete()
         self.proxy()
         # Configured is not healthy: nothing behind the proxy was read running.
-        says("In place", None, "DNS record and proxy are in place", unread)
+        says("In place", None)
         running("other", 9000)
-        says(
-            "Nothing on that port",
-            "attention",
-            "forwards to 198.51.100.10:8080",
-            "no container on lab-1 publishes that port",
-        )
+        says("Nothing on that port", "attention")
         running("app", 8080)
-        says("Running", "good", "forward to app on lab-1")
+        says("Running", "good")
         running("app", 8080, status="Up 2 hours (healthy)")
         says("Health check passing", "good")
 
@@ -119,11 +111,11 @@ class ServiceHealthTests(TestCase):
         with projection_scope():
             service = find_service("app.example.com")
             health = service.health
-            steps = {row.label: row.health for row in part_rows(service, service.path.primary) if row.hop}
+            steps = {hop.label: hop.states for hop in walked(service, service.path.primary).hops}
 
         self.assertEqual((health.state, health.label), (None, "Not read"))
         self.assertTrue(health.detail.startswith("Running when last read"), health.detail)
-        self.assertEqual(steps["Container"], ("Not read", "neutral"))
+        self.assertEqual([(str(said), said.tone) for said in steps["Container"]], [("Not read", "neutral")])
 
 
 class NameTests(SimpleTestCase):

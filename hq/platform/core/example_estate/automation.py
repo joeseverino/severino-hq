@@ -439,7 +439,7 @@ def _at_commit(name: str, playbook: str, hosts: tuple[str, ...], **declared: Any
         verification=verification,
         argument_spec={
             "short_description": words,
-            "options": {"revision": {"type": "str", "required": True, "description": "The commit to apply."}},
+            "options": {"revision": {"type": "str", "required": True}},
         },
     )
 

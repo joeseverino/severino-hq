@@ -1,4 +1,4 @@
-"""What a demo may change, and what it must not."""
+"""What a demo may change, and what it must not, and the theme switch beside it."""
 
 from decimal import Decimal
 
@@ -7,11 +7,14 @@ from django.urls import reverse
 
 from hq.platform.application.markup_testing import with_class, within
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.role_choices import Role
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
 
+from ..appearance import SET_THEME, theme_for
+from ..capabilities import execute_capability
 from ..demo import SET_DEMO, amount_for
+from ..security import web_principal
+from .writers import keyed
 
 
 class StandInTests(SimpleTestCase):
@@ -73,25 +76,13 @@ class ToggleTests(TestCase):
         ]
         self.assertIn(reverse("control_plane:playbooks"), inside)
 
-    def test_signing_out_does_not_carry_the_mode_to_the_next_operator(self):
-        self.client.post(reverse("demo_mode"), form_keyed())
-        self.client.post(reverse("logout"))
 
-        operator(self.client, "other")
+class ThemeTests(TestCase):
+    def test_a_theme_chosen_twice_is_kept_and_recorded_once(self):
+        user = operator(username="op")
+        for _ in range(2):
+            answer = execute_capability(SET_THEME, keyed({"theme": "dark"}), principal=web_principal(user))
+            self.assertTrue(answer["ok"], answer)
 
-        self.assertFalse(self.client.get(reverse("dashboard")).wsgi_request.showing_demo)
-
-
-class DoorTests(TestCase):
-    """The mode lives in one browser's session, so only the web holds its switch."""
-
-    def test_a_viewer_may_switch_it(self):
-        from hq.platform.application import roles
-
-        viewer = operator(username="viewer")
-        roles.assign(viewer, Role.VIEWER)
-        self.client.force_login(viewer)
-
-        self.client.post(reverse("demo_mode"), form_keyed())
-
-        self.assertTrue(self.client.get(reverse("dashboard")).wsgi_request.showing_demo)
+        self.assertEqual(theme_for(user), "dark")
+        self.assertEqual(AuditLog.objects.filter(object_type="Appearance").count(), 1)

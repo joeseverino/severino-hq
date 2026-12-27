@@ -371,7 +371,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             for standing in self.standings
             if standing.devices
         ]
-        lede = f"Activity over {the_last(agent_activity.RECENT)}"
+        within = f"In {the_last(agent_activity.RECENT)}"
         # An audit row names the client, however many people signed it in.
         by_client = {standing.identity.client_id: standing for standing in self.standings}
         return (
@@ -390,7 +390,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 "Agents",
                 self._agents(here, address) if self.standings else Empty("No agent has connected yet."),
                 id="agents",
-                lede=lede,
+                aside=within,
             ),
             Section(
                 "Latest entries",
@@ -403,7 +403,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 ),
                 id="agent-entries",
             ),
-            Section("Devices", agent_tables.devices(called), id="agent-devices", lede=lede),
+            Section("Devices", agent_tables.devices(called), id="agent-devices", aside=within),
             Section(
                 "MCP server",
                 self.asked("mcp_endpoint", "Ask HQ's MCP server", "HQ could not reach its MCP server."),

@@ -1,7 +1,6 @@
 """What GitHub tells of a repository, against the answers kept of the estate."""
 
-from datetime import timedelta
-from types import SimpleNamespace
+from datetime import date, timedelta
 
 from django.test import TestCase, tag
 
@@ -11,14 +10,20 @@ from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import counting, forget
 from hq.platform.application.inbound_testing import told
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.security import web_principal
 from hq.platform.application.tests.host_only import host_only
-from hq.platform.application.tests.test_derivations import SAMPLES
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import rehearsals
 from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.example_estate.testing import throwaway_media
 
+from .. import dashboard, domains, release_snapshots, service_list
+from ..calendar_sources import deploy_events
+from ..findings.derived import estate_findings
 from ..findings.repository import FAILING
+from ..machines import machine_catalog
+from ..problems import _by_subject
+from ..topology import relation_graph
 
 HQ, BACKUPS = "example/hq", "example/backups"
 RUNS = f"https://github.com/{HQ}/actions/runs"
@@ -81,11 +86,23 @@ class ToldRepositoryTests(TestCase):
     """What an event tells moves the estate's answers where one draws it, and nothing where none does."""
 
     def _read(self, owner) -> dict[str, object]:
-        # Each answer a page is drawn from; what keys the findings is read by them. In one scope, as a page
+        # What pages are drawn from, and so each answer beneath it. In one scope, as a page
         # reads them, so what several are made from is derived once.
-        asked = SimpleNamespace(user=owner)
+        reader = web_principal(owner)
         with projection_scope():
-            return {name: SAMPLES[name](asked) for name in SAMPLES.keys() - {"estate.repositories_judged"}}
+            return {
+                "estate.findings": estate_findings(principal=reader),
+                "estate.relations": relation_graph(principal=reader),
+                "estate.machines": machine_catalog(),
+                "estate.listed_services": service_list._listed(),
+                "attention.by_subject": _by_subject(),
+                "attention.readable": dashboard.readable_queue(reader),
+                "dashboard.sections": domains.domain_dashboard_sections(reader),
+                "dashboard.highlights": dashboard.dashboard_highlights(reader),
+                "dashboard.snapshot": dashboard._operating_snapshot(reader),
+                "releases.readings": release_snapshots.charted(),
+                "calendar.deploys": deploy_events(date(2026, 1, 1), date(2027, 12, 31)),
+            }
 
     def test_each_answer_says_what_github_told_and_what_nothing_draws_derives_none_again(self):
         forget()

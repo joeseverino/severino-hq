@@ -75,7 +75,7 @@ def connection_specs():
                 id="national-weather-service",
                 label="National Weather Service",
                 kind=NWS,
-                detail="Weather for the dashboard. Public, no key needed.",
+                detail="No key needed.",
                 endpoint=NWS_API,
                 credential_model="none",
                 ability_names=("nws.hourly_forecast", "nws.active_alerts"),
@@ -87,7 +87,7 @@ def connection_specs():
         ConnectionSpec(
             name="hq.nws",
             label="National Weather Service",
-            summary="Hourly forecast and weather alerts for the dashboard. Public, no key needed.",
+            summary="Hourly forecast and weather alerts. No key needed.",
             required_capability=Capability.READ,
             instance_provider=instances,
             abilities=(
@@ -327,7 +327,7 @@ class DashboardSettingsCommand:
         # coordinate that is wrong, which a pattern's refusal cannot.
         Field(title="Weather location", json_schema_extra={"pattern": POINT}),
         Checked(_a_point, Reason("point", "must be a latitude and longitude, in decimal degrees")),
-        Describe("Where the weather is read for, as latitude, longitude; blank hides it."),
+        Describe("Latitude, longitude. Blank hides it.", api="Where the weather is read for."),
     ] = ""
     weather_label: Annotated[
         str, Field(title="Name for the weather card"), Describe(api="The name the weather card shows.")
@@ -467,7 +467,7 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
                     _used(docker.memory_used, docker.memory_total),
                     f"{human_bytes(docker.memory_used)} of {human_bytes(docker.memory_total)}",
                 ),
-                _metric("Docker storage", human_bytes(docker.storage), "layers, volumes and build cache"),
+                _metric("Docker storage", human_bytes(docker.storage)),
             ],
             **failed,
         }
@@ -597,11 +597,7 @@ def dashboard_panels(
             specs["infrastructure"],
             id=panel_id,
             label=name or specs["infrastructure"].label,
-            empty=(
-                "Its readings appear here once it is read."
-                if resource.pk in routes
-                else "HQ has no way to read this machine yet."
-            ),
+            empty="Not read yet." if resource.pk in routes else "HQ has no way to read this machine yet.",
         )
         machine = reading
         found = machine_named(str(resource.spec.get("name") or resource.key))

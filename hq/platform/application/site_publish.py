@@ -36,6 +36,7 @@ from .effects import Effect
 from .integration_specs import CapabilitySpec
 from .reasons import Reason
 from .record_errors import PolicyError, RecordNotFound
+from .records.commands import EDIT
 from .references import Kind
 from .resource_operations import (
     ACTION_CAPABILITY,
@@ -752,7 +753,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             subject_resource="services",
             label="Publish a site",
             verb="Publish",
-            variants=((CHANGE, "Change"), (UNDO, "Undo"), (AGAIN, "Publish again"), (RETRY, "Change and try again")),
+            variants=((CHANGE, EDIT), (UNDO, "Undo"), (AGAIN, "Publish again"), (RETRY, f"{EDIT} and try again")),
             wants="publish a site",
             execution_notes=(
                 "Change the name's one line in the server's file, commit it, open a pull request and merge it at once.",

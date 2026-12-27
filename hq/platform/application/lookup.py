@@ -96,7 +96,7 @@ class AddressCommand:
         Field(title="IP address"),
         Describe(api="The IP address to look up.", examples=("1.1.1.1",)),
     ]
-    refresh: Annotated[bool, Describe("Ask again rather than reading the stored answer.")] = False
+    refresh: Annotated[bool, Describe(api="Ask again rather than reading the stored answer.")] = False
 
 
 def _flatten(data: Any) -> str:
