@@ -208,8 +208,16 @@ EXAMPLES = (
                 readings=policy(
                     groups=[{"name": "group:ops", "members": []}],
                     ssh_rules=[{"action": "check", "src": ["group:ops"], "dst": ["tag:server"], "users": ["root"]}],
+                    document="{}",
                 ),
-                raises=(on("Tailscale", "group:ops has no members but is still granted access"),),
+                given=lambda: connection("tailscale", "example-tailnet", manages=True),
+                raises=(
+                    Raised(
+                        on("Tailscale", "group:ops has no members but is still granted access"),
+                        # Managed, HQ removes it itself.
+                        beside=("Manage in HQ",),
+                    ),
+                ),
             ),
             # Several are counted, and each is named in the step.
             Example(

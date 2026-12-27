@@ -18193,6 +18193,127 @@
         },
         "type": "object"
       },
+      "FirewallPathRemoveRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "One path a machine's firewall is to let through no more.",
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/ListedName",
+                "description": "What the machine's list calls it.",
+                "title": "Path"
+              },
+              "server": {
+                "$ref": "#/components/schemas/Server"
+              }
+            },
+            "required": [
+              "server",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
+      "FirewallPathSetRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "One path of a machine's firewall, as its list is to say it.",
+            "properties": {
+              "name": {
+                "default": "",
+                "description": "What the machine's list calls it, for good. One it lists is changed, and any other is added by that name. Empty adds one HQ names by its two ends.",
+                "maxLength": 40,
+                "pattern": "^(?:[a-z][a-z0-9]*(-[a-z0-9]+)*)?$",
+                "title": "Path",
+                "type": "string"
+              },
+              "ports": {
+                "default": [],
+                "description": "Each port it opens. Empty for its target's own, and for a way out from the tailnet to the internet, which opens any.",
+                "items": {
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "maxItems": 32,
+                "title": "Port",
+                "type": "array"
+              },
+              "protocols": {
+                "default": [],
+                "description": "What it opens them over. Empty for TCP.",
+                "items": {
+                  "enum": [
+                    "tcp",
+                    "udp"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "title": "Protocol",
+                "type": "array"
+              },
+              "reason": {
+                "description": "Why it is open, in one line. HQ adds its full stop.",
+                "examples": [
+                  "People read their notes there."
+                ],
+                "maxLength": 160,
+                "pattern": "^[A-Za-z0-9][^\\n]*$",
+                "title": "Why it is open",
+                "type": "string"
+              },
+              "server": {
+                "$ref": "#/components/schemas/Server"
+              },
+              "source": {
+                "$ref": "#/components/schemas/ListedName",
+                "description": "Who may open it, by the name the machine's list gives it.",
+                "title": "From"
+              },
+              "target": {
+                "$ref": "#/components/schemas/ListedName",
+                "description": "What is opened, by the name the machine's list gives it.",
+                "title": "To"
+              }
+            },
+            "required": [
+              "server",
+              "source",
+              "target",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "ForbiddenRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -22018,6 +22139,11 @@
         ],
         "type": "object"
       },
+      "ListedName": {
+        "maxLength": 40,
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+        "type": "string"
+      },
       "LoadPart": {
         "additionalProperties": false,
         "properties": {
@@ -22916,6 +23042,7 @@
           "github.pull_request",
           "github.proposal",
           "github.deployment",
+          "github.firewall_path",
           "portainer.container",
           "tailscale.device",
           "tailscale.policy",
@@ -22948,6 +23075,7 @@
           "cloudflare.zone_tls": "Domain TLS settings",
           "github.delivery": "HQ deploys",
           "github.deployment": "Deployment",
+          "github.firewall_path": "Firewall path",
           "github.proposal": "Proposed change",
           "github.pull_request": "Pull request",
           "host.unit": "HQ unit",
@@ -24972,7 +25100,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge`, `propose` or `publish`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge`, `propose`, `publish` or `save`.",
         "type": "string"
       },
       "OperationAsked": {
@@ -34010,6 +34138,12 @@
         },
         "type": "object"
       },
+      "Server": {
+        "description": "The machine whose firewall it is, by its name in HQ.",
+        "maxLength": 100,
+        "title": "Machine",
+        "type": "string"
+      },
       "ServerErrorItem": {
         "additionalProperties": false,
         "description": "One request HQ failed with an unhandled error: where, for whom, and what was raised.",
@@ -35967,6 +36101,7 @@
           "github.delivery",
           "github.dependency_run",
           "github.deployment",
+          "github.firewall_path",
           "github.installation",
           "github.open_pull_request",
           "github.profile",
@@ -36049,6 +36184,7 @@
           "github.delivery": "HQ deploys",
           "github.dependency_run": "Dependency update run",
           "github.deployment": "Deployment",
+          "github.firewall_path": "Firewall path",
           "github.installation": "GitHub App installation",
           "github.open_pull_request": "Open pull request",
           "github.profile": "GitHub profile",
@@ -39274,7 +39410,7 @@
         "type": "object"
       },
       "WrittenReason": {
-        "description": "Why HQ can neither run a fix nor name an exact command for it; empty when it can do either.",
+        "description": "Why HQ would refuse every press it offers for it now; empty when it would take one or offers none.",
         "type": "string"
       },
       "WrittenSteps": {
@@ -42520,6 +42656,156 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/firewall.path.remove/": {
+      "post": {
+        "description": "Take a path out of a machine's firewall, in the list its repository keeps.",
+        "operationId": "firewallPathRemoveV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirewallPathRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Remove a firewall path",
+        "tags": [
+          "hq.firewalls"
+        ],
+        "x-hq-capability": "firewall.path.remove",
+        "x-hq-effect": "destructive"
+      }
+    },
+    "/api/v2/capabilities/firewall.path.set/": {
+      "post": {
+        "description": "Add a path to a machine's firewall, or change one, in the list its repository keeps.",
+        "operationId": "firewallPathSetV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirewallPathSetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Change a firewall path",
+        "tags": [
+          "hq.firewalls"
+        ],
+        "x-hq-capability": "firewall.path.set",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/hq.import/": {
       "post": {
         "description": "Import projects and assets from one file. Nothing is saved unless every record in it is valid.",
@@ -45693,6 +45979,8 @@
                 "expense.create",
                 "expense.delete",
                 "expense.update",
+                "firewall.path.remove",
+                "firewall.path.set",
                 "hq.import",
                 "infrastructure.access_name.remove",
                 "infrastructure.connection.remove",
@@ -49739,6 +50027,7 @@
                 "github.pull_request",
                 "github.proposal",
                 "github.deployment",
+                "github.firewall_path",
                 "portainer.container",
                 "tailscale.device",
                 "tailscale.policy",
@@ -49781,6 +50070,7 @@
                   "github.pull_request",
                   "github.proposal",
                   "github.deployment",
+                  "github.firewall_path",
                   "portainer.container",
                   "tailscale.device",
                   "tailscale.policy",
@@ -49804,7 +50094,7 @@
                 ],
                 "type": "string"
               },
-              "maxItems": 25,
+              "maxItems": 26,
               "minItems": 1,
               "title": "Type",
               "type": "array"
@@ -54023,6 +54313,12 @@
       "kind": "nav",
       "name": "hq.estate",
       "summary": "Estate"
+    },
+    {
+      "description": "Who may open what on a machine, one path at a time, in the list its repository keeps.",
+      "kind": "nav",
+      "name": "hq.firewalls",
+      "summary": "Firewalls"
     },
     {
       "description": "One query across every domain, answered with what the reader may read.",

@@ -340,24 +340,18 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     primary = state.opens if state.workflow else state.step
     if state.flow.at_work and state.lines:
         # Its own work's line says where it stands; the row opens the whole update.
-        return {"primary": primary, **_said_once(UNLESS_STALLED, evidence)}
+        return {"primary": primary, "remedy": Yours(UNLESS_STALLED), "evidence": evidence}
     if (held := state.approval.held) and (press := state.yours) is not None:
         # Its press, drawn unusable, says what holds it back.
         return {"primary": primary, "steps": (press.remedy,), "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
-        return {"primary": primary, **_said_once(Do(held.said, label=state.approval.clears), evidence)}
+        return {"primary": primary, "remedy": Yours(Do(held.said, label=state.approval.clears)), "evidence": evidence}
     if (offered := state.offered) is None:
         # No press of the person's moves it now: where its way stands is the one step.
         said = Do(_way_said(state), label=state.lines.claim if state.lines else "")
-        return {"primary": primary, **_said_once(said, evidence)}
+        return {"primary": primary, "remedy": Yours(said), "evidence": evidence}
     return {"primary": primary, "evidence": evidence, "steps": (offered.remedy,)}
-
-
-def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:
-    """``step`` as its one step and its reason, so the row says it once."""
-
-    return {"remedy": Yours(step, step.text), "evidence": evidence}
 
 
 def _way(state: UpdateState) -> tuple[Fact, ...]:
@@ -555,10 +549,7 @@ HARDENING_STANDARD = Standard(
     checks=tuple(check for check in STANDARD if check.raised_by == HARDENING),
     subjects=_on_machines,
     raises=Per.SUBJECT,
-    remedy=Yours(
-        Do("Make the compose change on the container's page.", label="Edit compose file"),
-        "HQ has no change it can propose for the check here.",
-    ),
+    remedy=Yours(Do("Make the compose change on the container's page.", label="Edit compose file")),
     primary=_containers,
     helps=_posture_help,
 )
@@ -575,7 +566,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         _images(ADVISORY),
         gathered=True,
-        remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release"), BY_HAND),
+        remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release")),
         card=CONTAINERS_CARD,
         tools=("portainer",),
     ),
@@ -585,7 +576,7 @@ RULES: tuple[FindingRule, ...] = (
         _UPDATE_LEVELS,
         _images(UPDATE),
         gathered=True,
-        remedy=Yours(Do("Move it to the newer release.", label="Upgrade release"), BY_HAND),
+        remedy=Yours(Do("Move it to the newer release.", label="Upgrade release")),
         card=CONTAINERS_CARD,
         tools=("portainer",),
     ),
@@ -595,10 +586,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "a container runs a registry image by its tag, with no digest"),),
         _images(UNPINNED),
         gathered=True,
-        remedy=Yours(
-            Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest"),
-            "HQ has no command that pins an image.",
-        ),
+        remedy=Yours(Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest")),
         card=CONTAINERS_CARD,
         tools=("portainer",),
     ),

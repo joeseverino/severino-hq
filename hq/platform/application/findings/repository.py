@@ -41,7 +41,7 @@ from ..tone import Tone
 from ..ui import counted, ended
 from ..web_addresses import web_url
 from .model import Finding, FindingEstate, FindingRule, Follows, Level, Notice, opens
-from .standard import Help, Measured, Per, Standard
+from .standard import Help, Measured, Per, Standard, why
 from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
 lazy from ..deploy_flow import failed_on, refusal_expected
@@ -271,7 +271,7 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
 
 
 def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
-    """Each repository's exact commands, and what they leave out as the last step, in words."""
+    """Each repository's exact commands, and what they leave out as a note on the last step."""
 
     missing = [item.measurement.subject for item in subjects]
     settings = tuple(read_link("open", repo.short, f"{repo.url}/settings") for repo in missing)
@@ -290,10 +290,10 @@ def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
         for repo in missing
         for workflow in (calls_workflows(repo) if check.id == "actions-pinned" else ())
     )
-    said = left_out(check, missing)
-    if not runs:
-        return Help(fixes=called, why=said, offers=settings)
-    return Help(fixes=runs + called + ((Do(said, label="Pin actions"),) if said else ()), offers=settings)
+    steps = runs + called or ((replace(check.fix, notes=why(check)),) if check.fix else ())
+    if steps and (said := left_out(check, missing)):
+        steps = (*steps[:-1], replace(steps[-1], notes=(*steps[-1].notes, said)))
+    return Help(fixes=steps, offers=settings)
 
 
 def repositories_measured(_estate: FindingEstate | None = None) -> tuple[Measured, ...]:
@@ -317,13 +317,7 @@ REPOSITORY_STANDARD = Standard(
     checks=STANDARD,
     subjects=repositories_measured,
     raises=Per.CHECK,
-    remedy=Yours(
-        Do(
-            "In each repository that fails the check, change the setting it names.",
-            label="Edit setting",
-        ),
-        "HQ's GitHub App reads a repository's settings and holds no permission to change them.",
-    ),
+    remedy=Yours(Do("In each repository that fails the check, change the setting it names.", label="Edit setting")),
     primary=lambda: opens("Open repo checks", reverse("posture")),
     helps=_posture_help,
 )
@@ -335,10 +329,7 @@ RULES: tuple[FindingRule, ...] = (
         "Deployments awaiting approval",
         (WAITS, WAITED_LONG, LAST_KNOWN),
         _each(_waiting),
-        remedy=Yours(
-            Do("Approve or reject the run on GitHub.", label="Review run"),
-            "Only a required reviewer can approve a deployment.",
-        ),
+        remedy=Yours(Do("Approve or reject the run on GitHub.", label="Review run")),
         clears="a reviewer approves or rejects the run",
         tools=("github_app",),
         reads=REPOSITORY_KIND,
@@ -350,13 +341,7 @@ RULES: tuple[FindingRule, ...] = (
         "Failing workflows",
         (FAILS, LAST_KNOWN),
         _each(_failing),
-        remedy=Yours(
-            Do(
-                "Read the failing run's log on GitHub, then fix the error it reports.",
-                label="Read run log",
-            ),
-            "HQ has no command that fixes a failing run.",
-        ),
+        remedy=Yours(Do("Read the failing run's log on GitHub, then fix the error it reports.", label="Read run log")),
         follows=(Follows("deploy-running", _failed_deploy),),
         reads=REPOSITORY_KIND,
         domain=PROJECTS,
@@ -372,8 +357,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Read the deploy's log on GitHub, then deploy an image the compose workflow signed.",
                 label="Read deploy log",
-            ),
-            "HQ sees that the signature was refused, not why.",
+            )
         ),
         reads=REPOSITORY_KIND,
         domain=PROJECTS,
@@ -385,10 +369,7 @@ RULES: tuple[FindingRule, ...] = (
         "Security alerts",
         (HIGH, CRITICAL, LAST_KNOWN),
         _each(_alerts),
-        remedy=Yours(
-            Do("Upgrade, fix or revoke what each alert names.", label="Fix alerts"),
-            "No update HQ can ask for settles these.",
-        ),
+        remedy=Yours(Do("Upgrade, fix or revoke what each alert names.", label="Fix alerts")),
         reads=REPOSITORY_KIND,
         domain=PROJECTS,
         gathered=True,

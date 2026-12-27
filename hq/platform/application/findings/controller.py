@@ -17,7 +17,7 @@ from ..action_links import READ_NOW_CAPABILITY, Press
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
 from ..connections.rows import FORGET
-from ..entity_links import kind_label, node_link, node_name
+from ..entity_links import kind_label, node_link
 from ..freshness import LAST_READ, NOT_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import AUTHORED_KINDS, DRIFT_LABEL, enabled_resources
 from ..instances import explained_by
@@ -30,7 +30,6 @@ from ..topology_model import TopologyNode, TopologyRecord
 from ..ui import counted, ended
 from .model import (
     RECONCILE,
-    RUNS_DECLARED_UNITS,
     Finding,
     FindingEstate,
     FindingRule,
@@ -485,7 +484,7 @@ _FIX_THE_ERROR = Do("Open it, fix the error, then apply again.", label="Fix and 
 def _fixed_where_reported(node: TopologyRecord) -> Yours | None:
     """How a fault that is the resource's own report is settled: where it reports it."""
 
-    return Yours(_FIX_THE_ERROR, f"HQ cannot fix what {node_name(node)} reports.") if _reports_itself(node) else None
+    return Yours(_FIX_THE_ERROR) if _reports_itself(node) else None
 
 
 def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -802,8 +801,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Deploy HQ so it and the controller match. If HQ still refuses the report, fix the reason it gives.",
                 label="Deploy HQ",
-            ),
-            "HQ cannot change what the controller sends.",
+            )
         ),
     ),
     FindingRule(
@@ -816,8 +814,7 @@ RULES: tuple[FindingRule, ...] = (
                 f"Check the machine's vault holds the connection items, run the refresh job, then press "
                 f"{CONTROLLER_REFRESH.words()}.",
                 label="Check vault items",
-            ),
-            "Only the machine's vault holds its connection items.",
+            )
         ),
     ),
     FindingRule(
@@ -826,10 +823,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "work through a connection that answers keeps failing"),),
         _WORK_THAT_KEEPS_FAILING,
         claim="Work through it keeps failing",
-        remedy=Yours(
-            Do("Read the controller's log and fix the error it reports.", label="Read controller log"),
-            "HQ reads that the work fails, not why.",
-        ),
+        remedy=Yours(Do("Read the controller's log and fix the error it reports.", label="Read controller log")),
     ),
     FindingRule(
         "controller-sweep-stale",
@@ -839,7 +833,7 @@ RULES: tuple[FindingRule, ...] = (
         claim="The controller stopped reading",
         remedy=Runs(
             READ_NOW_CAPABILITY,
-            otherwise=Yours(Do("Check the controller is running.", label="Check controller"), RUNS_DECLARED_UNITS),
+            otherwise=Yours(Do("Check the controller is running.", label="Check controller")),
         ),
     ),
     FindingRule(
@@ -851,8 +845,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Restart the containers that mount Docker's socket, then Portainer or its agent.",
                 label="Restart containers",
-            ),
-            "HQ restarts containers through Portainer, which cannot reach Docker there.",
+            )
         ),
         tools=("portainer",),
         follows=(_OF_ITS_KIND,),
@@ -863,11 +856,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.SERIOUS, "the last read found the others but not it"),),
         _skipped_by_a_sweep,
         remedy=Yours(
-            Do(
-                "Stop tracking it if it is gone, or mark it as running only sometimes.",
-                label="Stop tracking",
-            ),
-            "HQ cannot tell whether it was removed on purpose.",
+            Do("Stop tracking it if it is gone, or mark it as running only sometimes.", label="Stop tracking")
         ),
         follows=(_OF_ITS_KIND, Follows(READ_EMPTY, _emptied_with, quiet=True)),
         unattended=True,
@@ -879,10 +868,7 @@ RULES: tuple[FindingRule, ...] = (
         _kind_never_swept,
         remedy=Runs(
             READ_NOW_CAPABILITY,
-            otherwise=Yours(
-                Do("Fix the connection that reads this type of record.", label="Fix connection"),
-                "HQ cannot fix a connection that does not answer.",
-            ),
+            otherwise=Yours(Do("Fix the connection that reads this type of record.", label="Fix connection")),
         ),
         follows=(
             Follows("controller-sweep-stale", Joined.ITS_KIND, quiet=True),
@@ -894,7 +880,7 @@ RULES: tuple[FindingRule, ...] = (
         "Errors reported",
         (_REPORTS_ERROR, _RUN_FAILED),
         _reporting_a_fault,
-        remedy=Yours(_FIX_THE_ERROR, "HQ cannot tell what to change from the error."),
+        remedy=Yours(_FIX_THE_ERROR),
         follows=(
             # Each says the same fault with more: the consumer's name, or why the unit failed and how to start it.
             Follows("unreachable-consumer", Joined.SAME_RECORD, quiet=True),
@@ -911,10 +897,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             UPDATE_CAPABILITY,
             target_of=_to_edit,
-            otherwise=Yours(
-                Do("Read the error on its page, then fix what it names.", label="Read error"),
-                "HQ writes its config itself, so there is none to change.",
-            ),
+            otherwise=Yours(Do("Read the error on its page, then fix what it names.", label="Read error")),
         ),
         follows=(
             _OF_ITS_RENEWAL,
@@ -930,10 +913,7 @@ RULES: tuple[FindingRule, ...] = (
         _weakly_verified,
         remedy=Runs(
             RECONCILE,
-            otherwise=Yours(
-                Do("Apply HQ's config to read them back.", label="Apply HQ's config"),
-                "HQ cannot read this setting from the service.",
-            ),
+            otherwise=Yours(Do("Apply HQ's config to read them back.", label="Apply HQ's config")),
         ),
     ),
     FindingRule(
@@ -945,11 +925,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             RECONCILE,
             otherwise=Yours(
-                Do(
-                    "Fix the error the write reported, then apply HQ's config again.",
-                    label="Fix and apply",
-                ),
-                "HQ cannot tell what to change from what the write said.",
+                Do("Fix the error the write reported, then apply HQ's config again.", label="Fix and apply")
             ),
         ),
     ),
@@ -961,10 +937,7 @@ RULES: tuple[FindingRule, ...] = (
         claim="Never found",
         remedy=Runs(
             RECONCILE,
-            otherwise=Yours(
-                Do("Check its exact name on the service, or remove it from HQ.", label="Check name"),
-                "HQ cannot tell whether it exists under another name.",
-            ),
+            otherwise=Yours(Do("Check its exact name on the service, or remove it from HQ.", label="Check name")),
         ),
         follows=(_OF_ITS_KIND,),
         unattended=True,
@@ -977,10 +950,7 @@ RULES: tuple[FindingRule, ...] = (
         claim="Could not be checked",
         remedy=Runs(
             RECONCILE,
-            otherwise=Yours(
-                Do("Apply HQ's config to it to read it back.", label="Apply HQ's config"),
-                "HQ does not change this type. Change it at its source.",
-            ),
+            otherwise=Yours(Do("Check it at its source. HQ does not change this type.", label="Check at source")),
         ),
         follows=(
             _OF_ITS_KIND,

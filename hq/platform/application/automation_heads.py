@@ -39,7 +39,7 @@ from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .automation_runs import APPLY as APPLY_PRESS
 from .automation_sources import commits_between, entry_url, source_head, subject_of
 from .findings.steps import Do, Yours
-from .host_recap import Changes, InSync, NotTold
+from .host_recap import Changes, InSync, NotTold, only_moves
 from .instance_rows import did_again
 from .labels import dotted, say
 from .projection import projected, read_once
@@ -283,9 +283,11 @@ def _carries(way: HeadWay) -> Carried | None:
 
 
 def _about(way: HeadWay) -> str:
-    """What its press applies: its playbook, then the commit it brings (``brings``)."""
+    """What its press applies: what alone it changes, else its playbook, then the commit it brings (``brings``)."""
 
     preview = way.asked[0]
+    if way.told is not None and preview is not None and (only := only_moves(preview)):
+        return _applies(only, subject_of(way.head), len(way.commits.get(APPLIES, {})) - 1)
     named = brings(way.manifest, preview.input or {}, before=preview.created_at) if preview is not None else ""
     return named or _applies(way.playbook, subject_of(way.head))
 
@@ -618,10 +620,7 @@ def preview_heads() -> None:
 WAITS = Finds(
     "head-change-waits",
     "Merged changes waiting to apply",
-    remedy=Yours(
-        Do("Read on its preview's page what would change, and apply it there.", label="Open preview"),
-        "HQ applies a change to the machines only once you approve it.",
-    ),
+    remedy=Yours(Do("Read on its preview's page what would change, and apply it there.", label="Open preview")),
     clears="its apply runs, it is rejected, or a newer head previews with nothing to change",
     under_way="a merge to its branch changes the machines a playbook runs on once applied",
     failed="its preview, its apply or the release after it failed",
@@ -630,10 +629,7 @@ WAITS = Finds(
 ADOPTION_WAITS = Finds(
     "head-adoption-waits",
     "Playbook changes waiting to be adopted",
-    remedy=Yours(
-        Do("Read what the commit changes of HQ's playbooks, and adopt it.", label="Open changes"),
-        "HQ runs a changed playbook only once you adopt it.",
-    ),
+    remedy=Yours(Do("Read what the commit changes of HQ's playbooks, and adopt it.", label="Open changes")),
     clears="the change is adopted or rejected, or a newer head takes its place",
     under_way="a merge changes HQ's playbooks and leaves nothing to apply on the machines",
     failed="",

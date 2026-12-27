@@ -721,7 +721,7 @@ def opened_problems() -> list[Told]:
                 gist="Expired 2 days ago; it serves no name.",
                 evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
                 steps=(renew := Do("Renew the certificate where it is held.", label="Renew certificate"),),
-                remedy=Yours(renew, "HQ cannot renew this certificate."),
+                remedy=Yours(renew),
             ),
         )
     )

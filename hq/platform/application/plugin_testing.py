@@ -99,7 +99,7 @@ def raising(name: str, *found: Finding) -> FindingRule:
         lambda _estate: tuple(
             replace(each, crossed=level_at(levels, each.severity if each.crossed else Tone.SERIOUS)) for each in found
         ),
-        remedy=Yours(Do("Look into it.", label="Look into it"), "Example."),
+        remedy=Yours(Do("Look into it.", label="Look into it")),
     )
 
 

@@ -17,7 +17,7 @@ from itertools import chain
 from typing import TYPE_CHECKING, NamedTuple
 
 from hq.config.networks import is_loopback
-from hq.domains.control_plane.observations.github import FirewallEnd, FirewallList, FirewallPath
+from hq.domains.control_plane.observations.firewall import FirewallEnd, FirewallList, FirewallPath
 lazy from hq.config.serve import LISTENS_AT
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 lazy from hq.domains.control_plane.observations.portainer import RuntimeRecord
@@ -291,6 +291,12 @@ def firewall_of(machine: str) -> FirewallList | None:
     return _lists().get(machine, ("", None))[1]
 
 
+def list_held(machine: str) -> tuple[str, FirewallList] | None:
+    """A machine's list with the repository that holds it."""
+
+    return _lists().get(machine)
+
+
 def applied(machine: str) -> Said:
     """The commit ``machine`` last ran its list at, and whether git holds a
     newer one: what the playbook of the same repository that sets it up at
@@ -397,6 +403,17 @@ def ports_and_ways_out(machine: Machine) -> Ports:
             }
         )
     return Ports(ports, [path for path in paths if path["leads"] == "out"])
+
+
+def listed_as(machine: Machine, container: str) -> str:
+    """What the machine's list calls ``container``, a name a path may lead to; "" for none."""
+
+    held = firewall_of(machine.name)
+    stack = next((each.stack for each in machine.containers if each.name == container), "")
+    apps = {
+        each["name"] for each in (held.get("names", ()) if held is not None else ()) if each["app"] and each["opens"]
+    }
+    return next((each for each in (container, stack) if each in apps), "")
 
 
 def of_container(machine: Machine, name: str) -> Ports:

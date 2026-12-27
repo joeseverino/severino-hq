@@ -31,12 +31,12 @@ class Key:
     what an answer stored there must be stamped with to stand now: the
     revisions of its tables and the answers it is keyed on, and their sum
     over every table (``Revisions.total``), which orders it among the others,
-    and the revisions of the tables that decide who may read what."""
+    and a digest of what the tables that decide who may read what say."""
 
     slot: str
     stamp: str
     total: int
-    access: tuple[int, ...] | None
+    access: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +45,7 @@ class Entry:
 
     stamp: str
     total: int
-    access: tuple[int, ...] | None
+    access: str | None
     # The value pickled, so one read only to learn it no longer stands is never built.
     value: bytes
     until: datetime | None

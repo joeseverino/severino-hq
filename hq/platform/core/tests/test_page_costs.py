@@ -15,6 +15,7 @@ from django.test import AsyncClient, TestCase, modify_settings
 from hq.platform.application import derivations
 from hq.platform.core import page_costs
 from hq.platform.core.example_estate.testing import as_production
+from hq.platform.core.log_lines import LineFormatter
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
 
@@ -78,8 +79,13 @@ class VisitListedTests(TestCase):
             # ASGI scope), as the walk's does not.
             client = AsyncClient()
             async_to_sync(client.aforce_login)(user)
-            with mock.patch.object(page_costs, "listed_pages", return_value=["/"]):
+            with (
+                mock.patch.object(page_costs, "listed_pages", return_value=["/"]),
+                self.assertLogs("severino.request", "INFO") as logged,
+            ):
                 self.assertEqual(page_costs.visit_listed(), 1)
+            # Never taken for a person's in the log.
+            self.assertTrue(all(json.loads(LineFormatter().format(line)).get("own_visit") for line in logged.records))
             # The walk's own session is gone; the reader's stays.
             self.assertEqual(Session.objects.count(), 1)
             reader = {

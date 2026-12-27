@@ -27,6 +27,7 @@ from .. import github_permissions
 from ..permissions import GitHub
 from .caddy import CaddyFault, CaddyFiles, CaddySite
 from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
+from .firewall import FirewallList
 from .github_access import RepositoryAccess
 from .github_pulls import (
     FAILURES_KEPT,
@@ -326,50 +327,6 @@ class CaddyFolder(TypedDict):
     sites: list[CaddySite]
     fault: CaddyFault | None
     """Why its files could not be read; null where they were."""
-
-
-class FirewallEnd(TypedDict):
-    """Who asks or what is opened, by the name a server's list gives it."""
-
-    name: str
-    said: str
-    """What a person calls it, as the list's names say; empty for none."""
-    app: bool
-    """Whether it is an app of the server, named for its folder of Compose files."""
-
-
-class FirewallPath(TypedDict):
-    """One path a server's firewall lets through."""
-
-    name: str
-    leads: Literal["in", "out", "between"]
-    """From elsewhere to something here, from here to another place, or between two programs here."""
-    source: FirewallEnd
-    target: FirewallEnd
-    ports: list[int]
-    """Each port it opens; empty for every port."""
-    protocols: list[str]
-    reason: str
-    fixed: bool
-    """Whether HQ needs it to work or to be reached."""
-
-
-class GitFile(TypedDict):
-    """A file of a repository, by the name git gives its content."""
-
-    path: str
-    object: str
-
-
-class FirewallList(TypedDict):
-    """A folder ``firewall/<server>/`` of the default branch: every path the machine it is named for lets through."""
-
-    server: str
-    files: list[GitFile]
-    """Each file it is read from."""
-    paths: list[FirewallPath]
-    fault: str
-    """The file that could not be read and why; empty where they were."""
 
 
 class RepositoryRecord(ObservationRecord):

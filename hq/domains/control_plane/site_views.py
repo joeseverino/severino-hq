@@ -1,35 +1,22 @@
-"""Publishing a site: its form, which says the lines it would write in git as
-it is filled, and the page each other press of a site's or its server's is
-made from, which shows what it changes."""
+"""Publishing a site: its form, which says the lines it would write in git as it is filled."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from functools import cached_property
 from typing import Any, override
 
 from django import forms
-from django.http import HttpRequest, HttpResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import FormView
-from pydantic import ValidationError
 
-from hq.platform.application.action_links import Press
-from hq.platform.application.approval_review import compare
-from hq.platform.application.approval_subjects import Change as AskedChange
-from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_fields
-from hq.platform.application.entity_links import page_url
-from hq.platform.application.input_errors import problem
 from hq.platform.application.instances import started
-from hq.platform.application.integration_specs import command_adapter, command_schema
 from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.machines import containers_by_host
-from hq.platform.application.page_body import Body, Change, Confirm, Form, Notice, Section
-from hq.platform.application.pages import PAGE, PageAction, PageMixin, page_context
-from hq.platform.application.record_errors import HostRefusal, RecordNotFound
+from hq.platform.application.page_body import Form, Section
+from hq.platform.application.pages import PageMixin
 from hq.platform.application.records.commands import EDIT
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next
 from hq.platform.application.site_publish import CHANGE, PUBLISH, RETRY, PublishCommand, changing, stays
 from hq.platform.application.site_servers import (
     LETS_IN,
@@ -39,12 +26,11 @@ from hq.platform.application.site_servers import (
     server_of,
     site_servers,
 )
-from hq.platform.application.tables import Cell
-from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
 from hq.platform.application.whereabouts import front_door, holder, ports_held
-from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
+from hq.platform.core.writes import CapabilityCommandMixin
 
+from .change_views import would_change
 from .names import normalized_hostname
 
 # The choice of an app HQ does not see, which asks for its server and port.
@@ -193,23 +179,7 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
         """What the form as it stands would write, and the file that goes in."""
 
         asked = self.form if self.form.is_bound else SiteForm(self.get_initial(), initial=self.get_initial())
-        try:
-            command = command_adapter(PublishCommand).validate_python(asked.sends) if asked.is_valid() else None
-            change = changing(command) if command is not None else None
-        except ValidationError as refused:
-            # Only what was typed is refused: the rest is yet to be.
-            errors = ((str(error["loc"][0]), problem(error)[1]) for error in refused.errors() if error["loc"])
-            told = [ended(f"{asked.fields[name].label} {why}") for name, why in errors if asked.cleaned_data.get(name)]
-            if told:
-                return Section("Change", Notice("Not possible", " ".join(told)), asks=True)
-            change = None
-        except HostRefusal as refused:
-            return Section("Change", Notice("Not possible", str(refused)), asks=True)
-        if change is None:
-            return Section("Change", (), asks=True)
-        if change.already:
-            return Section("Change", (), asks="nothing")
-        return Section("Change", _compared(change), aside=change.label, asks=True)
+        return would_change(asked, PublishCommand, changing)
 
     regions = frozendict({"change": _lines})
 
@@ -220,63 +190,3 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
         )
         verb = SAVE_CHANGES if self.changes else "Publish"
         return (Form(self.form, verb, cancel=back, fields="control_plane/_site_fields.html"), self._lines())
-
-
-def _compared(change: AskedChange) -> tuple[Body, ...]:
-    warned = (Notice("Check first", each) for each in change.warnings)
-    return *warned, Change(compare(dict(change.before or {}), dict(change.after or {}), label=""))
-
-
-class SitePress(CommandPress):
-    """A press of a site's or its server's command, which rests on the run it started."""
-
-    success_url_name = "control_plane:services"
-    variants: tuple[str, ...] = ("",)
-
-    @property
-    @override
-    def runs(self):
-        return tuple((self.submits, variant) if variant else self.submits for variant in self.variants)
-
-    @override
-    def went_to(self, answer: Mapping[str, Any]) -> str:
-        return started(answer) or self.get_success_url()
-
-
-class SiteAsk(SitePress):
-    """One whose page ``asks`` it first, showing what it changes."""
-
-    http_method_names: Sequence[str] = ("get", "post")
-    asks = ""
-    note = ""
-
-    def _change(self, named: Mapping[str, Any]) -> AskedChange:
-        spec = command_spec(self.submits)
-        about = spec.addressed.record(named, None) if spec.addressed is not None else named
-        if about is None and spec.addressed is not None:
-            raise RecordNotFound(spec.addressed.missing)
-        change = spec.change(None, about) if spec.change is not None else None
-        if not isinstance(change, AskedChange):
-            raise RecordNotFound("Nothing is named to change.")
-        return change
-
-    def get(self, request: HttpRequest, *_args: Any, **_kwargs: Any) -> HttpResponse:
-        spec, given = command_spec(self.submits), request.GET.dict()
-        named = {
-            name: value for name, value in given.items() if name in command_schema(spec.command_type)["properties"]
-        }
-        filed = {name: value for name, value in given.items() if name not in named}
-        press = PageAction.of(Press(self.submits, dict(self.kwargs), filed, sends=named, confirms=True), primary=True)
-        back, said = reverse(self.success_url_name), tuple[Body, ...]()
-        try:
-            change = self._change(self.kwargs or named)
-            back = page_url(change.kind, change.key)
-            said = (*_compared(change), *((Cell(self.note),) if self.note else ()))
-        except HostRefusal as refused:
-            press, said = None, (Notice("Not possible", str(refused)),)
-        of = (self.kwargs or named).get("server" if self.kwargs else "hostname", "")
-        title = f"Undo the change of {of}?" if named.get("undoes") else self.asks.format(of)
-        context = page_context(title, trail=(("Services", reverse("control_plane:services")),))
-        return render(
-            request, PAGE, {**context, "sections": (Confirm(said, press, safe_next(request, fallback=back)),)}
-        )

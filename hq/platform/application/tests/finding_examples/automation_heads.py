@@ -7,7 +7,7 @@ from hq.domains.control_plane.playbook_models import AdoptedCatalog
 from hq.platform.core.testing import declare
 
 from ... import automation_adoption
-from ...automation_runs import APPLY
+from ...automation_runs import APPLY, REJECT
 from ..procedures import APP, AT_REVISION, catalog, manifest, reported
 from . import Example, Examples, Raised, answering, on
 
@@ -67,8 +67,8 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False, adopt
         return stack
 
     changes = (changed or machine != APP) and not outdated
-    step, press = ("Approve", APPLY) if changes else ("Adopt", automation_adoption.ADOPT)
-    raised = Raised(on("Restart a service", step), presses=(press,))
+    step, presses = ("Approve", (APPLY, REJECT)) if changes else ("Adopt", (automation_adoption.ADOPT,))
+    raised = Raised(on("Restart a service", step), presses=presses)
     return Example(given=given, raises=(raised,) if changes or adopts else ())
 
 

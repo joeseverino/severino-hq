@@ -315,8 +315,7 @@ def _filed(finding: Finding, steps: tuple[Step | Press, ...]) -> tuple[Step | Pr
 
 def _remedy(finding: Finding) -> Remedy | None:
     """How ``finding`` is settled: its own remedy, else its rule's; by the
-    command it names where that is another, so nothing beside that command
-    says HQ cannot."""
+    command it names where that is another."""
 
     rule = rules.rule_for(finding.rule)
     declared = finding.remedy or (rule.remedy if rule else None)
@@ -369,7 +368,7 @@ def _resolved(
     part: TopologyRecord | None = None,
 ) -> Finding:
     """What derivation adds to a detector's finding: every step
-    that settle it, its reason, the read that checks it again and
+    that settles it, the read that checks it again and
     the pages about its subject; its link, to its ``part`` where its subject
     runs that as a node of its own (a watched container on its machine)."""
 

@@ -480,7 +480,7 @@ RULES = (
         (Level(Tone.ATTENTION, "a note is past its date"),),
         _overdue,
         claim="Overdue",
-        remedy=Yours(Do("Finish the note.", label="Finish it"), "Only you write it."),
+        remedy=Yours(Do("Finish the note.", label="Finish it")),
     ),
 )
 ```

@@ -71,6 +71,7 @@ lazy from .resource_operations import declare_one, queue_carried
 lazy from .run_evidence import stated
 lazy from .run_outcome import HEARD_LATE
 lazy from .security import held_now
+lazy from .sequences import declared
 lazy from .site import site_url
 lazy from .work_runs import run_url, standing as run_standing
 
@@ -272,11 +273,12 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     succeeded with its playbook as adopted then: the release its approval
     named, and the adoption it named, which the release is queued within, by
     the playbook that adopts and before the reads that asks for; and what
-    that release starts (``after_apply``)."""
+    that release starts (``after_apply``). A preview of one starts its apply
+    where that waits for no one (``SequenceSpec.on_preview``)."""
 
     asked = run.input or {}
     if CHECK in asked:
-        return {}
+        return next((ran for spec in declared() if spec.on_preview and (ran := spec.on_preview(run))), {})
     if (manifest := manifest_of(asked)) is not None and releases_apps(manifest):
         return after_apply(run)
     named = handed(run)

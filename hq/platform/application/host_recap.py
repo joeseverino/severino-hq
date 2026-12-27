@@ -7,10 +7,10 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from os.path import commonpath
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired, TypedDict
 
 from django.utils.text import get_text_list
-from pydantic import TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from .labels import capfirst, dotted, say
 from .projection import read_once
@@ -49,6 +49,8 @@ class NamedChange(TypedDict):
 class _Naming(TypedDict):
     # Absent where the playbook compares nothing, empty where nothing it compares changes.
     changes: NotRequired[list[NamedChange]]
+    # What ``changes`` are all of, where every task that changed the host is that's; absent where another did.
+    only: NotRequired[Annotated[str, Field(min_length=1, max_length=60)]]
 
 
 _NAMING = TypeAdapter(_Naming)
@@ -205,6 +207,40 @@ def states_recap(run: OperationRequest) -> bool:
     """Whether ``run`` stated how it left any machine, changed or not."""
 
     return bool(_recaps(stated(run.result or {})))
+
+
+@dataclass(frozen=True, slots=True)
+class HostSaid:
+    """One machine's recap as facts to decide by, never as words: the commit
+    it had, how many tasks change it, each change its playbook names by its
+    name and what becomes of it, and what those are of where nothing else changes."""
+
+    revision: str
+    # None where the recap does not tell, as ``named`` is where HQ refuses its list.
+    changed: int | None
+    named: Mapping[str, str] | None
+    only: str
+
+
+def hosts_said(run: OperationRequest) -> dict[str, HostSaid]:
+    """What ``run`` said of each machine its recap tells of."""
+
+    return {
+        str(record.get("host") or ""): HostSaid(
+            str(record.get("revision") or ""),
+            _changed(record),
+            {each["name"]: each["change"] for each in named} if (named := _named(record)) is not None else None,
+            str(record.get("only") or "") if named is not None else "",
+        )
+        for record in _recaps(stated(run.result or {}))
+    }
+
+
+def only_moves(run: OperationRequest) -> str:
+    """What alone ``run`` changes, as each machine it changes says it; "" where one says none or another."""
+
+    said = {each.only for each in hosts_said(run).values() if each.changed != 0}
+    return said.pop() if len(said) == 1 else ""
 
 
 def changed_on(run: OperationRequest) -> dict[str, tuple[Line, ...]]:

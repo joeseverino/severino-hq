@@ -99,10 +99,7 @@ RULES: tuple[FindingRule, ...] = (
         "Ports open to the internet",
         (Level(Tone.SERIOUS, "a port answers from the internet"),),
         _PERIMETER_OPEN,
-        remedy=Yours(
-            Do("Close them in the machine's firewall.", label="Close ports"),
-            "HQ cannot change the firewall.",
-        ),
+        remedy=Yours(Do("Close them in the machine's firewall.", label="Close ports")),
     ),
     FindingRule(
         "perimeter-unchecked",
@@ -110,10 +107,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "HQ cannot test a machine for ports open to the internet"),),
         _PERIMETER_UNCHECKED,
         claim="Not tested for open ports",
-        remedy=Yours(
-            Do("Have the machine report its public addresses and ports.", label="Report addresses"),
-            "HQ cannot change what the machine reports.",
-        ),
+        remedy=Yours(Do("Have the machine report its public addresses and ports.", label="Report addresses")),
     ),
     FindingRule(
         "firewall-stopped",
@@ -128,6 +122,6 @@ RULES: tuple[FindingRule, ...] = (
         "No visitor counts",
         (Level(Tone.ATTENTION, "a name visitors reach has no visitor counts"),),
         _reached_but_unmeasured,
-        remedy=Yours(Do("Turn on analytics for the name.", label="Turn on analytics"), "HQ cannot turn analytics on."),
+        remedy=Yours(Do("Turn on analytics for the name.", label="Turn on analytics")),
     ),
 )

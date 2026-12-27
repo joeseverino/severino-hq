@@ -159,8 +159,11 @@ EXAMPLES = (
                                 label="Remove challenge records",
                             ),
                         ),
+                        # Managed, HQ deletes them itself.
+                        beside=("Manage in HQ",),
                     ),
                 ),
+                given=lambda: connection("cloudflare_api", "example-dns", manages=True),
             ),
         ),
         quiet=(records(SPF),),

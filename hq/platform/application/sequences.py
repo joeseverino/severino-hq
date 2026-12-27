@@ -25,7 +25,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
 from .labels import dotted
-from .record_errors import Refused
+from .record_errors import PolicyError, Refused
 from .sequence_steps import INSTANCE, OPEN, PERSON, Flow, Lines, Sequence, Step
 from .tone import Tone
 lazy from . import integration_specs
@@ -92,6 +92,10 @@ class Read:
     approval: str = ""
     # The run that failed here before one of another instance settled it, by id; "" for none.
     instead: str = ""
+    # The instance of another workflow its work is filed in, by name, whose row stands
+    # for this one's, or gives way to it where that work is this one's ``alone``; "" for none.
+    within: str = ""
+    alone: bool = False
 
     def __post_init__(self) -> None:
         if self.by and not _admitted(self.by):
@@ -233,7 +237,19 @@ class StepSpec[Subject]:
         mover = PERSON if yours else read.by or self.by
         retried = self.retried or standing.word == STALLED
         title = f"{self.title} on {self.on(subject)}" if self.on is not None else self.title
-        return Step(title, standing, read.parts, mover, until, read.held, retried, read.approval, read.instead)
+        return Step(
+            title,
+            standing,
+            read.parts,
+            mover,
+            until,
+            read.held,
+            retried,
+            read.approval,
+            read.instead,
+            read.within,
+            read.alone,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,6 +398,10 @@ class SequenceSpec[Subject]:
     explains: frozenset[str] = frozenset()
     # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
     once_ended: Callable[[WorkflowInstance], Press | None] | None = None
+    # The workflow the runs of its later steps are filed in, so it ends as one of those does; "" for none.
+    beside: str = ""
+    # What it has HQ queue as a preview of a head ends, where that waits for no one; {} for nothing.
+    on_preview: Callable[[OperationRequest], dict[str, Any]] | None = None
     # What an open instance is called once nothing HQ reads says its way but its own work; "" for as that work is.
     called: Callable[[WorkflowInstance], str] | None = None
     # Whether its subjects run on a clock of their own (a timer's unit), so one
@@ -810,6 +830,17 @@ class SequenceSpec[Subject]:
 
         reasons = {str(condition.get("reason", "")) for condition in holding(resource.conditions, DEGRADED)}
         return self.now().get(resource.key) if reasons and reasons <= self.explains else None
+
+
+def one_at_a_time(workflow: str, key: str) -> None:
+    """Refuse a change of what ``key`` names while another of
+    it is not over: each names what it replaces, which the one before has yet to settle."""
+
+    row, spec = open_rows().get(workflow, {}).get(key), named(workflow)
+    if row is not None and row.runs and spec is not None:
+        way = spec.live(row)
+        first = {"change": [way.about], "stands": [way.said], "workflow": [spec.url(row)]}
+        raise PolicyError("Another change of it is not over. Ask again once it is.", details=first)
 
 
 def _ids(holds: Holds) -> str:

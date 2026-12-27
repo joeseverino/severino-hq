@@ -632,9 +632,9 @@ It carries its help in two lists. `presses` are the registered capabilities the
 reader may run, each a canonical `ActionLink`, `held` where the call waits for
 an approval. `steps` are what a person does elsewhere, told apart by `kind`:
 `run`, a command the operator runs on their own machine; `do`, what to do in
-words. `no_help_reason` says why HQ offers no command, derived from how the
-finding is settled. A step is guidance, not a second executor; every mutation
-still names and enters a registered capability.
+words. `no_help_reason` says why HQ would refuse every press it offers now.
+A step is guidance, not a second executor; every mutation still names and
+enters a registered capability.
 
 MCP's `get_findings` leaves out what is reached by a web path, which an agent
 cannot follow, and tells the same actions as `calls` (its `schema_version` is

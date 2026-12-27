@@ -45,7 +45,7 @@ from .projection import projected, projection_scope, read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .records.fields import RecordId
-from .security import WEB_INTERFACE, Capability, Principal, internal_principal
+from .security import Capability, Principal, internal_principal
 lazy from . import agent_registry
 lazy from .app_release_runs import pulls
 lazy from .approval_review import SUMMARY
@@ -69,7 +69,7 @@ lazy from .playbook_about import access_words, terms
 lazy from .playbook_reach import reachable
 lazy from .resource_operations import acting_for
 lazy from .run_evidence import wording
-lazy from .security import held_now
+lazy from .security import consenter, held_now
 lazy from .tone import Phrase, Tone
 lazy from .ui import counted, ended
 
@@ -734,17 +734,10 @@ def adopts_said(bound: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
     return ((ADOPTION, Answer(lead, each=tuple(map(Quoted, widens or titles)))),)
 
 
-def _consenter(acting: Principal) -> Principal:
-    """The person whose decision ``acting`` runs by: who approved it, which
-    is done only at a person's own interfaces, else whoever asked."""
-
-    return Principal(acting.approved_by, WEB_INTERFACE, acting.capabilities) if acting.approval else acting
-
-
 def may_adopt(acting: Principal) -> None:
     """Refuse an approval that adopts, unless the person who gives it may adopt."""
 
-    permit(command_spec(ADOPT), _consenter(acting))
+    permit(command_spec(ADOPT), consenter(acting))
 
 
 def adopt_approved(run: OperationRequest, named: Mapping[str, Any], *, first: Callable[[], None]) -> str:
@@ -754,7 +747,7 @@ def adopt_approved(run: OperationRequest, named: Mapping[str, Any], *, first: Ca
     catalog than it named."""
 
     acting = acting_for(run)
-    person = held_now(_consenter(acting))
+    person = held_now(consenter(acting))
     permit(command_spec(ADOPT), person)
     found = adopting(str(run.input["parameters"]["revision"]))
     if found is None or any(found.bound[each] != named[each] for each in ("proposal", "digest")):

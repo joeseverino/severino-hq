@@ -205,7 +205,7 @@ class GuardedKindTests(TestCase):
             "Example accounts",
             (Level(Tone.ATTENTION, "an account is closed"),),
             lambda _estate: (Finding(claim="Closed", about=about),),
-            remedy=Yours(Do("Reopen it.", label="Reopen"), "Only you know."),
+            remedy=Yours(Do("Reopen it.", label="Reopen")),
         )
 
         def told(principal: Principal) -> tuple[Finding, ...]:

@@ -262,6 +262,28 @@ FIREWALL: dict[str, Any] = {
         _way("travel", "out", "tailnet", "internet", why="A laptop on hotel Wi-Fi goes online from here."),
     ],
 }
+
+
+def _names() -> list[dict[str, Any]]:
+    """What the list gives a name to: what its paths lead between, each app by
+    its port, and one that only asks. Only what comes from elsewhere is never opened."""
+
+    ports = {container: port for container, port, _image in CONTAINERS}
+    ends = {end["name"]: end for path in FIREWALL["paths"] for end in (path["source"], path["target"])}
+    ends["apps"] = {"name": "apps", "said": "every app", "app": False}
+    asks = {"tailnet", "house", "edge", "nas", "hq-web", "apps"}
+    return [
+        {
+            **end,
+            "asks": end["app"] or name in asks,
+            "opens": name not in ("tailnet", "apps"),
+            "ports": [ports[name]] if name in ports else [8000] if name == "hq-web" else [],
+        }
+        for name, end in sorted(ends.items())
+    ]
+
+
+FIREWALL["names"] = _names()
 EDGE_CONTAINERS = (
     (EDGE_CONTAINER, (EDGE_PORT,), "louislam/uptime-kuma:1.23.16"),
     (EDGE_PROXY, (80, 443), "caddy:2.8.4"),

@@ -243,9 +243,6 @@ RULES: tuple[FindingRule, ...] = (
         "Pocket ID changed from what HQ read before",
         (Level(Tone.SERIOUS, "HQ read it right in Pocket ID before and reads it wrong now"),),
         _pocket_id_drifted,
-        remedy=Yours(
-            Do("Set it in Pocket ID as the steps say.", label="Set in Pocket ID"),
-            "HQ only reads Pocket ID's clients and policies, and never writes them.",
-        ),
+        remedy=Yours(Do("Set it in Pocket ID as the steps say.", label="Set in Pocket ID")),
     ),
 )

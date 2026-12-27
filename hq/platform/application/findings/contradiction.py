@@ -415,10 +415,7 @@ WIRING_INCOMPLETE = FindingRule(
     "Service not fully set up",
     (Level(Tone.ATTENTION, "a service's records disagree about how it is reached"),),
     _wiring_incomplete,
-    remedy=Yours(
-        Do("Change the service's records on its page so they agree.", label="Align records"),
-        "HQ cannot tell which of the records is meant.",
-    ),
+    remedy=Yours(Do("Change the service's records on its page so they agree.", label="Align records")),
     unserved_names=True,
 )
 RULES: tuple[FindingRule, ...] = (
@@ -432,8 +429,7 @@ RULES: tuple[FindingRule, ...] = (
             "infrastructure.resource.reconcile",
             intent="Reinstall certificate",
             otherwise=Yours(
-                Do("Install HQ's certificate again, or point the site at it.", label="Reinstall certificate"),
-                "HQ cannot tell why the site serves another certificate.",
+                Do("Install HQ's certificate again, or point the site at it.", label="Reinstall certificate")
             ),
         ),
     ),
@@ -445,11 +441,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         claim="Leads nowhere",
         remedy=Yours(
-            Do(
-                "Remove the public record, or add the proxy route that serves the name.",
-                label="Remove public record",
-            ),
-            "HQ cannot tell whether the name should still exist.",
+            Do("Remove the public record, or add the proxy route that serves the name.", label="Remove public record")
         ),
         unserved_names=True,
     ),
@@ -463,8 +455,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Start the container the route leads to, or point the route at what replaced it.",
                 label="Start container",
-            ),
-            "HQ reads where the route leads, not where it should.",
+            )
         ),
         tools=("portainer",),
     ),
@@ -485,10 +476,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "a name's internal and public records point at different machines"),),
         _split_horizon,
         gathered=True,
-        remedy=Yours(
-            Do("Point the internal and public records at the same machine.", label="Align records"),
-            "HQ cannot tell which one is right.",
-        ),
+        remedy=Yours(Do("Point the internal and public records at the same machine.", label="Align records")),
         unserved_names=True,
     ),
     FindingRule(
@@ -498,11 +486,7 @@ RULES: tuple[FindingRule, ...] = (
         _unfronted_ports,
         gathered=True,
         remedy=Yours(
-            Do(
-                "Bind the published ports to 127.0.0.1, or put a proxy route in front of them.",
-                label="Bind ports",
-            ),
-            "HQ cannot tell whether the port is meant to be public.",
+            Do("Bind the published ports to 127.0.0.1, or put a proxy route in front of them.", label="Bind ports")
         ),
         tools=("portainer",),
     ),

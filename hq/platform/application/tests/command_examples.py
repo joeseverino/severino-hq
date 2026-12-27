@@ -40,7 +40,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate import site_steps
-from hq.platform.core.example_estate.names import EDGE
+from hq.platform.core.example_estate.names import EDGE, FIREWALL, MACHINE
 from hq.platform.core.models import AgentIdentity, UpstreamReading
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
@@ -51,8 +51,9 @@ from ..automation_heads import HEAD as HEAD_WAY
 from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
 from ..command_testing import ALREADY, MISSING, Broke, CommandExample
+from ..firewall_change import REMOVE as REMOVE_PATH, SET as SET_PATH
 from ..github_estate_testing import check_runs
-from ..infrastructure import AUTHORED_KINDS, DECLARABLE
+from ..infrastructure import DECLARABLE
 from ..inventory_testing import store
 from ..report_testing import certificate_served
 from ..resource_operations import ACTION_CAPABILITY
@@ -86,7 +87,7 @@ DNS = {
 MOVED = {**DNS, "content": "192.0.2.20"}
 # Changed from its own page alone, and written by its source alone.
 WITHHELD = next(kind for kind, provider in PROVIDERS.items() if provider.withheld)
-SOURCED = next(kind for kind in DECLARABLE if kind not in AUTHORED_KINDS)
+SOURCED = next(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is not None)
 
 public_dns = partial(override_settings, SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
 
@@ -436,6 +437,24 @@ def caddyfile_waits() -> dict[str, str]:
     return {"server": EDGE, "caddyfile": site_steps.CADDYFILE}
 
 
+def firewall_listed() -> dict[str, Any]:
+    """A machine whose firewall's paths a repository lists, one as it stands."""
+
+    managing_everything()
+    declare("example-host", "machine", {"name": MACHINE, "addresses": ["192.0.2.10"]})
+    github(firewalls=[FIREWALL])
+    path = next(each for each in FIREWALL["paths"] if not each["fixed"])
+    said = {"source": path["source"]["name"], "target": path["target"]["name"], "reason": path["reason"]}
+    return {"server": MACHINE, "name": path["name"], "protocols": path["protocols"], **said}
+
+
+def path_listed() -> dict[str, str]:
+    """That path alone, by what names it."""
+
+    said = firewall_listed()
+    return {"server": said["server"], "name": said["name"]}
+
+
 def update_open(**changed: Any) -> dict[str, Any]:
     """The open pull request of an app's update, by the fields that name it."""
 
@@ -676,6 +695,13 @@ EXAMPLES = (
         breaks={},
     ),
     CommandExample(command=REMOVE, kept=site_served, breaks={}),
+    CommandExample(command=SET_PATH, kept=firewall_listed, payload={"ports": [2284]}, breaks={}),
+    CommandExample(
+        command=REMOVE_PATH,
+        kept=path_listed,
+        breaks={},
+        never=({"server": MACHINE, "name": "web"},),
+    ),
     CommandExample(command=LOAD, kept=site_server, breaks={MISSING: gone(Project)}),
     CommandExample(command=APPROVE, kept=caddyfile_waits, breaks={MISSING: gone(OperationRequest)}),
     CommandExample(

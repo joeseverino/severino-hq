@@ -39,7 +39,7 @@ from .labels import Listed, as_opening, dotted, say
 from .projection import projected, projection_scope
 from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
-from .sequences import SequenceSpec, named
+from .sequences import SequenceSpec, declared, named
 from .tone import Phrase, words_and_tone
 lazy from .agent_access import client_names
 lazy from .approval_review import change_said
@@ -80,6 +80,8 @@ class Said(_Stored):
     held: str = ""
     approval: str = ""
     instead: str = ""
+    within: str = ""
+    alone: bool = False
     decided_by: str = ""
     parts: tuple[Said, ...] = ()
 
@@ -102,6 +104,8 @@ class Said(_Stored):
             held=step.held,
             approval=step.approval,
             instead=step.instead,
+            within=step.within,
+            alone=step.alone,
             decided_by=said.by,
             parts=tuple(map(cls.of, step.parts)),
         )
@@ -128,6 +132,8 @@ class Said(_Stored):
             held=self.held,
             approval=self.approval,
             instead=self.instead,
+            within=self.within,
+            alone=self.alone,
         )
 
 
@@ -142,6 +148,8 @@ class Move(_Stored):
     pin: str = ""
     url: str = ""
     settings: bool = False
+    # Whether it is a field of the thing the title names, which is then always said.
+    field: bool = False
 
     @property
     def said(self) -> str:
@@ -618,7 +626,8 @@ def work_ended(row: WorkflowInstance, steps: tuple[Step, ...]) -> datetime | Non
 def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
     """End each open instance whose own steps ended, or whose failure is
     behind it (``_passed``), or only those of the workflow ``work`` is filed
-    in, keeping its title and its steps as they are said now: called where such a
+    in, or whose runs another's later steps are (``SequenceSpec.beside``),
+    keeping its title and its steps as they are said now: called where such a
     fact arrives, never by a read. What was done ends first, since another's
     failure may be behind it, and only a row still open is written."""
 
@@ -626,7 +635,8 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
     if work is not None:
         if work.instance is None:
             return
-        waiting = waiting.filter(workflow=work.instance.workflow)
+        ended = work.instance.workflow
+        waiting = waiting.filter(workflow__in=[ended, *(each.name for each in declared() if each.beside == ended)])
     with projection_scope(apart=True):
         stood = [
             (row, spec, spec.live(row)) for row in waiting if (spec := named(row.workflow)) and not _waited_on(row)

@@ -133,11 +133,7 @@ RULES: tuple[FindingRule, ...] = (
         _check_failed,
         claim="Went live with a check failed",
         remedy=Yours(
-            Do(
-                "Read the failed check in the Deploy run's log on GitHub, then fix it.",
-                label="Read deploy log",
-            ),
-            "HQ reads that a check failed, not which.",
+            Do("Read the failed check in the Deploy run's log on GitHub, then fix it.", label="Read deploy log")
         ),
         clears="a release goes live with every check passing",
         domain="hq.self",
@@ -149,10 +145,7 @@ RULES: tuple[FindingRule, ...] = (
         "Server errors since a release",
         (Level(Tone.ATTENTION, "a page answered with a server error since the release production runs went live"),),
         _server_errors,
-        remedy=Yours(
-            Do("Read each error's traceback in Errors, then fix its cause.", label="Read tracebacks"),
-            "HQ records each error, not its cause.",
-        ),
+        remedy=Yours(Do("Read each error's traceback in Errors, then fix its cause.", label="Read tracebacks")),
         clears="a release goes live and no page has answered with a server error since",
         domain="hq.errors",
         gathered=True,
@@ -171,11 +164,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         _pages_heavier,
         remedy=Yours(
-            Do(
-                "Open the release's heavier pages, then cut their new queries or bytes.",
-                label="Open heavier pages",
-            ),
-            "HQ measures what a page cost, not which change made it cost more.",
+            Do("Open the release's heavier pages, then cut their new queries or bytes.", label="Open heavier pages")
         ),
         clears=(
             f"no page in the live release's rehearsal makes more queries or draws over {release_measures.GROWTH} "

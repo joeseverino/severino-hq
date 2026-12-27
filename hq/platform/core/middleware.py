@@ -203,6 +203,7 @@ class RequestContextMiddleware:
                         "status": response.status_code,
                         "duration_ms": duration_ms,
                         **(_derived(derived) if slow else {}),
+                        **({"own_visit": True} if derived_flight.behind() else {}),
                     },
                 )
             return response

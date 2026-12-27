@@ -190,15 +190,14 @@ How a finding is settled is its rule's `remedy`, one of a closed set
 `Plays`, the adopted playbook that lists the rule among those it `fixes`;
 `Outside`, a step done on a page outside HQ, which it links as the finding's
 primary; `Yours`, a judgment HQ cannot make. A finding that names a command
-itself (a `Press`) is settled as `Runs`. Only `Outside` and `Yours` hold a
-reason, so a rule HQ settles has nowhere to say it cannot: resolution
+itself (a `Press`) is settled as `Runs`. Resolution
 (`findings.derived._resolved`) gives a `Runs` or `Plays` finding its press,
 refused with why where it cannot run now (held by a run, refused by its
 record, no playbook adopted on that machine). What is derived and stored holds
 presses; `offered_finding` asks `action_links.offer` of each for the reader
 being answered, on a page, the queue, the API and MCP alike. One who may not
 run it is told an operator can, and is never handed the call.
-`no_help_reason` is derived from the remedy and that refusal; `check` is the
+`no_help_reason` is that refusal, while every press has one; `check` is the
 link that reads it again. A group of findings keeps one press where their
 rule `Plays` the same playbook on each machine, one run over all of them. An extension's finding
 with no step, remedy, page, reason or held decision is refused when its source
@@ -471,7 +470,8 @@ Each name and variant has one entry: its key is the derivation's name and what
 every table in `reads` (and the compared answers it is keyed on, below), and
 stands while that stamp is the current one. It is also stamped with the sum of
 every table's revision, which orders snapshots, since every counted write moves
-it up, and with the revisions of the tables that decide who may read what. The
+it up, and with a digest of what the tables that decide who may read what say
+([below](#served-while-refreshed)). The
 key sits behind the cache's
 `KEY_PREFIX`, the identity of the running code
 (`hq.platform.application.code_identity`): a digest of the interpreter, the
@@ -680,14 +680,26 @@ and only when all of these hold:
 - the keeper runs, its first pass has ended, and it remembers the question;
 - the answer was stamped after the keeper started and after the reader's own
   last write, so the request after a person's own press always derives;
-- no table that decides who may read what (accounts, groups, sessions, roles,
-  linked sign-ins, the agents' pause, grants and devices, capability rules) was
-  written since, so a sign-out, a revocation or a role change is never answered
-  from before it;
+- no row that decides who may read what (accounts, groups, roles, linked
+  sign-ins, the agents' pause, grants and devices, capability rules) says
+  anything else since, so a revocation or a role change is never answered from
+  before it;
 - the keeper has not finished a pass past what the request read, and its pass
   is still moving on: it began a question within its longest settling wait,
   plus the longest it gives way between questions, plus the longest a thread
   waits for another's answer. A stuck keeper holds no page to an old answer.
+
+Those rows are compared by a digest of every field but four: an account's last
+sign-in, when a role was last resolved, and when an agent and its device were
+last seen. A sign-in, a renewal or an agent's call writes one again while what
+its row grants stays the same. No answer is derived from one. Only the role's
+bears on what a reader may read, by whether a token's groups are newer than the
+role HQ keeps, and that is settled as the token is let in. The digest is
+kept in the process by each table's count, so a request reads again only the
+tables written since, then the counts once more: where they moved meanwhile,
+or in a transaction whose rows may yet roll back, the answer is derived.
+Sessions are not among the rows, since each request's own is read before it
+asks anything, and an ended one is answered signed out.
 
 The pass gives way to every request in flight, until its answer is made and
 never while its body streams: before each question it waits for those in
@@ -1989,6 +2001,20 @@ transaction, so whichever commits first refuses the other. A person may still ru
 the playbook itself at that commit. The note on an agent's own held request is
 told to that agent alone, so the way then says only who.
 
+A preview is applied with no press of its own only for one path of a machine's
+firewall changed in HQ (`firewall.path.set`, `firewall.path.remove`). The
+controller commits that path's lines alone and refuses a path that is no longer
+what the asker saw. The preview of that head then has to say this change and
+nothing more (`firewall_setup.waits_because`): a person pressed or approved it,
+every machine is told of, only this one changes and only by this path, the
+machines' commit differs from the head's in that one list, and the list is as
+the change left it. What HQ cannot tell waits, with the reason on the change's
+Approve step. The apply is the save's next step, so an agent's change takes one
+approval and runs while its approver may still run the playbook
+(`security.consenter`). A workflow asks for this by what it declares
+(`SequenceSpec.on_preview`), and one whose steps run on another's instance names
+it (`SequenceSpec.beside`), so the two are one row and end together.
+
 The press approves the release of the commit's apps too, where the playbook sets
 up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file
 in the folder of an app its repository holds) and the commit is of a repository that holds apps and some machine has one to release, or one HQ
@@ -2832,6 +2858,11 @@ an apply is approved on the first few, then a count of the rest
 (`playbook_about.run_preview`). They are escaped text. Their bounds are
 those of all a run states: 500 characters a text, past which the machine's
 whole recap is left out, and 65,536 bytes together, past which every reading is.
+
+It may also carry `only`, the one part of the setup every changed task on that
+machine belongs to (`Firewall`), left out where nothing changed or the changed
+tasks belong to several. Where each machine that changes says the same one, the
+head's row is titled by it (`host_recap.only_moves`).
 
 A journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported

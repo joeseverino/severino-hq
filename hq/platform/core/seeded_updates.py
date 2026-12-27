@@ -15,7 +15,7 @@ lazy from hq.platform.application.derivation_testing import frozen
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import example_estate
-lazy from hq.platform.core.example_estate import fix_steps, site_steps, update_steps
+lazy from hq.platform.core.example_estate import firewall_steps, fix_steps, site_steps, update_steps
 
 
 def approved(ended: str, *, paired: bool = False, built: bool = False) -> Callable[[Any], None]:
@@ -168,6 +168,12 @@ def site_left(at: str) -> Callable[[Any], None]:
             steps(owner, at, passes=clock.shift)
 
     return seed
+
+
+def path_changed(at: str) -> Callable[[Any], None]:
+    """A path of the machine's firewall changed (``firewall_steps.changed``), left as ``at`` says."""
+
+    return lambda owner: firewall_steps.changed(owner, at)
 
 
 def conflicted(owner: AbstractBaseUser) -> None:

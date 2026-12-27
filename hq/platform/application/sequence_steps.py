@@ -56,6 +56,10 @@ class Step:
     approval: str = ""
     # The run that failed here before one of another instance settled it, by id; "" for none.
     instead: str = ""
+    # The instance of another workflow its work is filed in, by name, whose row stands
+    # for this one's, or gives way to it where that work is this one's ``alone``; "" for none.
+    within: str = ""
+    alone: bool = False
     # Its runs that failed before the one it stands on, newest first, by id.
     failures: tuple[str, ...] = ()
 

@@ -448,6 +448,15 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         swept="hq.platform.application.site_publish:folders_moved",
     ),
     DomainDescriptor(
+        id="hq.firewalls",
+        label="Firewalls",
+        description="Who may open what on a machine, one path at a time, in the list its repository keeps.",
+        integration=PluginIntegration(
+            capabilities=_provider("hq.platform.application.firewall_change:capabilities"),
+            sequences=_provider("hq.platform.application.firewall_flow:sequences"),
+        ),
+    ),
+    DomainDescriptor(
         id="hq.estate",
         label="Estate",
         description="Machines, services, domains, renewals and connections, counted as one estate.",

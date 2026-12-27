@@ -149,10 +149,7 @@ def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
 
 
 # A scheduled restart happens on its own, so nothing offers to schedule another.
-_ON_ITS_OWN = Yours(
-    Do("Nothing, unless the restart is not wanted: then cancel it.", label="Cancel restart"),
-    "It restarts on its own at the time scheduled.",
-)
+_ON_ITS_OWN = Yours(Do("Nothing, unless the restart is not wanted: then cancel it.", label="Cancel restart"))
 
 
 # A machine that waits on a restart, or has one scheduled, when it was read.
@@ -488,10 +485,9 @@ def _sees(reader: Principal, node_id: str) -> bool:
     return node is not None and (gate := read_gate(told, node)) is not None and reader.permits(*gate)
 
 
-# Why HQ checks a restart, and what the person does while that is under way, once one failed, or once asked.
-_WHY = "A restart takes down everything on the machine, so HQ checks it before and after."
-_UNDER_WAY = Yours(UNLESS_STALLED, _WHY)
-_FAILED = Yours(Do("Read what its check said, then run the check again.", label="Refresh"), _WHY)
+# What the person does while a restart's check is under way, and once one failed.
+_UNDER_WAY = Yours(UNLESS_STALLED)
+_FAILED = Yours(Do("Read what its check said, then run the check again.", label="Refresh"))
 
 
 def _pending(estate: FindingEstate) -> tuple[Finding, ...]:

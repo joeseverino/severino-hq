@@ -264,12 +264,16 @@ class Zone:
         return entity_link("zone", self.zone).url
 
     @property
-    def adopt(self) -> PageAction | None:
-        """The press that manages it in HQ, while it can be and its reader may."""
+    def adopts(self) -> tuple[Press, ...]:
+        """The press that manages it in HQ, while it can be."""
 
-        if not self.adopt_token:
-            return None
-        return PageAction.of(Press(ADOPT_ZONE, self.zone, sends={"token": self.adopt_token}), primary=True)
+        return (Press(ADOPT_ZONE, self.zone, sends={"token": self.adopt_token}),) if self.adopt_token else ()
+
+    @property
+    def adopt(self) -> PageAction | None:
+        """That press, for a reader who may make it."""
+
+        return PageAction.of(self.adopts[0], primary=True) if self.adopts else None
 
     @property
     def adoptable(self) -> tuple[ZoneRecord, ...]:

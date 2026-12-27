@@ -97,6 +97,7 @@ class LineFormatter(logging.Formatter):
         "ran",
         "awaited",
         "refreshing",
+        "own_visit",
         "audit",
         "sweep",
     )

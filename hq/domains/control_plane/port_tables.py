@@ -2,18 +2,31 @@
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
+from hq.platform.application.action_links import Press
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, container_link, entity_link
 from hq.platform.application.figured import Figure
+from hq.platform.application.firewall_change import ADD, SET
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.locate import machines_index
-from hq.platform.application.machine_ports import PortState, applied, firewall_of, of_container, ports_and_ways_out
+from hq.platform.application.machine_ports import (
+    PortState,
+    applied,
+    firewall_of,
+    listed_as,
+    of_container,
+    ports_and_ways_out,
+)
 from hq.platform.application.page_body import Section
+from hq.platform.application.pages import PageAction
 from hq.platform.application.policy_links import PolicyNames, names_said
 from hq.platform.application.quoted import Quoted
+from hq.platform.application.records.commands import EDIT
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Row, Said
 from hq.platform.application.tone import Tone
+lazy from hq.domains.control_plane.observations.firewall import FirewallList
 lazy from hq.platform.application.answers.machine import FirewallPathPart, PathEndPart, PortPart
 lazy from hq.platform.application.machines import Machine
 
@@ -55,15 +68,40 @@ def _together(said: Iterable[Said]) -> Said:
 def _why(paths: Iterable[FirewallPathPart]) -> tuple[Below, ...]:
     """Each path by its name, with its reason and whether HQ needs it."""
 
+    needed = Cell("HQ needs this", muted=True)
     lines = tuple(
         Cell(
             Code(path["name"]),
             readout=True,
-            parts=Listed(Cell(Quoted(path["reason"])), Cell("HQ needs this", muted=True) if path["fixed"] else None),
+            parts=Listed(Listed(Cell(Quoted(path["reason"])), needed if path["fixed"] else None, join="spaced")),
         )
         for path in paths
     )
     return (Below("", lines),) if lines else ()
+
+
+def _row(
+    machine: str, columns: Iterable[Field[Any]], thing: Any, paths: Iterable[FirewallPathPart], folded: str = ""
+) -> Row:
+    return Row(tuple(column.cell(thing) for column in columns), folded=folded, actions=_edits(machine, paths))
+
+
+def _edits(machine: str, paths: Iterable[FirewallPathPart]) -> tuple[PageAction, ...]:
+    """The way to change each path HQ does not need, by its name where the row has several."""
+
+    free = [path["name"] for path in paths if not path["fixed"]]
+    presses = (
+        Press(SET, {"server": machine, "name": name}, intent=f"{EDIT} {name}" if free[1:] else "") for name in free
+    )
+    return tuple(each for each in map(PageAction.of, presses) if each is not None)
+
+
+def _add(machine: str, held: FirewallList | None, app: str = "") -> PageAction | None:
+    """The press that adds a path to a list HQ can read, to ``app`` where one is named."""
+
+    if held is None or held["fault"]:
+        return None
+    return PageAction.of(Press(SET, {"server": machine}, {"target": app} if app else {}, variant=ADD))
 
 
 def _over(protocols: list[str]) -> Said:
@@ -108,16 +146,12 @@ def _columns(ends: _Ends, machine: Machine, *, listed: bool, app: bool = False) 
     )
 
 
-def _ports_table(columns: tuple[Field[PortPart], ...], ports: Sequence[PortPart]) -> DataTable:
+def _ports_table(machine: str, columns: tuple[Field[PortPart], ...], ports: Sequence[PortPart]) -> DataTable:
     """Each port, those the firewall refuses and those nothing outside the
     machine reaches each folded away under what they are."""
 
     def rows(states: set[PortState], folded: str = "") -> tuple[Row, ...]:
-        return tuple(
-            Row(tuple(column.cell(port) for column in columns), folded=folded)
-            for port in ports
-            if port["state"] in states
-        )
+        return tuple(_row(machine, columns, port, port["paths"], folded) for port in ports if port["state"] in states)
 
     # A port the tailnet opens for nothing stays in sight, though no fold's heading says it.
     first = rows({PortState.OPEN, PortState.FIREWALL_REFUSES})
@@ -140,34 +174,27 @@ def _paths_table(label: str, ends: _Ends, paths: Sequence[FirewallPathPart], *, 
     def leading(end: PathEndPart, path: FirewallPathPart) -> Cell:
         return replace(Cell.saying(ends.of(end)), below=_why((path,)))
 
-    return DataTable.of(
-        label,
-        (
-            *(
-                (
-                    Field[FirewallPathPart](
-                        "From", kind="identifier", value=lambda path: leading(path["source"], path)
-                    ),
-                    Field[FirewallPathPart]("To", css="key-col", value=lambda path: ends.of(path["target"])),
-                )
-                if whose
-                else (
-                    Field[FirewallPathPart]("To", kind="identifier", value=lambda path: leading(path["target"], path)),
-                )
-            ),
-            Field[FirewallPathPart](
-                "Port",
-                kind="identifier",
-                css="key-col",
-                value=lambda path: Listed(
-                    Listed(*map(str, path["ports"])) if path["ports"] else "Any",
-                    _over(path["protocols"]),
-                    join="spaced",
-                ),
+    columns = (
+        *(
+            (
+                Field[FirewallPathPart]("From", kind="identifier", value=lambda path: leading(path["source"], path)),
+                Field[FirewallPathPart]("To", css="key-col", value=lambda path: ends.of(path["target"])),
+            )
+            if whose
+            else (Field[FirewallPathPart]("To", kind="identifier", value=lambda path: leading(path["target"], path)),)
+        ),
+        Field[FirewallPathPart](
+            "Port",
+            kind="identifier",
+            css="key-col",
+            value=lambda path: Listed(
+                Listed(*map(str, path["ports"])) if path["ports"] else "Any",
+                _over(path["protocols"]),
+                join="spaced",
             ),
         ),
-        paths,
     )
+    return DataTable(label, columns, tuple(_row(ends.machine, columns, path, (path,)) for path in paths))
 
 
 def machine_ports(machine: Machine) -> tuple[Section, ...]:
@@ -177,13 +204,14 @@ def machine_ports(machine: Machine) -> tuple[Section, ...]:
     fault = held["fault"] if held is not None else ""
     listed = held is not None and not fault
     unread = replace(Cell.toned("Its list in git cannot be read", Tone.ATTENTION), parts=Listed(Cell(Quoted(fault))))
-    table = _ports_table(_columns(ends, machine, listed=listed), ports)
+    table = _ports_table(machine.name, _columns(ends, machine, listed=listed), ports)
     return (
         Section(
             "Firewall" if held is not None else "Ports",
             (unread, table) if fault else table,
             id="ports",
             aside=applied(machine.name) if listed else None,
+            presses=(_add(machine.name, held),),
         ),
         Section("Going out", _paths_table("Going out", ends, ways_out, whose=True), folded=True),
     )
@@ -195,6 +223,10 @@ def container_ports(machine: Machine, name: str) -> tuple[Section, ...]:
     ends, (ports, ways_out), held = _Ends(machine), of_container(machine, name), firewall_of(machine.name)
     columns = _columns(ends, machine, listed=held is not None and not held["fault"], app=True)
     return (
-        Section("Ports", DataTable.of("Ports", columns, ports)),
+        Section(
+            "Ports",
+            DataTable("Ports", columns, tuple(_row(machine.name, columns, port, port["paths"]) for port in ports)),
+            presses=(_add(machine.name, held, listed_as(machine, name)),),
+        ),
         Section("May open", _paths_table("May open", ends, ways_out, whose=False)),
     )

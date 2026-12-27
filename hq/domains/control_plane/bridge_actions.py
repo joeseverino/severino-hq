@@ -30,6 +30,7 @@ from hq.domains.control_plane.models import InboundSource, ManagedResource, Oper
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
+from hq.domains.control_plane.provider_adapters.github import SaveInput
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
 from hq.platform.application import refused_reports
@@ -433,9 +434,9 @@ class Pending(TypedDict, total=False):
     resource: Resource
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
-    input: Annotated[RunInput | LoginsInput | RoutesInput | PublishInput, POINTER]
-    """What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other
-    work carries none.
+    input: Annotated[RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput, POINTER]
+    """What a claimed run, try of the logins, approval of routes, publish of a route or save of a firewall's path
+    binds to; a claim of any other work carries none.
     """
 
 

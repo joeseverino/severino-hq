@@ -109,17 +109,16 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
 
 
 def _changes(held: Carried) -> tuple[EntityLink | str, ...]:
-    """Each version it moves, linked to the release it moves to and named
-    where it moves several, as its title names one."""
+    """Each version it moves, linked to the release it moves to, and named
+    where it moves several, as its title names one, or where it is a field of that."""
 
-    named = len(held.moves) > 1
-    return tuple(
-        declared_link(f"{each.what} {each.versions}" if named else each.versions, each.url)
-        if each.url
-        else each.versions
+    several = len(held.moves) > 1
+    said = (
+        (f"{each.what} {each.versions}" if several or each.field else each.versions, each.url)
         for each in held.moves
         if each.versions
     )
+    return tuple(declared_link(words, url) if url else words for words, url in said)
 
 
 def _acts_on(held: Carried, row: WorkflowInstance | None) -> tuple[EntityLink, ...]:

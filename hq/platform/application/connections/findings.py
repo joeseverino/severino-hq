@@ -172,10 +172,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         _connection_not_answering,
         gathered=True,
-        remedy=Yours(
-            Do("Open the connection and fix what its error says.", label="Fix connection"),
-            "HQ cannot change its credential store or your network.",
-        ),
+        remedy=Yours(Do("Open the connection and fix what its error says.", label="Fix connection")),
         follows=(Follows(LOST, lost_with, quiet=True), Follows(LOGIN_REFUSED, refused_there, quiet=True)),
     ),
     FindingRule(
@@ -183,9 +180,6 @@ RULES: tuple[FindingRule, ...] = (
         "Certificate not checked",
         (_UNSEEN, _STILL_SERVED),
         _unreachable_consumer,
-        remedy=Yours(
-            Do("Settle what stops its server, then apply HQ's config again.", label="Fix server"),
-            "HQ places and checks it only through its server.",
-        ),
+        remedy=Yours(Do("Settle what stops its server, then apply HQ's config again.", label="Fix server")),
     ),
 )

@@ -552,6 +552,9 @@ class OperationRequest(TimestampedModel):
         # A server brought to its Caddy files in git, one site's line put or
         # removed first where it was asked (``provider_adapters.caddy``).
         PUBLISH = "publish", "Publish"
+        # One path of a server's firewall changed in the list git keeps, merged
+        # by the controller through HQ's GitHub App (``provider_adapters.github``).
+        SAVE = "save", "Change"
 
     # Declared above the model so a rule in ``Meta`` can name its values.
     State = OperationState

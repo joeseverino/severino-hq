@@ -441,6 +441,13 @@ def person_of(principal: Principal) -> User | None:
     return signed_in_as(principal.person_key)
 
 
+def consenter(acting: Principal) -> Principal:
+    """The person whose decision ``acting`` runs by: who approved it, which
+    is done only at a person's own interfaces, else whoever asked."""
+
+    return Principal(acting.approved_by, WEB_INTERFACE, acting.capabilities) if acting.approval else acting
+
+
 def held_now(principal: Principal) -> Principal:
     """``principal`` holding what its person's role grants now, or for an
     agent no person signed in, its approver's: a step HQ takes later in its

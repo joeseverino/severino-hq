@@ -404,10 +404,7 @@ POSTURE_STANDARD = Standard(
     checks=STANDARD,
     subjects=_hq,
     raises=Per.CHECK,
-    remedy=Yours(
-        Do("Meet the check, or turn Advanced HQ posture off.", label="Meet the check"),
-        "HQ does not change these settings.",
-    ),
+    remedy=Yours(Do("Meet the check, or turn Advanced HQ posture off.", label="Meet the check")),
     primary=_connections,
 )
 RULES = (POSTURE_STANDARD.rule(read_through="connections"),)

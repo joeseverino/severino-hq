@@ -96,11 +96,7 @@ RULES: tuple[FindingRule, ...] = (
         _sources_disabled,
         gathered=True,
         remedy=Yours(
-            Do(
-                "Convert the source to the release's format and enable it again, or delete it.",
-                label="Convert source",
-            ),
-            "Whether to turn the source back on is yours to judge.",
+            Do("Convert the source to the release's format and enable it again, or delete it.", label="Convert source")
         ),
     ),
     FindingRule(

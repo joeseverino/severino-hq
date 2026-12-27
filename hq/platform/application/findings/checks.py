@@ -16,7 +16,7 @@ from ..url_query import with_query
 from .derived import raised_findings
 from .model import FindingRule
 from .rules import finding_rules, stood_for
-from .steps import Plays, Remedy, Runs
+from .steps import Remedy, Runs
 lazy from ..capabilities import capability_words
 lazy from ..domains import host_domains
 lazy from ..page_reads import here
@@ -60,13 +60,11 @@ def _stands_in_for(rule: FindingRule) -> str:
 
 
 def _to_resolve(remedy: Remedy) -> Cell:
-    """What settles a rule's findings: the command HQ runs, by its words;
-    else its step, with why it is a person's where it is."""
+    """What settles a rule's findings: the command HQ runs, by its words; else its step."""
 
     if isinstance(remedy, Runs):
         return Cell(remedy.intent or capability_words(remedy.capability, remedy.variant))
-    why = () if isinstance(remedy, Plays) else (Cell(f"By hand: {remedy.why}", muted=True),)
-    return Cell(remedy.step.text, lines=why)
+    return Cell(remedy.step.text)
 
 
 def _open(check: Check) -> Cell:

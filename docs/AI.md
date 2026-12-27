@@ -170,6 +170,12 @@ name leads, and `sequences` reads each step it is at. A refusal's details hold
 the values the call may use: the servers, the snippets, the names served. A
 second change of a name is refused until the first is over, and names it.
 
+`firewall.path.set` adds or changes one path of a machine's firewall, and
+`firewall.path.remove` takes one out. `source` and `target` are names the
+machine's list holds, which a refusal lists. A `name` the list holds is changed;
+one left out is made from the two ends. Each call waits for a person once: HQ
+applies an approved change itself where the preview shows that change alone.
+
 It cannot approve its own held request, change capability policy, or pause
 and resume agents. MCP serves none of what
 [What HQ does not do](Security.md#what-hq-does-not-do) lists, such as a

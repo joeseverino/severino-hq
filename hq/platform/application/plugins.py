@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 59
+PLUGIN_API_VERSION = 60
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -508,7 +508,6 @@ def unreadable_attention(
             primary=page[0] if page else None,
             remedy=finding_steps.Outside(
                 finding_steps.Do("Read its traceback.", label=page[0].label),
-                "No command of HQ's fixes it.",
                 _where_it_leads,
             )
             if page

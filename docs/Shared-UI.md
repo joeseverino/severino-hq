@@ -1104,7 +1104,7 @@ of it. The line beneath holds, in order:
   serious") is never emitted;
 - what to do, where a command or an instruction is a step, one standing alone and several
   numbered, without the words a button beside it says. A command is `{% command text=... %}`;
-- the reason it cannot be done from here, as a sentence and never as a step;
+- why HQ would refuse its press now, where the button does not say it;
 - the pages that help look into it (`Finding.offers`), each in words, the map's opening
   with its icon; under a title that opens its subject's page, only those that page does not
   draw (`Finding.own_pages`): the map around it, what it affects, its own reads and the list

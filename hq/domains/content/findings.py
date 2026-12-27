@@ -32,10 +32,7 @@ RULES: tuple[FindingRule, ...] = (
             # A new draft is news again; another word in one already told of is not.
             occurrence=_newest_draft,
         ),
-        remedy=Yours(
-            Do("Finish each draft and publish it, or delete it.", label="Finish drafts"),
-            "Only you decide when a piece is ready.",
-        ),
+        remedy=Yours(Do("Finish each draft and publish it, or delete it.", label="Finish drafts")),
         bar="a draft is not published",
     ),
     backlog(
@@ -57,10 +54,7 @@ RULES: tuple[FindingRule, ...] = (
                 .count()
             ),
         ),
-        remedy=Yours(
-            Do("Link each published piece to its doc.", label="Link docs"),
-            "Only you know which doc a piece belongs with.",
-        ),
+        remedy=Yours(Do("Link each published piece to its doc.", label="Link docs")),
         bar="a published piece has no doc linked",
     ),
 )

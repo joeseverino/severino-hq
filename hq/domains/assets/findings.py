@@ -42,10 +42,7 @@ RULES: tuple[FindingRule, ...] = (
             query={UNPRICED.name: "1"},
             named=_unpriced,
         ),
-        remedy=Yours(
-            Do("Fill in each asset's purchase date and cost.", label="Fill purchase dates"),
-            "Only you have the receipt that says them.",
-        ),
+        remedy=Yours(Do("Fill in each asset's purchase date and cost.", label="Fill purchase dates")),
         bar="an active asset lacks the purchase date or cost depreciation needs",
     ),
     links_to_nothing("asset-links-to-nothing", Asset),

@@ -89,6 +89,7 @@ lazy from .resource_operations import (
     operation_asked,
 )
 lazy from .run_reads import RUNS
+lazy from .security import consenter, held_now
 lazy from .sequence_steps import Flow
 lazy from .tone import Phrase
 lazy from .ui import ended
@@ -484,11 +485,16 @@ def reads(manifest: AdoptedProcedure, kind: str) -> bool:
 
 @transaction.atomic
 def queue_follow_up(
-    manifest: AdoptedProcedure, bound: dict[str, Any], *, asked: OperationRequest, once: str
+    manifest: AdoptedProcedure,
+    bound: dict[str, Any],
+    *,
+    asked: OperationRequest,
+    once: str,
+    flow: Flow | None = None,
 ) -> OperationRequest:
     """Queue the run another operation carries as its own next step, as that
     operation's requester and its approver, once for ``once``, a step of the
-    workflow that operation is (``flow_of``).
+    workflow that operation is (``flow_of``), or of ``flow``, where it goes on in another's.
 
     A record that no longer pins ``manifest`` refuses it, as an adoption
     since the step was approved does.
@@ -497,7 +503,9 @@ def queue_follow_up(
     acting = acting_for(asked)
     # Its rows are its requester's, under the operation that carried it.
     with own_operation(asked, operation=capability_name(manifest.id), principal=acting):
-        operation, _ = _enqueue_run(manifest, bound, acting, reason=asked.reason, once=once, flow=flow_of(asked))
+        operation, _ = _enqueue_run(
+            manifest, bound, acting, reason=asked.reason, once=once, flow=flow or flow_of(asked)
+        )
     return operation
 
 
@@ -587,6 +595,23 @@ def apply_preview(_command: ApplyPreviewCommand, *, consented: Consented, change
         spent.idempotency_key = f"{once}:{spent.pk}"
         spent.save(update_fields=("idempotency_key",))
     return queue_run(manifest, bound, reason=preview.reason, consented=consented, flow=change.flow, once=once)
+
+
+def may_follow(manifest: AdoptedProcedure, asked: OperationRequest) -> None:
+    """Refuse a run of ``manifest`` as the step after ``asked`` where whoever
+    pressed or approved that may no longer run the playbook."""
+
+    may_run(manifest, held_now(consenter(acting_for(asked))))
+
+
+def apply_for(preview: OperationRequest, asked: OperationRequest) -> OperationRequest:
+    """Queue the apply of ``preview``, which waits for no one, as the
+    step after ``asked``, where the preview was filed and once for it (``may_follow``)."""
+
+    manifest = operation_registry()[str((preview.input or {})["operation"])]
+    may_follow(manifest, asked)
+    bound = {name: value for name, value in (preview.input or {}).items() if name in _BOUND}
+    return queue_follow_up(manifest, bound, asked=asked, once=applying(preview), flow=flow_of(preview))
 
 
 # The runs that ended while they waited: cancelled, or refused as their turn came.

@@ -164,7 +164,6 @@ class CalendarSource:
     label: str
     events: Callable[[date, date], Iterable[CalendarEvent]]
     _: KW_ONLY
-    description: str = ""
     # The source's own page: where its records are listed in full.
     url: str = ""
     # Checked until the operator unchecks it. History (what happened, rather

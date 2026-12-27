@@ -51,6 +51,7 @@ from .resource_operations import (
     request_step,
 )
 from .security import Capability, Principal
+from .sequences import one_at_a_time
 from .site_servers import (
     HOME,
     LETS_IN,
@@ -83,7 +84,7 @@ lazy from .doors import is_hq
 lazy from .entity_links import entity_link
 lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by, open_rows
+lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by
 lazy from .pins import follow
 lazy from .sequence_steps import Flow
 
@@ -314,7 +315,7 @@ def planned(command: PublishCommand | RemoveSiteCommand) -> SiteChange:
     stands, renames = given or name, given if given != name else ""
     server = _able(_server(command, stands))
     for each in {name, stands}:
-        _alone(each)
+        one_at_a_time(WORKFLOW, each)
     was, undone = server.site(stands), _undone(command.undoes, stands)
     if isinstance(command, RemoveSiteCommand):
         return _removal(name, server, was, undone)
@@ -419,17 +420,6 @@ def _left(name: str, server: SiteServer, undone: _Undone) -> tuple[Resolves, str
 
     left, named = leaving(name, server)
     return (Resolves(left.was, undone.led), "") if undone.led else (left, named)
-
-
-def _alone(name: str) -> None:
-    """Refuse a change of ``name`` while another of it is not over: each names
-    what it replaces, which the one before it has yet to settle."""
-
-    row, spec = open_rows().get(WORKFLOW, {}).get(name), sequences.named(WORKFLOW)
-    if row is not None and row.runs and spec is not None:
-        way = spec.live(row)
-        first = {"change": [way.about], "stands": [way.said], "workflow": [spec.url(row)]}
-        raise PolicyError("Another change of that name is not over. Ask again once it is.", details=first)
 
 
 def _change(

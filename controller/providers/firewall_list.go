@@ -4,19 +4,19 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // A server's firewall as a list in git: firewall/<server>/paths.yml says who
 // may open what there, and three files say what its names stand for, an app's
-// own facts among them (firewallNames). It is only read. What it says is
+// own facts among them (said). What it says is
 // another repository's text, so each value is held to a shape and a length,
 // and a list with one that has neither is a fault, never read in part.
 
@@ -28,22 +28,31 @@ const (
 	firewallPathsFile = "paths.yml"
 	firewallAppsFile  = "apps.yml"
 	firewallNamesFile = "names.yml"
+	// What the list's entries are held to, of which HQ reads which name no path leads to.
+	firewallSchemaFile = "paths.schema.json"
 	// The most HQ keeps of one server's list.
-	firewallFileKept   = 64 << 10
-	firewallPathsKept  = 200
-	firewallPortsKept  = 32
-	firewallNameKept   = 40
-	firewallSaidKept   = 80
-	firewallReasonKept = 160
+	firewallFileKept  = 64 << 10
+	firewallPathsKept = 200
+	firewallPortsKept = 32
+	firewallSaidKept  = 80
 )
 
 // The two names every list may use that are no address: they are elsewhere.
 const (
 	firewallTailnet  = "tailnet"
 	firewallInternet = "internet"
+	// Every app at once, which asks and is never opened.
+	firewallApps = "apps"
 )
 
-var firewallName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+// The shape and the length of what a list calls a thing and of why a path is
+// open, as HQ holds them too.
+var (
+	firewallName       = api.MustPattern("FirewallNameShape")
+	firewallNameKept   = api.MustLimit("FirewallNameShape", "maxLength")
+	firewallReason     = api.MustPattern("FirewallReason")
+	firewallReasonKept = api.MustLimit("FirewallReason", "maxLength")
+)
 
 // oneOrMore is a value written alone or as a list.
 type oneOrMore[T any] []T
@@ -84,43 +93,99 @@ type firewallEntry struct {
 }
 
 // firewallFacts is what a name stands for, of which HQ reads what a person
-// calls it, the ports it answers on and whether it has an address.
+// calls it, the ports it answers on, and what tells who may ask from what may be opened.
 type firewallFacts struct {
 	Is        string            `yaml:"is"`
+	Interface string            `yaml:"interface"`
+	Account   int               `yaml:"account"`
 	IP        oneOrMore[string] `yaml:"ip"`
 	Port      oneOrMore[int]    `yaml:"port"`
 	Published oneOrMore[int]    `yaml:"published"`
 	app       bool
+	// No path leads to it, by the list's own schema.
+	shut bool
 }
 
-// firewalls is each server's list, or why its files could not be used.
-func (f serverFolders) firewalls() []runtime.FirewallList {
+// asks is whether a path may lead from what name stands for: what it comes in
+// on or runs as is what a rule tells it by.
+func (f firewallFacts) asks(name string) bool {
+	return f.Interface != "" || f.Account != 0 || name == firewallApps
+}
+
+// opens is whether a path may lead to what name stands for: a thing with an
+// address, a login or a port, or one the files only call by a name.
+func (f firewallFacts) opens(name string) bool {
+	known := f.Is != "" || f.app
+	answers := len(f.IP) > 0 || f.Account != 0 || len(f.Port)+len(f.Published) > 0
+	return known && !f.shut && name != firewallApps && (answers || f.Interface == "")
+}
+
+// firewallFiles is one server's list: its paths, the files that say what its
+// names stand for, a later one over those before it, and its schema.
+type firewallFiles struct {
+	names  []firewallFile
+	paths  firewallFile
+	schema githubBlob
+}
+
+func (f serverFolders) firewallList(server string) firewallFiles {
 	shared := serverFolder{}
 	for _, entry := range f.Object.Entries {
 		shared[entry.Name] = entry.Object.githubBlob
 	}
+	files, own := f.folder(server), firewallFolder+"/"+server+"/"
+	return firewallFiles{
+		names: []firewallFile{
+			{firewallFolder + "/" + firewallNamesFile, shared[firewallNamesFile]},
+			{own + firewallAppsFile, files[firewallAppsFile]},
+			{own + firewallNamesFile, files[firewallNamesFile]},
+		},
+		paths:  firewallFile{own + firewallPathsFile, files[firewallPathsFile]},
+		schema: shared[firewallSchemaFile],
+	}
+}
+
+// firewalls is each server's list, or why its files could not be used.
+func (f serverFolders) firewalls() []runtime.FirewallList {
 	found := []runtime.FirewallList{}
 	for _, server := range f.Object.Entries {
-		files := f.folder(server.Name)
-		if _, kept := files[firewallPathsFile]; !kept {
+		if _, kept := f.folder(server.Name)[firewallPathsFile]; !kept {
 			continue
 		}
-		own := firewallFolder + "/" + server.Name + "/"
-		names := []firewallFile{{firewallFolder + "/" + firewallNamesFile, shared[firewallNamesFile]}, {own + firewallAppsFile, files[firewallAppsFile]}, {own + firewallNamesFile, files[firewallNamesFile]}}
-		list := runtime.FirewallList{Server: server.Name, Paths: []runtime.FirewallPath{}}
-		paths := firewallFile{own + firewallPathsFile, files[firewallPathsFile]}
-		list.Files = mapped(append(names, paths), func(file firewallFile) runtime.GitFile {
+		files := f.firewallList(server.Name)
+		list := runtime.FirewallList{Server: server.Name, Paths: []runtime.FirewallPath{}, Names: []runtime.FirewallName{}}
+		list.Files = mapped(append(slices.Clone(files.names), files.paths), func(file firewallFile) runtime.GitFile {
 			return runtime.GitFile{Path: file.path, Object: file.blob.Oid}
 		})
-		if read, err := paths.firewall(names); err != nil {
-			list.Fault = runtime.Line(err.Error())
+		names, err := files.said()
+		if err == nil {
+			list.Paths, err = files.paths.firewall(names)
+		}
+		if err != nil {
+			list.Fault, list.Paths = runtime.Line(err.Error()), []runtime.FirewallPath{}
 		} else {
-			list.Paths = read
+			list.Names = offered(names)
 		}
 		found = append(found, list)
 	}
 	return found
 }
+
+// offered is each name a path may lead from or to.
+func offered(names map[string]firewallFacts) []runtime.FirewallName {
+	found := []runtime.FirewallName{}
+	for _, name := range sortedKeys(names) {
+		facts := names[name]
+		one := runtime.FirewallName{Name: name, Said: facts.Is, App: facts.app, Asks: facts.asks(name), Opens: facts.opens(name), Ports: facts.own()}
+		if (one.Asks || one.Opens) && firewallName.MatchString(name) && len(name) <= firewallNameKept && aLine(facts.Is, firewallSaidKept) {
+			found = append(found, one)
+		}
+	}
+	return found
+}
+
+// own is each port of its own.
+func (f firewallFacts) own() []int { return each(slices.Concat(f.Port, f.Published)) }
 
 // firewallFile is one file of the list, by its path in the repository.
 type firewallFile struct {
@@ -128,11 +193,10 @@ type firewallFile struct {
 	blob githubBlob
 }
 
-// firewall is every path f lists, with what the files of names say of each end,
-// a later one over those before it.
-func (f firewallFile) firewall(from []firewallFile) ([]runtime.FirewallPath, error) {
+// said is what each name of the list stands for.
+func (l firewallFiles) said() (map[string]firewallFacts, error) {
 	names := map[string]firewallFacts{}
-	for _, file := range from {
+	for _, file := range l.names {
 		said := map[string]firewallFacts{}
 		if err := file.read(&said); err != nil {
 			return nil, err
@@ -142,6 +206,28 @@ func (f firewallFile) firewall(from []firewallFile) ([]runtime.FirewallPath, err
 			names[name] = facts.over(names[name])
 		}
 	}
+	var schema struct {
+		Items struct {
+			Properties struct {
+				To struct{ Not struct{ Const string } }
+			}
+		}
+	}
+	if l.schema.Oid == "" {
+		return names, nil
+	}
+	if err := (firewallFile{firewallFolder + "/" + firewallSchemaFile, l.schema}).read(&schema); err != nil {
+		return nil, err
+	}
+	if shut, known := names[schema.Items.Properties.To.Not.Const]; known {
+		shut.shut = true
+		names[schema.Items.Properties.To.Not.Const] = shut
+	}
+	return names, nil
+}
+
+// firewall is every path f lists, with what names says of each end.
+func (f firewallFile) firewall(names map[string]firewallFacts) ([]runtime.FirewallPath, error) {
 	var entries []firewallEntry
 	if err := f.read(&entries, yaml.WithKnownFields()); err != nil {
 		return nil, err
@@ -180,6 +266,7 @@ func (f firewallFile) read(into any, options ...yaml.Option) error {
 // over is what f says of a name, and what was already said of it where f says nothing.
 func (f firewallFacts) over(said firewallFacts) firewallFacts {
 	f.Is, f.app = cmp.Or(f.Is, said.Is), f.app || said.app
+	f.Interface, f.Account = cmp.Or(f.Interface, said.Interface), cmp.Or(f.Account, said.Account)
 	for _, each := range []struct{ now, was *oneOrMore[int] }{{&f.Port, &said.Port}, {&f.Published, &said.Published}} {
 		if len(*each.now) == 0 {
 			*each.now = *each.was
@@ -196,7 +283,7 @@ func (e firewallEntry) path(names map[string]firewallFacts) (runtime.FirewallPat
 	from, to := names[e.From], names[e.To]
 	ports, protocols := e.Port.ports, e.Protocol
 	if len(ports) == 0 && !e.Port.any {
-		ports = slices.Concat(to.Port, to.Published)
+		ports = to.own()
 	}
 	if len(protocols) == 0 && !e.Port.any {
 		protocols = oneOrMore[string]{"tcp"}

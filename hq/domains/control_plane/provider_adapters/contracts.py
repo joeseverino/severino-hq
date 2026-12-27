@@ -4,6 +4,8 @@ facts an observed record states about its names."""
 from dataclasses import dataclass
 from datetime import datetime
 
+from ..provider_spec import ProviderModel
+
 # Why a provider refused a read: the credential itself (invalid, expired,
 # locked out, used from a refused location), or one permission it lacks.
 CREDENTIAL_REFUSAL = "credential"
@@ -36,3 +38,12 @@ class ServedCertificate:
     expires_on: datetime | None = None
     unread: str = ""
     issuer: str = ""
+
+
+class GitMerge(ProviderModel):
+    """A pull request the controller merged, and the commit its merge made."""
+
+    at: str
+    number: int
+    url: str
+    commit: str

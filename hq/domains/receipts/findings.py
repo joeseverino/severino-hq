@@ -20,10 +20,7 @@ RULES: tuple[FindingRule, ...] = (
             query={UNLINKED.name: "1"},
             named=lambda: named(Receipt.objects.filter(UNLINKED.keeps).order_by("-uploaded_at")),
         ),
-        remedy=Yours(
-            Do("Attach each receipt to the expense or asset it proves.", label="Attach receipts"),
-            "Only you know what a receipt was for.",
-        ),
+        remedy=Yours(Do("Attach each receipt to the expense or asset it proves.", label="Attach receipts")),
         bar="a receipt is attached to nothing",
     ),
 )

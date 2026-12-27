@@ -170,8 +170,6 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-_CANNOT_ISSUE = "HQ cannot issue a token."
-
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -185,7 +183,6 @@ RULES: tuple[FindingRule, ...] = (
                 "Grant the missing permissions, or take back what HQ does not use, by the step on the connection's page.",
                 label="Fix permissions",
             ),
-            "Only its provider grants a token a permission.",
             _granted_on,
         ),
     ),
@@ -195,6 +192,6 @@ RULES: tuple[FindingRule, ...] = (
         (_EXPIRES_SOON, _EXPIRED),
         expiring,
         gathered=True,
-        remedy=Yours(Do("Make a new token from the connection's page.", label="Make token"), _CANNOT_ISSUE),
+        remedy=Yours(Do("Make a new token from the connection's page.", label="Make token")),
     ),
 )

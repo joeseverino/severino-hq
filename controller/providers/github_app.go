@@ -67,6 +67,7 @@ func (r *Registry) admitGitHub() {
 	act(r, runtime.ActionGitHubPullRequestMerge, r.githubMerge)
 	act(r, runtime.ActionGitHubProposalPropose, r.githubPropose)
 	act(r, runtime.ActionGitHubDeploymentReconcile, r.githubDeploy)
+	act(r, runtime.ActionGitHubFirewallPathSave, r.firewallSave)
 }
 
 func (r *Registry) githubConnection(ref string) (githubConnection, error) {

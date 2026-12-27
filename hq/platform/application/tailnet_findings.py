@@ -8,6 +8,7 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.providers import PROVIDERS
 
 from . import trusted_networks
+from .action_links import Press
 from .findings.model import (
     Finding,
     FindingEstate,
@@ -19,13 +20,24 @@ from .reading_facts import OnEachConnection
 from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants
 from .tone import Tone
 from .ui import agreed, counted, ended
-lazy from .tailnet import declaration
+lazy from .adoption import ADOPT, unmanaged
+lazy from .tailnet import POLICY_KIND, declaration
 
 
 def _several(names: tuple[str, ...]) -> str:
     """The names a claim about several only counts; a claim about one says it."""
 
     return ended(", ".join(names)) if len(names) > 1 else ""
+
+
+def _manages() -> tuple[Press, ...]:
+    """The press that manages the policy HQ found, which a fix here then amends, while it can be."""
+
+    return tuple(
+        Press(ADOPT, {"kind": found.kind, "token": found.token})
+        for found in unmanaged()
+        if found.kind == POLICY_KIND and not found.observed_only
+    )
 
 
 # Device approval is off: any valid auth key adds a device with no review.
@@ -40,6 +52,7 @@ _EMPTY_GROUP_GRANTED = OnEachConnection(
         else f"{counted(len(groups), 'group has', 'groups have')} no members but are still granted access"
     ),
     gist=_several,
+    offers=_manages,
 )
 # A tag a grant names that no device carries: the policy and the devices disagree.
 _TAG_GRANTED_TO_NOBODY = OnEachConnection(
@@ -51,6 +64,7 @@ _TAG_GRANTED_TO_NOBODY = OnEachConnection(
         else f"{counted(len(tags), 'tag is', 'tags are')} granted access but no device has them"
     ),
     gist=_several,
+    offers=_manages,
 )
 # A tailnet resolver that is the address of no tailnet device: clients reach it
 # through a subnet router or the internet, so it sees one source address for
@@ -102,6 +116,7 @@ def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
         subject=node.id,
         claim=f"Its policy opens {entries.pop() if len(entries) == 1 else counted(len(entries), 'port')} to nothing",
         gist=f"{where} {agreed(len(held), 'answers', 'answer')} only on the machine itself.",
+        offers=_manages(),
         evidence=tuple(
             evidence
             for item in grants
@@ -134,10 +149,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             "infrastructure.resource.update",
             target_of=_managed_policy,
-            otherwise=Yours(
-                Do("Remove the tag from its rules, or tag its devices.", label="Fix tag"),
-                "HQ cannot tell whether the rule or the devices are wrong.",
-            ),
+            otherwise=Yours(Do("Remove the tag from its rules, or tag its devices.", label="Fix tag")),
         ),
         tools=("tailscale",),
     ),
@@ -150,8 +162,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "In Tailscale's DNS settings, set the nameserver to the DNS server's tailnet address.",
                 label="Set nameserver",
-            ),
-            "HQ cannot change the tailnet's DNS settings.",
+            )
         ),
         tools=("tailscale",),
     ),
@@ -162,8 +173,7 @@ RULES: tuple[FindingRule, ...] = (
         _DEVICES_JOIN_WITHOUT_APPROVAL,
         claim="New devices join the tailnet without approval",
         remedy=Yours(
-            Do("In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval"),
-            "HQ cannot change this setting.",
+            Do("In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval")
         ),
         tools=("tailscale",),
     ),
@@ -175,10 +185,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             "tailnet.policy.remove_empty_groups",
             target_of=_managed_policy,
-            otherwise=Yours(
-                Do("Remove the group from the policy, or add its members.", label="Fix group"),
-                "HQ edits only a policy it manages.",
-            ),
+            otherwise=Yours(Do("Remove the group from the policy, or add its members.", label="Fix group")),
         ),
         tools=("tailscale",),
     ),
@@ -191,13 +198,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             "tailnet.policy.loopback_ports.remove",
             target_of=_managed_policy,
-            otherwise=Yours(
-                Do(
-                    "Remove the port from the grant, and deny it in its policy test.",
-                    label="Remove port",
-                ),
-                "HQ edits only a policy it manages.",
-            ),
+            otherwise=Yours(Do("Remove the port from the grant, and deny it in its policy test.", label="Remove port")),
         ),
         tools=("tailscale",),
     ),
@@ -210,8 +211,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Narrow HQ's trusted networks to the tailnet's addresses and routes, then restart HQ.",
                 label="Narrow trusted networks",
-            ),
-            "HQ cannot change its own deploy settings.",
+            )
         ),
         tools=("tailscale",),
     ),

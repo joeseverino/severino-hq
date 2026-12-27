@@ -128,10 +128,7 @@ COULD_NOT_RUN = FindingRule(
     "Checks that could not run",
     (Level(Tone.ATTENTION, "a check failed with an error, so what it would find is unknown"),),
     _of_checks_that_raised,
-    remedy=Yours(
-        Do("Read the check's error in Errors, then fix its cause.", label="Read error"),
-        "HQ records the error, not its cause.",
-    ),
+    remedy=Yours(Do("Read the check's error in Errors, then fix its cause.", label="Read error")),
     clears="the check runs without an error",
     domain="hq.errors",
 )

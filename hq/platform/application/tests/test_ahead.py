@@ -10,29 +10,37 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest import mock
 
+from django.contrib.auth.models import update_last_login
+from django.contrib.sessions.backends.db import SessionStore
 from django.db import connection, transaction
 from django.http import StreamingHttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase, TransactionTestCase
+from django.utils import timezone
 
 from hq.platform.application import answer_clock, derivations, passes
+from hq.platform.application.agent_registry import TOUCH_INTERVAL, observe
 from hq.platform.application.cadence import recently_used
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, derive_ahead
 from hq.platform.application.hq_context.work_part import pass_costs
 from hq.platform.application.projection import projection_scope, read_once, seeded
+from hq.platform.application.roles import assign
 from hq.platform.application.security import (
     API_INTERFACE,
     CONTROLLER_INTERFACE,
     JOB_INTERFACE,
     MCP_INTERFACE,
     WEB_INTERFACE,
+    Principal,
 )
+from hq.platform.application.tailnet import Device
 from hq.platform.core import ahead
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.demo_mode import demo_scope, showing_demo
 from hq.platform.core.duties import Duty
 from hq.platform.core.middleware import RequestContextMiddleware, request_operation
-from hq.platform.core.models import UpstreamReading
+from hq.platform.core.models import AgentDevice, AgentIdentity, UpstreamReading
+from hq.platform.core.testing import operator
 
 from .test_derivations import declared
 
@@ -900,6 +908,25 @@ class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
         answered = self._while_the_pass_is_busy(revoked, ("web", "reader"))
 
         self.assertEqual(answered, [(1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {})])
+
+    def test_a_stamp_of_when_somebody_was_last_seen_keeps_no_reader_from_the_stored_answers(self):
+        person, device = operator(username="seen"), Device(node_id="n1", name="laptop")
+        agent = Principal("agent", MCP_INTERFACE, frozenset(), granted=frozenset({"read"}))
+        observe(agent, device)
+        AgentIdentity.objects.update(last_seen=timezone.now() - TOUCH_INTERVAL)
+        AgentDevice.objects.update(last_seen=timezone.now() - TOUCH_INTERVAL)
+
+        def seen():
+            with transaction.atomic():
+                _write()
+                assign(person, person.person_role.role)
+                update_last_login(None, person)
+                observe(agent, device)
+                SessionStore().save()
+
+        answered = self._while_the_pass_is_busy(seen, ("web", "reader"))
+
+        self.assertEqual(answered, [(0, {}), (1, {})])
 
     def test_a_keeper_that_stopped_moving_holds_no_page_to_an_old_answer(self):
         from hq.platform.application import derived_flight as flight

@@ -49,6 +49,17 @@ func PublishFrom(ctx context.Context) (*PublishInput, error) {
 	return &asked, err
 }
 
+// SaveFrom is the change of a firewall's path the operation was asked for, nil
+// where it names none, which the action refuses.
+func SaveFrom(ctx context.Context) (*SaveInput, error) {
+	input, _ := ctx.Value(inputKey{}).(*Pending_Input)
+	if input == nil {
+		return nil, nil
+	}
+	asked, err := input.AsSaveInput()
+	return &asked, err
+}
+
 type reachedKey struct{}
 
 // WithReached carries what hears each step the action ends to that action.

@@ -98,8 +98,7 @@ RULES: tuple[FindingRule, ...] = (
             "infrastructure.worker.workers_dev.close",
             target_of=_worker_of,
             otherwise=Yours(
-                Do(CLOSE, value='"workers_dev": false, "preview_urls": false', label="Turn off workers.dev"),
-                "Closing it is held for an operator who may.",
+                Do(CLOSE, value='"workers_dev": false, "preview_urls": false', label="Turn off workers.dev")
             ),
         ),
         clears="the Worker is reachable only at its custom domains",

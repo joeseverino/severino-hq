@@ -43,6 +43,7 @@ from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
+lazy from hq.domains.control_plane.provider_adapters.github import SaveInput
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
@@ -249,12 +250,13 @@ def _pending(operation: OperationRequest) -> dict[str, Any]:
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
     # logins the machines it was asked to try, an approval of routes the routes,
-    # a publish what it changes in git.
+    # a publish and a save what each changes in git.
     inputs: dict[str, Any] = {
         OperationRequest.Action.RUN: RunInput,
         OperationRequest.Action.TRY_LOGINS: LoginsInput,
         OperationRequest.Action.APPROVE_ROUTES: RoutesInput,
         OperationRequest.Action.PUBLISH: PublishInput,
+        OperationRequest.Action.SAVE: SaveInput,
     }
     if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__

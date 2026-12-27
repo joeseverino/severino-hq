@@ -81,6 +81,7 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 evidence=tuple(("Record", Code(name)) for name in stale),
+                offers=zone.adopts,
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -123,6 +124,7 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
                     *(("Renewed by HQ", entity_link("resource", resource.key)) for resource in renewed),
                 ),
                 steps=(_permitting(zone),),
+                offers=zone.adopts,
                 primary=opens("Open certificate", certificate.url),
             )
         )
@@ -161,6 +163,7 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("Posture", _said(mine)),
                     *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),
                 ),
+                offers=zone.adopts if (zone := find_zone(name)) else (),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -331,7 +334,6 @@ RULES: tuple[FindingRule, ...] = (
             target_of=_declared_zone,
             otherwise=Outside(
                 Do("Remove the left-over challenge records at the DNS provider.", label="Remove challenge records"),
-                "HQ deletes records only in a domain it is responsible for.",
                 _dns_records,
             ),
         ),
@@ -344,10 +346,7 @@ RULES: tuple[FindingRule, ...] = (
         "CAA refuses a renewal",
         (Level(Tone.ATTENTION, "a domain's CAA records refuse the authority a certificate HQ renews there needs"),),
         _caa_refuses,
-        remedy=Yours(
-            Do("Add a CAA record that permits the authority HQ renews with.", label="Add CAA record"),
-            "HQ adds records only in a domain it manages.",
-        ),
+        remedy=Yours(Do("Add a CAA record that permits the authority HQ renews with.", label="Add CAA record")),
         card=SECURITY_CARD,
         clears="the CAA records permit that authority",
         gathered=True,
@@ -366,7 +365,6 @@ RULES: tuple[FindingRule, ...] = (
                     "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
                     label="Raise TLS settings",
                 ),
-                "HQ sets TLS only on a domain it is responsible for.",
                 _tls_settings,
             ),
         ),
@@ -379,10 +377,7 @@ RULES: tuple[FindingRule, ...] = (
         "SPF over its lookup limit",
         (Level(Tone.ATTENTION, f"an SPF record needs more than {SPF_LOOKUP_LIMIT} DNS lookups"),),
         _spf_over,
-        remedy=Yours(
-            Do(f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.", label="Cut SPF lookups"),
-            "Which senders to keep is yours to decide.",
-        ),
+        remedy=Yours(Do(f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.", label="Cut SPF lookups")),
         card=MAIL_CARD,
         clears=f"the SPF record needs {SPF_LOOKUP_LIMIT} lookups or fewer",
         gathered=True,
@@ -399,8 +394,7 @@ RULES: tuple[FindingRule, ...] = (
                 "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
                 "or Reject it outright.",
                 label="Set DMARC policy",
-            ),
-            "When every real sender passes is yours to judge from the reports.",
+            )
         ),
         card=MAIL_CARD,
         clears="the policy quarantines or rejects failing mail",
@@ -412,10 +406,7 @@ RULES: tuple[FindingRule, ...] = (
         "Domain registration expiring",
         (_SOON, _WITHIN),
         _registration_lapsing,
-        remedy=Yours(
-            Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew domain"),
-            "HQ cannot renew a domain.",
-        ),
+        remedy=Yours(Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew domain")),
         clears=f"auto-renew is on, or the domain runs more than {WINDOW_DAYS} out",
         card=REGISTRATION_CARD,
         unserved_names=True,

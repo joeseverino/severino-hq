@@ -73,6 +73,7 @@ from hq.platform.application.security import (
     internal_principal,
     web_principal,
 )
+from hq.platform.application.sequences import declared
 from hq.platform.application.tokens import token_principal
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
@@ -771,6 +772,38 @@ def _heads_previewed(
             _carry_out(run, scan.created_at, _reported(ended))
 
 
+def heads_in_sync(person: Principal) -> None:
+    """The procedure HQ previews at each head adopted by ``person``, its machine as the newest head says."""
+
+    _heads_previewed(person, HOST_IN_SYNC)
+
+
+def previewed(wrote: str, *recaps: dict[str, Any]) -> Ended:
+    """A run of the host playbook that passed, by what it ``wrote`` and what it stated of each machine."""
+
+    return replace(HOST_CHANGES, preview=wrote, readings={"host.recap": [*recaps]})
+
+
+def head_lands(head: str, subject: str, ended: Ended, *, ago: timedelta, files: Mapping[str, str]) -> None:
+    """A commit landed on the playbooks' repository ``ago`` with
+    ``files`` at other objects: its scan, HQ's preview at it, ended as
+    ``ended``, and the apply that starts where one does, ended the same."""
+
+    _head_read(head, subject)
+    found = _host_catalog(head, **_SETUP)
+    found["files"] = [{**each, "object": files.get(each["path"], each["object"])} for each in found["files"]]
+    scan = _scanned(f"example-scan-{head}", found, "Read the playbooks.", ago)
+    queued = OperationRequest.objects.filter(
+        resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
+    )
+    at = scan.created_at
+    for checks in (True, False):
+        for run in queued.filter(input__has_key="check") if checks else queued.exclude(input__has_key="check"):
+            OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
+            _carry_out(run, at, _reported(ended if checks else replace(ended, events=HOST_APPLIED.events)))
+            at = OperationRequest.objects.get(pk=run.pk).completed_at or at
+
+
 def head_applying(person: Principal, stand: str) -> None:
     """HQ's preview of the newest head passed with changes
     (``_heads_previewed``), and the apply ``person`` pressed from it four
@@ -954,10 +987,13 @@ def head_rejected(person: Principal) -> None:
     """That preview (``head_change_waits``) turned down by ``person``, who said why."""
 
     head_change_waits(person)
-    asked = {
-        "operation_id": str(_previews().latest("created_at").pk),
-        "reason": "Restarts the resolver before its standby is up.",
-    }
+    reject_preview(person, "Restarts the resolver before its standby is up.")
+
+
+def reject_preview(person: Principal, reason: str) -> None:
+    """HQ's newest preview turned down by ``person``, for ``reason``."""
+
+    asked = {"operation_id": str(_previews().latest("created_at").pk), "reason": reason}
     with numbered(_REJECTED_HEAD), doors.request(f"/commands/{REJECT_PREVIEW}/"):
         _ran(REJECT_PREVIEW, asked, principal=person, key="example-reject-head")
 
@@ -988,10 +1024,15 @@ def head_previewed_then_adopted(person: Principal) -> None:
 def date_instances() -> None:
     """Each workflow instance opened and ended when its work says, which a set dates after HQ filed it."""
 
+    # One whose later steps are another's runs ends as those say, once they are dated too.
+    beside = WorkflowInstance.objects.filter(workflow__in=[each.name for each in declared() if each.beside])
+    beside.update(ended_at=None, ended_as=None, steps=[])
     for row in rows():
         opened = min(each.created_at for each in (*row.runs, *row.requests))
         ended = row.ended_at and work_ended(row, ())
         WorkflowInstance.objects.filter(pk=row.pk).update(opened_at=opened, ended_at=ended)
+    if beside.exists():
+        close_ended()
 
 
 def approved_held(owner, ended: str) -> None:
