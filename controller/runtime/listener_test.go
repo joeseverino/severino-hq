@@ -407,28 +407,16 @@ func localHub(t *testing.T, serve func(context.Context, *websocket.Conn)) (*hub,
 	return w, path
 }
 
-// answeredBy stands in the kernel's answer for who is at the other end of
-// each connection to the socket at path.
-func answeredBy(t *testing.T, path string, uid int) {
-	t.Helper()
-	previous := readPeerUID
-	t.Cleanup(func() { readPeerUID = previous })
-	readPeerUID = func(conn net.Conn) (int, error) {
-		if conn.RemoteAddr().String() == path {
-			return uid, nil
-		}
-		return previous(conn)
-	}
-}
-
 func TestAnEventFromThisHostsWorkerIsPostedFromItsOwnChannel(t *testing.T) {
 	bridge, batches := hq(t)
 	w, path := localHub(t, opened(unresumed, nil, asLogged(1, pushEvent)))
-	answeredBy(t, path, SocketActivator)
 	listener, err := NewLocalListener(path, secret.New(socketToken), bridge, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
+	// systemd bound the socket on a host, which this test's account cannot.
+	systemd := func(net.Conn) (int, error) { return SocketActivator, nil }
+	listener.Client.Transport = &http.Transport{DialContext: dialAnswered(path, os.Geteuid(), SocketActivator, systemd)}
 	run(t, listener)
 
 	next(t, w.dialed, "connection to this host's Worker")
@@ -453,7 +441,6 @@ func (l lines) Write(p []byte) (int, error) {
 func TestThisHostsWorkerIsReachedOnlyOnTheSocketSystemdBound(t *testing.T) {
 	bridge, _ := hq(t)
 	w, path := localHub(t, holding)
-	answeredBy(t, path, os.Geteuid())
 	logged := make(lines, 64)
 	listener, err := NewLocalListener(path, secret.New(socketToken), bridge, slog.New(slog.NewTextHandler(logged, nil)))
 	if err != nil {

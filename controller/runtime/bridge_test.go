@@ -221,12 +221,11 @@ func TestThePeerIsThisAccountOrTheCallIsRefused(t *testing.T) {
 	_, err := DialTrusted(path, os.Geteuid()+1)(t.Context(), "", "")
 	refusedWith(t, err, "directory belongs to another account")
 
-	previous := readPeerUID
-	t.Cleanup(func() { readPeerUID = previous })
-	readPeerUID = func(net.Conn) (int, error) { return os.Geteuid() + 1, nil }
-	refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), "answered by another account")
-	readPeerUID = func(net.Conn) (int, error) { return 0, errors.New("unreadable") }
-	refusedWith(t, bridgeAt(t, path).Schedule(t.Context(), "example-controller"), "answered by another account")
+	_, err = DialActivated(path, os.Geteuid(), os.Geteuid()+1)(t.Context(), "", "")
+	refusedWith(t, err, "answered by another account")
+	unreadable := func(net.Conn) (int, error) { return os.Geteuid(), errors.New("unreadable") }
+	_, err = dialAnswered(path, os.Geteuid(), os.Geteuid(), unreadable)(t.Context(), "", "")
+	refusedWith(t, err, "answered by another account")
 }
 
 // HQ restarting replaces its socket, which is looked for again on each call.

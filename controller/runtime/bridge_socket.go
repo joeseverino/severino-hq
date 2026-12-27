@@ -34,6 +34,14 @@ const SocketActivator = 0
 // and mode say nothing: uid's closed directory is the boundary, and the
 // peer the connection reads proves who bound it.
 func DialActivated(path string, uid, peer int) func(context.Context, string, string) (net.Conn, error) {
+	return dialAnswered(path, uid, peer, PeerUID)
+}
+
+// dialAnswered is DialActivated with peerOf naming who answers a connection,
+// since a test cannot bind a socket as another account.
+func dialAnswered(
+	path string, uid, peer int, peerOf func(net.Conn) (int, error),
+) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
 		if err := trustedSocket(path, uid, peer == uid); err != nil {
 			return nil, err
@@ -48,7 +56,7 @@ func DialActivated(path string, uid, peer int) func(context.Context, string, str
 		// The path was checked before the connection existed; the peer is
 		// checked on the connection itself, so a socket swapped in between
 		// is still answered by uid or refused.
-		answered, err := readPeerUID(conn)
+		answered, err := peerOf(conn)
 		if err != nil || answered != peer {
 			conn.Close()
 			return nil, &BridgeError{"the bridge socket is answered by another account"}
@@ -56,10 +64,6 @@ func DialActivated(path string, uid, peer int) func(context.Context, string, str
 		return conn, nil
 	}
 }
-
-// readPeerUID is PeerUID; a test stands in an answer the kernel would give
-// for another account.
-var readPeerUID = PeerUID
 
 func trustedSocket(path string, uid int, owned bool) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
