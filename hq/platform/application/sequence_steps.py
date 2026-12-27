@@ -11,6 +11,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
+lazy from hq.domains.control_plane.models import ApprovalState
+
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .entity_links import EntityLink, declared_link
 from .findings.steps import Do
@@ -149,7 +151,7 @@ class Step:
     def link(self) -> EntityLink | None:
         """Its title as a link to the page that holds it, None where none does."""
 
-        url = "" if self.words_link else self.standing.url
+        url = "" if self.words_link or self.detail_link else self.standing.url
         return declared_link(self.title, url) if url else None
 
     @property
@@ -159,6 +161,13 @@ class Step:
 
         held = self.standing.url if self.standing.state == IDLE and not self.held else ""
         return declared_link(self.words, held) if held and self.words else None
+
+    @property
+    def detail_link(self) -> EntityLink | None:
+        """Its sentence as a link to what replaced it, where it was superseded with no request of its own to open."""
+
+        replaced = self.standing.mark is ApprovalState.STALE and not self.held and not self.approval
+        return declared_link(self.detail, self.standing.url) if replaced and self.standing.url and self.detail else None
 
     @property
     def part(self) -> PartAnswer:

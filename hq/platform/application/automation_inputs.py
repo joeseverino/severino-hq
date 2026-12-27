@@ -120,7 +120,9 @@ def input_type(operation_id: str, inputs: Mapping[str, AdoptedInput]) -> type[Ba
             annotation: Any = tuple.__class_getitem__((element, ...))
         else:
             annotation = _scalar(spec.type, spec.choices, spec.bound)
-        described = Annotated[annotation, Describe(spec.description)] if spec.description else annotation
+        # An agent has only words to go by; a form has the input's name.
+        api = "" if spec.description else f"The {name} input of the playbook."
+        described = Annotated[annotation, Describe(spec.description, api=api)]
         if spec.required:
             fields[name] = (described, ...)
         elif spec.default is None:

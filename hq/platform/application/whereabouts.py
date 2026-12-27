@@ -1,17 +1,18 @@
 """Where an address is served: the machine it belongs to and, when certain, the container answering on it."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, NamedTuple
 
+from django.conf import settings
 from pydantic import Field, computed_field
 
 from hq.config.networks import is_loopback
-from hq.domains.control_plane.models import ManagedResource
+from hq.config.serve import LISTENS_AT
 from hq.domains.control_plane.observations.caddy import CaddyServerRecord
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ContainerRecord, RuntimeRecord
+from hq.domains.control_plane.observations.github import ComposeImage
+from hq.domains.control_plane.observations.portainer import ContainerRecord, RuntimeRecord
 from hq.platform.application.labels import dotted
-from hq.platform.core.network import host_of, parse_ip, split_endpoint
+from hq.platform.core.network import host_of, join_endpoint, parse_ip, split_endpoint
 
 from .connections.rows import connection_rows
 from .containers.state import ContainerState
@@ -21,9 +22,14 @@ from .images import ImageRef
 from .infrastructure import declared_machines
 from .locate import machines_index, points_at_host
 from .projection import projected
+lazy from .app_updates import composed
+lazy from .containers.running import compose_files
 lazy from .facts import last_held, sightings
+lazy from .github_public import repository_key
 lazy from .known_hosts import operator
+lazy from .machines import running_on
 lazy from .reach import is_documentation, network_of
+lazy from .request.path import own_container_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,24 +207,17 @@ def _machine_at(host: str, on: str) -> str:
 def locate(address: str, *, on: str) -> Origin:
     """Match an address to a machine, and if certain, a container.
 
-    ``on`` is the machine the address was read on, "" where nothing says. A
+    ``on`` is the machine the address was read on, "" where nothing says: a
     loopback address is that machine's own, so without one it is nowhere HQ
-    can name; and a container's name is the one there.
+    can name. Nor is a container's name, which Compose's own network resolves
+    beside the proxy that forwards to it.
     """
 
     host_address, port = split_endpoint(address)
-    machine = _machine_at(host_address, on)
-    if machine:
+    if machine := _machine_at(host_address, on):
         return Origin(address, machine, holder(machine, port))
-    if is_loopback(host_address):
-        return Origin(address)
-    # A container name on a docker network rather than an address, which is
-    # how a proxy sharing that network addresses what is behind it. Silent
-    # when more than one other machine runs that name: a guess beside four
-    # facts reads as a fifth.
-    hosts = _containers_by_name().get(host_address, [])
-    found = on if on in hosts else hosts[0] if len(hosts) == 1 else ""
-    return Origin(address, found, host_address if found else "")
+    named = _named().get((on, host_address), frozenset())
+    return Origin(address, on, next(iter(named))) if len(named) == 1 else Origin(address)
 
 
 # ----- Which container holds a port ------------------------------------------
@@ -230,52 +229,73 @@ FRONT_DOOR_PORTS = frozenset({80, 443})
 class _Ports(NamedTuple):
     """Which containers answer on each port of each machine."""
 
-    held: dict[tuple[str, int], set[str]]
-    # Those a container that is not running answers on once it is started.
-    kept: dict[tuple[str, int], set[str]]
+    held: dict[tuple[str, int], frozenset[str]]
+    # Those that are not running would, once started.
+    kept: dict[tuple[str, int], frozenset[str]]
+
+
+@projected
+def _runtimes() -> dict[tuple[str, str], RuntimeRecord]:
+    return {(record.host, record.container): record for _at, record in last_held(RuntimeRecord)}
+
+
+@projected
+def _named() -> dict[tuple[str, str], frozenset[str]]:
+    """The containers of each machine a name means there: its own, or its Compose service's."""
+
+    found: dict[tuple[str, str], frozenset[str]] = {}
+    for _at, record in last_held(ContainerRecord):
+        runtime = _runtimes().get((record.host, record.name))
+        for name in {record.name, runtime.service if runtime else ""} - {""}:
+            found[record.host, name] = found.get((record.host, name), frozenset()) | {record.name}
+    return found
+
+
+@projected
+def _composed() -> dict[tuple[str, str], ComposeImage]:
+    """Each container's service as its app's Compose file in git declares it, by its machine and name."""
+
+    return {
+        (record.host, record.name): found
+        for _at, record in last_held(ContainerRecord)
+        if (runtime := _runtimes().get((record.host, record.name)))
+        and (found := composed(compose_files().get((record.host, record.stack), ()), runtime.service))
+    }
 
 
 @projected
 def _ports() -> _Ports:
-    """What a running container publishes or is said to answer on; then the
-    front door, where the server says its Caddy runs; then a port only one
-    container's image exposes and nothing else holds, since an image's word is
-    a guess at what its settings opened."""
+    """Each port by the first of these that says who answers on it: what
+    Docker binds, the address the app's Compose file asks its health at, the
+    front door where the server says its Caddy runs, and HQ's own. Git may be
+    ahead of what a machine runs, so what Docker says of it comes first."""
 
-    records, declared = _container_reads()
-    stated = {
-        (str(spec.get("host") or ""), str(spec.get("name") or "")): set(spec.get("serves_ports") or ())
-        for spec in declared
-    }
-    runtimes = {(record.host, record.container): record for _at, record in last_held(RuntimeRecord)}
     doors = {opened_by(record.connection_ref) for _at, record in last_held(CaddyServerRecord) if record.running}
-    found, guessed = _Ports({}, {}), dict[tuple[str, int], set[str]]()
+    said: tuple[dict[tuple[str, int], dict[int, set[str]]], ...] = ({}, {})
+    for _at, record in last_held(ContainerRecord):
+        runtime = _runtimes().get((record.host, record.name))
+        bound = [int(each.host_port) for each in runtime.port_bindings if each.host_port.isdigit()] if runtime else []
+        # Whatever else it answers on is the machine's own only on the machine's network.
+        shares = on_host_network(record, runtime)
+        sources = (
+            (*record.ports, *bound),
+            _asked_at(record) if shares else (),
+            FRONT_DOOR_PORTS if shares and record.host in doors and _is_caddy(record.image) else (),
+            LISTENS_AT[1:] if shares and _is_hq(record) else (),
+        )
+        into = said[not ContainerState.read(record.state).running]
+        for rank, ports in enumerate(sources):
+            for port in ports:
+                into.setdefault((record.host, port), {}).setdefault(rank, set()).add(record.name)
+    return _Ports(*({at: frozenset(ranks[min(ranks)]) for at, ranks in found.items()} for found in said))
 
-    def note(into: dict[tuple[str, int], set[str]], at: tuple[str, str], ports: Iterable[int]) -> None:
-        for port in ports:
-            into.setdefault((at[0], port), set()).add(at[1])
 
-    for record in records:
-        at = record.host, record.name
-        runtime = runtimes.get(at)
-        ports = {*record.ports, *stated.pop(at, ())}
-        if not ContainerState.read(record.state).running:
-            bound = (item.host_port for item in runtime.port_bindings) if runtime else ()
-            note(found.kept, at, {*ports, *(int(port) for port in bound if port.isdigit())})
-            continue
-        if on_host_network(record, runtime) and not ports:
-            if record.host in doors and _is_caddy(record.image):
-                ports = {*FRONT_DOOR_PORTS}
-            elif runtime is not None:
-                note(guessed, at, runtime.exposed_ports)
-        note(found.held, at, ports)
-    # One on a machine whose containers nothing reads is taken at its word.
-    for at, ports in stated.items():
-        note(found.held, at, ports)
-    for port, names in guessed.items():
-        if len(names) == 1:
-            found.held.setdefault(port, names)
-    return found
+def _asked_at(record: ContainerRecord) -> tuple[int, ...]:
+    """The port of its machine its app's Compose file asks its health at."""
+
+    found = _composed().get((record.host, record.name))
+    host, port = split_endpoint(found.get("health", "") if found else "")
+    return (int(port),) if port and _machine_at(host, record.host) == record.host else ()
 
 
 def on_host_network(record: ContainerRecord, runtime: RuntimeRecord | None) -> bool:
@@ -289,23 +309,37 @@ def _is_caddy(image: str) -> bool:
     return ref is not None and "caddy" in ref.name.rpartition("/")[2]
 
 
-def holder(machine: str, port: str | int) -> str:
-    """The one container answering on a port of ``machine``: the running one
-    that holds it, else the one that would once started; "" where none is
-    known, or several are."""
+def _is_hq(record: ContainerRecord) -> bool:
+    """Whether it is the container this process runs in, or runs the image this build is."""
+
+    ref, own = ImageRef.parse(record.image), repository_key(settings.SEVERINO_HQ_SOURCE)
+    return bool(own and ref and repository_key(ref.github) == own) or bool(
+        record.id and record.id[:12] == own_container_id()
+    )
+
+
+def holders(machine: str, port: str | int) -> tuple[str, ...]:
+    """The containers said to answer on a port of ``machine``: the running
+    ones, else those that would once started; several where nothing tells them
+    apart."""
 
     if not str(port).isdigit():
-        return ""
+        return ()
     at, ports = (machine, int(port)), _ports()
-    names = ports.held.get(at) or ports.kept.get(at) or ()
-    return next(iter(names)) if len(names) == 1 else ""
+    return tuple(sorted(ports.held.get(at) or ports.kept.get(at) or ()))
+
+
+def holder(machine: str, port: str | int) -> str:
+    """The one container answering on a port of ``machine``, "" where none is known, or several are."""
+
+    names = holders(machine, port)
+    return names[0] if len(names) == 1 else ""
 
 
 def front_door(machine: str) -> str:
     """The container running as the front door of ``machine``: its proxy."""
 
-    name = holder(machine, 443)
-    return name if 443 in ports_held(machine, name) else ""
+    return holder(machine, 443) if (machine, 443) in _ports().held else ""
 
 
 def ports_held(machine: str, container: str) -> tuple[int, ...]:
@@ -314,58 +348,53 @@ def ports_held(machine: str, container: str) -> tuple[int, ...]:
     return tuple(sorted(port for (at, port), names in _ports().held.items() if at == machine and container in names))
 
 
-def reads_ports_on(host: str) -> bool:
-    """Whether a port no container of ``host`` holds is one HQ can say nothing
-    is on: its containers are read now, and none runs on the machine's own
-    network answering where nothing HQ reads says."""
+def hands_on(machine: str, container: str) -> str:
+    """The one address a sign-in in front of another app sends whom it let in
+    to, as its Compose file in git says it; "" for any other container."""
 
-    here = [held.record for held in sightings(ContainerRecord) if held.now and held.record.host == host]
-    return bool(here) and not any(
-        ContainerState.read(record.state).running
-        and record.network_mode == "host"
-        and not ports_held(host, record.name)
-        for record in here
+    found = _composed().get((machine, container))
+    named = found.get("upstreams", []) if found else []
+    return join_endpoint(*split_endpoint(named[0])) if len(named) == 1 else ""
+
+
+def nothing_on(machine: str, address: str) -> bool:
+    """Whether HQ can say nothing answers at ``address``'s port of
+    ``machine``: its containers are read now, none is said to, and none runs
+    on the machine's own network answering where nothing HQ reads says."""
+
+    here = [held.record for held in sightings(ContainerRecord) if held.now and held.record.host == machine]
+    return (
+        bool(here)
+        and not holders(machine, split_endpoint(address)[1])
+        and not any(
+            ContainerState.read(record.state).running
+            and on_host_network(record, _runtimes().get((machine, record.name)))
+            and not ports_held(machine, record.name)
+            for record in here
+        )
     )
 
 
-@projected
-def _container_reads() -> tuple[tuple[ContainerRecord, ...], tuple[Any, ...]]:
-    """The container reading, and each declaration that still places one.
+def answering(machine: str, port: int) -> tuple[tuple[str, RuntimeRecord | None], ...]:
+    """Each running container answering on a port of ``machine``, with how it
+    is run: those that hold it, else the one on the machine's network whose
+    image alone exposes it, a guess at what its settings opened."""
 
-    A declaration says what Docker cannot (the ports a host-network container
-    answers on), never that a container runs: on a host the reading lists, one
-    it holds in no state is gone, and what it answered moves with it.
-    """
-
-    records = tuple(record for _snapshot, record in last_held(ContainerRecord))
-    listed = {(record.host, record.name) for record in records}
-    read_hosts = {host for host, _name in listed}
-    declared = tuple(
-        spec
-        for spec in ManagedResource.objects.filter(kind=CONTAINER_KIND, enabled=True).values_list("spec", flat=True)
-        if str(spec.get("host", "")) not in read_hosts
-        or (str(spec.get("host", "")), str(spec.get("name", ""))) in listed
-    )
-    return records, declared
+    here = {name: runtime for (at, name), runtime in _runtimes().items() if at == machine}
+    if (machine, port) not in _ports().held:
+        guessed = [
+            name
+            for name, runtime in here.items()
+            if port in runtime.exposed_ports
+            and runtime.network_mode == "host"
+            and (found := running_on(machine, name))
+            and found.seen.state.running
+        ]
+        return ((guessed[0], here[guessed[0]]),) if len(guessed) == 1 else ()
+    return tuple((name, here.get(name)) for name in holders(machine, port))
 
 
-@projected
-def _containers_by_name() -> dict[str, list[str]]:
-    """Which machines run a container of each name.
+def reads_runtimes(machine: str) -> bool:
+    """Whether HQ read how the containers of ``machine`` are run."""
 
-    The inverse of the index below, and read from the same two tables, because
-    a forwarding target is sometimes a port on a machine and sometimes the name
-    of the thing itself.
-    """
-
-    found: dict[str, set[str]] = {}
-    records, declared = _container_reads()
-    for record in records:
-        if record.host and record.name:
-            found.setdefault(record.name, set()).add(record.host)
-    for spec in declared:
-        host = str(spec.get("host", "") or "")
-        name = str(spec.get("name", "") or "")
-        if host and name:
-            found.setdefault(name, set()).add(host)
-    return {name: sorted(hosts) for name, hosts in found.items()}
+    return any(at == machine for at, _name in _runtimes())

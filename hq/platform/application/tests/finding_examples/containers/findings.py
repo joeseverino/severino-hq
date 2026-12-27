@@ -55,10 +55,7 @@ READ_ONLY = Do(
         target: "/data"
         read_only: true""",
     notes=(
-        (
-            "Writes there fail, docker cp included, so a deploy that copies a file into that path breaks. "
-            "This list replaces its volumes; every other mount is kept as it is."
-        ),
+        "Writes there fail, docker cp included.",
         "Then run docker compose up -d web in its directory.",
     ),
     label="Mount read-only",
@@ -779,7 +776,7 @@ EXAMPLES = (
             box(),
             box(
                 runtimes=(runtime("web", **{**KEPT, "mounts": [SOCKET]}),),
-                declared={"web": {"holds_docker_socket": True}},
+                declared={"web": {"by_design": {"no-docker-socket": "Its job is Docker."}}},
             ),
         ),
     ),

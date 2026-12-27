@@ -1,5 +1,6 @@
 """Where a job says what it is doing, and where they are all listed."""
 
+from dataclasses import replace
 from functools import cached_property
 from typing import Literal, override
 
@@ -9,7 +10,7 @@ from django.utils.text import get_text_list
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.action_links import Press
-from hq.platform.application.asks import AskMixin
+from hq.platform.application.asks import AskMixin, declared_word
 from hq.platform.application.command_routes import RouteNamed
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.page_body import Notice
@@ -17,9 +18,10 @@ from hq.platform.application.pages import PageAction, PageBadge
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
+from hq.platform.application.sequence_reads import INSTANCES
 from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
-lazy from hq.domains.control_plane.models import OperationRequest
+lazy from hq.domains.control_plane.models import ApprovalState, OperationRequest
 lazy from hq.platform.application import outbound_work, work_runs
 lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_findings import worker_problems
@@ -27,7 +29,7 @@ lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
 )
-lazy from hq.platform.application.labels import Listed, lower_first, short_run
+lazy from hq.platform.application.labels import Listed, short_run
 lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_sections, workflow_for
@@ -49,19 +51,39 @@ def _title(row: dict) -> Cell:
     return Cell(row["title"], row["url"], role="data", parts=Listed(began, join="spaced"))
 
 
-class JobListView(ListPageMixin, TemplateView):
-    """All the work HQ started, its own jobs and every operation it queued, as
-    one list: the ``work`` list read, drawn again as any of it moves."""
+def _way(row: dict) -> Cell:
+    """How a workflow stands, and the step it is at where its word names none, as an approval's does."""
 
-    resource = "work"
+    word = declared_word(row["state_label"], row["tone"])
+    step = Cell(row["step"], muted=True) if row["step"] and not isinstance(word, ApprovalState) else None
+    return replace(Cell.toned(word, row["tone"]), parts=Listed(step, join="spaced"))
+
+
+# The flag that shows the work behind the workflows, and Runs' columns without it.
+EVERYTHING = "everything"
+WORKFLOWS = (
+    Field("Run", kind="prose", value=lambda row: _title({**row, "created_at": row["opened_at"]})),
+    Field("State", sort="open", css="key-col", kind="status", value=_way),
+    Field("Asked", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
+    Field("Took", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
+    Field("Asked by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),
+)
+
+
+class JobListView(ListPageMixin, TemplateView):
+    """Runs: each time through a workflow (``workflow_runs``), or with
+    ``EVERYTHING`` on, HQ's own jobs and every operation it queued (``work``),
+    drawn again as any of it moves."""
+
+    resource = INSTANCES
     # The rows are the read's; a job is what an estate fills it with.
     model = Job
     table_empty = "No runs yet."
     table_live = "run"
     page_size = 40
     page_title = "Runs"
-    table_search_placeholder = "Search runs and results…"
-    table_columns = (
+    table_search_placeholder = "Search runs…"
+    work_columns = (
         Field("Run", sort="title", kind="prose", value=_title),
         Field(
             "State",
@@ -76,9 +98,26 @@ class JobListView(ListPageMixin, TemplateView):
         Field("Requested by", kind="prose", value=lambda row: Cell(row["by"], cut=bool(row["by"]))),
     )
 
+    @property
+    @override
+    def table_columns(self):
+        return WORKFLOWS if self.resource == INSTANCES else self.work_columns
+
+    @override
+    def setup(self, request, *args, **kwargs):
+        super().setup(request, *args, **kwargs)
+        if request.GET.get(EVERYTHING):
+            self.resource = "work"
+
+    @override
+    def table(self):
+        table, on = super().table(), self.resource != INSTANCES
+        everything = {"name": EVERYTHING, "label": "Everything HQ did", "selected": on}
+        return {**table, "toggles": [everything, *table["toggles"]], "active_count": table["active_count"] + on}
+
     @override
     def table_row(self, row, cells):
-        return Row(cells, actions=row["actions"], evidence=evidence_of(row) or None)
+        return Row(cells, actions=row["actions"], evidence=evidence_of(row) or None) if "actions" in row else Row(cells)
 
     @override
     def get_page_actions(self):
@@ -87,33 +126,24 @@ class JobListView(ListPageMixin, TemplateView):
 
     @override
     def row(self, item):
+        if self.resource == INSTANCES:
+            return item
         # A run nothing has started ends with its Cancel button, for a reader who may cancel it.
         action = cancel_action(item, web_principal(self.request.user))
         return {**item, "actions": (action,) if action else ()}
 
     @override
     def body(self):
-        # What failed or stopped on its last run, which a later run of the same work has not got past,
-        # each state's work under its own word when both are there.
+        # What failed or stopped on its last run, which a later run of the same work has not got past.
         kinds = work_runs.work_kinds()
         ended = {
-            state: [found.title for found in kinds if found.failing and found.state == state]
+            JobState(state): [found.title for found in kinds if found.failing and found.state == state]
             for state in work_runs.ENDED_BADLY
         }
-        found = [(JobState(state), titles) for state, titles in ended.items() if titles]
-        if not found:
-            return ()
-        # The worst state leads ENDED_BADLY, and the banner reads in the tone its run does.
-        (worst, _), *rest = found
-        states = " or ".join((worst.label, *(lower_first(state.label) for state, _ in rest)))
-        whose = "their" if sum(len(titles) for _, titles in found) > 1 else "its"
-        named = ((state.label, get_text_list(titles, "and")) for state, titles in found)
-        return (
-            Notice(
-                f"{states} on {whose} last run",
-                tuple(f"{word}: {titles}" if rest else titles for word, titles in named),
-                tone=NOTICE_TONES[worst.tone],
-            ),
+        return tuple(
+            Notice(state.label, (get_text_list(titles, "and"),), tone=NOTICE_TONES[state.tone])
+            for state, titles in ended.items()
+            if titles
         )
 
 

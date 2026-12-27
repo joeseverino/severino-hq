@@ -9,6 +9,8 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.core.testing import declare
 
+from ..inventory_testing import store
+
 APP_HOST = {
     "name": "app-host",
     "role": "Docker host",
@@ -17,22 +19,18 @@ APP_HOST = {
 
 
 def declare_world(*, containers: bool = False):
-    """The machine these tests forward to, and optionally what answers on it.
-
-    A container sharing its machine's network publishes no ports for a sweep to
-    find, so what it answers on is declared. That is the case these fixtures
-    exercise: nothing here has ever been swept.
-    """
+    """The machine these tests forward to, and optionally what answers on it."""
 
     declare("app-host", "machine", APP_HOST)
     if not containers:
         return
-    for name, port in (("web", 8000), ("cache", 6379)):
-        declare(
-            f"app-host-{name}",
-            "portainer.container",
-            {"connection_ref": "a-portainer", "host": "app-host", "name": name, "serves_ports": [port]},
-        )
+    ports = {"web": 8000, "cache": 6379}
+    named = {name: {"connection_ref": "a-portainer", "host": "app-host", "name": name} for name in ports}
+    for name, spec in named.items():
+        declare(f"app-host-{name}", "portainer.container", spec)
+    store(
+        "portainer.container", *({**spec, "state": "running", "ports": [ports[name]]} for name, spec in named.items())
+    )
 
 
 def healthy(resource: ManagedResource) -> ManagedResource:

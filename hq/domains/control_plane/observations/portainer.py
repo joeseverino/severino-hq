@@ -121,21 +121,6 @@ class ContainerRecord(ObservationRecord):
         return HealthCheck.of(self.status)
 
     @property
-    def published(self) -> str:
-        """The ports this publishes, or why that cannot be answered.
-
-        A host-network container binds the machine's ports directly and Docker
-        reports none for it, so an empty list means "not knowable from here"
-        rather than "publishes nothing".
-        """
-
-        if self.ports:
-            return ", ".join(str(port) for port in self.ports)
-        if self.network_mode == "host":
-            return "on the host network"
-        return ""
-
-    @property
     def image_label(self) -> str:
         """The image, short enough to read in a card.
 

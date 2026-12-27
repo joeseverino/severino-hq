@@ -17,11 +17,11 @@ from django.test import SimpleTestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
-from hq.platform.core.models import AuditLog
 
 from ..automation_adoption import REJECT, judged, refusals
 from ..automation_sources import queue_scan
 from ..capabilities import capability_spec, enveloped, run_capability
+from ..history import chains_made
 from ..machines import Machine
 from ..security import Capability, Principal, internal_principal, mcp_principal
 from .consent import decided
@@ -335,9 +335,9 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
 
 
 class ReadAgainTests(AdoptionTestCase):
-    def test_adopting_a_changed_read_that_states_a_reading_runs_it_again_as_the_adopter(self):
-        """A read the adopted commit changes is run on its machine, asked by
-        whoever adopted it, so no reading stands as the playbook adopted
+    def test_adopting_a_changed_read_that_states_a_reading_has_hq_run_it_again(self):
+        """A read the adopted commit changes is run on its machine, as HQ's
+        own work caused by the adoption, so no reading stands as the playbook adopted
         before took it; one it leaves as it was, and a change that does more
         than read, run nothing."""
 
@@ -347,11 +347,15 @@ class ReadAgainTests(AdoptionTestCase):
             self.adopt(self.proposed(self.NEWER), key="example-adopt-2")
 
         self.assertEqual(
-            [(run.resource.key, run.input["hosts"], run.input["revision"], run.requested_actor) for run in self.runs],
-            [("automation-example-health", [APP], SECOND, OPERATOR.actor)],
+            [(run.resource.key, run.input["hosts"], run.input["revision"], run.instance) for run in self.runs],
+            [("automation-example-health", [APP], SECOND, None)],
         )
-        made = AuditLog.objects.get(object_id=str(self.runs.get().pk), action=AuditLog.Action.CREATED)
-        self.assertEqual(made.metadata.get("operation"), ADOPT, "its page's chain is the adoption's")
+        told = {
+            (event.metadata.get("operation"), event.metadata.get("actor"))
+            for line in chains_made(self.runs.get())
+            for event in line.events
+        }
+        self.assertIn((ADOPT, OPERATOR.actor), told, "its page's chain leads to who adopted it")
 
     def test_an_adopter_who_may_not_run_the_read_adopts_and_asks_for_nothing(self):
         adopts_only = Principal("example-adopter", "web", frozenset({Capability.ADOPT_PLAYBOOKS}))

@@ -43,7 +43,7 @@ def where_it_runs(public_url: str) -> RunsOn | None:
     if service is None:
         return None
     answers = service.answers
-    watcher = container_watchers().get((answers.machine, answers.container), ("", False))[0]
+    watcher = container_watchers().get((answers.machine, answers.container), "")
     return RunsOn(
         service=entity_link("service", service.hostname),
         machine=entity_link("machine", answers.machine) if answers.machine else None,

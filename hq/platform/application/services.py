@@ -10,11 +10,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from operator import itemgetter
-from typing import Any
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
 from hq.platform.core.network import host_of
 
@@ -26,19 +24,19 @@ from .facts import Joined, Subject, readings as stored_readings
 from .infrastructure import enabled_resources
 from .labels import lower_first, plural
 from .naming import name_context
-from .path_model import Forward
+from .path_model import Forward, ServicePath
 from .projection import projected
 from .published_sites import published_projects
 from .service_declarations import Claim, declarations, declared_names, runtime_claim
 from .service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET, ServiceFacet
 from .tone import Tone
-from .whereabouts import Origin, locate, machine_for
+from .whereabouts import Origin, machine_for
 lazy from . import dashboard
 lazy from .certificate_expiry import served_by_proxies
 lazy from .exposure import exposure_of_name
 lazy from .findings import contradiction as contradiction_findings
 lazy from .findings.told import Told
-lazy from .machines import containers_by_host
+lazy from .machines import running_on
 lazy from .paths import path_to
 lazy from .security import Principal
 lazy from .service_health import service_health
@@ -99,20 +97,15 @@ class Service:
 
     @property
     def answers(self) -> Forward:
-        """The machine and container the name runs on: where its path lands,
-        else, where no route reaches a machine, where its declared origin is."""
+        """The machine and container the name runs on: where its path lands."""
 
-        found = self.path.answers
-        if found.machine or self.origin is None:
-            return found
-        return Forward(self.origin.address, self.origin.host, self.origin.container)
+        return self.path.answers
 
     @property
     def forwards_to(self) -> str:
         """The address the last proxy on its path hands it to, "" where none does."""
 
-        route = self.path.primary
-        return route.answers.address if route is not None else ""
+        return self.path.answers.address
 
     @property
     def exposure(self):
@@ -375,48 +368,16 @@ def prospects(hostnames: tuple[str, ...]) -> tuple[Service, ...]:
     return tuple(_assemble(name) for name in hostnames)
 
 
-@projected
-def _container_declarations() -> dict[tuple[str, str], Any]:
-    """Container declarations, keyed by the machine and name they identify."""
-
-    return {
-        (resource.spec.get("host", ""), resource.spec.get("name", "")): resource
-        for resource in enabled_resources()
-        if resource.kind == CONTAINER_KIND
-    }
-
-
-@projected
-def _containers_running() -> dict[tuple[str, str], Running]:
-    """Every container HQ holds, by the machine and name each runs under."""
-
-    return {(item.host, item.name): item for found in containers_by_host().values() for item in found}
-
-
 def _assemble(hostname: str) -> Service:
     """The service of one name, from the readings every service of a projection shares."""
 
     found, names = declarations(), declared_names()
     by_name = stored_readings().about(Subject.of(hostnames=(hostname,)))
-    address = names.origins.get(hostname, "")
-    # What runs on the name itself answers for it, whatever address its record holds a place with.
-    here = tuple(f"{item.label} {item.title}" for item in by_name if item.facet == RUNTIME_FACET and item.title)
-    origin = (
-        replace(
-            locate(address, on=names.routed.get(hostname, "")),
-            routed=hostname in names.routed,
-            serving=here or _serving(address),
-        )
-        if address
-        else None
-    )
+    origin = _origin(path_to(hostname))
     context = name_context(hostname)
     certificates = names.covering(hostname) if served_here(origin, by_name) else ()
     declared = found.declared.get(hostname, {})
-    # A container declaration names a machine and a container, not a hostname,
-    # so nothing else ties it to the name it serves. The origin resolves both
-    # halves, which is the tie.
-    runtime = runtime_claim(origin, _container_declarations())
+    runtime = runtime_claim(origin)
     facets = tuple(
         ServiceFacet(
             id=facet_id,
@@ -448,6 +409,19 @@ def _assemble(hostname: str) -> Service:
 _SERVES = ("runtime", "network")
 
 
+def _origin(path: ServicePath) -> Origin | None:
+    """Where the path of a name ends, and what answers there: the one answer a
+    list, a search and the API say; None where nothing leads anywhere."""
+
+    landed, end = path.answers, path.ends_at
+    address = landed.address or (path.primary.answer if path.primary else "")
+    # What answers at the name itself, whatever address its record holds a place with.
+    here = (f"{end.label} {end.name}",) if end is not None and end.step in ("served", "redirect") else ()
+    if not (address or landed.machine or here):
+        return None
+    return Origin(address, landed.machine, landed.container, bool(landed.address), here or _serving(address))
+
+
 def _serving(origin_address: str) -> tuple[str, ...]:
     """Readings joined to an origin that say what serves it, by name. The
     column is "Runs on", so the name is the answer: "Example Registrar", not "on the
@@ -467,13 +441,7 @@ def _observed(facet_id: str, origin: Origin | None) -> Running | None:
     that blurred the two would offer an Edit link that edits nothing.
     """
 
-    # Only the runtime facet can answer, because the origin has already done the
-    # work: a proxy forwards to an address and a port, and the container
-    # inventory says which container on that machine is listening.
-
-    if facet_id != "runtime" or origin is None or not origin.container:
-        return None
-    return _containers_running().get((origin.host, origin.container))
+    return running_on(origin.host, origin.container) if facet_id == RUNTIME_FACET and origin is not None else None
 
 
 def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: str) -> tuple[str, ...]:
@@ -516,7 +484,7 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
 
     if _without_tls(by_id, hostname):
         faults.append("Served without TLS. No certificate in HQ covers this name, and its route is served with none.")
-    if proxy.present and origin is not None and not origin.known:
+    if proxy.present and origin is not None and origin.routed and not origin.known:
         faults.append(
             f"The proxy forwards to {origin.address}, which matches no known machine."
             " If it belongs to one, add it to that machine's addresses."

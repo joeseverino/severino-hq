@@ -62,7 +62,7 @@ def declare_certificate(key="example-wildcard", *, matches=True):
     )
 
 
-SHOP_ROUTE = {"connection_ref": "example-edge", "domain": "shop.example.com", "upstream": "shop:8080"}
+SHOP_ROUTE = {"connection_ref": "example-edge", "domain": "shop.example.com", "upstream": "127.0.0.1:8080"}
 
 
 def estate():
@@ -158,7 +158,7 @@ class PathTests(TestCase):
                 ("network", "198.51.100.20"),
                 ("machine", "edge-1"),
                 ("ingress", "edge-1"),
-                ("upstream", "shop:8080"),
+                ("upstream", "127.0.0.1:8080"),
                 ("machine", "edge-1"),
                 ("container", "shop"),
             ],
@@ -218,19 +218,11 @@ class PathTests(TestCase):
     def reading(self, **record):
         """What a container hop says of ``record``, a container its machine's sweep listed."""
 
-        from hq.domains.control_plane.observations.portainer import ContainerRecord
-
-        from ..containers.running import Running
-        from ..machines import Machine
         from ..paths import _container_reading
 
         listed = {"connection_ref": "portainer", "host": "example-host", "name": "app", "state": "running", **record}
-        running = Running.of(ContainerRecord.model_validate(listed), timezone.now(), {})
-        machine = Machine("example-host", containers=(running,))
-        with (
-            mock.patch("hq.platform.application.machines.machine_catalog", return_value=(machine,)),
-            projection_scope(),
-        ):
+        store("portainer.container", listed)
+        with projection_scope():
             return _container_reading("app", "example-host")[1]
 
     def test_a_container_hop_says_how_long_it_is_up_as_the_machine_page_does_and_the_commit_it_runs(self):
@@ -258,11 +250,9 @@ class PathTests(TestCase):
         from ..services import certificate_use, certificates_serving, find_service
 
         declare_certificate()
-        declare(
-            "status-record",
-            "cloudflare.dns_record",
-            {**record("status.example.com", "CNAME", "example-status.pages.example.net", proxied=False)},
-        )
+        hosted = record("status.example.com", "CNAME", "example-status.pages.example.net", proxied=False)
+        declare("status-record", "cloudflare.dns_record", hosted)
+        store("cloudflare.dns_record", hosted)
 
         with projection_scope():
             service = find_service("status.example.com")

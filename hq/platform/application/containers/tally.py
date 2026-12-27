@@ -122,8 +122,7 @@ def on_machine(machine: Any) -> dict[str, Any]:
 
     here = [item for item in containers() if item.machine.name == machine.name]
     return {
-        "shown_containers": machine.on_show,
-        "folded_containers": machine.folded,
+        "containers": machine.containers,
         "items": {item.running.name: item for item in here},
         "container_counts": tally(here),
     }

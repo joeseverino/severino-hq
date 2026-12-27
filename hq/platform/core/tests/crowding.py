@@ -30,7 +30,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
 )
 from hq.domains.control_plane.observations.github import PROFILE_KIND, REPOSITORY_KIND
-from hq.domains.control_plane.observations.portainer import IMAGE_KIND as PULLED_KIND, STACK_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND as PULLED_KIND, STACK_KIND
 from hq.domains.control_plane.observations.public_registry import (
     IMAGE_KIND as PUBLISHED_KIND,
     VULNERABILITY_KIND,
@@ -48,7 +48,6 @@ from hq.platform.application.pins import SERVICE as PINNED_SERVICE, toggle
 from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import report_connections
 from hq.platform.application.security import Capability, Principal
-from hq.platform.application.services import CONTAINER_KIND
 from hq.platform.application.tests.glance_readings import keep_machine, keep_weather, kept_weather
 from hq.platform.application.tests.writers import keyed, runbook
 from hq.platform.core import seeds

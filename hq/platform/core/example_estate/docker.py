@@ -64,6 +64,7 @@ SHELL_FREE = SOCKET_PROXY
 # as root, which binding port 53 there under no-new-privileges takes, keeping
 # more capabilities than NET_BIND_SERVICE.
 HOST_NETWORK = "adguard"
+HOST_NETWORK_PORT = next(port for name, port, _image in CONTAINERS if name == HOST_NETWORK)
 DNS_PORT = 53
 # The front door's ports, which the proxy publishes and AdGuard's image
 # exposes too, though only one process can hold each.

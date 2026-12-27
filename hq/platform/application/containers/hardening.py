@@ -33,13 +33,14 @@ from ..ui import ended
 from .standard import (
     POWERFUL_CAPABILITIES,
     ROOT_POSTURE,
+    door_ports,
     holds_socket,
+    host_ports,
     privileged_ports,
     root_ports,
     writable_system_binds,
 )
 lazy from ..adoption import ADOPT
-lazy from ..exposure import listening_ports
 lazy from ..upgrades import data_of
 
 if TYPE_CHECKING:
@@ -300,7 +301,7 @@ def _network(container, _runtime, unmet):
 
     if "own-network" not in unmet:
         return
-    served = [str(port) for port in sorted(listening_ports(container))]
+    served = [str(port) for port in sorted(host_ports(container))]
     unserved = "" if served else "HQ read no port it serves: publish each one under ports:, or nothing reaches it."
     yield Removal("own-network", "network_mode", ("network_mode: host",), unserved)
     if not served:
@@ -309,18 +310,19 @@ def _network(container, _runtime, unmet):
         ("own-network",),
         "ports",
         _listed("ports", [f"127.0.0.1:{port}:{port}" for port in served]),
-        f"Publishes {get_text_list(served, 'and')}, the ports its image says it serves, on this machine alone. "
+        f"Publishes {get_text_list(served, 'and')}, the ports it answers on, on this machine alone. "
         "Its program must listen on every address of its own, not 127.0.0.1, and what it trusts as a "
         "proxy's address becomes the bridge's gateway.",
     )
 
 
-def _ports(_container, runtime, unmet):
+def _ports(container, runtime, unmet):
     if "ports-bound" not in unmet:
         return
-    lines = []
+    lines, doors = [], door_ports(container)
     for binding in runtime.port_bindings:
-        address = "127.0.0.1" if binding.host_ip in ("", "0.0.0.0", "::") else binding.host_ip  # noqa: S104 - read from a binding to narrow it, never bound
+        inward = "0.0.0.0" if binding.host_port in doors else "127.0.0.1"  # noqa: S104 - a front door's port stays as it is
+        address = inward if binding.host_ip in ("", "0.0.0.0", "::") else binding.host_ip  # noqa: S104 - read from a binding to narrow it, never bound
         line = f"{address}:{binding.host_port}:{_port(binding)}"
         if line not in lines:
             lines.append(line)
@@ -510,12 +512,9 @@ def help_for(item: Container, check: Check) -> Help:
 
 def _intended(item: Container, check: Check) -> Press:
     """Its declaration's form, opened with ``check`` marked as one its job
-    requires: as holding the socket, or among ``by_design`` with the reason
-    the operator writes there, which saving confirms."""
+    requires, with the reason the operator writes there, which saving confirms."""
 
-    asked = (
-        {"holds_docker_socket": "true"} if check.id == "no-docker-socket" else {"by_design": json.dumps({check.id: ""})}
-    )
+    asked = {"by_design": json.dumps({check.id: ""})}
     return Press(UPDATE_CAPABILITY, item.running.watcher, asked, intent=INTENDED_INTENT)
 
 

@@ -233,10 +233,10 @@ SAVES_BLANKS = "Blanks are saved"
 def _blanks(resource, url: str) -> Cell:
     """What a form that does not open holding its record's values does with a field left blank."""
 
-    said = "Each field is saved as submitted, blanks included. To change one field, use the record's edit page"
+    said = "Blank fields are saved blank."
     if not url:
-        return Cell(f"{said}.")
-    return Cell(f"{said}, from", parts=Listed(Cell(resource.label, url, after="."), join="spaced"))
+        return Cell(said)
+    return Cell(f"{said} To change one, edit", parts=Listed(Cell(resource.label, url, after="."), join="spaced"))
 
 
 class CommandView(CapabilityCommandMixin, FormView):
@@ -309,7 +309,7 @@ class CommandView(CapabilityCommandMixin, FormView):
             # every door. This form leaves a blank field out.
             Notice(SAVES_BLANKS, _blanks(resource, resource_url)) if self._saves_blanks(schema) else None,
             self._starts(start),
-            Notice(f"{unoffered} cannot be used here", "Pick another below.") if unoffered else None,
+            Notice("", f"{unoffered} cannot be used here.") if unoffered else None,
             Form(
                 form,
                 form.verb,
@@ -342,9 +342,7 @@ class CommandView(CapabilityCommandMixin, FormView):
         if start:
             return Notice("", Cell(f"Start from {start[0]}", start[1]), tone="info")
         if self.spec.reached_from == ON_ITS_PAGE:
-            return Notice(
-                "Record page only", "Open the record this command acts on and run it from there.", tone="info"
-            )
+            return Notice("", "Open the record this command acts on and run it from there.", tone="info")
         return None
 
     def _shown(self, result, resource, resource_url: str) -> Section:

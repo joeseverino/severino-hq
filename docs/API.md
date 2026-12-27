@@ -182,7 +182,8 @@ interrupts, each `said` apart from what stands `beside` it, with its page. A
 value HQ withholds is `redacted`, with neither side. A playbook's run reads at
 `GET /v2/resources/runs/<operation_id>/` by the `operation.id` its answer
 carried, and over MCP a client of the tasks extension waits on it as a task
-instead ([below](#calls-as-mcp-tasks)). Runs list with HQ's jobs at `/v2/resources/work/`, by `kind` (a
+instead ([below](#calls-as-mcp-tasks)). Each time through a workflow lists at `/v2/resources/workflow_runs/`, by `state`,
+and the runs behind them with HQ's jobs at `/v2/resources/work/`, by `kind` (a
 playbook's command), `host`, `correlation` and `state`.
 
 - Each is a read under the caller's own `read` grant.

@@ -28,6 +28,7 @@ from hq.platform.application.inventory import changed_outside, service_hostnames
 from hq.platform.application.labels import Listed, capfirst, field_label, say
 from hq.platform.application.machines import Serving, served_by, supervision
 from hq.platform.application.moments import moment
+from hq.platform.application.outward_links import site_press
 from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
 from hq.platform.application.pages import PAGE, PageAction, page_context
 from hq.platform.application.payload_words import value_words
@@ -468,6 +469,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         if console:
             actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
+        if self.container:
+            actions.insert(0, site_press(*self.container.serves))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
         if remove := capabilities.offered.remove(key):

@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
 from .adoption import ADOPT, ADOPTABLE, FOUND, AdoptCommand, adopt, adopting
 from .answers.page import ResourceCollection
@@ -33,7 +34,6 @@ from .resources import EmptyQuery
 from .security import Capability
 from .service_facets import zone_holding
 from .services import (
-    CONTAINER_KIND,
     HQ_MARK,
     LISTED,
     OBSERVED_MARK,

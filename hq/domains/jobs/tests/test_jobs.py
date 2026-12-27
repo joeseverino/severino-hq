@@ -39,6 +39,8 @@ from ..models import HEARTBEAT_GRACE, Job
 from ..runner import AUDIT_TYPE, SCHEDULER, Failed, Progress, reap, run, start
 
 # A value the work held when it failed, standing in for a credential.
+# The view of Runs that lists every job and operation.
+EVERYTHING = {"everything": "true"}
 HELD = "example-held-value-0xC0FFEE"
 
 
@@ -247,7 +249,7 @@ class StoppedJobTests(TestCase):
         standing = standing_of(job_run(job))
 
         (notice,) = page.context["view"].parts
-        self.assertEqual((notice.title, notice.said), (f"{Job.State.LOST.label} on its last run", ("Example gone",)))
+        self.assertEqual((notice.title, notice.said), (Job.State.LOST.label, ("Example gone",)))
         self.assertEqual((standing.state, standing.live, standing.label), (FAILED, False, Job.State.LOST.label))
         job.refresh_from_db()
         self.assertEqual((job.state, AuditLog.objects.count()), (Job.State.RUNNING, before))
@@ -339,7 +341,7 @@ class JobsPageTests(TestCase):
             self.applied("example-asked", "web", changed=False),
         }
 
-        listed = {row["id"] for row in self.client.get(reverse("jobs:list")).context["object_list"]}
+        listed = {row["id"] for row in self.client.get(reverse("jobs:list"), EVERYTHING).context["object_list"]}
 
         self.assertEqual(listed, stays)
 
@@ -357,7 +359,7 @@ class JobsPageTests(TestCase):
         # Work no longer declared keeps the name its run stored.
         Job.objects.create(kind="example.gone", label="Example work", state=Job.State.SUCCEEDED)
 
-        page = text(self.client.get(reverse("jobs:list")))
+        page = text(self.client.get(reverse("jobs:list"), EVERYTHING))
 
         for named, kind in (
             (declared_work()["sessions.clear"].label, "sessions.clear"),

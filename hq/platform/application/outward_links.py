@@ -14,8 +14,9 @@ from .derived_inputs import ESTATE_READS, estate_variant
 from .projection import projected
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import provider_label
+lazy from .pages import PageAction
 lazy from .pins import DASHBOARD_LINK, pinned
-lazy from .service_list import listed_services
+lazy from .service_list import listed_service, listed_services
 lazy from .services import Service
 lazy from .web_addresses import web_url
 
@@ -62,6 +63,16 @@ def site_of(service: Service) -> str:
         return ""
     # A public name keeps https, which its provider may end in front of it.
     return web_url(f"{'http' if service.without_tls and not public else 'https'}://{name}")
+
+
+def site_press(*hostnames: str) -> PageAction | None:
+    """The press that opens the one site among ``hostnames``. Of several, each site's own page opens it."""
+
+    sites = [(name, site) for name in hostnames if (site := site_of(listed_service(name)))]
+    if len(sites) != 1:
+        return None
+    [(name, site)] = sites
+    return PageAction("Open", site, title=f"Open {name}")
 
 
 @projected

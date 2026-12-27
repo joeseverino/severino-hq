@@ -17,7 +17,7 @@ from hq.platform.application.entity_links import page_url
 from hq.platform.application.hq_self import hq_service
 from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed, capfirst
-from hq.platform.application.outward_links import site_of
+from hq.platform.application.outward_links import site_press
 from hq.platform.application.page_body import Band, Body, Form, Section, Way
 from hq.platform.application.pages import PageAction, PageMixin, RowMark, RowOrder
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
@@ -204,11 +204,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         """
 
         container = self.service.container
-        site = site_of(self.service)
-        actions: list[PageAction | None] = (
-            [PageAction("Open", site, title=f"Open {self.service.hostname}")] if site else []
-        )
-        actions += map(PageAction.of, site_presses(self.service.hostname))
+        actions = [site_press(self.service.hostname), *map(PageAction.of, site_presses(self.service.hostname))]
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
         )

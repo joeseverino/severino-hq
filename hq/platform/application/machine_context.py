@@ -171,7 +171,7 @@ def latest_runs(name: str, *, principal: Principal | None) -> Section | None:
     """
 
     name = normalized_hostname(name)
-    every = with_query(reverse("jobs:list"), {"host": name})
+    every = with_query(reverse("jobs:list"), {"host": name, "everything": "true"})
     return recent_work(runs_on(name), by_machine=True, more_url=every, principal=principal)
 
 

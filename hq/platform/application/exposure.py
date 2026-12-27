@@ -22,8 +22,7 @@ from .projection import projected, read_once
 from .reach import LOCAL_NETWORK, PUBLIC, UNKNOWN as UNKNOWN_REACH, Reach, narrowed, network_of, reach_of
 from .tone import Tone, TonedChoices
 lazy from . import paths
-lazy from .paths import path_to, routed_names
-lazy from .whereabouts import FRONT_DOOR_PORTS, on_host_network, ports_held
+lazy from .paths import crossed, path_to
 
 
 class Level(TonedChoices):
@@ -303,62 +302,9 @@ def exposure_of_container(item) -> Exposure:
     return read_once(f"exposure.container:{item.address}", lambda: _exposure_of_container(item))
 
 
-@projected
-def routed_containers() -> dict[tuple[str, str], frozenset[str]]:
-    """``{(machine, container): names}``: every container a walked route ends at.
-
-    From the paths themselves, so a route HQ only reads (a line of a
-    server's own files) counts as much as one it declares.
-    """
-
-    found: dict[tuple[str, str], set[str]] = {}
-    for name in routed_names():
-        for route in path_to(name).routes:
-            machine = ""
-            for hop in route.hops:
-                if hop.step == "machine":
-                    machine = hop.name
-                elif hop.step == "container" and machine:
-                    found.setdefault((machine, hop.name), set()).add(name)
-                elif hop.step == "ingress" and machine:
-                    # Through the machine's front door: "" stands for whichever
-                    # container publishes it, which the route does not name.
-                    found.setdefault((machine, ""), set()).add(name)
-    return {place: frozenset(names) for place, names in found.items()}
-
-
-def listening_ports(item) -> tuple[int, ...]:
-    """The ports of its machine a container holds (``whereabouts.ports_held``)."""
-
-    return ports_held(item.running.host, item.running.name)
-
-
-def may_answer_names(item) -> bool:
-    """Whether a container answers on a web port, or may: what one on its
-    machine's network listens on is known only once its settings are read."""
-
-    return bool(FRONT_DOOR_PORTS.intersection(listening_ports(item))) or (
-        item.running.seen.state.running and item.runtime is None and on_host_network(item.running, None)
-    )
-
-
-def front_door_names(item) -> frozenset[str]:
-    """The names routed through this container's machine's ingress, when this
-    container is the one publishing the front door: a proxy is as exposed as
-    the worst route it takes in, though no route names it."""
-
-    if not FRONT_DOOR_PORTS.intersection(listening_ports(item)):
-        return frozenset()
-    return routed_containers().get((item.machine.name, ""), frozenset())
-
-
 def _exposure_of_container(item) -> Exposure:
-    names = {
-        *item.serves,
-        *routed_containers().get((item.machine.name, item.running.name), ()),
-        *front_door_names(item),
-    }
-    named = exposure_of_names(names)
+    # A proxy is as exposed as the worst route it takes in.
+    named = exposure_of_names(crossed().get((item.machine.name, item.running.name), ()))
     machine = item.machine
     answering = publicly_answering((*machine.addresses, machine.address))
     ports = sorted(port for port in item.running.ports if port in answering)

@@ -68,9 +68,7 @@ if TYPE_CHECKING:
 # where it was asked; dismissed sooner like any row that is not a decision.
 OUTCOME_SHOWN = timedelta(minutes=15)
 # The doors a person, or an agent for one, asks through: work asked there is theirs.
-_ASKERS = OPERATOR_INTERFACES | AGENT_SURFACES
-# What holding a request means, said by its row.
-HELD = "HQ writes nothing until an operator approves or rejects it."
+ASKERS = OPERATOR_INTERFACES | AGENT_SURFACES
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +324,7 @@ def _askers_of_work() -> Mapping[str, Attribution]:
     name, HQ's own only where no one else asked any, in one read for every row."""
 
     newest = {
-        name: next((each for each in work if each.requested_interface in _ASKERS), work[0])
+        name: next((each for each in work if each.requested_interface in ASKERS), work[0])
         for name, listed in instances().items()
         if (work := listed.row.runs)
     }
@@ -395,7 +393,7 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
         rule=workflow,
         subject=key,
         part=str(held.pk) if among else "",
-        crossed=Level(Tone.ATTENTION, "An agent asked for this change. " + HELD),
+        crossed=Level(Tone.ATTENTION, "An agent asked for this change."),
         claim=title(held),
         gist=change_said(held),
         evidence=((ENDS_ON, ending),) if ending else (),
@@ -419,7 +417,7 @@ def file_in(work: OperationRequest | ApprovalRequest, flow: Flow | None) -> None
     a person or an agent asked in none, of the workflow that takes such work
     under its own id, as ``SequenceSpec.asks`` says."""
 
-    asked = isinstance(work, ApprovalRequest) or work.requested_interface in _ASKERS
+    asked = isinstance(work, ApprovalRequest) or work.requested_interface in ASKERS
     if flow is None and asked:
         flow = own_flow(work)
     if flow is None:

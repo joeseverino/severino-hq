@@ -132,7 +132,7 @@ func TestAnalyticsReadsRowsAndVitals(t *testing.T) {
 }
 
 func TestRedirectHosts(t *testing.T) {
-	got := expressionHosts(`(http.host eq "WWW.Example.com" or http.host in {"a.example" "*.b.example"}) and http.request.full_uri wildcard r"https://c.example/*"`)
+	got := expressionHosts(`(http.host eq "WWW.Example.com" or http.host in {"a.example" "*.b.example"}) and http.request.full_uri wildcard r"https://c.example/*"`, "zone.example")
 	want := []string{"www.example.com", "a.example", "*.b.example", "c.example"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("expressionHosts = %v, want %v", got, want)

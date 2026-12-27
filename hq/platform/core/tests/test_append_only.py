@@ -162,6 +162,7 @@ class PruneTests(TestCase):
             workflow="example",
             key="b",
             ended_at=timezone.now(),
+            ended_as="done",
             steps=[{"title": "Scan", "url": f"/jobs/runs/{step}/"}],
         )
         ApprovalRequest.objects.create(expires_at=timezone.now(), result={"operation": {"id": answer}})

@@ -19,7 +19,12 @@ from django.utils import timezone
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import to_jsonable_python
 
-from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import (
+    ApprovalRequest,
+    ApprovalState,
+    ManagedResource,
+    OperationRequest,
+)
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.demo_mode import stored_values
 lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
@@ -747,7 +752,7 @@ def reject(command: RejectCommand, *, principal: Principal, current: ApprovalReq
     with own_operation(current, operation=REJECT, principal=principal), transaction.atomic():
         locked = _lock_pending(current)
         _record(locked, ApprovalRequest.State.REJECTED, decision_note=command.note.strip()[:300])
-    return {"ok": True, "rejected": str(locked.id), "message": "Rejected. Nothing was applied."}
+    return {"ok": True, "rejected": str(locked.id), "message": "Rejected."}
 
 
 def for_audit_event(event) -> ApprovalRequest | None:

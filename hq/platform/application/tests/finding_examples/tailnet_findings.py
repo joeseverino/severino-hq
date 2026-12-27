@@ -1,6 +1,4 @@
 import json
-from types import SimpleNamespace
-from unittest import mock
 
 from hq.platform.core.example_estate.names import LAPTOP
 from hq.platform.core.testing import connection, declare
@@ -97,14 +95,6 @@ def a_declared_policy() -> None:
     """The tailnet policy, declared for HQ to amend."""
 
     declare("example-policy", POLICY, {"document": "{}"})
-
-
-def beside_hqs_own():
-    """The machine, and HQ knowing which of its containers it runs in."""
-
-    a_machine()
-    own = SimpleNamespace(address="example-host:example-hq")
-    return mock.patch("hq.platform.application.tailnet_ports.own_container", return_value=own)
 
 
 def read_on_loopback() -> None:
@@ -267,19 +257,6 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            # HQ's own container, on the host network, is what binds it there and serves it nowhere else.
-            loopback(
-                PROXY,
-                ("example-hq", {"network_mode": "host", "exposed_ports": [8000]}),
-                given=beside_hqs_own,
-                hq_at=("100.64.0.5",),
-                raises=(
-                    on(
-                        "Tailscale",
-                        "A grant opens tcp:8000 on example-host, where Severino HQ is bound only to 127.0.0.1",
-                    ),
-                ),
-            ),
             # A port every container binds to loopback.
             loopback(
                 PROXY,
@@ -313,13 +290,6 @@ EXAMPLES = (
             # A port something serves on another address.
             loopback(("example-db", bound("127.0.0.1")), ("example-other", bound("0.0.0.0")), grants=(GRANT_5432,)),
             loopback(("example-db", bound("127.0.0.1")), ("example-other", bound("100.64.0.5")), grants=(GRANT_5432,)),
-            loopback(
-                ("example-db", bound("127.0.0.1")),
-                ("example-other", {"network_mode": "host", "exposed_ports": [5432]}),
-                grants=(GRANT_5432,),
-            ),
-            # HQ's port where another host-network container exposes it.
-            loopback(("example-app", {"network_mode": "host", "exposed_ports": [8000]}), hq_at=("100.64.0.5",)),
             # A machine whose containers were not read.
             loopback(hq_at=("100.64.0.5",)),
         ),

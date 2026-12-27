@@ -25,6 +25,7 @@ from .tables import Fact
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
 lazy from .moments import when
+lazy from .references import Kind
 lazy from .ui import ended
 
 if TYPE_CHECKING:
@@ -110,13 +111,12 @@ class HopSource:
 
     @property
     def phrase(self) -> str:
-        """Where the hop was read, as a step's line opens: "Read from tailnet
-        device through example-tailnet"."""
+        """Where the hop was read, as a step's line opens: "Read from Portainer"."""
 
         if self.declared:
             return f"In HQ as {self.declared}, not read"
-        read = f"Read from {lower_first(self.label)}"
-        return f"{read} through {self.connection}" if self.connection else read
+        read = entity_link(Kind.CONNECTION, self.connection).label if self.connection else lower_first(self.label)
+        return f"Read from {read}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +218,12 @@ class Hop:
     presses: tuple[PageAction, ...] = ()
 
     @property
+    def record(self) -> bool:
+        """Whether it was read from a record of a kind HQ can declare, over a reading that stands for one."""
+
+        return self.source is not None and self.source.kind in PROVIDERS
+
+    @property
     def icon(self) -> str:
         return _HOP_ICONS.get(self.step, "")
 
@@ -310,7 +316,7 @@ _DETAIL_ONLY = frozenset({"upstream"})
 def last_machine(hops: tuple[Hop, ...]) -> str:
     """The machine a walk of hops ends on, or "" when it reaches none."""
 
-    return next((hop.name for hop in reversed(hops) if hop.step == "machine"), "")
+    return next((hop.name for hop in reversed(hops) if hop.step == "machine" and not hop.unread), "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +415,13 @@ class Route:
         return next((hop.name for hop in self.hops if hop.step == "redirect"), "")
 
     @property
+    def answer(self) -> str:
+        """The address or name the last DNS record on the route answers with,
+        "" where no record HQ reads names one."""
+
+        return next((hop.name for hop in reversed(self.hops) if hop.step == "dns" and hop.record), "")
+
+    @property
     def answers(self) -> Forward:
         """Where the route lands: the last address a proxy forwards to, else
         the machine its walk ends on, each "" where HQ places none."""
@@ -446,6 +459,8 @@ class ServicePath:
     # The readings that name this host as something that answers
     # (``names_services``), each as an "observed" hop.
     observed: tuple[Hop, ...] = ()
+    # Where the proxy that holds the name would send it, for one no DNS record leads to.
+    unled: tuple[Route, ...] = ()
 
     @property
     def observed_line(self) -> Listed[str]:
@@ -474,7 +489,8 @@ class ServicePath:
         """The machine and container that answer the name: where the first
         route that lands on a machine lands. What serves what is this, grouped."""
 
-        return next((route.answers for route in self.routes if route.answers.machine), Forward(""))
+        walked = [route.answers for route in (*self.routes, *self.unled)]
+        return max(walked, key=lambda found: (bool(found.machine), bool(found.address)), default=Forward(""))
 
     @property
     def machine(self) -> str:

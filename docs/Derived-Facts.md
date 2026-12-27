@@ -474,17 +474,33 @@ wildcard. A
 proxy host whose upstream is a placeholder (`{http.request.host}:443`)
 forwards to whichever host the request names: its record keeps the placeholder
 and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted
-([Sites from git](Deployment.md#sites-from-git)). A
-container name an ingress forwards to resolves on the ingress's own machine
-first, and an address on loopback is that machine's, so `whereabouts.locate`
-takes the machine an address was read on and never guesses one.
+([Sites from git](Deployment.md#sites-from-git)). An
+address on loopback is the machine's it was read on, so `whereabouts.locate`
+takes that machine and never guesses one. A container's name, or its Compose
+service's, is the one container of that machine it names, and nothing where two
+have it.
 
-Which container answers on a port is one index (`whereabouts.holder`): what a
-running container publishes or its record says it serves, then 80 and 443 for
-a Caddy on the machine's own network where the server says its Caddy runs, then
-a port one container's image alone exposes. A container that is not running
-holds none, and is named only where nothing else answers. The proxy's hop is
-named for the container that is its machine's front door.
+Which container answers on a port is one index (`whereabouts.holder`), and
+nobody types it. The first of these that names one says it:
+
+1. what Docker binds, as the machine runs it now;
+2. the address the app's Compose file in git asks its health at, for one on
+   the machine's own network, where Docker reports no port: the service's own
+   health check, else `x-release.health` of an app of one service;
+3. 80 and 443 for a Caddy there, where the server says its Caddy runs;
+4. HQ's own port, for HQ's container.
+
+A container that is not running is named only where no running one answers,
+as stopped. Two that one source names for a port are both said, and neither is
+chosen. A port that an image only exposes is never a holder: `answering` reads
+it for a machine's ports, where nobody holds the port and one running container
+exposes it. The proxy's hop is named for the container that is its machine's
+front door.
+
+A path that ends at a sign-in goes on to the app behind it: the one address in
+its Compose file's `OAUTH2_PROXY_UPSTREAMS`, the only environment value HQ
+reads from a Compose file. What a service, a machine and a finding say of a
+name (`Service.origin`, `machines.served_by`) is read off its path.
 
 A service's page draws each route as its stops (`service_context.walked`):
 each hop with what it was last read doing, where that was read, and its
@@ -989,7 +1005,9 @@ check. It is built field by field, so the environment, command line and labels
 the inspect document also carries are never stored. HQ's own container on the
 host's network fails "Not on the host network" by design
 (`containers.standard._required`): there each request's socket peer is its
-caller, which the request path judges by.
+caller, which the request path judges by. So does its machine's front door,
+which every site there is reached through, and which publishes 80 and 443 on
+every interface by design where it has a network of its own.
 
 Beside its limits, a running container's record carries what it used, from one
 one-shot stats sample per sweep (`stream=false&one-shot=true`, the same
@@ -1074,7 +1092,9 @@ default branch, its open Dependency Dashboard (the issue under that title
 the App's bot opened, the login its update run opens pull requests as, held
 as `updater`), and for each update every
 service whose image differs between the pull request's base and head, read
-by compose-go, the loader Docker Compose uses, from those files alone. An
+by compose-go, the loader Docker Compose uses, from those files alone, with
+the address its health is asked at and, for a sign-in, the one it forwards to
+(scheme, host and port, never a path). An
 image that needs a variable only the host sets leaves its app unread, never
 blank. It also holds branch rules,
 environments, runners,

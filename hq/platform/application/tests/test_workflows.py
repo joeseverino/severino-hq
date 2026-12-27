@@ -57,7 +57,7 @@ from ..decisions import Doing, decision, doing
 from ..derivation_testing import frozen
 from ..derived_inputs import owed
 from ..held_answer import pending
-from ..instance_rows import asker, close_ended, handed, newest, rows as every_row, steps_said, under_way, way
+from ..instance_rows import asker, by_id, close_ended, handed, newest, rows as every_row, steps_said, under_way, way
 from ..instances import OUTCOME_SHOWN, filed_for, instances, opened
 from ..projection import projection_scope
 from ..read_requests import ASKED_OF
@@ -618,6 +618,7 @@ if HYPOTHESIS:
                 self.listed = {each.row.pk for each in listed.values()}
                 self._presses_wait_their_turn()
                 self._a_head_is_applied_once()
+                self._one_head_waits_for_each_playbook()
                 self._holds_are_their_askers(listed)
             self._calls_are_answered_once_their_work_ended()
             self._runs_are_their_claimants()
@@ -804,6 +805,26 @@ if HYPOTHESIS:
                 assert not acted.filter(idempotency_key=applying(preview))[:1] or acted[0].idempotency_key == applying(
                     preview
                 ), f"{preview} was applied over a run that applied its head"
+
+        def _one_head_waits_for_each_playbook(self) -> None:
+            """Of a playbook's heads only the newest previewed is open, but one
+            already applied, and each replaced names the head that took its place."""
+
+            open_heads: dict[str, list[WorkflowInstance]] = {}
+            for row in WorkflowInstance.objects.filter(workflow="head_apply").order_by("opened_at"):
+                playbook = row.key.rpartition("@")[0]
+                if row.ended_at is None and row.operations.filter(input__has_key="check").exists():
+                    open_heads.setdefault(playbook, []).append(row)
+                elif (last := row.steps[-1] if row.steps else {}).get("note", "").startswith("Replaced by "):
+                    assert row.ended_as == "superseded", f"{row} was replaced and ended {row.ended_as}"
+                    # Its page's address is the instance's own once it is open, else its key.
+                    at = by_id(last["url"].rstrip("/").rpartition("/")[2])
+                    assert playbook in (at.key if at else last["url"]), f"{row} was replaced by {last['url']}"
+                    assert row.key not in last["url"], f"{row} was replaced by itself"
+            for rows in open_heads.values():
+                for left in rows[:-1]:
+                    acted = left.operations.exclude(input__has_key="check")
+                    assert acted.exists(), f"{left} waits though {rows[-1]} was previewed after it"
 
         def _presses_wait_their_turn(self) -> None:
             """A press a row once offered opens only while its instance waits on the person, whatever moved it since."""

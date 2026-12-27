@@ -61,6 +61,7 @@ lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .doors import is_hq
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
+lazy from .host_recap import recapped
 lazy from .instance_rows import REFUSED, close_ended, go_on, reopen
 lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
@@ -68,7 +69,7 @@ lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
 lazy from .projection import read_once
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
-lazy from .run_evidence import RUN_EVENTS, STATED, run_said
+lazy from .run_evidence import RUN_EVENTS, STATED, RunEvidence, run_said
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
@@ -429,7 +430,8 @@ def end(
     if cancelled:
         message = str(dotted(word, outcome["message"]))
     else:
-        message = (run_said(result) if outcome else str(result.get("message") or "")) or word
+        evidence = RunEvidence(events=tuple(result.get(RUN_EVENTS) or ()), stated=recapped(operation))
+        message = (run_said(result, evidence) if outcome else str(result.get("message") or "")) or word
     failure = Failure(message=message[:400], kind=str(outcome.get("ending") or result.get("reason") or state))
     seconds = (ended_at - operation.claimed_at).total_seconds() if operation.claimed_at else None
     ok = succeeded or cancelled
@@ -866,7 +868,7 @@ def _live_version(resource: ManagedResource) -> Live:
     # Keeping an earlier read would declare the value HQ just undid.
     if not read_since_change(resource):
         raise PolicyError("HQ changed this record after its last read. Keep it once the next read lists it.")
-    # A field no sweep can observe (hidden, on demand) stays as it was declared.
+    # A field no sweep can observe (what is so by design) stays as it was declared.
     return keeping(found, resource.spec)
 
 

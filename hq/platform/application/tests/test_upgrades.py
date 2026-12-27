@@ -17,7 +17,7 @@ from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare
 
 from .. import public_registry
-from ..containers.running import DECLARED, LABEL, PROVENANCE, REGISTRY, VULNERABLE, containers
+from ..containers.running import LABEL, PROVENANCE, REGISTRY, VULNERABLE, containers
 from ..derivation_testing import frozen
 from ..public_registry import vulnerability_reader, wanted_images
 from ..relationships import relationships_for
@@ -134,14 +134,12 @@ class SourceTests(TestCase):
             return item("app").standing.upstream, item("app").standing.source_from
 
         estate()
-        # Its registry names it last, its label over that and its provenance, and what HQ declares over all.
+        # Its registry names it last, its label over that and its provenance.
         store("registry.image", {"image": "ghcr.io/example/app", "tags": ["v1.2.0"]})
         self.assertEqual(source(), ("example/app", REGISTRY))
         estate()
         store("registry.digest", attested(APP, source="https://github.com/example/fork"))
         self.assertEqual(source(), ("example/app", LABEL))
-        container("app", source="https://github.com/example/declared")
-        self.assertEqual(source(), ("example/declared", DECLARED))
 
     def test_provenance_names_the_source_of_an_image_that_does_not(self):
         estate()

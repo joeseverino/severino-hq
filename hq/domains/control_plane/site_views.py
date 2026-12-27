@@ -24,7 +24,7 @@ from hq.platform.application.instances import started
 from hq.platform.application.integration_specs import command_adapter, command_schema
 from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.machines import containers_by_host
-from hq.platform.application.page_body import Body, Change, Confirm, Empty, Form, Notice, Section
+from hq.platform.application.page_body import Body, Change, Confirm, Form, Notice, Section
 from hq.platform.application.pages import PAGE, PageAction, PageMixin, page_context
 from hq.platform.application.record_errors import HostRefusal, RecordNotFound
 from hq.platform.application.records.commands import EDIT
@@ -42,27 +42,27 @@ from hq.platform.application.site_servers import (
 from hq.platform.application.tables import Cell
 from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
+from hq.platform.application.whereabouts import front_door, holder, ports_held
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from .names import normalized_hostname
 
 # The choice of an app HQ does not see, which asks for its server and port.
 OTHER = "other"
-HTTPS = 443
 # What its command takes of a person, in the order it asks.
 _ASKED = ("hostname", "server", "upstream", "snippet", "note", "renames")
 
 
 def _apps(server: SiteServer) -> dict[str, str]:
-    """Each port an app publishes on a server, by the choice that names it,
+    """Each port an app answers on at a server, by the choice that names it,
     but those of what takes its web traffic."""
 
-    running = containers_by_host().get(server.name, ())
     return {
         f"{server.name} {port}": f"{each.name} · {server.name}:{port}"
-        for each in sorted(running, key=lambda each: each.name)
-        if HTTPS not in each.ports
-        for port in each.ports
+        for each in sorted(containers_by_host().get(server.name, ()), key=lambda each: each.name)
+        if each.name != front_door(server.name)
+        for port in ports_held(server.name, each.name)
+        if holder(server.name, port)
     }
 
 
@@ -206,9 +206,9 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
         except HostRefusal as refused:
             return Section("Change", Notice("Not possible", str(refused)), asks=True)
         if change is None:
-            return Section("Change", Empty("Nothing to write yet."), asks=True)
+            return Section("Change", (), asks=True)
         if change.already:
-            return Section("Change", Empty("Nothing changes."), asks="nothing")
+            return Section("Change", (), asks="nothing")
         return Section("Change", _compared(change), aside=change.label, asks=True)
 
     regions = frozendict({"change": _lines})

@@ -110,7 +110,7 @@ class ReleaseReprojectionTests(TransactionTestCase):
             outbound_work.start_due_at_start()
             jobs.run()
             outbound_work.start_due_at_start()
-        self.assertIn("alpha", row.get().body)
+        self.assertNotIn("harbor", row.get().body)
         self.assertEqual(Job.objects.filter(kind="search.reproject").count(), 1)
 
         # The release before, back for a while, drew its own copy of the log, which nothing keeps.

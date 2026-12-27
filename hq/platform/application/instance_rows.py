@@ -5,7 +5,7 @@ run ends, a request is decided or a report is stored. An open instance's
 steps are read live (``SequenceSpec.live``); an ended one's are the row's, and
 what a reader may see of either is decided as they read (``way``)."""
 
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
@@ -14,12 +14,15 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.db.models import Exists, F, OuterRef, Prefetch, Q, QuerySet, Subquery
+from django.utils import timezone
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
     ApprovalRequest,
+    ApprovalState,
     OperationRequest,
+    WorkflowEnd,
     WorkflowInstance,
 )
 from hq.domains.jobs.models import JobState
@@ -283,7 +286,9 @@ def rows() -> QuerySet[WorkflowInstance]:
 def recent_rows() -> tuple[WorkflowInstance, ...]:
     """Each instance that is open or ended today or the day before, oldest first, in one read for every asker."""
 
-    return tuple(rows().filter(Q(ended_at=None) | Q(ended_at__gte=as_yesterday_began())))
+    # Found by their end and sorted here: SQLite, asked to sort them, reads every instance by when it opened.
+    found = rows().filter(Q(ended_at=None) | Q(ended_at__gte=as_yesterday_began())).order_by()
+    return tuple(sorted(found, key=lambda row: (row.opened_at, row.pk)))
 
 
 @projected
@@ -360,10 +365,23 @@ def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> 
 
 def may_read(row: WorkflowInstance, reader: Principal | None) -> bool:
     """Whether ``reader`` may be told of ``row`` at all: a run in it is every
-    reader's, and one that holds only requests is told to those who may read
-    one of them, and to HQ itself, None, never."""
+    reader's, one that holds only requests is told to those who may read one
+    of them, one whose work was all pruned to those who read every held
+    request, and to HQ itself, None, only the first."""
 
-    return bool(row.runs) or any(reads(str(held.pk), reader) for held in row.requests)
+    if row.runs or reader is None:
+        return bool(row.runs)
+    return any(reads(str(held.pk), reader) for held in row.requests) if row.requests else reads_every_hold(reader)
+
+
+def told(reader: Principal) -> Q:
+    """``may_read`` as the condition a list keeps the instances ``reader`` may be told of by."""
+
+    if reads_every_hold(reader):
+        return Q()
+    runs = OperationRequest.objects.exclude(instance=None)
+    asked = ApprovalRequest.objects.filter(**askers.asked_as(reader)).exclude(instance=None)
+    return Q(pk__in=runs.values("instance")) | Q(pk__in=asked.values("instance"))
 
 
 def reads(held: str, reader: Principal | None) -> bool:
@@ -494,6 +512,22 @@ def _stopped(sequence: Sequence) -> bool:
     return at is not None and at.standing.state == FAILED and sequence.next is None and not sequence.live
 
 
+def _ended_as(sequence: Sequence) -> WorkflowEnd:
+    """How ``sequence``, which nothing moves now, ended: by the step it stands at."""
+
+    if (at := sequence.at) is None:
+        return WorkflowEnd.DONE
+    match at.standing.mark:
+        case ApprovalState.STALE:
+            return WorkflowEnd.SUPERSEDED
+        case JobState.LOST:
+            return WorkflowEnd.LOST
+        case JobState.CANCELLED | ApprovalState():
+            return WorkflowEnd.CANCELLED
+        case _:
+            return WorkflowEnd.FAILED
+
+
 def work_ended(row: WorkflowInstance, steps: tuple[Step, ...]) -> datetime | None:
     """When ``row``, none of whose work is ``unended``, ended standing at
     ``steps``: its last work, its last request or the last of its steps (a
@@ -524,16 +558,29 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
         serialized(partial(_end, some))
 
 
-def close_replaced(row: WorkflowInstance) -> None:
-    """End ``row`` where it stands failed, as its subject goes through its
-    workflow again under another key: nothing settles it from then on, and
-    only until then does its subject say its steps."""
+def replacing(row: WorkflowInstance, said: str, url: str) -> Callable[[], None] | None:
+    """What ends ``row``, None for nothing, as its subject goes through its workflow again under
+    another key at ``url``: where it stands failed, else, while nothing in it acted,
+    superseded at the step it had reached, as ``said``. A request that waited
+    there is stale once it ends (``held_answer.stands``); what acted ends as its work does."""
 
     with projection_scope(apart=True):
         row, spec = rows().get(pk=row.pk), named(row.workflow)
-        said = spec.live(row) if spec is not None and row.ended_at is None and not _waited_on(row) else None
-    if said is not None and _stopped(said):
-        _end([(row, said)])
+        if spec is None or row.ended_at is not None:
+            return None
+        way = spec.live(row)
+    if (at := way.at) is None:
+        return None
+    if not _stopped(way):
+        if any(CHECK not in (run.input or {}) for run in row.runs):
+            return None
+        now = timezone.now()
+        stands = Standing(FAILED, said, since=now, word=ApprovalState.STALE, url=url, ended=now)
+        left = replace(at, standing=stands, held="", approval="", parts=())
+        way = replace(way, steps=(*way.steps[: way.steps.index(at)], left))
+    elif unended(row):
+        return None
+    return partial(_end, [(row, way)])
 
 
 def reopen(work: OperationRequest) -> None:
@@ -542,14 +589,17 @@ def reopen(work: OperationRequest) -> None:
 
     row = work.instance
     if row is not None and open_row(row.workflow, row.key) is None:
-        WorkflowInstance.objects.filter(pk=row.pk).update(ended_at=None, steps=[])
+        WorkflowInstance.objects.filter(pk=row.pk).update(ended_at=None, ended_as=None, steps=[])
 
 
 def _end(closing: Iterable[tuple[WorkflowInstance, Sequence]]) -> None:
     for row, sequence in closing:
         said = [Said.of(step).model_dump(mode="json", exclude_defaults=True) for step in sequence.steps]
         WorkflowInstance.objects.filter(pk=row.pk, ended_at=None).update(
-            title=sequence.about, steps=said, ended_at=work_ended(row, sequence.steps) or row.opened_at
+            title=sequence.about,
+            steps=said,
+            ended_at=work_ended(row, sequence.steps) or row.opened_at,
+            ended_as=_ended_as(sequence),
         )
 
 

@@ -256,6 +256,12 @@ def _section(section: Section, context: Context) -> SafeString:
     """A section in its frame."""
 
     match section.bodies:
+        case () if section.asks:
+            return format_html(
+                '<div id="{0}" data-fragment data-fragment-name="{0}" data-fragment-asks="{1}"></div>',
+                section.id,
+                section.asks if section.asks == "nothing" else "",
+            )
         case (Piece(context={"heading": _}) as part,):
             # Its part writes the heading, over frames of its own.
             return _body(part, section.heading, context)

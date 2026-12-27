@@ -114,8 +114,7 @@ MACHINE_COLUMNS = (
 
 
 def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any]) -> DataTable:
-    """One machine's containers, those on show or those folded away, each
-    addressed by name so a moment in the history links to its row. A
+    """One machine's containers, each addressed by name so a moment in the history links to its row. A
     container HQ watches leads to its own page; its compose project shows
     only when it is not its own name."""
 

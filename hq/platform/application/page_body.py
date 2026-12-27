@@ -352,6 +352,7 @@ class Section:
     turns: bool = False
     # Whether it answers what the page's form holds, asked again as its fields
     # change; "nothing" where that would change nothing, so the form is not sent.
+    # With nothing to say yet it keeps its place, undrawn.
     asks: bool | Literal["nothing"] = False
     # Each body under its heading that says something, in order.
     bodies: tuple[Body, ...] = field(init=False)
@@ -480,7 +481,7 @@ def _says(body: Body | Split | Confirm) -> bool:
         case Readout() | Words():
             return bool(body.text.strip())
         case Section():
-            return bool(body.bodies)
+            return bool(body.bodies or body.asks)
         case Cell():
             return not body.says_nothing
         case Change():

@@ -536,8 +536,7 @@ def _container_health(hops, index: int) -> Phrase | None:
     """A container's state, as the machine before it last saw it."""
 
     on = _previous_step(hops, index, "machine")
-    found = machines.machine(on.name) if on else None
-    running = next((item for item in found.containers if item.name == hops[index].name), None) if found else None
+    running = machines.running_on(on.name, hops[index].name) if on else None
     return Phrase(capfirst(running.state.label), running.state.behind_a_name) if running else None
 
 

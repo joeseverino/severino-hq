@@ -98,12 +98,10 @@ def declare():
         spec={"name": MACHINE, "role": "Docker host", "addresses": [LAN, TAILNET, TAILNET6]},
     )
     network.declare_rewrites()
-    for container, port, _image in CONTAINERS:
+    for container, _port, _image in CONTAINERS:
         spec: dict[str, Any] = {"connection_ref": PORTAINER, "host": MACHINE, "name": container}
-        if container == docker.HOST_NETWORK:
-            spec["serves_ports"] = [docker.DNS_PORT, port]
         if container == SOCKET_PROXY:
-            spec["holds_docker_socket"] = True
+            spec["by_design"] = {"no-docker-socket": "Its job is Docker."}
         ManagedResource.objects.create(key=f"{container}-container", kind="portainer.container", spec=spec)
     ManagedResource.objects.create(
         key=CERTIFICATE,
@@ -394,20 +392,19 @@ def stated_health(machine):
         keep_stated({machine: {"host.health": [record]}}, read_at=timezone.now() - ago)
 
 
-# Two host-network containers on the machine started only on demand, each
-# declared with the port it answers and proxied by name: the one stopped is
+# Two containers of the machine that do not run, each proxied by name: the one stopped is
 # still listed, the one retired is not.
 ON_DEMAND = {"log-viewer": (f"logs.{ZONE}", 8098, "exited"), "dns-report": (f"dns-report.{ZONE}", 8099, "")}
 
 
 def retired(person: Principal):
-    """The machine with an on-demand container stopped and another removed,
+    """The machine with one container stopped and another removed,
     each still proxied: the stopped one goes on serving its name, and the
     removed one's name lands on the machine alone, until its record, whose
     removal ``person`` asked for, is gone too."""
 
     record = "dns-report-dns"
-    for name, (_hostname, port, _state) in ON_DEMAND.items():
+    for name in ON_DEMAND:
         ManagedResource.objects.create(
             key=f"{name}-container",
             kind="portainer.container",
@@ -415,8 +412,6 @@ def retired(person: Principal):
                 "connection_ref": PORTAINER,
                 "host": MACHINE,
                 "name": name,
-                "on_demand": True,
-                "serves_ports": [port],
             },
         )
     ManagedResource.objects.create(
@@ -436,10 +431,25 @@ def retired(person: Principal):
                 "state": state,
                 "status": "Exited (0) 2 days ago",
                 "ports": [],
-                "network_mode": "host",
+                "network_mode": "bridge",
                 "portainer_managed": False,
             }
             for name, (_hostname, _port, state) in ON_DEMAND.items()
+            if state
+        ),
+    )
+    # Docker keeps the binding of one that is stopped.
+    amend(
+        "portainer.runtime",
+        *(
+            docker.on_machine(
+                container=name,
+                stack=name,
+                service=name,
+                **docker.KEPT,
+                port_bindings=[{"container_port": f"{port}/tcp", "host_ip": LAN, "host_port": str(port)}],
+            )
+            for name, (_hostname, port, state) in ON_DEMAND.items()
             if state
         ),
     )

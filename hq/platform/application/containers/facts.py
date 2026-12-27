@@ -25,8 +25,6 @@ from .running import BUILT_HERE, Container, ImageStanding
 from .tally import Tally
 from .words import UP_TO_DATE
 lazy from ..app_updates import update_said
-lazy from ..outward_links import site_of
-lazy from ..service_list import listed_service
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.container_views import WatchedContainer
@@ -62,18 +60,7 @@ IMAGE = Field[ImageStanding]("Image", _image, kind="identifier", drop=5)
 
 
 def _serves(hostnames: Iterable[str]) -> Fact:
-    """Each name it serves by its own page, then the site itself."""
-
-    return Fact(
-        "Serves",
-        Listed(
-            *(
-                Listed(entity_link("service", name), Cell("Open", site, external=True) if site else None, join="spaced")
-                for name in hostnames
-                for site in (site_of(listed_service(name)),)
-            )
-        ),
-    )
+    return Fact("Serves", Listed(*(entity_link("service", name) for name in hostnames)))
 
 
 def container_band(

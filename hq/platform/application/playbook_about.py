@@ -24,11 +24,11 @@ from .automation_runs import (
 )
 from .contracts import Effect
 from .integration_specs import CommandAbout
-from .labels import Linked, Listed, dotted, prose, short_commit
+from .labels import Linked, Listed, dotted, prose, say, short_commit
 from .quoted import Quoted
 from .security import Principal
 from .tables import Fact
-from .tone import Tone
+from .tone import Phrase, Tone
 lazy from . import automation_adoption, held_answer
 lazy from .absence import Unreadable
 lazy from .app_update_approval import carried_said, reach_fact, release_said
@@ -38,14 +38,13 @@ lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
 lazy from .history import asked_by
-lazy from .host_recap import InSync, named_changes
+lazy from .host_recap import Changes, NotTold, changed_on
 lazy from .json_schemas import json_schema
 lazy from .moments import Span, when
 lazy from .page_body import Section, listed
 lazy from .payload_words import changed_words, field_words
 lazy from .playbook_reach import reachable
 lazy from .routes import reverse
-lazy from .run_evidence import stated
 lazy from .run_readings import wording
 lazy from .service_context import machines_cell, recent_work
 lazy from .tables import Cell
@@ -155,7 +154,7 @@ def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
         Fact("Adopted commit", short_commit(manifest.revision)),
         Fact("Playbook file", Quoted(manifest.playbook)),
     )
-    every = with_query(reverse("jobs:list"), {"kind": capability_name(manifest.id)})
+    every = with_query(reverse("jobs:list"), {"kind": capability_name(manifest.id), "everything": "true"})
     sections = (
         _held_runs(manifest, principal),
         recent_work(recent_runs(manifest.id), by_machine=False, more_url=every, principal=principal),
@@ -167,23 +166,33 @@ def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
 _CHANGES_SHOWN: Final = 8
 
 
-def change_lines(run: OperationRequest) -> tuple[Cell, ...]:
-    """Each change the playbook of ``run`` names, a line each, as every page says it."""
+def change_facts(run: OperationRequest) -> tuple[Fact, ...]:
+    """What ``run`` changes, as every page says it: a line for each change
+    its playbook names and for each verb of the rest, under its machine where it changes several."""
 
+    told = changed_on(run)
     return tuple(
-        Cell(lead, name=bool(said), parts=Listed(Cell(said) if said else None, join="spaced"))
-        for lead, said in named_changes(stated(run.result or {}))
+        Fact(host if len(told) > 1 else "Changes", None, tuple(_line(*line) for line in lines))
+        for host, lines in told.items()
     )
 
 
-def _previewed(preview: OperationRequest) -> Fact:
-    """What the preview a held run was asked from found: how many tasks
-    change, by Ansible's count, then each change its playbook names."""
+def _line(lead: str, said: str, host: str = "") -> Cell:
+    follows = Listed(Cell(said) if said else None, join="spaced")
+    return Cell(say(t"{Quoted(host)}: {Phrase(lead)}") if host else lead, name=bool(said), parts=follows)
 
-    found, url, lines = told(preview), run_url(str(preview.pk)), change_lines(preview)
+
+def _previewed(preview: OperationRequest) -> Fact:
+    """What the preview a held run was asked from found: each change on its
+    machines, then its page, which holds the diff."""
+
+    found, told_on, url = told(preview), changed_on(preview), run_url(str(preview.pk))
+    several = len(told_on) > 1
+    lines = [_line(*line, host if several else "") for host, each in told_on.items() for line in each]
     rest = len(lines) - _CHANGES_SHOWN
-    more = (Linked(counted(rest, "more change", "more changes"), url),) if rest > 0 else ()
-    return Fact("Preview", "" if isinstance(found, InSync) else found.said, (*lines[:_CHANGES_SHOWN], *more), url=url)
+    more = Linked(counted(rest, "more change", "more changes") if rest > 0 else "Diff", url)
+    said = found.said if isinstance(found, NotTold) or (isinstance(found, Changes) and not lines) else None
+    return Fact("Preview", said, (*lines[:_CHANGES_SHOWN], more))
 
 
 def run_preview(held: ApprovalRequest) -> ChangePreview:

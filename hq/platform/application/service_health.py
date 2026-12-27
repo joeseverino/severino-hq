@@ -22,7 +22,7 @@ lazy from .moments import when
 lazy from .path_model import ANSWERS
 lazy from .security import INTERNAL_INTERFACE, Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET
-lazy from .whereabouts import reads_ports_on
+lazy from .whereabouts import nothing_on
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +111,7 @@ def _in_place(service: Any) -> Health:
     end = route.forwards[-1] if route is not None and route.forwards else None
     if end is not None and end.container:
         return _running(service.container)
-    if end is not None and end.machine and reads_ports_on(end.machine):
+    if end is not None and end.machine and nothing_on(end.machine, end.address):
         return Health(Tone.ATTENTION, "Nothing on that port", f"{end.address} on {end.machine}")
     # A certificate that covers the name serves nothing by itself.
     set_up = any(facet.state and facet.id not in ("dns", CERTIFICATE_FACET) for facet in service.facets)

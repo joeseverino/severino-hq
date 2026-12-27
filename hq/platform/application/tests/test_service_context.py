@@ -198,7 +198,14 @@ class ObservedHealthTests(SimpleTestCase):
                 "internal DNS",
                 tuple(Hop(kind, capfirst(kind), at, detail=at if kind == "network" else "") for kind, at in hops),
             )
-            with self.subTest(name), mock.patch("hq.platform.application.machines.machine", return_value=found):
+            held = {(found.name, each.name): each for each in found.containers} if found else {}
+            with (
+                self.subTest(name),
+                mock.patch("hq.platform.application.machines.machine", return_value=found),
+                mock.patch(
+                    "hq.platform.application.machines.running_on", side_effect=lambda *at, held=held: held.get(at)
+                ),
+            ):
                 hops = walked(SimpleNamespace(claims=()), route).hops
                 states = next(hop.states for hop in hops if hop.step == step)
                 self.assertEqual([(str(each), each.tone) for each in states], [said] if said else [])

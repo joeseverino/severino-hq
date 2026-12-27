@@ -20,7 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.config import sandbox
-from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import OperationRequest, WorkflowEnd, WorkflowInstance
 from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
 from hq.platform.application.action_items import row_value
@@ -363,9 +363,10 @@ class BuiltTests(TestCase):
 
         once = cost()
         with thrown_away():
-            for ended in (None, timezone.now()):
+            for ended, how in ((None, None), (timezone.now(), WorkflowEnd.DONE)):
                 WorkflowInstance.objects.bulk_create(
-                    WorkflowInstance(workflow=spec.name, key=f"{key}-{n}", ended_at=ended) for n in range(20)
+                    WorkflowInstance(workflow=spec.name, key=f"{key}-{n}", ended_at=ended, ended_as=how)
+                    for n in range(20)
                 )
             self.assertEqual(cost(), once, spec.name)
 

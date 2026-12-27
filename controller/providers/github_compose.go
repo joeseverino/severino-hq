@@ -1,12 +1,16 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -93,7 +97,10 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 		}
 		for _, name := range sortedKeys(services) {
 			service := services[name]
-			layout.images = append(layout.images, runtime.ComposeImage{Path: files[app][0], Service: name, Image: service.image, Build: service.build})
+			layout.images = append(layout.images, runtime.ComposeImage{
+				Path: files[app][0], Service: name, Image: service.image, Build: service.build,
+				Health: service.health, Upstreams: service.upstreams,
+			})
 		}
 	}
 	if layout.history, layout.folders, err = g.history(ctx, head, sortedKeys(files)); err != nil {
@@ -246,10 +253,83 @@ func (g *githubRepository) appChanges(ctx context.Context, pull runtime.GitHubOp
 var errComposeUnloaded = errors.New("the app's Compose files do not load")
 
 // composedService is one service as an app's Compose files declare it: the
-// image it names, "" for none, and whether it builds that image.
+// image it names, "" for none, whether it builds that image, the address its
+// health is asked at, "" where it says none, and those a sign-in in front of
+// other apps hands a request on to.
 type composedService struct {
-	image string
-	build bool
+	image     string
+	build     bool
+	health    string
+	upstreams []string
+}
+
+// signInUpstreams is the one environment value read of a Compose file, whose
+// others may be private: where OAuth2 Proxy sends whom it let in.
+const signInUpstreams = "OAUTH2_PROXY_UPSTREAMS"
+
+var composeURL = regexp.MustCompile(`https?://[^\s"'\\,|)]+`)
+
+// composeAddresses is the scheme, host and port of each web address in a text
+// a Compose file holds: never its path or query, which may hold a token. One
+// only the host's environment completes is left out.
+func composeAddresses(written ...string) []string {
+	found := []string{}
+	for _, address := range composeURL.FindAllString(strings.Join(written, " "), -1) {
+		resolved, err := template.SubstituteWithOptions(address, composeUnset, template.WithoutLogging, template.WithReplacementFunction(composeResolved))
+		if err != nil {
+			continue
+		}
+		if parsed, err := url.Parse(resolved); err == nil && parsed.Hostname() != "" {
+			port := cmp.Or(parsed.Port(), map[string]string{"http": "80", "https": "443"}[parsed.Scheme])
+			found = append(found, parsed.Scheme+"://"+net.JoinHostPort(parsed.Hostname(), port))
+		}
+	}
+	return found
+}
+
+// composeWords is a Compose value written as a string, a list, or a map, whose
+// entries read "key=value", as the list form of an environment writes them.
+func composeWords(value any) []string {
+	switch held := value.(type) {
+	case string:
+		return []string{held}
+	case []any:
+		words := []string{}
+		for _, each := range held {
+			words = append(words, fmt.Sprint(each))
+		}
+		return words
+	case map[string]any:
+		words := []string{}
+		for _, key := range sortedKeys(held) {
+			words = append(words, fmt.Sprintf("%s=%v", key, held[key]))
+		}
+		return words
+	}
+	return nil
+}
+
+// composeHealth is where a service's health is asked: by its own check, else,
+// for the one service of an app, where the app's release asks it.
+func composeHealth(declared, release map[string]any, alone bool) string {
+	check, _ := declared["healthcheck"].(map[string]any)
+	asked := composeAddresses(composeWords(check["test"])...)
+	if len(asked) == 0 && alone {
+		asked = composeAddresses(composeWords(release["health"])...)
+	}
+	if len(asked) == 0 {
+		return ""
+	}
+	return asked[0]
+}
+
+func composeUpstreams(declared map[string]any) []string {
+	for _, entry := range composeWords(declared["environment"]) {
+		if value, ok := strings.CutPrefix(entry, signInUpstreams+"="); ok {
+			return composeAddresses(value)
+		}
+	}
+	return []string{}
 }
 
 // composedServices is each service that names an image or builds one in an
@@ -288,6 +368,7 @@ func (g *githubRepository) composedServices(ctx context.Context, app string, fil
 		return nil, errors.Join(errComposeUnloaded, err)
 	}
 	services, _ := model["services"].(map[string]any)
+	release, _ := model["x-release"].(map[string]any)
 	for name, service := range services {
 		declared, _ := service.(map[string]any)
 		written, named := declared["image"].(string)
@@ -301,7 +382,10 @@ func (g *githubRepository) composedServices(ctx context.Context, app string, fil
 				return nil, errors.Join(errComposeUnloaded, err)
 			}
 		}
-		found[name] = composedService{image: image, build: build}
+		found[name] = composedService{
+			image: image, build: build,
+			health: composeHealth(declared, release, len(services) == 1), upstreams: composeUpstreams(declared),
+		}
 	}
 	return found, nil
 }

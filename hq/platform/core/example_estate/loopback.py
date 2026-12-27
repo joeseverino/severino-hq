@@ -14,7 +14,6 @@ from . import docker, infra, network
 from .names import (
     ADGUARD,
     EDGE,
-    EDGE_NAME,
     EDGE_PORT,
     EDGE_PROXY,
     GITHUB_LOGIN,
@@ -28,12 +27,13 @@ from .names import (
     tailnet_v4,
 )
 from .sweep import amend
+from .work import APPS
 
 LOOPBACK = "127.0.0.1"
 # An app on the port the edge machine's app answers on too.
 TWIN, TWIN_NAME = "grafana", f"graphs.{ZONE}"
-# A sign-in in front of the DNS server's own page, on the machine's network,
-# whose image exposes nothing: HQ reads that it runs, not what it answers on.
+# A sign-in in front of the DNS server's own page, both on the machine's
+# network: git alone says where each answers, and that one leads to the other.
 # Its name is a level below the wildcard HQ issues, so Caddy serves its own.
 GATE, GATE_NAME, GATE_PORT = "oauth2-proxy", f"dns.home.{ZONE}", 4180
 # The proxy the machine ran before its Caddy, stopped and kept.
@@ -43,6 +43,8 @@ FORMER_PROXY, FORMER_NAME = "nginx-proxy-manager", f"proxy.{ZONE}"
 DOWN, DOWN_NAME, DOWN_PORT = "linkding", f"links.{ZONE}", 9090
 # A name the edge machine's Caddy answers itself.
 ANSWERED_NAME = f"status.{ZONE}"
+# A domain every request of which is sent on to the site.
+MOVED = network.NEIGHBOR
 # The site's own demo, which GitHub serves.
 PAGES_NAME = f"demo.{ZONE}"
 PAGES_HOST = next(host for host, name in OPERATORS if name == "GitHub Pages")
@@ -60,16 +62,16 @@ ADDED: dict[str, tuple[str, bool, str, tuple[int, ...], tuple[int, ...]]] = {
 
 def behind_loopback():
     """The estate's two machines so run, with a name for each way one is
-    served: by an app, by one that is stopped, by one whose port nothing says, by the proxy itself, by
+    served: by an app, by one that is stopped, by one behind a sign-in, by the proxy itself, by
     a Worker behind the record its provider keeps for it, and by GitHub."""
 
     for name, *_rest in ADDED.items():
         spec: dict[str, Any] = {"connection_ref": PORTAINER, "host": MACHINE, "name": name}
-        if name == FORMER_PROXY:
-            spec["serves_ports"] = [80, 443, 81]
         ManagedResource.objects.create(key=f"{name}-container", kind=CONTAINER_KIND, spec=spec)
     amend(CONTAINER_KIND, *(_listed(name) for name in ADDED))
     amend(RUNTIME_KIND, *(_run(name) for name in ADDED))
+    amend("portainer.compose_project", docker.stack(GATE))
+    amend("github.repository", change=_in_git, repository=f"example/{APPS}")
     for proxy in (docker.FRONT_DOOR, EDGE_PROXY):
         amend(CONTAINER_KIND, change={"ports": [], "network_mode": "host"}, name=proxy)
         run = {"network_mode": "host", "port_bindings": [], "exposed_ports": [80, 443, 2019]}
@@ -111,6 +113,16 @@ def _run(name):
     )
 
 
+def _in_git(record):
+    said = {"path": f"compose/{GATE}/compose.yaml", "service": GATE, "image": docker.pinned(ADDED[GATE][0])}
+    asked = {"health": f"http://{LOOPBACK}:{GATE_PORT}", "upstreams": [f"http://{LOOPBACK}:{docker.HOST_NETWORK_PORT}"]}
+    return {
+        **record,
+        "compose": [*record["compose"], said["path"]],
+        "compose_images": [*record["compose_images"], said | asked],
+    }
+
+
 def _on_loopback(record):
     bound = [{**each, "host_ip": LOOPBACK} for each in record.get("port_bindings", ())]
     return {**record, "port_bindings": bound}
@@ -121,7 +133,6 @@ def _routes():
 
     for hostname, _container, port, _image in SERVICES:
         amend("caddy.route", change={"upstream": f"{LOOPBACK}:{port}"}, domain=hostname)
-    amend("caddy.route", change={"upstream": f"{LOOPBACK}:{EDGE_PORT}"}, domain=EDGE_NAME)
     added = {
         TWIN_NAME: (SSH, EDGE_PORT),
         DOWN_NAME: (SSH, DOWN_PORT),
@@ -155,11 +166,23 @@ def _routes():
 def _records():
     """The public records of the names answered outside the machines."""
 
+    amend(
+        "cloudflare.redirect",
+        {
+            "zone": MOVED,
+            "source": "rule",
+            "hostnames": [MOVED, f"*.{MOVED}"],
+            "target": f"https://{ZONE}",
+            "target_host": ZONE,
+        }
+        | {"status_code": 301},
+    )
     for key, fields in (
+        ("moved", (MOVED, "A", "192.0.2.1", None, True)),
         ("site", (ZONE, "AAAA", DISCARD, None, True)),
         ("demo", (PAGES_NAME, "CNAME", f"{GITHUB_LOGIN}.{PAGES_HOST}", None, False)),
     ):
-        record = network.record(*fields)
+        record = network.record(*fields) | ({"zone": MOVED} if fields[0] == MOVED else {})
         amend("cloudflare.dns_record", record)
         declared = ManagedResource.objects.create(
             key=f"{network.ZONE_KEY}-{key}",

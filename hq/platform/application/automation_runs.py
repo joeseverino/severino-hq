@@ -15,6 +15,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.db.models import Q
 from pydantic import Field, StrictBool, StrictStr, StringConstraints
+lazy from django.utils import timezone
 
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, HOSTNAME_PATTERN, normalized_hostname
 from hq.platform.application.json_schemas import MESSAGE, Int64
@@ -43,7 +44,7 @@ lazy from .action_links import Press
 lazy from .app_release_runs import applier_for, carries, release_of, releases_apps
 lazy from .approval_subjects import Change, every_call
 lazy from .automation_adoption import operation_registry
-lazy from .automation_heads import commits_applied, head_flow, previewing
+lazy from .automation_heads import brings, commits_applied, head_flow, previewing
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
@@ -485,8 +486,10 @@ def _enqueue_run(
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = one_flow(flow, head_flow(manifest, bound))
+    leaves = None
     if CHECK in bound:
-        previewing(filed)
+        named = brings(manifest, bound, before=timezone.now())
+        leaves = previewing(filed, named or run_title(manifest.id, automation_adoption.playbook_titles()))
     operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flow=filed)
     if queued:
         delegated = delegated_hosts(manifest, bound["hosts"])
@@ -497,6 +500,8 @@ def _enqueue_run(
         # The worker pulls the run over the bridge; the ring only says one
         # waits, and only once it is stored for the claim to find.
         ask(doorbell="automation")
+        if leaves is not None:
+            leaves()
     return operation, queued
 
 
@@ -668,8 +673,8 @@ def _reviewed_notes(manifest: AdoptedProcedure) -> tuple[str, ...]:
 
     said = terms(manifest)
     leads = (
-        ("Before it works, the playbook checks:", said["preconditions"]),
-        ("It shows it worked when:", said["verification"]),
+        ("Before:", said["preconditions"]),
+        ("After:", said["verification"]),
         ("If it fails:", said["recovery"]),
     )
     return (

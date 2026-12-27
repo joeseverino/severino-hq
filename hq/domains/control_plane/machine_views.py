@@ -555,18 +555,13 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         )
 
     def _containers(self, held: Mapping[str, Any], docker: Listed[Said] | None) -> Section | None:
-        """Each container, whether what it runs is current and safe, the hidden
-        ones folded: HQ can act on one, so it is never left out."""
+        """Each container, whether what it runs is current and safe."""
 
         if not self.record["containers"]:
             return None
-        shown, folded = (
-            machine_containers(f"{word} containers", held[f"{part}_containers"], held["items"])
-            for word, part in (("Shown", "shown"), ("Hidden", "folded"))
-        )
         return Section(
             "Containers",
-            (shown, Section("Hidden", folded, folded=True)),
+            machine_containers("Containers", held["containers"], held["items"]),
             aside=Listed(
                 docker, *(age for _through, age in last_reads(each.running for each in held["items"].values()))
             ),

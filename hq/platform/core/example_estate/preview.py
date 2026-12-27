@@ -68,7 +68,18 @@ def _rules(count: int) -> str:
     return "".join(f"+    ip saddr 192.0.2.{n} tcp dport 8443 accept\n" for n in range(1, count + 1))
 
 
-_FOLDERS = _diff(_JOURNAL, '    "state": "absent"', '    "state": "directory"')
+# As Ansible's file module writes it: no path beside its headers, which its lines hold.
+_FOLDERS = (
+    "--- before\n"
+    "+++ after\n"
+    "@@ -1,4 +1,4 @@\n"
+    " {\n"
+    f'     "path": "{_JOURNAL}",\n'
+    '-    "state": "absent"\n'
+    '+    "state": "directory"\n'
+    " }\n"
+    "\n"
+)
 
 # What the firewall's preview wrote on the edge machine, which names none of its changes.
 FIREWALL_PREVIEW = (

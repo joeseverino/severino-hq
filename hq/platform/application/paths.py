@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.names import in_zone, is_hostname, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
@@ -33,7 +35,7 @@ from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_lab
 from .projection import projected, read_once
 from .reach import NETWORKS, admitted_network, network_of
 from .record_errors import worded
-lazy from . import machines, services
+lazy from . import machines
 lazy from .certificate_expiry import served_by_proxies, serving_of
 lazy from .certificates import certificate_expires, served
 lazy from .containers.running import container_on, container_watchers
@@ -42,7 +44,8 @@ lazy from .hq_self import hq_service, listens_at
 lazy from .inventory import record_identity
 lazy from .known_hosts import operator
 lazy from .request import path as request_path
-lazy from .whereabouts import front_door, locate, machine_link, opened_by
+lazy from .service_declarations import declared_names
+lazy from .whereabouts import front_door, hands_on, holders, locate, machine_link, opened_by
 lazy from .zones import zone_names
 
 # How deep an alias chain is followed before the path stops saying more.
@@ -287,13 +290,46 @@ def path_to(hostname: str) -> ServicePath:
 
 @projected
 def _path(name: str) -> ServicePath:
-    if not is_hostname(name):
+    if not is_hostname(name.removeprefix("*.")):
         return ServicePath(name, (), ("Not a host name.",))
     observed = observers(name)
     routes = _to_hq(name, tuple(route for route in _routes(name, depth=0) if route.hops))
     if routes:
         return ServicePath(name, routes, observed=observed)
-    return ServicePath(name, (), _no_route(), observed=observed)
+    return ServicePath(name, (), _no_route(), observed=observed, unled=_unled(name))
+
+
+def _unled(name: str) -> tuple[Route, ...]:
+    """The route a proxy holds for a name no DNS record leads to, from the machine it runs on."""
+
+    row = next(routing(name, "proxy"), None)
+    if row is None:
+        return ()
+    at = opened_by(row.source.connection)
+    return (Route(row.source.label, (*_machine_hop(at), *_ingress(name, behind_edge=False, on=at))),)
+
+
+@projected
+def crossed() -> dict[tuple[str, str], frozenset[str]]:
+    """``{(machine, container): names}``: each container a request for a name
+    meets, a machine's front door on the way among them.
+
+    From the paths themselves, so a route HQ only reads (a line of a
+    server's own files) counts as much as one it declares.
+    """
+
+    found: dict[tuple[str, str], set[str]] = {}
+    for name in {*routed_names(), *(name for kind in _kinds("proxy") for name in _rows(kind))}:
+        path = path_to(name)
+        for route in (*path.routes, *path.unled):
+            machine = ""
+            for hop in route.hops:
+                if hop.step == "machine":
+                    machine = hop.name
+                met = hop.name if hop.step == "container" else front_door(machine) if hop.step == "ingress" else ""
+                if machine and met:
+                    found.setdefault((machine, met), set()).add(name)
+    return {place: frozenset(names) for place, names in found.items()}
 
 
 def _no_route() -> tuple[str, ...]:
@@ -592,9 +628,8 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, Listed[s
     is running: how long it has been up, the commit it runs, and whether that
     is current and safe, as the step's line under its name."""
 
-    machine = machines.machine(host)
-    running = next((item for item in machine.containers if item.name == name), None) if machine else None
-    if running is None:
+    machine, running = machines.machine(host), machines.running_on(host, name)
+    if machine is None or running is None:
         return None, Listed()
     found = container_on(machine, running)
     # The standing says what the deploy verified and more: a newer release
@@ -607,20 +642,25 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
     """The proxy that answers for ``name`` on the machine ``on``, then what it forwards to."""
 
     for row in routing(name, "proxy"):
-        at = opened_by(row.source.connection) or on
+        runs_on, forwards_to = opened_by(row.source.connection), _answer(row)
+        at = runs_on or on
         # Named for what serves it, on the machine the request had reached.
         door = "" if row.link else front_door(at)
         hop = Hop(
             "ingress",
             row.source.label,
             door or row.declaration or row.source.declared or at or row.source.connection or row.source.label,
-            _container_page(at, door) if door else pointing_at(row.link, _answer(row)),
-            detail=dotted(at, _answer(row)) if door else _answer(row),
+            _container_page(at, door) if door else pointing_at(row.link, forwards_to),
+            detail=dotted(at, forwards_to) if door else forwards_to,
             source=row.source,
             certificate=_served_certificate(name, row, "Origin" if behind_edge else "Served"),
             admits=_admits(row),
         )
-        return [hop, *_upstream(_answer(row), on=at)]
+        # A route is one proxy's line, so its loopback is one machine's. Where no
+        # login says which, it is the one reached only if a container answers there.
+        if not runs_on and locate(forwards_to, on=on).container:
+            runs_on = on
+        return [hop, *_upstream(forwards_to, on=runs_on)]
     gap = _reading_gap(_kinds("proxy"))
     if gap:
         return [Hop("ingress", "Ingress", unread=gap)]
@@ -675,7 +715,7 @@ def _declared_served(name: str, role: str) -> Certificate | None:
     rather than showing the declaration as if it were in place.
     """
 
-    keys = services.certificates_serving(name)
+    keys = declared_names().covering(name)
     resource = next((item for item in enabled_resources() if keys and item.key == keys[0]), None)
     if resource is None:
         return None
@@ -709,26 +749,27 @@ def _container_page(machine: str, name: str) -> EntityLink | None:
     """A container's page, where a declaration watches it: named as the
     container, since the declaration's key says the machine beside it again."""
 
-    watcher = container_watchers().get((machine, name), ("", False))[0]
+    watcher = container_watchers().get((machine, name), "")
     return entity_link("resource", watcher, label=name) if watcher else None
 
 
-def _upstream(address: str, *, on: str) -> list[Hop]:
-    """What a proxy on the machine ``on`` forwards to."""
+def _machine_hop(name: str) -> tuple[Hop, ...]:
+    link = entity_link("machine", name)
+    return (Hop("machine", "Machine", name, link, source=_machine_source(name)),) if name else ()
+
+
+def _upstream(address: str, *, on: str, by: str = "") -> list[Hop]:
+    """What a proxy on the machine ``on`` forwards to: through a sign-in, on to
+    the app behind it, once (``by`` is the sign-in it came from)."""
 
     if not address:
         return []
     origin = locate(address, on=on)
-    hops = [Hop("upstream", "Forwards to", address)]
-    if origin.host:
+    hops = [Hop("upstream", "Forwards to", address), *_machine_hop(origin.host)]
+    port = split_endpoint(address)[1]
+    if origin.host and not origin.container and (said := holders(origin.host, port)):
         hops.append(
-            Hop(
-                "machine",
-                "Machine",
-                origin.host,
-                entity_link("machine", origin.host),
-                source=_machine_source(origin.host),
-            )
+            Hop("container", "Container", unread=f"{get_text_list(list(said), 'and')} each answer on port {port}")
         )
     if origin.container:
         source, running = _container_reading(origin.container, origin.host)
@@ -742,6 +783,8 @@ def _upstream(address: str, *, on: str) -> list[Hop]:
                 detail=running,
             )
         )
+        if not by:
+            hops += _upstream(hands_on(origin.host, origin.container), on=origin.host, by=origin.container)
     return hops
 
 
@@ -783,8 +826,7 @@ def _to_hq(name: str, routes: tuple[Route, ...]) -> tuple[Route, ...]:
     if own is None or name not in own.hostnames:
         return routes
     if not routes:
-        machine = (Hop("machine", "Machine", own.machine, entity_link("machine", own.machine)),) if own.machine else ()
-        routes = (Route("HQ", machine),)
+        routes = (Route("HQ", _machine_hop(own.machine)),)
     return tuple(Route(route.via, (*route.hops, _hq_hop(own))) for route in routes)
 
 

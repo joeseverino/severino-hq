@@ -1636,6 +1636,35 @@
         },
         "style": "form"
       },
+      "InstanceItemFields": {
+        "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "id",
+              "url",
+              "title",
+              "state",
+              "state_label",
+              "tone",
+              "step",
+              "asked_by",
+              "opened_at",
+              "ended_at",
+              "duration_seconds",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
       "KeyIdentifier": {
         "description": "The record's `key`, as each item of the list carries it.",
         "example": "example.photo-library.43",
@@ -3604,6 +3633,16 @@
           "type": "array"
         },
         "style": "form"
+      },
+      "WorkflowRunsIdIdentifier": {
+        "description": "The record's `id`, as each item of the list carries it.",
+        "example": "8681f6b0-ae18-50d3-8491-be82313d719a",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "responses": {
@@ -4218,6 +4257,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/InstanceAnswerSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "InstanceItemSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/InstanceItemSuccess"
             }
           }
         },
@@ -21163,6 +21217,189 @@
         ],
         "type": "object"
       },
+      "InstanceItem": {
+        "additionalProperties": false,
+        "description": "One time through a workflow, as Runs lists it.",
+        "properties": {
+          "asked_by": {
+            "description": "Who first asked in it; empty where HQ alone has.",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long it ran, in seconds; null while it is open."
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it ended; null while it is open."
+          },
+          "id": {
+            "description": "Its id, which `sequences` reads its steps by.",
+            "type": "string"
+          },
+          "opened_at": {
+            "$ref": "#/components/schemas/AskedAt"
+          },
+          "state": {
+            "description": "`open`, or how it ended: `done`, `failed`, `lost`, `cancelled` or `superseded`.",
+            "type": "string"
+          },
+          "state_label": {
+            "description": "`state` as its row says it, an open one's by the step it stands at.",
+            "type": "string"
+          },
+          "step": {
+            "description": "The step it stands at, or stopped at; empty once every step is done.",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is of.",
+            "type": "string"
+          },
+          "tone": {
+            "description": "The tone `state_label` is drawn in.",
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PageUrl"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "title",
+          "state",
+          "state_label",
+          "tone",
+          "step",
+          "asked_by",
+          "opened_at",
+          "ended_at",
+          "duration_seconds"
+        ],
+        "type": "object"
+      },
+      "InstanceItemPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/InstanceItemPartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "InstanceItemPartial": {
+        "additionalProperties": false,
+        "description": "One time through a workflow, as Runs lists it.",
+        "properties": {
+          "asked_by": {
+            "$ref": "#/components/schemas/InstanceItem/properties/asked_by"
+          },
+          "duration_seconds": {
+            "$ref": "#/components/schemas/InstanceItem/properties/duration_seconds"
+          },
+          "ended_at": {
+            "$ref": "#/components/schemas/InstanceItem/properties/ended_at"
+          },
+          "id": {
+            "$ref": "#/components/schemas/InstanceItem/properties/id"
+          },
+          "opened_at": {
+            "$ref": "#/components/schemas/AskedAt"
+          },
+          "state": {
+            "$ref": "#/components/schemas/InstanceItem/properties/state"
+          },
+          "state_label": {
+            "$ref": "#/components/schemas/InstanceItem/properties/state_label"
+          },
+          "step": {
+            "$ref": "#/components/schemas/InstanceItem/properties/step"
+          },
+          "title": {
+            "$ref": "#/components/schemas/InstanceItem/properties/title"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/InstanceItem/properties/tone"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PageUrl"
+          }
+        },
+        "type": "object"
+      },
+      "InstanceItemSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InstanceItemPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "InstanceName": {
         "description": "The workflow instance this call is the press of, `<workflow>:<key>`, as the `sequences` read names it in `instance` and its `press.call` carries. A press its instance does not offer now is refused `precondition`, and a workflow HQ has none of `not_found`; without it the call is filed under the one instance that offers it.",
         "pattern": "^[^:]+:.+$",
@@ -26672,18 +26909,6 @@
               "resource": "connections"
             }
           },
-          "hidden": {
-            "default": false,
-            "description": "Collapse it on the machine's page. HQ still watches and controls it.",
-            "title": "Collapse on machine page",
-            "type": "boolean"
-          },
-          "holds_docker_socket": {
-            "default": false,
-            "description": "Its socket access is listed, not flagged. A socket proxy or agent whose job is Docker.",
-            "title": "Holds the Docker socket",
-            "type": "boolean"
-          },
           "host": {
             "description": "The machine the container runs on.",
             "maxLength": 160,
@@ -26696,30 +26921,6 @@
             "maxLength": 200,
             "minLength": 1,
             "title": "Container",
-            "type": "string"
-          },
-          "on_demand": {
-            "default": false,
-            "description": "HQ does not flag it as missing. Usually stopped and removed.",
-            "title": "Runs on demand",
-            "type": "boolean"
-          },
-          "serves_ports": {
-            "description": "The ports of a host-network container. Docker reports no ports for them, so these link a proxy to it.",
-            "items": {
-              "maximum": 65535,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "title": "Answers on",
-            "type": "array"
-          },
-          "source": {
-            "default": "",
-            "description": "Its GitHub repository, for an image that does not say. HQ reads its releases and advisories.",
-            "maxLength": 300,
-            "pattern": "^(?:https://(?:www\\.)?github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*/?)?$",
-            "title": "Built from",
             "type": "string"
           }
         },
@@ -36956,9 +37157,6 @@
           "observed_at": {
             "$ref": "#/components/schemas/TopologyRecord/properties/observed_at"
           },
-          "on_demand": {
-            "$ref": "#/components/schemas/TopologyRecord/properties/on_demand"
-          },
           "pageviews": {
             "$ref": "#/components/schemas/TopologyRecord/properties/pageviews"
           },
@@ -37020,7 +37218,6 @@
           "applied",
           "reason",
           "managed",
-          "on_demand",
           "unconfirmed_fields",
           "facts",
           "pageviews",
@@ -37132,11 +37329,6 @@
             ],
             "default": ""
           },
-          "on_demand": {
-            "default": false,
-            "description": "Whether it is expected to be absent most of the time, so a read not finding it is no problem.",
-            "type": "boolean"
-          },
           "pageviews": {
             "anyOf": [
               {
@@ -37231,7 +37423,6 @@
           "applied",
           "reason",
           "managed",
-          "on_demand",
           "unconfirmed_fields",
           "facts",
           "pageviews",
@@ -39228,7 +39419,8 @@
                 "services",
                 "tailnet",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }
@@ -45642,7 +45834,8 @@
                 "services",
                 "tailnet",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }
@@ -52864,6 +53057,193 @@
         "x-hq-resource": "work"
       }
     },
+    "/api/v2/resources/workflow_runs/": {
+      "get": {
+        "description": "Each time through a workflow, open or ended, as Runs lists it. `sequences` reads one whole by its id, and `work` lists every job and operation behind them.",
+        "operationId": "listWorkflowRunsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/HeldText"
+          },
+          {
+            "description": "Only the records whose state is one of these, comma-separated; absent, every one.",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "open",
+                  "done",
+                  "failed",
+                  "lost",
+                  "cancelled",
+                  "superseded"
+                ],
+                "type": "string"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "title": "State",
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "The order the records come in; absent, open first.",
+            "explode": true,
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "-open",
+                "-opened_at",
+                "opened_at"
+              ],
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/InstanceItemFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceItemPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getWorkflowRunsV2": {
+                "operationId": "getWorkflowRunsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/items/0/id"
+                }
+              },
+              "listWorkflowRunsV2": {
+                "operationId": "listWorkflowRunsV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next",
+                  "query.query": "$request.query.query",
+                  "query.sort": "$request.query.sort",
+                  "query.state": "$request.query.state"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Workflow runs: the list",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-resource": "workflow_runs"
+      }
+    },
+    "/api/v2/resources/workflow_runs/{identifier}/": {
+      "get": {
+        "description": "One record of Workflow runs, by its `id`.",
+        "operationId": "getWorkflowRunsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkflowRunsIdIdentifier"
+          },
+          {
+            "$ref": "#/components/parameters/InstanceItemFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/InstanceItemSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Workflow runs: one by id",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-identifier": "id",
+        "x-hq-resource": "workflow_runs"
+      }
+    },
     "/api/v2/resources/{name}/": {
       "get": {
         "description": "One resource's records, narrowed by the query its schema checks.",
@@ -52913,7 +53293,8 @@
                 "services",
                 "tailnet",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }
@@ -52998,7 +53379,8 @@
                 "service.paths",
                 "services",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }

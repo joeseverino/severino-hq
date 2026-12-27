@@ -11,7 +11,6 @@ from pydantic import Field, field_validator
 from hq.platform.application.command_fields import RequiredText, checked
 from hq.platform.application.containers.standard import CHECK_IDS
 from hq.platform.application.describe import Describe
-from hq.platform.application.github_public import GitHubRepositoryURL
 from hq.platform.application.records.fields import OneOf
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
@@ -49,48 +48,10 @@ class PortainerContainerSpec(ProviderModel):
         max_length=200,
         title="Container",
     )
-    on_demand: Annotated[bool, Describe("HQ does not flag it as missing.", api="Usually stopped and removed.")] = Field(
-        default=False,
-        title="Runs on demand",
-    )
-    holds_docker_socket: Annotated[
-        bool,
-        Describe("Its socket access is listed, not flagged.", api="A socket proxy or agent whose job is Docker."),
-    ] = Field(
-        default=False,
-        title="Holds the Docker socket",
-    )
     by_design: dict[CheckId, Annotated[str, Field(pattern=r"\S")]] = Field(
         default_factory=dict,
         title="Checks its job requires",
         description='Such as {"not-root": "It binds port 53."}, each check with its reason.',
-    )
-    hidden: Annotated[bool, Describe(api="Collapse it on the machine's page. HQ still watches and controls it.")] = (
-        Field(
-            default=False,
-            title="Collapse on machine page",
-        )
-    )
-    serves_ports: Annotated[
-        list[Annotated[int, Field(ge=1, le=65535)]],
-        Describe(
-            "The ports of a host-network container.",
-            api="Docker reports no ports for them, so these link a proxy to it.",
-        ),
-    ] = Field(
-        default_factory=list,
-        title="Answers on",
-    )
-    source: Annotated[
-        GitHubRepositoryURL,
-        Describe(
-            "Its GitHub repository, for an image that does not say.",
-            api="HQ reads its releases and advisories.",
-        ),
-    ] = Field(
-        default="",
-        max_length=300,
-        title="Built from",
     )
 
     @field_validator("by_design")
@@ -141,16 +102,9 @@ def _container_key_hint(spec: dict[str, Any]) -> str:
     return key_from(f"{spec.get('host', '')}-{spec.get('name', '')}")
 
 
-def _container_removal_note(spec: dict[str, Any]) -> str:
-    return (
-        f"HQ stops watching {spec.get('name', 'this container')} and can no "
-        "longer start, stop or restart it. The container keeps running."
-    )
-
-
 CONTAINER = ProviderSpec(
     readings.CONTAINER_KIND,
-    "A container HQ watches and can start, stop or restart. Its compose file still defines it.",
+    "A container HQ watches.",
     PortainerContainerSpec,
     record=readings.ContainerRecord,
     actions={
@@ -173,22 +127,12 @@ CONTAINER = ProviderSpec(
     readout=_container_readout,
     _from_record=_container_from_record,
     adopts=_container_adopts,
-    # One marked on demand is declared precisely because it comes and goes.
-    listed_whole=lambda spec: None if spec.get("on_demand") else spec.get("host", ""),
+    listed_whole=lambda spec: spec.get("host", ""),
     identity=_container_identity,
     key_hint=_container_key_hint,
-    removal_note=_container_removal_note,
-    # Ports are behind the disclosure because the answer is usually none:
-    # Docker reports them, and only a container sharing the machine's
-    # network has to be told.
-    advanced_fields=("hidden", "on_demand", "holds_docker_socket", "by_design", "serves_ports", "source"),
-    # So a sweep can never confirm it: the field exists for the case Docker
-    # publishes nothing.
-    #
-    # ``hidden`` is HQ's own bookkeeping (whether the machine page folds the
-    # row away); Portainer and Docker have nowhere to keep it. ``source``
-    # is the operator's word for an image that names no repository.
-    unobservable_fields=("serves_ports", "hidden", "on_demand", "holds_docker_socket", "by_design", "source"),
+    advanced_fields=("by_design",),
+    # An operator's word, which no sweep can confirm.
+    unobservable_fields=("by_design",),
     declaration_only=True,
     choices="hq.platform.application.provider_choices:container",
 )

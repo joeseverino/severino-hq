@@ -106,7 +106,7 @@ type SiteName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, max_length=HOSTNAME_LENGTH, pattern=SITE_NAME_PATTERN),
     Field(title="Hostname"),
-    Describe("The name it answers at.", examples=("app.example.com",)),
+    Describe(api="The name it answers at.", examples=("app.example.com",)),
 ]
 type ServerName = Annotated[
     str,
@@ -162,7 +162,7 @@ class PublishCommand:
     upstream: Annotated[
         str,
         Field(max_length=120, pattern=SITE_UPSTREAM, title="Port"),
-        Describe("The port on that server it forwards to.", examples=("8080",)),
+        Describe(api="The port on that server it forwards to.", examples=("8080",)),
     ]
     server: ServerName = ""
     snippet: Annotated[
@@ -189,8 +189,7 @@ class PublishCommand:
         str,
         Field(max_length=HOSTNAME_LENGTH, pattern=rf"^(?:{SITE_NAME_PATTERN[1:-1]})?$", title="Name now"),
         Describe(
-            "The name its site has now.",
-            api="`hostname` takes its place: its line, its DNS record and everyone's pins of it. Empty for none.",
+            api="The name its site has now. `hostname` takes its place: its line, its DNS record and everyone's pins of it. Empty for none.",
         ),
     ] = ""
 
@@ -594,12 +593,12 @@ class ApproveCaddyfileCommand(OperationCommand):
     """A changed Caddyfile a server waits to load, by its content."""
 
     server: Annotated[
-        str, Field(max_length=100, title="Server"), Describe("The machine that waits, by its name in HQ.")
+        str, Field(max_length=100, title="Server"), Describe(api="The machine that waits, by its name in HQ.")
     ] = field(kw_only=True)
     caddyfile: Annotated[
         str,
         Field(pattern=r"^[0-9a-f]{40}$", title="Caddyfile"),
-        Describe("The Caddyfile you read, by its git blob."),
+        Describe(api="The Caddyfile you read, by its git blob."),
     ] = field(kw_only=True)
 
 
@@ -723,7 +722,7 @@ class LoadSitesCommand(OperationCommand):
     """A server to bring to what its folder in git holds."""
 
     server: Annotated[
-        str, Field(max_length=100, title="Server"), Describe("The machine that loads it, by its name in HQ.")
+        str, Field(max_length=100, title="Server"), Describe(api="The machine that loads it, by its name in HQ.")
     ] = field(kw_only=True)
 
 

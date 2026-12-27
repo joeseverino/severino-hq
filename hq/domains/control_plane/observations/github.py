@@ -293,12 +293,17 @@ class WorkflowPin(TypedDict, total=False):
 class ComposeImage(TypedDict, total=False):
     """One service's image in an app's Compose files, ``path`` its first.
     ``build`` is whether the service builds it on its host, where ``image`` is
-    the name the build tags and no registry holds."""
+    the name the build tags and no registry holds. ``health`` is the address
+    its health is asked at, "" where the files say none, and ``upstreams``
+    those a sign-in in front of other apps sends whom it let in to: each a
+    scheme, a host and a port, and the one environment value read."""
 
     path: str
     service: str
     image: str
     build: bool
+    health: str
+    upstreams: list[str]
 
 
 class MainCommit(TypedDict, total=False):

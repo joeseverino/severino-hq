@@ -403,7 +403,7 @@ class PageTests(SignedInTestCase):
         self.assertContains(self.client.get(page), "All up to date")
 
     def test_a_compose_file_copied_to_start_it_is_not_where_it_is_defined(self):
-        from ..containers.running import _compose_files
+        from ..containers.running import compose_files
 
         store(
             "portainer.compose_project",
@@ -417,7 +417,7 @@ class PageTests(SignedInTestCase):
             ],
         )
 
-        self.assertEqual(_compose_files()[("example-box", "app")], ("/opt/apps/app/docker-compose.yml",))
+        self.assertEqual(compose_files()[("example-box", "app")], ("/opt/apps/app/docker-compose.yml",))
 
     def test_a_machine_draws_each_problem_where_its_rule_declares(self):
         from ..machine_context import problem_parts

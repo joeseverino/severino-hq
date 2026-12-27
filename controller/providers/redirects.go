@@ -14,7 +14,7 @@ import (
 
 // Cloudflare redirects as records: which names a rule matches and where it sends
 // them. A rule's names come from its expression (http.host comparisons and URL
-// literals); a page rule's from its URL pattern. A target is a static URL or an
+// literals, or every name of its zone where it matches all of them); a page rule's from its URL pattern. A target is a static URL or an
 // expression; its host is the first URL literal it names.
 
 // redirectPhase is the dynamic redirect phase: zone Single Redirects.
@@ -55,8 +55,13 @@ func redirectHost(text string) string {
 	return name
 }
 
-// expressionHosts is the hostnames a rule expression matches, where it names them.
-func expressionHosts(expression string) []string {
+// expressionHosts is the hostnames a rule expression matches: the zone's own
+// name and every one below it for the expression that matches every request,
+// else those it names, none where it names none HQ can read.
+func expressionHosts(expression, zone string) []string {
+	if strings.Trim(expression, "() \t\n") == "true" {
+		return []string{zone, "*." + zone}
+	}
 	found := []string{}
 	for _, match := range redirectHostField.FindAllStringSubmatch(expression, -1) {
 		for _, name := range redirectQuoted.FindAllStringSubmatch(match[1], -1) {
@@ -112,7 +117,7 @@ func ruleRecord(rule cfRulesetRule, zone string) (runtime.CloudflareRedirectReco
 	description, preserve, enabled := rule.Description, from.PreserveQueryString, rule.Enabled == nil || *rule.Enabled
 	return runtime.CloudflareRedirectRecord{
 		Zone: zone, Source: redirectSourceRule, ID: rule.ID, Description: &description,
-		Hostnames: expressionHosts(rule.Expression), Target: target, TargetHost: targetHost(target),
+		Hostnames: expressionHosts(rule.Expression, zone), Target: target, TargetHost: targetHost(target),
 		StatusCode: status, PreserveQueryString: &preserve, Enabled: enabled,
 	}, true, nil
 }

@@ -276,17 +276,11 @@ class AContainerIsWhatAComposeProjectDeclaresTests(TestCase):
         self.sweep(A_COMPOSED_CONTAINER, self.ANOTHER)
         self.assertIn("a-web", self.names())
 
-    def test_a_partial_listing_or_one_on_demand_forgets_nothing(self):
+    def test_a_partial_listing_forgets_nothing(self):
         self.sweep(A_COMPOSED_CONTAINER)
         self.sweep(self.ANOTHER, refused_parts=[refused_part("")])
         self.assertIn("a-web", self.names())
         self.sweep(ok=False, error="down")
-        self.assertIn("a-web", self.names())
-
-        resource = ManagedResource.objects.get(spec__name="a-web")
-        resource.spec = {**resource.spec, "on_demand": True}
-        resource.save(update_fields=["spec"])
-        self.sweep(self.ANOTHER)
         self.assertIn("a-web", self.names())
 
 

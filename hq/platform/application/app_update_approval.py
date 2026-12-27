@@ -84,13 +84,13 @@ lazy from .automation_verdict import runnable
 lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
 lazy from .containers.running import Container
-lazy from .entity_links import EntityLink, declared_link
+lazy from .entity_links import EntityLink, Kind, declared_link, entity_link
 lazy from .findings.model import opens
 lazy from .github_estate import repository_for
 lazy from .images import ImageRef
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
-lazy from .labels import dotted, lower_first, short_commit
+lazy from .labels import Listed, dotted, lower_first, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
@@ -244,8 +244,10 @@ def carried_said(
 
 def reach_fact(label: str, answer: Answer) -> Fact:
     """What an approval's card says a release reaches: each commit on a line
-    of its own under their count, and any other answer as it is."""
+    of its own under their count, each name it interrupts, and any other answer as it is."""
 
+    if label in _INTERRUPTS.values() and answer.each:
+        return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
     each_shown = label in (APPLIES, UNDOES, THEN_RELEASES)
     return Fact(label, answer.short, answer.each) if each_shown else Fact(label, answer)
 
@@ -331,7 +333,13 @@ def interrupts(items: Iterable[Container]) -> tuple[tuple[str, Answer], ...]:
             found.setdefault(_INTERRUPTS[does], set()).update(names)
     stops = ((label, tuple(sorted(names))) for label, names in sorted(found.items()) if names)
     return tuple(
-        (label, Answer(Quoted(names[0])) if len(names) == 1 else Answer(counted(len(names), "name"), each=names))
+        (
+            label,
+            Answer(
+                Quoted(names[0]) if len(names) == 1 else counted(len(names), "name"),
+                each=tuple(entity_link(Kind.SERVICE, name) for name in names),
+            ),
+        )
         for label, names in stops
     )
 

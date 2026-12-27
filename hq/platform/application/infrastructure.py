@@ -57,7 +57,7 @@ lazy from .freshness import NOT_READ, OUT_OF_DATE, behind, last_read, never_read
 lazy from .instances import record_way
 lazy from .inventory import observe_last_read
 lazy from .locate import names_at
-lazy from .machines import containers_by_host
+lazy from .machines import running_on
 lazy from .page_reads import here
 lazy from .record_needs import EDITED_HERE, declaring, writable
 lazy from .resource_capabilities import kind_converges
@@ -386,8 +386,7 @@ def _container(resource: ManagedResource) -> Running | None:
 
     if resource.kind != CONTAINER_KIND:
         return None
-    host, name = resource.spec.get("host", ""), resource.spec.get("name", "")
-    return next((each for each in containers_by_host().get(host, ()) if each.name == name), None)
+    return running_on(resource.spec.get("host", ""), resource.spec.get("name", ""))
 
 
 def _health(state: ResourceState, label: str, reason: str = "", message: str = "") -> HealthPart:

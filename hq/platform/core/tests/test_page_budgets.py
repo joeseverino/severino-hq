@@ -75,8 +75,8 @@ HISTORY: tuple[tuple[Callable[[], QuerySet], Callable[[Any, str], dict[str, Any]
             "metadata": {**row.metadata, "trace": name},
         },
     ),
-    (WorkflowInstance.objects.exclude(ended_at=None).all, lambda _row, name: {"pk": UUID(name), "key": name}),
     (RumDaily.objects.all, lambda _row, _name: {}),
+    (WorkflowInstance.objects.exclude(ended_at=None).all, lambda _row, name: {"pk": UUID(name), "key": name}),
     (Job.objects.exclude(finished_at=None).all, lambda _row, name: {"pk": UUID(name)}),
     (
         OperationRequest.objects.exclude(completed_at=None).all,
@@ -265,8 +265,8 @@ class DerivedOnceTests(TestCase):
             }
             for number in range(20):
                 inbound_testing.told(next(iter(repositories())), "workflow_job.completed", f"{number:040x}")
-        # A page of jobs and runs is full before and after, so what grows is what reads past it.
-        for kept, anew in HISTORY[-2:]:
+        # A page of workflows, jobs and runs is full before and after, so what grows is what reads past it.
+        for kept, anew in HISTORY[-3:]:
             long_ago(kept(), HISTORY_ROWS, anew)
         optimize()
         with host_only(), frozen():

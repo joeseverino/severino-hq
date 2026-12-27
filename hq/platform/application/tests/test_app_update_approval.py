@@ -12,7 +12,13 @@ from django.urls import reverse
 from django.utils import timezone
 from pydantic import MISSING
 
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import (
+    ApprovalRequest,
+    CapabilityRule,
+    ManagedResource,
+    OperationRequest,
+)
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import run_ended
 
@@ -61,6 +67,14 @@ def receipt(revision=MERGED, *, last=MERGED, ok=True, unit="success", apps=()):
     pull = {"revision": revision, "last_attempt": last, "ok": ok, "unit_result": unit}
     readings = {"apps.receipt": [{**pull, "releases": sorted({each["project"] for each in apps})} if apps else pull]}
     return {"readings": {APP: {**readings, **({"apps.pull": list(apps)} if apps else {})}}}
+
+
+def publishes(name, *ports):
+    """The last read of the machine's containers finding ``name`` publishing ``ports``."""
+
+    held = ProviderInventory.objects.get(kind="portainer.container")
+    held.records = [{**each, "ports": [*ports]} if each["name"] == name else each for each in held.records]
+    held.save(update_fields=["records"])
 
 
 def last_pull(*names):
@@ -209,9 +223,9 @@ class ApproveUpdateTests(TestCase):
             "host": APP,
             "name": "app",
             "connection_ref": "example-portainer",
-            "serves_ports": [3000, 8080],
         }
         declare("example-box-app", "portainer.container", spec)
+        publishes("app", 3000, 8080)
         connection("adguard", endpoint="http://192.0.2.5:3000")
         spec = {"domain": "hq.example.com", "answer": "192.0.2.10", "connection_ref": "example-adguard"}
         declare("example-hq-dns", "adguard.rewrite", spec)
@@ -249,8 +263,9 @@ class ApproveUpdateTests(TestCase):
         # Two apps run beside the update's own, and the machine states it releases web, never kuma.
         # Web is the machine's proxy, whose routes HQ reads through its login, and serves one name itself.
         declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
-        spec = {"host": APP, "name": "web", "connection_ref": "example-portainer", "serves_ports": [443, 8080]}
+        spec = {"host": APP, "name": "web", "connection_ref": "example-portainer"}
         declare("example-box-web", "portainer.container", spec)
+        publishes("web", 443, 8080)
         connection("ssh", "example-caddy", endpoint="192.0.2.5:22")
         route = {"connection_ref": "example-caddy", "domain": "web.example.com", "upstream": "192.0.2.5:8080"}
         store("caddy.route", route)
@@ -289,7 +304,6 @@ class ApproveUpdateTests(TestCase):
         self.press(principal=AGENT, key="example-approve-again")
         reached = {
             "Also releases": "web 1.1.0",
-            "Interrupts routing": "web.example.com",
             "Interrupts serving": "web.example.com",
         }
         self.assertEqual(facts(), reached)

@@ -376,6 +376,8 @@ class SequenceSpec[Subject]:
     explains: frozenset[str] = frozenset()
     # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
     once_ended: Callable[[WorkflowInstance], Press | None] | None = None
+    # What an open instance is called once nothing HQ reads says its way but its own work; "" for as that work is.
+    called: Callable[[WorkflowInstance], str] | None = None
     # Whether its subjects run on a clock of their own (a timer's unit), so one
     # that runs or is due is at rest, and only one that failed is news.
     clocked: bool = False
@@ -555,7 +557,8 @@ class SequenceSpec[Subject]:
         work = (Step(each.title, standing(each), by=HOST) for each in reversed(row.runs))
         asked = (Step(self.steps[0].title, approval_of(held), held=str(held.pk)) for held in row.requests[:1])
         newest = next(iter((*row.runs, *row.requests)), "")
-        return Sequence(row.name, row.title or str(newest), tuple(work) or tuple(asked))
+        about = row.title or (self.called(row) if self.called is not None else "") or str(newest)
+        return Sequence(row.name, about, tuple(work) or tuple(asked))
 
     def open(self) -> Mapping[str, WorkflowInstance]:
         """Each open instance of this workflow, by its key."""

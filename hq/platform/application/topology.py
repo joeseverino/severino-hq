@@ -532,7 +532,6 @@ def _resource_nodes(resources, principal: Principal) -> dict[str, TopologyNode]:
             applied=resource.applied,
             reason=str((resource.conditions or [{}])[0].get("reason", "")).strip(),
             managed=resource.enabled,
-            on_demand=bool((resource.spec or {}).get("on_demand")),
             unconfirmed_fields=_unconfirmed(resource, provider),
             actions=open_link(node_name(node), resource.get_absolute_url()),
             presses=(

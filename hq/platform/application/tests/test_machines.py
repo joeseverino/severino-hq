@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import connection, declare, managing_everything, operator
@@ -34,7 +35,6 @@ from ..machines import machine
 from ..policy_links import PolicyNames
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..security import Capability, Principal
-from ..services import CONTAINER_KIND
 from ..url_query import with_query
 
 

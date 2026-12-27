@@ -65,6 +65,17 @@ class StandardTests(TestCase):
         self.assertEqual(own.state_of("own-network"), INTENDED)
         self.assertEqual(on_the_host_network().posture.state_of("own-network"), Standing.UNMET)
 
+    def test_a_note_that_docker_is_its_job_excuses_nothing_of_one_that_mounts_no_socket(self):
+        container("web", by_design={"no-docker-socket": "Its job is Docker."})
+        data, socket = (
+            {"type": "bind", "source": source, "destination": source, "read_only": False}
+            for source in ("/var/lib/docker/volumes", "/var/run/docker.sock")
+        )
+        for mounts, unmet in (([data, socket], False), ([data], True)):
+            with self.subTest(mounts=mounts), projection_scope():
+                found = on_the_host_network(mounts=mounts).posture
+                self.assertEqual("no-system-path-writable" in {result.check.id for result in found.unmet}, unmet)
+
 
 CHECKS = {check.id: check for check in STANDARD}
 # An image whose base holds no shell, as its provenance names it.
@@ -144,7 +155,7 @@ class EditTests(TestCase):
         self.assertFalse(bare.hardening.covers("health-checked"))
         self.assertTrue(bare.hardening.step(CHECKS["health-checked"]).notes)
 
-        sync = replace(bare, called=None, running=SimpleNamespace(**{**vars(bare.running), "stack": "example"}))
+        sync = replace(bare, called=None, running=bare.running.model_copy(update={"stack": "example"}))
         with (
             mock.patch(
                 "hq.platform.application.containers.running.stacks",

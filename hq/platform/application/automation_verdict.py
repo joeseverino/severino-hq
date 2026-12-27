@@ -24,7 +24,7 @@ lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION
 
 from .checks import Need
 from .effects import Effect
-from .host_recap import Changes, InSync, NotTold, would_change
+from .host_recap import Changes, InSync, NotTold, recapped, would_change
 from .projection import projected
 from .record_errors import PolicyError, worded
 from .security import asker_now
@@ -48,7 +48,6 @@ lazy from .labels import say
 lazy from .playbook_reach import reached, resolved_hosts
 lazy from .quoted import Quoted
 lazy from .resource_operations import acting_for
-lazy from .run_evidence import stated
 
 # Said where a playbook's record no longer pins the playbook adopted now.
 CHANGED = worded("The playbook changed since this was asked for. Ask again.")
@@ -200,7 +199,7 @@ def outdated(asked: Mapping[str, Any]) -> bool:
 def told(preview: OperationRequest) -> InSync | Changes | NotTold:
     """What ``preview``, which passed, says would change."""
 
-    return would_change((preview.input or {}).get("hosts") or (), stated(preview.result or {}))
+    return would_change((preview.input or {}).get("hosts") or (), recapped(preview))
 
 
 # What a preview must be to be applied, in the order it is refused; whether

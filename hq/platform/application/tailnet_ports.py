@@ -15,19 +15,19 @@ from django.utils.text import get_text_list
 from hq.config.networks import is_loopback
 lazy from hq.config.serve import LISTENS_AT
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+lazy from hq.domains.control_plane.observations.portainer import RuntimeRecord
 lazy from hq.domains.control_plane.observations.tailscale import PolicyGrant
 lazy from hq.platform.core.network import host_of, split_endpoint
 
 from .projection import projected, projection_scope
 lazy from .connections.rows import connection_rows
-lazy from .containers.running import running_containers
 lazy from .entity_links import provider_label
-lazy from .exposure import listening_ports
-lazy from .hq_self import own_container, site_label
+lazy from .hq_self import site_label
 lazy from .locate import points_at_host
 lazy from .machines import machine_index
 lazy from .policy_links import PolicyNames
 lazy from .tailnet import devices, policy
+lazy from .whereabouts import answering, reads_runtimes
 
 # Names for a port nothing HQ knows of on the machine serves.
 WELL_KNOWN_PORTS = {
@@ -185,8 +185,6 @@ class _Evidence:
     """What binds and serves a port on a machine, from one read of each source."""
 
     def __init__(self):
-        own = own_container()
-        self.held = [item for item in running_containers() if own is None or item.address != own.address]
         rows = connection_rows()
         self.shells = [row for row in rows if points_at_host(row.endpoint)]
         self.services = [row for row in rows if row.provider in CONNECTION_KINDS and not points_at_host(row.endpoint)]
@@ -199,17 +197,15 @@ class _Evidence:
         if machine.runs_hq and number == served:
             bound.append(Binding(host, "tcp"))
             serves.append(site_label())
+        else:
+            for name, runtime in answering(machine.name, number):
+                bound += _bindings(runtime, number)
+                serves.append(name)
         for row in self.shells:
             address, port = split_endpoint(row.endpoint)
             if row.connection_ref in refs and port == str(number):
                 bound.append(Binding(address))
                 serves.append(provider_label("ssh"))
-        here = [item for item in self.held if item.machine.name == machine.name]
-        for item in sorted(here, key=lambda item: item.running.name):
-            found = _container_bindings(item, number)
-            bound.extend(found)
-            if found:
-                serves.append(item.running.name)
         names = {str(name).lower() for name in (machine.name, *machine.aliases)}
         addresses = {host_of(address) for address in machine.addresses}
         for row in self.services:
@@ -226,23 +222,16 @@ class _Evidence:
         return {
             "bound": tuple(dict.fromkeys(bound)),
             "serves": tuple(dict.fromkeys(serves)),
-            "read": any(item.runtime is not None for item in here),
+            "read": reads_runtimes(machine.name),
         }
 
 
-def _container_bindings(item, number: int) -> tuple[Binding, ...]:
-    """Where a container binds the port on its machine; every address where it
-    shares the host's network or its runtime was not read, none while it is not running."""
+def _bindings(runtime: RuntimeRecord | None, number: int) -> list[Binding]:
+    """Where a running container binds the port on its machine; every address
+    where it shares the machine's network or its runtime was not read."""
 
-    runtime = item.runtime
-    if not item.running.seen.state.running:
-        return ()
-    if runtime is None:
-        return (Binding(""),) if number in item.running.ports else ()
-    if runtime.network_mode == "host":
-        return (Binding(""),) if number in listening_ports(item) else ()
-    return tuple(
+    return [
         Binding(binding.host_ip, binding.container_port.partition("/")[2] or "tcp")
-        for binding in runtime.port_bindings
+        for binding in (runtime.port_bindings if runtime else ())
         if binding.host_port == str(number)
-    )
+    ] or [Binding("")]

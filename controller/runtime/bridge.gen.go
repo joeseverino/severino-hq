@@ -2731,12 +2731,14 @@ type CommitVerification struct {
 	Verified bool   `json:"verified"`
 }
 
-// ComposeImage One service's image in an app's Compose files, “path“ its first. “build“ is whether the service builds it on its host, where “image“ is the name the build tags and no registry holds.
+// ComposeImage One service's image in an app's Compose files, “path“ its first. “build“ is whether the service builds it on its host, where “image“ is the name the build tags and no registry holds. “health“ is the address its health is asked at, "" where the files say none, and “upstreams“ those a sign-in in front of other apps sends whom it let in to: each a scheme, a host and a port, and the one environment value read.
 type ComposeImage struct {
-	Build   bool   `json:"build"`
-	Image   string `json:"image"`
-	Path    string `json:"path"`
-	Service string `json:"service"`
+	Build     bool     `json:"build"`
+	Health    string   `json:"health"`
+	Image     string   `json:"image"`
+	Path      string   `json:"path"`
+	Service   string   `json:"service"`
+	Upstreams []string `json:"upstreams"`
 }
 
 // ComposedExtension An extension a release's image composed, as its manifest names it.
@@ -4243,26 +4245,11 @@ type PortainerContainerSpec struct {
 	// ConnectionRef The Portainer that manages this machine.
 	ConnectionRef string `json:"connection_ref"`
 
-	// Hidden Collapse it on the machine's page. HQ still watches and controls it.
-	Hidden bool `json:"hidden"`
-
-	// HoldsDockerSocket Its socket access is listed, not flagged. A socket proxy or agent whose job is Docker.
-	HoldsDockerSocket bool `json:"holds_docker_socket"`
-
 	// Host The machine the container runs on.
 	Host string `json:"host"`
 
 	// Name The container name, as Docker reports it.
 	Name string `json:"name"`
-
-	// OnDemand HQ does not flag it as missing. Usually stopped and removed.
-	OnDemand bool `json:"on_demand"`
-
-	// ServesPorts The ports of a host-network container. Docker reports no ports for them, so these link a proxy to it.
-	ServesPorts []int `json:"serves_ports"`
-
-	// Source Its GitHub repository, for an image that does not say. HQ reads its releases and advisories.
-	Source string `json:"source"`
 }
 
 // PortainerContainerStatus A container as an action left it, and each container it then answered as.

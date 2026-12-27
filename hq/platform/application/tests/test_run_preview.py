@@ -1,11 +1,11 @@
-"""What a preview's page keeps of the log Ansible wrote (``run_preview``, ``run_pages.changes``)."""
+"""What a preview's page keeps of the log Ansible wrote (``run_preview``, ``run_pages.diffs``)."""
 
 from django.test import SimpleTestCase
 
 from ..page_body import Readout, Section
 from ..run_evidence import TaskOutcome
-from ..run_pages import changes
-from ..run_preview import MachinePreview
+from ..run_pages import diffs
+from ..run_preview import MachinePreview, Touch
 
 ADMITTED = "example-admit: admitted a8e5f85dc2d2"
 LOG = f"""{ADMITTED}
@@ -56,17 +56,78 @@ example-01 : ok=2 changed=2
 TASKS RECAP ****
 host_hardening : Make the folders ---- 1.20s
 """
-# What a run's record says of itself beside what its playbook wrote.
-RAN = {
-    "hosts": ["example-01"],
-    **dict.fromkeys(("profile", "correlation", "worker", "lease_until", "expected"), ""),
-    **dict.fromkeys(("events", "stated", "affected"), ()),
-    **dict.fromkeys(("attempts", "matched"), 0),
-}
+# Each kind of diff Ansible's modules hand its output, over two machines.
+DIFFS = """
+TASK [example : Write the settings] ****
+--- before: /etc/example/old.conf
++++ after: /root/.ansible/tmp/ansible-local-1/tmp1/old.conf.j2
+@@ -1 +1 @@
+-token=example-before
++token=example-after
+
+changed: [example-01] => (item=old.conf)
+--- before
++++ after: /srv/checkout/new.conf
+@@ -0,0 +1,2 @@
++    "path": "/etc/example/not-its-name"
++    "state": "absent"
+
+changed: [example-01] => (item=new.conf)
+
+TASK [example : Clear what git does not hold] ****
+--- before
++++ after
+@@ -1,4 +1,4 @@
+ {
+     "path": "/etc/example/gone.conf",
+-    "state": "file"
++    "state": "absent"
+ }
+
+changed: [example-01]
+
+TASK [example : Make the folder] ****
+--- before
++++ after
+@@ -1,4 +1,4 @@
+ {
+     "path": "/etc/example.d",
+-    "state": "absent"
++    "state": "directory"
+ }
+
+changed: [example-02]
+
+TASK [example : Set a line] ****
+--- before: /etc/example/old.conf (content)
++++ after: /etc/example/old.conf (content)
+@@ -1 +1 @@
+-a
++b
+
+--- before: /dev/null
++++ after: /etc/apt/sources.list.d/example.list
+@@ -0,0 +1 @@
++deb example
+
+changed: [example-01]
+
+TASK [example : Open the port] ****
+--- before: /etc/example/ports.conf
++++ after: /etc/example/ports.conf
+@@ -1 +1 @@
+-8080
++8081
+
+fatal: [example-01]: FAILED! => {"msg": "Denied"}
+
+RUNNING HANDLER [example : Load it] ****
+changed: [example-01 -> example-02]
+"""
 
 
 def _page(log: str) -> Section:
-    (section,) = changes({**RAN, "preview": [{"host": "example-01", "lines": log.splitlines()}]})
+    (section,) = diffs((("example-01", tuple(log.splitlines())),))
     return section
 
 
@@ -90,6 +151,22 @@ class RunPreviewTests(SimpleTestCase):
         self.assertEqual(play.steps[0].went[TaskOutcome.CHANGED], ("example-02",))
         # A delegated task changed the machine it ran on.
         self.assertEqual(play.steps[1].went[TaskOutcome.CHANGED], ("example-02",))
+
+    def test_each_machine_s_files_are_named_as_added_changed_or_removed_and_a_step_with_none_by_its_name(self):
+        touches = MachinePreview(tuple(DIFFS.splitlines())).touches
+
+        self.assertEqual(
+            touches,
+            (
+                Touch("example-01", "changes", "/etc/example/old.conf"),
+                # What a new file was copied from is no name of it, nor is a line it holds.
+                Touch("example-01", "runs", "Write the settings"),
+                Touch("example-01", "removes", "/etc/example/gone.conf"),
+                Touch("example-02", "adds", "/etc/example.d"),
+                Touch("example-01", "adds", "/etc/apt/sources.list.d/example.list"),
+                Touch("example-02", "runs", "Load it"),
+            ),
+        )
 
     def test_every_line_of_the_log_is_still_on_the_page(self):
         wrote = MachinePreview(tuple(LOG.splitlines()))

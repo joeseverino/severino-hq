@@ -3571,7 +3571,7 @@
       },
       "ComposeImage": {
         "additionalProperties": false,
-        "description": "One service's image in an app's Compose files, ``path`` its first. ``build`` is whether the service builds it on its host, where ``image`` is the name the build tags and no registry holds.",
+        "description": "One service's image in an app's Compose files, ``path`` its first. ``build`` is whether the service builds it on its host, where ``image`` is the name the build tags and no registry holds. ``health`` is the address its health is asked at, \"\" where the files say none, and ``upstreams`` those a sign-in in front of other apps sends whom it let in to: each a scheme, a host and a port, and the one environment value read.",
         "properties": {
           "path": {
             "type": "string"
@@ -3584,6 +3584,15 @@
           },
           "build": {
             "type": "boolean"
+          },
+          "health": {
+            "type": "string"
+          },
+          "upstreams": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "type": "object",
@@ -3591,7 +3600,9 @@
           "path",
           "service",
           "image",
-          "build"
+          "build",
+          "health",
+          "upstreams"
         ]
       },
       "ComposedExtension": {
@@ -8810,16 +8821,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "on_demand": {
-            "default": false,
-            "description": "HQ does not flag it as missing. Usually stopped and removed.",
-            "type": "boolean"
-          },
-          "holds_docker_socket": {
-            "default": false,
-            "description": "Its socket access is listed, not flagged. A socket proxy or agent whose job is Docker.",
-            "type": "boolean"
-          },
           "by_design": {
             "additionalProperties": {
               "pattern": "\\S",
@@ -8844,39 +8845,13 @@
               ]
             },
             "type": "object"
-          },
-          "hidden": {
-            "default": false,
-            "description": "Collapse it on the machine's page. HQ still watches and controls it.",
-            "type": "boolean"
-          },
-          "serves_ports": {
-            "description": "The ports of a host-network container. Docker reports no ports for them, so these link a proxy to it.",
-            "items": {
-              "maximum": 65535,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "type": "array"
-          },
-          "source": {
-            "default": "",
-            "description": "Its GitHub repository, for an image that does not say. HQ reads its releases and advisories.",
-            "maxLength": 300,
-            "pattern": "^(?:https://(?:www\\.)?github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*/?)?$",
-            "type": "string"
           }
         },
         "required": [
           "connection_ref",
           "host",
           "name",
-          "on_demand",
-          "holds_docker_socket",
-          "by_design",
-          "hidden",
-          "serves_ports",
-          "source"
+          "by_design"
         ],
         "type": "object"
       },

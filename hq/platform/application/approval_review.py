@@ -30,6 +30,8 @@ from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
 lazy from .asks import DONE, Standing, decided
+lazy from .automation_heads import brings
+lazy from .automation_runs import manifest_of
 lazy from .command_fields import named_records
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
@@ -585,7 +587,7 @@ def _command(held: ApprovalRequest) -> str:
     preview is of, else its command's title."""
 
     if held.resource_kind == OPERATION_KIND and held.baseline.get("operation"):
-        return held_title(held)
+        return brings(manifest_of(held.baseline), held.baseline, before=held.created_at) or held_title(held)
     return capabilities.capability_title(held.capability)
 
 

@@ -37,13 +37,14 @@ lazy from .answers.machine import MachineRecord, MachineRow
 lazy from .connections.lifecycle import WORKING, Lifecycle, connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import entity_link
-lazy from .facts import Subject, emptied_through, kept_by, routes_read, sightings
+lazy from .facts import Subject, emptied_through, kept_by, sightings
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
+lazy from .paths import crossed
 lazy from .reach import network_of
-lazy from .service_facets import connected_kinds
+lazy from .service_facets import DNS_FACET, connected_kinds
 lazy from .service_list import served_from
-lazy from .whereabouts import front_door, locate, opened_by
+lazy from .whereabouts import locate
 
 
 class MachineState(Toned):
@@ -102,16 +103,6 @@ class Machine:
     # project the same observation instead of each owning a cache.
     telemetry: MachineReading | None = None
     telemetry_observed_at: Any = None
-
-    @property
-    def on_show(self) -> tuple[Running, ...]:
-        return tuple(item for item in self.containers if not item.hidden)
-
-    @property
-    def folded(self) -> tuple[Running, ...]:
-        """Watched exactly like the rest, just not what you came to look at."""
-
-        return tuple(item for item in self.containers if item.hidden)
 
     resources: tuple[str, ...] = field(default_factory=tuple)
     # Whether HQ itself runs here, and the names it answers at. Derived; see
@@ -400,6 +391,17 @@ def containers_by_host() -> dict[str, list[Running]]:
     return found
 
 
+@projected
+def _running() -> dict[tuple[str, str], Running]:
+    return {(item.host, item.name): item for found in containers_by_host().values() for item in found}
+
+
+def running_on(machine: str, name: str) -> Running | None:
+    """The one container of a machine by this name, as last read."""
+
+    return _running().get((machine, name))
+
+
 def _reached(connections: tuple[ProviderConnection, ...]) -> dict[str, set[str]]:
     """Which connections reach which machine.
 
@@ -541,17 +543,19 @@ def _resources_by_host() -> dict[str, set[str]]:
     return found
 
 
-# What a request for a name passes through on its way, by the facet of the
-# record that sends it there: each is one more name a restart interrupts.
-PASSES_THROUGH: dict[str, str] = {"dns": "resolves", "proxy": "routes"}
+# What a request for a name passes through on its way: the server that
+# resolves it, and each container that hands it on. Each is one more name a
+# restart interrupts.
+RESOLVES, ROUTES = "resolves", "routes"
+PASSES_THROUGH: tuple[str, ...] = (RESOLVES, ROUTES)
 
 
 @dataclass(frozen=True, slots=True)
 class Serving:
     """What one container answers for: each name it is the origin of
-    (``names``), and each name a connection inside it holds the record of, by
-    what it does for it (``PASSES_THROUGH``: a DNS server resolves its
-    rewrites, a proxy routes its hosts)."""
+    (``names``), and each name it does something else for (``PASSES_THROUGH``):
+    a DNS server resolves the rewrites a connection inside it holds, and a
+    proxy or a sign-in routes each name whose path crosses it."""
 
     names: tuple[str, ...] = ()
     through: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -566,20 +570,19 @@ def served_by() -> dict[tuple[str, str], Serving]:
 
     names = {key: found for key, found in served_from().items() if key[1]}
     holders = {row.connection_ref: key for key, rows in connections_inside().items() for row in rows}
-    proxies = _proxies_at_logins()
-    through: dict[tuple[str, str], dict[str, set[str]]] = {}
+    through: dict[tuple[str, str], dict[str, set[str]]] = {
+        at: {ROUTES: routed} for at, met in crossed().items() if (routed := {*met} - {*names.get(at, ())})
+    }
     # The shared read of every enabled declaration, not a query of its own.
-    declared = ((PROVIDERS.get(resource.kind), resource.spec) for resource in enabled_resources())
-    for provider, spec in (*declared, *routes_read()):
-        if provider is None or provider.hostnames is None or provider.facet not in PASSES_THROUGH:
+    for resource in enabled_resources():
+        provider = PROVIDERS.get(resource.kind)
+        if provider is None or provider.hostnames is None or provider.facet != DNS_FACET:
             continue
-        ref = _held_through(spec, provider)
-        holder = holders.get(ref) or (proxies.get(ref) if provider.facet == "proxy" else None)
-        if holder is None:
+        if (at := holders.get(_held_through(resource.spec, provider))) is None:
             continue
-        if found := read_spec(provider.kind, spec, provider.hostnames):
+        if found := read_spec(provider.kind, resource.spec, provider.hostnames):
             hostnames = {name for name in map(normalized_hostname, found) if name}
-            through.setdefault(holder, {}).setdefault(PASSES_THROUGH[provider.facet], set()).update(hostnames)
+            through.setdefault(at, {}).setdefault(RESOLVES, set()).update(hostnames)
     return {
         key: Serving(
             names.get(key, ()),
@@ -601,20 +604,6 @@ def connections_inside() -> dict[tuple[str, str], tuple[ProviderConnection, ...]
         if origin is not None and origin.host and origin.container:
             found.setdefault((origin.host, origin.container), {}).setdefault(row.connection_ref, row)
     return {key: tuple(rows.values()) for key, rows in found.items()}
-
-
-def _proxies_at_logins() -> dict[str, tuple[str, str]]:
-    """By a login's ref, the container running as the front door of the machine
-    it opens: the proxy, where HQ holds a proxy's routes through that login.
-    None where a connection of its own opens that container, which would hold its routes."""
-
-    found, inside = {}, connections_inside()
-    for row in connection_rows():
-        if points_at_host(row.endpoint) and (host := opened_by(row.connection_ref)):
-            door = host, front_door(host)
-            if door[1] and door not in inside:
-                found[row.connection_ref] = door
-    return found
 
 
 def _held_through(spec: dict[str, Any], provider: Any) -> str:
@@ -645,10 +634,7 @@ def container_context(host: str, name: str) -> ContainerContext:
     """
 
     found = machine(host)
-    running = next(
-        (item for item in (found.containers if found else ()) if item.name == name),
-        None,
-    )
+    running = running_on(found.name if found else host, name)
     serving = served_by().get((found.name if found else host, name), Serving())
     return {"machine": found, "running": running, "serves": serving.names}
 

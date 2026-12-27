@@ -1954,9 +1954,13 @@ adopted anew since is refused, wherever it is drawn or asked; one that could
 not tell is offered. The preview's page draws what each machine would change,
 and so does a held apply's, beside the commits it brings since the playbook
 last succeeded there (`automation_heads.commits_applied`). The way's own page
-says the same at every step and once it ended (`workflow_pages`): each change
-the playbook names, from its newest run to state a `host.recap` (the preview,
-then the apply), or the steps that change something where it leaves one unnamed.
+says the same at every step and once it ended (`workflow_pages`): what its
+newest run to state a `host.recap` (the preview, then the apply) changes on each
+machine (`host_recap.changed_on`), each change the playbook names, then the files
+and the steps Ansible's output shows beside them (`run_preview.Touch`), by path
+and name alone, never a file's lines. The way is called by the commit it brings
+and how many more came with it (`automation_heads.brings`), or by its playbook where HQ
+has not read that commit.
 
 The press approves the release of the commit's apps too, where the playbook sets
 up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file
@@ -1985,7 +1989,9 @@ A release that failed or was refused raises the way's finding until a later
 run leaves none of its commits to apply (`released_since`), and an apply that
 failed until a later run of the playbook at that head succeeds. The way stays
 open for that run (`StepSpec.retried`), and ends as it was last said once a
-preview of another head replaces it (`automation_heads.previewing`).
+preview of another head replaces it (`automation_heads.previewing`). A head
+nobody approved by then ends superseded, linked to the one that took its place,
+and a request held there is settled stale; one whose apply runs ends as that does.
 
 A request that would apply a head is held in that head's workflow, whichever
 command asks (`Change.flow`): the preview's apply, or a run of the playbook at
@@ -2029,7 +2035,10 @@ asked, what it changes and what it acts on for good. One instance of a workflow
 and key is open at a time. While it is open its name, unless a finding gave it
 one, and its steps are read live, so it is never called by a step it has left
 (`SequenceSpec.live`); it ends when its own steps do, where the fact that ends
-it arrives (`instance_rows.close_ended`), and keeps both as they were last said. Its page is at its id, so the address
+it arrives (`instance_rows.close_ended`), and keeps both as they were last said, with how
+it ended (`ended_as`, a `WorkflowEnd`), which no reader works out from its steps. Runs lists
+the instances its reader may be told of, open ones first (`sequence_reads.list_instances`, the
+`workflow_runs` resource), and with `everything=true` the jobs and operations behind them (`work`). Its page is at its id, so the address
 an approval opened is the whole workflow's for good. A record that is its own
 instance (a unit, a certificate, a deploy) has its record's page.
 
@@ -2761,8 +2770,8 @@ operation's page does, ends with what the worker answered, whole, folded under R
 A `host.recap` record may name what changes in its playbook's own words:
 `changes`, a list of `{change, name, said}` whose `change` is `added`,
 `removed` or `changed` (`host_recap.NamedChange`). A list is drawn a line each,
-an empty one says the playbook compared and found nothing changed, and with
-no `changes` nothing is said; one HQ cannot read says so. The run's page lists them all, and the card
+and one HQ cannot read says so. What the run's output shows it did besides
+follows, a line for each verb. The run's page lists them all, and the card
 an apply is approved on the first few, then a count of the rest
 (`playbook_about.run_preview`). They are escaped text. Their bounds are
 those of all a run states: 500 characters a text, past which the machine's
