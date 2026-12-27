@@ -17,6 +17,9 @@ from .moments import moment
 from .readings import record, stored
 lazy from . import derived_inputs
 
+# What the last look missed that the one before it held, each with its start.
+MISSED = f"{READING_KEY}.missed"
+
 
 def recorded() -> dict[str, datetime]:
     """Every open item whose start is known, by what it is about. One read."""
@@ -51,14 +54,18 @@ def note_open(keys: Iterable[str], *, now: datetime | None = None) -> None:
     """Record which items are open at this look.
 
     An item already recorded keeps what it has. A new one is dated now when
-    the look before this one is not yet out of date. One that is no longer
-    open is forgotten, so it is dated again if it returns.
+    the look before this one is not yet out of date. One missing from one
+    look, as when a reading failed once, keeps its start; one a second look
+    misses too is forgotten, so it is dated again if it returns.
     """
 
     now = now or timezone.now()
     found = stored(READING_KEY)
     known = dict(found.value) if found is not None and isinstance(found.value, dict) else {}
+    missed = held.value if (held := stored(MISSED)) is not None else {}
     watched = found is not None and not freshness(READING_KEY, found.observed_at).stale
     stamp = now.isoformat() if watched else None
-    record(READING_KEY, {key: known.get(key, stamp) for key in keys}, observed_at=now)
+    seen = {key: (missed | known).get(key, stamp) for key in keys}
+    record(READING_KEY, seen, observed_at=now)
+    record(MISSED, {key: at for key, at in known.items() if key not in seen}, observed_at=now)
     _looked[:] = [now]

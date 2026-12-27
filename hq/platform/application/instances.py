@@ -28,6 +28,7 @@ from .findings.model import Finding, FindingEstate, Level, matter_key, opens
 from .instance_rows import (
     asker,
     carried,
+    newest,
     open_row,
     opened as opened_in,
     over,
@@ -480,12 +481,27 @@ def _offered(instance: str, capability: str, reader: Principal) -> tuple[Sequenc
     spec = named(name)
     if spec is None:
         raise RecordNotFound(NO_WORKFLOW)
+    if spec.presses(capability) and _went_by(spec, key):
+        raise PolicyError(STALE_INSTANCE)
     offers = spec.offers(capability, reader, key).get(key) if spec.presses(capability) else None
     if not offers:
         if spec.presses(capability):
             _refuse(spec, capability, None, key)
         raise PolicyError(STALE_INSTANCE)
     return spec, key, offers
+
+
+def _went_by(spec: SequenceSpec[Any], key: str) -> bool:
+    """Whether ``key`` names one time a subject went through ``spec``
+    (``SequenceSpec.filed_as``) and that instance ended: where the subject
+    stands now is no longer that instance's, so no press opens on it until
+    work filed under ``key`` opens another."""
+
+    found = spec.subject_of(key)
+    if found is None or found[0] == key:
+        return False
+    row = newest(spec.name, key)
+    return row is not None and row.ended_at is not None
 
 
 def _refuse(spec: SequenceSpec[Any], capability: str, call: Named | None, key: str = "") -> None:

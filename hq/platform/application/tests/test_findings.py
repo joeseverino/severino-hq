@@ -96,6 +96,16 @@ class FirstSeenTests(TestCase):
         # The read of the stored look, and no look, which derives the queue and records it.
         self.assertLessEqual(len(asked), 1)
 
+    def test_a_problem_one_look_missed_keeps_its_start_and_one_two_missed_begins_again(self):
+        # Each look a minute after the last: what it holds, and since when "b" stands after it.
+        began = timezone.now() - timedelta(minutes=10)
+        for minute, (open_now, since) in enumerate(
+            (("a", None), ("ab", 1), ("a", None), ("ab", 1), ("a", None), ("a", None), ("ab", 6))
+        ):
+            first_seen.note_open(open_now, now=began + timedelta(minutes=minute))
+            expected = began + timedelta(minutes=since) if since is not None else None
+            self.assertEqual(first_seen.stored_dates().get("b"), expected, minute)
+
     def test_a_look_that_fails_does_not_lose_the_report(self):
         with (
             host_only(),

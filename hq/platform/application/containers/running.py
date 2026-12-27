@@ -61,7 +61,6 @@ lazy from ..machines import Machine, Serving, machine as machine_named, served_b
 lazy from ..osv import grouped
 lazy from ..supply_chain import supply_chain_of
 lazy from ..web_addresses import web_url
-lazy from ..whereabouts import ports_held
 lazy from .hardening import hardening_of, help_for
 lazy from .usage import NO_SAMPLE, usage_of
 
@@ -148,15 +147,6 @@ class Running(ContainerRecord):
         """It as last read, now or before."""
 
         return self.was or self
-
-    @property
-    def published(self) -> str:
-        """The ports of its machine it answers on, those HQ knows of where it
-        shares the machine's network, which Docker reports none of."""
-
-        shares = self.network_mode == "host"
-        ports = ", ".join(map(str, self.ports or (ports_held(self.host, self.name) if shares else ())))
-        return f"{ports} on the host network".lstrip() if shares else ports
 
     @property
     def token(self) -> str:

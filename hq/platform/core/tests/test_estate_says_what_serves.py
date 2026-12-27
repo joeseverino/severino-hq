@@ -9,6 +9,7 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.containers.running import running_containers
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.infrastructure import resource_health
+from hq.platform.application.machine_ports import tailnet_ports
 from hq.platform.application.machines import served_by
 from hq.platform.application.markup_testing import elements
 from hq.platform.application.outward_links import served_sites
@@ -17,7 +18,6 @@ from hq.platform.application.resource_context import record_status
 from hq.platform.application.security import cli_principal
 from hq.platform.application.service_context import missing_facets
 from hq.platform.application.service_list import listed_service, listed_services
-from hq.platform.application.tailnet_ports import tailnet_ports
 from hq.platform.application.whereabouts import ports_held
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.docker import FRONT_DOOR
@@ -58,7 +58,7 @@ class WhatServesWhatTests(TestCase):
                     self.assertTrue(end.container, end.address)
                     self.assertIn(service.hostname, serving[end.machine, end.container])
             with self.subTest("that it is answered", name=service.hostname):
-                self.assertTrue(service.health.answers or not answered, service.health.label)
+                self.assertFalse(answered and service.health.label == "DNS record only")
                 self.assertFalse(answered and "runtime" in missing)
             with self.subTest("the certificate it is served", name=service.hostname):
                 if any(hop.certificate and hop.certificate.name for hop in route.hops):

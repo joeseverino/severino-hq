@@ -1080,6 +1080,32 @@ an update, marked unreadable, with no pins. The container page, the image
 card, the repository's update rows and the `app_updates` resource all read
 this one answer.
 
+## A machine's ports
+
+`machine_ports.py` says each port open or held on a machine once: what holds it,
+who its firewall lets in and why, who the tailnet lets in, and where that leaves
+it (`PortState`). The machine's page, the page of each app there and the
+`machines` resource read it.
+
+A machine's firewall is a list in the repository that holds its Caddy folder:
+
+| File | What HQ reads of it |
+| --- | --- |
+| `firewall/<server>/paths.yml` | each path: `name`, `from`, `to`, `reason`, and `port`, `protocol` and `fixed` where given |
+| `firewall/<server>/apps.yml` | each app by its Compose folder: its `port` and those `published` |
+| `firewall/<server>/names.yml`, `firewall/names.yml` | what any other name `is`, its `port`, and its `ip` where it is elsewhere |
+
+The controller reads them in the query that reads the Caddy folders
+(`firewall_list.go`), each value held to a shape and a length. A list with one
+entry it cannot read is a fault that names the file, and none of it is shown.
+A machine with no list has its ports without a word on its firewall.
+
+A list says what git holds, never what the machine runs. The commit applied is
+read from the playbook that previews each head, covers the list's files and runs
+on the machine: the newest one it applied there or found in place (`settled_at`).
+Where a file of the list differs from that commit's, the page says git is newer.
+SSH is left to the server's setup, so its row names nobody.
+
 ## GitHub
 
 The controller reads `github.repository` through HQ's GitHub App: one
@@ -1096,7 +1122,8 @@ by compose-go, the loader Docker Compose uses, from those files alone, with
 the address its health is asked at and, for a sign-in, the one it forwards to
 (scheme, host and port, never a path). An
 image that needs a variable only the host sets leaves its app unread, never
-blank. It also holds branch rules,
+blank. With them it holds each server's Caddy folder (`front-door/<server>/`)
+and its [firewall](#a-machines-ports). It also holds branch rules,
 environments, runners,
 alert counts by severity, who has access (collaborators,
 deploy keys, the default workflow token, Actions settings), and the names of

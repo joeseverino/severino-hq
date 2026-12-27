@@ -108,7 +108,6 @@ MACHINE_COLUMNS = (
     Field("Image", kind="identifier", drop=4),
     Field("Vulnerabilities", kind="status", drop=3),
     Field("Update", kind="status", drop=2),
-    Field("Ports", kind="identifier", css="optional-col", drop=1),
     Field("Status", kind="status", css="key-col"),
 )
 
@@ -141,7 +140,6 @@ def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any
             replace(name, lines=quiet(stack)),
             image,
             *(standing_cells(item) if item else (Cell(), Cell())),
-            Cell(container.published),
             status_cell(container, (item.uptime if item else "") or container.uptime),
         )
 

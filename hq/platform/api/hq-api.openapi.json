@@ -1728,7 +1728,6 @@
               "containers.image",
               "containers.state",
               "containers.status",
-              "containers.published",
               "containers.watcher",
               "containers.observed_at",
               "running",
@@ -1777,13 +1776,45 @@
               "presence.peering.rx_bytes",
               "presence.peering.tx_bytes",
               "presence.peering.public_key",
-              "presence.openings",
-              "presence.openings.port",
-              "presence.openings.open_to",
-              "presence.openings.serves",
-              "presence.openings.bound_at",
-              "presence.openings.open",
               "presence.observed_at",
+              "ports",
+              "ports.port",
+              "ports.protocols",
+              "ports.serves",
+              "ports.containers",
+              "ports.bound_at",
+              "ports.paths",
+              "ports.paths.name",
+              "ports.paths.leads",
+              "ports.paths.source",
+              "ports.paths.source.name",
+              "ports.paths.source.said",
+              "ports.paths.source.container",
+              "ports.paths.target",
+              "ports.paths.target.name",
+              "ports.paths.target.said",
+              "ports.paths.target.container",
+              "ports.paths.ports",
+              "ports.paths.protocols",
+              "ports.paths.reason",
+              "ports.paths.fixed",
+              "ports.tailnet",
+              "ports.state",
+              "ways_out",
+              "ways_out.name",
+              "ways_out.leads",
+              "ways_out.source",
+              "ways_out.source.name",
+              "ways_out.source.said",
+              "ways_out.source.container",
+              "ways_out.target",
+              "ways_out.target.name",
+              "ways_out.target.said",
+              "ways_out.target.container",
+              "ways_out.ports",
+              "ways_out.protocols",
+              "ways_out.reason",
+              "ways_out.fixed",
               "*"
             ],
             "type": "string"
@@ -3324,9 +3355,6 @@
               "grants.destinations.link.title",
               "grants.destinations.link.detail",
               "grants.destinations.link.identity",
-              "grants.ports",
-              "grants.ports.entry",
-              "grants.ports.name",
               "ssh_rules",
               "ssh_rules.src",
               "ssh_rules.dst",
@@ -18037,6 +18065,97 @@
         ],
         "type": "object"
       },
+      "FirewallPathPart": {
+        "additionalProperties": false,
+        "properties": {
+          "fixed": {
+            "description": "Whether HQ needs it to work or to be reached.",
+            "type": "boolean"
+          },
+          "leads": {
+            "description": "Whether it leads in from elsewhere, out to another place, or between two programs here.",
+            "enum": [
+              "in",
+              "out",
+              "between"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "What the machine's firewall calls the path.",
+            "type": "string"
+          },
+          "ports": {
+            "description": "Each port it opens; empty for every port.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "protocols": {
+            "description": "Over what, `tcp` or `udp`; empty for any.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why it is open, as the list says it.",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PathEndPart",
+            "description": "Who may open it."
+          },
+          "target": {
+            "$ref": "#/components/schemas/PathEndPart",
+            "description": "What is opened."
+          }
+        },
+        "required": [
+          "name",
+          "leads",
+          "source",
+          "target",
+          "ports",
+          "protocols",
+          "reason",
+          "fixed"
+        ],
+        "type": "object"
+      },
+      "FirewallPathPartPartial": {
+        "additionalProperties": false,
+        "properties": {
+          "fixed": {
+            "$ref": "#/components/schemas/FirewallPathPart/properties/fixed"
+          },
+          "leads": {
+            "$ref": "#/components/schemas/FirewallPathPart/properties/leads"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FirewallPathPart/properties/name"
+          },
+          "ports": {
+            "$ref": "#/components/schemas/FirewallPathPart/properties/ports"
+          },
+          "protocols": {
+            "$ref": "#/components/schemas/FirewallPathPart/properties/protocols"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/FirewallPathPart/properties/reason"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PathEndPartPartial",
+            "description": "Who may open it."
+          },
+          "target": {
+            "$ref": "#/components/schemas/PathEndPartPartial",
+            "description": "What is opened."
+          }
+        },
+        "type": "object"
+      },
       "ForbiddenRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -18196,34 +18315,6 @@
         "maximum": 100,
         "minimum": 1,
         "type": "integer"
-      },
-      "GrantPortPart": {
-        "properties": {
-          "entry": {
-            "description": "A port entry, as the grant writes it.",
-            "type": "string"
-          },
-          "name": {
-            "description": "What the port is for, such as `HTTPS`; empty when not known.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "entry",
-          "name"
-        ],
-        "type": "object"
-      },
-      "GrantPortPartPartial": {
-        "properties": {
-          "entry": {
-            "$ref": "#/components/schemas/GrantPortPart/properties/entry"
-          },
-          "name": {
-            "$ref": "#/components/schemas/GrantPortPart/properties/name"
-          }
-        },
-        "type": "object"
       },
       "GroupPart": {
         "additionalProperties": false,
@@ -22044,10 +22135,6 @@
               }
             ]
           },
-          "published": {
-            "description": "The ports it publishes, as Docker lists them; empty for none.",
-            "type": "string"
-          },
           "stack": {
             "$ref": "#/components/schemas/ComposeProject"
           },
@@ -22068,7 +22155,6 @@
           "image",
           "state",
           "status",
-          "published",
           "watcher",
           "observed_at"
         ],
@@ -22092,9 +22178,6 @@
                 "type": "null"
               }
             ]
-          },
-          "published": {
-            "$ref": "#/components/schemas/MachineContainerPart/properties/published"
           },
           "stack": {
             "$ref": "#/components/schemas/ComposeProject"
@@ -22221,6 +22304,13 @@
             },
             "type": "array"
           },
+          "ports": {
+            "description": "Each port open or held on it, in number order.",
+            "items": {
+              "$ref": "#/components/schemas/PortPart"
+            },
+            "type": "array"
+          },
           "presence": {
             "anyOf": [
               {
@@ -22286,6 +22376,13 @@
           },
           "url": {
             "$ref": "#/components/schemas/MachineRow/properties/url"
+          },
+          "ways_out": {
+            "description": "Each path its firewall's list lets out of it; empty for none or for no list.",
+            "items": {
+              "$ref": "#/components/schemas/FirewallPathPart"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -22314,7 +22411,9 @@
           "running",
           "not_read",
           "load",
-          "presence"
+          "presence",
+          "ports",
+          "ways_out"
         ],
         "type": "object"
       },
@@ -22431,6 +22530,13 @@
           "opened_by": {
             "$ref": "#/components/schemas/MachineRecord/properties/opened_by"
           },
+          "ports": {
+            "description": "Each port open or held on it, in number order.",
+            "items": {
+              "$ref": "#/components/schemas/PortPartPartial"
+            },
+            "type": "array"
+          },
           "presence": {
             "anyOf": [
               {
@@ -22475,6 +22581,13 @@
           },
           "url": {
             "$ref": "#/components/schemas/MachineRowPartial/properties/url"
+          },
+          "ways_out": {
+            "description": "Each path its firewall's list lets out of it; empty for none or for no list.",
+            "items": {
+              "$ref": "#/components/schemas/FirewallPathPartPartial"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -24821,66 +24934,6 @@
         ],
         "type": "object"
       },
-      "OpeningPart": {
-        "additionalProperties": false,
-        "properties": {
-          "bound_at": {
-            "description": "The addresses it is bound at there, as HQ read them; empty when unknown.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "open": {
-            "description": "Whether it is bound beyond loopback, or may be, so the policy's word reaches it.",
-            "type": "boolean"
-          },
-          "open_to": {
-            "description": "Who the policy lets in at that port: a machine by its name, a user or tag as written.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "port": {
-            "description": "A port the tailnet policy admits a device to on it.",
-            "type": "integer"
-          },
-          "serves": {
-            "description": "What serves it there, by its own name; empty when HQ knows of nothing.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "port",
-          "open_to",
-          "serves",
-          "bound_at",
-          "open"
-        ],
-        "type": "object"
-      },
-      "OpeningPartPartial": {
-        "additionalProperties": false,
-        "properties": {
-          "bound_at": {
-            "$ref": "#/components/schemas/OpeningPart/properties/bound_at"
-          },
-          "open": {
-            "$ref": "#/components/schemas/OpeningPart/properties/open"
-          },
-          "open_to": {
-            "$ref": "#/components/schemas/OpeningPart/properties/open_to"
-          },
-          "port": {
-            "$ref": "#/components/schemas/OpeningPart/properties/port"
-          },
-          "serves": {
-            "$ref": "#/components/schemas/OpeningPart/properties/serves"
-          }
-        },
-        "type": "object"
-      },
       "OperationAction": {
         "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge`, `propose` or `publish`.",
         "type": "string"
@@ -25819,6 +25872,44 @@
         ],
         "type": "object"
       },
+      "PathEndPart": {
+        "additionalProperties": false,
+        "properties": {
+          "container": {
+            "description": "The container of the machine it is; empty when it is none HQ knows.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name the firewall's list gives it, such as an app's Compose folder.",
+            "type": "string"
+          },
+          "said": {
+            "description": "What the list says it is, such as `the office`; empty for none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "said",
+          "container"
+        ],
+        "type": "object"
+      },
+      "PathEndPartPartial": {
+        "additionalProperties": false,
+        "properties": {
+          "container": {
+            "$ref": "#/components/schemas/PathEndPart/properties/container"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PathEndPart/properties/name"
+          },
+          "said": {
+            "$ref": "#/components/schemas/PathEndPart/properties/said"
+          }
+        },
+        "type": "object"
+      },
       "PathRecord": {
         "additionalProperties": false,
         "description": "The path a request for a hostname takes, hop by hop on each route.",
@@ -26707,61 +26798,6 @@
         },
         "type": "object"
       },
-      "PolicyGrantPart": {
-        "properties": {
-          "destinations": {
-            "$ref": "#/components/schemas/PolicyRulePart/properties/destinations"
-          },
-          "dst": {
-            "$ref": "#/components/schemas/PolicyRulePart/properties/dst"
-          },
-          "ports": {
-            "description": "The ports it opens, each with what it is for.",
-            "items": {
-              "$ref": "#/components/schemas/GrantPortPart"
-            },
-            "type": "array"
-          },
-          "sources": {
-            "$ref": "#/components/schemas/PolicyRulePart/properties/sources"
-          },
-          "src": {
-            "$ref": "#/components/schemas/PolicyRulePart/properties/src"
-          }
-        },
-        "required": [
-          "src",
-          "dst",
-          "sources",
-          "destinations",
-          "ports"
-        ],
-        "type": "object"
-      },
-      "PolicyGrantPartPartial": {
-        "properties": {
-          "destinations": {
-            "$ref": "#/components/schemas/PolicyRulePartPartial/properties/destinations"
-          },
-          "dst": {
-            "$ref": "#/components/schemas/PolicyRulePartPartial/properties/dst"
-          },
-          "ports": {
-            "description": "The ports it opens, each with what it is for.",
-            "items": {
-              "$ref": "#/components/schemas/GrantPortPartPartial"
-            },
-            "type": "array"
-          },
-          "sources": {
-            "$ref": "#/components/schemas/PolicyRulePartPartial/properties/sources"
-          },
-          "src": {
-            "$ref": "#/components/schemas/PolicyRulePartPartial/properties/src"
-          }
-        },
-        "type": "object"
-      },
       "PolicyName": {
         "additionalProperties": false,
         "description": "One name as a policy writes it, and the entity it stands for if any.",
@@ -26873,6 +26909,103 @@
           },
           "src": {
             "$ref": "#/components/schemas/PolicyRulePart/properties/src"
+          }
+        },
+        "type": "object"
+      },
+      "PortPart": {
+        "additionalProperties": false,
+        "properties": {
+          "bound_at": {
+            "description": "The addresses it is bound at there, as HQ read them; empty when unknown.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "containers": {
+            "description": "The containers that hold it; empty for none HQ knows.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paths": {
+            "description": "Each path its firewall's list lets through to it; empty for none, or for a machine with no list.",
+            "items": {
+              "$ref": "#/components/schemas/FirewallPathPart"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "A port open or held on it.",
+            "type": "integer"
+          },
+          "protocols": {
+            "description": "Over what its firewall opens it; empty where it does not.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "serves": {
+            "description": "What serves it there, by its own name; empty when HQ knows of nothing.",
+            "type": "string"
+          },
+          "state": {
+            "description": "Where that leaves it: `open`, `refused`, `firewall refuses` where the tailnet lets a device in and its firewall does not, or `this machine only`.",
+            "type": "string"
+          },
+          "tailnet": {
+            "description": "Who the tailnet policy lets in at it: a machine by its name, a user or tag as written.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "port",
+          "protocols",
+          "serves",
+          "containers",
+          "bound_at",
+          "paths",
+          "tailnet",
+          "state"
+        ],
+        "type": "object"
+      },
+      "PortPartPartial": {
+        "additionalProperties": false,
+        "properties": {
+          "bound_at": {
+            "$ref": "#/components/schemas/PortPart/properties/bound_at"
+          },
+          "containers": {
+            "$ref": "#/components/schemas/PortPart/properties/containers"
+          },
+          "paths": {
+            "description": "Each path its firewall's list lets through to it; empty for none, or for a machine with no list.",
+            "items": {
+              "$ref": "#/components/schemas/FirewallPathPartPartial"
+            },
+            "type": "array"
+          },
+          "port": {
+            "$ref": "#/components/schemas/PortPart/properties/port"
+          },
+          "protocols": {
+            "$ref": "#/components/schemas/PortPart/properties/protocols"
+          },
+          "serves": {
+            "$ref": "#/components/schemas/PortPart/properties/serves"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PortPart/properties/state"
+          },
+          "tailnet": {
+            "$ref": "#/components/schemas/PortPart/properties/tailnet"
           }
         },
         "type": "object"
@@ -27133,13 +27266,6 @@
             ],
             "description": "Whether the tailnet says it is online now; null when it has not answered since `observed_at`."
           },
-          "openings": {
-            "description": "Who the tailnet policy lets in, per port.",
-            "items": {
-              "$ref": "#/components/schemas/OpeningPart"
-            },
-            "type": "array"
-          },
           "os": {
             "description": "The operating system its client reports.",
             "type": "string"
@@ -27252,7 +27378,6 @@
           "observer",
           "reached_hq",
           "peering",
-          "openings",
           "observed_at"
         ],
         "type": "object"
@@ -27320,13 +27445,6 @@
           },
           "online": {
             "$ref": "#/components/schemas/PresencePart/properties/online"
-          },
-          "openings": {
-            "description": "Who the tailnet policy lets in, per port.",
-            "items": {
-              "$ref": "#/components/schemas/OpeningPartPartial"
-            },
-            "type": "array"
           },
           "os": {
             "$ref": "#/components/schemas/PresencePart/properties/os"
@@ -36256,7 +36374,7 @@
           "grants": {
             "description": "The policy's grants as written.",
             "items": {
-              "$ref": "#/components/schemas/PolicyGrantPart"
+              "$ref": "#/components/schemas/PolicyRulePart"
             },
             "type": "array"
           },
@@ -36474,7 +36592,7 @@
           "grants": {
             "description": "The policy's grants as written.",
             "items": {
-              "$ref": "#/components/schemas/PolicyGrantPartPartial"
+              "$ref": "#/components/schemas/PolicyRulePartPartial"
             },
             "type": "array"
           },
@@ -37126,9 +37244,6 @@
           "actions": {
             "$ref": "#/components/schemas/TopologyRecord/properties/actions"
           },
-          "answers": {
-            "$ref": "#/components/schemas/TopologyRecord/properties/answers"
-          },
           "applied": {
             "$ref": "#/components/schemas/TopologyRecord/properties/applied"
           },
@@ -37185,6 +37300,9 @@
             },
             "type": "array"
           },
+          "serves_site": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/serves_site"
+          },
           "status": {
             "$ref": "#/components/schemas/TopologyRecord/properties/status"
           },
@@ -37229,7 +37347,7 @@
           "unconfirmed_fields",
           "facts",
           "pageviews",
-          "answers",
+          "serves_site",
           "visits",
           "actions",
           "read_capabilities",
@@ -37248,11 +37366,6 @@
               "$ref": "#/components/schemas/ActionLink"
             },
             "type": "array"
-          },
-          "answers": {
-            "default": false,
-            "description": "Whether something HQ knows answers at a service's name, past its DNS record; false on any other node.",
-            "type": "boolean"
           },
           "applied": {
             "anyOf": [
@@ -37367,6 +37480,11 @@
             "description": "The reason on its current condition, verbatim. A live read sets it, or applying HQ's copy before a read confirms it.",
             "type": "string"
           },
+          "serves_site": {
+            "default": false,
+            "description": "Whether a site HQ knows of is served at a service's name: false where it only redirects or has a DNS record alone, and on any other node.",
+            "type": "boolean"
+          },
           "status": {
             "default": "neutral",
             "description": "How it stands: `serious`, `attention`, `neutral` or `good`.",
@@ -37434,7 +37552,7 @@
           "unconfirmed_fields",
           "facts",
           "pageviews",
-          "answers",
+          "serves_site",
           "visits",
           "actions",
           "read_capabilities"

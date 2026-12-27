@@ -34,6 +34,7 @@ lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.sequence_steps import OPEN
 
 from .container_tables import every_container, last_reads, need_table
+from .port_tables import container_ports
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -183,6 +184,8 @@ class WatchedContainer:
             if running.unit
             else None,
         )
+        if self.machine is not None:
+            parts += container_ports(self.machine, running.name)
         if item is None:
             return parts
         chain = item.supply_chain

@@ -27,6 +27,7 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     CaddyFolder,
     ComposeImage,
+    FirewallList,
     MainCommit,
     ReleasePull,
     RepositoryRecord,
@@ -106,7 +107,7 @@ def _apps(record: RepositoryRecord) -> dict[str, Any] | None:
     where none was read."""
 
     head = record.head.get("sha", "")
-    if not head or not record.compose or record.caddy_folders is None:
+    if not head or not record.compose or record.caddy_folders is None or record.firewalls is None:
         return None
     # One read before a service's health address was kept is read again.
     if any("health" not in each for each in record.compose_images):
@@ -116,6 +117,7 @@ def _apps(record: RepositoryRecord) -> dict[str, Any] | None:
         "compose": record.compose,
         "compose_images": record.compose_images,
         "caddy_folders": record.caddy_folders,
+        "firewalls": record.firewalls,
         "history": record.history,
     }
 
@@ -215,6 +217,7 @@ class GitHubAppsHeld(TypedDict):
     compose: list[str]
     compose_images: list[ComposeImage]
     caddy_folders: list[CaddyFolder]
+    firewalls: list[FirewallList]
     history: list[MainCommit]
 
 

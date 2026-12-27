@@ -15,7 +15,6 @@ from .labels import Listed, human_bytes, lower_first, say
 from .linked import Linked
 from .machine_context import labeled_addresses, reached_through
 from .moments import expiry_words, moment, when
-from .policy_links import PolicyNames, names_said
 from .quoted import Quoted
 from .routes import reverse
 from .tables import Cell, Fact, Said, codes, labeled
@@ -148,7 +147,7 @@ def peering_facts(peering: PeeringPart) -> tuple[Fact, ...]:
 
 def tailnet_facts(record: MachineRecord, approve: PageAction | None) -> tuple[Fact, ...]:
     """The machine as its tailnet's device: where it answers, how it stands,
-    what it runs and offers, and who the policy lets in at each port."""
+    and what it runs and offers."""
 
     device = record["presence"]
     if device is None:
@@ -159,14 +158,6 @@ def tailnet_facts(record: MachineRecord, approve: PageAction | None) -> tuple[Fa
     named = record["tailnet_device"] or device["tailnet_name"]
     link = entity_link(TAILNET_KIND, named, **({"label": device["tailnet_name"]} if record["tailnet_device"] else held))
     dns = entity_link(TAILNET_KIND, device["dns_name"], **held) if device["dns_name"] else None
-    names = PolicyNames()
-    ports = labeled(
-        (
-            str(port["port"]),
-            Listed(port["serves"] or None, names_said(names.of(port["open_to"])) if port["open"] else "Loopback only"),
-        )
-        for port in device["openings"]
-    )
     expires, enabled = moment(device["key_expires"]), device["enabled_routes"] or ()
     unapproved = Answer(Phrase("No", Tone.ATTENTION), ("It cannot connect until you approve it",))
     return (
@@ -192,5 +183,4 @@ def tailnet_facts(record: MachineRecord, approve: PageAction | None) -> tuple[Fa
             press=approve if device["unapproved_routes"] else None,
         ),
         Fact("Tags", codes(device["tags"] or ())),
-        Fact("Ports", ports),
     )

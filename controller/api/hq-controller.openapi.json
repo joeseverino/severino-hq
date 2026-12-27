@@ -4396,6 +4396,127 @@
           "FailureClassUnoffered"
         ]
       },
+      "FirewallEnd": {
+        "additionalProperties": false,
+        "description": "Who asks or what is opened, by the name a server's list gives it.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "said": {
+            "type": "string"
+          },
+          "app": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "said",
+          "app"
+        ],
+        "type": "object"
+      },
+      "FirewallList": {
+        "additionalProperties": false,
+        "description": "A folder ``firewall/<server>/`` of the default branch: every path the machine it is named for lets through.",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/GitFile"
+            },
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/FirewallPath"
+            },
+            "type": "array"
+          },
+          "fault": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "files",
+          "paths",
+          "fault"
+        ],
+        "type": "object"
+      },
+      "FirewallPath": {
+        "additionalProperties": false,
+        "description": "One path a server's firewall lets through.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "leads": {
+            "enum": [
+              "in",
+              "out",
+              "between"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/FirewallEnd"
+          },
+          "target": {
+            "$ref": "#/components/schemas/FirewallEnd"
+          },
+          "ports": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "protocols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "fixed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "leads",
+          "source",
+          "target",
+          "ports",
+          "protocols",
+          "reason",
+          "fixed"
+        ],
+        "type": "object"
+      },
+      "GitFile": {
+        "additionalProperties": false,
+        "description": "A file of a repository, by the name git gives its content.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "object"
+        ],
+        "type": "object"
+      },
       "GitHubAllowanceRecord": {
         "description": "One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.",
         "properties": {
@@ -4474,6 +4595,12 @@
             },
             "type": "array"
           },
+          "firewalls": {
+            "items": {
+              "$ref": "#/components/schemas/FirewallList"
+            },
+            "type": "array"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/MainCommit"
@@ -4486,6 +4613,7 @@
           "compose",
           "compose_images",
           "caddy_folders",
+          "firewalls",
           "history"
         ],
         "type": "object"
@@ -5769,6 +5897,17 @@
           "caddy_folders": {
             "items": {
               "$ref": "#/components/schemas/CaddyFolder"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "firewalls": {
+            "items": {
+              "$ref": "#/components/schemas/FirewallList"
             },
             "type": [
               "array",

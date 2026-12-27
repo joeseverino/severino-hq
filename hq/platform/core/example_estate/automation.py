@@ -85,6 +85,7 @@ from .names import (
     EDGE,
     EDGE_CONTAINER,
     EDGE_CONTAINERS,
+    FIREWALL,
     GITHUB_LOGIN,
     MACHINE,
     back,
@@ -673,8 +674,9 @@ def _host_catalog(revision: str, *also: dict[str, Any], **changed: str) -> dict[
         *also,
     )
     moved = {RELEASED: "", RENDERED: "", **changed}
+    named = {path: hexed("playbooks", path, name, length=40) for path, name in moved.items()}
     return catalog(
-        procedures, revision, moved={path: hexed("playbooks", path, name, length=40) for path, name in moved.items()}
+        procedures, revision, moved={**{each["path"]: each["object"] for each in FIREWALL["files"]}, **named}
     )
 
 
@@ -683,7 +685,8 @@ def _source_read() -> None:
 
     known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
     read = {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}", "history": []}
-    amend(REPOSITORY_KIND, read)
+    # Its firewall is a list there, beside the playbook that sets it up.
+    amend(REPOSITORY_KIND, read, change={"firewalls": []}, repository=known["repository"])
     _head_read(HOST_REVISION, "Preview host.yml at each head of main (#40)")
 
 

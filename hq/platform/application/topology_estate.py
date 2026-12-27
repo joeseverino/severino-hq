@@ -199,7 +199,7 @@ def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
             ),
             status=service.base_health.tone,
             status_label=service.base_health.label,
-            answers=service.base_health.answers,
+            serves_site=service.path.serves_site,
             detail=service.faults[0] if service.faults else "",
             url=service.url,
             kind_key="service",

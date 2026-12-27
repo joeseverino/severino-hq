@@ -39,11 +39,12 @@ def record_trail(found: Relationships) -> tuple[Crumb, ...]:
 
 
 def press_trail(resource: ManagedResource, *, principal: Principal) -> tuple[Crumb, ...]:
-    """What a page that changes ``resource`` hangs from: the record, below what that hangs from."""
+    """What a page that changes ``resource`` hangs from: the record, below what
+    that hangs from, or that alone where the record is what declares it and so has its name."""
 
-    found = relationships_for(Kind.RESOURCE.of(resource.key), principal=principal)
+    home = record_trail(relationships_for(Kind.RESOURCE.of(resource.key), principal=principal))
     name = record_name(resource.kind, resource.spec, resource.key)
-    return (*record_trail(found), (name, resource.get_absolute_url()))
+    return home if name == home[-1][0] else (*home, (name, resource.get_absolute_url()))
 
 
 def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) -> Relationships:

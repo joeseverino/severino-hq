@@ -5,7 +5,7 @@ A surface that says less names the fields it leaves out (``Leaving``), so a
 field is described once and means one thing at every door.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cache, cached_property
 from typing import (
@@ -37,7 +37,7 @@ from ..tone import Tone
 from ..url_query import with_query
 from ..workflows import WrittenAction
 from .derived import NODE_READ, offered_finding
-from .fold import beneath_causes, finding_key, said_beneath
+from .fold import as_one, beneath_causes, finding_key, said_beneath
 from .model import ITS_KIND, Fact, Finding, FindingEvidence, written_fact
 from .rules import rule_for
 from .steps import ByHand, Do, OfferedPress, WrittenReason, WrittenSteps
@@ -228,6 +228,8 @@ class Told(TypedDict):
     clears: str
     # What brings it back once dismissed (``action_items.item_revision``).
     revision: str
+    # Whether it says at once what each of its consequences says alone (``Finding.grouped``).
+    grouped: bool
     # Its line on its subject's own page, which names the subject already, and
     # its line under its family's heading: what it is about alone where its
     # claim is the family's name.
@@ -269,6 +271,7 @@ _DRAWN = (
         "why",
         "clears",
         "revision",
+        "grouped",
         "claim",
         "in_family",
         "family",
@@ -434,6 +437,7 @@ def kept(finding: Finding, source_id: str, source: str, work: Mapping[str, Stand
         "why": finding_why(finding, rule),
         "clears": (finding.crossed.clears if finding.crossed else "") or (rule.clears if rule is not None else ""),
         "revision": item_revision(finding),
+        "grouped": finding.grouped,
         "claim": carried.title or finding.said_here,
         "in_family": carried.title or (finding.named if finding.named and finding.claim == family else finding.said),
         "family": family,
@@ -490,6 +494,15 @@ def with_beneath(row: Kept, beneath: list[Kept]) -> Kept:
         ],
         "consequences": beneath,
     }
+
+
+def of_those_left(row: Mapping[str, Any], left: Sequence[Mapping[str, Any]]) -> Kept:
+    """``row``, which says several at once (``Finding.grouped``), said again of those ``left`` alone."""
+
+    if len(left) == 1:
+        return dict(left[0])
+    finding = as_one([each["finding"] for each in left])
+    return {**kept(finding, row["source_id"], row["source"], {}), "consequences": [*left]}
 
 
 def standing_rows(rows: Iterable[Kept]) -> list[Kept]:

@@ -3,7 +3,9 @@
 An action item is open until its owner stops raising it. A person who will not
 act on one now sets it aside: it leaves their queue and their counts and waits
 below until the revision set aside (``item_revision``) moves or it is raised
-again after clearing. Setting one aside never touches another.
+again after clearing. Setting one aside never touches another. A row that
+says several findings at once is set aside as each of them (``marks``), so how
+HQ groups or words them never brings one back.
 """
 
 import hashlib
@@ -36,7 +38,7 @@ lazy from . import dashboard
 lazy from .action_links import pressing_each
 lazy from .decisions import Doing, decision, doing
 lazy from .findings.model import Finding
-lazy from .findings.told import Told, standing_rows
+lazy from .findings.told import Told, of_those_left, standing_rows
 lazy from .workflow_contracts import ActionLink
 
 # How long a set-aside mark outlives its item before it is deleted. A mark
@@ -111,6 +113,18 @@ def sortable(item: Mapping[str, Any]) -> bool:
     return not item.get("held") and not item.get("decided") and not item.get("under_way")
 
 
+def _each(item: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The findings ``item`` says at once, each as its own row; itself for any other."""
+
+    return item["consequences"] if item.get("grouped") else [item]
+
+
+def marks(item: Mapping[str, Any]) -> dict[str, str]:
+    """What setting ``item`` aside marks: each finding it says, by its own key, at its own revision."""
+
+    return {each["key"]: each["revision"] for each in _each(item) if sortable(each)}
+
+
 def _person(reader: Principal) -> tuple[str, str, str]:
     return (reader.interface, reader.actor, reader.person_key)
 
@@ -131,15 +145,17 @@ def with_aside_state(items: Iterable[Mapping[str, Any]], reader: Principal) -> l
 
     A mark hides the revision it was made at, and only while the item stands
     as it stood then: one raised anew since (its ``since`` after the mark,
-    which a cleared item's return moves) is back in the queue. What follows
+    which a cleared item's return moves) is back in the queue. A row that
+    says several is set aside once each is; until then it says those that are
+    not, and each that is stands as a row of its own. What follows
     from one set aside, and was said beneath it, stands by itself
     (``_released``).
     """
 
-    marks = _marks(reader) if has_a_person(reader) else {}
+    held = _marks(reader) if has_a_person(reader) else {}
 
     def aside(item: Mapping[str, Any]) -> bool:
-        return sortable(item) and _hidden(item, marks.get(item["key"]))
+        return sortable(item) and all(sortable(each) and _hidden(each, held.get(each["key"])) for each in _each(item))
 
     def stood(found: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
         told = [{**item, "dismissed": aside(item), "consequences": stood(item["consequences"])} for item in found]
@@ -147,9 +163,14 @@ def with_aside_state(items: Iterable[Mapping[str, Any]], reader: Principal) -> l
 
     def standing(found: Iterable[Mapping[str, Any]]) -> Iterator[Mapping[str, Any]]:
         for item in found:
+            left = [each for each in _each(item) if not aside(each)]
+            if sortable(item) and 0 < len(left) < len(_each(item)):
+                yield of_those_left(item, left)
+                yield from standing(filter(aside, _each(item)))
+                continue
             yield item
             if aside(item):
-                yield from standing(_released(item))
+                yield from standing(row for each in _each(item) for row in _released(each))
 
     return stood(standing(items))
 
@@ -220,18 +241,18 @@ def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) 
     are kept for a while, then forgotten.
     """
 
-    live = {item["key"]: item["revision"] for item in current if not aside or sortable(item)}
-    wanted = [key for key in dict.fromkeys(keys) if key in live]
-    now = timezone.now()
+    named = {item["key"]: marks(item) for item in current if not aside or sortable(item)}
+    live = {key: revision for each in named.values() for key, revision in each.items()}
+    # One a row says beside others is named by its own key too, as ``get_findings`` tells it.
+    named = {key: {key: revision} for key, revision in live.items()} | named
+    wanted = {key: revision for each in keys for key, revision in named.get(each, {}).items()}
     with transaction.atomic():
         if aside:
-            for key in wanted:
-                ActionItemRead.objects.update_or_create(
-                    user=user, key=key, defaults={"revision": live[key], "read_at": now}
-                )
+            dismiss_rows(user, wanted)
         else:
-            ActionItemRead.objects.filter(user=user, key__in=wanted).delete()
-        ActionItemRead.objects.filter(user=user, read_at__lt=now - FORGET_AFTER).exclude(key__in=live).delete()
+            restore_rows(user, wanted)
+        old = ActionItemRead.objects.filter(user=user, read_at__lt=timezone.now() - FORGET_AFTER)
+        old.exclude(key__in=live).delete()
 
 
 def by_doing(items: list[Told]) -> list[dict[str, Any]]:
@@ -347,21 +368,22 @@ def of_family(items: list[Told], named: str) -> list[Told]:
 
 
 def row_value(item: dict[str, Any]) -> str:
-    """What a row's own button names: the revision it was drawn with, then its key.
+    """What a row's own button names, a line for each finding it says
+    (``marks``): the revision it was drawn with, then its key.
 
     Carrying the revision is what lets one item be dismissed without composing
     the whole queue again to look it up.
     """
 
-    return f"{item['revision']} {item['key']}"
+    return "\n".join(f"{revision} {key}" for key, revision in marks(item).items())
 
 
 def named_rows(values) -> dict[str, str]:
     """Key to revision, for each well-formed value a row's button posted."""
 
     named: dict[str, str] = {}
-    for value in values:
-        revision, _, key = str(value).partition(" ")
+    for line in (line for value in values for line in str(value).splitlines()):
+        revision, _, key = line.partition(" ")
         if key and len(key) <= ITEM_KEY_LENGTH and 0 < len(revision) <= REVISION_LENGTH and revision.isalnum():
             named[key] = revision
     return named
@@ -377,16 +399,19 @@ def dismiss_rows(user, rows: dict[str, str]) -> None:
     """
 
     now = timezone.now()
-    with transaction.atomic():
-        for key, revision in rows.items():
-            ActionItemRead.objects.update_or_create(user=user, key=key, defaults={"revision": revision, "read_at": now})
+    ActionItemRead.objects.bulk_create(
+        [ActionItemRead(user=user, key=key, revision=revision, read_at=now) for key, revision in rows.items()],
+        update_conflicts=True,
+        unique_fields=["user", "key"],
+        update_fields=["revision", "read_at"],
+    )
 
 
 @stored_values()
-def restore_rows(user, keys) -> None:
-    """Bring the named items back. Needs nothing but their keys."""
+def restore_rows(user, keys) -> int:
+    """Bring the named items back, needing nothing but their keys; how many were set aside."""
 
-    ActionItemRead.objects.filter(user=user, key__in=list(keys)).delete()
+    return ActionItemRead.objects.filter(user=user, key__in=list(keys)).delete()[0]
 
 
 def filter_items(
@@ -473,6 +498,9 @@ def restore(command: RestoreCommand, *, principal: Principal) -> ItemsActedOn:
 
     user = person(principal)
     with transaction.atomic():
-        restore_rows(user, command.keys)
+        if restore_rows(user, command.keys) < len(set(command.keys)):
+            # A row that says several holds no mark of its own, so the queue says which it names.
+            with projection_scope():
+                set_aside(user, command.keys, aside=False, current=dashboard.readable_queue(principal))
         _audit(user, "Brought items back.", len(command.keys))
     return {"ok": True, "count": len(command.keys)}

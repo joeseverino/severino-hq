@@ -205,6 +205,61 @@ CADDY_FOLDERS: tuple[dict[str, Any], ...] = tuple(
         (EDGE, (), [("app", EDGE_NAME, EDGE_PORT)]),
     )
 )
+
+
+def _way(
+    name: str, leads: str, source: str, target: str, *ports: int, udp: bool = False, fixed: bool = False, why: str
+):
+    """One path of a server's firewall, its ends by the names its list gives them."""
+
+    apps = {container for container, _port, _image in CONTAINERS}
+    ends = ({"name": each, "said": _CALLED.get(each, ""), "app": each in apps} for each in (source, target))
+    return {
+        "name": name,
+        "leads": leads,
+        "source": next(ends),
+        "target": next(ends),
+        "ports": [*ports],
+        "protocols": ["tcp", "udp"] if udp else ["tcp"] if ports else [],
+        "reason": why,
+        "fixed": fixed,
+    }
+
+
+# What the list's own names stand for.
+_CALLED = {
+    "tailnet": "anyone on the tailnet",
+    "house": "the house's network",
+    "internet": "the internet",
+    "trap": "a trap for scanners",
+    "hq-web": "Severino HQ",
+    "name-server": "the public name server",
+}
+# The machine's firewall as its list says it: each way a path leads, to one
+# port, several or any, those HQ needs, and names that stand for nothing HQ knows.
+FIREWALL: dict[str, Any] = {
+    "server": MACHINE,
+    "fault": "",
+    "files": [
+        {"path": path, "object": hexed(path, length=40)}
+        for path in ("firewall/names.yml", *(f"firewall/{MACHINE}/{name}.yml" for name in ("apps", "names", "paths")))
+    ],
+    "paths": [
+        _way("web", "in", "tailnet", "caddy", 80, 443, fixed=True, why="People open the sites from their own devices."),
+        _way(
+            "dns-away", "in", "tailnet", "adguard", 53, udp=True, fixed=True, why="Names are answered away from home."
+        ),
+        _way("dns-house", "in", "house", "adguard", 53, udp=True, why="Names are answered in the house."),
+        _way("scanners", "in", "house", "trap", 23, 445, why="Whoever tries these is looking around."),
+        _way("nightly-copy", "in", "nas", "copy-intake", 8022, why="The storage box fetches the nightly copy."),
+        _way("photos", "between", "caddy", "immich", 2283, why="The photos are a site of their own."),
+        _way("hq", "between", "caddy", "hq-web", 8000, fixed=True, why="HQ is a site here."),
+        _way("hq-docker", "between", "hq-web", "portainer", 9443, fixed=True, why="HQ asks Portainer what runs."),
+        _way("photo-maps", "out", "immich", "internet", 443, why="A photo's place is drawn on a map."),
+        _way("spare-dns", "out", "adguard", "name-server", 53, udp=True, why="AdGuard asks it for public names."),
+        _way("travel", "out", "tailnet", "internet", why="A laptop on hotel Wi-Fi goes online from here."),
+    ],
+}
 EDGE_CONTAINERS = (
     (EDGE_CONTAINER, (EDGE_PORT,), "louislam/uptime-kuma:1.23.16"),
     (EDGE_PROXY, (80, 443), "caddy:2.8.4"),

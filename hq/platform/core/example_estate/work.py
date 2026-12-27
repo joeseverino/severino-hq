@@ -84,6 +84,7 @@ from .names import (
     BUILT,
     CADDY_FOLDERS,
     CONTAINERS,
+    FIREWALL,
     GITHUB,
     GITHUB_LOGIN,
     MACHINE,
@@ -312,6 +313,7 @@ def repositories():
             record["compose_images"] = [_service(BUILT, build=True), DNS_SERVER]
             record["updater"] = UPDATER
             record["caddy_folders"] = [*CADDY_FOLDERS]
+            record["firewalls"] = [FIREWALL]
             # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
             relayed = hexed("relayed", name, length=40)
             record["history"] = [

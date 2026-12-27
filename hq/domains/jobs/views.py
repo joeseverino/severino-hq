@@ -59,9 +59,11 @@ def _result(row: dict, **drawn: Any) -> Cell:
 
 
 def _workflow(row: dict) -> Cell:
-    """``_title``, with its result beneath it in a box too narrow for that column."""
+    """``_title``, in a box too narrow for its result's column with that
+    beneath it, but for one that went well: that is in its open row."""
 
-    lines = (_result(row, muted=True, shows="narrow"),) if row["said"] else ()
+    told = row["said"] and row["tone"] != Tone.GOOD
+    lines = (_result(row, muted=True, shows="narrow"),) if told else ()
     return replace(_title({**row, "created_at": row["opened_at"]}), lines=lines)
 
 

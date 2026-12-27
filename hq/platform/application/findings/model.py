@@ -209,6 +209,9 @@ class Finding:
     # How many things one finding stands for, where it counts a backlog of
     # records: what the queue's row counts, and what brings a set-aside one back.
     count: int = 0
+    # It says at once what each of its ``consequences`` says alone
+    # (``fold.one_per_cause``), so each of those is what a person dismisses.
+    grouped: bool = False
     # The kind of reading it rests on, whose age a card says (``observed_at``),
     # where that differs from finding to finding of its rule (``FindingRule.reads``).
     reads: str = ""
@@ -596,9 +599,9 @@ class FindingEstate:
     principal: Principal | None = None
     # Each connection's node id by its ref, the first where controllers share one.
     connections: Mapping[str, str] = field(init=False)
-    # Each name that serves no site HQ knows of: a service nothing answers at
-    # past its DNS record, and a domain none of whose services answers, each
-    # where no visitor was counted.
+    # Each name that serves no site HQ knows of: a service that serves none
+    # (``ServicePath.serves_site``), and a domain none of whose services does,
+    # each where no visitor was counted.
     unserved: frozenset[str] = field(init=False)
     # What a finding is about, by its subject and part: a node, a part a node
     # runs as one of its own, or a record a node holds.
@@ -619,7 +622,7 @@ class FindingEstate:
         things = {(node_id, ""): node for node_id, node in nodes.items()} | runs | records_by_part(self.topology)
         object.__setattr__(self, "things", things)
         names = {node.id: node for node in self.topology.nodes if node.kind in NAME_KINDS}
-        serving = {node_id for node_id, node in names.items() if node.answers or node.pageviews is not None}
+        serving = {node_id for node_id, node in names.items() if node.serves_site or node.pageviews is not None}
         held = {edge.source for edge in self.topology.edges if edge.kind == "contains" and edge.target in serving}
         object.__setattr__(self, "unserved", frozenset(names) - serving - held)
 

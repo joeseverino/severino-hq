@@ -229,14 +229,13 @@ def _known(finding: VulnerabilityFinding) -> Listed[Said]:
 
 
 def runtime_facts(item: Container) -> tuple[Fact, ...]:
-    """Where it is defined, what it opens and mounts, and what it uses beside its limits."""
+    """Where it is defined, what it mounts, and what it uses beside its limits."""
 
     running, usage, posture = item.running, item.usage, item.posture
     shared = item.shared_mounts
     unread = [str(each.check.label) for each in posture.results if each.state == "unavailable"]
     return (
         Fact("Defined in", Listed(Quoted(running.stack) if running.stack else None, *map(Code, item.compose_files))),
-        Fact("Ports", running.published),
         _serves(item.serves),
         Fact("Mounts", tuple(_mount(mount, shared.get(mount.source, ())) for mount in item.mounts or ())),
         *(_usage(usage) if usage else ()),
@@ -296,7 +295,6 @@ def _last_read(running: Any, standing: ImageStanding | None) -> tuple[Fact, ...]
     return (
         Fact("State", None if standing else Listed(Cell.state(running.state), said, join="spaced")),
         Fact("Image", None if standing else Cell(running.image_label, readout=True)),
-        Fact("Publishes", running.published),
         Fact("Reading", Cell.reading(at=running.observed_at)),
         Fact(
             "Run by",

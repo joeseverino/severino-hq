@@ -306,6 +306,8 @@ class Hop:
 
 # The steps at which something HQ names answers in place of a machine.
 ANSWERS = frozenset({"served", "external", "redirect"})
+# Those that serve a site at the name itself: a redirect answers, and its site is another name's.
+_SERVES = (ANSWERS - {"redirect"}) | {"hq"}
 # How a step reads in the one-line path: by what it is, or by what and which.
 _NAMED_BY_LABEL = frozenset({"dns", "edge", "network", "ingress"})
 _NAMED_BY_BOTH = frozenset({"redirect", "served", "external"})
@@ -415,6 +417,12 @@ class Route:
         return next((hop.name for hop in self.hops if hop.step == "redirect"), "")
 
     @property
+    def serves_site(self) -> bool:
+        """Whether it leads to something that serves the name: a proxy, or a step that does."""
+
+        return any(hop.step in _SERVES or (hop.step == "ingress" and hop.source) for hop in self.hops)
+
+    @property
     def answer(self) -> str:
         """The address or name the last DNS record on the route answers with,
         "" where no record HQ reads names one."""
@@ -483,6 +491,19 @@ class ServicePath:
     @property
     def redirects_to(self) -> str:
         return next((route.redirects_to for route in self.routes if route.redirects_to), "")
+
+    @property
+    def serves_site(self) -> bool:
+        """Whether a site HQ knows of is served at the name. The one answer to
+        it, read from where the name leads and never from how its records
+        stand, so a record not checked yet makes no site of a name; what its
+        health says of a name that answers is another question."""
+
+        walked = (*self.routes, *self.unled)
+        if walked:
+            return any(route.serves_site for route in walked)
+        # A name only readings know: what they name answers it, unless one redirects it (``detail`` says where).
+        return bool(self.observed) and not any(hop.detail for hop in self.observed)
 
     @property
     def answers(self) -> Forward:

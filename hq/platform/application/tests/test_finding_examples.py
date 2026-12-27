@@ -99,7 +99,8 @@ def _serving_nothing(topology: Topology) -> Topology:
     return replace(
         topology,
         nodes=tuple(
-            replace(node, answers=False, pageviews=None) if node.kind in NAME_KINDS else node for node in topology.nodes
+            replace(node, serves_site=False, pageviews=None) if node.kind in NAME_KINDS else node
+            for node in topology.nodes
         ),
     )
 

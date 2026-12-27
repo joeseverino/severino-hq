@@ -420,6 +420,7 @@ WIRING_INCOMPLETE = FindingRule(
         Do("Change the service's records on its page so they agree.", label="Align records"),
         "HQ cannot tell which of the records is meant.",
     ),
+    unserved_names=True,
 )
 RULES: tuple[FindingRule, ...] = (
     FindingRule(

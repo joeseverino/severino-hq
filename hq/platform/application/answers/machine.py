@@ -1,6 +1,6 @@
 """The shapes the machines resource answers in: each machine's row and record."""
 
-from typing import Annotated, TypedDict
+from typing import Annotated, Literal, TypedDict
 
 from ..answer_fields import DateTime, ObservedAt, PageUrl
 from ..describe import Describe, listed
@@ -55,7 +55,6 @@ class MachineContainerPart(TypedDict):
     image: Annotated[str, Describe("The image reference it runs.")]
     state: ContainerStateWord
     status: ContainerStatusLine
-    published: Annotated[str, Describe("The ports it publishes, as Docker lists them; empty for none.")]
     watcher: Annotated[str, Describe("The key of HQ's record that watches it; empty for none.")]
     observed_at: ObservedAt | None
 
@@ -92,14 +91,47 @@ class PeeringPart(TypedDict):
     public_key: Annotated[str, Describe("Its node key.")]
 
 
-class OpeningPart(TypedDict):
-    port: Annotated[int, Describe("A port the tailnet policy admits a device to on it.")]
-    open_to: Annotated[
-        list[str], Describe("Who the policy lets in at that port: a machine by its name, a user or tag as written.")
+class PathEndPart(TypedDict):
+    name: Annotated[str, Describe("The name the firewall's list gives it, such as an app's Compose folder.")]
+    said: Annotated[str, Describe("What the list says it is, such as `the office`; empty for none.")]
+    container: Annotated[str, Describe("The container of the machine it is; empty when it is none HQ knows.")]
+
+
+class FirewallPathPart(TypedDict):
+    name: Annotated[str, Describe("What the machine's firewall calls the path.")]
+    leads: Annotated[
+        Literal["in", "out", "between"],
+        Describe("Whether it leads in from elsewhere, out to another place, or between two programs here."),
     ]
+    source: Annotated[PathEndPart, Describe("Who may open it.")]
+    target: Annotated[PathEndPart, Describe("What is opened.")]
+    ports: Annotated[list[int], Describe("Each port it opens; empty for every port.")]
+    protocols: Annotated[list[str], Describe("Over what, `tcp` or `udp`; empty for any.")]
+    reason: Annotated[str, Describe("Why it is open, as the list says it.")]
+    fixed: Annotated[bool, Describe("Whether HQ needs it to work or to be reached.")]
+
+
+class PortPart(TypedDict):
+    port: Annotated[int, Describe("A port open or held on it.")]
+    protocols: Annotated[list[str], Describe("Over what its firewall opens it; empty where it does not.")]
     serves: Annotated[str, Describe("What serves it there, by its own name; empty when HQ knows of nothing.")]
+    containers: Annotated[list[str], Describe("The containers that hold it; empty for none HQ knows.")]
     bound_at: Annotated[list[str], Describe("The addresses it is bound at there, as HQ read them; empty when unknown.")]
-    open: Annotated[bool, Describe("Whether it is bound beyond loopback, or may be, so the policy's word reaches it.")]
+    paths: Annotated[
+        list[FirewallPathPart],
+        Describe("Each path its firewall's list lets through to it; empty for none, or for a machine with no list."),
+    ]
+    tailnet: Annotated[
+        list[str],
+        Describe("Who the tailnet policy lets in at it: a machine by its name, a user or tag as written."),
+    ]
+    state: Annotated[
+        str,
+        Describe(
+            "Where that leaves it: `open`, `refused`, `firewall refuses` where the tailnet lets a device in and its "
+            "firewall does not, or `this machine only`."
+        ),
+    ]
 
 
 class PresencePart(TypedDict):
@@ -169,7 +201,6 @@ class PresencePart(TypedDict):
     peering: Annotated[
         PeeringPart | None, Describe("How it and HQ's machine are talking; null until a handshake completes.")
     ]
-    openings: Annotated[list[OpeningPart], Describe("Who the tailnet policy lets in, per port.")]
     observed_at: ObservedAt | None
 
 
@@ -205,4 +236,8 @@ class MachineRecord(MachineRow):
     load: Annotated[LoadPart | None, Describe("Its last reading of load; null when nothing reads it.")]
     presence: Annotated[
         PresencePart | None, Describe("What the tailnet reports of it; null when the tailnet does not know it.")
+    ]
+    ports: Annotated[list[PortPart], Describe("Each port open or held on it, in number order.")]
+    ways_out: Annotated[
+        list[FirewallPathPart], Describe("Each path its firewall's list lets out of it; empty for none or for no list.")
     ]

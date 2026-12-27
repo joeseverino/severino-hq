@@ -40,6 +40,7 @@ lazy from .findings.told import ACTION_ITEM
 lazy from .glance import machine_metrics
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
+lazy from .machine_ports import ports_and_ways_out
 lazy from .paths import path_to
 lazy from .plugins import card_tone, carried, checked_cards
 lazy from .projection import iso
@@ -50,7 +51,6 @@ lazy from .request.path import request_path, serialize_request_path
 lazy from .search import global_search
 lazy from .service_list import served_on, services_by_zone
 lazy from .tailnet_device_findings import declared_device
-lazy from .tailnet_ports import ports_of
 lazy from .tailnet_signers import signer_of
 lazy from .topology import relation_graph
 lazy from .zones import ZONE_KIND, find_zone, told_apart
@@ -115,16 +115,6 @@ def _presence(machine: Any) -> PresencePart | None:
         signs_tailnet_lock=signer_of(machine.name) is not None,
         reached_hq=last_from(presence.key),
         peering=row(presence, PeeringPart, path=presence.peer_path) if presence.peered else None,
-        openings=[
-            {
-                "port": port.number,
-                "open_to": list(port.open_to),
-                "serves": port.label,
-                "bound_at": list(port.bound_at),
-                "open": port.open,
-            }
-            for port in ports_of(machine.name)
-        ],
     )
 
 
@@ -136,6 +126,7 @@ def _load(machine: Any) -> LoadPart | None:
 
 def serialize_machine(machine: Any) -> MachineRecord:
     counted_here = machine.container_count
+    ports, ways_out = ports_and_ways_out(machine)
     return row(
         machine,
         MachineRecord,
@@ -151,6 +142,8 @@ def serialize_machine(machine: Any) -> MachineRecord:
         ],
         presence=_presence(machine),
         load=_load(machine),
+        ports=ports,
+        ways_out=ways_out,
     )
 
 

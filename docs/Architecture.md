@@ -239,8 +239,8 @@ error raises; served, it is logged with its traceback, which Errors keeps as
 the request's server error (`display_words.refused`), and one finding of
 `check-could-not-run` stands in the rule's place, under Errors. There too, a
 finding about a name that serves no site HQ knows of
-(`FindingEstate.unserved`: a service nothing answers at past its DNS record, a
-domain none of whose services answers, each with no visitor counted) is never
+(`FindingEstate.unserved`: a service that only redirects or has a DNS record
+alone, a domain none of whose services serves one, each with no visitor counted) is never
 raised, unless its rule declares `unserved_names`, as a domain's mail and
 registration rules do.
 

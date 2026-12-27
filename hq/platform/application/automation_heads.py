@@ -346,20 +346,29 @@ def commits_applied(
 
     key = resource_key(manifest.id)
     if in_sync:
-        ran = OperationRequest.objects.filter(resource__key=key, state=OperationRequest.State.SUCCEEDED)
-        settled = (
-            run.input
-            for run in ran.order_by("-created_at")[:HISTORY_KEPT].iterator(chunk_size=10)
-            if set(hosts) <= set(run.input["hosts"]) and (CHECK not in run.input or isinstance(told(run), InSync))
-        )
-    else:
-        settled = (
-            asked
-            for at, asked in _applied().get(key, ())
-            if (before is None or at < before) and set(hosts) <= set(asked["hosts"])
-        )
+        return commits_between((settled_at(manifest, hosts),), revision)
+    settled = (
+        asked
+        for at, asked in _applied().get(key, ())
+        if (before is None or at < before) and set(hosts) <= set(asked["hosts"])
+    )
     since = next((str(asked["parameters"].get(REVISION, "")) for asked in settled), "")
     return commits_between((since,), revision)
+
+
+def settled_at(manifest: AdoptedProcedure, hosts: Collection[str]) -> str:
+    """The newest commit ``manifest`` was applied at on ``hosts``, or a
+    preview found nothing to change there at; "" for none."""
+
+    ran = OperationRequest.objects.filter(
+        resource__key=resource_key(manifest.id), state=OperationRequest.State.SUCCEEDED
+    )
+    settled = (
+        str(run.input["parameters"].get(REVISION, ""))
+        for run in ran.order_by("-created_at")[:HISTORY_KEPT].iterator(chunk_size=10)
+        if set(hosts) <= set(run.input["hosts"]) and (CHECK not in run.input or isinstance(told(run), InSync))
+    )
+    return next(settled, "")
 
 
 @projected

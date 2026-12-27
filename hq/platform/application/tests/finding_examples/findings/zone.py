@@ -4,6 +4,7 @@ from hq.platform.core.testing import connection, declare
 
 from ....display_words import Code
 from ....findings.steps import Do
+from ....inventory_testing import store
 from ...test_paths import record
 from ...test_zone_fixes import renewing
 from .. import Example, Examples, Raised, Says, on, visited
@@ -48,6 +49,24 @@ def certificate():
 def managing_the_domain() -> None:
     certificate()()
     declare("example-com", ZONE, {"zone": "example.com", "connection_ref": "example-dns"})
+
+
+def redirecting() -> None:
+    """example.com, whose every request the edge sends to example.net."""
+
+    store(
+        "cloudflare.redirect",
+        {
+            "connection_ref": "example-dns",
+            "zone": "example.com",
+            "source": "rule",
+            "hostnames": ["example.com"],
+            "target": "https://example.net",
+            "target_host": "example.net",
+            "status_code": 301,
+            "enabled": True,
+        },
+    )
 
 
 def includes(count: int) -> dict:
@@ -196,6 +215,15 @@ EXAMPLES = (
                     zone(ssl="strict", min_tls_version="1.2"),
                     zone("example.net", ssl="strict", min_tls_version="1.2"),
                 )
+            ),
+            # A domain that only redirects serves no site for its settings to guard.
+            records(
+                record("example.com", "A", "192.0.2.1"),
+                zones=(
+                    zone(ssl="full", min_tls_version="1.0"),
+                    zone("example.net", ssl="strict", min_tls_version="1.2"),
+                ),
+                given=redirecting,
             ),
         ),
     ),

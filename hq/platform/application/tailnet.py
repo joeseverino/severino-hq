@@ -40,8 +40,8 @@ lazy from .facts import last_held, records_of, sightings, stored_snapshot
 lazy from .hq_self import own_machine
 lazy from .infrastructure import enabled_resources
 lazy from .locate import container_hosts
+lazy from .machine_ports import port_on, port_order
 lazy from .paths import reads_whole
-lazy from .tailnet_ports import port_on, port_order
 
 # The settings row naming the tailnet's resolvers, by address.
 RESOLVES_THROUGH = "Resolves through"

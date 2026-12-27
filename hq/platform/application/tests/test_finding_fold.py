@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from hq.platform.core.testing import READER, operator
 
-from ..action_items import set_aside, with_aside_state
+from ..action_items import dismiss_rows, named_rows, row_value, set_aside, with_aside_state
 from ..action_links import Press
 from ..attention import readable_by
 from ..automation_runs import capability_name
@@ -157,6 +157,37 @@ class OneCauseTests(TestCase):
         (told,) = readable_by(READER, self.queued(gated, self.alike(names[1])))
         self.assertEqual(told["count"], 1)
         self.assertNotIn(names[0], str(told["evidence"]))
+
+    def test_a_dismissed_problem_stays_dismissed_until_it_is_worse_however_it_is_grouped_or_worded(self):
+        user = operator(username="example-operator")
+
+        def waits(*findings: Finding) -> list[tuple[str, int]]:
+            """Each row that still waits: what it is about, and how many it stands for."""
+
+            told = with_aside_state(self.queued(*findings), web_principal(user))
+            return [(each["finding"].subject, each["count"]) for each in told if not each["dismissed"]]
+
+        alpha, beta, gamma = map(self.alike, ("example-alpha", "example-beta", "example-gamma"))
+        (row,) = self.queued(alpha, beta)
+        dismiss_rows(user, named_rows([row_value(row)]))
+
+        apart = [
+            replace(each, steps=(Do(f"Example step on {each.subject}.", label="Example step"),))
+            for each in (alpha, beta)
+        ]
+        for said, findings, expected in (
+            ("as it was", (alpha, beta), []),
+            ("one of them gone", (beta,), []),
+            ("worded another way", [replace(each, claim="Example reworded") for each in (alpha, beta)], []),
+            ("each settled its own way", apart, []),
+            ("one more", (alpha, beta, gamma), [(gamma.subject, 1)]),
+            ("one worse", (replace(alpha, crossed=Level(Tone.SERIOUS)), beta), [(alpha.subject, 1)]),
+        ):
+            with self.subTest(said):
+                self.assertEqual(waits(*findings), expected)
+
+        set_aside(user, [row["key"]], aside=False, current=self.queued(alpha, beta))
+        self.assertEqual(waits(alpha, beta), [("", 2)])
 
     def test_a_playbook_each_machine_runs_is_one_run_over_them_all_and_two_steps_are_two_items(self):
         Supply(self, manifest(id="example.update", inputs={}, fixes=("example-release",)))
