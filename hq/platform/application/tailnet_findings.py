@@ -1,5 +1,7 @@
 """Findings about the tailnet's policy and settings."""
 
+from collections import defaultdict
+
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
@@ -90,36 +92,32 @@ def _grant_reaches_only_loopback(estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
+    held = {(port.machine, port.number): port for item in grants for entry in item.ports for port in entry.held}
+    names = defaultdict(list)
+    for port in held.values():
+        names[port.machine].append(port.label)
+    where = get_text_list([f"{get_text_list(served, 'and')} on {machine}" for machine, served in names.items()], "and")
+    entries = {entry.entry for item in grants for entry in item.ports}
     return Finding(
         subject=node.id,
-        claim=_loopback_title(grants),
-        gist=ended(
-            get_text_list(
-                [
-                    f"{held.machine} {port.entry}, {held.held}"
-                    for item in grants
-                    for port in item.ports
-                    for held in port.held
-                ],
-                "and",
-            )
-        ),
+        claim=f"Its policy opens {entries.pop() if len(entries) == 1 else counted(len(entries), 'port')} to nothing",
+        gist=f"{where} {agreed(len(held), 'answers', 'answer')} only on the machine itself.",
         evidence=tuple(
             evidence
             for item in grants
             for evidence in (
                 ("Grant", _whom(item)),
-                *(("Port", f"{held.machine} {port.entry}, {held.held}") for port in item.ports for held in port.held),
+                *(
+                    (
+                        "Port",
+                        f"{port.machine} {entry.entry}, {port.label} at {get_text_list(list(port.bound_at), 'and')}",
+                    )
+                    for entry in item.ports
+                    for port in entry.held
+                ),
             )
         ),
     )
-
-
-def _loopback_title(grants: tuple[LoopbackGrant, ...]) -> str:
-    ports = [port for item in grants for port in item.ports]
-    if len(ports) == 1 and len(held := ports[0].held) == 1:
-        return f"A grant opens {ports[0].entry} on {held[0].machine}, where {held[0].held}"
-    return f"{counted(len(ports), 'granted port is', 'granted ports are')} bound only to loopback"
 
 
 def _whom(item: LoopbackGrant) -> str:

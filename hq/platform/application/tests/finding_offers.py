@@ -16,8 +16,8 @@ from hq.platform.core.testing import MCP_READER
 def every_door_offers_one_answer(case: TestCase, finding: Finding) -> int:
     """Holds its row, the API's answer and MCP's to one
     answer for ``finding``, as a derivation raised it: an operator offered
-    each of its presses, an agent with the grant the same ones, held where its
-    call would wait, and one without none of them, told each is an operator's.
+    each of its presses, an agent with the grant the same ones but those only a
+    person may ever press, held where its call would wait, and one without none of them, told each is an operator's.
     How many presses that last one was told of."""
 
     # Both hold everything installed as this is asked. A press of the operator's is its own approval.
@@ -27,7 +27,9 @@ def every_door_offers_one_answer(case: TestCase, finding: Finding) -> int:
     offers = {reader: _read(case, finding, reader) for reader in (operator, granted, MCP_READER)}
     case.assertEqual([name for name, *_ in offers[operator]], [press.capability for press in presses])
     case.assertFalse([name for name, *_, held in offers[operator] if held], "an operator's press waits for no one")
-    case.assertEqual([each[:-1] for each in offers[granted]], [each[:-1] for each in offers[operator]])
+    persons = {press.capability for press in presses if not press.spec.permitted_to(granted)}
+    agents = [each[:-1] for each in offers[operator] if each[0] not in persons]
+    case.assertEqual([each[:-1] for each in offers[granted]], agents)
     kept = [press for press in presses if not press.spec.permitted_to(MCP_READER)]
     case.assertFalse({press.capability for press in kept} & {name for name, *_ in offers[MCP_READER]})
     said = [getattr(step, "text", "") for step in offered_finding(finding, MCP_READER).steps]

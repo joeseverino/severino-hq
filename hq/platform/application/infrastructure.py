@@ -85,6 +85,8 @@ AUTHORED_KINDS: tuple[str, ...] = tuple(
     for kind in DECLARABLE
     if PROVIDERS[kind].sourced is None and PROVIDERS[kind].ends_with in ("", OperationRequest.Action.RECONCILE)
 )
+# The kinds whose records are only what work under way acts on, gone once it ends.
+_TARGETS = tuple(kind for kind, provider in PROVIDERS.items() if provider.ends_with)
 type ManagedResourceKind = Annotated[
     str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe(api="What type of record it is.")
 ]
@@ -155,9 +157,11 @@ class ManagedResourceCommand:
 
 @projected
 def declared_resources() -> tuple[ManagedResource, ...]:
-    """Every declaration, enabled or not, read once per projection and shared."""
+    """Every declaration, enabled or not, read once per projection and shared.
+    A record that is only the target of work (``ProviderSpec.ends_with``) declares
+    nothing, so none is among them."""
 
-    return tuple(ManagedResource.objects.all())
+    return tuple(ManagedResource.objects.exclude(kind__in=_TARGETS))
 
 
 def declaration(kind: str, key: str) -> ManagedResource | None:

@@ -185,9 +185,11 @@ class InstanceItem(TypedDict):
 
 def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | None = None) -> Toned:
     """How a way stands, as its page's badge and its row on Runs say it: as
-    ``row`` ended, else by the step it stands at."""
+    ``row`` ended, else by the step it stands at; as rejected once a person's step was."""
 
     at, yours, ended_as = way.at, way.yours, row.ended_as if row is not None else None
+    if at is not None and at.turned_down:
+        return ApprovalState.REJECTED
     if ended_as and ended_as != WorkflowEnd.DONE:
         return WorkflowEnd(ended_as)
     if at is None or ended_as:
@@ -199,24 +201,25 @@ def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | N
     return ApprovalState.PENDING if yours is not None and (yours.held or approves) else JobState.QUEUED
 
 
-def _line(way: Sequence, word: Toned) -> str:
+def _line(way: Sequence, word: Toned, asker: str) -> str:
     """The one line a row says beside how it stands, ``word``: what the step
     it stands at says, else the last that said anything. That step is named
-    where several could stand there and an approval's own word is not its state."""
+    where several could stand there and an approval's own word is not its state.
+    ``asker``, whom the row names, is not named again."""
 
     step = way.at or next((each for each in reversed(way.steps) if each.detail), None)
     if step is None:
         return ""
     several = sum(each.by != PERSON for each in way.steps) > 1
     unsaid = way.at is not None and several and not isinstance(word, ApprovalState)
-    return str(dotted(step.title if unsaid else "", unended(step.detail)))
+    return str(dotted(step.title if unsaid else "", unended(step.beside(asker).detail)))
 
 
 def _item(row: WorkflowInstance, reader: Principal) -> InstanceItem:
     spec = named(row.workflow)
     if spec is None or (said := way(spec, row, reader)) is None:
         raise RecordNotFound(NO_WAY)
-    word = state_word(spec, said, row)
+    word, asked_by = state_word(spec, said, row), asker(row, reader)
     return {
         "id": str(row.pk),
         "url": spec.url(row),
@@ -225,8 +228,8 @@ def _item(row: WorkflowInstance, reader: Principal) -> InstanceItem:
         "state_label": str(word.label),
         "tone": str(word.tone),
         "step": said.at.title if said.at is not None else "",
-        "said": Quoted(_line(said, word)),
-        "asked_by": asker(row, reader),
+        "said": Quoted(_line(said, word, asked_by)),
+        "asked_by": asked_by,
         "opened_at": iso(row.opened_at) or "",
         "ended_at": iso(row.ended_at),
         "duration_seconds": (row.ended_at - row.opened_at).total_seconds() if row.ended_at else None,

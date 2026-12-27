@@ -27,7 +27,7 @@ lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_findings import worker_problems
 lazy from hq.platform.application.automation_runs import (
     AGAIN,
-    apply_action,
+    preview_actions,
 )
 lazy from hq.platform.application.labels import Listed, short_run
 lazy from hq.platform.application.moments import moment
@@ -199,7 +199,7 @@ class RunView(RecordPageMixin, TemplateView):
         # playbook is adopted.
         adopted = not self.live and playbook in operation_registry()
         again = PageAction.of(Press(run["kind"], given={AGAIN: str(run["id"])}, variant=AGAIN)) if adopted else None
-        return tuple(action for action in (apply_action(run, self.work), again, cancel) if action is not None)
+        return tuple(action for action in (*preview_actions(run, self.work), again, cancel) if action is not None)
 
     @cached_property
     def work(self):

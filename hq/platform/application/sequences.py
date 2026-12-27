@@ -109,7 +109,7 @@ class Read:
         it: who took it, where that is known, and the held request they approved, if any."""
 
         at = work.created_at
-        return cls(Standing(DONE, by, since=at, word="Approved", ended=at), approval=str(work.approval_id or ""))
+        return cls(Standing(DONE, by=by, since=at, word="Approved", ended=at), approval=str(work.approval_id or ""))
 
     def reached(self, moment: datetime) -> bool:
         """Whether ``moment`` had come when the record was read: a fact of the
@@ -344,6 +344,8 @@ class SequenceSpec[Subject]:
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
     # A field's default, never a bare class attribute, which reads as a method.
     press: Callable[[Subject], Press | None] = field(default=_no_press)
+    # The press beside that one, which turns down what it approves; None for a workflow with none.
+    rejects: Callable[[Subject], Press | None] | None = None
     # The read set (``core.live``) a page asks again on while a step is under way.
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
@@ -602,7 +604,7 @@ class SequenceSpec[Subject]:
         step = next((step for step in way.steps if any(each.declares(step) for each in takes)), way.at)
         if step is None:
             return None
-        said = ended(dotted(step.said, step.standing.note))
+        said = ended(dotted(step.said, step.standing.sentence))
         return pressed[0].key, Refused(said, settles=way.under_way)
 
     def _pressed(self, capability: str, call: Named | None = None, key: str = "") -> Iterator[_Pressed[Subject]]:
@@ -671,7 +673,11 @@ class SequenceSpec[Subject]:
         press = self.press(subject)
         if press is None or not self._yours(self.of(subject, key), press.capability):
             return ()
-        return (replace(press, given={**press.given, **self.naming(instance)}),)
+        return (replace(press, given={**press.given, **self.naming(instance)}), *self._beside(subject))
+
+    def _beside(self, subject: Subject) -> tuple[Press, ...]:
+        found = self.rejects(subject) if self.rejects is not None else None
+        return (found,) if found is not None else ()
 
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding it raises (``finds``); one another module raises is that module's."""
@@ -716,7 +722,9 @@ class SequenceSpec[Subject]:
         press = own if own is not None and self._yours(lines.sequence, own.capability) else None
         # The row holds the press, so it says what its reader weighs before it too.
         now = self.carried_now(subject) if press else None
-        weighs = [f"{each.label} {each.said}" for each in now.weighed] if now else []
+        # What asks to be read leads, since a phone cuts the line.
+        weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in now.weighed] if now else []
+        leads, rest = ([said for toned, said in weighs if toned is first] for first in (True, False))
         lead = self.opens(self.instance(key, subject))
         # A press decided on a page of its own (a preview's) leads there, by the control its remedy names.
         if press and at.standing.url and isinstance(finds.remedy, Yours):
@@ -725,11 +733,12 @@ class SequenceSpec[Subject]:
             **held.placed,
             claim=lines.claim,
             crossed=finds.levels[1 if lines.failed else 0],
-            gist=str(dotted(at.standing.note, *weighs)) if weighs else lines.explanation,
+            gist=str(dotted(*leads, at.standing.sentence, *rest)) if weighs else lines.explanation,
             evidence=lines.facts,
             primary=lead,
             steps=(
                 self.pressing(self.instance(key, subject), press.capability, press.target or key, sends=press.sends),
+                *self._beside(subject),
             )
             if press
             else (),
@@ -788,6 +797,7 @@ class SequenceSpec[Subject]:
             lines is None
             or lines.sequence.at is None
             or lines.sequence.unread
+            or lines.step.turned_down
             or not isinstance(finds := lines.finds, Finds)
         ):
             return None

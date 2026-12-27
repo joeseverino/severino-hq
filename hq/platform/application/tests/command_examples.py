@@ -186,6 +186,16 @@ def passed_preview() -> dict[str, str]:
     return {"operation_id": asked["operation"]["id"]}
 
 
+def preview_decided(command: str, **asked: str) -> Broke:
+    """The one preview, as a person's press of ``command`` left it."""
+
+    def broke() -> None:
+        sent = keyed({"operation_id": str(OperationRequest.objects.get().pk), **asked})
+        assert execute_capability(command, sent, principal=a_person())["ok"], command
+
+    return broke
+
+
 def previewed_at(revision: str) -> Broke:
     def broke() -> None:
         for operation in OperationRequest.objects.all():
@@ -605,7 +615,18 @@ EXAMPLES = (
             "preview-current": previewed_at("1" * 40),
             "preview-newest": previewed_since,
             "preview-changes": changed(OperationRequest, result=in_sync),
+            "preview-unrejected": preview_decided("automation.run.reject", reason="Not on a Friday"),
             "switched off": changed(ManagedResource, enabled=False),
+            MISSING: gone(OperationRequest),
+        },
+    ),
+    CommandExample(
+        command="automation.run.reject",
+        kept=passed_preview,
+        payload={"reason": "Not on a Friday"},
+        breaks={
+            "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
+            "preview-unapplied": preview_decided("automation.run.apply"),
             MISSING: gone(OperationRequest),
         },
     ),

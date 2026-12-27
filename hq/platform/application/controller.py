@@ -188,7 +188,7 @@ def release_lapsed(now) -> None:
     """
 
     waits: list[OperationRequest] = []
-    claims = OperationRequest.objects.select_for_update().select_related("resource", "lease")
+    claims = OperationRequest.objects.select_for_update().select_related("resource")
     for operation in claims.filter(OPERATION_LAPSE.q(now)):
         run = operation.action == OperationRequest.Action.RUN
         with own_operation(operation):
@@ -576,7 +576,7 @@ def claim_next_operation(
     release_lapsed(now)
     if attempt:
         held = (
-            OperationRequest.objects.select_related("resource", "lease")
+            OperationRequest.objects.select_related("resource")
             .filter(state=OperationRequest.State.CLAIMED, claimed_by=controller_id, claim_attempt=attempt)
             .exclude(OPERATION_LAPSE.q(now))
             .first()
@@ -681,7 +681,7 @@ def _leased(operation_id: str, controller_id: str, *, or_cancelled: bool = False
     the claimant's to report (``resource_operations.end``)."""
 
     try:
-        claims = OperationRequest.objects.select_for_update().select_related("resource", "lease")
+        claims = OperationRequest.objects.select_for_update().select_related("resource")
         operation = claims.get(pk=operation_id)
     except (OperationRequest.DoesNotExist, ValueError, ValidationError) as exc:
         raise ValueError(f"Operation {operation_id!r} was not found.") from exc

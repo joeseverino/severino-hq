@@ -32,14 +32,14 @@ lazy from .action_links import Press, offer
 lazy from .capabilities import command_spec
 lazy from .command_routes import command_named, runs_at
 lazy from .contracts import Effect
-lazy from .domains import domain_navigation, page_name
+lazy from .domains import domain_navigation
 lazy from .page_reads import page_here, remedy
 lazy from .plugins import NavigationItem
 lazy from .record_errors import Refused
 lazy from .refusal_status import refusal_of
 lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
-lazy from .routes import reverse, routed, routed_to
+lazy from .routes import routed, routed_to
 lazy from .security import (
     INTERNAL_INTERFACE,
     WEB_INTERFACE,
@@ -442,8 +442,7 @@ def page_context(
     reads: Iterable[str] = (),
 ) -> dict[str, Page]:
     """``{"page": Page(...)}``, for a function view's ``render`` context, which
-    names the pages above it (``trail``), below what the first of them opens
-    from."""
+    names the pages above it (``trail``)."""
 
     return {
         "page": Page(
@@ -451,28 +450,10 @@ def page_context(
             lede=lede,
             actions=tuple(actions),
             navigation=navigation,
-            trail=_from_the_top(tuple(trail)),
+            trail=tuple(trail),
             reads=tuple(reads),
         )
     }
-
-
-def _above(item: NavigationItem) -> Crumb | None:
-    """The page ``item`` opens from, where the menu leaves it out. The header
-    opens its own pages everywhere, so nothing hangs from one."""
-
-    return (page_name(item.under), reverse(item.under)) if item.under and item.under not in HEADER_PAGES else None
-
-
-def _from_the_top(trail: tuple[Crumb, ...]) -> tuple[Crumb, ...]:
-    """``trail``, or the page being answered where it is empty, led by the pages it opens from."""
-
-    above = {reverse(item.route): crumb for item in domain_navigation() if (crumb := _above(item))}
-    request = current_request()
-    first = str(trail[0][1]) if trail else request.path if request is not None else ""
-    while crumb := above.pop(first, None):
-        trail, first = (crumb, *trail), str(crumb[1])
-    return trail
 
 
 # The one template of every page.
@@ -524,16 +505,6 @@ class PageMixin(FragmentMixin, ContextMixin):
 
     def get_page_actions(self) -> tuple[PageAction | Ask | None, ...]:
         return ()
-
-    def opens(self) -> tuple[PageAction, ...]:
-        """The way to each page the menu leaves out that opens from this one (``NavigationItem.under``)."""
-
-        here = self.request.path
-        return tuple(
-            PageAction(page_name(item.route), reverse(item.route))
-            for item in offering_for(self.request).menu
-            if (crumb := _above(item)) and crumb[1] == here
-        )
 
     def get_page_navigation(self) -> PageNavigation | None:
         """The map of its sections, on a page long enough to be read by part (``navigates``)."""
@@ -648,7 +619,7 @@ class PageMixin(FragmentMixin, ContextMixin):
             **page_context(
                 self.get_page_title(),
                 self.get_page_lede(),
-                actions=(*self.opens(), *self.get_page_actions()),
+                actions=self.get_page_actions(),
                 navigation=self.get_page_navigation(),
                 trail=self.get_page_trail() or self.hangs_from(),
                 reads=self.page_reads,
@@ -849,9 +820,9 @@ class Offering:
 
         return self.route(name) and page_here(name)
 
-    @cached_property
+    @property
     def menu(self) -> tuple[NavigationItem, ...]:
-        """The pages HQ lists, in the navigation's order: the menu's, and those that open from one."""
+        """The navigation's pages, in its order."""
 
         return tuple(item for item in domain_navigation() if self.lists(item.route))
 

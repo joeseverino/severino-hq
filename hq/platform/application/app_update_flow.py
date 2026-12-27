@@ -48,13 +48,13 @@ from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
 from .github_estate import check_state, check_step, repository_for
 from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, refusal
-from .labels import capfirst, dotted, lower_first, say
+from .labels import capfirst, dotted, lower_first
 from .projection import projected, read_once
 from .quoted import Quoted
 from .routes import reverse
 from .sequence_steps import PERSON, Step
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
-from .tone import Phrase, Tone
+from .tone import Tone
 from .ui import ended
 lazy from .action_links import Press
 lazy from .app_releases import pulls_applied, released_beside
@@ -212,7 +212,7 @@ def _checks(state: UpdateState) -> Read:
 def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if asked.merge is not None and (state.action is None or not _ended_badly(asked)):
-        return Read.approved(asked.merge, say(t"By {Phrase(asked.approver)}") if asked.approver else "")
+        return Read.approved(asked.merge, asked.approver)
     if asked.merge is None and (fixed := _fixed(state)) is not None:
         return fixed
     if state.update is None and asked.proposal is not None:

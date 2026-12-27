@@ -54,7 +54,6 @@ from .security import Capability, Principal
 from .site_servers import (
     HOME,
     LETS_IN,
-    LOAD,
     NAME_KIND,
     NOWHERE,
     PLAIN,
@@ -95,6 +94,8 @@ PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
 CHANGE, UNDO, AGAIN, RETRY, REVIEW = "change", "undo", "again", "retry", "review"
 # The capability that takes a site away.
 REMOVE: Final = "service.remove"
+# The capability that has a server load what its repository holds.
+LOAD: Final = "service.sites.apply"
 # The capability that lets a server load a Caddyfile that changed.
 APPROVE: Final = "service.caddyfile.approve"
 NONE_WAITS: Final = (
@@ -685,7 +686,7 @@ def _bring(behind: Behind, principal: Principal) -> None:
     with hqs_own(LOAD):
         route = _route(load.names, principal)
         fields = asked_fields(principal, reason="", generation=route.generation, **_input(load.names))
-        once = f"load:{behind.last.pk if behind.last else ''}"
+        once = f"load:{behind.last.pk if behind.last else behind.server.name}"
         enqueue(OperationRequest.Action.PUBLISH, lambda: (route, fields), once=once, flow=load.flow)
     ask()
 

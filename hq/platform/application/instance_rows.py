@@ -80,6 +80,7 @@ class Said(_Stored):
     held: str = ""
     approval: str = ""
     instead: str = ""
+    decided_by: str = ""
     parts: tuple[Said, ...] = ()
 
     @classmethod
@@ -101,6 +102,7 @@ class Said(_Stored):
             held=step.held,
             approval=step.approval,
             instead=step.instead,
+            decided_by=said.by,
             parts=tuple(map(cls.of, step.parts)),
         )
 
@@ -108,7 +110,15 @@ class Said(_Stored):
         word = declared_word(self.word, self.tone) if self.tone else self.word
         stated = Quoted(self.stated)
         standing = Standing(
-            self.state, self.note, self.since, word=word, url=self.url, run=self.run, stated=stated, ended=self.ended
+            self.state,
+            self.note,
+            self.since,
+            by=self.decided_by,
+            word=word,
+            url=self.url,
+            run=self.run,
+            stated=stated,
+            ended=self.ended,
         )
         return Step(
             self.title,
@@ -301,7 +311,7 @@ def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
 def rows() -> QuerySet[WorkflowInstance]:
     """Every instance with the work filed in it, in three queries however many."""
 
-    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource", "lease"))
+    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource"))
     return WorkflowInstance.objects.prefetch_related(runs, "approvals").order_by("opened_at", "pk")
 
 

@@ -1243,13 +1243,12 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    echo '{"repository":"example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
    ```
 
-4. Press **Update from git** on the machine's page, beside "It never loaded its
-   folder". The server waits for its `Caddyfile`.
-5. Where the server's `Caddyfile` differs from git's, press **Review**, which
-   shows what changes in both files, or both whole where no commit ever held
-   what the server has, then **Approve Caddyfile**. The server loads both files
-   and asks each site.
-6. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
+4. HQ has the server load its folder by itself. Where the server's `Caddyfile`
+   differs from git's it waits, and the dashboard asks for it: press
+   **Review**, which shows what changes in both files, or both whole where no
+   commit ever held what the server has, then **Approve Caddyfile**. The server
+   loads both files and asks each site.
+5. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
    longer imports.
 
 From then on, HQ brings the server to each change of its folder by itself.
@@ -1289,12 +1288,12 @@ address. Remove, and the Undo of a site that was new, ask first.
 Each server says which files it holds, by their git blobs, and HQ compares them
 with its folder in git, whoever changed either: a push, a hand edit, a rebuild.
 HQ asks the server as a push, a load or a playbook run ends, and with each
-sweep. It has one that is behind load its folder: at once when the folder
-moved or a playbook changed the machine, and after a growing wait, up to a day,
+sweep. It has one that is behind load its folder: at once when it never
+did, the folder moved or a playbook changed the machine, and after a growing wait, up to a day,
 where the last try failed. A change that is in git and that its server has yet
 to apply is asked again whole, so its DNS name follows it. While one stays
-behind, HQ raises one finding on its machine with the reason: it never loaded
-its folder, its `Caddyfile` waits for approval, it refused the folder, the
+behind, HQ raises one finding on its machine with the reason: its
+`Caddyfile` waits for approval, it refused the folder, the
 last load failed before it ruled on it, or a line of `sites.caddy` is no site.
 The same finding says that Caddy is not running, or that the receiver is older
 than HQ needs. A server that does not answer raises its connection's finding

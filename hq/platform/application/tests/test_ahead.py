@@ -765,7 +765,7 @@ class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
         thread.join(30)
         return found[0]
 
-    def _wrote_as(self, reader: tuple[str, str]) -> None:
+    def _wrote_as(self, reader: tuple[str, str], operation: str = "test.write") -> None:
         """A change ``reader`` makes through a door: its row and its own audit row."""
 
         from hq.platform.application.request import context as request_context
@@ -774,7 +774,7 @@ class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
 
         with (
             request_context.bind(object()),
-            operation_context(interface=reader[0], actor=reader[1], operation="test.write"),
+            operation_context(interface=reader[0], actor=reader[1], operation=operation),
             transaction.atomic(),
         ):
             _write()
@@ -881,6 +881,13 @@ class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
         answered = self._while_the_pass_is_busy(lambda: self._wrote_as(writer), other, writer)
 
         self.assertEqual(answered, [(0, {}), (1, {f"test.refresh.{self._testMethodName}.page": 1}), (1, {}), (1, {})])
+
+    def test_a_page_that_asks_for_its_readings_as_it_opens_is_no_write_of_its_readers(self):
+        reader = ("web", "reader")
+
+        answered = self._while_the_pass_is_busy(lambda: self._wrote_as(reader, "visit.refresh"), reader)
+
+        self.assertEqual(answered, [(0, {}), (1, {})])
 
     def test_an_answer_is_never_served_across_a_change_to_who_may_read_what(self):
         from django.contrib.auth import get_user_model

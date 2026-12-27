@@ -12,12 +12,12 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.inventory_testing import nothing_asked, store
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.application.resource_operations import OperationCommand, request_lifecycle
+from hq.platform.application.resource_operations import OperationCommand, end, request_lifecycle
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
-from hq.platform.core.testing import declare, managing_everything
+from hq.platform.core.testing import connection, declare, managing_everything
 
-from ..models import ManagedResource, OperationRequest
+from ..models import ManagedResource, OperationHost, OperationRequest
 from ..provider_inventory import ProviderInventory
 from . import bridge_client
 from .certificate_cases import certificate_spec, declare_targets
@@ -79,6 +79,24 @@ class QueueTests(TestCase):
                 schedule_automatic_operations("example-controller")
                 self.assertEqual(OperationRequest.objects.count(), queued)
             OperationRequest.objects.update(state=OperationRequest.State.SUCCEEDED, completed_at=start + later)
+
+    def test_a_certificate_is_placed_again_once_a_run_changed_a_server_it_is_on(self):
+        self.served(days=89)
+        declare("example-host", "machine", {"name": "host.example.com"})
+        connection("ssh", "edge", endpoint="host.example.com", manages=True)
+        schedule_automatic_operations("example-controller")
+        for effect, queued in (("read", 0), ("infrastructure_change", 1)):
+            with self.subTest(effect=effect):
+                run = OperationRequest.objects.create(
+                    resource=declare(f"example-{effect}", "automation.operation", {"effect": effect}),
+                    action=OperationRequest.Action.RUN,
+                    idempotency_key=f"example-{effect}",
+                    attempt_count=1,
+                )
+                OperationHost.objects.create(operation=run, host="example-host")
+                end(run, OperationRequest.State.SUCCEEDED, {})
+                schedule_automatic_operations("example-controller")
+                self.assertEqual(OperationRequest.objects.filter(resource=self.resource).count(), queued)
 
     def test_an_automatic_reconcile_refused_for_a_limit_is_tried_again_the_next_round(self):
         """A refusal only for an allowance spent ends nothing: the work waits

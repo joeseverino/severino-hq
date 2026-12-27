@@ -356,13 +356,17 @@ def _memory(_container, runtime, unmet):
 def _health(container, runtime, unmet):
     if "health-checked" not in unmet:
         return
-    image = container.standing.image.short
-    flavor = SHELL_FLAVOR.get(image, "") if container.standing.shell_free else ""
-    if container.standing.shell_free and not (flavor and container.standing.tag):
+    standing = container.standing
+    image = standing.image.short
+    flavor = "" if standing.shelled else SHELL_FLAVOR.get(image, "")
+    if not standing.shelled and not (flavor and standing.tag):
+        unfit = UNFIT_PROBE.get(image) or (
+            "Its image has no shell, so Docker cannot check it from inside." if standing.shell_free else ""
+        )
         yield Unwritten(
             "health-checked",
-            UNFIT_PROBE.get(image, "Its image has no shell, so Docker cannot check it from inside."),
-            "Serve it under a name HQ checks, or reach it through a connection HQ calls.",
+            unfit or "HQ cannot tell whether its image has a shell, so it cannot write a health check.",
+            "Serve it under a name HQ checks, or reach it through a connection HQ calls." if unfit else "",
         )
         return
     flavored = _flavored(container, flavor) if flavor else ""

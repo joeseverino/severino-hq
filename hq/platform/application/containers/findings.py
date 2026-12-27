@@ -6,6 +6,7 @@ tag, and one per container for the hardening standard it fails
 """
 
 import shlex
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from functools import partial
@@ -37,6 +38,7 @@ from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
 from ..labels import capfirst, dotted, prose, short_commit
 from ..projection import projected
+from ..quoted import Quoted
 from ..references import Kind
 from ..tone import Tone
 from ..ui import agreed, ended
@@ -245,7 +247,17 @@ def needs_you(running: list[Container]) -> bool:
 
 
 def _names(running: list[Container]) -> str:
-    return ", ".join(item.running.name for item in running)
+    return ", ".join(_called(running))
+
+
+def _called(running: list[Container]) -> list[str]:
+    """Each by its name, with its machine where two share one."""
+
+    names = Counter(item.running.name for item in running)
+    return [
+        str(dotted(item.machine.name, item.running.name)) if names[item.running.name] > 1 else item.running.name
+        for item in running
+    ]
 
 
 def _lead(running: list[Container]) -> Container:
@@ -255,7 +267,7 @@ def _lead(running: list[Container]) -> Container:
 
 
 def _found(running: list[Container], subject: str, **said: Any) -> Finding:
-    """A finding about one image on one machine: each container that runs it,
+    """A finding about one image or one change: each container it is of and each machine,
     what the card leads with and the steps it gives, and the containers page,
     which helps whatever the card leads with. It is about the container whose
     page plans the image's upgrade."""
@@ -271,8 +283,14 @@ def _found(running: list[Container], subject: str, **said: Any) -> Finding:
         part=_lead(running).running.name,
         part_label=_names(running),
         evidence=(
-            *(("Container", item.link) for item in running),
-            ("Machine", entity_link("machine", running[0].machine.name)),
+            *(
+                ("Container", replace(item.link, label=Quoted(name)))
+                for item, name in zip(running, _called(running), strict=True)
+            ),
+            *(
+                ("Machine", entity_link("machine", name))
+                for name in dict.fromkeys(item.machine.name for item in running)
+            ),
             *said.pop("evidence", ()),
         ),
         **_read(running),

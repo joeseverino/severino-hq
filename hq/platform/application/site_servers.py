@@ -9,7 +9,6 @@ from collections.abc import Callable
 from dataclasses import KW_ONLY, dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Final
 
 from django.db.models import Q, QuerySet
 
@@ -63,8 +62,6 @@ _ANYONE = "Anyone who can reach it"
 # Who each snippet any site may use lets in, the first the one to prefer. Any
 # other is made for the sites whose lines have it, and is offered to no more.
 LETS_IN = {PLAIN: _ANYONE, HOME: _ANYONE, "signed_in": "Only people who sign in"}
-# The capability that has a server load what its repository holds.
-LOAD: Final = "service.sites.apply"
 START = ACTION_CAPABILITY[OperationRequest.Action.START]
 # The container a receiver manages (``caddyContainer`` in ``controller/edge``).
 CADDY = "caddy"
@@ -115,10 +112,6 @@ def _start(server: SiteServer, _fault: CaddyFault | None) -> Press | ByHand | No
     return next(iter(ByHand.on(server.name, "Start Caddy", f"docker start {CADDY}", Why.NOT_GRANTED)), None)
 
 
-def _load(server: SiteServer, _fault: CaddyFault | None) -> Press:
-    return Press(LOAD, {"server": server.name})
-
-
 @dataclass(frozen=True, slots=True)
 class Stands:
     """What HQ says of a server that does not serve what git holds: its
@@ -152,7 +145,6 @@ class Reason(Enum):
         first=worded("Caddy is not running on that server. Start its container, then ask again."),
         settles=_start,
     )
-    NEVER_LOADED = Stands("It never loaded its folder in git", settles=_load)
     # Its workflow offers the approval.
     WAITS = Stands("Its Caddyfile waits for approval")
     REFUSED = Stands("It refused its folder in git", "It still serves what it did", settles=_line)
@@ -404,7 +396,7 @@ def _asks(server: SiteServer) -> QuerySet[OperationRequest]:
 def waiting_on(server: SiteServer) -> tuple[OperationRequest, ...]:
     """Each ask of ``server`` that waits to go on (``instance_rows.waits``), the first asked first."""
 
-    return tuple(waiting(_asks(server)).select_related("instance", "resource", "lease").order_by("created_at"))
+    return tuple(waiting(_asks(server)).select_related("instance", "resource").order_by("created_at"))
 
 
 def unfinished(server: SiteServer) -> tuple[OperationRequest, ...]:
@@ -450,7 +442,7 @@ class Behind:
         # A load someone cancelled is one that has not loaded, and waits as one that failed does.
         unloaded = Q(state=OperationState.FAILED) | Q(state=OperationState.CANCELLED, instance__key=server.name)
         ended_asks = _asks(server).filter(Q(state=OperationState.SUCCEEDED) | unloaded)
-        last = ended_asks.select_related("lease", "instance").order_by("-completed_at").first()
+        last = ended_asks.select_related("instance").order_by("-completed_at").first()
         said, at = status_of(last), last.completed_at if last else None
         # Each side by the newer of its reading and what the last ask was told.
         held, holds = server.files, server.caddy.installed if server.caddy else None
@@ -462,7 +454,8 @@ class Behind:
         if (not behind and not unfinished(server)) or _asks(server).filter(state__in=UNENDED).exists():
             return cls(server)
         if last is None or at is None:
-            return cls(server, Reason.NEVER_LOADED if server.caddy else None)
+            # Its first load, due once its receiver has said what it holds.
+            return cls(server, again=server.caddy_at)
         changed = OperationRequest.objects.filter(
             changes_its_machines(), action=OperationRequest.Action.RUN, hosts__host=server.name, completed_at__gt=at
         )

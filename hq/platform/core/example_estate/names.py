@@ -230,6 +230,7 @@ def _way(
 _CALLED = {
     "tailnet": "anyone on the tailnet",
     "house": "the house's network",
+    "edge": EDGE,
     "internet": "the internet",
     "trap": "a trap for scanners",
     "hq-web": "Severino HQ",
@@ -251,6 +252,7 @@ FIREWALL: dict[str, Any] = {
         ),
         _way("dns-house", "in", "house", "adguard", 53, udp=True, why="Names are answered in the house."),
         _way("scanners", "in", "house", "trap", 23, 445, why="Whoever tries these is looking around."),
+        _way("photos-answer", "in", "edge", "immich", 2283, why="The edge machine asks whether the photos answer."),
         _way("nightly-copy", "in", "nas", "copy-intake", 8022, why="The storage box fetches the nightly copy."),
         _way("photos", "between", "caddy", "immich", 2283, why="The photos are a site of their own."),
         _way("hq", "between", "caddy", "hq-web", 8000, fixed=True, why="HQ is a site here."),

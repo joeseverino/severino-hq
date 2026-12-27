@@ -403,7 +403,9 @@ def updates_out():
 
 def shell_free():
     """``SHELL_FREE``'s image built on a distroless base, as its provenance
-    says, and run with no health check, which Docker could not run in it."""
+    says, and run with no health check, which Docker could not run in it; as
+    are the image its host builds, which no package list tells of, and the
+    front door's, whose list names a shell."""
 
     _name, _port, image = next(each for each in CONTAINERS if each[0] == SHELL_FREE)
     pinned = f"{image_ref(image).name}@{running_digest(image)}"
@@ -416,8 +418,9 @@ def shell_free():
         return {**record, "packages": PACKAGES[1:], "provenance": provenance}
 
     amend(DIGEST_KIND, change=distroless, digest=pinned)
-    amend(portainer.RUNTIME_KIND, change={"healthcheck": False, "health": ""}, container=SHELL_FREE)
-    amend(CONTAINER_KIND, change={"status": "Up 12 days"}, name=SHELL_FREE)
+    for name in (SHELL_FREE, BUILT, FRONT_DOOR):
+        amend(portainer.RUNTIME_KIND, change={"healthcheck": False, "health": ""}, container=name)
+        amend(CONTAINER_KIND, change={"status": "Up 12 days"}, name=name)
 
 
 def advised():

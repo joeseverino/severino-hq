@@ -16,6 +16,24 @@ def served(resource: Any) -> TLSCertificateStatus | None:
     return reported(resource, TLSCertificateStatus) if resource.kind == CERTIFICATE_KIND and resource.status else None
 
 
+def served_right(held: TLSCertificateStatus) -> bool:
+    """Whether each name checked was read serving the certificate, whatever server could not be asked."""
+
+    right = {each.consumer for each in held.consumers if each.matches_expected}
+    return (
+        bool(held.consumers)
+        and all(each.matches_expected for each in held.consumers)
+        and all(not each.domain and each.consumer in right for each in held.unreachable_consumers)
+    )
+
+
+def places_at_fault(held: TLSCertificateStatus) -> bool:
+    """Whether a place the certificate goes to could not be checked or serves
+    another one, which no change of its config settles."""
+
+    return bool(held.unreachable_consumers) or any(each.matches_expected is False for each in held.consumers)
+
+
 def certificate_expires(resource: Any) -> datetime | None:
     """When the certificate ``resource`` declares expires, as served. None while unknown."""
 

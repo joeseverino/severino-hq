@@ -9,8 +9,8 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.containers.running import running_containers
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.infrastructure import resource_health
-from hq.platform.application.machine_ports import tailnet_ports
-from hq.platform.application.machines import served_by
+from hq.platform.application.machine_ports import of_container, ports_and_ways_out, tailnet_ports
+from hq.platform.application.machines import machine_index, served_by
 from hq.platform.application.markup_testing import elements
 from hq.platform.application.outward_links import served_sites
 from hq.platform.application.projection import projection_scope
@@ -21,7 +21,8 @@ from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.whereabouts import ports_held
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.docker import FRONT_DOOR
-from hq.platform.core.example_estate.names import EDGE, EDGE_PROXY, MACHINE
+from hq.platform.core.example_estate.loopback import TRAPPED_PORT
+from hq.platform.core.example_estate.names import BUILT, EDGE, EDGE_PROXY, MACHINE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 
 ANSWERED = {"served", "external", "redirect", "ingress"}
@@ -118,6 +119,18 @@ class WhatServesWhatTests(TestCase):
                 # A port nobody holds is at most one container's, by what its image exposes.
                 self.assertEqual(said, held.get(at, said))
                 self.assertLessEqual(len(said), 1)
+
+    def test_a_port_opened_from_elsewhere_names_no_app_published_on_loopback_alone(self):
+        machine = machine_index().named(MACHINE)
+        ports = ports_and_ways_out(machine).ports
+        opened = [port for port in ports if "trap" in [path["target"]["name"] for path in port["paths"]]]
+        self.assertIn(TRAPPED_PORT, [port["port"] for port in opened])
+        self.assertEqual([port["containers"] for port in opened], [[]] * len(opened))
+        (own,) = of_container(machine, BUILT).ports
+        self.assertEqual((own["port"], own["state"], own["paths"]), (TRAPPED_PORT, "this machine only", []))
+        # A path from the machine itself reaches loopback.
+        (panel,) = of_container(machine, "portainer").ports
+        self.assertEqual([path["target"]["container"] for path in panel["paths"]], ["portainer"])
 
     def test_a_record_asks_for_attention_only_where_something_is_wrong_with_it(self):
         asking = {

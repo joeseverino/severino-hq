@@ -10,7 +10,7 @@ from hq.platform.core.testing import connection, managing_everything
 
 from ...inventory_testing import store
 from ...site_flow import BEHIND
-from ...site_publish import APPROVE, LOAD, WORKFLOW
+from ...site_publish import APPROVE, WORKFLOW
 from . import AT, NOW, Example, Examples, Raised, on
 
 _HELD, _BEFORE = {"caddyfile": "a" * 40, "sites": "a" * 40}, {"caddyfile": "b" * 40, "sites": "a" * 40}
@@ -75,7 +75,6 @@ EXAMPLES = (
     Examples(
         BEHIND,
         fires=(
-            _stood(holds=_BEFORE, title="It never loaded its folder in git", presses=(LOAD,)),
             _stood(
                 _LOADED,
                 {"waits_for": _HELD["caddyfile"], "judged": _HELD},
@@ -114,6 +113,8 @@ EXAMPLES = (
             _stood(),
             # Its folder moved since it was last asked, so HQ is to have it load that.
             _stood(_LOADED, holds=_BEFORE),
+            # It never loaded, so HQ is to have it load that too.
+            _stood(holds=_BEFORE),
         ),
     ),
 )

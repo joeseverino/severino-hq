@@ -4,9 +4,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import EntityLink, container_link
+from hq.platform.application.entity_links import EntityLink, container_link, entity_link
 from hq.platform.application.figured import Figure
 from hq.platform.application.labels import Listed, capfirst
+from hq.platform.application.locate import machines_index
 from hq.platform.application.machine_ports import PortState, applied, firewall_of, of_container, ports_and_ways_out
 from hq.platform.application.page_body import Section
 from hq.platform.application.policy_links import PolicyNames, names_said
@@ -20,8 +21,8 @@ _REFUSED_FOLD, _HERE_FOLD = "ports-refused", "ports-here"
 
 
 class _Ends:
-    """What each end of a machine's paths is called: a container by its page,
-    else in the list's words, else by the list's name."""
+    """What each end of a machine's paths is called: a container or a machine
+    by its page, else in the list's words, else by the list's name."""
 
     def __init__(self, machine: Machine) -> None:
         self.machine = machine.name
@@ -33,6 +34,8 @@ class _Ends:
     def of(self, end: PathEndPart) -> Said:
         if end["container"]:
             return self.container(end["container"])
+        if machine := machines_index().named(end["said"] or end["name"]):
+            return entity_link("machine", machine)
         return Quoted(capfirst(end["said"])) if end["said"] else Code(end["name"])
 
     def holding(self, port: PortPart) -> Said:

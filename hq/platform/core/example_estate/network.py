@@ -563,6 +563,14 @@ def firewall_newer():
     _firewall({"files": [{**each, "object": hexed(each["path"], "newer", length=40)} for each in FIREWALL["files"]]})
 
 
+def trapped(port):
+    """The machine's trap for scanners listening on ``port`` too."""
+
+    paths = FIREWALL["paths"]
+    more = ({"ports": [*each["ports"], port]} if each["target"]["name"] == "trap" else {} for each in paths)
+    _firewall({"paths": [each | added for each, added in zip(paths, more, strict=True)]})
+
+
 def _firewall(change):
     def changed(record):
         return {**record, "firewalls": [{**each, **change} for each in record["firewalls"] or ()]}

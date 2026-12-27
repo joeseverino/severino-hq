@@ -2,27 +2,16 @@
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import date
 
 lazy from django.utils.text import get_text_list
-lazy from django.utils.timezone import localdate
 
 from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, EnvironmentRecord
-from hq.domains.control_plane.provider_adapters.pocket_id import (
-    API_RECORD as POCKET_ID_API,
-    BUILT_IN_POLICY,
-    PocketIDAPIStatus,
-    PocketIDClient,
-    PocketIDPolicy,
-    PocketIDSecret,
-)
 from hq.domains.control_plane.providers import PROVIDERS, unswept
-from hq.platform.core import sign_in_key
 
-from .. import agent_access
 from ..absence import NotRead
 from ..action_links import READ_NOW_CAPABILITY, Press
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
@@ -32,14 +21,13 @@ from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, NOT_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import AUTHORED_KINDS, DRIFT_LABEL, enabled_resources
 from ..instances import explained_by
-from ..labels import capfirst, field_label, lower_first, plural, prose, say
-from ..moments import Span, length, when, when_exact
-from ..projection import projected
+from ..labels import field_label, lower_first, plural, prose, say
+from ..moments import Span, length, when
 from ..reading_facts import OnEachConnection, refusals
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
-from ..ui import agreed, counted, ended
+from ..ui import counted, ended
 from .model import (
     RECONCILE,
     RUNS_DECLARED_UNITS,
@@ -58,7 +46,7 @@ from .model import (
 )
 from .steps import ByHand, Do, Fix, Runs, Why, Yours
 from .unit import FAILED as UNIT_FAILED, unit_failure
-lazy from ..certificates import served
+lazy from ..certificates import places_at_fault, served, served_right
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, records_of
@@ -542,6 +530,10 @@ def _to_edit(_finding: Finding, node: TopologyRecord | None) -> str:
     return node.key if node and _editable(node) else ""
 
 
+_DIFFERS = Level(Tone.SERIOUS, "HQ applied its config and the service still differs")
+_STILL_SERVED = Level(Tone.ATTENTION, "a certificate is not in place everywhere, and every site serves the right one")
+
+
 def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
     """Converged on paper, disagreeing in practice.
 
@@ -549,23 +541,29 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
     answers no and nothing is queued, while the status says otherwise. That
     combination means the reconcile already ran against this exact declaration
     and the world still disagrees, so running it again will not help. This is
-    the one shape where the declaration itself is the suspect.
+    the one shape where the declaration itself is the suspect, but for a
+    certificate a server it goes to is why of (``places_at_fault``).
     """
 
+    certificates = {each.key: held for each in enabled_resources() if (held := served(each)) is not None}
     return tuple(
         Finding(
             **held.placed,
             claim=claim,
             gist=explanation,
+            crossed=_STILL_SERVED if certificate is not None and served_right(certificate) else _DIFFERS,
             evidence=drift_evidence(node),
             # Applying again is the one thing already known not to work, so its
             # declaration is changed. Where the live record was, the choice is
             # which side to keep.
             steps=(_keep_live(node), Press(UPDATE_CAPABILITY, node.key))
             if node.status_label == DRIFT_LABEL and _editable(node)
+            else reconcile_remedy(node)
+            if certificate is not None and places_at_fault(certificate)
             else (),
         )
         for held, claim, explanation in _faults(estate, ("Still differs after HQ applied it", ""))
+        for certificate in (certificates.get(held.record.key),)
         if (node := held.record).applied is Applied.CHECKED and not _reports_itself(node)
     )
 
@@ -792,220 +790,6 @@ _WORK_THAT_KEEPS_FAILING = OnEachConnection(
 )
 
 
-# HQ's two clients and the claim-mapping policies in Pocket ID, as the
-# pocket_id.api reconcile last read them, held to what HQ needs of each.
-
-POCKET_ID_SIGN_IN = "HQ's sign-in client"
-POCKET_ID_MANAGER = "HQ's manager client"
-POCKET_ID_DEFAULT_POLICY = "Pocket ID's default claim-mapping policy"
-
-
-@dataclass(frozen=True, slots=True)
-class PocketIDLeft:
-    """One thing left to set in Pocket ID: whose it is, what is wrong, the
-    steps that set it, and whether HQ read it right before."""
-
-    owner: str
-    claim: str
-    steps: tuple[Do, ...]
-    drifted: bool
-
-
-def public_key_step(public_key: str) -> Do:
-    """The step that pins one of HQ's public keys on its client's federated credential."""
-
-    return Do(
-        "On the client's Credentials tab, under Advanced, choose Public keys, paste this Public key, press Add "
-        "public key, and save with Replay protection on.",
-        value=public_key,
-        label="Public key",
-    )
-
-
-def _pocket_id_keys(client: PocketIDClient, owner: str, key_id: str, public_key: str) -> Iterator[PocketIDLeft]:
-    # A key HQ does not know (a sign-in key no file or TPM holds here) is
-    # judged by the credential pinning one key alone.
-    other = [key for key in client.keys if key != key_id] if key_id else client.keys[1:]
-    absent = bool(key_id) and key_id not in client.keys
-    if not (other or client.addresses or absent):
-        return
-    held = client.held_keys == (key_id,) if key_id else bool(client.held_keys)
-    # HQ's key goes on before another comes off: Pocket ID checks an
-    # assertion against the first credential whose issuer matches.
-    steps = [
-        *((public_key_step(public_key),) if absent else ()),
-        *(
-            Do(
-                "On the client's Credentials tab, under Advanced, remove this key and save.",
-                value=key,
-                label="Remove key",
-            )
-            for key in other
-        ),
-        *(
-            Do(
-                "On the client's Credentials tab, under Advanced, remove the credential that names this key set, and save.",
-                value=address,
-                label="Remove key set",
-            )
-            for address in client.addresses
-        ),
-    ]
-    claim = "Pocket ID takes a key HQ does not sign with" if other or client.addresses else "Pocket ID lacks HQ's key"
-    yield PocketIDLeft(owner, f"{claim}, where it took HQ's key alone before" if held else claim, tuple(steps), held)
-
-
-def _pocket_id_replay(client: PocketIDClient, owner: str) -> Iterator[PocketIDLeft]:
-    if client.replay or not (client.keys or client.addresses):
-        return
-    claim = "Replay protection is off"
-    yield PocketIDLeft(
-        owner,
-        f"{claim}, where it was on before" if client.held_replay else claim,
-        (
-            Do(
-                "On the client's Credentials tab, under Advanced, turn Replay protection on and "
-                "save. Pocket ID then takes each assertion once.",
-                label="Turn on Replay protection",
-            ),
-        ),
-        client.held_replay,
-    )
-
-
-def _delete_secret(secret: PocketIDSecret) -> Iterator[Do]:
-    # Pocket ID's Client secrets list shows each secret's first characters and
-    # the day it was made; one carried over from before it kept the first
-    # characters shows the day alone.
-    if secret.prefix:
-        yield Do(
-            "On the client's Credentials tab, under Client secrets, delete the secret that starts with this.",
-            value=secret.prefix,
-            label="Delete secret",
-        )
-    elif (created := moment(secret.created)) is not None:
-        yield Do(
-            "On the client's Credentials tab, under Client secrets, delete the secret created on this day.",
-            value=when_exact(localdate(created)),
-            label="Delete secret",
-        )
-
-
-def _pocket_id_secrets(client: PocketIDClient, owner: str) -> Iterator[PocketIDLeft]:
-    if not client.secrets:
-        return
-    claim = capfirst(f"{agreed(len(client.secrets), 'holds a secret', 'holds secrets')} HQ does not use")
-    yield PocketIDLeft(
-        owner,
-        f"{claim}, where it held none before" if client.held_alone else claim,
-        tuple(step for secret in client.secrets for step in _delete_secret(secret)),
-        client.held_alone,
-    )
-
-
-def _pocket_id_claims(policy: PocketIDPolicy, owner: str) -> Iterator[PocketIDLeft]:
-    if not policy.missing:
-        return
-    claim = "Agents' access tokens lack the claims their role is read from"
-    built_in = policy.name == BUILT_IN_POLICY
-    steps = (
-        Do(
-            "In Pocket ID, under Administration, Configuration, Features, turn on Claim mappings.",
-            label="Claim mappings",
-        ),
-        Do(
-            "Under Administration, Claim mappings, duplicate the Built-in Policy."
-            if built_in
-            else "Under Administration, Claim mappings, open this policy.",
-            value="" if built_in else policy.name,
-            label="Open policy",
-        ),
-        Do(
-            "Turn on Access token in each of these mappings, keeping its scope and source, and save.",
-            value=" ".join(policy.missing),
-            label="Access token",
-        ),
-        *((Do("Make the copy default.", label="Make default"),) if built_in else ()),
-    )
-    yield PocketIDLeft(owner, f"{claim}, which they carried before" if policy.held else claim, steps, policy.held)
-
-
-def pocket_id_roles(status: PocketIDAPIStatus) -> tuple[tuple[str, PocketIDClient], ...]:
-    """HQ's two clients in Pocket ID, each by its role."""
-
-    return ((POCKET_ID_SIGN_IN, status.sign_in_client), (POCKET_ID_MANAGER, status.manager_client))
-
-
-def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> tuple[PocketIDLeft, ...]:
-    """Everything left to set in Pocket ID, by its owner: HQ's sign-in client
-    (held to ``sign_in``, the key HQ signs in with now), its manager client,
-    the default policy, then each agent's own policy."""
-
-    if not status.read:
-        return ()
-    found: list[PocketIDLeft] = []
-    keys = {
-        POCKET_ID_SIGN_IN: (sign_in.key_id, sign_in.public_key),
-        POCKET_ID_MANAGER: (status.key_id, status.public_key),
-    }
-    for owner, client in pocket_id_roles(status):
-        key_id, public_key = keys[owner]
-        if client.found:
-            found += [
-                *_pocket_id_keys(client, owner, key_id, public_key),
-                *_pocket_id_replay(client, owner),
-                *_pocket_id_secrets(client, owner),
-            ]
-    found += _pocket_id_claims(status.policy, POCKET_ID_DEFAULT_POLICY)
-    for agent in status.agents:
-        found += _pocket_id_claims(agent.policy, f"{agent.client}'s claim-mapping policy")
-    return tuple(found)
-
-
-@dataclass(frozen=True, slots=True)
-class PocketIDReading:
-    """HQ's API record in Pocket ID, what its last apply read, and what is left."""
-
-    resource: ManagedResource
-    status: PocketIDAPIStatus
-    left: tuple[PocketIDLeft, ...]
-
-
-@projected
-def pocket_id_reading() -> PocketIDReading | None:
-    """What HQ last read of Pocket ID, judged against the key HQ signs in with
-    (``sign_in_key.standing``); None before HQ declares its API there. Read
-    once a request."""
-
-    resource = agent_access.declared()
-    if resource is None:
-        return None
-    status = agent_access.applied(resource)
-    return PocketIDReading(resource, status, pocket_id_left(status, sign_in_key.standing()))
-
-
-def _pocket_id_drifted(estate: FindingEstate) -> tuple[Finding, ...]:
-    """Each thing HQ read right in Pocket ID before and reads wrong now."""
-
-    reading = pocket_id_reading()
-    held = estate.by_key().get(POCKET_ID_API)
-    if reading is None or held is None:
-        return ()
-    return tuple(
-        Finding(
-            subject=held.placed["subject"],
-            # Each thing left is an item of its own in the queue, which keys
-            # an item by its rule, subject and part.
-            part=f"{item.owner}: {item.claim}",
-            claim=item.claim,
-            part_label=item.owner,
-            steps=item.steps,
-        )
-        for item in reading.left
-        if item.drifted
-    )
-
-
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -1122,7 +906,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "reconciled-but-still-wrong",
         "Differs from HQ's config",
-        (Level(Tone.SERIOUS, "HQ applied its config and the service still differs"),),
+        (_DIFFERS, _STILL_SERVED),
         _reconciled_but_still_wrong,
         remedy=Runs(
             UPDATE_CAPABILITY,
@@ -1206,16 +990,6 @@ RULES: tuple[FindingRule, ...] = (
                 # A renewal says how its certificate stands, however old the reading.
                 for rule in ("weakly-verified", "never-observed", "certificate-renewal")
             ),
-        ),
-    ),
-    FindingRule(
-        "pocket-id-drifted",
-        "Pocket ID changed from what HQ read before",
-        (Level(Tone.SERIOUS, "HQ read it right in Pocket ID before and reads it wrong now"),),
-        _pocket_id_drifted,
-        remedy=Yours(
-            Do("Set it in Pocket ID as the steps say.", label="Set in Pocket ID"),
-            "HQ only reads Pocket ID's clients and policies, and never writes them.",
         ),
     ),
 )

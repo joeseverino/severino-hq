@@ -43,6 +43,7 @@ from .projection import answering, projection_scope, read_once, seeded, shared_r
 from .request import context as request_context
 lazy from .request.identity import signed_in
 lazy from .security import WEB_INTERFACE
+lazy from .visit_refresh import VISIT_REFRESH
 
 logger = logging.getLogger("severino.derivations")
 
@@ -496,6 +497,14 @@ def reader() -> tuple[str, str] | None:
         return None
     user = signed_in(request)
     return context.interface, context.actor or (user.get_username() if user is not None else "")
+
+
+def writer() -> tuple[str, str] | None:
+    """Whose own change the write in progress is (``reader``): nobody's where
+    a page asks for its due readings as it opens, which no one pressed."""
+
+    context = bound()
+    return None if context is not None and context.operation == VISIT_REFRESH else reader()
 
 
 def _keyed_on(declared: Derivation) -> tuple[str, ...]:

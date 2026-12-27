@@ -3,6 +3,7 @@ new head of its branch, once; its way waits on a person only while that
 preview says a task would change; and applying the preview runs the same
 playbook at the same revision, acting, once."""
 
+from dataclasses import replace
 from unittest import mock
 
 from django.test import TestCase
@@ -14,9 +15,9 @@ from hq.platform.core.testing import run_ended
 from ..capabilities import enveloped, run_capability
 from ..controller import claim_next_operation
 from ..run_cancel import cancel_run
-from ..security import internal_principal, web_principal
+from ..security import Capability, internal_principal, web_principal
 from .procedures import APP, AT_REVISION, Supply, catalog, manifest, reported
-from .test_app_update_approval import PERSON, WORKER
+from .test_app_update_approval import AGENT, PERSON, WORKER
 
 APPLY = "automation.run.apply"
 PLAYBOOK = "example.host_apply"
@@ -127,3 +128,27 @@ class HeadApplyTests(TestCase):
         self.assertTrue(again["queued"], again)
         self.assertNotEqual(again["operation"]["id"], str(applied.pk))
         self.assertEqual(self.way().at.title, "Apply")
+
+    def test_a_head_that_changes_hqs_playbooks_is_applied_only_by_one_who_may_adopt_them(self):
+        from hq.domains.control_plane.models import ApprovalRequest
+        from hq.domains.control_plane.playbook_models import SourceProposal
+
+        moved = [{"path": self.supply.procedures[0].playbook, "object": HEAD}]
+        SourceProposal.objects.update(files=moved)
+        self.swept()
+        preview = self.worked(stated=recap(1))
+        asked = {"operation_id": str(preview.pk)}
+
+        def press(capability, payload, principal, key):
+            return enveloped(run_capability(capability, payload, principal=principal, idempotency_key=key))
+
+        whole = web_principal(self.person)
+        part = replace(whole, capabilities=whole.capabilities - {Capability.ADOPT_PLAYBOOKS})
+        self.assertIn("adopt_playbooks", str(press(APPLY, asked, part, "example-press")["error"]))
+        press(APPLY, asked, AGENT, "example-ask")
+        held = {"approval_id": str(ApprovalRequest.objects.get().pk)}
+        self.assertIn("adopt_playbooks", str(press("approval.approve", held, part, "example-approve")["error"]))
+        self.assertFalse(self.runs().exclude(input__has_key="check").exists())
+
+        self.assertTrue(press("approval.approve", held, whole, "example-approve-anew")["ok"])
+        self.assertTrue(self.runs().exclude(input__has_key="check").exists())

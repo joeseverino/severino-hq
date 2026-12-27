@@ -24,7 +24,7 @@ from hq.domains.control_plane.models import (
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
-from .findings.model import Finding, FindingEstate, Level, matter_key, opens
+from .findings.model import Finding, FindingEstate, Level, Notice, matter_key, opens
 from .instance_rows import (
     asker,
     carried,
@@ -243,8 +243,11 @@ def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) ->
     if (at := lines.step.standing).state == DONE and not own:
         return replace(found, standing=awaited, asked_by=who if awaited else "")
     # A step that failed with no word of its own says where: its mark says only that it did.
-    said = _latest(at, _askers_of_work().get(listed.name)) or (lines.claim if lines.failed and not at.word else "")
-    return replace(found, standing=at, asked_by=who, said=said, own_words=found.own_words or bool(said))
+    said = _latest(at, _askers_of_work().get(listed.name), who) or (lines.claim if lines.failed and not at.word else "")
+    own_words = found.own_words or bool(said)
+    # A finding that holds its press says that among what its reader weighs before it (``SequenceSpec._found``).
+    said = "" if said in finding.gist else said
+    return replace(found, standing=at, asked_by=who, said=said, own_words=own_words)
 
 
 def filed_in(work: OperationRequest | ApprovalRequest) -> str | None:
@@ -346,33 +349,37 @@ def _asked_first(work: OperationRequest | ApprovalRequest) -> str:
 
 def row(instance: Instance) -> Finding | None:
     """The row of ``instance`` where no finding is: its way's, by the step it
-    stands at, with the press that takes that step where it is the person's."""
+    stands at, with the press that takes that step where it is the person's;
+    news alone once a person turned it down."""
 
     spec = instance.spec
     if (lines := spec.lines(instance.sequence)) is None:
         return None
+    rejected = lines.step.turned_down
     return Finding(
         rule=spec.name,
         subject=instance.key,
-        crossed=Level(Tone.SERIOUS if lines.failed else Tone.ATTENTION),
+        crossed=Level(Tone.SERIOUS if lines.failed and not rejected else Tone.ATTENTION),
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
         steps=spec.offered(instance.key, instance.row),
         primary=spec.opens(instance.row),
         since=lines.step.standing.since,
         instance=instance.name,
+        notice=Notice(str(instance.row.pk)) if rejected else None,
     )
 
 
-def _latest(standing: Standing, who: Attribution | None) -> str:
+def _latest(standing: Standing, who: Attribution | None, named: str) -> str:
     """An instance's latest status as one phrase beside its mark, never
     restating it: who approved its work while it waits its turn, else what
     its step says (the task under way, the result stated), or where it failed
-    and what that said, once and unclosed, as a cut line is read."""
+    and what that said, once and unclosed, as a cut line is read. ``named``,
+    whom the row names already, is not named again."""
 
-    if standing.state == QUEUED and who is not None and who.approved_by:
+    if standing.state == QUEUED and who is not None and who.approved_by not in ("", named):
         return say(t"Approved by {Quoted(who.approved_by)}")
-    return _phrase(standing.note, str(standing.stated) if standing.state == FAILED else "")
+    return _phrase(standing.beside(named).sentence, str(standing.stated) if standing.state == FAILED else "")
 
 
 @rewords

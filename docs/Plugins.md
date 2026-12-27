@@ -91,11 +91,6 @@ A navigation item gives a page its place, and the page gives its own name: the
 static `page_title` of the first route the item's name matches. A listed page
 without one fails at startup (`hq.E121`).
 
-An item with `under`, the route of another page, opens from that page: the menu
-leaves it out, the page it is under links to it and heads its trail, and search,
-the group it lights and the API document keep it as they keep any other. One
-under `search` is found on the search page alone.
-
 Every extension view needs a session wherever it is mounted. A native or machine
 client uses the versioned [API](API.md), derived from the same command and query
 services as the web and MCP. Identifiers, idempotency keys, pagination and

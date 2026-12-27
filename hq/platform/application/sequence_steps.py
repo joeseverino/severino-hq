@@ -64,6 +64,12 @@ class Step:
         return self.standing.state == DONE
 
     @property
+    def turned_down(self) -> bool:
+        """Whether a person's step ended rejected, which leaves nobody anything to do."""
+
+        return self.standing.mark is ApprovalState.REJECTED
+
+    @property
     def live(self) -> bool:
         """Whether it or a part of it is under way, so what draws it asks again until it ends."""
 
@@ -130,8 +136,13 @@ class Step:
         """``detail`` as a run, its sentence without its stop where more
         follows it: what its work said, or when it finished (``followed``)."""
 
-        note, stated = self.standing.note, self.standing.stated
+        note, stated = self.standing.sentence, self.standing.stated
         return dotted(unended(note) if stated or followed else note, stated)
+
+    def beside(self, named: str) -> Step:
+        """It as said in a row that already names ``named`` (``Standing.beside``)."""
+
+        return replace(self, standing=self.standing.beside(named))
 
     @property
     def ended(self) -> datetime | None:
@@ -224,9 +235,10 @@ class Sequence:
     @property
     def next(self) -> Step | None:
         """The one step that is the person's to take: the first not done they
-        move, None once the workflow ended, which leaves no step to take."""
+        move, None once the workflow ended or one was turned down, which
+        leaves no step to take."""
 
-        if self.ended:
+        if self.ended or any(step.turned_down for step in self.steps):
             return None
         return next((step for step in self.steps if not step.done and step.by == PERSON), None)
 
@@ -280,7 +292,7 @@ class Sequence:
         lines = (
             at.said if at is not yours else "",
             f"{yours.title}: {lower_first(yours.standing.label)}"
-            if yours and yours.standing.label and not yours.standing.note
+            if yours and yours.standing.label and not yours.standing.sentence
             else "",
         )
         return prose(*map(ended, lines))
@@ -313,7 +325,7 @@ class Lines:
         """What the step says beyond its word in HQ's words, as a sentence; ""
         where it says nothing more. What its work said is a fact (``facts``)."""
 
-        return ended(self.step.standing.note)
+        return ended(self.step.standing.sentence)
 
     @property
     def under_way(self) -> Standing | None:

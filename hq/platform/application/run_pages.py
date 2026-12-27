@@ -8,7 +8,9 @@ from typing import Any
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.jobs.models import JobState
 
+from .app_update_approval import reach_fact
 from .automation_adoption import operation_registry
+from .automation_heads import rejection
 from .capabilities import capability_spec
 from .command_routes import command_url
 from .doors import NOBODY
@@ -42,7 +44,7 @@ def _weighed(work: OperationRequest, record: Mapping[str, Any]) -> tuple[Fact, .
     row = work.instance if record["check"] else None
     spec = named(row.workflow) if row is not None else None
     now = spec.carried_now(spec.being(row)) if spec is not None and row is not None and row.ended_at is None else None
-    return tuple(Fact(each.label, each.answer) for each in now.weighed) if now is not None else ()
+    return tuple(reach_fact(each.label, each.answer) for each in now.weighed) if now is not None else ()
 
 
 # The pieces of its evidence a run's page says outright: what it does now, and what it found served.
@@ -71,6 +73,7 @@ def run_sections(
     asked = (
         Fact("Result", Quoted(said or "")),
         *_weighed(work, record),
+        Fact("Rejected", rejected.why if (rejected := rejection(work) if record["check"] else None) else None),
         *(each for each in shown if each.label in _SAID_OUTRIGHT),
         Fact("Acts on", Listed(*acts_on)),
         Fact("Workflow", workflow),

@@ -10,7 +10,7 @@ work is live (``Ask.follows``, ``core.live``).
 
 import hashlib
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import datetime, timedelta
 from math import ceil
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, cast
@@ -28,7 +28,7 @@ lazy from hq.domains.jobs.models import JobState
 
 from .derived_inputs import owed, region
 from .describe import Describe, listed
-from .labels import restates
+from .labels import dotted, restates, say
 from .moments import Elapsed, Span
 from .quoted import Quoted
 from .routes import reverse
@@ -137,6 +137,8 @@ class Standing:
     ended: datetime | None = None
     # Whether it is work of HQ's own, which HQ knows however old any reading is.
     own: bool = False
+    # Who decided it, by name, which ``sentence`` says before its note.
+    by: str = ""
 
     def __post_init__(self) -> None:
         # Every caller says how its work stands through here, so a sentence
@@ -166,6 +168,17 @@ class Standing:
         """Its label and its sentence, as one line says them."""
 
         return f"{self.label}: {self.note}" if self.note else self.label
+
+    @property
+    def sentence(self) -> str:
+        """Who decided it and its note, as one line says them."""
+
+        return str(dotted(say(t"By {Quoted(self.by)}") if self.by else None, self.note))
+
+    def beside(self, named: str) -> Standing:
+        """It as said in a row that already names ``named``, whom it does not name again."""
+
+        return replace(self, by="") if named and self.by == named else self
 
     @property
     def mark(self) -> Toned | None:
@@ -208,7 +221,7 @@ class Standing:
             "label": self.label,
             "tone": self.tone,
             "live": self.live,
-            "note": self.note,
+            "note": self.sentence,
             "stated": self.stated,
             "seconds": self.seconds,
             "percent": self.percent,

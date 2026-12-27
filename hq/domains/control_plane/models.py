@@ -497,6 +497,15 @@ class OperationLease(models.Model):
         return f"A claim held until {self.expires_at:%Y-%m-%d %H:%M}"
 
 
+class OperationRequests(models.Manager["OperationRequest"]):
+    """Every operation, read with its lease: one asked for after a row was
+    read as claimed may be gone, its claim ended in between."""
+
+    @override
+    def get_queryset(self) -> models.QuerySet[OperationRequest]:
+        return super().get_queryset().select_related("lease")
+
+
 class OperationRequest(TimestampedModel):
     class Action(models.TextChoices):
         """Each action in the words of the button that asks for it, which a
@@ -604,6 +613,8 @@ class OperationRequest(TimestampedModel):
     # binding wherever it is made: what its claim and report continue
     # (``attribution.own_operation``).
     traceparent = queued_chain()
+
+    objects = OperationRequests()
 
     class Meta:
         ordering = ("-created_at",)

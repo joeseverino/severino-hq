@@ -677,9 +677,9 @@ def _record(
     row = write() if own else best_effort(write)
     if row is None:
         return None
-    if own and (reader := derivations.reader()) is not None:
+    if own and (writer := derivations.writer()) is not None:
         # The reader who made a change is never served an answer from before it.
-        transaction.on_commit(partial(derivations.wrote, reader), robust=True)
+        transaction.on_commit(partial(derivations.wrote, writer), robust=True)
     for rows in _tallies.get():
         rows.append(row)
     emit_line("audit.recorded", _line(row))

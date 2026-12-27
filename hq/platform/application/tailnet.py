@@ -292,7 +292,11 @@ def may_reach(source: str, target: str, port: int, known: dict[str, Device] | No
     owners = alias_owners(known)
     if matched:
         held = port_on(target, port)
-        where = f", where {held.held}" if held is not None and held.loopback_only() else ""
+        where = (
+            f", but {held.label} answers only on the machine itself"
+            if held is not None and held.loopback_only()
+            else ""
+        )
         return Verdict(
             allowed=True,
             known=True,

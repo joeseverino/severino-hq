@@ -16,7 +16,7 @@ from hq.platform.application.connections.context import connections_context
 from hq.platform.application.connections.contracts import ConnectionSpec
 from hq.platform.application.connections.setup import GUIDE, docs_url, documentation
 from hq.platform.application.entity_links import connection_anchor
-from hq.platform.application.findings.controller import pocket_id_reading
+from hq.platform.application.findings.pocket_id import pocket_id_reading
 from hq.platform.application.findings.steps import Step, on_unit
 from hq.platform.application.labels import Listed, dotted, lower_first, say
 from hq.platform.application.linked import Linked

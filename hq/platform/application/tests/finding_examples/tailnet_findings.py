@@ -250,24 +250,14 @@ EXAMPLES = (
             loopback(
                 PROXY,
                 hq_at=("100.64.0.5",),
-                raises=(
-                    on(
-                        "Tailscale",
-                        "A grant opens tcp:8000 on example-host, where Severino HQ is bound only to 127.0.0.1",
-                    ),
-                ),
+                raises=(on("Tailscale", "Its policy opens tcp:8000 to nothing"),),
             ),
             # A port every container binds to loopback.
             loopback(
                 PROXY,
                 ("example-db", bound("127.0.0.1")),
                 grants=({**GRANT, "ip": ["tcp:443", "tcp:5432"]},),
-                raises=(
-                    on(
-                        "Tailscale",
-                        "A grant opens tcp:5432 on example-host, where example-db is bound only to 127.0.0.1",
-                    ),
-                ),
+                raises=(on("Tailscale", "Its policy opens tcp:5432 to nothing"),),
             ),
             # Two grants, a connection HQ reads over loopback naming a port
             # without serving it beyond, and the policy declared to amend.
@@ -280,7 +270,7 @@ EXAMPLES = (
                 given=read_on_loopback,
                 raises=(
                     Raised(
-                        on("Tailscale", "2 granted ports are bound only to loopback"),
+                        on("Tailscale", "Its policy opens 2 ports to nothing"),
                         presses=("tailnet.policy.loopback_ports.remove",),
                     ),
                 ),

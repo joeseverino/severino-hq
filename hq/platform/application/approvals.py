@@ -7,7 +7,8 @@ for the kinds that matter most a person has to agree; what a held request may
 and may not do is docs/Security.md#what-hq-enforces.
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -24,6 +25,7 @@ from hq.domains.control_plane.models import (
     ApprovalState,
     ManagedResource,
     OperationRequest,
+    WorkflowInstance,
 )
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.demo_mode import stored_values
@@ -221,25 +223,9 @@ def hold_for_approval(
             f"This caller already has {counted(outstanding, 'change')} waiting for "
             "approval. HQ takes no more from it until those are decided."
         )
-    reason = str(getattr(command, "reason", ""))[:300]
-    # The request alone: no declaration and no operation row, so there is
-    # nothing for the controller to claim and no filter has to exclude it.
-    held = ApprovalRequest(
-        capability=spec.name,
-        target="" if target is None else str(target),
-        payload=payload,
-        resource_kind=subject.kind,
-        resource_key=subject.key,
-        baseline=subject.baseline,
-        content_fingerprint=digest,
-        **askers.kept(principal),
-        reason=reason,
-        asked_under=dict(asked_under),
-        expires_at=timezone.now() + _window(),
-    )
-    with own_operation(held, operation=REQUEST, principal=principal):
-        # The audit says it as the card does.
-        say_on_save(held, str(asked(held, who=bound_who())))
+    held = _request(spec.name, payload, target, subject, principal=principal, reason=getattr(command, "reason", ""))
+    held.asked_under = dict(asked_under)
+    with _asking(held, principal):
         try:
             with transaction.atomic():
                 held.save(force_insert=True)
@@ -252,6 +238,57 @@ def hold_for_approval(
                 raise
             return _awaiting(existing, repeated=True)
     return _awaiting(held, repeated=False)
+
+
+def _request(
+    capability: str, payload: dict[str, Any], target: Any, subject: Change, *, principal: Principal, reason: object
+) -> ApprovalRequest:
+    """What ``principal`` asks of a person, unsaved. The request alone: no
+    declaration and no operation row, so there is nothing for the controller
+    to claim and no filter has to exclude it."""
+
+    return ApprovalRequest(
+        capability=capability,
+        target="" if target is None else str(target),
+        payload=payload,
+        resource_kind=subject.kind,
+        resource_key=subject.key,
+        baseline=subject.baseline,
+        content_fingerprint=fingerprint(capability, target, payload, subject.baseline),
+        **askers.kept(principal),
+        reason=str(reason)[:300],
+        expires_at=timezone.now() + _window(),
+    )
+
+
+@contextmanager
+def _asking(held: ApprovalRequest, principal: Principal) -> Iterator[None]:
+    with own_operation(held, operation=REQUEST, principal=principal):
+        # The audit says it as the card does.
+        say_on_save(held, str(asked(held, who=bound_who())))
+        yield
+
+
+def turn_down(work: OperationRequest, capability: str, subject: Change, reason: str, *, principal: Principal) -> None:
+    """Reject what the finished ``work`` waits on a person to run:
+    ``capability``, naming it. HQ asks that by offering the press alone, so
+    its ask is stored only now, as the request it is, and its rejection is
+    read, audited and refused as any other's. Each request that waits beside
+    it, whoever asked, is answered with it."""
+
+    asker = internal_principal("approvals")
+    held = _request(capability, {"operation_id": str(work.pk)}, None, subject, principal=asker, reason="")
+    held.instance = work.instance
+    with _asking(held, asker):
+        held.save(force_insert=True)
+    waiting = [held]
+    if work.instance is not None:
+        # Whoever moves an instance HQ alone asked in is who it is listed for.
+        WorkflowInstance.objects.filter(pk=work.instance.pk, asked_by="").update(asked_by=principal.actor)
+        waiting = [*ApprovalRequest.objects.filter(instance=work.instance, state=ApprovalState.PENDING)]
+    # One rejected leaves the rest superseded (``SequenceSpec.needs``), so none is asked again whether it waits.
+    for each in waiting:
+        _reject(each, reason, principal=principal)
 
 
 def _asked_already(capability: str, target: Any, digest: str, principal: Principal) -> ApprovalRequest | None:
@@ -329,7 +366,7 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | Refused | None:
 
     Approved, it is what the call answered when it ran. Any other end is a
     refusal, which the caller reads as it would the call refused outright:
-    rejected, with the operator's note, or lapsed or overtaken with nothing
+    rejected, with the note left, or lapsed or overtaken with nothing
     written.
     """
 
@@ -340,7 +377,8 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | Refused | None:
         return held.result
     if state == ApprovalRequest.State.REJECTED:
         note = held.decision_note.strip()
-        said = f"An operator rejected this change in HQ: {note}" if note else "An operator rejected this change in HQ."
+        # By an operator, or by an agent that turned down the preview it applies (``turn_down``).
+        said = f"This change was rejected in HQ: {note}" if note else "This change was rejected in HQ."
         return Refused(said, code=Code.OPERATOR_REJECTED)
     code, said = _UNAPPLIED[state]
     return Refused(said, code=code)
@@ -749,10 +787,16 @@ def reject(command: RejectCommand, *, principal: Principal, current: ApprovalReq
     """Refuse a held change, so the caller's request has an answer either way."""
 
     require_decidable(principal, current, REJECT)
-    with own_operation(current, operation=REJECT, principal=principal), transaction.atomic():
-        locked = _lock_pending(current)
-        _record(locked, ApprovalRequest.State.REJECTED, decision_note=command.note.strip()[:300])
-    return {"ok": True, "rejected": str(locked.id), "message": "Rejected."}
+    with transaction.atomic():
+        _reject(_lock_pending(current), command.note, principal=principal)
+    return {"ok": True, "rejected": str(current.id), "message": "Rejected."}
+
+
+def _reject(locked: ApprovalRequest, note: str, *, principal: Principal) -> None:
+    """Record the rejection, under the command that runs."""
+
+    with own_operation(locked, principal=principal):
+        _record(locked, ApprovalRequest.State.REJECTED, decision_note=note.strip()[:300])
 
 
 def for_audit_event(event) -> ApprovalRequest | None:

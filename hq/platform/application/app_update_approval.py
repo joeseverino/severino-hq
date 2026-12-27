@@ -77,6 +77,7 @@ lazy from .app_updates import (
 )
 lazy from .approval_review import ChangePreview, asked_with
 lazy from .approval_subjects import Change, every_call
+lazy from .automation_adoption import ADOPTION, adopts_said
 lazy from .automation_heads import ahead_of_setup
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import queue_run
@@ -98,6 +99,7 @@ lazy from .playbook_reach import LoginRefused
 lazy from .quoted import Quoted
 lazy from .sequence_steps import Flow
 lazy from .tables import Fact
+lazy from .tone import Phrase
 lazy from .web_addresses import web_url
 
 _COMMIT = re.compile(COMMIT)
@@ -249,13 +251,17 @@ def carried_said(
 def reach_fact(label: str, answer: Answer) -> Fact:
     """What an approval's card says a release reaches: each commit on a line
     of its own under their count, each app released next on one, each name it
-    interrupts, and any other answer as it is."""
+    interrupts, what an adoption lets a run do over how many playbooks change, and
+    any other answer as it is."""
 
     if label in _INTERRUPTS.values() and answer.each:
         return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
     if label == THEN_RELEASES:
         return Fact(label, answer.each)
-    return Fact(label, answer.short, answer.each) if label in (APPLIES, UNDOES, EDITS) else Fact(label, answer)
+    if label == ADOPTION and answer.tone:
+        return Fact(label, tuple(Phrase(str(gain), answer.tone) for gain in answer.each), answer.short)
+    counted_out = label in (APPLIES, UNDOES, EDITS, ADOPTION)
+    return Fact(label, answer.short, answer.each) if counted_out else Fact(label, answer)
 
 
 def releasing(items: tuple[Container, ...]) -> dict[str, Any]:
@@ -342,6 +348,18 @@ def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
         if managed.app in releases.get(normalized_hostname(item.machine.name), ())
     ]
     return ((THEN_RELEASES, Answer(Quoted(get_text_list(places, "and")), each=lines)), *interrupts(moved))
+
+
+def applies_said(
+    commits: Mapping[str, Any], release: Mapping[str, Any], adopts: Mapping[str, Any]
+) -> tuple[tuple[str, Answer], ...]:
+    """What applying a head does beside what its preview lists, as its
+    approval binds each: the commits it applies, the release it goes on to and
+    what it adopts, which leads where that lets a run do more."""
+
+    adopted = adopts_said(adopts)
+    then = (*carried_said(commits), *release_said(release))
+    return (*adopted, *then) if any(answer.tone for _label, answer in adopted) else (*then, *adopted)
 
 
 def interrupts(items: Iterable[Container]) -> tuple[tuple[str, Answer], ...]:

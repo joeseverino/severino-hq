@@ -173,10 +173,11 @@ class Outside:
 
     step: Do
     why: RequiredText
-    page: Callable[[Finding, TopologyRecord | None], ActionLink]
+    page: Callable[[Finding, TopologyRecord | None], ActionLink | None]
 
     def __post_init__(self) -> None:
         holds_something(self)
+        pickled_by_name(self.page)
 
 
 @display

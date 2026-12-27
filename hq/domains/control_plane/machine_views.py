@@ -254,6 +254,7 @@ class TailnetView(PageMixin, TemplateView):
                 modal=policy_dialog(policy_test(self.request)),
             ),
             *((edit,) if edit else ()),
+            PageAction("All machines", reverse("control_plane:machines")),
         )
 
     @cached_property

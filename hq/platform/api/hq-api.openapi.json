@@ -8476,6 +8476,43 @@
         ],
         "type": "object"
       },
+      "AutomationRunRejectRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The preview to turn down, by its run's id, and why.",
+            "properties": {
+              "operation_id": {
+                "description": "The preview to reject. Its `operation.id`; only one that waits to be applied is rejected.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why it is not applied.",
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "AwaitingApproval": {
         "additionalProperties": false,
         "description": "A call held for approval, which is no error: nothing is written or queued until an operator approves.",
@@ -40525,6 +40562,101 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/automation.run.reject/": {
+      "post": {
+        "description": "Turn down a preview that waits to be applied, so nothing applies it. Any one that waits, whoever asked for it.",
+        "operationId": "automationRunRejectV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRunRejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAskedSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getRunsV2": {
+                "operationId": "getRunsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/operation/id"
+                }
+              }
+            }
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Reject preview",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-capability": "automation.run.reject",
+        "x-hq-effect": "remote_write"
+      }
+    },
     "/api/v2/capabilities/calendar.entry.create/": {
       "post": {
         "operationId": "calendarEntryCreateV2",
@@ -45535,6 +45667,7 @@
                 "asset.update",
                 "automation.run.apply",
                 "automation.run.cancel",
+                "automation.run.reject",
                 "calendar.entry.create",
                 "calendar.entry.delete",
                 "calendar.entry.update",

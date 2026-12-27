@@ -27,8 +27,7 @@ def nav(request):
     (``kind="group"``), so the bar stays a fixed handful of controls however
     many sections exist. The entries derive from ``application.domains``, where
     a section declares itself once, and are those HQ lists for the reader
-    (``Offering.menu``), less those that open from another; this decides only
-    which is active.
+    (``Offering.menu``); this decides only which is active.
     """
     match = request.resolver_match
     # None on a page no route answered.
@@ -38,8 +37,7 @@ def nav(request):
     entries: list[dict] = []
     groups: dict[str, dict] = {}
     exact = sectioned = ""
-    offers = offering_for(request)
-    for nav_item in offers.menu:
+    for nav_item in offering_for(request).menu:
         item = {
             "label": page_name(nav_item.route),
             # The route's name: the bar reverses it.
@@ -49,17 +47,6 @@ def nav(request):
             # entry in the dropdown at once.
             "active": current == nav_item.route,
         }
-        if item["active"]:
-            exact = nav_item.group
-        # The first group a namespace's entries stand in is the section of its
-        # pages that have no nav entry of their own, otherwise opening one makes
-        # the current section vanish from the bar. A page outside every namespace
-        # shares none, so it can only light its group by being the page itself.
-        if section and nav_item.route.rpartition(":")[0] == section:
-            sectioned = sectioned or nav_item.group
-        # The page it opens from links to it, unless this reader is not offered that page.
-        if nav_item.under and offers.lists(nav_item.under):
-            continue
         # An item with no group renders inline in the bar; a named group
         # collects its items into one dropdown.
         if not nav_item.group:
@@ -75,8 +62,16 @@ def nav(request):
             }
             entries.append(groups[nav_item.group])
         groups[nav_item.group]["items"].append(item)
+        if item["active"]:
+            exact = nav_item.group
+        # The first group a namespace's entries stand in is the section of its
+        # pages that have no nav entry of their own, otherwise opening one makes
+        # the current section vanish from the bar. A page outside every namespace
+        # shares none, so it can only light its group by being the page itself.
+        if section and nav_item.route.rpartition(":")[0] == section:
+            sectioned = sectioned or nav_item.group
     # The page's own entry lights its group alone, wherever else its namespace stands.
-    if (lit := exact or sectioned) in groups:
+    if lit := exact or sectioned:
         groups[lit]["active"] = True
 
     # The bar's controls are buttons of the bar look, though each holds markup

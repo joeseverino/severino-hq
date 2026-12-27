@@ -21,9 +21,8 @@ func (r *Registry) admitTLS() {
 
 const certificateSpecInvalid = "certificate spec is invalid"
 
-// cpanelSites is the cPanel sites a consumer installs on, decided before anything is
-// issued: the sites serving its install names, else every site serving a checked name.
-func (r *Registry) cpanelSitesFor(ctx context.Context, consumer runtime.TLSConsumer) ([]string, error) {
+// cpanelSites is each site a hosting account has, with the other names it serves.
+func (r *Registry) cpanelSites(ctx context.Context, consumer runtime.TLSConsumer) (map[string][]string, error) {
 	raw, err := r.Commands.SSH(ctx, consumer.ConnectionRef, "sites", nil)
 	if err != nil {
 		return nil, err
@@ -39,9 +38,15 @@ func (r *Registry) cpanelSitesFor(ctx context.Context, consumer runtime.TLSConsu
 	if len(answer.Sites) == 0 {
 		return nil, &ProviderError{Message: consumer.Name + " reported no sites"}
 	}
+	return answer.Sites, nil
+}
+
+// installsOn is the sites of an account a consumer installs on, decided before anything is
+// issued: the sites serving its install names, else every site serving a checked name.
+func installsOn(consumer runtime.TLSConsumer, sites map[string][]string) ([]string, error) {
 	namesOf := map[string][]string{}
 	siteOf := map[string]string{}
-	for site, aliases := range answer.Sites {
+	for site, aliases := range sites {
 		names := append([]string{site}, aliases...)
 		namesOf[site] = names
 		for _, name := range names {
@@ -114,10 +119,16 @@ type placement struct {
 	// waits is that its Caddy is not running, so it serves nothing it holds,
 	// whatever answers at its names.
 	waits bool
-	// failed is why it does not have the certificate, and missed that it
-	// could not be asked what it holds.
+	// failed is why it does not have the certificate, and missed that its
+	// server is why: it could not be asked what it holds, or is too old to be.
 	failed error
 	missed *runtime.TLSUnreachable
+}
+
+// unasked records that the consumer's server could not be asked, for err.
+func (at *placement) unasked(err error) {
+	at.failed = fmt.Errorf("%s could not be checked: %w", at.Name, err)
+	at.missed = &runtime.TLSUnreachable{Consumer: at.Name, Reason: err.Error()}
 }
 
 // placements reads each consumer as it stands, one that cannot be read never
@@ -134,7 +145,10 @@ func (r *Registry) placements(ctx context.Context, consumers []runtime.TLSConsum
 			r.askCaddy(ctx, &at)
 			pairs[at.holds] = at.previous
 		case runtime.TLSConsumerKindCPanel:
-			if at.sites, at.failed = r.cpanelSitesFor(ctx, consumer); at.failed == nil {
+			sites, err := r.cpanelSites(ctx, consumer)
+			if err != nil {
+				at.unasked(err)
+			} else if at.sites, at.failed = installsOn(consumer, sites); at.failed == nil {
 				at.holds = r.servedAlike(ctx, consumer)
 			}
 		}
@@ -156,7 +170,7 @@ func (r *Registry) askCaddy(ctx context.Context, at *placement) {
 		var caddy edge.Caddy
 		_ = json.Unmarshal(raw, &caddy)
 		if update := outdated(caddy.Version); update != "" {
-			at.failed = &ProviderError{Message: at.Name + "'s receiver is older than HQ needs: " + update}
+			at.unasked(&ProviderError{Message: "the receiver is older than HQ needs: " + update})
 			return
 		}
 		at.waits = !caddy.Running
@@ -165,8 +179,7 @@ func (r *Registry) askCaddy(ctx context.Context, at *placement) {
 	if err == nil {
 		return
 	}
-	at.failed = fmt.Errorf("%s could not be asked: %w", at.Name, err)
-	at.missed = &runtime.TLSUnreachable{Consumer: at.Name, Reason: err.Error()}
+	at.unasked(err)
 	if target, err := r.Supplied.SSH(at.ConnectionRef); err == nil {
 		at.missed.Endpoint, at.missed.Port = target.Host, strconv.Itoa(target.Port)
 	}
@@ -299,6 +312,8 @@ func (r *Registry) deliver(ctx context.Context, spec runtime.TLSCertificateSpec,
 	}
 	standing, waiting, missed := []runtime.TLSConsumer{}, []string{}, []runtime.TLSUnreachable{}
 	lacking, sites := []string{}, map[string][]string{}
+	// The servers that could not be asked, by why, so one reason is said once.
+	reasons, unasked := []string{}, map[string][]string{}
 	for i := range placed {
 		at := &placed[i]
 		if said := failing[at.Name]; said != nil {
@@ -307,6 +322,11 @@ func (r *Registry) deliver(ctx context.Context, spec runtime.TLSCertificateSpec,
 			at.failed = failed
 		}
 		switch {
+		case at.missed != nil:
+			if reason := at.missed.Reason; !slices.Contains(reasons, reason) {
+				reasons = append(reasons, reason)
+			}
+			unasked[at.missed.Reason] = append(unasked[at.missed.Reason], at.Name)
 		case at.failed != nil:
 			lacking = append(lacking, at.failed.Error())
 		case at.waits:
@@ -320,6 +340,9 @@ func (r *Registry) deliver(ctx context.Context, spec runtime.TLSCertificateSpec,
 		if !at.waits {
 			standing = append(standing, at.TLSConsumer)
 		}
+	}
+	for _, reason := range reasons {
+		lacking = append(lacking, strings.Join(unasked[reason], ", ")+" could not be checked: "+reason)
 	}
 	if err := nowhere(placed); err != nil {
 		return Result{}, err

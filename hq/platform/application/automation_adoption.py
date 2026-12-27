@@ -9,7 +9,7 @@ act: ``adopt_playbooks`` is held only at the operator's own interfaces
 
 import json
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -25,11 +25,11 @@ from pydantic import (
     TypeAdapter,
 )
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
-lazy from hq.platform.core.attribution import hqs_own
+lazy from hq.platform.core.attribution import hqs_own, own_operation
 lazy from hq.platform.core.audit import say_on_delete
 lazy from hq.platform.core.database import delete_by_rows
 
@@ -45,7 +45,7 @@ from .projection import projected, projection_scope, read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .records.fields import RecordId
-from .security import Capability, Principal, internal_principal
+from .security import WEB_INTERFACE, Capability, Principal, internal_principal
 lazy from . import agent_registry
 lazy from .app_release_runs import pulls
 lazy from .approval_review import SUMMARY
@@ -58,14 +58,20 @@ lazy from .automation_runs import (
     resource_key,
     run_authority,
 )
+lazy from .capabilities import command_spec
+lazy from .capability_policy import permit
+lazy from .card_items import Answer
 lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .labels import dotted, lower_first, prose, short_commit
 lazy from .payload_words import field_words
 lazy from .playbook_about import access_words, terms
 lazy from .playbook_reach import reachable
+lazy from .resource_operations import acting_for
 lazy from .run_evidence import wording
-lazy from .ui import ended
+lazy from .security import held_now
+lazy from .tone import Phrase, Tone
+lazy from .ui import counted, ended
 
 ADOPT = "automation.source.adopt"
 # Adopt's words for every change that waits while some of them HQ can't adopt.
@@ -375,8 +381,8 @@ class AdoptionPlan:
     unadoptable: tuple[str, ...] = ()
 
 
-def _digest(procedures: Iterable[AdoptedProcedure]) -> str:
-    return digest({"procedures": [procedure.model_dump(mode="json") for procedure in procedures]})
+def _digest(catalog: Mapping[str, AdoptedProcedure]) -> str:
+    return digest({"procedures": [catalog[key].model_dump(mode="json") for key in sorted(catalog)]})
 
 
 def _commit_refusals(proposal: SourceProposal) -> list[str]:
@@ -678,12 +684,99 @@ REJECTS = Need(
 )
 
 
-@transaction.atomic
+class Adoption(NamedTuple):
+    """What the approval of a head adopts beside applying it: every change of
+    the head's own scan that waits and HQ can adopt."""
+
+    proposal: SourceProposal
+    # The catalog it leaves, by playbook.
+    catalog: Mapping[str, AdoptedProcedure]
+    # What the approval binds of it. The digest is of every playbook as the scan leaves it, so a
+    # rejection, or any other adoption that would leave another catalog, refuses it.
+    bound: dict[str, Any]
+
+
+def adopting(revision: str) -> Adoption | None:
+    """What approving the head ``revision`` adopts, by its newest scan; None
+    where that changes nothing HQ can adopt, was rejected, or was read before
+    the scan adopted now, which adopting it would take back."""
+
+    def read() -> Adoption | None:
+        scan, now = SourceProposal.objects.filter(revision=revision).order_by("-pk").first(), adopted()
+        if scan is None or scan.rejected_at is not None or (now is not None and (now.proposal_id or 0) > scan.pk):
+            return None
+        try:
+            planned, chosen, catalog = _weighed(Decided(scan, None))
+        except PolicyError:
+            return None
+        if not chosen:
+            return None
+        bound = {"proposal": str(scan.pk), "digest": _digest(catalog)}
+        said = {"playbooks": [change.title for change in chosen], "widens": list(planned.widens)}
+        return Adoption(scan, catalog, bound | said)
+
+    return read_once(f"automation.adopting:{revision}", read)
+
+
+ADOPTION: Final = "Adopts"
+
+
+def adopts_said(bound: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
+    """What an approval adopts, as it binds that (``Adoption.bound``): how many
+    playbooks change, over which they are, or, in the tone that asks to be
+    read, over what their runs may do that they could not before."""
+
+    if not bound:
+        return ()
+    titles, widens = bound["playbooks"], bound["widens"]
+    short = counted(len(titles), "playbook change", "playbook changes")
+    lead = Phrase(short, Tone.ATTENTION) if widens else short
+    return ((ADOPTION, Answer(lead, each=tuple(map(Quoted, widens or titles)))),)
+
+
+def _consenter(acting: Principal) -> Principal:
+    """The person whose decision ``acting`` runs by: who approved it, which
+    is done only at a person's own interfaces, else whoever asked."""
+
+    return Principal(acting.approved_by, WEB_INTERFACE, acting.capabilities) if acting.approval else acting
+
+
+def may_adopt(acting: Principal) -> None:
+    """Refuse an approval that adopts, unless the person who gives it may adopt."""
+
+    permit(command_spec(ADOPT), _consenter(acting))
+
+
+def adopt_approved(run: OperationRequest, named: Mapping[str, Any], *, first: Callable[[], None]) -> str:
+    """Adopt what the approval of ``run`` ``named``, as its approver, who may
+    still, and do ``first`` before what the adoption itself has read again:
+    the digest adopted. Refused where the scan it named would leave another
+    catalog than it named."""
+
+    acting = acting_for(run)
+    person = held_now(_consenter(acting))
+    permit(command_spec(ADOPT), person)
+    found = adopting(str(run.input["parameters"]["revision"]))
+    if found is None or any(found.bound[each] != named[each] for each in ("proposal", "digest")):
+        raise PolicyError("HQ's playbooks changed since this was approved, so it adopted none.")
+    with own_operation(run, operation=ADOPT, principal=acting):
+        return _adopt(Decided(found.proposal, None), principal=person, first=first)["digest"]
+
+
 def adopt(_command: AdoptProposal, *, principal: Principal, current: Decided) -> Adopted:
     """Adopt the change the proposal makes to one playbook, or every change
     that waits and HQ can adopt, so each runs from the proposal's commit;
     every other playbook stays as it was adopted, and one HQ can't adopt
     still waits."""
+
+    return _adopt(current, principal=principal, first=lambda: None)
+
+
+@transaction.atomic
+def _adopt(current: Decided, *, principal: Principal, first: Callable[[], None]) -> Adopted:
+    """The one writer of a catalog: ``adopt``'s, or an approved head's
+    (``adopt_approved``), whose own next step goes ``first``, once each
+    record is as adopted."""
 
     planned, chosen, catalog = _weighed(current)
     held_now = adopted()
@@ -695,17 +788,17 @@ def adopt(_command: AdoptProposal, *, principal: Principal, current: Decided) ->
             "widened": [],
             "message": "Already adopted.",
         }
-    ordered = [catalog[key] for key in sorted(catalog)]
     proposal = planned.proposal
     row = AdoptedCatalog.objects.create(
         proposal=proposal,
         branch=proposal.branch,
         revision=proposal.revision,
         author=proposal.author,
-        procedures=[procedure.model_dump(mode="json") for procedure in ordered],
-        digest=_digest(ordered),
+        procedures=[catalog[key].model_dump(mode="json") for key in sorted(catalog)],
+        digest=_digest(catalog),
     )
     derive_records(principal=principal)
+    first()
     held = _read_again(chosen, row.digest, principal=principal)
     preview_heads()
     # Every caller's commands moved: this process builds its own anew once
@@ -856,6 +949,8 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
             ),
             label="Adopt the playbooks",
             verb="Adopt",
+            # The commit's author proposed the change.
+            approves=True,
             variants=(("all", "Adopt all"), (ADOPTABLE, "Adopt all HQ can")),
             home=automation_sources.PLAYBOOKS,
             tools=("github_app",),

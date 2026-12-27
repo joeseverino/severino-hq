@@ -87,6 +87,9 @@ DISTROLESS = DigestRecord(
     digest="sha256:aaa",
     provenance=ProvenanceRecord(materials=("pkg:docker/example/base-distroless@latest",)),
 )
+# One whose package list names a shell, and one whose publisher attached no list.
+SHELLED = DigestRecord(digest="sha256:bbb", packages=("pkg:apk/alpine/busybox@1.36.1-r29",))
+UNLISTED = DigestRecord(digest="sha256:ccc")
 
 
 class HardeningTests(TestCase):
@@ -153,11 +156,12 @@ class EditTests(TestCase):
     def test_no_command_is_offered_and_a_connection_into_its_project_checks_it(self):
         served = {"port_bindings": [{"container_port": "8080/tcp", "host_ip": "127.0.0.1", "host_port": "8080"}]}
         unchecked = {**EXAMPLES.kept, **served, "healthcheck": False}
-        shelled, bare = example(unchecked), example(unchecked, attested=DISTROLESS)
+        shelled, bare = example(unchecked, attested=SHELLED), example(unchecked, attested=DISTROLESS)
 
         self.assertTrue(shelled.hardening.covers("health-checked"))
-        self.assertFalse(bare.hardening.covers("health-checked"))
-        self.assertTrue(bare.hardening.step(CHECKS["health-checked"]).notes)
+        for untold in (bare, example(unchecked, attested=UNLISTED), example(unchecked)):
+            self.assertFalse(untold.hardening.covers("health-checked"))
+            self.assertTrue(untold.hardening.step(CHECKS["health-checked"]).notes)
 
         sync = replace(bare, called=None, running=bare.running.model_copy(update={"stack": "example"}))
         with (

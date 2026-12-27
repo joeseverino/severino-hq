@@ -29,7 +29,7 @@ from .projection import projected
 from .record_errors import PolicyError, worded
 from .security import asker_now
 lazy from . import automation_runs
-lazy from .automation_heads import replaced
+lazy from .automation_heads import acted, rejection, replaced
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     AGAIN,
@@ -221,6 +221,12 @@ APPLICABLE: Final = (
         lambda preview: not isinstance(told(preview), InSync),
         "This preview found nothing to change, so there is nothing to apply",
     ),
+)
+# What it must be to be rejected: what could be applied, and was not.
+REJECTABLE: Final = (
+    *APPLICABLE,
+    Need("preview-unrejected", lambda preview: rejection(preview) is None, "This preview was already rejected"),
+    Need("preview-unapplied", lambda preview: acted(preview) is None, "This preview was already applied"),
 )
 
 

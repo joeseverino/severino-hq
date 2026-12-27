@@ -6,6 +6,7 @@ finding about something in the domain (a service's setup, the connection that
 reads it) is that thing's own rule's.
 """
 
+from datetime import UTC
 from typing import TYPE_CHECKING
 
 from django.utils.text import get_text_list
@@ -14,15 +15,20 @@ from hq.domains.control_plane.consoles import cloudflare_zone
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.routes import reverse
 
+from ..absence import UNREPORTED
 from ..action_links import Press
 from ..display_words import Code
 from ..entity_links import entity_link
+from ..expiry import days_until
+from ..labels import say
 from ..mail_policy import SPF_LOOKUP_LIMIT, mail_overview
+from ..moments import expiry_words, when_day
 from ..references import Kind
 from ..resource_capabilities import CREATE_CAPABILITY, MAIL_POLICY, UPDATE_CAPABILITY
+from ..thresholds import Threshold
 from ..tone import Tone
 from ..ui import counted, ended
-from .model import Finding, FindingEstate, FindingRule, Level, opens
+from .model import Finding, FindingEstate, FindingRule, Level, opens, parse_stamp
 from .steps import Do, Fix, Outside, Runs, Yours
 lazy from ..zone_insights import caa_issuers, covering, stronger_postures, tls_named, zone_postures
 lazy from ..zones import RECORD_KIND, find_zone, zone_catalog
@@ -43,9 +49,10 @@ DMARC_NOT_ENFORCING = "dmarc-not-enforcing"
 MANAGED_ISSUER = "letsencrypt.org"
 
 # The cards of a domain's pages that draw a rule about it: its mail's, on its
-# page and its Email page, and its TLS and certificates'.
+# page and its Email page, its TLS and certificates', and its registration's.
 MAIL_CARD = "mail"
 SECURITY_CARD = "security"
+REGISTRATION_CARD = "registration"
 
 
 def _zones(estate: FindingEstate) -> tuple:
@@ -247,6 +254,71 @@ def _declared_zone(finding: Finding, node: TopologyRecord | None) -> str:
     return zone.resource_key if zone is not None else ""
 
 
+# Ninety days, the window a certificate gets: long enough to act on a domain
+# whose renewal failed, short enough not to live in the queue.
+WINDOW_DAYS = Threshold(90, "days")
+SERIOUS_DAYS = Threshold(30, "days")
+
+
+_SOON = Level(Tone.SERIOUS, f"a domain that will not renew lapses within {SERIOUS_DAYS}")
+_WITHIN = Level(Tone.ATTENTION, f"a domain that will not renew lapses within {WINDOW_DAYS}")
+
+
+def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
+    """A domain that runs out and will not renew itself.
+
+    The one fact about a domain no other credential here can see, and the only
+    one that takes everything else with it: the certificate, the records and
+    every name inside the zone stop with the registration, while Cloudflare
+    serves that zone perfectly for a domain about to stop being yours.
+    """
+
+    found: list[Finding] = []
+    for held in estate.records():
+        node = held.record
+        facts = dict(node.facts)
+        expires = parse_stamp(facts.get("expires_at", ""))
+        # Both halves are the rule. An expiry alone fires on every domain every
+        # year and is a calendar; an expiry with auto-renew off is an outage
+        # with a countdown. Only the registrar knows the second, which is why
+        # the sweep reads it rather than RDAP, public and free but able to
+        # answer only the half that means nothing on its own.
+        if expires is None or facts.get("auto_renew") != "no":
+            continue
+        # A registrar reports a date, and a date parses naive. Compared against
+        # an aware now that raises rather than answering, so the assumption is
+        # made explicit here: a renewal date is a UTC day.
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        days = days_until(expires)
+        if days > WINDOW_DAYS.value:
+            continue
+        domain = facts.get("domain", node.label)
+        registrar = facts.get("registrar", "")
+        found.append(
+            Finding(
+                # About the domain, so the domain's own page draws it.
+                subject=Kind.ZONE.of(domain),
+                claim=say(t"{expiry_words(expires)} and will not renew"),
+                part_label=domain,
+                crossed=_SOON if days <= SERIOUS_DAYS.value else _WITHIN,
+                gist=ended(f"Registered at {registrar}") if registrar else "",
+                evidence=(
+                    ("Expires", when_day(expires)),
+                    ("Auto-renew", "Off"),
+                    ("Registrar", registrar or UNREPORTED.head),
+                ),
+                steps=(
+                    Do(
+                        ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}"),
+                        label="Renew domain",
+                    ),
+                ),
+            )
+        )
+    return tuple(sorted(found, key=lambda finding: finding.said))
+
+
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -333,6 +405,19 @@ RULES: tuple[FindingRule, ...] = (
         card=MAIL_CARD,
         clears="the policy quarantines or rejects failing mail",
         gathered=True,
+        unserved_names=True,
+    ),
+    FindingRule(
+        "registration-lapsing",
+        "Domain registration expiring",
+        (_SOON, _WITHIN),
+        _registration_lapsing,
+        remedy=Yours(
+            Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew domain"),
+            "HQ cannot renew a domain.",
+        ),
+        clears=f"auto-renew is on, or the domain runs more than {WINDOW_DAYS} out",
+        card=REGISTRATION_CARD,
         unserved_names=True,
     ),
 )

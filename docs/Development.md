@@ -877,7 +877,7 @@ A component catalog entry (`part/notice-error`, `table/figures`, every key of
 `CATALOG`, which `hq/platform/core/tests/browser/catalog/` gathers from each
 `Part`'s examples and its families' modules) is drawn by the
 catalog gate's own `catalog.page`, so a look and that gate never
-draw an entry apart. HQ's System > HQ > Design page draws each part's default
+draw an entry apart. HQ's System > Design page draws each part's default
 entry once, grouped by its `Part.purpose` as docs/Shared-UI.md groups its
 rules, under the part's name, which opens a page of its own below it
 (`/design/facts/`) drawing that part's every entry, as each family's page

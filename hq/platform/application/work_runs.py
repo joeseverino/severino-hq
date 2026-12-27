@@ -303,7 +303,7 @@ def _superseded(now: datetime) -> list[str]:
         ended = OperationRequest.objects.annotate(seen=run_seen_state(now)).filter(_RUNS_LATEST, seen__in=ENDED_BADLY)
         return [
             str(operation.pk)
-            for operation in ended.select_related("resource", "lease")
+            for operation in ended.select_related("resource")
             if operation.resource is not None
             and (ready := held_since(operation.resource.conditions, READY)) is not None
             and ready > (operation.completed_at or operation.updated_at)
@@ -554,11 +554,7 @@ def _steps(asked: ApprovalRequest | OperationRequest) -> tuple[OperationRequest,
         return (asked,)
     else:
         its = Q(pk=asked.pk) | Q(pk__in=filed_after(asked).filter(queued_with(asked.traceparent)).values("pk"))
-    found = (
-        OperationRequest.objects.filter(its)
-        .select_related("resource", "lease", "instance")
-        .order_by("created_at", "pk")
-    )
+    found = OperationRequest.objects.filter(its).select_related("resource", "instance").order_by("created_at", "pk")
     return tuple(each for at, each in enumerate(found) if not at or each.instance_id is not None)
 
 
@@ -587,14 +583,14 @@ def controllers_waiting() -> list[WorkRun]:
     worker takes. One no claim is offered yet says why (``controller.held``)."""
 
     waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
-    return run_rows(waiting.select_related("resource", "lease").order_by("created_at")[:50])
+    return run_rows(waiting.select_related("resource").order_by("created_at")[:50])
 
 
 def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
     """The operation ``operation_id`` names as its page shows it, with its
     record; None for an id no operation has."""
 
-    found = OperationRequest.objects.filter(pk=operation_id).select_related("resource", "lease").first()
+    found = OperationRequest.objects.filter(pk=operation_id).select_related("resource").first()
     return None if found is None else (run_rows((found,))[0], found)
 
 
@@ -633,7 +629,7 @@ def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
     for source, pk, *_rest in page:
         ids[source].append(pk)
     jobs = Job.objects.in_bulk(ids[JOB]) if ids[JOB] else {}
-    runs = OperationRequest.objects.select_related("resource", "lease").in_bulk(ids[RUN]) if ids[RUN] else {}
+    runs = OperationRequest.objects.select_related("resource").in_bulk(ids[RUN]) if ids[RUN] else {}
     # Who started each, from the audit row each wrote first, both kinds in one read.
     who = dict(
         zip(
@@ -760,7 +756,7 @@ def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest
     # None once the record it was asked of is gone, which no page draws a control for.
     newest = {
         (record.key, each.action): (each, record.kind)
-        for each in found.select_related("resource", "lease").order_by("created_at")
+        for each in found.select_related("resource").order_by("created_at")
         if (record := each.resource) is not None
     }
     return {key: (_run_row(operation, now, NOBODY), operation, kind) for key, (operation, kind) in newest.items()}
@@ -798,7 +794,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
     until = operation.lease.expires_at if operation.lease else None
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
     word = NOT_STARTED if untaken and operation.action in AUTOMATION_WORK else PROBLEM_FOUND if problem else seen
-    word = Problem.WAITS_FOR_APPROVAL if status.get("waits_for") and seen == JobState.SUCCEEDED else word
+    word = Problem.WAITS_FOR_APPROVAL if status.get("waits_for") and waits(operation) else word
     procedure = str(asked.get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),

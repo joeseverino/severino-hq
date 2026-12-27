@@ -710,7 +710,8 @@ test, a management command).
 
 A reader's own writes are marked by who they are and through which door
 (`derivations.reader`): the sum of the revisions once their change commits, recorded
-as the change's audit row is written (`audit`). The
+as the change's audit row is written (`audit`). A page that asks for its due
+readings as it opens (`visit.refresh`) marks nobody, since no one pressed it. The
 marks live in one process's memory, and that holds because HQ serves every
 reader from one process, web, API and MCP alike, and a change made in a
 request records its row there. A process started afresh knows nobody's writes,
@@ -1710,8 +1711,10 @@ none, and the error says which release to install.
 Each place stands alone. One that cannot be asked, refuses the certificate or
 does not come to serve it is put back to the pair it held and named in the
 certificate's status, as degraded, and the others keep the certificate. HQ
-offers it there again at once, then at least every 12 hours, as the certificate
-falls due to be checked. It offers the saved certificate, so one place out of
+offers it there again at once, as a run that changes a server it is on ends,
+and at least every 12 hours, as the certificate falls due to be checked. A
+server HQ could not ask is no urgent finding while every site there serves the
+certificate. HQ offers the saved certificate, so one place out of
 reach neither stops a renewal nor has another issued. A deploy
 fails only where no place has the certificate, and none is issued where no place
 can be asked.
@@ -1890,7 +1893,7 @@ out of range is refused when it is built. What it holds, and why:
 | `retry` | `never`, `observe_first` or `safe` | After an uncertain failure, whether the run may repeat, or must be observed first. |
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
 | `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. A read that asks for no input and names a reading only a run takes (`read_by` `run`) is run by HQ itself on that reading's clock, on every machine it reaches, as the scheduled `automation.reads` job: the playbook keeps no schedule of its own. |
-| `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
+| `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, one of them in a repository, and it is left out of what a run binds to. |
 | `paths` | Files of its repository, as GitHub Actions' `on.push.paths` writes them: globs of relative paths, `**` crossing directories, a leading `!` leaving out what an earlier one took, the last that matches deciding; `["**"]` by default. With `previews_head`, the files whose change makes a commit a head to preview. Without it, what its run reads that HQ cannot tell by itself ([Adopting the playbooks](#adopting-the-playbooks)) | With `previews_head`, a commit that changes none of them is no head for it to preview, and they never ask for an adoption. A playbook whose paths take a file in the folder of an app its repository holds sets up what the apps stand on, so its apply goes on to release them; the default `**` takes every folder, so a playbook that sets up something else names its own paths. Without `previews_head`, a commit that changes none of them, nor what HQ binds by itself, leaves the playbook as adopted. It is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the playbook names.
@@ -1943,10 +1946,10 @@ source's default branch, on the hosts it names, once for each head that changes 
 head it was last previewed at, as the scans of the two list their files
 (`automation_heads.preview_heads`). A head not yet scanned waits for its
 scan, and the way stands on the head last previewed. The preview is the run in check mode,
-so it applies nothing. A commit that changes only what the playbook's host sets
-up takes that one press; one that changes what HQ's worker itself runs waits for
-an adoption first, and is previewed once that is decided ([Adopting the
-playbooks](#adopting-the-playbooks)). Every run of the playbook, however asked, is filed on
+so it applies nothing, and it runs the playbook as adopted now, whatever the
+commit changes of HQ's playbooks. One playbook of a repository previews each
+head: a scan that finds two refuses both, since a head's approval takes its
+whole scan ([Adopting the playbooks](#adopting-the-playbooks)). Every run of the playbook, however asked, is filed on
 its way at the revision it runs (`automation_heads.head_flow`), so the
 newest preview at the head is the one its way reads, and one asked again
 after a failed one replaces it. Its way (`automation_heads.HEAD`, on the playbook's record)
@@ -1954,7 +1957,7 @@ stands at Approve while that preview's `host.recap` says a task would change,
 or tells nothing of a machine the preview ran on (`host_recap.would_change`,
 on Ansible's counts alone, never on the `changes` a recap may name),
 and it is still a preview of the playbook as adopted now
-(`automation_verdict.outdated`), and raises a finding until its head is applied.
+(`automation_verdict.outdated`), and raises a finding until its head is applied or turned down.
 That step takes one press, `automation.run.apply` of the newest preview, which
 its page, its row on Needs you and an agent's held request each are. It queues
 the same playbook as adopted then, on the same machines with the same inputs,
@@ -1968,19 +1971,49 @@ says the same at every step and once it ended (`workflow_pages`): what its
 newest run to state a `host.recap` (the preview, then the apply) changes on each
 machine (`host_recap.changed_on`), each change the playbook names, then the files
 and the steps Ansible's output shows beside them (`run_preview.Touch`), by path
-and name alone, never a file's lines. The way is called by the commit it brings
-and how many more came with it (`automation_heads.brings`), or by its playbook where HQ
-has not read that commit.
+and name alone, never a file's lines. The way is called by its playbook, then the
+commit it brings and how many more came with it (`automation_heads.brings`), so
+two playbooks one commit moves read apart.
+
+`automation.run.reject`, beside it, turns that preview down with a reason, and
+an agent may press it on any preview that waits, since only applying needs a
+person. The offer is stored then as the request it is, an `ApprovalRequest` of
+the apply that HQ asked, rejected (`approvals.turn_down`), so the two decisions
+read, audit and refuse alike, and rejecting an agent's held apply turns the head
+down the same way. From then on the way ends at Approve, saying who and why;
+nothing raises it, HQ previews the head no more, each request held there is
+answered rejected, and an apply of any preview of that head is refused in those
+words where it is authorized (`automation_heads.rejection`), until a newer head
+is previewed. A reject and an apply asked at once are each a capability's one
+transaction, so whichever commits first refuses the other. A person may still run
+the playbook itself at that commit. The note on an agent's own held request is
+told to that agent alone, so the way then says only who.
 
 The press approves the release of the commit's apps too, where the playbook sets
 up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file
 in the folder of an app its repository holds) and the commit is of a repository that holds apps and some machine has one to release, or one HQ
 cannot tell of (`app_release_runs.release_of`). The release is a second run,
-of the one adopted playbook that applies app updates, and it is the way's last
-step, Release; a commit with nothing to release has no such step. What it
+of the one playbook that applies app updates, as the approval's adoption leaves
+it, and it is the way's last step, Release; a commit with nothing to release has no such step. What it
 releases, on which machines, and what that interrupts is said beside the press
 (`app_update_approval.release_said`): on the way's page, the preview's, the
 held request's card and the row on Needs you.
+
+The press adopts what the commit changes of HQ's own playbooks too, as one
+merge takes one approval (`automation_adoption.adopting`): every change of the
+commit's newest scan that waits and HQ can adopt. What that lets a run do more
+is said in the attention tone, right after what the machines change, and
+otherwise how many playbooks change is said last
+(`app_update_approval.applies_said`). The approval binds the scan by its id and
+by the digest of the catalog it leaves, so a later scan, a rejection or another
+adoption stales it. Once the run succeeds the way's Adopt step follows, before
+Release: the release is queued as part of the adoption, under the playbook it
+leaves and ahead of the reads it asks for (`app_release_runs.after_setup`). An
+apply that failed adopts nothing, and one that began keeps its preview, so
+adopting a head never previews it again. A head that leaves nothing to apply on
+the machines stops at Adopt instead, one press on a row named by the commit, and
+so does one whose apply adopted nothing. Adopt on the Playbooks page takes the
+same scan at any step.
 
 The approval binds the preview and its commit, both playbooks as adopted, the
 machines of each, and each commit the release applies, by app and machine.
@@ -1991,7 +2024,8 @@ approver. The way stops there, its reason on the Release step and nothing
 released, where:
 
 - the setup did not succeed, which its own step shows;
-- either playbook was adopted anew;
+- either playbook was adopted anew, but by this approval;
+- the adoption it named was refused, which the Adopt step then waits for;
 - the release would apply a commit the approval did not name;
 - whoever asked or approved may no longer run the release.
 
@@ -2010,8 +2044,13 @@ head needs none (`SequenceSpec.needs`), and each other request is settled
 stale (`approvals.overtake`). Its security properties: HQ asks by itself
 only for previews; an apply is a person's press, or an agent's held for one,
 and it runs only the playbook that was previewed, and after it only the release
-that press named; what HQ's worker runs is the playbook as adopted, whatever the
-head changes, so a change to it runs nowhere before an adoption; the revision a
+that press named; what HQ's worker runs is the playbook as adopted, its hosts,
+privilege and inputs included, whatever the head changes, so a change to it runs
+nowhere before an adoption, and no adoption is made but by a person; the person
+who approves an apply that adopts holds both capabilities, applying and
+adopting, and one who lacks the second is refused, never given a narrower
+approval; what is adopted is the catalog whose digest that person was shown; the
+revision a
 preview names is judged on the host, by whatever the playbook runs there, so a
 playbook that previews each head must refuse there a commit it does not trust.
 
@@ -2910,8 +2949,8 @@ whatever its commit. `plan()` refuses with every reason at once, in
   with the worker's token (the web process holds none);
 - an `ansible.cfg` or a directory Ansible loads code from, which a run would
   load beside every playbook;
-- a playbook with a problem the scan or HQ found, or an input no closed type
-  can take: that playbook's change alone. Every change at once adopts the
+- a playbook with a problem the scan or HQ found, an input no closed type
+  can take, or `previews_head` where another sidecar sets it too: that playbook's change alone. Every change at once adopts the
   rest and leaves it waiting, and is refused only when none is left.
 
 Each change is compared file by file, and each way it lets a run do more is
@@ -2926,7 +2965,9 @@ playbook it would replace.
 Adopting is a person's act. Adopt and `automation.source.reject` (Reject)
 take `adopt_playbooks`, which `security.HELD_ONLY_AT` keeps at the operator's
 own interfaces: an agent's adoption or rejection is refused
-before anything is held, whatever its grant or rules say. Reject sets aside
+before anything is held, whatever its grant or rules say. An agent's apply of
+a head that adopts too runs only once a person approves it, and adopts as that
+person. Reject sets aside
 the change to one playbook it names (`SourceProposal.rejected_playbooks`),
 which stays as adopted, or the whole proposal (`SourceProposal.rejected_at`,
 by whom). Each is audited under the person who pressed it. The newest

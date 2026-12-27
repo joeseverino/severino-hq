@@ -13,6 +13,8 @@ from hq.platform.application.known_hosts import OPERATORS
 from . import docker, infra, network
 from .names import (
     ADGUARD,
+    BUILT,
+    CONTAINERS,
     EDGE,
     EDGE_PORT,
     EDGE_PROXY,
@@ -41,6 +43,8 @@ GATE, GATE_NAME, GATE_PORT = "oauth2-proxy", f"dns.home.{ZONE}", 4180
 FORMER_PROXY, FORMER_NAME = "nginx-proxy-manager", f"proxy.{ZONE}"
 # An app whose name its Caddy still forwards to, stopped.
 DOWN, DOWN_NAME, DOWN_PORT = "linkding", f"links.{ZONE}", 9090
+# A port the machine's trap listens on at its own address, beside the app published there on loopback.
+TRAPPED_PORT = next(port for name, port, _image in CONTAINERS if name == BUILT)
 # A name the edge machine's Caddy answers itself.
 ANSWERED_NAME = f"status.{ZONE}"
 # A domain every request of which is sent on to the site.
@@ -72,6 +76,7 @@ def behind_loopback():
     amend(RUNTIME_KIND, *(_run(name) for name in ADDED))
     amend("portainer.compose_project", docker.stack(GATE))
     amend("github.repository", change=_in_git, repository=f"example/{APPS}")
+    network.trapped(TRAPPED_PORT)
     for proxy in (docker.FRONT_DOOR, EDGE_PROXY):
         amend(CONTAINER_KIND, change={"ports": [], "network_mode": "host"}, name=proxy)
         run = {"network_mode": "host", "port_bindings": [], "exposed_ports": [80, 443, 2019]}

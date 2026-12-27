@@ -18,6 +18,7 @@ from operator import or_
 from pathlib import PurePosixPath
 from typing import Any, Final
 
+from django.db import transaction
 from pydantic import ValidationError
 
 from hq.domains.control_plane.models import UNENDED, OperationRequest
@@ -38,7 +39,7 @@ lazy from hq.platform.core.tracing import chain_of
 from .asks import DONE, FAILED, RUNNING, Standing
 from .labels import capfirst
 from .projection import projected
-from .record_errors import PolicyError
+from .record_errors import HostRefusal, PolicyError
 from .resource_operations import acting_for
 from .sequence_steps import Step
 from .ui import counted
@@ -55,7 +56,7 @@ lazy from .app_releases import (
     released_apps,
 )
 lazy from .app_updates import managed_containers
-lazy from .automation_adoption import operation_registry, scan_result, scanned_files
+lazy from .automation_adoption import Adoption, adopt_approved, operation_registry, scan_result, scanned_files
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import CHECK, manifest_of, may_run, queue_follow_up, resource_key
@@ -64,7 +65,7 @@ lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .github_estate import repositories, repository_for
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import beside, handed, named_by, refusal
+lazy from .instance_rows import REFUSED, beside, handed, named_by, refusal
 lazy from .projection import read_once
 lazy from .resource_operations import declare_one, queue_carried
 lazy from .run_evidence import stated
@@ -116,12 +117,13 @@ def files_released(folder: str, before: str, after: str) -> tuple[str, ...] | No
     return files_read(folder, scanned_files(before), scanned_files(after), setups)
 
 
-def applier() -> AdoptedProcedure:
-    """The one adopted playbook that applies a merged app update: it fixes an
-    image update and takes the commit to apply. Refused for none, and for
-    more than one, which HQ never chooses between."""
+def applier(catalog: Mapping[str, AdoptedProcedure] | None = None) -> AdoptedProcedure:
+    """The one playbook that applies a merged app update, of those adopted
+    now or of ``catalog``: it fixes an image update and takes the commit to
+    apply. Refused for none, and for more than one, which HQ never chooses between."""
 
-    found = [manifest for manifest in operation_registry().values() if releases_apps(manifest)]
+    playbooks = operation_registry() if catalog is None else catalog
+    found = [manifest for manifest in playbooks.values() if releases_apps(manifest)]
     if not found:
         raise PolicyError(f"No adopted playbook applies app updates. Adopt one on {PLAYBOOKS}.")
     if len(found) > 1:
@@ -215,16 +217,18 @@ def under_way() -> frozenset[str]:
     return frozenset(found)
 
 
-def release_of(setup: AdoptedProcedure, revision: str) -> dict[str, Any]:
+def release_of(setup: AdoptedProcedure, revision: str, adoption: Adoption | None = None) -> dict[str, Any]:
     """The release that follows a run of ``setup`` at ``revision``, as its
-    approval binds it, where it is one apps stand on (``sets_up_apps``): the one playbook that releases apps, and what it applies on each machine
-    that runs an app of the repository ``revision`` is of, where that is
-    something or HQ cannot tell. {} for none, and where no one playbook does."""
+    approval binds it, where it is one apps stand on (``sets_up_apps``): the
+    one playbook that releases apps, as that approval's ``adoption`` leaves
+    it, and what it applies on each machine that runs an app of
+    the repository ``revision`` is of, where that is something or HQ cannot
+    tell. {} for none, and where no one playbook does."""
 
     if not sets_up_apps(setup):
         return {}
     try:
-        manifest = applier()
+        manifest = applier(adoption.catalog if adoption is not None else None)
     except PolicyError:
         return {}
     holding = {name for name, each in repositories().items() if any(revision == at["sha"] for at in each.history)}
@@ -264,23 +268,43 @@ def released_since(asked: OperationRequest, revision: str) -> OperationRequest |
 
 
 def after_setup(run: OperationRequest) -> dict[str, Any]:
-    """What a run of a playbook that sets machines up starts: the release its
-    approval named, once it succeeded with both playbooks as adopted then; and
-    what that release starts (``after_apply``)."""
+    """What a run of a playbook that sets machines up starts, once it
+    succeeded with its playbook as adopted then: the release its approval
+    named, and the adoption it named, which the release is queued within, by
+    the playbook that adopts and before the reads that asks for; and what
+    that release starts (``after_apply``)."""
 
     asked = run.input or {}
     if CHECK in asked:
         return {}
     if (manifest := manifest_of(asked)) is not None and releases_apps(manifest):
         return after_apply(run)
-    if not handed(run) or run.state != OperationRequest.State.SUCCEEDED:
+    named = handed(run)
+    if not named or run.state != OperationRequest.State.SUCCEEDED:
         return {}
     if outdated(asked):
         raise PolicyError(CHANGED)
     if (run.result or {}).get(HEARD_LATE):
         raise PolicyError("Its report came after HQ gave the run up.")
-    revision = str(asked["parameters"][REVISION])
-    return release_after(run, revision, once=f"release:{run.pk}", onto=revision)
+    said: dict[str, Any] = {}
+
+    def release() -> None:
+        """Queue it, or say why not, which takes nothing back of the adoption around it."""
+
+        if "operation" not in named:
+            return
+        revision = str(asked["parameters"][REVISION])
+        try:
+            with transaction.atomic():
+                said.update(release_after(run, revision, once=f"release:{run.pk}", onto=revision))
+        except HostRefusal as refused:
+            said[REFUSED] = str(refused)
+
+    if "digest" in named:
+        said["adopted"] = adopt_approved(run, named, first=release)
+    else:
+        release()
+    return said
 
 
 def after_apply(run: OperationRequest) -> dict[str, Any]:
