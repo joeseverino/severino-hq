@@ -6,6 +6,7 @@ from typing import Literal, override
 
 from django.http import Http404
 from django.urls import reverse_lazy
+from django.utils.text import Truncator
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.action_links import Press
@@ -28,7 +29,6 @@ lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
 )
-lazy from hq.platform.application.entity_links import declared_link
 lazy from hq.platform.application.labels import Listed, short_run
 lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
@@ -139,14 +139,19 @@ class JobListView(ListPageMixin, TemplateView):
         kinds, listed = work_runs.work_kinds(), reverse("jobs:list")
         ended = {
             JobState(state): [
-                declared_link(found.title, with_query(listed, {EVERYTHING: "on", "kind": found.kind}))
+                PageAction(
+                    # A button keeps its line, so its name fits the narrowest screen.
+                    Truncator(found.title).chars(32),
+                    with_query(listed, {EVERYTHING: "on", "kind": found.kind}),
+                    title=found.title,
+                )
                 for found in kinds
                 if found.failing and found.state == state
             ]
             for state in work_runs.ENDED_BADLY
         }
         return tuple(
-            Notice(state.label, Listed(*named), tone=NOTICE_TONES[state.tone])
+            Notice(state.label, None, tuple(named), tone=NOTICE_TONES[state.tone])
             for state, named in ended.items()
             if named
         )

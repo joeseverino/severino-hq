@@ -249,7 +249,9 @@ class StoppedJobTests(TestCase):
         standing = standing_of(job_run(job))
 
         (notice,) = page.context["view"].parts
-        self.assertEqual((notice.title, [link.label for link in notice.said]), (Job.State.LOST.label, ["Example gone"]))
+        self.assertEqual(
+            (notice.title, [link.label for link in notice.presses]), (Job.State.LOST.label, ["Example gone"])
+        )
         self.assertEqual((standing.state, standing.live, standing.label), (FAILED, False, Job.State.LOST.label))
         job.refresh_from_db()
         self.assertEqual((job.state, AuditLog.objects.count()), (Job.State.RUNNING, before))
@@ -316,7 +318,7 @@ class JobsPageTests(TestCase):
 
         def failing() -> tuple[str, ...]:
             (notice,) = self.client.get(reverse("jobs:list")).context["view"].parts
-            return tuple(link.label for link in notice.said)
+            return tuple(link.label for link in notice.presses)
 
         def failed_apply(key: str, ready_hours_ago: int) -> None:
             since = (now - timedelta(hours=ready_hours_ago)).isoformat()

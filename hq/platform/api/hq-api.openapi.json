@@ -1636,7 +1636,7 @@
         },
         "style": "form"
       },
-      "InstanceItemPageFields": {
+      "InstanceItemFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
         "in": "query",
@@ -3633,6 +3633,15 @@
           "type": "array"
         },
         "style": "form"
+      },
+      "WorkflowRunsIdIdentifier": {
+        "description": "The record's `id`, as each item of the list carries it.",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "responses": {
@@ -4247,6 +4256,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/InstanceAnswerSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "InstanceItemSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/InstanceItemSuccess"
             }
           }
         },
@@ -21356,6 +21380,23 @@
             "$ref": "#/components/schemas/PageUrl"
           }
         },
+        "type": "object"
+      },
+      "InstanceItemSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InstanceItemPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
         "type": "object"
       },
       "InstanceName": {
@@ -53072,7 +53113,7 @@
             "$ref": "#/components/parameters/PageNumber"
           },
           {
-            "$ref": "#/components/parameters/InstanceItemPageFields"
+            "$ref": "#/components/parameters/InstanceItemFields"
           }
         ],
         "responses": {
@@ -53091,6 +53132,12 @@
               }
             },
             "links": {
+              "getWorkflowRunsV2": {
+                "operationId": "getWorkflowRunsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/items/0/id"
+                }
+              },
               "listWorkflowRunsV2": {
                 "operationId": "listWorkflowRunsV2",
                 "parameters": {
@@ -53137,6 +53184,62 @@
         "tags": [
           "hq.jobs"
         ],
+        "x-hq-resource": "workflow_runs"
+      }
+    },
+    "/api/v2/resources/workflow_runs/{identifier}/": {
+      "get": {
+        "description": "One record of Workflow runs, by its `id`.",
+        "operationId": "getWorkflowRunsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkflowRunsIdIdentifier"
+          },
+          {
+            "$ref": "#/components/parameters/InstanceItemFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/InstanceItemSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Workflow runs: one by id",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-identifier": "id",
         "x-hq-resource": "workflow_runs"
       }
     },
@@ -53275,7 +53378,8 @@
                 "service.paths",
                 "services",
                 "upgrades",
-                "work"
+                "work",
+                "workflow_runs"
               ],
               "type": "string"
             }

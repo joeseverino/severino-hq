@@ -225,6 +225,14 @@ def list_instances(*, principal: Principal, query: str = "", limit: int = 50) ->
         return page_of(found, limit, each=item)
 
 
+def get_instance(instance_id: str, *, principal: Principal) -> InstanceItem:
+    """One of them by its id, as the list says it."""
+
+    if (row := by_id(instance_id)) is None:
+        raise RecordNotFound(NO_WAY)
+    return _item(row, principal)
+
+
 class InstanceQuery(BoundedQuery):
     query: HeldText = ""
 
@@ -461,6 +469,8 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ),
                 counted=False,
             ),
+            detail=DetailRead(get_instance),
+            identifier="id",
             web_route="jobs:list",
             pass_principal=True,
         ),

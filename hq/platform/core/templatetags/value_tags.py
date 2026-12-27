@@ -312,19 +312,13 @@ def _request(context: Context) -> HttpRequest | None:
 
 
 def _is_this_page(context: Context, url: str) -> bool:
-    """Whether ``url`` is the page being rendered, not a fragment of it, nor a
-    view of it by a query the request does not hold."""
+    """Whether ``url`` is the page being rendered, not a fragment of it."""
 
     request = _request(context)
     if request is None or not url or "#" in url:
         return False
     parts = urlsplit(url)
-    held = parse_qs(request.META.get("QUERY_STRING", "")).items()
-    return (
-        not parts.netloc
-        and unquote(parts.path) == request.path
-        and all(q in held for q in parse_qs(parts.query).items())
-    )
+    return not parts.netloc and unquote(parts.path) == request.path
 
 
 @answers(register, takes_context=True)
