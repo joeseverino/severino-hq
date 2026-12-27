@@ -318,7 +318,6 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
                 part_label=item.running.name,
                 claim=f"Open to the internet on {agreed(len(open_ports), 'port')} "
                 f"{', '.join(str(port) for port in open_ports)}",
-                gist=ended(f"Published as {item.running.published}"),
                 evidence=(("Container", item.link),),
                 steps=(
                     bind,

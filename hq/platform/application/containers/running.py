@@ -290,8 +290,8 @@ class ImageStanding(ImageStandingWords):
 
 @dataclass(frozen=True, slots=True)
 class Container:
-    running: Any
-    machine: Any
+    running: Running
+    machine: Machine
     standing: ImageStanding
     # How it is run, from Docker's inspect; None where that was not read.
     runtime: RuntimeRecord | None = None
@@ -466,7 +466,7 @@ def running_containers() -> list[Container]:
     return [container_on(machine, running) for machine in machines.machine_catalog() for running in machine.containers]
 
 
-def container_on(machine: Any, running: Any) -> Container:
+def container_on(machine: Machine, running: Running) -> Container:
     """One running container of a catalog machine, derived alone: what a
     caller wanting one pays, never every container's standing."""
 
