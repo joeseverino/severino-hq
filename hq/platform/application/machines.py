@@ -23,7 +23,7 @@ from hq.platform.core.network import host_of
 from .containers.running import Running, container_watchers
 from .containers.state import ContainerCount
 from .derivations import derivation
-from .derived_inputs import CATALOG_READS, estate_variant
+from .derived_inputs import CATALOG_READS, ESTATE_READS, estate_variant
 from .hq_self import hq_hostnames, hq_machine, listens_at
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .locate import machines_index, observed_answers, points_at_host
@@ -561,11 +561,11 @@ class Serving:
     through: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
-@projected
+@derivation("estate.served_by", reads=ESTATE_READS, vary=estate_variant)
 def served_by() -> dict[tuple[str, str], Serving]:
     """``{(machine, container): Serving}``: which names each container answers
-    for (``service_list.served_from``) and which it resolves or routes. Once
-    per projection, so a page listing every container asks it once.
+    for (``service_list.served_from``) and which it resolves or routes. Kept,
+    since it walks the path of every routed name.
     """
 
     names = {key: found for key, found in served_from().items() if key[1]}

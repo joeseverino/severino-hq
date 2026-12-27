@@ -145,10 +145,21 @@ def _declared(kind: str) -> dict[str, list[_Row]]:
 def _rows(kind: str) -> dict[str, list[_Row]]:
     """Records of one routing kind by the hostname each names, read once.
 
-    Swept records when a connection read the kind; its declarations otherwise.
+    Swept records when a connection read the kind, with each declaration of a
+    name none lists where the read of its connection was refused; its
+    declarations otherwise.
     """
 
-    return _declared(kind) if why_unread(kind) else _swept(kind)
+    declared = _declared(kind)
+    if why_unread(kind):
+        return declared
+    found = _swept(kind)
+    for name in declared.keys() - found.keys():
+        if hidden := [
+            row for row in declared[name] if not reads_whole((kind,), name=name, through=row.source.connection)
+        ]:
+            found[name] = hidden
+    return found
 
 
 def routing(name: str, facet: str) -> Iterator[_Row]:

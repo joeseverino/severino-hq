@@ -6,7 +6,6 @@ from typing import Literal, override
 
 from django.http import Http404
 from django.urls import reverse_lazy
-from django.utils.text import get_text_list
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.action_links import Press
@@ -29,11 +28,13 @@ lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
 )
+lazy from hq.platform.application.entity_links import declared_link
 lazy from hq.platform.application.labels import Listed, short_run
 lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_sections, workflow_for
 lazy from hq.platform.application.run_reads import evidence_of
+lazy from hq.platform.application.url_query import with_query
 lazy from hq.platform.application.work_runs import NOT_STARTED, cancel_action, run_word, worked_for
 lazy from hq.platform.application.workflow_pages import workflow_page
 
@@ -135,15 +136,19 @@ class JobListView(ListPageMixin, TemplateView):
     @override
     def body(self):
         # What failed or stopped on its last run, which a later run of the same work has not got past.
-        kinds = work_runs.work_kinds()
+        kinds, listed = work_runs.work_kinds(), reverse("jobs:list")
         ended = {
-            JobState(state): [found.title for found in kinds if found.failing and found.state == state]
+            JobState(state): [
+                declared_link(found.title, with_query(listed, {EVERYTHING: "on", "kind": found.kind}))
+                for found in kinds
+                if found.failing and found.state == state
+            ]
             for state in work_runs.ENDED_BADLY
         }
         return tuple(
-            Notice(state.label, (get_text_list(titles, "and"),), tone=NOTICE_TONES[state.tone])
-            for state, titles in ended.items()
-            if titles
+            Notice(state.label, Listed(*named), tone=NOTICE_TONES[state.tone])
+            for state, named in ended.items()
+            if named
         )
 
 

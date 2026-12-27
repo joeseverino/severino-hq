@@ -59,7 +59,7 @@ def services_table(
             )
             for label, rows in groups
         ),
-        region={"empty": empty, "action_url": start_url, "action_label": "Publish a service"},
+        region={"empty": empty, "action_url": start_url, "action_label": "Publish a site"},
     )
 
 

@@ -9,9 +9,9 @@ HTML before any script: a card's select control is a link that focuses the
 node, and static/js/topology.js, reading data-topology and the data-topology-*
 hooks, filters it and loads a card's details in place. topology_kinds are the
 toggles of the kind filter, topology_views the views (topology_view the one
-seen through, active_lens its lens); focus_node, topology_shown,
-topology_total and topology_held say what the map holds and what it holds
-back, and topology_more the view that shows it. map_id names a map where a page
+seen through, active_lens its lens); focus_node, topology_shown
+and topology_total say what the map draws of what it holds, and topology_more
+the view that draws it all. map_id names a map where a page
 draws more than one: the ids of its lanes, its details and its bar's fold are
 drawn from it, and a page of one map takes the topology page's own.
 {% endcomment %}{% url 'control_plane:topology' as main_lanes_url %}{% with map_region=map_id|default:"map" map_parts=map_id|default:"topology" %}
@@ -20,11 +20,11 @@ drawn from it, and a page of one map takes the topology page's own.
   One bar, in the order a reader narrows: a name, then which view (the
   server's question, which its Filter sends), then the kinds. The main lanes
   hold back the lanes that are context and the cards nothing links to
-  (`topology_lenses.kept_on_the_map`), which the bar's count names. The
+  (`topology_lenses.kept_on_the_map`), which the bar's link shows. The
   script rewrites only the number shown, and shows Clear selection only
   while a card is selected.
   {% endcomment %}
-  {% filter_bar filtered=topology_view clear=main_lanes_url shown=topology_shown total=topology_total held=topology_held more=topology_more id=map_id %}
+  {% filter_bar filtered=topology_view clear=main_lanes_url shown=topology_shown total=topology_total more=topology_more id=map_id %}
     <input type="search" placeholder="Find on the map" aria-label="Find on the map" data-topology-search autocomplete="off">
     {% choices %}
     {% select "lens" topology_views chosen=topology_view label="View" %}

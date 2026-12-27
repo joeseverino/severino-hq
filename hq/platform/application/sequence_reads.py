@@ -5,7 +5,7 @@ answer the API, MCP and each page that draws a workflow share."""
 
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
@@ -27,12 +27,13 @@ from .describe import Describe, listed
 from .held_answer import HELD
 from .instance_rows import asker, by_id, named_to, newest, newest_named, open_row, rows, told, way
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, Named, ResourceSpec
+from .labels import say
 from .projection import iso, page_of, projected, projection_scope
 from .quoted import Quoted
 from .record_errors import RecordNotFound
 from .resources import BoundedQuery, HeldText
 from .security import Capability, Principal
-from .sequence_steps import Sequence
+from .sequence_steps import Sequence, Step
 from .sequences import SequenceSpec, declared, named
 from .tone import Toned
 from .ui import ended
@@ -224,14 +225,6 @@ def list_instances(*, principal: Principal, query: str = "", limit: int = 50) ->
         return page_of(found, limit, each=item)
 
 
-def get_instance(instance_id: str, *, principal: Principal) -> InstanceItem:
-    """One of them by its id, as the list says it."""
-
-    if (row := by_id(instance_id)) is None:
-        raise RecordNotFound(NO_WAY)
-    return _item(row, principal)
-
-
 class InstanceQuery(BoundedQuery):
     query: HeldText = ""
 
@@ -330,8 +323,21 @@ def _named(
             if found is not None and (row is None or row.ended_at is None):
                 return _of_subject(spec, *found, lambda _filed: row, drawn, reader)
         if row is not None and (told := way(spec, row, reader)) is not None:
+            told = replace(told, steps=tuple(_naming_the_next(spec, step, reader) for step in told.steps))
             return Addressed(spec, row.key, told, row, drawn(row.name))
     raise RecordNotFound(NO_WAY)
+
+
+def _naming_the_next(spec: SequenceSpec[Any], step: Step, reader: Principal) -> Step:
+    """``step``, naming the workflow that replaced it by the title its page has now."""
+
+    if not (key := step.replaced_by):
+        return step
+    row = by_id(key) or _stored(key, live=False)
+    found = way(spec, row, reader) if row is not None else None
+    if found is None:
+        return replace(step, standing=replace(step.standing, note="", url=""))
+    return replace(step, standing=replace(step.standing, note=say(t"Replaced by {Quoted(found.about)}")))
 
 
 # What a name that no instance has, and one its reader may not read, are both answered.
@@ -455,8 +461,6 @@ def resources() -> tuple[ResourceSpec, ...]:
                 ),
                 counted=False,
             ),
-            detail=DetailRead(get_instance, example="8681f6b0-ae18-50d3-8491-be82313d719a"),
-            identifier="id",
             web_route="jobs:list",
             pass_principal=True,
         ),

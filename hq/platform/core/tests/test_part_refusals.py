@@ -31,9 +31,8 @@ SOURCES = (
     '{% select "view" options every="view" %}',
     '{% select "rule" options tone="allow" %}',
     '{% select "" options %}',
-    # A count with no total, a hold with no way to it, a narrowing with no way back.
+    # A count with no total, a narrowing with no way back.
     '{% filter_bar shown=3 %}<input name="q">{% endfilter_bar %}',
-    '{% filter_bar shown=3 total=12 held=held %}<input name="q">{% endfilter_bar %}',
     '{% filter_bar filtered=True %}<input name="q">{% endfilter_bar %}',
     '{% button "Example" "/example/" look="invented" %}',
     '{% button "Example" "/example/" look="ghost" css="example-pin" %}',

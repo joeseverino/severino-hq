@@ -21,6 +21,7 @@ from .tone import Phrase, Tone
 from .ui import ended, unended
 lazy from .moments import Span, when
 lazy from .projection import iso
+lazy from .routes import routed_to
 
 if TYPE_CHECKING:
     from .instance_rows import Carried
@@ -163,11 +164,18 @@ class Step:
         return declared_link(self.words, held) if held and self.words else None
 
     @property
-    def detail_link(self) -> EntityLink | None:
-        """Its sentence as a link to what replaced it, where it was superseded with no request of its own to open."""
+    def replaced_by(self) -> str:
+        """The workflow its page is, where one superseded it with no request of its own to open; "" for none."""
 
-        replaced = self.standing.mark is ApprovalState.STALE and not self.held and not self.approval
-        return declared_link(self.detail, self.standing.url) if replaced and self.standing.url and self.detail else None
+        stale = self.standing.mark is ApprovalState.STALE and not self.held and not self.approval
+        found = routed_to(self.standing.url) if stale and self.standing.url else None
+        return found.named.get("key", "") if found is not None else ""
+
+    @property
+    def detail_link(self) -> EntityLink | None:
+        """Its sentence as a link to what replaced it."""
+
+        return declared_link(self.detail, self.standing.url) if self.replaced_by and self.detail else None
 
     @property
     def part(self) -> PartAnswer:

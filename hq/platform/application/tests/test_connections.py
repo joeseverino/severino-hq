@@ -36,7 +36,7 @@ from ..derivation_testing import frozen
 from ..naming import name_context
 from ..outward_links import OUTSIDE, link_choices, outward_links
 from ..provider_choices import container
-from ..report_testing import bridged, report_connections
+from ..report_testing import bridged, refused_part, report_connections
 from ..security import cli_principal
 from ..service_facets import ServiceFacet
 from .sentinel import CONNECTION, SentinelMixin, plant_credentials
@@ -338,14 +338,19 @@ class OutwardLinkChoiceTests(TestCase):
             declare(
                 f"record-{name}", "cloudflare.dns_record", {**record, "name": f"{name}.example.com", "content": address}
             )
+        # One on an edge whose last read was refused is known by its declaration alone.
+        unread = {"connection_ref": "another-edge", "domain": "unread.example.com", "upstream": "a-container:3001"}
+        declare("route-unread", "caddy.route", unread)
+        read = {"connection_ref": "an-edge", "upstream": "a-container:3001"}
         store(
             "caddy.route",
             {
-                "connection_ref": "an-edge",
+                **read,
                 "domain": "status.example.com",
-                "upstream": "a-container:3001",
                 "certificate": {"provider": "example-ca", "name": "example", "expires_on": None},
             },
+            {**read, "domain": "plain.example.com"},
+            refused_parts=[refused_part("", connection_ref="another-edge")],
         )
 
         with mock.patch("hq.platform.application.reach.DOCUMENTATION", (ip_network("192.0.2.0/24"),)):
@@ -357,6 +362,7 @@ class OutwardLinkChoiceTests(TestCase):
                 "http://plain.example.com",
                 "https://portainer.example.com:443",
                 "https://status.example.com",
+                "http://unread.example.com",
                 "https://www.example.com",
             ],
         )

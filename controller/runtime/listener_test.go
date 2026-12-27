@@ -318,7 +318,7 @@ func TestAReconnectResumesAfterTheLastEventHQTook(t *testing.T) {
 		case 4:
 			opened(pushEvent, nil)(ctx, conn)
 		default:
-			holding(ctx, conn)
+			opened(`{"last_event_id":12,"resumed":false}`, nil)(ctx, conn)
 		}
 	}
 	listener := listenerFor(t, w, bridge)
@@ -362,6 +362,11 @@ func TestAReconnectResumesAfterTheLastEventHQTook(t *testing.T) {
 	}
 	if batch := events(t, batches); len(batch.Events) != 0 {
 		t.Fatalf("an event with no opening before it was posted: %+v", batch)
+	}
+	// One started anew, as a release does, resumes from the id HQ holds.
+	run(t, listenerFor(t, w, bridge))
+	if presented := next(t, w.presented, "dial of a listener started anew"); presented != "12" {
+		t.Fatalf("a listener started anew presented %q, not the id HQ holds", presented)
 	}
 }
 

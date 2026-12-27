@@ -220,18 +220,16 @@ class SitePublishTests(TestCase):
                     self.assertEqual(offered(site["name"]), [PUBLISH, REMOVE])
             self.assertEqual(offered(_HAND), [])
             declare("left-dns", "adguard.rewrite", {"domain": _HAND, "answer": LAN})
+            # A record of a name another text serves is not removed.
+            amend("caddy.route", {"connection_ref": MACHINE, "domain": _HAND})
+            self.assertEqual(offered(_HAND), [])
+            with self.assertRaises(HostRefusal):
+                planned(RemoveSiteCommand(_HAND))
+            amend("caddy.route", change=lambda record: None, domain=_HAND)
             self.assertEqual(offered(_HAND), [REMOVE])
             self.pressed(site_presses(_HAND)[0], owner)
             doors.settled(_LOAD, _applied(HQ))
             self.assertEqual(self.waiting(), [_NAME_GONE])
-
-    def test_a_record_of_a_name_another_text_serves_is_not_removed(self):
-        with self.sites.holding("site-done"):
-            declare("left-dns", "adguard.rewrite", {"domain": _HAND, "answer": LAN})
-            amend("caddy.route", {"connection_ref": MACHINE, "domain": _HAND})
-            self.assertEqual(site_presses(_HAND), ())
-            with self.assertRaises(HostRefusal):
-                planned(RemoveSiteCommand(_HAND))
 
     def test_a_site_on_another_machine_takes_a_port_there_and_a_note_says_what_it_refuses(self):
         with self.sites.holding("site-done") as owner:

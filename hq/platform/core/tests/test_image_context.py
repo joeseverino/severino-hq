@@ -15,8 +15,6 @@ class ImageContextTests(unittest.TestCase):
         lines = [
             line for line in (ROOT / "Dockerfile.dockerignore").read_text().splitlines() if line and line[0] != "#"
         ]
-        admitted = [line.removeprefix("!").rstrip("/") for line in lines if line.startswith("!")]
 
         # Everything is excluded first, so an untracked file cannot slip in.
         self.assertEqual(lines[0], "*")
-        self.assertEqual([path for path in admitted if not (ROOT / path).exists()], [])

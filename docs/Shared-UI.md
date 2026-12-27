@@ -891,10 +891,9 @@ one line: beside the controls' last line where the row holds both whole, else un
 control is never cut beside it and the two never part.
 
 The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none or
-where nothing narrows or is held back and every one shows. Then
-comes what the page holds back without being asked (`held=`, each part counted, as the map's main
-lanes hold back its context), and the one link that shows it (`more=`). Last are the page's own facts about what shows (`{%
-summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never
+where nothing narrows and every one shows. Then, while some are left out, comes the one link that
+shows every one (`more=`), as the map's main lanes leave out its context. Last are the page's own
+facts about what shows (`{% summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never
 the sentence. A list's table toolbar is the same bar, its count its pager's. A state no control
 holds is the bar's `keep=`, the query's other fields as the view hands them, each sent again while
 it has a value. The search takes the line's room; every other control is as wide as what it says,

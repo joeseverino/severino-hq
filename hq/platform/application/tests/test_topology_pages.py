@@ -105,7 +105,6 @@ class TopologyPageTests(TestCase):
             return [item for group in response.context["topology_groups"] for item in group["items"]]
 
         self.assertTrue(all(item["degree"] and item["node"].kind not in QUIET_KINDS for item in cards(shown)))
-        self.assertTrue(shown.context["topology_held"])
         # "N of M shown" is out of every card, the ones held back included.
         self.assertLess(len(cards(shown)), len(cards(everything)))
         self.assertEqual(shown.context["topology_total"], len(cards(everything)))

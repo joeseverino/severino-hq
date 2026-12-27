@@ -815,7 +815,7 @@ if HYPOTHESIS:
                 playbook = row.key.rpartition("@")[0]
                 if row.ended_at is None and row.operations.filter(input__has_key="check").exists():
                     open_heads.setdefault(playbook, []).append(row)
-                elif (last := row.steps[-1] if row.steps else {}).get("note", "").startswith("Replaced by "):
+                elif "/workflows/" in (last := row.steps[-1] if row.steps else {}).get("url", ""):
                     assert row.ended_as == "superseded", f"{row} was replaced and ended {row.ended_as}"
                     # Its page's address is the instance's own once it is open, else its key.
                     at = by_id(last["url"].rstrip("/").rpartition("/")[2])

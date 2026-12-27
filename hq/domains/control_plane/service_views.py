@@ -86,7 +86,7 @@ class ServiceListView(PageMixin, TemplateView):
         # "Add" on the services board starts a service, not the resource picker.
         if site_servers():
             return (PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),)
-        return (PageAction("Publish a service", reverse("control_plane:service_start"), primary=True),)
+        return (PageAction("Publish a site", reverse("control_plane:service_start"), primary=True),)
 
     @override
     def body(self):
@@ -319,11 +319,11 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
 class ServiceStartView(PageMixin, TemplateView):
     """Ask for a hostname, then stand on its page.
 
-    The whole of "publish a service" is knowing the name. Everything after it
+    The whole of "publish a site" is knowing the name. Everything after it
     is already offered, seeded, by the page that name leads to.
     """
 
-    page_title = "Publish a service"
+    page_title = "Publish a site"
     page_trail = (("Services", reverse_lazy("control_plane:services")),)
 
     @cached_property

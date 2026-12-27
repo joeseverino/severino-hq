@@ -84,7 +84,7 @@ lazy from .automation_verdict import runnable
 lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
 lazy from .containers.running import Container
-lazy from .entity_links import EntityLink, Kind, declared_link, entity_link
+lazy from .entity_links import Kind, declared_link, entity_link
 lazy from .findings.model import opens
 lazy from .github_estate import repository_for
 lazy from .images import ImageRef
@@ -244,12 +244,14 @@ def carried_said(
 
 def reach_fact(label: str, answer: Answer) -> Fact:
     """What an approval's card says a release reaches: each commit on a line
-    of its own under their count, each name it interrupts, and any other answer as it is."""
+    of its own under their count, each app released next on one, each name it
+    interrupts, and any other answer as it is."""
 
     if label in _INTERRUPTS.values() and answer.each:
         return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
-    each_shown = label in (APPLIES, UNDOES, THEN_RELEASES)
-    return Fact(label, answer.short, answer.each) if each_shown else Fact(label, answer)
+    if label == THEN_RELEASES:
+        return Fact(label, answer.each)
+    return Fact(label, answer.short, answer.each) if label in (APPLIES, UNDOES) else Fact(label, answer)
 
 
 def releasing(items: tuple[Container, ...]) -> dict[str, Any]:
@@ -297,7 +299,8 @@ def reached(items: tuple[Container, ...], bound: Mapping[str, Any] | None = None
 
 def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
     """The release after a setup, as ``release_of`` binds it: its apps on each
-    machine, each commit it applies there, and each name it interrupts."""
+    machine, each beside its commits there or why HQ cannot tell, and each
+    name it interrupts."""
 
     commits = release.get("commits") or {}
     if not commits:
@@ -310,10 +313,14 @@ def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
         for host, apps in releases.items()
     ]
     lines = tuple(
-        replace(line, detail=f"{line.detail} on {host}") if isinstance(line, EntityLink) else line
+        dotted(
+            Quoted(f"{app.removesuffix(f' on {host}')} on {host}"),
+            lower_first(label) if label == UNDOES else None,
+            *((found,) if label == UNKNOWN else (declared_link(said, page) for page, said in found.items())),
+        )
         for host, each in commits.items()
-        for _label, answer in carried_said(each)
-        for line in ((dotted(answer.short, *answer.worded),) if answer.because else answer.each)
+        for label in CARRIED
+        for app, found in each.get(label, {}).items()
     )
     moved = [
         item

@@ -33,7 +33,7 @@ from .asks import DONE, FAILED, IDLE, Standing, decided, declared_word
 from .card_items import Answer
 from .display_words import Code
 from .entity_links import EntityLink, declared_link
-from .labels import as_opening, dotted, say
+from .labels import Listed, as_opening, dotted, say
 from .projection import projected, projection_scope
 from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
@@ -133,11 +133,26 @@ class Move(_Stored):
 
 
 class Place(_Stored):
-    """One thing an instance acts on, by the page that is its own."""
+    """One thing an instance acts on or weighs, by the page that is its own,
+    and what stands beside it on its line."""
 
     name: str
     url: str = ""
     detail: str = ""
+    beside: tuple[Place, ...] = ()
+
+    @classmethod
+    def of(cls, line: Any) -> Place:
+        one, *beside = line if isinstance(line, Listed) else (line,)
+        rest = tuple(map(cls.of, beside))
+        if isinstance(one, EntityLink):
+            return cls(name=one.label, url=one.url, detail=one.detail, beside=rest)
+        return cls(name=str(Cell.saying(one).text), beside=rest)
+
+    @property
+    def line(self) -> Any:
+        one = replace(declared_link(self.name, self.url), detail=self.detail) if self.url else self.name
+        return dotted(one, *(each.line for each in self.beside)) if self.beside else one
 
 
 class Weighed(_Stored):
@@ -154,23 +169,14 @@ class Weighed(_Stored):
 
     @classmethod
     def of(cls, label: str, answer: Answer) -> Weighed:
-        each = [
-            Place(name=one.label, url=one.url, detail=one.detail)
-            if isinstance(one, EntityLink)
-            else Place(name=str(Cell.saying(one).text))
-            for one in answer.each
-        ]
         said, tone = words_and_tone(as_opening(answer.lead))
         because = str(dotted(*answer.worded))
-        return cls(label=label, said=said, tone=str(tone), because=because, each=tuple(each))
+        return cls(label=label, said=said, tone=str(tone), because=because, each=tuple(map(Place.of, answer.each)))
 
     @property
     def answer(self) -> Answer:
         lead = Phrase(self.said, self.tone, as_written=True)
-        each = (
-            replace(declared_link(one.name, one.url), detail=one.detail) if one.url else one.name for one in self.each
-        )
-        return Answer(lead, (self.because,), each=tuple(each))
+        return Answer(lead, (self.because,), each=tuple(one.line for one in self.each))
 
 
 class Carried(_Stored):
@@ -558,10 +564,10 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
         serialized(partial(_end, some))
 
 
-def replacing(row: WorkflowInstance, said: str, url: str) -> Callable[[], None] | None:
+def replacing(row: WorkflowInstance, url: str) -> Callable[[], None] | None:
     """What ends ``row``, None for nothing, as its subject goes through its workflow again under
     another key at ``url``: where it stands failed, else, while nothing in it acted,
-    superseded at the step it had reached, as ``said``. A request that waited
+    superseded at the step it had reached. A request that waited
     there is stale once it ends (``held_answer.stands``); what acted ends as its work does."""
 
     with projection_scope(apart=True):
@@ -575,7 +581,7 @@ def replacing(row: WorkflowInstance, said: str, url: str) -> Callable[[], None] 
         if any(CHECK not in (run.input or {}) for run in row.runs):
             return None
         now = timezone.now()
-        stands = Standing(FAILED, said, since=now, word=ApprovalState.STALE, url=url, ended=now)
+        stands = Standing(FAILED, since=now, word=ApprovalState.STALE, url=url, ended=now)
         left = replace(at, standing=stands, held="", approval="", parts=())
         way = replace(way, steps=(*way.steps[: way.steps.index(at)], left))
     elif unended(row):

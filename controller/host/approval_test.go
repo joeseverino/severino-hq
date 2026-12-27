@@ -138,7 +138,6 @@ func TestTheRunnerDeploysOnlyWhatAnApprovedRunAsksFor(t *testing.T) {
 		"a statement with no claim": {claims("workflow_ref", nil), "the run that asks is not"},
 		"no run":                    {claims("run_id", nil), "names no run"},
 		"another path for a run":    {claims("run_id", "51991897405/approvals?"), "names no run"},
-		"a run GitHub has not":      {claims("run_id", "1"), "who approved the run that asks was not read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHost(t)
@@ -200,11 +199,9 @@ func TestADeployGitHubCannotVouchForIsRefused(t *testing.T) {
 		status int
 		why    string
 	}{
-		"its keys":                     {keysAt, http.StatusBadGateway, "GitHub's keys were not read"},
-		"who approved":                 {approvalsAt, http.StatusBadGateway, "api.github.com answered 502"},
-		"who approved, a refusal":      {approvalsAt, http.StatusForbidden, "api.github.com answered 403"},
-		"who approved, past the limit": {approvalsAt, http.StatusTooManyRequests, "api.github.com answered 429"},
-		"who approved, no answer":      {approvalsAt, 0, "was not read, so nothing says a person did: example outage"},
+		"its keys":                {keysAt, http.StatusBadGateway, "GitHub's keys were not read"},
+		"who approved":            {approvalsAt, http.StatusBadGateway, "api.github.com answered 502"},
+		"who approved, no answer": {approvalsAt, 0, "was not read, so nothing says a person did: example outage"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

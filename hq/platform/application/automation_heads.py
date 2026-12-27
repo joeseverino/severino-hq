@@ -269,17 +269,17 @@ def head_flow(manifest: AdoptedProcedure, bound: Mapping[str, Any]) -> Flow | No
     return HEAD.flow(_at(resource_key(manifest.id), str(revision)), hands=hands)
 
 
-def previewing(flow: Flow | None, title: str) -> Callable[[], None] | None:
+def previewing(flow: Flow | None) -> Callable[[], None] | None:
     """What ends, once that is filed, the way ``flow``, the one a preview is about to be filed in, takes
     the place of, its playbook's at the head it last went to, where that
-    failed or nobody approved it: replaced by ``title``. One whose apply runs
+    failed or nobody approved it. One whose apply runs
     ends as that does. Its way is read before, while its playbook still says it."""
 
     if flow is None:
         return None
     preview, *_ = _previews().get(flow.key.rpartition("@")[0], (None,))
     if preview is not None and (way := preview.instance) is not None and way.key != flow.key:
-        return replacing(way, say(t"Replaced by {Quoted(title)}"), HEAD.url(flow.key))
+        return replacing(way, HEAD.url(flow.key))
     return None
 
 

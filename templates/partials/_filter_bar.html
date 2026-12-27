@@ -2,8 +2,7 @@
 A filter bar, drawn by {% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url shown=3 total=12 %}{% choices %}{% select "kind" kinds every="kind" %}{% summary %}...{% endfilter_bar %}.
 The page's search and any controls of its own, then its choices, then the one
 button that sends them and Clear filters while anything narrows, then the
-summary: shown of total, what the page holds back with the one link that
-shows it, and the page's facts about what shows. Choices beside a search fold
+summary: shown of total, the one link that shows every one, and the page's facts about what shows. Choices beside a search fold
 behind one Filters control, the panel it opens, when the bar has no room for
 them on the search's row; the sizer is their copy at the room they take
 unfolded, which no one sees, sends or reaches. It is a query (method get).
@@ -23,9 +22,9 @@ docs/Design.md, "One filter bar".
     <div class="filter-bar-controls">{% partial search %}{{ content|safe }}</div>
     {% partial send %}
   </div>{% endif %}
-  {% if shown or held or summary %}<p class="filter-bar-summary" role="status">
+  {% if shown or summary %}<p class="filter-bar-summary" role="status">
     {% if shown %}<span data-filter-bar-shown>{{ shown }}</span> of {{ total|measured:"shown" }}.{% endif %}
-    {% if held %}Hidden: {% listed held kind="words" mark="." %} <a{{ more|href }}>Show all</a>{% endif %}
+    {% if more %}<a{{ more|href }}>Show all</a>{% endif %}
     {{ summary|safe }}
   </p>{% endif %}
 </form></search>
