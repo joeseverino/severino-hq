@@ -27,6 +27,7 @@ from .adoption import manages_through, observes_only, write_gap
 from .approval_subjects import Declaration
 from .checks import Need, Reading
 from .derived_inputs import removals_pending
+from .inventory import record_identity
 from .projection import read_once
 from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
@@ -136,7 +137,11 @@ def _same_record(each: Declaration) -> bool:
     was = each.was
     if was is None or was.kind != each.kind:
         return True
-    return all(each.spec.get(name) == was.spec.get(name) for name in PROVIDERS[each.kind].fixed_fields)
+    fixed = PROVIDERS[each.kind].fixed_fields
+    return not fixed or (
+        all(each.spec.get(name) == was.spec.get(name) for name in fixed)
+        and record_identity(each.kind, dict(each.spec)) == record_identity(each.kind, was.spec)
+    )
 
 
 SAME_RECORD = Need(

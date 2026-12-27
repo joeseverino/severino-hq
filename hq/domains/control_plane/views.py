@@ -72,9 +72,8 @@ from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
 from hq.platform.core.writes import CommandPress, attachment
 lazy from hq.platform.application.certificates import certificate_expires, served
-lazy from hq.platform.application.command_targets import page_named
 lazy from hq.platform.application.containers.facts import declared_facts
-lazy from hq.platform.application.page_relations import for_container, relations
+lazy from hq.platform.application.page_relations import for_container, press_trail, record_trail, relations
 lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.references import referenced_by
 lazy from hq.platform.application.related import related
@@ -91,7 +90,6 @@ if TYPE_CHECKING:
     from hq.platform.application.answers.managed import ManagedResourceListed
     from hq.platform.application.command_routes import Runs
     from hq.platform.application.page_body import Body
-    from hq.platform.application.pages import Crumb
     from hq.platform.application.topology_model import RelationGroup
 
 
@@ -213,12 +211,6 @@ def _removal_note(resource) -> str:
     return read_spec(resource.kind, resource.spec, note) or ""
 
 
-def _above(resource: ManagedResource, name: str) -> tuple[Crumb, ...]:
-    """What the page that confirms a press on ``resource`` hangs from: the record it was pressed on."""
-
-    return (page_named("control_plane:list"), (name, resource.get_absolute_url()))
-
-
 class ResourceRemoveView(CommandPress):
     """Ask first, then queue removal of the record itself, with why.
 
@@ -269,7 +261,8 @@ class ResourceRemoveView(CommandPress):
             asks=_removal_reason(capabilities.removal_variant) if press else None,
         )
         title = f"{capabilities.removal_words}: {named}?"
-        return render(request, PAGE, {**page_context(title, trail=_above(resource, named)), "sections": (confirm,)})
+        trail = press_trail(resource, principal=web_principal(request.user))
+        return render(request, PAGE, {**page_context(title, trail=trail), "sections": (confirm,)})
 
     def went_to(self, answer):
         # Its confirmation is where it was pressed: it goes to the record, or
@@ -414,21 +407,11 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     @cached_property
     def home(self):
-        """The machine, service or domain this declaration belongs to, if any."""
-
-        return self.all_relationships.of or next(
-            (
-                item.entity
-                for group in self.all_relationships.groups
-                for item in group.items
-                if item.entity.kind in ("machine", "service", "zone")
-            ),
-            None,
-        )
+        return self.all_relationships.home
 
     @override
     def get_page_trail(self):
-        return ((self.home.label, self.home.url),) if self.home and self.home.url else ()
+        return record_trail(self.all_relationships)
 
     @override
     def get_page_actions(self):
@@ -831,9 +814,8 @@ class OperationView(AskMixin, View):
         label = f"{capability_words(ACTION_CAPABILITY[self.action])} {name}"
         press = PageAction.of(Press(ACTION_CAPABILITY[self.action], key, request.GET.dict(), confirms=True))
         confirm = Confirm(tuple(_stopped(resource)), press, safe_next(request, fallback=resource.get_absolute_url()))
-        return render(
-            request, PAGE, {**page_context(f"{label}?", trail=_above(resource, name)), "sections": (confirm,)}
-        )
+        trail = press_trail(resource, principal=web_principal(request.user))
+        return render(request, PAGE, {**page_context(f"{label}?", trail=trail), "sections": (confirm,)})
 
 
 def _stopped(resource: ManagedResource) -> Iterator[Body]:

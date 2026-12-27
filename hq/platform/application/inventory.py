@@ -11,7 +11,7 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple, cast
 
 from django.db import transaction
 from django.db.models import QuerySet
@@ -48,6 +48,7 @@ from hq.platform.core.models import AuditLog
 from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
 from .labels import prose
 from .projection import projected
+from .record_errors import PolicyError, Refused, Sentence
 from .tables import Cell, Fact
 from .tone import Phrase
 from .ui import counted, ended
@@ -443,20 +444,16 @@ def observe_last_read(resource: ManagedResource) -> None:
     whose record matched until this write differs by what the write asks.
     """
 
-    identity = record_identity(resource.kind, resource.spec)
-    for read, record in _last_read(resource.kind):
-        found = record_spec(resource.kind, record)
-        if found is None or record_identity(resource.kind, found) != identity:
-            continue
-        last = resource.last_observed_at
-        seen_as_asked = last is not None and last >= read and not _differed(resource)
-        if (seen_as_asked and _differences(resource.kind, resource.spec, found)) or not read_since_change(resource):
-            return
-        seen = max(last or read, read)
-        if not _held_to(resource, found, record, seen)[1]:
-            resource.last_observed_at = seen
-            ManagedResource.objects.filter(pk=resource.pk).update(last_observed_at=seen)
+    if (live := _last_found(resource.kind, resource.spec)) is None:
         return
+    last = resource.last_observed_at
+    seen_as_asked = last is not None and last >= live.read and not _differed(resource)
+    if (seen_as_asked and _differences(resource.kind, resource.spec, live.spec)) or not read_since_change(resource):
+        return
+    seen = max(last or live.read, live.read)
+    if not _held_to(resource, live.spec, live.record, seen)[1]:
+        resource.last_observed_at = seen
+        ManagedResource.objects.filter(pk=resource.pk).update(last_observed_at=seen)
 
 
 def _differed(resource: ManagedResource) -> bool:
@@ -495,11 +492,11 @@ def _live_specs(
 ) -> dict[tuple[str, ...], tuple[dict[str, Any], ObservationRecord]]:
     """Each live record, and the spec a declaration of it would hold, by identity."""
 
-    live = {}
+    live: dict[tuple[str, ...], tuple[dict[str, Any], ObservationRecord]] = {}
     for record in records:
         spec = record_spec(kind, record)
         if spec is not None:
-            live[record_identity(kind, spec)] = (spec, record)
+            live.setdefault(record_identity(kind, spec), (spec, record))
     return live
 
 
@@ -592,7 +589,25 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
                 continue
             if _forget(resource, "no longer on its machine"):
                 retired.append(resource.key)
-    return retired
+    return [*retired, *_retire_twins(payload)]
+
+
+def _retire_twins(payload: dict[str, Any]) -> Iterator[str]:
+    """Forget the younger of two declarations this sweep left holding one
+    provider id, which a change made at the provider can bring about: the id
+    of one's record now answers as the other's. Two both still listed only
+    traded ids, and the one switched off is not read again until it is on."""
+
+    for kind, provider in PROVIDERS.items():
+        if not (field := provider.provider_id) or not payload.get(kind, {}).get("ok"):
+            continue
+        first: dict[str, ManagedResource] = {}
+        for resource in ManagedResource.objects.filter(kind=kind).exclude(status={}).order_by("created_at", "pk"):
+            older = first.setdefault(resource.status.get(field) or resource.key, resource)
+            if older == resource or (still_listed(older) and still_listed(resource)):
+                continue
+            if _forget(resource, f"it became the record HQ manages as {older.key}"):
+                yield resource.key
 
 
 def _forget(resource: ManagedResource, why: str) -> bool:
@@ -609,23 +624,31 @@ def _forget(resource: ManagedResource, why: str) -> bool:
     return True
 
 
-def _last_read(kind: str) -> Iterator[tuple[datetime, ObservationRecord]]:
-    """Each record of ``kind`` its last read answered with, and when that was."""
+class _Found(NamedTuple):
+    """One live record: when it was read, as it was, and as the spec it reproduces."""
 
+    read: datetime
+    record: ObservationRecord
+    spec: dict[str, Any]
+
+
+def _last_found(kind: str, spec: dict[str, Any]) -> _Found | None:
+    """The record ``spec`` declares, as its kind's last read answered with it."""
+
+    identity = record_identity(kind, spec)
     for snapshot in snapshots_of(kind):
-        if snapshot.reachable:
-            yield from ((read, record) for record in snapshot.loaded if (read := snapshot.read_of(record)))
+        for record in snapshot.loaded if snapshot.reachable else ():
+            found = record_spec(kind, record)
+            if found is not None and record_identity(kind, found) == identity and (read := snapshot.read_of(record)):
+                return _Found(read, record, found)
+    return None
 
 
 def live_spec(kind: str, spec: dict[str, Any]) -> dict[str, Any] | None:
     """What the last sweep found for the record ``spec`` declares, as a spec."""
 
-    identity = record_identity(kind, spec)
-    for _read, record in _last_read(kind):
-        found = record_spec(kind, record)
-        if found is not None and record_identity(kind, found) == identity:
-            return found
-    return None
+    found = _last_found(kind, spec)
+    return None if found is None else found.spec
 
 
 def read_as(kind: str, replaced: dict[str, Any], current: dict[str, Any]) -> bool:
@@ -839,6 +862,30 @@ def record_identity(kind: str, spec: dict[str, Any]) -> tuple[str, ...]:
     if (identity := provider.identity) is not None:
         return read_spec(kind, spec, lambda declared: tuple(identity(declared))) or ()
     return service_hostnames(kind, spec)
+
+
+def declared_identity(resource: ManagedResource) -> list[str] | None:
+    """``ManagedResource.identity``: what the database holds one declaration of a record by."""
+
+    return (resource.kind in PROVIDERS and list(record_identity(resource.kind, resource.spec))) or None
+
+
+def hold_apart(kind: str, spec: dict[str, Any], current: ManagedResource | None) -> None:
+    """Refuse ``spec`` over ``current``, or as a new declaration, where another
+    stands for the record it declares: by what it declares, or, until a change
+    of its own is applied and read back, by what it was last found holding."""
+
+    identity = record_identity(kind, spec)
+    if not identity or (current and (current.kind, record_identity(current.kind, current.spec)) == (kind, identity)):
+        return
+    others = ManagedResource.objects.filter(kind=kind).exclude(key=current.key if current else "")
+    holder = others.filter(identity=list(identity)).first()
+    if holder is None and (field := PROVIDERS[kind].provider_id) and (live := _last_found(kind, spec)):
+        holder = others.filter(**{f"status__{field}": getattr(live.record, field) or None}).first()
+    if holder is not None:
+        # A key is a slug, so it can carry no words of anyone's.
+        key = cast("Sentence", holder.key)
+        raise PolicyError(Refused(f"HQ already manages that record, as “{key}”.", fix_url=holder.get_absolute_url()))
 
 
 def inventory_state() -> tuple[dict[str, Any], ...]:

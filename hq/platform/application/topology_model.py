@@ -67,6 +67,8 @@ RELATIONS: dict[str, RelationKind] = {
     # A service to each record HQ keeps that names it: a DNS record, a proxy
     # host or a route is a thing of its own, and may serve several names.
     "served_through": RelationKind("Served through", "Serves", 80, "source"),
+    # A service to the container of the app that answers it.
+    "runs_in": RelationKind("Runs in", "Runs", 79, "source"),
     "carries": RelationKind("Holds", "Held on", 85, "target"),
     "used_by": RelationKind("Reads", "Read through", 85, ""),
     "enables": RelationKind("Can read", "Read through", 85, "target"),

@@ -44,6 +44,13 @@ class Relationships:
     of: EntityLink | None = None
 
     @property
+    def home(self) -> EntityLink | None:
+        """The machine, service or domain a record belongs to, if any."""
+
+        ends = (item.entity for group in self.groups for item in group.items)
+        return self.of or next((end for end in ends if end.kind in ("machine", "service", "zone")), None)
+
+    @property
     def investigations(self) -> tuple[ActionLink, ...]:
         """The map around it and what stops working if it does, which a queue
         row whose title opens its page leaves to that page."""
@@ -166,11 +173,7 @@ def relationships_for(node_id: str, *, principal: Principal) -> Relationships:
     if node_id not in nodes:
         return Relationships(node_id=node_id, known=False)
     subject = graph.subjects.get(node_id)
-    names = {
-        edge.source
-        for edge in graph.topology.edges
-        if subject and subject.containers and edge.kind == "served_through" and edge.target == node_id
-    }
+    names = {edge.source for edge in graph.topology.edges if edge.kind == "runs_in" and edge.target == node_id}
     # An end whose page is this page (a zone's own declaration, a proxy's own
     # name routed by itself) says nothing here.
     own_url = node_link(nodes[node_id]).url

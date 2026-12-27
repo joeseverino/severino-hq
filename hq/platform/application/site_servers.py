@@ -26,7 +26,7 @@ from hq.domains.control_plane.observations.caddy import (
     CaddySite,
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
-from hq.domains.control_plane.provider_adapters.adguard import DEFINITION as REWRITE
+from hq.domains.control_plane.provider_adapters.adguard import DEFINITION as REWRITE, family
 from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND, CaddyPublishStatus
 from hq.platform.core.network import host_of
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
@@ -251,19 +251,28 @@ def server_of(name: str) -> SiteServer | None:
     return next((server for server in site_servers().values() if server.site(name) is not None), None)
 
 
-def _records() -> dict[str, ManagedResource]:
-    """The DNS record HQ keeps of each name."""
+def names_kept() -> dict[str, list[ManagedResource]]:
+    """The DNS records HQ keeps of each name, one per family of answer, IPv4 first."""
 
-    return {
-        normalized_hostname(each.spec.get("domain")): each for each in enabled_resources() if each.kind == NAME_KIND
-    }
+    found: dict[str, list[ManagedResource]] = {}
+    for each in sorted((each for each in enabled_resources() if each.kind == NAME_KIND), key=_answer_family):
+        found.setdefault(normalized_hostname(each.spec.get("domain")), []).append(each)
+    return found
+
+
+def _answer(record: ManagedResource) -> str:
+    return str(record.spec.get("answer", ""))
+
+
+def _answer_family(record: ManagedResource) -> str:
+    return family(_answer(record))
 
 
 def leads_to(name: str) -> SiteServer | None:
     """The server a DNS record HQ keeps of ``name`` leads to, None where none does."""
 
-    record = _records().get(name) if is_hostname(name) else None
-    return site_servers().get(machines_index().resolve(record.spec.get("answer"))) if record is not None else None
+    records = names_kept().get(name) if is_hostname(name) else None
+    return site_servers().get(machines_index().resolve(_answer(records[0]))) if records else None
 
 
 def machine_behind(server: SiteServer, name: str) -> str:
@@ -342,21 +351,29 @@ NOWHERE = Resolves("", "")
 def resolves(name: str, server: SiteServer) -> Resolves:
     """Where ``name`` leads, and where it is to so ``server`` serves it. HQ
     writes a name only beside others it wrote in the same domain, and never
-    over one that only AdGuard Home holds."""
+    over one that only AdGuard Home holds or one of another family, which is
+    another record."""
 
     index = machines_index()
-    declared = {each: str(record.spec.get("answer", "")) for each, record in _records().items()}
+    declared = {each: [*map(_answer, records)] for each, records in names_kept().items()}
     live = {normalized_hostname(each.domain): each.answer for each in records_of(RewriteRecord)}
-    domain, held = name.partition(".")[2], declared.get(name, live.get(name, ""))
-    if held and index.resolve(held) == server.name:
-        return Resolves(held, held)
-    there = Counter(answer for answer in declared.values() if index.resolve(answer) == server.name)
+    domain, answers = name.partition(".")[2], declared.get(name, [live[name]] if name in live else [])
+    # An exception (A, AAAA) leads nowhere of its own.
+    answers = [answer for answer in answers if answer != family(answer)]
+    # Where it has two answers, the one that leads elsewhere is what is to change.
+    elsewhere = [answer for answer in answers if index.resolve(answer) != server.name]
+    if answers and not elsewhere:
+        return Resolves(answers[0], answers[0])
+    held = elsewhere[0] if elsewhere else ""
+    there = Counter(answer for each in declared.values() for answer in each if index.resolve(answer) == server.name)
     endpoints = {row.connection_ref: host_of(row.endpoint) for row in connection_rows()}
     here = there.most_common(1)[0][0] if there else endpoints.get(server.connection_ref, "")
     if name in live and name not in declared:
         return Resolves(held, "", f"AdGuard Home has it at {held}, which HQ does not manage. Point it at {here} there")
     if not any(each.partition(".")[2] == domain for each in declared):
         return Resolves(held, "", f"HQ writes no names in {domain}, so point it at {here} in that domain's DNS")
+    if apart := next((answer for answer in elsewhere if family(answer) != family(here)), ""):
+        return Resolves(apart, "", f"HQ keeps it at {apart}, another record than {here}, so remove that one first")
     return Resolves(held, here)
 
 
@@ -365,10 +382,10 @@ def leaving(name: str, server: SiteServer) -> tuple[Resolves, str]:
     and the key of the record that goes with it: one HQ keeps that leads
     there. Any other stays, and its key is ""."""
 
-    found, record = resolves(name, server), _records().get(name)
-    if record is None or found.was != found.now:
+    found, records = resolves(name, server), names_kept().get(name)
+    if not records or found.was != found.now:
         return Resolves(found.was, found.was), ""
-    return Resolves(found.was, ""), record.key
+    return Resolves(found.was, ""), records[0].key
 
 
 def status_of(work: OperationRequest | None) -> CaddyPublishStatus:

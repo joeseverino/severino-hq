@@ -424,6 +424,8 @@ CERTIFICATE = ProviderSpec(
     expires="hq.platform.application.certificates:certificate_expires",
     name=_certificate_name,
     hostnames=_certificate_hostnames,
+    # Two certificates may cover the same names, each issued and renewed as its own.
+    identity=lambda spec: (str(spec["certificate_name"]),),
     seed=_certificate_seed,
     covers=True,
     rechecked_every=RECHECKED_EVERY,

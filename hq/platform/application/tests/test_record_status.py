@@ -24,11 +24,11 @@ from .inventory_records import kind_read
 READY = [{"type": "Ready", "status": True, "reason": "Observed", "message": "Matches HQ's config."}]
 
 
-def rewrite(key: str = "app-dns", **fields) -> ManagedResource:
+def rewrite(key: str = "app-dns", domain: str = "app.example.com", **fields) -> ManagedResource:
     return ManagedResource.objects.create(
         key=key,
         kind="adguard.rewrite",
-        spec={"domain": "app.example.com", "answer": "192.0.2.10"},
+        spec={"domain": domain, "answer": "192.0.2.10"},
         **{"generation": 1, "observed_generation": 1, **fields},
     )
 
@@ -149,6 +149,7 @@ class RecordPageTests(TestCase):
         since = (timezone.now() - timedelta(minutes=4)).isoformat()
         drifted = rewrite(
             "changed-dns",
+            "changed.example.com",
             conditions=[
                 {
                     "type": "Drifted",

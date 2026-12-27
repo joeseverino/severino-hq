@@ -103,16 +103,17 @@ class HoldTests(TestCase):
         for kind in waiting_kinds():
             for name, spec, fields in reaching_a_record():
                 with self.subTest(kind=kind, capability=name):
-                    resource = declared(kind)
-                    target = resource.key if spec.target is not None else None
-                    key = resource.key if target else fresh_key()
+                    ManagedResource.objects.filter(kind=kind).delete()
+                    resource = declared(kind) if spec.target is not None else None
+                    target = resource.key if resource else None
+                    key = target or fresh_key()
                     # A write over the record moves something in it, or there is no change to hold.
                     written = {**record_payload(key, kind), "enabled": target is None}
                     payload = written if "spec" in fields else least_payload(spec, fields)
 
                     result = execute_capability(name, keyed(payload), principal=agent(key), target=target)
 
-                    if spec.target is not None and spec.target.find(resource.key) is None:
+                    if target and spec.target.find(target) is None:
                         self.assertEqual(result["error"]["code"], "not_found")
                         continue
                     # A call its command refuses for this record is answered
@@ -123,6 +124,6 @@ class HoldTests(TestCase):
                         refused.said if refused else "awaiting_approval",
                         result,
                     )
-                    self.assertEqual(ManagedResource.objects.get(key=resource.key).generation, resource.generation)
-                    self.assertFalse(ManagedResource.objects.filter(key=key).exclude(pk=resource.pk).exists())
+                    left = ManagedResource.objects.filter(kind=kind).values_list("pk", "generation")
+                    self.assertEqual([*left], [(resource.pk, resource.generation)] if resource else [])
                     self.assertFalse(OperationRequest.objects.exists())

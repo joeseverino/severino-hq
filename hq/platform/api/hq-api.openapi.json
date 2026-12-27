@@ -37058,7 +37058,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "The relation: `runs_on`, `runs`, `talks_to`, `contains`, `redirects_to`, `reaches`, `stands_for`, `answered_by`, `routes`, `resolves`, `signs_in`, `installs`, `served_through`, `carries`, `used_by`, `enables`, `governs` or `reading`, the last for one a reading supports.",
+            "description": "The relation: `runs_on`, `runs`, `talks_to`, `contains`, `redirects_to`, `reaches`, `stands_for`, `answered_by`, `routes`, `resolves`, `signs_in`, `installs`, `served_through`, `runs_in`, `carries`, `used_by`, `enables`, `governs` or `reading`, the last for one a reading supports.",
             "type": "string"
           },
           "label": {
@@ -53543,7 +53543,7 @@
   },
   "tags": [
     {
-      "description": "HQ's own machinery: its runs, the events it is told of, its controller, its audit log, its agents, this API and HQ itself.\n\n- [API](#tag/hqapi)\n- [Runs](#tag/hqjobs)\n- [Events](#tag/hqevents)\n- [Audit](#tag/hqaudit)\n- [HQ](#tag/hqself)\n- [Errors](#tag/hqerrors)",
+      "description": "HQ's own machinery: its connections and the controller that reads them, its runs, its audit log, its agents, this API and HQ itself.\n\n- [API](#tag/hqapi)\n- [Connections](#tag/hqconnections)\n- [HQ](#tag/hqself)\n- [Runs](#tag/hqjobs)\n- [Audit](#tag/hqaudit)\n- [Errors](#tag/hqerrors)\n- [Events](#tag/hqevents)",
       "kind": "nav",
       "name": "nav.system",
       "summary": "System"
@@ -53556,25 +53556,11 @@
       "summary": "API"
     },
     {
-      "description": "Every piece of work HQ runs: its own jobs and each operation it queued.",
+      "description": "The credentials HQ reads each system through, and what each can see.",
       "kind": "nav",
-      "name": "hq.jobs",
+      "name": "hq.connections",
       "parent": "nav.system",
-      "summary": "Runs"
-    },
-    {
-      "description": "What providers and HQ's host told HQ happened, and the readings each made due.",
-      "kind": "nav",
-      "name": "hq.events",
-      "parent": "nav.system",
-      "summary": "Events"
-    },
-    {
-      "description": "Every security-relevant change HQ made, who asked for it and when.",
-      "kind": "nav",
-      "name": "hq.audit",
-      "parent": "nav.system",
-      "summary": "Audit"
+      "summary": "Connections"
     },
     {
       "description": "How HQ itself is doing, read as its own page shows it.",
@@ -53584,11 +53570,32 @@
       "summary": "HQ"
     },
     {
+      "description": "Every piece of work HQ runs: its own jobs and each operation it queued.",
+      "kind": "nav",
+      "name": "hq.jobs",
+      "parent": "nav.system",
+      "summary": "Runs"
+    },
+    {
+      "description": "Every security-relevant change HQ made, who asked for it and when.",
+      "kind": "nav",
+      "name": "hq.audit",
+      "parent": "nav.system",
+      "summary": "Audit"
+    },
+    {
       "description": "The unhandled errors of the requests HQ failed, each by the request id its error page printed.",
       "kind": "nav",
       "name": "hq.errors",
       "parent": "nav.system",
       "summary": "Errors"
+    },
+    {
+      "description": "What providers and HQ's host told HQ happened, and the readings each made due.",
+      "kind": "nav",
+      "name": "hq.events",
+      "parent": "nav.system",
+      "summary": "Events"
     },
     {
       "description": "The first page: what needs attention and how each part of HQ stands.",
@@ -53684,24 +53691,10 @@
       "summary": "Reports"
     },
     {
-      "description": "What HQ expects of the live systems and keeps them to, and the machines, services and connections they run on.",
+      "description": "What HQ expects of the live systems and keeps them to, and the machines and services they run on.",
       "kind": "nav",
       "name": "hq.infrastructure",
       "summary": "Infrastructure"
-    },
-    {
-      "description": "What HQ finds wrong across the estate, with the evidence and a remedy.",
-      "kind": "nav",
-      "name": "hq.findings",
-      "parent": "hq.infrastructure",
-      "summary": "Findings"
-    },
-    {
-      "description": "The infrastructure as one graph: what depends on what, and the questions it answers.",
-      "kind": "nav",
-      "name": "hq.topology",
-      "parent": "hq.infrastructure",
-      "summary": "Map"
     },
     {
       "description": "Every service by its name, and the state of its DNS, proxy and certificate.",
@@ -53725,6 +53718,13 @@
       "summary": "Machines"
     },
     {
+      "description": "What HQ finds wrong across the estate, with the evidence and a remedy.",
+      "kind": "nav",
+      "name": "hq.findings",
+      "parent": "hq.infrastructure",
+      "summary": "Findings"
+    },
+    {
       "description": "The playbooks HQ can run, and the scans of your repository you adopt them from.",
       "kind": "nav",
       "name": "hq.procedures",
@@ -53732,18 +53732,18 @@
       "summary": "Playbooks"
     },
     {
-      "description": "The credentials HQ reads each system through, and what each can see.",
-      "kind": "nav",
-      "name": "hq.connections",
-      "parent": "hq.infrastructure",
-      "summary": "Connections"
-    },
-    {
       "description": "The private network the machines share: its policy, grants and members.",
       "kind": "nav",
       "name": "hq.tailnet",
       "parent": "hq.infrastructure",
       "summary": "Tailnet"
+    },
+    {
+      "description": "The infrastructure as one graph: what depends on what, and the questions it answers.",
+      "kind": "nav",
+      "name": "hq.topology",
+      "parent": "hq.infrastructure",
+      "summary": "Map"
     },
     {
       "description": "Lookups of what the outside world holds, such as public DNS.",

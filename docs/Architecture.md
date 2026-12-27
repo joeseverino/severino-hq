@@ -1337,6 +1337,16 @@ changed through. The database derives each into an indexed `GeneratedField` of
 the same name (`ManagedResource.zone`, `ManagedResource.connection_ref`). So a
 filter or join reads a column that cannot differ from the spec.
 
+One declaration stands for one provider record. What makes it that record is
+declared once per type (`ProviderSpec.identity`) and written to
+`ManagedResource.identity` at every save, where a unique rule over type and
+identity refuses a second. It leaves out the connection unless a type's
+identity names it, since a declaration may name none. A save says which
+declaration already manages the record (`inventory.hold_apart`), one whose own
+change has not been read back included. Where a change at the provider makes
+two declarations one record, the sweep that reads it stops tracking the
+younger.
+
 A name that matches nothing is allowed, because a declaration may name what HQ
 only reads. The `names-nothing` finding
 (`hq/platform/application/findings/reference.py`) reports a record whose

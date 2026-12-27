@@ -18,8 +18,8 @@ from hq.platform.application.tone import Tone, Toned, TonedChoices
 from hq.platform.application.url_query import with_query
 from hq.platform.core.attribution import queued_chain
 from hq.platform.core.lapses import Lapse
-from hq.platform.core.rules import Rule, has_text, one_of, singleton
-from hq.platform.core.stored_json import StoredJSONField
+from hq.platform.core.rules import Rule, UniqueRule, has_text, one_of, singleton
+from hq.platform.core.stored_json import DerivedJSONField, StoredJSONField
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.provider_adapters.contracts import FAILURES
@@ -83,6 +83,8 @@ class ManagedResource(TimestampedModel):
     kind = models.CharField(max_length=64)
     # Read through its kind's provider, as every write holds it.
     spec = StoredJSONField(default=dict, load="hq.domains.control_plane.providers.stored_spec")
+    # What makes it that record and no other (``inventory.record_identity``); None where its kind says nothing does.
+    identity = DerivedJSONField(null=True, editable=False, load="hq.platform.application.inventory.declared_identity")
     enabled = models.BooleanField(default=True)
     desired_fingerprint = models.CharField(max_length=64, blank=True, default="", editable=False)
     generation = models.PositiveIntegerField(default=1, editable=False)
@@ -139,6 +141,11 @@ class ManagedResource(TimestampedModel):
                 name="resource_observed_no_later_than_declared",
                 violation_error_message="A resource is observed at a generation it has reached.",
                 field="observed_generation",
+            ),
+            UniqueRule(
+                fields=("kind", "identity"),
+                name="resource_one_per_provider_record",
+                violation_error_message="HQ already manages that record.",
             ),
         ]
 

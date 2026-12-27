@@ -580,7 +580,9 @@ def _named(operation: OperationRequest, names: Mapping[str, str], server: SiteSe
             for name, answer in writes.items()
             if answer
         ]
-    gone = ManagedResource.objects.filter(key=names["name"]) if names["name"] else ()
+    # A name's every record goes with it, the one of each family.
+    record = ManagedResource.objects.filter(key=names["name"]).first() if names["name"] else None
+    gone = ManagedResource.objects.filter(kind=NAME_KIND, spec__domain=record.spec["domain"]) if record else ()
     records += [(each, OperationRequest.Action.DELETE) for each in gone]
     return [
         queue_carried(record, action, asked=operation, once=f"name:{operation.pk}:{record.pk}", flow=flow)

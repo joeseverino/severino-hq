@@ -13,7 +13,7 @@ from django.conf import settings
 from django.core import checks
 from django.core.exceptions import ImproperlyConfigured
 
-lazy from hq.platform.application.domains import page_name
+lazy from hq.platform.application.domains import domain_navigation, page_name
 lazy from hq.platform.application.pages import listed_routes, unreached_pages
 lazy from hq.platform.core import sign_in_key
 
@@ -105,6 +105,6 @@ def every_listed_page_is_named(app_configs=None, **kwargs):
         checks.Error(
             f"The page {route!r} has no name to be listed by.", hint="Set page_title on its view.", id="hq.E121"
         )
-        for route in listed_routes()
+        for route in dict.fromkeys((*listed_routes(), *(item.under for item in domain_navigation() if item.under)))
         if not page_name(route)
     ]

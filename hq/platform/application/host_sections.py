@@ -134,10 +134,9 @@ NAVIGATION_GROUPS = {
     "Projects": "What gets made: the projects, their documentation and the repositories behind them.",
     "Web": "The public site and what it publishes, the messages it receives and how it is read.",
     "Business": "The company ledger: expenses, receipts, assets and the reports drawn from them.",
-    "Infrastructure": "What HQ expects of the live systems and keeps them to, and the machines, services and connections "
-    "they run on.",
-    "System": "HQ's own machinery: its runs, the events it is told of, its controller, its audit log, its agents, "
-    "this API and HQ itself.",
+    "Infrastructure": "What HQ expects of the live systems and keeps them to, and the machines and services they run on.",
+    "System": "HQ's own machinery: its connections and the controller that reads them, its runs, its audit log, its "
+    "agents, this API and HQ itself.",
 }
 
 HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
@@ -414,46 +413,24 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.findings",
         label="Findings",
         description="What HQ finds wrong across the estate, with the evidence and a remedy.",
-        navigation=(
-            # Checks, the rules every finding comes from, opens from the
-            # Findings page's own action rather than a nav entry of its own.
-            NavigationItem(
-                "control_plane:findings",
-                128,
-                "Infrastructure",
-            ),
-        ),
+        # Checks, the rules every finding comes from, opens from the Findings
+        # page's own action rather than an entry of its own.
+        navigation=(NavigationItem("control_plane:findings", 133, "Infrastructure"),),
     ),
     DomainDescriptor(
         id="hq.topology",
         label="Map",
         description="The infrastructure as one graph: what depends on what, and the questions it answers.",
-        # The relational map leads the Infrastructure group because it is the
-        # entry point that explains how every narrower workspace fits together.
-        navigation=(
-            NavigationItem(
-                "control_plane:topology",
-                129,
-                "Infrastructure",
-            ),
-        ),
+        navigation=(NavigationItem("control_plane:topology", 136, "Infrastructure", under="control_plane:machines"),),
         integration=PluginIntegration(resources=_provider("hq.platform.application.topology:resources")),
     ),
     DomainDescriptor(
         id="hq.services",
         label="Services",
         description="Every service by its name, and the state of its DNS, proxy and certificate.",
-        # Ahead of Resources deliberately. A resource is a declaration a
-        # controller reconciles; a service is the thing an operator was actually
-        # thinking of when they opened this group. The registry stays one click
-        # further in, where the answer is "which declaration is wrong".
-        navigation=(
-            NavigationItem(
-                "control_plane:services",
-                130,
-                "Infrastructure",
-            ),
-        ),
+        # First of its group: a service is the thing an operator was actually
+        # thinking of when they opened it.
+        navigation=(NavigationItem("control_plane:services", 130, "Infrastructure"),),
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.service_list:capabilities"),
             resources=_provider("hq.platform.application.service_list:resources"),
@@ -488,16 +465,12 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.infrastructure",
         label="Infrastructure",
         description="Every record HQ manages: what HQ expects of each and what is live.",
-        navigation=(
-            NavigationItem(
-                "control_plane:list",
-                131,
-                "Infrastructure",
-            ),
-        ),
+        navigation=(NavigationItem("control_plane:list", 137, "Infrastructure", under="search"),),
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.infrastructure_specs:capabilities"),
             resources=_provider("hq.platform.application.infrastructure_specs:resources"),
+            # The credentials a controller manages these records with.
+            connections=_provider("hq.platform.application.connections.reachable:connection_specs"),
             sequences=_provider("hq.platform.application.deploy_flow:sequences"),
         ),
         apps=("hq.domains.control_plane",),
@@ -507,16 +480,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.tools",
         label="Tools",
         description="Lookups of what the outside world holds, such as public DNS.",
-        # One entry, however many tools. Every other Infrastructure section
-        # reads something HQ holds; these read what the world holds, which is
-        # the question an operator has while looking at the rest.
-        navigation=(
-            NavigationItem(
-                "control_plane:tools",
-                133,
-                "Infrastructure",
-            ),
-        ),
+        navigation=(NavigationItem("control_plane:tools", 138, "Infrastructure", under="search"),),
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.lookup:capabilities"),
             connections=_provider("hq.domains.control_plane.dns_lookup:connection_specs"),
@@ -526,16 +490,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.machines",
         label="Machines",
         description="The machines the estate runs on, as the services and agents on them report them.",
-        # Between the things HQ manages and the credentials it manages them
-        # with, because that is what a machine is: the thing both halves are
-        # about.
-        navigation=(
-            NavigationItem(
-                "control_plane:machines",
-                132,
-                "Infrastructure",
-            ),
-        ),
+        navigation=(NavigationItem("control_plane:machines", 132, "Infrastructure"),),
         integration=PluginIntegration(
             resources=_provider("hq.platform.application.machines:resources"),
             sequences=_provider("hq.platform.application.restart_flow:sequences"),
@@ -546,15 +501,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.containers",
         label="Containers",
         description="The containers each machine runs, and whether each is current and safe.",
-        # Beside machines, because a container is what a machine is for; the
-        # question here is whether what runs on them is current and safe.
-        navigation=(
-            NavigationItem(
-                "control_plane:containers",
-                132,
-                "Infrastructure",
-            ),
-        ),
+        navigation=(NavigationItem("control_plane:containers", 131, "Infrastructure"),),
         integration=PluginIntegration(
             resources=_provider("hq.platform.application.containers.reads:resources"),
             sequences=_provider("hq.platform.application.app_update_flow:sequences"),
@@ -564,16 +511,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.tailnet",
         label="Tailnet",
         description="The private network the machines share: its policy, grants and members.",
-        # After machines, because it is about the network they are all on
-        # rather than about any one of them, and the answers it gives are
-        # only meaningful once you know which machine you are asking about.
-        navigation=(
-            NavigationItem(
-                "control_plane:tailnet",
-                133,
-                "Infrastructure",
-            ),
-        ),
+        navigation=(NavigationItem("control_plane:tailnet", 135, "Infrastructure", under="control_plane:machines"),),
         integration=PluginIntegration(resources=_provider("hq.platform.application.tailnet_context:resources")),
     ),
     DomainDescriptor(
@@ -583,26 +521,17 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         # It answers "what can HQ reach at all": the question underneath every
         # other page here, and the one asked least often, because the answer
         # only changes when a credential does.
-        navigation=(
-            NavigationItem(
-                "control_plane:connections",
-                133,
-                "Infrastructure",
-            ),
-        ),
+        navigation=(NavigationItem("control_plane:connections", HOST_ORDER_MACHINERY, "System"),),
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.connections.reachable:capabilities"),
             resources=_provider("hq.platform.application.connections.reachable:resources"),
-            connections=_provider("hq.platform.application.connections.reachable:connection_specs"),
         ),
     ),
     DomainDescriptor(
         id="hq.events",
         label="Events",
         description="What providers and HQ's host told HQ happened, and the readings each made due.",
-        # HQ's own machinery after Runs and before the controller: an event
-        # is a provider saying what the controller should read again.
-        navigation=(NavigationItem("control_plane:events", HOST_ORDER_MACHINERY - 2, "System"),),
+        navigation=(NavigationItem("control_plane:events", HOST_ORDER_MACHINERY + 5, "System", under="hq_self"),),
         integration=PluginIntegration(
             resources=_provider("hq.platform.application.inbound_reads:resources"),
             sequences=_provider("hq.platform.application.inbound_flow:sequences"),
@@ -613,14 +542,17 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="Controller",
         description="The controller on the server: whether it arrives, what it last read, and the changes waiting "
         "for it.",
-        navigation=(NavigationItem("control_plane:controller", HOST_ORDER_MACHINERY - 1, "System"),),
+        navigation=(
+            NavigationItem(
+                "control_plane:controller", HOST_ORDER_MACHINERY + 5, "System", under="control_plane:connections"
+            ),
+        ),
     ),
     DomainDescriptor(
         id="hq.jobs",
         label="Runs",
         description="Every piece of work HQ runs: its own jobs and each operation it queued.",
-        # First of HQ's own machinery: the work it does, of every kind.
-        navigation=(NavigationItem("jobs:list", HOST_ORDER_MACHINERY - 3, "System"),),
+        navigation=(NavigationItem("jobs:list", HOST_ORDER_MACHINERY + 2, "System"),),
         # A scan HQ asks for is listed with the rest of its runner's work,
         # and Adopt makes a scan result the adopted playbooks.
         integration=PluginIntegration(
@@ -637,7 +569,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="Playbooks",
         description="The playbooks HQ can run, and the scans of your repository you adopt them from.",
         # Beside the machines they run on: the work a playbook is, before it runs.
-        navigation=(NavigationItem("control_plane:playbooks", 132, "Infrastructure"),),
+        navigation=(NavigationItem("control_plane:playbooks", 134, "Infrastructure"),),
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.run_cancel:capability_specs"),
             resources=_provider("hq.platform.application.playbook_reads:resources"),
@@ -648,7 +580,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.audit",
         label="Audit",
         description="Every security-relevant change HQ made, who asked for it and when.",
-        navigation=(NavigationItem("core:audit_list", HOST_ORDER_MACHINERY, "System"),),
+        navigation=(NavigationItem("core:audit_list", HOST_ORDER_MACHINERY + 3, "System"),),
         integration=PluginIntegration(resources=_provider("hq.platform.application.audit_specs:resources")),
         mounts=(Mount("audit/", "hq.platform.core.urls"),),
     ),
@@ -684,8 +616,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.self",
         label="HQ",
         description="How HQ itself is doing, read as its own page shows it.",
-        # HQ itself, after what configures it: the page that says how it is doing.
-        navigation=(NavigationItem("hq_self", HOST_ORDER_MACHINERY + 3, "System"),),
+        navigation=(NavigationItem("hq_self", HOST_ORDER_MACHINERY + 1, "System"),),
         integration=PluginIntegration(resources=_provider("hq.platform.application.hq_context:resources")),
         mounts=(Mount("hq/releases/", "hq.platform.core.release_urls"),),
     ),
@@ -693,8 +624,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.errors",
         label="Errors",
         description="The unhandled errors of the requests HQ failed, each by the request id its error page printed.",
-        # Beside HQ itself: what went wrong while it served.
-        navigation=(NavigationItem("errors:list", HOST_ORDER_MACHINERY + 4, "System"),),
+        navigation=(NavigationItem("errors:list", HOST_ORDER_MACHINERY + 5, "System", under="hq_self"),),
         integration=PluginIntegration(resources=_provider("hq.platform.application.error_reads:resources")),
         mounts=(Mount("errors/", "hq.platform.core.error_log_urls"),),
     ),
@@ -702,14 +632,13 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.design",
         label="Design",
         description="Every shared part HQ draws its pages from, filled with example data.",
-        # Last of HQ's own machinery: the parts every page above is drawn from.
-        navigation=(NavigationItem("design", HOST_ORDER_MACHINERY + 5, "System"),),
+        navigation=(NavigationItem("design", HOST_ORDER_MACHINERY + 6, "System", under="hq_self"),),
     ),
     DomainDescriptor(
         id="hq.agents",
         label="Agents",
         description="What each agent may do, and the brakes on it.",
-        navigation=(NavigationItem("agent_policy", HOST_ORDER_MACHINERY + 1, "System"),),
+        navigation=(NavigationItem("agent_policy", HOST_ORDER_MACHINERY + 4, "System"),),
         integration=PluginIntegration(capabilities=_provider("hq.platform.application.agent_access:capabilities")),
     ),
     DomainDescriptor(
@@ -719,11 +648,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         "document, and the generic form of each command and read.",
         # Beside Agents: the machine API is what an agent's token reaches.
         navigation=(
-            NavigationItem(
-                "api_reference:reference",
-                HOST_ORDER_MACHINERY + 2,
-                "System",
-            ),
+            NavigationItem("api_reference:reference", HOST_ORDER_MACHINERY + 5, "System", under="agent_policy"),
         ),
         mounts=(Mount("api/docs/", "hq.platform.api.web_urls"),),
     ),

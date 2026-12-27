@@ -70,7 +70,11 @@ class AWriteAsksOffTheRequestThreadTests(_Estate):
             for index in range(3):
                 result = execute_capability(
                     "infrastructure.resource.create",
-                    {"key": f"example-rewrite-{index}", "kind": "adguard.rewrite", "spec": dict(REWRITE)},
+                    {
+                        "key": f"example-rewrite-{index}",
+                        "kind": "adguard.rewrite",
+                        "spec": {**REWRITE, "domain": f"app{index}.example.com"},
+                    },
                     principal=cli_principal(),
                 )
                 self.assertTrue(result["ok"], result)
