@@ -20,6 +20,7 @@ from .automation_runs import (
     PREVIEWED,
     capability_name,
     manifest_of,
+    resource_key,
     run_title,
 )
 from .contracts import Effect
@@ -39,12 +40,12 @@ lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
 lazy from .history import asked_by
-lazy from .host_recap import Changes, NotTold, changed_on
+lazy from .host_recap import RECAP, Changes, NotTold, changed_on, hosts_said
 lazy from .json_schemas import json_schema
 lazy from .moments import Span, when
 lazy from .page_body import Section, listed
 lazy from .payload_words import changed_words, field_words
-lazy from .playbook_reach import reachable
+lazy from .playbook_reach import known_machines, reachable
 lazy from .routes import reverse
 lazy from .run_readings import wording
 lazy from .service_context import machines_cell, recent_work
@@ -141,15 +142,33 @@ def _held_runs(manifest: AdoptedProcedure, principal: Principal) -> Section | No
     return Section("Needs approval", listed(("Machines", "Status", "Requested", "By"), records))
 
 
+def machines_set_up(playbook: AdoptedProcedure) -> tuple[str, ...]:
+    """The machines ``playbook`` acts on: those the recap of its latest run
+    that succeeded tells of, which a run on one machine may play others
+    from, else those it can be asked on."""
+
+    if RECAP in playbook.readings:
+        ran = OperationRequest.objects.filter(
+            resource__key=resource_key(playbook.id),
+            action=OperationRequest.Action.RUN,
+            state=OperationRequest.State.SUCCEEDED,
+        ).order_by("-created_at")
+        if (last := ran.first()) and (played := known_machines(hosts_said(last))):
+            return played
+    return reachable(playbook)
+
+
 def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
     """What a procedure's command page says of it to ``principal``: what its
     adopted catalog declares, its runs waiting for approval, and how its
     latest runs went, with their evidence where they may read Runs. Its
     inputs are the form's own fields."""
 
+    asked, acts = reachable(manifest), machines_set_up(manifest)
     facts = (
         # The machines a run of it can be asked on now.
-        Fact("Runs on", Listed(*(entity_link("machine", host) for host in reachable(manifest)))),
+        Fact("Runs on", Listed(*(entity_link("machine", host) for host in asked))),
+        Fact("Sets up", Listed(*(entity_link("machine", host) for host in acts)) if set(acts) - {*asked} else None),
         *(Fact(field_words(name), in_line(said)) for name, said in terms(manifest).items()),
         Fact("Previews", "Every new commit" if manifest.previews_head else None),
         Fact("Adopted commit", short_commit(manifest.revision)),

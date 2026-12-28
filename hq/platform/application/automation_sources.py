@@ -48,8 +48,7 @@ lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .moments import today
 lazy from .pages import told_now
-lazy from .playbook_about import terms
-lazy from .playbook_reach import reachable
+lazy from .playbook_about import machines_set_up, terms
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
@@ -498,7 +497,7 @@ def playbook_table(
     columns = (
         Column("Playbook"),
         Column("Effect", drop=3),
-        Column("Runs on", drop=1),
+        Column("Machines", drop=1),
         Column("Access", drop=2),
         *((Column("Status", kind="status"),) if deciding else ()),
     )
@@ -553,7 +552,7 @@ def _row(
         (
             Cell(procedure.title, url, lines=(*refused, *waits)),
             Cell(said["effect"]),
-            machines_cell(reachable(procedure)),
+            machines_cell(machines_set_up(procedure)),
             Cell(said["access"]),
             state,
         ),

@@ -12,8 +12,8 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.domains.jobs.models import LIVE, JobState
-from hq.platform.application.automation_adoption import catch_up, judged
-from hq.platform.application.automation_sources import SOURCE_KEY, entry_url
+from hq.platform.application.automation_adoption import catch_up, judged, operation_registry
+from hq.platform.application.automation_sources import SOURCE_KEY, entry_url, playbook_table
 from hq.platform.application.cadence import AUTOMATION_WORK
 from hq.platform.application.markup_testing import select, with_class
 from hq.platform.application.plugin_testing import form_keyed
@@ -21,9 +21,11 @@ from hq.platform.application.resource_capabilities import Offered, resource_capa
 from hq.platform.application.role_choices import Role
 from hq.platform.application.roles import assign
 from hq.platform.application.run_evidence import STOPPED_REPORTING
+from hq.platform.application.security import web_principal
 from hq.platform.application.work_runs import run_rows, run_seen_state, standing_of
 from hq.platform.core import revisions, seeds
 from hq.platform.core.example_estate import automation
+from hq.platform.core.example_estate.names import EDGE, MACHINE
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog, UpstreamReading
 from hq.platform.core.testing import operator
@@ -62,6 +64,15 @@ class PlaybooksPageTests(TestCase):
         response = self.client.get(url or reverse("control_plane:playbooks"))
         self.assertEqual(response.status_code, 200)
         return response.content.decode()
+
+    def test_a_playbook_names_the_machines_its_last_run_set_up(self):
+        automation.heads_in_sync(web_principal(self.owner))
+        catch_up()
+        table = playbook_table((operation_registry()[automation.HOST_APPLY],), None, web_principal(self.owner))
+        machines = str(table.rows[0].cells[2])
+        self.assertIn(MACHINE, machines)
+        self.assertIn(EDGE, machines)
+        self.assertNotIn("localhost", machines)
 
     def decide(self, verb: str, proposal: SourceProposal, **sent: str):
         return self.client.post(

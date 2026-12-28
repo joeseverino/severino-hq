@@ -1522,7 +1522,13 @@ HOST_IN_SYNC = Ended(
         (HOST_TASK, "ok", ""),
         ("State what host.yml said for HQ", "ok", ""),
     ),
-    readings={"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]},
+    # Run on the server, it sets up the edge machine too.
+    readings={
+        "host.recap": [
+            {"host": host, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}
+            for host in (MACHINE, EDGE, "localhost")
+        ]
+    },
 )
 # What the host playbook names as what changes on the machine (``host_recap.NamedChange``).
 HOST_NAMED = [
