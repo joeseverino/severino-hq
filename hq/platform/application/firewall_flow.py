@@ -197,7 +197,7 @@ FIREWALL = SequenceSpec(
         "agent-asked": Example("firewall-agent-asked", _KEY, APPROVAL, IDLE, APPROVAL, row="approve"),
         "agent-done": Example("firewall-agent-done", _KEY, row="yours"),
         "rejected": Example("firewall-rejected", _KEY, APPROVE, FAILED),
-        "undone": Example("firewall-undone", _KEY, says="Undone in git"),
+        "undone": Example("firewall-undone", _KEY, row="yours", says="Undone in git"),
         # Each waits for the one reason it is named by, the first for a recap that does not say what else changed.
         **{
             at: Example(f"firewall-{at}", _KEY, APPROVE, IDLE, APPROVE, says=why)
