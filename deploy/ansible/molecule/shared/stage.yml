@@ -74,11 +74,7 @@
     mode: "0644"
 
 # A host that never ran HQ has the address alone, as an install leaves it. The
-# host of an earlier release has what an operator wrote for that one, and the
-# address once this release is staged, as a deploy of it asks for. The release
-# production ran before `address` reads one from signer.origin alone, which
-# promises a TPM this machine has not, so its file names none. The condition
-# goes once production's release reads `address`.
+# host of an earlier release has what an operator wrote for that one.
 - name: Write host.json
   ansible.builtin.copy:
     content: |
@@ -86,9 +82,7 @@
       {"address": "https://hq.example.com"}
       {% else %}
       {
-      {% if hq_under_test | default(false) %}
        "address": "https://hq.example.com",
-      {% endif %}
        "vault": "Example Vault", "env_item": "example env",
        "connect": {"unit": "drill-connect.service", "url": "http://127.0.0.1:880", "credential": "op_connect_example"},
        "runner": {"unit": "actions.runner.example.service", "user": "nobody"},
