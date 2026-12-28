@@ -115,28 +115,61 @@ func askedSite(said *runtime.CaddySite) *edge.Site {
 	return &edge.Site{Name: said.Name, Snippet: said.Snippet, Upstream: said.Upstream, Note: said.Note}
 }
 
-// withSite is text with now's lines in place of was's, last where it held
-// none and gone where now is nil, and every other line as it was. A comment
-// left directly above another site would become that site's note, so an empty
-// line keeps it apart.
+// withSite is text with now's lines in place of was's, and every other line as
+// it was. A new name goes before the first that sorts after it, an empty line
+// apart, and one that goes takes its empty line along. A comment left directly
+// above another site would become that site's note, so an empty line keeps it
+// apart.
 func withSite(text string, was, now *edge.Site) string {
-	var before, after []string
+	var lines []string
 	if text != "" {
-		before = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+		lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	}
+	empty := func(at int) bool { return at < 0 || at >= len(lines) || lines[at] == "" }
+	at := -1
 	if was != nil {
-		before, after = before[:was.Line-len(was.Lines())], before[was.Line:]
+		at = was.Line - len(was.Lines())
+		lines = slices.Delete(lines, at, was.Line)
+		if now == nil || now.Name != was.Name {
+			if len(lines) > 0 && empty(at-1) && empty(at) {
+				lines = slices.Delete(lines, max(at-1, 0), max(at, 1))
+				at = max(at-1, 0)
+			}
+			lines = apart(lines, at)
+			at = -1
+		}
 	}
 	if now != nil {
-		after = slices.Concat(now.Lines(), after)
+		put := now.Lines()
+		if at < 0 {
+			at = len(lines)
+			// What is left reads as it did whole.
+			others, _ := edge.ReadSites([]byte(strings.Join(lines, "\n")))
+			if next := slices.IndexFunc(others, func(site edge.Site) bool { return site.Name > now.Name }); next >= 0 {
+				at = others[next].Line - len(others[next].Lines())
+			}
+			if !empty(at) {
+				put = append(put, "")
+			}
+			if !empty(at - 1) {
+				put = slices.Insert(put, 0, "")
+			}
+		}
+		lines = apart(slices.Insert(lines, at, put...), at)
 	}
-	if len(before) > 0 && len(after) > 0 && strings.HasPrefix(before[len(before)-1], "#") && strings.HasPrefix(after[0], "import ") {
-		after = slices.Insert(after, 0, "")
-	}
-	if len(before)+len(after) == 0 {
+	if len(lines) == 0 {
 		return ""
 	}
-	return strings.Join(slices.Concat(before, after), "\n") + "\n"
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// apart is lines with an empty one before at, where a comment ends there and a
+// site begins.
+func apart(lines []string, at int) []string {
+	if at > 0 && at < len(lines) && strings.HasPrefix(lines[at-1], "#") && strings.HasPrefix(lines[at], "import ") {
+		return slices.Insert(lines, at, "")
+	}
+	return lines
 }
 
 // publishing is one publish as it goes.

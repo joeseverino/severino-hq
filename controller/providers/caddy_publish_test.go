@@ -320,9 +320,9 @@ func TestAPublishAskedAgainGoesOnFromWhatItDid(t *testing.T) {
 		was, now      *runtime.CaddySite
 		before, after string
 	}{
-		"put":    {nil, album("2342"), notesLine, notesLine + albumLine},
-		"remove": {album("2342"), nil, notesLine + albumLine, notesLine},
-		"rename": {album("2342"), pictures, notesLine + albumLine, notesLine + "import app pictures.example.com 2342\n"},
+		"put":    {nil, album("2342"), notesLine, notesLine + "\n" + albumLine},
+		"remove": {album("2342"), nil, notesLine + "\n" + albumLine, notesLine},
+		"rename": {album("2342"), pictures, notesLine + "\n" + albumLine, notesLine + "\nimport app pictures.example.com 2342\n"},
 	} {
 		for i := range 4 {
 			refused, stopped := i%2 == 1, i > 1
@@ -374,10 +374,10 @@ func TestAPublishAskedAgainGoesOnFromWhatItDid(t *testing.T) {
 func TestAPublishUndoesNoOthersChange(t *testing.T) {
 	t.Parallel()
 	g := newRepository(t, notesLine)
-	g.pushes("edge", notesLine+albumLine)
+	g.pushes("edge", notesLine+"\n"+albumLine)
 	g.pulls = []*pull{{title: "Add the album", merged: g.main, number: 1}}
 	g.refuses = func(string) (string, string) { return edge.SitesRefused, "no answer" }
-	if status, err := g.publishes(nil, album("2342")); err == nil || status.Merged != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+albumLine {
+	if status, err := g.publishes(nil, album("2342")); err == nil || status.Merged != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine {
 		t.Errorf("told %+v, git holds %q: %v", status, g.commits[g.main]["edge"], err)
 	}
 }
@@ -388,7 +388,7 @@ func TestAPublishKeepsWhatMovedUnderIt(t *testing.T) {
 	g := newRepository(t, notesLine)
 	added := "import app board.example.com 8070\n"
 	g.merging = func() { g.pushes("edge", notesLine+added) }
-	if _, err := g.publishes(nil, album("2342")); err != nil || g.commits[g.main]["edge"] != notesLine+added+albumLine {
+	if _, err := g.publishes(nil, album("2342")); err != nil || g.commits[g.main]["edge"] != notesLine+added+"\n"+albumLine {
 		t.Errorf("git holds %q: %v", g.commits[g.main]["edge"], err)
 	}
 }
@@ -399,7 +399,7 @@ func TestAMergeNobodyAnsweredForIsAskedAbout(t *testing.T) {
 	t.Parallel()
 	g := newRepository(t, notesLine)
 	g.merging = func() { g.lost, g.silent = 0, 1 }
-	if status, err := g.publishes(nil, album("2342")); err != nil || status.Merged == nil || g.commits[g.main]["edge"] != notesLine+albumLine {
+	if status, err := g.publishes(nil, album("2342")); err != nil || status.Merged == nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine {
 		t.Errorf("told %+v, git holds %q: %v", status, g.commits[g.main]["edge"], err)
 	}
 }
@@ -436,7 +436,7 @@ func TestAPublishThatWaitsHasNotFailed(t *testing.T) {
 	g := newRepository(t, notesLine)
 	g.refuses = func(string) (string, string) { return edge.SitesWait, "" }
 	status, err := g.publishes(nil, album("2342"))
-	if err != nil || status.WaitsFor != caddyfileBlob || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+albumLine ||
+	if err != nil || status.WaitsFor != caddyfileBlob || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine ||
 		*status.Changes.Was != (runtime.CaddyFiles{Caddyfile: "as it was", Sites: notesLine}) || status.Changes.Now.Caddyfile != "import sites.caddy" {
 		t.Errorf("waiting: %v, told %+v, git holds %q", err, status, g.commits[g.main]["edge"])
 	}
@@ -452,7 +452,7 @@ func TestAPublishThatWaitsHasNotFailed(t *testing.T) {
 	// Approved by what it said it waits for, it serves that, though another commit came between.
 	g.pushes("other", notesLine)
 	g.approved = caddyfileBlob
-	if status, err = g.publishes(nil, nil); err != nil || status.Applied == nil || status.WaitsFor != "" || g.serving != notesLine+albumLine {
+	if status, err = g.publishes(nil, nil); err != nil || status.Applied == nil || status.WaitsFor != "" || g.serving != notesLine+"\n"+albumLine {
 		t.Errorf("approved: %v, told %+v, serves %q", err, status, g.serving)
 	}
 }
@@ -469,7 +469,7 @@ func TestAChangeNobodyRuledOnStaysInGit(t *testing.T) {
 		g.folder = c.folder
 		g.refuses = func(string) (string, string) { return c.outcome, "Caddy is not running" }
 		status, err := g.publishes(nil, album("2342"))
-		if err == nil || !strings.Contains(err.Error(), c.says) || status.Merged == nil || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+albumLine {
+		if err == nil || !strings.Contains(err.Error(), c.says) || status.Merged == nil || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine {
 			t.Errorf("%s: %v, told %+v, git holds %q", name, err, status, g.commits[g.main]["edge"])
 		}
 	}
@@ -525,6 +525,10 @@ func TestOnlyTheSiteAskedForChanges(t *testing.T) {
 		"moved, its note with it":    {notesLine + "# Old\nimport app photos.example.com 1111\n" + wikiLine, &noted, notesLine + "# Album\n" + albumLine + wikiLine},
 		"gone, its note with it":     {"# Apart\n# Album\n" + albumLine + notesLine, nil, "# Apart\n\n" + notesLine},
 		"gone, the last one":         {albumLine, nil, ""},
+		"new, in its place by name":  {"# About\n\n" + notesLine + "\n# Wiki\n" + wikiLine, &noted, "# About\n\n" + notesLine + "\n# Album\n" + albumLine + "\n# Wiki\n" + wikiLine},
+		"new, before the first":      {"# About\n\n# Wiki\n" + wikiLine, &noted, "# About\n\n# Album\n" + albumLine + "\n# Wiki\n" + wikiLine},
+		"gone, its empty line too":   {notesLine + "\n# Album\n" + albumLine + "\n" + wikiLine, nil, notesLine + "\n" + wikiLine},
+		"gone, from the end":         {notesLine + "\n# Album\n" + albumLine, nil, notesLine},
 	} {
 		sites, err := edge.ReadSites([]byte(c.text))
 		if got := withSite(c.text, siteNamed(sites, noted.Name), c.put); err != nil || got != c.want {
