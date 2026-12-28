@@ -55,11 +55,11 @@ from .security import Capability, Principal
 from .sequences import HeldBack, one_at_a_time
 from .site_servers import (
     GIT_HOSTS,
-    HOME,
     LETS_IN,
     NAME_KIND,
     NOWHERE,
     PLAIN,
+    PRIVATE_CA,
     ROUTE_KIND,
     SERVED,
     Behind,
@@ -177,7 +177,7 @@ class PublishCommand:
         Field(max_length=40, pattern=SNIPPET, title="Access"),
         Describe(
             api="The snippet of the server's Caddyfile that serves it: `app` allows anyone on the network, and "
-            "`signed_in`, where the server has it, requires sign-in. `home` is `app` for a name no managed "
+            "`sso`, where the server has it, requires sign-in. `private_ca` is `app` for a name no managed "
             "certificate covers, and HQ picks between the two. Null keeps the current access, or allows anyone "
             "for a new name. Any other snippet belongs to the site that has it.",
         ),
@@ -408,7 +408,7 @@ def _snippet(asked: str, name: str, server: SiteServer, was: CaddySite | None, b
         )
     if was is not None and was["name"] == name and was["snippet"] in lets_in:
         return was["snippet"]
-    fits = PLAIN if managed(name) else HOME
+    fits = PLAIN if managed(name) else PRIVATE_CA
     return fits if fits in lets_in else lets_in[0]
 
 

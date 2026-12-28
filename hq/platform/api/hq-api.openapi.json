@@ -34705,7 +34705,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The snippet of the server's Caddyfile that serves it: `app` allows anyone on the network, and `signed_in`, where the server has it, requires sign-in. `home` is `app` for a name no managed certificate covers, and HQ picks between the two. Null keeps the current access, or allows anyone for a new name. Any other snippet belongs to the site that has it.",
+                "description": "The snippet of the server's Caddyfile that serves it: `app` allows anyone on the network, and `sso`, where the server has it, requires sign-in. `private_ca` is `app` for a name no managed certificate covers, and HQ picks between the two. Null keeps the current access, or allows anyone for a new name. Any other snippet belongs to the site that has it.",
                 "title": "Access"
               },
               "undoes": {

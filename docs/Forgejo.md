@@ -58,7 +58,7 @@ With a certificate of your own, name it there and in the new `Caddyfile`.
 
 Sign in at `https://git.example.com` as `operator`. Then add every other site your
 Caddy serves, HQ first, to the new `Caddyfile` with a pull request, a line each:
-`import home hq.example.com 8000`. Once connected, the server runs that file in
+`import private_ca hq.example.com 8000`. Once connected, the server runs that file in
 place of its own.
 
 ## 3. Connect it in HQ

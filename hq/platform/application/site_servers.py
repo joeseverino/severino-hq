@@ -62,12 +62,12 @@ lazy from .service_declarations import declared_names
 ROUTE_KIND = CADDY_ROUTE_KIND
 NAME_KIND = REWRITE.kind
 # The snippets that forward a site as it is: with the certificate HQ installs, and
-# with one of the home's own for that name alone.
-PLAIN, HOME = "app", "home"
+# with one from a private authority, which the server keeps.
+PLAIN, PRIVATE_CA = "app", "private_ca"
 _ANYONE = "Anyone on the network"
 # Who each snippet any site may use lets in, the first the one to prefer. Any
 # other is made for the sites whose lines have it, and is offered to no more.
-LETS_IN = {PLAIN: _ANYONE, HOME: _ANYONE, "signed_in": "Signed-in users"}
+LETS_IN = {PLAIN: _ANYONE, PRIVATE_CA: _ANYONE, "sso": "Signed-in users"}
 START = ACTION_CAPABILITY[OperationRequest.Action.START]
 # The container a receiver manages (``caddyContainer`` in ``controller/edge``).
 CADDY = "caddy"

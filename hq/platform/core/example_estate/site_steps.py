@@ -42,7 +42,7 @@ SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 # Where the site's name was moved to, an address of no machine of the estate's.
 MOVED_TO = "198.51.100.77"
 _NUMBER = 71
-_SNIPPET, _NOTE = "signed_in", "The uptime page, once signed in"
+_SNIPPET, _NOTE = "sso", "The uptime page, once signed in"
 _UPSTREAM = str(EDGE_PORT)
 MERGED = hexed("site-merged", SITE, length=40)
 # The Caddyfile that waits, by its git blob.
@@ -66,7 +66,7 @@ _SERVES = """{
 \t}
 }
 
-(signed_in) {
+(sso) {
 \t{args[0]} {
 \t\tforward_auth auth:9091 {
 \t\t\turi /api/authz/forward-auth

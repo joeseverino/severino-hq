@@ -505,8 +505,8 @@ func (s *server) cutOff(caddyfile, sites string) {
 func TestASiteImportsWhatTakesItsNameAndPort(t *testing.T) {
 	t.Parallel()
 	const site = " {\n\t{args[0]} {\n\t\treverse_proxy 127.0.0.1:{args[1]}\n\t}\n}\n"
-	caddyfile := "{\n\tadmin off\n}\n(tailnet) {\n\trespond 403\n}\n(app)" + site + "(signed_in)" + site + "(Odd)" + site + "\nimport sites.caddy\n(home)" + site + "import home a.example.com 1\n"
-	if found := Snippets(caddyfile); !slices.Equal(found, []string{"app", "signed_in"}) {
+	caddyfile := "{\n\tadmin off\n}\n(tailnet) {\n\trespond 403\n}\n(app)" + site + "(sso)" + site + "(Odd)" + site + "\nimport sites.caddy\n(private_ca)" + site + "import private_ca a.example.com 1\n"
+	if found := Snippets(caddyfile); !slices.Equal(found, []string{"app", "sso"}) {
 		t.Errorf("offers %v", found)
 	}
 	if found := Snippets(strings.ReplaceAll(caddyfile, "import sites.caddy", "")); len(found) != 0 {
@@ -676,8 +676,8 @@ func TestALineOfSitesIsASiteACommentOrNothing(t *testing.T) {
 			t.Errorf("%q reads as %v (%v)", line, sites, err)
 		}
 	}
-	sites, err := ReadSites([]byte("#\n# Kept for photos: see \"notes\" [1] \\\n\n" + photos + "#  Asks first\nimport signed_in a-1.b.example.com 80\nimport home homelab 8081"))
-	if want := []Site{{"photos.example.com", "app", "2342", "", 4}, {"a-1.b.example.com", "signed_in", "80", "Asks first", 6}, {"homelab", "home", "8081", "", 7}}; err != nil || !slices.Equal(sites, want) {
+	sites, err := ReadSites([]byte("#\n# Kept for photos: see \"notes\" [1] \\\n\n" + photos + "#  Asks first\nimport sso a-1.b.example.com 80\nimport private_ca homelab 8081"))
+	if want := []Site{{"photos.example.com", "app", "2342", "", 4}, {"a-1.b.example.com", "sso", "80", "Asks first", 6}, {"homelab", "private_ca", "8081", "", 7}}; err != nil || !slices.Equal(sites, want) {
 		t.Errorf("reads %v (%v), want %v", sites, err, want)
 	}
 }

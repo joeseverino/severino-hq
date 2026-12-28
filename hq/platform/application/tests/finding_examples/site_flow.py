@@ -36,7 +36,7 @@ def site_server(
     Project.objects.create(name="Example", slug="example", repository_url=url, dependency_updates=True)
     managing_everything()
     connection("ssh", EDGE, manages=True, endpoint=EDGE)
-    held = {"server": EDGE, "files": _HELD, "snippets": ["app", "signed_in"], "sites": [], "fault": None, **folder}
+    held = {"server": EDGE, "files": _HELD, "snippets": ["app", "sso"], "sites": [], "fault": None, **folder}
     record = {"connection_ref": "github", "repository": repository, "url": url, "default_branch": "main"}
     store(kind, {**record, "caddy_folders": [held]})
     store(SERVER_KIND, {"connection_ref": EDGE, "running": True, "installed": holds, "outdated": "", **says})

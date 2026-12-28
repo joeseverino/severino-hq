@@ -192,10 +192,10 @@ CADDY_FOLDERS: tuple[dict[str, Any], ...] = tuple(
     {
         "server": server,
         "files": {name: hexed(name, server, length=40) for name in ("caddyfile", "sites")},
-        "snippets": ["app", "signed_in", *own],
+        "snippets": ["app", "sso", *own],
         "certificates": {
-            each: "/etc/caddy/certs/{args[0]}.pem" if each == "home" else "/etc/caddy/certs/fullchain.pem"
-            for each in ("app", "signed_in", *own)
+            each: "/etc/caddy/certs/{args[0]}.pem" if each == "private_ca" else "/etc/caddy/certs/fullchain.pem"
+            for each in ("app", "sso", *own)
         },
         "sites": [{"name": name, "snippet": by, "upstream": str(port), "note": ""} for by, name, port in served],
         "fault": None,
@@ -203,10 +203,10 @@ CADDY_FOLDERS: tuple[dict[str, Any], ...] = tuple(
     for server, own, served in (
         (
             MACHINE,
-            ("home", "hq"),
+            ("private_ca", "hq"),
             [
                 *(("hq" if name == HQ else "app", name, port) for name, _container, port, _image in SERVICES),
-                ("home", HOME_NAME, HOME_PORT),
+                ("private_ca", HOME_NAME, HOME_PORT),
             ],
         ),
         (EDGE, (), [("app", EDGE_NAME, EDGE_PORT)]),

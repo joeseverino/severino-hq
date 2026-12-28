@@ -49,7 +49,8 @@ from ..site_publish import (
     planned,
     waits_on,
 )
-from ..site_servers import HOME, SERVED, Behind, Reason, SiteServer, leads_to, resolves, site_servers
+from ..site_servers import PRIVATE_CA, SERVED, Behind, Reason, SiteServer, leads_to, resolves, site_servers
+from ..whereabouts import holder
 from ..work_runs import call_work
 from ..workflow_pages import workflow_page
 
@@ -190,11 +191,11 @@ class SitePublishTests(TestCase):
 
         with self.sites.holding("site-done"):
             self.assertEqual(snippet("new.example.com"), "app")
-            self.assertEqual(snippet("new.example.com", snippet="home"), "app")
-            self.assertEqual(snippet("attic"), "home")
-            self.assertEqual(snippet("attic", renames=HOME_NAME), "home")
+            self.assertEqual(snippet("new.example.com", snippet="private_ca"), "app")
+            self.assertEqual(snippet("attic"), "private_ca")
+            self.assertEqual(snippet("attic", renames=HOME_NAME), "private_ca")
             self.assertEqual(snippet("attic.example.com", renames=HOME_NAME), "app")
-            self.assertEqual(snippet("attic", snippet="signed_in"), "signed_in")
+            self.assertEqual(snippet("attic", snippet="sso"), "sso")
             self.assertEqual(snippet(HQ), "hq")
             with self.assertRaises(HostRefusal):
                 snippet("new.example.com", snippet="hq")
@@ -204,8 +205,8 @@ class SitePublishTests(TestCase):
             for name, says in ((HOME_NAME, 0), ("new.example.com", 0), ("attic", 1), ("attic.example.org", 1)):
                 with self.subTest(name=name):
                     self.assertEqual(len(planned(PublishCommand(name, "9000", MACHINE)).warnings), says)
-            # Its own `home` asks for no certificate file.
-            self.swept(snippets=["home"])
+            # Its own `private_ca` asks for no certificate file.
+            self.swept(snippets=["private_ca"])
             self.assertEqual(planned(PublishCommand("attic", "9000", EDGE)).warnings, ())
 
     def test_hqs_own_name_and_its_sign_ins_are_never_given_up(self):
@@ -254,9 +255,16 @@ class SitePublishTests(TestCase):
     def test_a_server_whose_sites_all_have_certificates_of_their_own_is_published_to(self):
         """What the form holds and does not ask is an answer it takes."""
 
-        with self.sites.holding("site-done"), mock.patch.object(SiteServer, "offered", (HOME,)):
+        with self.sites.holding("site-done"), mock.patch.object(SiteServer, "offered", (PRIVATE_CA,)):
             held = SiteForm.holding("new.example.com", {"server": MACHINE, "app": OTHER, "upstream": "9000"})
             self.assertEqual(SiteForm(held, initial=held).errors, {})
+
+    def test_a_new_site_said_nothing_of_is_noted_as_its_app(self):
+        with self.sites.holding("site-done"):
+            app = next(each for each, _words in SiteForm().fields["app"].choices if each not in ("", OTHER))
+            for held, note in (({}, holder(*app.split(" "))), ({"note": "Kept"}, "Kept"), ({"renames": HOME_NAME}, "")):
+                form = SiteForm(SiteForm.holding("new.example.com", {"app": app, **held}))
+                self.assertEqual((form.errors, form.sends["note"]), ({}, note))
 
     def test_a_refusal_of_a_field_the_form_hides_is_said(self):
         with self.sites.holding("site-done") as owner:
@@ -275,7 +283,7 @@ class SitePublishTests(TestCase):
     def test_a_change_keeps_what_it_leaves_out(self):
         with self.sites.holding("site-done"):
             left = planned(PublishCommand(site_steps.SITE, "9000")).now
-            self.assertEqual((left["snippet"], bool(left["note"]), left["upstream"]), ("signed_in", True, "9000"))
+            self.assertEqual((left["snippet"], bool(left["note"]), left["upstream"]), ("sso", True, "9000"))
             self.assertEqual(planned(PublishCommand(site_steps.SITE, "9000", note="")).now["note"], "")
 
     def test_a_change_of_nothing_is_not_sent(self):
@@ -501,7 +509,9 @@ class SitePublishTests(TestCase):
             self.assertEqual(details["looked_for"], ["reverse-proxy/example-box"])
             self.assertIn(f"reverse-proxy/{EDGE}", details["found"])
             sign_in(self.client, owner)
-            self.assertContains(self.client.get(reverse("control_plane:services"), secure=True), "No folder in reverse-proxy")
+            self.assertContains(
+                self.client.get(reverse("control_plane:services"), secure=True), "No folder in reverse-proxy"
+            )
 
     def test_a_name_another_text_serves_is_refused_naming_where_it_is_changed(self):
         with self.sites.holding("site-done"):

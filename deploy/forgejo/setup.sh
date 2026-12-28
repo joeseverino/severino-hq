@@ -117,8 +117,8 @@ if exists "/repos/$repo/branches/main"; then
 else
     caddyfile=$(base64 -w0 <<CADDY
 # A site any device that reaches this server may open. sites.caddy has a line
-# for each: import home, its name, and the port it listens on here.
-(home) {
+# for each: import private_ca, its name, and the port it listens on here.
+(private_ca) {
 	{args[0]} {
 		tls internal
 		reverse_proxy 127.0.0.1:{args[1]}
@@ -128,7 +128,7 @@ else
 import sites.caddy
 
 # This server reads these files from here, so HQ never removes it.
-import home $host 3000
+import private_ca $host 3000
 CADDY
     )
     call POST "/repos/$repo/contents" "{\"branch\":\"main\",\"message\":\"Add $server\",\"files\":[

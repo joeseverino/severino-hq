@@ -1289,11 +1289,11 @@ HQ knows three snippets by name, those any site may use:
 | Snippet | Who can open it | Its certificate |
 | --- | --- | --- |
 | `app` | anyone who can reach it | the pair HQ installs |
-| `home` | anyone who can reach it | one of the name's own, which the server keeps |
-| `signed_in` | only people who sign in | the pair HQ installs |
+| `private_ca` | anyone who can reach it | one from a private authority, which the server keeps |
+| `sso` | only people who sign in | the pair HQ installs |
 
 For a new name HQ picks `app` where a certificate it manages covers the name,
-else `home` where the server has it. Any other snippet is made for the sites
+else `private_ca` where the server has it. Any other snippet is made for the sites
 whose lines have it, by hand first: it takes the same two arguments, its site
 keeps it through every change, and no other site is offered it.
 

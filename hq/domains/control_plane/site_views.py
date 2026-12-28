@@ -121,7 +121,11 @@ class SiteForm(forms.Form):
             name: said for name in _ASKED if (said := self.cleaned_data[name]) or name not in ("upstream", "snippet")
         }
         server, _, upstream = self.cleaned_data["app"].partition(" ")
-        return said if server == OTHER else said | {"server": server, "upstream": upstream}
+        if server == OTHER:
+            return said
+        # A new site is noted as its app where nothing else is said, so each in the file says what it is.
+        note = said["note"] if said["renames"] or said["note"] else holder(server, upstream)
+        return said | {"server": server, "upstream": upstream, "note": note}
 
 
 class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):

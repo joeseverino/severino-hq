@@ -24,7 +24,7 @@ const (
 	notesLine = "import app notes.example.com 8080\n"
 	wikiLine  = "import app wiki.example.com 8090\n"
 	// signedInLine is albumLine once somebody asked for sign-in there.
-	signedInLine = "import signed_in photos.example.com 2342\n"
+	signedInLine = "import sso photos.example.com 2342\n"
 	// caddyfileBlob is what a server says an approval must name.
 	caddyfileBlob = "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
 )
@@ -581,7 +581,7 @@ func TestASnippetIsReadForTheCertificateFileItAsksFor(t *testing.T) {
 		import site
 	}
 }
-(home) {
+(private_ca) {
 	{args[0]} {
 		tls /certs/{args[0]}.pem {args[1]}.pem
 	}
@@ -601,8 +601,8 @@ func TestASnippetIsReadForTheCertificateFileItAsksFor(t *testing.T) {
 elsewhere.example.com {
 	tls /certs/other.pem /certs/other.pem
 }
-`, []string{"app", "home", "internal", "issued"})
-	if want := map[string]string{"app": "/certs/fullchain.pem", "home": "/certs/{args[0]}.pem"}; !maps.Equal(found, want) {
+`, []string{"app", "private_ca", "internal", "issued"})
+	if want := map[string]string{"app": "/certs/fullchain.pem", "private_ca": "/certs/{args[0]}.pem"}; !maps.Equal(found, want) {
 		t.Errorf("reads %v, not %v", found, want)
 	}
 }
