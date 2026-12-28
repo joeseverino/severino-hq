@@ -68,11 +68,12 @@ lazy from .approval_review import asked, ends
 lazy from .automation_runs import CHECK
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
+lazy from .domains import disabled_with
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .instance_rows import close_ended, newest
 lazy from .instances import file_in, flow_of, one_flow, unoffered, workflow_of
 lazy from .integration_specs import capability_fields
-lazy from .labels import dotted
+lazy from .labels import dotted, say
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
 lazy from .role_choices import Role
@@ -641,7 +642,8 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str) -> Refu
     if decision == APPROVE:
         spec = capabilities.capability_spec(held.capability)
         if spec is None:
-            return _said(ApprovalError(_RETIRED))
+            group = disabled_with(held.capability)
+            return _said(ApprovalError(say(t"{group} is disabled. Enable it to approve this.") if group else _RETIRED))
         # The approver has to be allowed to do the thing themselves. Otherwise
         # this would be a way to run a capability the clicker does not hold.
         need += spec.required_capabilities

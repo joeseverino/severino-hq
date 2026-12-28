@@ -1,5 +1,5 @@
 [Unit]
-Description=1Password Connect's copy of Severino HQ's vault, kept current
+Description=1Password Connect sync
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Secrets.md
 # In the other container's network, so it starts and stops with it.
 BindsTo=severino-hq-connect-api.service

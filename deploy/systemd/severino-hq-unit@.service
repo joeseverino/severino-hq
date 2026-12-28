@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ request to a container's unit
+Description=Severino HQ container control
 # Wanted rather than required, so a restart of Docker does not stop a request
 # half answered: it runs no container, and a docker command that fails
 # meanwhile is what it answers.

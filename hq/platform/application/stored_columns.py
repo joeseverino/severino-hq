@@ -42,9 +42,9 @@ from hq.platform.core.rules import Rule
 
 from .command_fields import STORED_IN, Checked, Choices, NonEmpty
 from .domains import host_records
-from .host_sections import load
 from .json_schemas import json_schema
 from .reasons import declared_only
+from .section_declarations import load
 
 if TYPE_CHECKING:
     from django.db.models import Model

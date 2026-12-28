@@ -7,7 +7,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects import services as projects
 from hq.platform.application import dependency_updates, pull_requests, registry_import
 from hq.platform.application.contracts import Effect
-from hq.platform.application.domains import records_of
+from hq.platform.application.domains import is_on, records_of
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
     ListFilter,
@@ -23,7 +23,11 @@ from hq.platform.application.security import Capability
 from .models import PROJECT_CATEGORY_CHOICES, Project
 
 
-def capabilities() -> tuple[CapabilitySpec, ...]:
+def _imports() -> tuple[CapabilitySpec, ...]:
+    """The one import of projects and assets, there while both are."""
+
+    if not is_on("hq.assets"):
+        return ()
     return (
         CapabilitySpec(
             "hq.import",
@@ -42,6 +46,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Import projects and assets",
         ),
+    )
+
+
+def capabilities() -> tuple[CapabilitySpec, ...]:
+    return (
+        *_imports(),
         CapabilitySpec(
             dependency_updates.DEPENDENCY_UPDATES,
             "Turn HQ's dependency update pull requests on or off for a project's repository, from the next run.",

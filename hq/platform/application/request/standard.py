@@ -168,7 +168,7 @@ def measure_request(facts: RequestFacts) -> Measurement:
 # ----- The checks -----------------------------------------------------------------
 
 
-_TAILNET_LAPSED = Reading.unavailable(OUT_OF_DATE, detail="HQ last read the tailnet too long ago to say.")
+_TAILNET_LAPSED = Reading.unavailable(OUT_OF_DATE, detail="Tailnet reading is out of date.")
 
 
 def _name(facts: RequestFacts) -> Reading:
@@ -182,7 +182,7 @@ def _name(facts: RequestFacts) -> Reading:
             f"{host} resolves to {', '.join(facts.public_answers)}", detail="A public DNS record exists for this name."
         )
     if not facts.name_read:
-        return Reading.unavailable(evidence=host, detail="HQ has not read the public DNS of this name's domain.")
+        return Reading.unavailable(evidence=host, detail="Public DNS for this domain not read yet.")
     return Reading.met(host, detail="No public DNS record exists for this name in any domain HQ reads.")
 
 
@@ -225,7 +225,7 @@ def _may_reach(facts: RequestFacts, source: tailnet.Device | None, target: tailn
         return Reading.unavailable(
             note=f"{capfirst(missing)} not found",
             evidence=f"port {port}",
-            detail=f"{capfirst(missing)} is not on the tailnet HQ read.",
+            detail=f"{capfirst(missing)} not found on the tailnet.",
         )
     if facts.tailnet_lapsed:
         return _TAILNET_LAPSED
@@ -269,7 +269,7 @@ def _device(facts: RequestFacts) -> Reading:
 
     device = facts.device
     if device is None and not facts.known:
-        return Reading.unavailable(detail="HQ has not read the tailnet.")
+        return Reading.unavailable(detail="Tailnet not read yet.")
     if device is None and not facts.tailnet_current:
         # A device that joined or changed address since an old reading is
         # missing from it, which is no disagreement.
@@ -280,7 +280,7 @@ def _device(facts: RequestFacts) -> Reading:
         return _TAILNET_LAPSED
     named = facts.named(device)
     if device.authorized is None:
-        return Reading.unavailable(evidence=named, detail=f"HQ has not read whether {named} has been approved.")
+        return Reading.unavailable(evidence=named, detail=f"Approval status of {named} not read yet.")
     if not device.authorized:
         return Reading.unmet(named, note=f"{named} is on the tailnet but has not been approved.")
     expiry = (
@@ -432,7 +432,7 @@ def _expiry_phrase(stamp: str) -> str:
     """When a node key runs out, in the tense that fits."""
 
     parsed = moment(stamp)
-    return "has an expiry HQ could not read" if parsed is None else expiry_words(parsed)
+    return "has an unreadable expiry" if parsed is None else expiry_words(parsed)
 
 
 def _gate(facts: RequestFacts) -> Reading:
@@ -805,7 +805,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         _canonical,
         "a downgrade to plain HTTP",
         None,
-        unmet="Plain HTTP is a way in",
+        unmet="Plain HTTP is allowed",
         hop="hq",
         boundary="Transport",
         mechanism="HTTPS redirect and HSTS",

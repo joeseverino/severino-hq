@@ -136,10 +136,10 @@ def _whose(found: Connection, device: tailnet.Device) -> Listed[str]:
 def _device_gap(found: Connection) -> str:
     label = HopSource(TAILNET_KIND).label
     if found.untrusted_forwarding:
-        return f"not read: {label}, because an untrusted proxy forwarded this request"
+        return f"{label} not read: an untrusted proxy forwarded this request"
     if found.channel.id != "tailnet":
         return ""
-    return why_unread(TAILNET_KIND) or (f"not read: {label}, because no device there has {found.address}")
+    return why_unread(TAILNET_KIND) or (f"{label} not read: no device there has {found.address}")
 
 
 # ----- Joining the request to the walked path ----------------------------------
@@ -264,13 +264,13 @@ def _device_check(found: Connection) -> HopCheck | None:
         if found.machine_name:
             return HopCheck(
                 Standing.MET,
-                f"HQ knows {found.machine_name} at {found.address}, the address this request came from.",
+                f"{found.machine_name} has {found.address}, the address this request came from.",
             )
         if not found.facts.tailnet_here:
             return None
         return HopCheck(
             Standing.UNAVAILABLE,
-            f"HQ knows no device at {ended(found.address)}",
+            f"No device found at {ended(found.address)}",
         )
     return HopCheck(
         Standing.UNMET,
@@ -285,7 +285,7 @@ def _device_check(found: Connection) -> HopCheck | None:
 def _tailnet_device_check(found: Connection) -> HopCheck:
     device = found.caller_device
     if device is not None and found.facts.tailnet_lapsed:
-        return HopCheck(Standing.UNAVAILABLE, "HQ last read the tailnet too long ago to say.")
+        return HopCheck(Standing.UNAVAILABLE, "Tailnet reading is out of date.")
     if device is not None:
         return HopCheck(
             Standing.MET,
@@ -327,7 +327,7 @@ def _network(hop: Hop, context: _Context):
     here = NETWORKS.get(expected, expected).lower()
     evidence = (Evidence("Arrived from", found.address, found.channel.label),)
     if arrived not in NETWORKS:
-        return evidence, HopCheck(Standing.UNAVAILABLE, "HQ has no address for you.")
+        return evidence, HopCheck(Standing.UNAVAILABLE, "Your address is unknown.")
     if arrived == expected:
         return evidence, HopCheck(
             Standing.MET,

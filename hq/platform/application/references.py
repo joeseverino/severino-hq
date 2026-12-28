@@ -32,6 +32,7 @@ from .projection import projected
 from .refusal_codes import Code
 from .tone import Tone
 lazy from . import entity_links
+lazy from .domains import is_there
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name, page_url
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 lazy from .findings.steps import Do, Yours
@@ -348,6 +349,10 @@ def _certificate_kinds() -> tuple[str, ...]:
 
 
 def _may_name(target: Target, principal: Principal) -> bool:
+    """Whether ``principal`` may be told of ``target``'s rows: no one, while its section is disabled."""
+
+    if not is_there(target.model):
+        return False
     return not target.declared.requires or principal.permits(target.declared.requires)
 
 

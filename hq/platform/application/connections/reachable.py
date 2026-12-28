@@ -52,6 +52,7 @@ from .setup import GUIDE, documentation
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
 lazy from ..answers.reading import ReadingItem, ReadingRow, RecordItem, RecordQuery
+lazy from ..domains import disabled_resources
 lazy from ..infrastructure import enabled_resources
 lazy from ..machines import machine_catalog, machine_index
 lazy from ..resource_refusals import READINGS
@@ -229,8 +230,9 @@ def _needs_writes(kind: str, provider: str) -> bool:
 
 def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, tuple[str, ...]]]:
     """Every ability a controller's connection may have, and each provider's
-    by name (``provider_adapters.USES``)."""
+    by name (``provider_adapters.USES``); none that reads for a section that is disabled."""
 
+    disabled = disabled_resources()
     abilities = [
         ConnectionAbility(
             name=kind,
@@ -259,6 +261,7 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
         )
         for carried in CONNECTION_KINDS.values()
         for observer in carried.observes
+        if observer.subject_resource not in disabled
     )
     # Every reading a provider feeds is something its credential lets HQ see.
     abilities.extend(
@@ -274,7 +277,10 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
         for kind, reading in sorted(OBSERVATIONS.items())
         if reading.provider
     )
-    return tuple(abilities), USES
+    known = {ability.name for ability in abilities}
+    return tuple(abilities), {
+        provider: tuple(name for name in names if name in known) for provider, names in USES.items()
+    }
 
 
 def _controller_instances(

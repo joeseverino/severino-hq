@@ -277,6 +277,17 @@ class AgentAccess(models.Model):
         return "agents paused" if self.paused else "agents allowed"
 
 
+class SectionChoice(models.Model):
+    """Whether a menu group's optional sections are on, for everyone. No row means off."""
+
+    section = models.CharField(max_length=40, primary_key=True)
+    on = models.BooleanField(default=False)
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.section} {'on' if self.on else 'off'}"
+
+
 class AgentSignIn(models.TextChoices):
     """How an agent's token was signed in."""
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ's events Worker on this host: its listener's socket and its senders'
+Description=Severino HQ events Worker sockets
 # Bound by systemd and handed to severino-hq-workerd.service, which runs with
 # no network of its own, so these are the only addresses the Worker answers
 # on and it can reach nothing. The listener's directory is the boundary:

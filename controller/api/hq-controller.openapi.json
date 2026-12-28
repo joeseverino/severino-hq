@@ -3362,7 +3362,7 @@
       },
       "CloudflareWorkersDevSpec": {
         "additionalProperties": false,
-        "description": "A Worker HQ keeps off its workers.dev address and Preview URLs, so it answers only at its custom domains.",
+        "description": "A Worker with its workers.dev address and Preview URLs off, so it answers only at its custom domains.",
         "properties": {
           "account_id": {
             "description": "The Cloudflare account the Worker runs in.",
@@ -3454,7 +3454,7 @@
       },
       "CloudflareZoneTLSSpec": {
         "additionalProperties": false,
-        "description": "The TLS settings HQ holds a domain to.",
+        "description": "TLS settings for a domain.",
         "properties": {
           "zone": {
             "description": "The domain, e.g. example.com.",

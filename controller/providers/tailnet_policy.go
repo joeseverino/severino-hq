@@ -184,12 +184,12 @@ func currentPolicy(document tailnetPolicyDocument) Result {
 				Type:    runtime.ConditionReady,
 				Status:  false,
 				Reason:  "Untested",
-				Message: "The policy is as HQ set it and has no tests, so nothing checks what it allows.",
+				Message: "Up to date. The policy has no tests, so nothing checks what it allows.",
 			}},
-			Message: "Tailnet policy is current and untested.",
+			Message: "Up to date, with no tests.",
 		}
 	}
-	return Result{Status: status, Conditions: []Condition{condition(runtime.ConditionReady, "Reconciled", "The policy is as HQ set it.")}, Message: "Tailnet policy is current."}
+	return Result{Status: status, Conditions: []Condition{condition(runtime.ConditionReady, "Reconciled", "Up to date.")}, Message: "Up to date."}
 }
 
 func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec runtime.TailscalePolicySpec, _ struct{}) (Result, error) {
@@ -224,7 +224,7 @@ func (r *Registry) tailnetPolicyReconcile(ctx context.Context, spec runtime.Tail
 	return Result{
 		Changed:    true,
 		Status:     runtime.TailscalePolicyStatus{Applied: true, Document: applied.pretty()},
-		Conditions: []Condition{condition(runtime.ConditionReady, "Reconciled", "The policy is as HQ set it.")},
+		Conditions: []Condition{condition(runtime.ConditionReady, "Reconciled", "Up to date.")},
 		Message:    "Tailnet policy applied after its own tests passed.",
 	}, nil
 }

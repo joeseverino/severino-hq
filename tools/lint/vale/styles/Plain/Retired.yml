@@ -84,6 +84,16 @@ swap:
   Show all of this row: Expand row
   Show less of this row: Collapse row
   has no way to reach: can't reach
+  Why it is open: Reason
+  Who may open it: Allowed from
+  HQ needs this: Required by HQ
+  HQ needs that path: HQ requires this path
+  Newer in git, not applied yet: Changes not applied
+  firewall refuses: blocked by firewall
+  Anyone who can reach it: Anyone on the network
+  Only people who sign in: Signed-in users
+  as HQ set it: Up to date
+  another way than this change replaces: changed since you opened it
   Switch on: Enable
   Switch off: Disable
   Switched on: Enabled

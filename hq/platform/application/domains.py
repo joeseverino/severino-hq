@@ -1,27 +1,27 @@
 """One registry of every domain HQ composes: host sections and extensions alike.
 
 A host section is declared in ``host_sections`` as an extension is by its
-manifest, and nav and every surface that composes domains derive from this
-registry; nothing downstream keeps a
-list of its own. Group labels arrive from installed manifests at runtime, so
+manifest, and one a person disabled is not here, as an extension that is
+not installed is not. Nav and every surface that composes domains derive from
+this registry; nothing downstream keeps a list of its own. Group labels arrive from installed manifests at runtime, so
 nothing here names an extension (``test_domains`` holds it).
 """
 
 import itertools
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from functools import cache, partial
-from typing import Any
+from functools import partial
+from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
-from django.urls import URLResolver, get_resolver, get_urlconf
+from django.db.models import Manager, Model, QuerySet
+from django.urls import URLResolver
 
-from . import host_sections
 from .composed_providers import DERIVED_PROVIDERS, answered_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, composed_variant
-from .host_sections import HOST_ORDER_MACHINERY, Viewed
 from .plugins import (
+    Composition,
     DashboardCard,
     NavigationGroup,
     NavigationItem,
@@ -33,11 +33,14 @@ from .plugins import (
 )
 from .process_caches import kept
 from .projection import projected
+from .record_errors import Sentence, worded
 from .records.declaration import Records
-from .routes import reverse, routed
-lazy from . import attention
+from .routes import resolver_in_force, reverse, routed
+from .section_declarations import HOST_ORDER_MACHINERY, Viewed, load
+lazy from . import attention, plugins
 lazy from .github_public import RepositoryKey, repository_key
 lazy from .integrations import held_graph
+lazy from .page_body import Section
 lazy from .security import Principal
 
 
@@ -97,8 +100,14 @@ def reader_variant(principal: Principal) -> tuple[Any, ...]:
     return (tuple(sorted(map(str, principal.held))), *composed_variant())
 
 
-@cache
 def host_domains() -> tuple[Domain, ...]:
+    """The host's sections that are enabled, seen as domains."""
+
+    return _host_domains(plugins.composition())
+
+
+@kept
+def _host_domains(composed: Composition) -> tuple[Domain, ...]:
     return tuple(
         Domain(
             id=descriptor.id,
@@ -109,26 +118,62 @@ def host_domains() -> tuple[Domain, ...]:
             records=descriptor.records,
             description=descriptor.description,
         )
-        for descriptor in host_sections.HOST_DOMAINS
+        for descriptor in composed.sections
     )
-
-
-def host_apps() -> list[str]:
-    """The Django apps the host's domains own, for ``INSTALLED_APPS``."""
-
-    return list(dict.fromkeys(app for descriptor in host_sections.HOST_DOMAINS for app in descriptor.apps))
 
 
 def host_records() -> tuple[Records, ...]:
     return tuple(domain.records for domain in host_domains() if domain.records)
 
 
-def records_of(resource: str) -> Records:
-    """The record declaration for one resource; a typo fails at first use."""
+def is_on(section: str) -> bool:
+    """Whether the host's section ``section`` is there."""
 
-    for records in host_records():
-        if records.resource == resource:
-            return records
+    return any(domain.id == section for domain in host_domains())
+
+
+def is_there(model: type[Model]) -> bool:
+    """Whether ``model``'s section is enabled."""
+
+    return model._meta.label_lower not in plugins.composition().absent_models
+
+
+def there[M: Model](rows: QuerySet[M] | Manager[M]) -> QuerySet[M]:
+    """``rows`` as another section reads them: none while theirs is disabled."""
+
+    return rows.all() if is_there(rows.model) else rows.none()
+
+
+def disabled_with(capability: str) -> Sentence:
+    """The menu group the command ``capability`` is disabled with, or "" where no disabled section declares it."""
+
+    for each in plugins.composition().off:
+        declared = each.integration.capabilities() if each.integration.capabilities else ()
+        of_records = each.records is not None and capability.startswith(f"{each.records.noun}.")
+        if of_records or any(spec.name == capability for spec in declared):
+            # A menu group HQ declares, never text a record carried.
+            return cast(Sentence, each.switch)
+    return worded("")
+
+
+def disabled_resources() -> frozenset[str]:
+    """The resources of the sections that are disabled, by name."""
+
+    providers = (section.integration.resources for section in plugins.composition().off)
+    return frozenset(spec.name for provider in providers if provider is not None for spec in provider())
+
+
+def records_of(resource: str) -> Records:
+    """The record declaration for one resource; a typo fails at first use.
+
+    One of a disabled section still answers, since a module that names it may
+    be loaded while the section is disabled and used once it is enabled.
+    """
+
+    composed = plugins.composition()
+    for section in (*composed.sections, *composed.off):
+        if section.records and section.records.resource == resource:
+            return section.records
     raise LookupError(f"No host domain declares records for {resource!r}.")
 
 
@@ -145,9 +190,9 @@ def host_traffic(hosts: Collection[str]) -> dict[str, dict[str, int]]:
     normalized name, from every host section that measures one."""
 
     served: dict[str, dict[str, int]] = {}
-    for descriptor in host_sections.HOST_DOMAINS:
+    for descriptor in plugins.composition().sections:
         if descriptor.traffic:
-            served |= host_sections.load(descriptor.traffic)(set(hosts), days=HOST_TRAFFIC_DAYS)
+            served |= load(descriptor.traffic)(set(hosts), days=HOST_TRAFFIC_DAYS)
     return served
 
 
@@ -162,7 +207,7 @@ def by_repository() -> dict[RepositoryKey, Any]:
     named = {}
     for records in host_records():
         if field := records.repository:
-            for record in host_sections.load(records.model).objects.exclude(**{field: ""}):
+            for record in load(records.model).objects.exclude(**{field: ""}):
                 if key := repository_key(getattr(record, field)):
                     named[key] = record
     return named
@@ -255,7 +300,7 @@ def domain_navigation() -> tuple[NavigationItem, ...]:
     """
 
     declarations = tuple((domain.origin, domain.navigation) for domain in all_domains())
-    return _navigation(get_resolver(get_urlconf()), declarations)
+    return _navigation(resolver_in_force(), declarations)
 
 
 @kept
@@ -292,7 +337,7 @@ def _titles(resolver: URLResolver) -> Mapping[str, str]:
 def page_name(route: str) -> str:
     """What the page at ``route`` calls itself: the name wherever HQ lists it."""
 
-    return _titles(get_resolver(get_urlconf())).get(route, "")
+    return _titles(resolver_in_force()).get(route, "")
 
 
 @derivation("attention.queue", reads=QUEUE_READS, vary=composed_variant)
@@ -341,6 +386,12 @@ def domain_dashboard_cards(principal: Principal) -> tuple[DashboardCard, ...]:
     """
 
     return tuple(card for section in domain_dashboard_sections(principal) for card in section["cards"])
+
+
+def dashboard_panels(principal: Principal) -> tuple[Section | None, ...]:
+    """What each host section draws of its own on the dashboard, in the roster's order."""
+
+    return tuple(load(each.panel)(principal=principal) for each in plugins.composition().sections if each.panel)
 
 
 def _given(cards: tuple[dict[str, Any], ...]) -> Callable[[], tuple[dict[str, Any], ...]]:

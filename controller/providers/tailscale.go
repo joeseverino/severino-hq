@@ -305,7 +305,7 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec runtime.Ta
 	}
 	current := runtime.TailscaleDeviceStatus{NodeID: device.NodeID, Online: device.Online, KeyExpires: device.KeyExpires, KeyExpiryDisabled: device.KeyExpires == ""}
 	if current.KeyExpiryDisabled == wanted {
-		return result(false, current, "Reconciled", "The device is as declared.", "Tailnet device is current."), nil
+		return result(false, current, "Reconciled", "Up to date.", "Up to date."), nil
 	}
 	client, err := r.tailnetClient(ctx, spec.ConnectionRef)
 	if err != nil {
@@ -315,11 +315,11 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec runtime.Ta
 		return Result{}, tailnetFailed("the key change for "+name, runtime.TailscaleScopeDevicesCore, err)
 	}
 	status := runtime.TailscaleDeviceStatus{NodeID: device.NodeID, Online: current.Online, KeyExpiryDisabled: wanted}
-	message := name + " has an expiry date again."
+	message := "Key expiry enabled for " + name + "."
 	if wanted {
-		message = name + " now stays on the tailnet."
+		message = "Key expiry disabled for " + name + "."
 	}
-	return result(true, status, "Reconciled", "The device is as declared.", message), nil
+	return result(true, status, "Reconciled", "Up to date.", message), nil
 }
 
 // tailscaleApproveRoutes approves the routes the operation names, beside those

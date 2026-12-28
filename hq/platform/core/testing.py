@@ -26,7 +26,7 @@ from hq.domains.control_plane.models import (
     OperationState,
     ProviderConnection,
 )
-from hq.platform.application import automation_adoption, readings, roles
+from hq.platform.application import automation_adoption, readings, roles, switched_on
 from hq.platform.application.inbound_events import CHANNEL_EVERY, channel
 from hq.platform.application.markup_testing import elements
 from hq.platform.application.role_choices import Role
@@ -180,8 +180,9 @@ def thrown_away(*, keep: bool = False) -> Iterator[None]:
     with block:
         yield
         transaction.set_rollback(not keep)
-    # This process may have read a catalog of playbooks the rollback undid.
+    # This process may have read a catalog of playbooks, or a choice of sections, the rollback undid.
     automation_adoption.catch_up()
+    switched_on.catch_up()
 
 
 @contextmanager

@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ sign-in assertion signed in the TPM
+Description=Severino HQ sign-in signing
 
 # One connection's run, whose record nothing reads once it ends: collected
 # then, failed too, as systemd.socket(5) recommends for an Accept=yes

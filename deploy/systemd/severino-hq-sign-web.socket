@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ's sign-in assertions for Pocket ID, signed in this host's TPM
+Description=Severino HQ sign-in signing socket
 # Each connection starts one severino-hq-sign-web@.service, which answers one
 # request with the sign-in key alone (hq-host sign, whose package doc states
 # the design). The kernel decides who connects: the socket and its directory

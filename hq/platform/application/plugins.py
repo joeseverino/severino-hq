@@ -28,6 +28,7 @@ from .non_empty import RequiredText, holds_something
 from .quoted import Quoted
 from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview, ended
+lazy from . import switched_on
 lazy from .action_items import item_key
 lazy from .action_links import open_link, read_link
 lazy from .dashboard import readable_queue
@@ -35,10 +36,12 @@ lazy from .findings import model as finding_model, steps as finding_steps
 lazy from .findings.derived import finding_key
 lazy from .findings.fold import one_per_cause
 lazy from .findings.told import Told
-lazy from .host_sections import NAVIGATION_GROUPS
+lazy from .host_sections import HOST_DOMAINS
 lazy from .plugin_admission import enforce_plugin_admission
 lazy from .references import Kind
-lazy from .security import Capability, Principal, host_capabilities, web_principal
+lazy from .section_declarations import NAVIGATION_GROUPS, DomainDescriptor
+lazy from .security import Capability, Principal, declared_capabilities, web_principal
+lazy from .switched_on import SwitchedOn
 lazy from .tables import Fact
 
 if TYPE_CHECKING:
@@ -129,7 +132,7 @@ class NavigationGroup:
 
     ``name`` is the ``group`` its items give; ``description`` is the sentence a
     reader of the machine contract reads under the group's name, as the host's
-    own groups say theirs (``host_sections.NAVIGATION_GROUPS``).
+    own groups say theirs (``section_declarations.NAVIGATION_GROUPS``).
     """
 
     name: RequiredText
@@ -305,7 +308,7 @@ def _claims_no_host_capability(manifest: PluginManifest) -> None:
     """A plugin grants only capabilities of its own, which needs the host's to tell."""
 
     declared = {*manifest.operator_capabilities, *manifest.mcp_read_capabilities}
-    claimed = sorted(declared & {str(capability) for capability in host_capabilities()})
+    claimed = sorted(declared & {str(capability) for capability in declared_capabilities()})
     if claimed:
         raise ImproperlyConfigured(
             f"Plugin {manifest.id!r} declares the host capability "
@@ -369,7 +372,7 @@ def _named(reference: str) -> tuple[object, object]:
 
 
 def _read_from() -> tuple[object, ...]:
-    """What the composition is read from: its references, and each module and
+    """What the admitted set is read from: its references, and each module and
     object they name, a manifest's integration provider included."""
 
     references = _references()
@@ -380,11 +383,26 @@ def _read_from() -> tuple[object, ...]:
 
 @dataclass(frozen=True, eq=False)
 class Composition:
-    """The enabled set and what it was read from: what is derived from the set
-    is cached by it, so a change of its inputs is a new key, never a stale answer."""
+    """What HQ is made of now, the host's enabled sections and its enabled
+    extensions, and what each was read from: what is derived from the set is
+    cached by it, so a change of its inputs is a new key, never a stale answer."""
 
     read_from: tuple[object, ...]
     plugins: tuple[PluginManifest, ...]
+    # The menu groups that are on, and the host's sections there with them.
+    on: SwitchedOn
+    sections: tuple[DomainDescriptor, ...]
+    # The ones that are not, whose records and declarations stay.
+    off: tuple[DomainDescriptor, ...]
+    # The record resources of the sections that are off, which a field may still name.
+    absent: frozenset[str]
+    absent_models: frozenset[str]
+
+    @property
+    def stands(self) -> bool:
+        """Whether it is still what its inputs say."""
+
+        return self.on == switched_on.held() and self.read_from == _read_from()
 
 
 _COMPOSED: list[Composition] = []
@@ -392,18 +410,34 @@ _COMPOSED: list[Composition] = []
 _COMPOSING = threading.Lock()
 
 
+def _label(model: str) -> str:
+    """A record's ``module:Model`` as Django labels it, ``app.model``."""
+
+    module, _, name = model.partition(":")
+    return f"{module.split('.')[-2]}.{name}".lower()
+
+
 def composition() -> Composition:
     """The composition as its inputs stand now, admitted again once one changes."""
 
-    if _COMPOSED and _COMPOSED[0].read_from == _read_from():
+    if _COMPOSED and _COMPOSED[0].stands:
         return _COMPOSED[0]
     with _COMPOSING:
-        if _COMPOSED and _COMPOSED[0].read_from == _read_from():
+        if _COMPOSED and _COMPOSED[0].stands:
             return _COMPOSED[0]
-        plugins = _admitted()
         changed = bool(_COMPOSED)
+        # A section enabled or disabled admits no extension again.
+        admitted = changed and _COMPOSED[0].read_from == _read_from()
+        plugins = _COMPOSED[0].plugins if admitted else _admitted()
+        on = switched_on.held()
+        sections = tuple(each for each in HOST_DOMAINS if not each.switch or on is None or each.switch in on)
+        off = tuple(each for each in HOST_DOMAINS if each not in sections)
+        records = [each.records for each in off if each.records]
+        absent = frozenset(each.resource for each in records)
+        # Told by name: naming one loads no model, and the settings compose HQ before any may load.
+        models = frozenset(_label(each.model) for each in records)
         # Read after admitting, which imports what the references name.
-        _COMPOSED[:] = [Composition(_read_from(), plugins)]
+        _COMPOSED[:] = [Composition(_read_from(), plugins, on, sections, off, absent, models)]
         # A question asked of the composition that was is not asked of this one.
         if changed:
             forget()

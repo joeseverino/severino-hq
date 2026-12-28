@@ -11,7 +11,6 @@ from mozilla_django_oidc.views import OIDCLogoutView
 # is bound lazily and imported only when the setting below calls it.
 lazy from debug_toolbar.toolbar import debug_toolbar_urls
 
-from hq.domains.projects.views import PostureView, WatchingView
 from hq.platform.application.action_items import PRESS_EACH, RESTORE, SET_ASIDE
 from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLOCK
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
@@ -19,6 +18,7 @@ from hq.platform.application.appearance import SET_THEME
 from hq.platform.application.denials import REFUSED_CREDENTIALS
 from hq.platform.application.host_sections import HOST_DOMAINS
 from hq.platform.application.plugins import installed_plugins
+from hq.platform.application.section_choice import SET_SECTION
 from hq.platform.core.action_item_views import (
     ActionItemAsideView,
     ActionItemCountView,
@@ -76,6 +76,10 @@ def public(urlconf: str, first: Bound, *rest: Bound):
         writes(first, *rest)(login_not_required(pattern.callback))
     return include(module)
 
+
+# The prefix of each mount that leaves with its menu group's switch, by that
+# group (``routes.urlconf_in_force``).
+SWITCHED = {mount.prefix: each.switch for each in HOST_DOMAINS if each.switch for mount in each.mounts}
 
 urlpatterns = [
     path("health/live/", health_live, name="health_live"),
@@ -150,6 +154,7 @@ urlpatterns = [
     ),
     path("connection/", ConnectionPageView.as_view(), name="connection"),
     path("hq/", HQView.as_view(), name="hq_self"),
+    path("hq/sections/", CommandPress.as_view(submits=SET_SECTION, success_url_name="hq_self"), name="hq_sections"),
     path("design/", DesignView.as_view(), name="design"),
     path("design/<path:shelf>/", DesignView.as_view(), name="design"),
     path(
@@ -178,8 +183,6 @@ urlpatterns = [
     path("search/", SearchView.as_view(), name="search"),
     path("commands/", commands, name="commands"),
     path("commands/<str:name>/", CommandView.as_view(), name="command"),
-    path("watching/", WatchingView.as_view(), name="watching"),
-    path("posture/", PostureView.as_view(), name="posture"),
     path("api/", public("hq.platform.api.urls", REFUSED_CREDENTIALS)),
     # Every host domain's own URL configuration, where its declaration mounts it.
     *(path(mount.prefix, include(mount.urlconf)) for descriptor in HOST_DOMAINS for mount in descriptor.mounts),

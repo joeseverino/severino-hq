@@ -3,11 +3,21 @@
 from typing import Any
 
 from hq.platform.application.card_items import Counted
+from hq.platform.application.derivations import derivation
+from hq.platform.application.derived_inputs import repositories_told
 from hq.platform.application.projection import iso, projected
 from hq.platform.application.routes import reverse
 from hq.platform.application.sections import CALENDAR_ROWS, Card, card
-from hq.platform.application.ui import counted
+from hq.platform.application.ui import counted, measured
+lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.github_estate import last_push, repository_for
+lazy from hq.platform.application.linked import Linked
+lazy from hq.platform.application.moments import moment
+lazy from hq.platform.application.page_body import Empty, Section
+lazy from hq.platform.application.page_reads import Remedy
+lazy from hq.platform.application.security import Principal
+lazy from hq.platform.application.short_lists import short_list
+lazy from hq.platform.application.tables import Cell, Row
 
 from .models import Project
 lazy from .specs import UPDATES_ON
@@ -15,13 +25,6 @@ lazy from .specs import UPDATES_ON
 
 def active_projects():
     return Project.objects.filter(status=Project.Status.ACTIVE)
-
-
-@projected
-def projects_reading() -> dict[str, int]:
-    return {
-        "active": active_projects().count(),
-    }
 
 
 @projected
@@ -63,18 +66,45 @@ def _project(project: Project) -> dict[str, Any]:
         "name": project.name,
         "category": project.category,
         "category_label": project.get_category_display(),
-        "repository_url": project.repository_url,
-        "public_url": project.public_url,
         "last_push_at": iso(last_push(project)),
     }
 
 
-def recent_active_projects() -> list[dict[str, Any]]:
-    """The active projects whose repositories were pushed to last, those
+@derivation("dashboard.projects", reads=("projects.Project", repositories_told))
+def _active() -> dict[str, Any]:
+    """How many projects are active, and those whose repositories were pushed to last, those
     never pushed after, by name; a push is read per project, so every one is read."""
 
     def pushed(project: Project) -> tuple[bool, float, str]:
         at = last_push(project)
         return (at is None, -at.timestamp() if at is not None else 0.0, project.name)
 
-    return [_project(project) for project in sorted(active_projects(), key=pushed)[:CALENDAR_ROWS]]
+    active = sorted(active_projects(), key=pushed)
+    return {"count": len(active), "latest": [_project(project) for project in active[:CALENDAR_ROWS]]}
+
+
+def panel(*, principal: Principal) -> Section:
+    """The projects most recently changed. How many are active is said here
+    and nowhere else on the dashboard."""
+
+    active = _active()
+    rows = [
+        Row(
+            (
+                Cell.of(entity_link("project", row["slug"], label=row["name"])).beside(row["category_label"]),
+                Cell(moment=moment(row["last_push_at"])),
+            ),
+            # Its category's color stands before its name (``data-category``, cards.css), which says it in words.
+            data={"category": row["category"]},
+        )
+        for row in active["latest"]
+    ]
+    return Section(
+        "Projects",
+        short_list("Projects", rows)
+        if rows
+        else Empty("No active projects.", remedy=Remedy("Add one", reverse("projects:create"))),
+        counted=False,
+        aside=measured(active["count"], "active") if active["count"] else None,
+        more=Linked("All projects", reverse("projects:list")) if rows else None,
+    )

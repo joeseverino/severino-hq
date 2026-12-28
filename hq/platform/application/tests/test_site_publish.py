@@ -207,7 +207,7 @@ class SitePublishTests(TestCase):
                     with (
                         self.subTest(name=name, command=type(command).__name__),
                         self.settings(SEVERINO_SITE_HOST=HQ, OIDC_ISSUER=f"https://{SIGN_IN}"),
-                        self.assertRaisesMessage(HostRefusal, "keeps it"),
+                        self.assertRaisesMessage(HostRefusal, "HQ uses this name"),
                     ):
                         planned(command)
 
@@ -355,7 +355,7 @@ class SitePublishTests(TestCase):
             work.result["status"]["changes"]["was"] = None
             work.save(update_fields=("result",))
             page = self.client.get(reverse("control_plane:caddyfile_approve", kwargs=named), secure=True)
-            self.assertContains(page, "No commit holds the files this server serves now")
+            self.assertContains(page, "shown in full")
 
     def test_a_load_writes_the_names_its_sites_lack(self):
         with self.sites.holding("site-done"):

@@ -14,6 +14,16 @@ the app. The descriptor carries:
   finding rules (`<app>/findings.py`, as an extension declares them,
   [Findings](Plugins.md#the-integration)), dashboard cards (`<app>/dashboard.py`),
   connections and calendars.
+- `panel`: what it draws on the dashboard beside the calendar, a
+  `page_body.Section` its app builds.
+- `permissions`: the `security.Capability` values that are only for it, beside
+  those its `records` derive.
+- `optional=True` where an HQ may do without it. It is then disabled until a
+  person enables its menu group on HQ's own page, and disabled it reads as an
+  extension that is not installed: `plugins.composition()` leaves it out, so
+  its pages, commands, resources, findings and permissions go together, and
+  its records stay. A field elsewhere that names its records (`Names`) goes
+  with it, and an `entity_links.NodeKind` of it names its `section`.
 - `records`, for a plain record domain: one model created, updated and deleted
   by command ([Records](#records)), the command and its save in
   `<app>/services.py`, which the descriptor names by string, so the platform

@@ -86,7 +86,7 @@ class RemovePathCommand:
     """One path a machine's firewall is to let through no more."""
 
     server: Server
-    name: Annotated[ListedName, Field(title="Path"), Describe(api="What the machine's list calls it.")]
+    name: Annotated[ListedName, Field(title="Path"), Describe(api="Its name in the machine's list.")]
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,12 +94,8 @@ class SetPathCommand:
     """One path of a machine's firewall, as its list is to say it."""
 
     server: Server
-    source: Annotated[
-        ListedName, Field(title="From"), Describe(api="Who may open it, by the name the machine's list gives it.")
-    ]
-    target: Annotated[
-        ListedName, Field(title="To"), Describe(api="What is opened, by the name the machine's list gives it.")
-    ]
+    source: Annotated[ListedName, Field(title="From"), Describe(api="Allowed from, by its name in the machine's list.")]
+    target: Annotated[ListedName, Field(title="To"), Describe(api="Allowed to, by its name in the machine's list.")]
     reason: Annotated[
         str,
         Field(
@@ -115,20 +111,20 @@ class SetPathCommand:
         tuple[Annotated[int, Field(ge=1, le=65535)], ...],
         Field(title="Port", max_length=32),
         Describe(
-            api="Each port it opens. Empty for its target's own, and for a way out from the tailnet to the internet, which opens any."
+            api="Each port it opens. Empty uses the destination's own ports. Leave empty for exit traffic, which covers all ports."
         ),
     ] = ()
     protocols: Annotated[
         tuple[Literal["tcp", "udp"], ...],
         Field(title="Protocol", max_length=2),
-        Describe(api="What it opens them over. Empty for TCP."),
+        Describe(api="The protocols. Empty means TCP."),
     ] = ()
     name: Annotated[
         str,
         Field(title="Path", pattern=rf"^(?:{NAME[1:-1]})?$", max_length=NAME_KEPT),
         Describe(
-            api="What the machine's list calls it, for good. One it lists is changed, and any other is added by that "
-            "name. Empty adds one HQ names by its two ends."
+            api="The path's permanent name in the list. A listed name changes that path; any other adds one. "
+            "Empty names it from its source and destination."
         ),
     ] = ""
 
@@ -295,10 +291,10 @@ def the_list(server: str) -> tuple[str, str, FirewallList]:
     machine = machines_index().named(server)
     found = list_held(machine)
     if found is None:
-        raise RecordNotFound("No repository HQ reads holds a list of that machine's firewall.")
+        raise RecordNotFound("This machine's firewall isn't managed in git.")
     repository, held = found
     if held["fault"]:
-        raise PolicyError("Its list in git cannot be read, so it is mended there.", details={"file": [held["fault"]]})
+        raise PolicyError("Its firewall list in git has an error. Fix it there.", details={"file": [held["fault"]]})
     return machine, repository, held
 
 
@@ -308,9 +304,9 @@ def path_of(held: FirewallList, name: str) -> FirewallPath:
     path = next((each for each in held["paths"] if each["name"] == name), None)
     if path is None:
         listed = {"names": [each["name"] for each in held["paths"] if not each["fixed"]]}
-        raise RecordNotFound("That machine's list has no path of that name. Name one of those listed.", details=listed)
+        raise RecordNotFound("No firewall path by that name.", details=listed)
     if path["fixed"]:
-        raise PolicyError("HQ needs that path, so it stays as it is.")
+        raise PolicyError("HQ requires this path. It can't be changed.")
     return path
 
 
@@ -319,8 +315,8 @@ def _offered(held: FirewallList, name: str, *, leads: Literal["asks", "opens"]) 
     if name not in offered:
         listed = {"names": [*offered]}
         if leads == "asks":
-            raise RecordNotFound("No path leads from that name. Name one of those listed.", details=listed)
-        raise RecordNotFound("No path leads to that name. Name one of those listed.", details=listed)
+            raise RecordNotFound("Unknown source.", details=listed)
+        raise RecordNotFound("Unknown destination.", details=listed)
     return offered[name]
 
 
@@ -360,10 +356,10 @@ def _entry(command: SetPathCommand, held: FirewallList) -> FirewallEntry:
     ports, protocols = sorted({*command.ports}), list[str](sorted({*command.protocols}))
     if through(command.source, command.target):
         if ports or protocols not in ([], ["tcp"]):
-            raise PolicyError("A way out from the tailnet to the internet opens any port, so name none.")
+            raise PolicyError("Exit traffic covers all ports. Leave Port empty.")
         protocols = []
     elif not ports and not target["ports"]:
-        raise PolicyError("That name has no port of its own, so name each port the path opens.")
+        raise PolicyError("Enter a port.")
     else:
         protocols = protocols or ["tcp"]
     return FirewallEntry(
@@ -443,7 +439,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             SET,
-            "Add a path to a machine's firewall, or change one, in the list its repository keeps.",
+            "Add or change a path in a machine's firewall list in git.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             SetPathCommand,
@@ -464,7 +460,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             REMOVE,
-            "Take a path out of a machine's firewall, in the list its repository keeps.",
+            "Remove a path from a machine's firewall.",
             Effect.DESTRUCTIVE,
             Capability.MANAGE_INFRASTRUCTURE,
             RemovePathCommand,

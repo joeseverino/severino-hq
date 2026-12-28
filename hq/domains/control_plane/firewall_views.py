@@ -59,7 +59,7 @@ class PathForm(forms.Form):
             "reason": said["reason"],
         }
         self.fields["ports"].required, self.fields["ports"].initial = False, None
-        self.fields["ports"].widget = forms.TextInput(attrs={"inputmode": "numeric", "placeholder": "The app's own"})
+        self.fields["ports"].widget = forms.TextInput(attrs={"inputmode": "numeric", "placeholder": "App default"})
 
     @property
     def sends(self) -> dict[str, Any]:

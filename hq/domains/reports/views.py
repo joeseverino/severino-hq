@@ -6,18 +6,20 @@ from functools import cached_property
 from typing import Any, override
 
 from django.core.exceptions import ImproperlyConfigured
-from django.db.models import Count
-from django.http import HttpResponseBadRequest
+from django.db.models import Count, Model
+from django.http import Http404, HttpResponseBadRequest
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from hq.domains.assets.models import ASSET_CATEGORY_CHOICES, Asset
 from hq.domains.content.models import ContentItem
+from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import EXPENSE_CATEGORY_CHOICES, Expense
 from hq.domains.projects.models import Project
 from hq.domains.reports.services import YEAR_SUMMARY, ExportFormat, exported
 from hq.platform.application.action_links import Press
 from hq.platform.application.cost_sums import cost_totals, costs_by_category
+from hq.platform.application.domains import is_there, there
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.linked import Linked
@@ -26,7 +28,7 @@ from hq.platform.application.money import money
 from hq.platform.application.page_body import Band, Filters, Section, Select
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.projection import years_of
-from hq.platform.application.routes import reverse
+from hq.platform.application.routes import reverse, reverse_if_there
 from hq.platform.application.security import web_principal
 from hq.platform.application.short_lists import short_list
 from hq.platform.application.tables import Cell, DataTable, Fact, Field
@@ -41,7 +43,7 @@ def status_counts(model, list_url: str) -> list[dict]:
     """How many of ``model`` are in each status, each count opening that list."""
 
     labels = dict(model.Status.choices)
-    counted = dict(model.objects.values_list("status").annotate(n=Count("id")))
+    counted = dict(there(model.objects).values_list("status").annotate(n=Count("id")))
     return [
         {"label": labels[status], "count": counted[status], "url": with_query(list_url, {"status": status})}
         for status in labels
@@ -144,8 +146,8 @@ class ReportsView(PageMixin, TemplateView):
                         dotted(*(Linked(f"{each['label']} {each['count']}", each["url"]) for each in counts)),
                     )
                     for label, counts in (
-                        ("Writeups and pages", status_counts(ContentItem, reverse("content:list"))),
-                        ("Projects", status_counts(Project, reverse("projects:list"))),
+                        ("Writeups and pages", status_counts(ContentItem, reverse_if_there("content:list"))),
+                        ("Projects", status_counts(Project, reverse_if_there("projects:list"))),
                     )
                     if counts
                 ),
@@ -187,9 +189,11 @@ def _exports(year: int) -> tuple[Fact, ...]:
         Fact("Expenses", files("reports:expenses_csv")),
         Fact("Assets", files("reports:assets_csv")),
         Fact(f"{year} summary", press=summaries),
-        Fact("Writeups and pages", Linked("CSV", reverse("reports:content_csv"))),
-        Fact("Projects", Linked("CSV", reverse("reports:projects_csv"))),
-        Fact("Documents", Linked("CSV", reverse("reports:documentation_csv"))),
+        *(
+            Fact(label, Linked("CSV", reverse(f"reports:{export.name}")))
+            for label, export in _OF_OTHERS
+            if export.of is not None and is_there(export.of)
+        ),
     )
 
 
@@ -210,6 +214,8 @@ class Export:
     extension: str
     # Whether a year narrows it; without one asked, it covers all time.
     yearly: bool = False
+    # What it lists of another section, gone while that one is disabled.
+    of: type[Model] | None = None
 
     def filename(self, year: int | None) -> str:
         suffix = f"-{year}" if year else ""
@@ -219,10 +225,18 @@ class Export:
 EXPORTS = (
     Export("expenses_csv", "export/expenses.csv", exporters.expenses_csv, "expenses", "csv", yearly=True),
     Export("assets_csv", "export/assets.csv", exporters.assets_csv, "assets", "csv", yearly=True),
-    Export("content_csv", "export/content.csv", exporters.content_csv, "content", "csv"),
-    Export("projects_csv", "export/projects.csv", exporters.projects_csv, "projects", "csv"),
-    Export("documentation_csv", "export/documentation.csv", exporters.documentation_csv, "documentation", "csv"),
+    Export("content_csv", "export/content.csv", exporters.content_csv, "content", "csv", of=ContentItem),
+    Export("projects_csv", "export/projects.csv", exporters.projects_csv, "projects", "csv", of=Project),
+    Export(
+        "documentation_csv",
+        "export/documentation.csv",
+        exporters.documentation_csv,
+        "documentation",
+        "csv",
+        of=DocumentationRecord,
+    ),
 )
+_OF_OTHERS = tuple(zip(("Writeups and pages", "Projects", "Documents"), EXPORTS[2:], strict=True))
 # The files a year summary is offered as.
 SUMMARY_FORMATS: tuple[ExportFormat, ...] = ("json", "md")
 
@@ -256,6 +270,8 @@ class ExportView(View):
     def get(self, request):
         if (spec := self.export) is None:
             raise ImproperlyConfigured("An export's route names the export it serves.")
+        if spec.of is not None and not is_there(spec.of):
+            raise Http404
         try:
             year = _asked_year(request) if spec.yearly else None
         except BadYear:

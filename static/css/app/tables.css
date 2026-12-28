@@ -149,9 +149,9 @@
 /* A row that asks to be read first (`Row(emphasized=True)`) is tinted, and its links weigh more, as an unread message does in a mail client. */
 .data-table > tbody > tr[data-emphasized] > * { background: var(--accent-tint); }
 .data-table > tbody > tr[data-emphasized] > * a:not(.btn) { font-weight: 650; }
-/* A `th[scope=row]` table with no `thead` is a description list: its label column as wide as its longest label (its track, above). Under headings a row's heading is its name, drawn as any row's. */
+/* A `th[scope=row]` table with no `thead` is a description list: its label column as wide as its longest label where that fits (its track, above). Under headings a row's heading is its name, drawn as any row's. */
 .data-table th[scope=row] { font-weight: inherit; }
-.data-table:not(:has(> thead)) th[scope=row] { padding-right: var(--space-10); font-weight: 600; color: var(--muted); white-space: nowrap; }
+.data-table:not(:has(> thead)) th[scope=row] { padding-right: var(--space-10); font-weight: 600; color: var(--muted); }
 /* A field in a cell fills its cell and gives way as its column does, so a table of fields fits as one of words. */
 .data-table > tbody > tr > td :is(select, textarea, input:not([type=checkbox], [type=radio], [type=hidden])) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; }
 /* A choice's words are its value, so its column holds them on one line: a field at a share of its cell asks its column for nothing (Chromium sizes it as CSS Sizing's compressible boxes), and a column of controls is as narrow as what it asks. */

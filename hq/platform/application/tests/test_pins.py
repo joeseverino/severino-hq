@@ -18,10 +18,10 @@ from hq.platform.core.testing import operator
 from ..capabilities import execute_capability
 from ..pins import CHOOSE, DASHBOARD_LINK, DOMAIN, PIN, SERVICE, move, ordered, pinned, reorder, toggle
 from ..projection import projection_scope
-from ..security import OPERATOR_CAPABILITIES, Principal
+from ..security import Principal, host_capabilities
 
 ONE, TWO, THREE = "one.example.test", "two.example.test", "three.example.test"
-AN_OPERATOR = Principal("an-operator", "web", OPERATOR_CAPABILITIES)
+AN_OPERATOR = Principal("an-operator", "web", host_capabilities())
 
 
 class OrderTests(TestCase):

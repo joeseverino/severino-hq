@@ -71,22 +71,21 @@ class DashboardWorkflowTests(SignedInTestCase):
         self.assertNotIn(f"machine-{machine.pk}", f"{row.object_repr} {row.message}")
 
     def test_it_says_of_the_controller_and_the_inbox_only_what_is_known(self):
-        """A dot green while the controller arrives, the attention color once
-        it has gone quiet and neither where it has never run; a card of
-        messages only once some were read."""
+        """Whether the controller is set up, arrives or has gone quiet, and a
+        count of unread messages only once some were read."""
 
         def said():
             page = self.client.get("/")
-            controller = page.context["controller"]
-            return controller.known, controller.silent, "3 unread" in page.content.decode()
+            links = {link.text.strip().lower() for link in select(page, "href", reverse("control_plane:controller"))}
+            return links & {"not set up", "online", "silent"}, "3 unread" in page.content.decode()
 
-        self.assertEqual(said(), (False, False, False))
+        self.assertEqual(said(), ({"not set up"}, False))
         controller_arrived()
         rows = [{"id": number, "status": "unread", "database_id": "example"} for number in (7, 6, 5)]
         ProviderInventory.objects.create(kind="cloudflare.contact_submission", records=rows, observed_at=timezone.now())
-        self.assertEqual(said(), (True, False, True))
+        self.assertEqual(said(), ({"online"}, True))
         controller_arrived(ago=timedelta(hours=1))
-        self.assertEqual(said(), (True, True, True))
+        self.assertEqual(said(), ({"silent"}, True))
 
     def test_output_a_project_lacks_is_not_queued(self):
         """A shape of the portfolio, not a decision waiting on anyone.

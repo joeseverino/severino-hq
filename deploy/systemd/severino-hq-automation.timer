@@ -1,5 +1,5 @@
 [Unit]
-Description=Run the Severino HQ automation worker
+Description=Severino HQ automation worker
 
 [Timer]
 # A floor, not the schedule: HQ rings the doorbell (the .path unit) when a run

@@ -553,7 +553,7 @@ ADMIN_PORT = 2019
 def firewall_unread():
     """The machine's list with an entry HQ cannot read, so none of it is."""
 
-    fault = f"firewall/{MACHINE}/paths.yml: path 3 (dns-house) opens no port HQ can read"
+    fault = f"firewall/{MACHINE}/paths.yml: path 3 (dns-house) has no valid port"
     _firewall({"paths": [], "fault": fault})
 
 

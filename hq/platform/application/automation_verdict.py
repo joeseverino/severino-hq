@@ -52,9 +52,9 @@ lazy from .quoted import Quoted
 lazy from .resource_operations import acting_for
 
 # Said where a playbook's record no longer pins the playbook adopted now.
-CHANGED = worded("The playbook changed since this was asked for. Ask again.")
+CHANGED = worded("The playbook changed since this was requested. Request it again.")
 # Said of a preview whose playbook was adopted at another revision since it ran.
-OUTDATED = worded("The playbook changed after this preview, so it is not applied.")
+OUTDATED = worded("The playbook changed. Preview it again.")
 
 
 def runnable(manifest: AdoptedProcedure, hosts: Iterable[str]) -> None:
@@ -186,7 +186,7 @@ def run_overtaken(operation: OperationRequest) -> str:
         return CHANGED
     asker = asker_now(acting_for(operation))
     if standing(command_spec(capability_name(manifest.id)), asker, None) is None:
-        return "Whoever asked for this may no longer run this playbook."
+        return "The requester can no longer run this playbook."
     return ""
 
 

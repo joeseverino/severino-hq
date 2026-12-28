@@ -42,7 +42,6 @@ from hq.platform.application.capabilities import CapabilitySpec, capability_spec
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.domains import records_of
 from hq.platform.application.held_answer import HELD
-from hq.platform.application.host_sections import load
 from hq.platform.application.input_errors import takes
 from hq.platform.application.integration_specs import STALE_WRITE_KEYWORD
 from hq.platform.application.integration_testing import override_integration_graph
@@ -52,6 +51,7 @@ from hq.platform.application.outward_links import offered_links
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.resources import resource_registry
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
+from hq.platform.application.section_declarations import load
 from hq.platform.application.security import API_INTERFACE, cli_principal, host_capabilities
 from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.core import seeds

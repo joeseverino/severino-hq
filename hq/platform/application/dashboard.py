@@ -7,19 +7,13 @@ model and decides no number.
 
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from typing import TYPE_CHECKING, Annotated, Any, TypedDict, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from django.utils import timezone
-
-from hq.domains.contacts import inbox
-from hq.domains.content import dashboard as content_figures
-from hq.domains.expenses import dashboard as expense_figures
-from hq.domains.projects import dashboard as project_figures
 
 from .attention import APPROVALS, devices_awaiting, raising_section, readable_by, standings, standings_of
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, MARK_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
-from .describe import Describe
 from .domains import (
     all_domains,
     domain_attention_items,
@@ -36,7 +30,6 @@ from .projection import iso, projection_scope
 from .security import Capability, Principal
 lazy from .action_items import AUDIT_LABEL, count_waiting, item_key, with_aside_state
 lazy from .instances import Stands, instances, stands
-lazy from .pages import reads_page
 lazy from .resources import list_resource
 lazy from .tables import Fact
 lazy from .ui import DomainOverview
@@ -207,32 +200,6 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]], work: Mapping[str, Stand
     ]
 
 
-class Upstreams(TypedDict):
-    """How the sources outside HQ that the figures come from last answered."""
-
-    contacts: Annotated[
-        str,
-        Describe(
-            "The contact form's store: `ok` where the last read reached it, `unavailable` where it did not, "
-            "`unknown` before the first."
-        ),
-    ]
-
-
-class Kpis(TypedDict):
-    """HQ's headline figures."""
-
-    active_projects: Annotated[int, Describe("How many projects are active.")]
-    draft_content: Annotated[int, Describe("How many pieces of content are drafts.")]
-    published_content: Annotated[int, Describe("How many pieces of content are published.")]
-    unread_contacts: Annotated[int, Describe("How many contact messages are unread, as last read.")]
-    expenses_total: Annotated[str, Describe("What the fiscal year's expenses to date cost, as decimal text.")]
-    expenses_count: Annotated[int, Describe("How many expenses the fiscal year holds to date.")]
-    deductible_total: Annotated[
-        str, Describe("What of the fiscal year's expenses to date is estimated deductible, as decimal text.")
-    ]
-
-
 class _Activity(TypedDict):
     recent_activity: list[AuditItem]
     # Each part this caller may not read, said, so withheld and empty read apart.
@@ -242,13 +209,7 @@ class _Activity(TypedDict):
 class Glance(_Activity):
     """The snapshot but its queue, which each reader carries in its own shape."""
 
-    upstreams: Upstreams
-    year: int
-    kpis: Kpis
     cards: list[DashboardCard]
-    active_projects: list[dict[str, Any]]
-    draft_content: list[dict[str, Any]]
-    recent_published: list[dict[str, Any]]
 
 
 class OperatingSnapshot(Glance):
@@ -259,7 +220,7 @@ class OperatingSnapshot(Glance):
 
 
 def operating_snapshot(*, principal) -> OperatingSnapshot:
-    """Return the one canonical KPI, work-queue, and activity projection.
+    """Return the one canonical card, work-queue, and activity projection.
 
     Recent activity is audit data, read only for a principal that may read
     the audit log. For any other, ``recent_activity`` is empty and ``unread``
@@ -290,14 +251,12 @@ def _snapshot_variant(principal) -> tuple[Any, ...]:
     )
 
 
-# The operating snapshot: the queue, the cards, each record domain's recent
-# rows and the audit lines.
+# The operating snapshot: the queue, the cards and the audit lines.
 _SNAPSHOT_READS: tuple[str, ...] = tuple(
     dict.fromkeys(
         (
             *READER_QUEUE_READS,
             *DASHBOARD_READS,
-            "content.ContentItem_related_projects",
             "core.AuditLog",
         )
     )
@@ -306,44 +265,21 @@ _SNAPSHOT_READS: tuple[str, ...] = tuple(
 
 @derivation("dashboard.snapshot", reads=_SNAPSHOT_READS, vary=_snapshot_variant)
 def _operating_snapshot(principal) -> Glance:
-    unread_contacts_count, contacts_status = inbox.unread(principal)
-    projects = project_figures.projects_reading()
-    content = content_figures.content_reading()
-    expenses = expense_figures.expenses_reading()
-
     return {
-        "upstreams": {"contacts": contacts_status},
-        "year": expenses["year"],
-        # Every figure here is a section's own answer, asked once above. This
-        # block names them for transport; it does not decide any of them.
-        "kpis": {
-            "active_projects": projects["active"],
-            "draft_content": content["drafts"],
-            "published_content": content["published"],
-            "unread_contacts": unread_contacts_count,
-            "expenses_total": str(expenses["total"]),
-            "expenses_count": expenses["count"],
-            "deductible_total": str(expenses["deductible"]),
-        },
         # Every domain's headline reading, host and extension alike, already in
         # the order the nav presents them. Carried here so a delivery adapter
         # asks for the dashboard once rather than assembling it from two calls.
         "cards": list(domain_dashboard_cards(principal)),
-        "active_projects": project_figures.recent_active_projects(),
-        "draft_content": content_figures.drafts(),
-        "recent_published": content_figures.recently_published(),
         **_activity(principal),
     }
 
 
 # A part an answer leaves out is said in its ``unread``, as the path reads say it.
 WITHHELD_ACTIVITY = "recent_activity not read: this caller may not read the audit log"
-WITHHELD_CONTACTS = "unread_contacts not read: this caller may not read the contact inbox"
 
 
 def _activity(principal) -> _Activity:
-    contacts = [] if reads_page(principal, inbox.PAGE) else [WITHHELD_CONTACTS]
     if principal.permits(Capability.READ_AUDIT_LOG):
         events = list_resource("audit", {"events": True, "limit": 8}, principal=principal)["items"]
-        return {"recent_activity": cast("list[AuditItem]", events), "unread": contacts}
-    return {"recent_activity": [], "unread": [WITHHELD_ACTIVITY, *contacts]}
+        return {"recent_activity": cast("list[AuditItem]", events), "unread": []}
+    return {"recent_activity": [], "unread": [WITHHELD_ACTIVITY]}

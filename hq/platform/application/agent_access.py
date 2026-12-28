@@ -36,6 +36,8 @@ from hq.platform.application.security import (
     Capability,
     Principal,
     agent_grantable,
+    declared_capabilities,
+    host_capabilities,
     person,
     subject_of,
 )
@@ -661,7 +663,11 @@ def declare(*, principal: Principal, grants: Mapping[str, Mapping[str, Any] | No
     if not _declares():
         return False
     current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
-    permissions = catalog()
+    # A section that is off keeps its permissions and who was granted them,
+    # which nothing here honors until it is on again.
+    off = declared_capabilities() - host_capabilities()
+    known = current.spec.get("permissions", {}) if current else {}
+    permissions = dict(sorted({**{key: said for key, said in known.items() if key in off}, **catalog()}.items()))
     held = {**(DeclaredAPI(current.spec).grants if current else {}), **(grants or {})}
     spec = validate_spec(
         API_KIND,

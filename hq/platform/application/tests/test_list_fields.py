@@ -41,7 +41,7 @@ ACTED_ON = frozenset({"url", "capability", "target", "summary", "detail", "actio
 # gate the queue was filtered by, and the heading items group under, with what each says beneath it.
 PAGE_ONLY = frozenset({"revision", "claim", "family", "in_family"})
 # The page's parts the glance answers itself, beside its page of the queue.
-ANSWERED = frozenset({"generated_at", "upstreams", "year", "kpis", "cards", "unread", "priority"})
+ANSWERED = frozenset({"generated_at", "cards", "unread", "priority"})
 # More than a page of the queue, raised by an extension.
 RAISED = tuple(
     Finding(

@@ -33,7 +33,7 @@ from .networks import TAILNET_RANGES
 # The plugin registry is loaded by name: settings is imported by everything, and
 # a static import here would put it inside the application's own import cycle.
 installed_plugin_apps = import_module("hq.platform.application.plugins").installed_plugin_apps
-host_apps = import_module("hq.platform.application.domains").host_apps
+host_apps = import_module("hq.platform.application.host_sections").host_apps
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -314,7 +314,7 @@ INSTALLED_APPS = [
     "django.forms",
     "mozilla_django_oidc",
     # Severino HQ: the machinery, then every app a host domain declares in
-    # application/domains.py, then the extensions.
+    # application/host_sections.py, then the extensions.
     "hq.platform.core",
     *host_apps(),
     "hq.platform.search_index",

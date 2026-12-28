@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import timedelta
 from functools import cached_property
+from itertools import starmap
 from typing import Any, ClassVar, override
 
 from django import forms
@@ -12,6 +13,7 @@ from django.conf import settings
 from django.contrib.auth.views import LoginView
 from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect, render
+from django.utils.text import get_text_list
 from django.views.generic import FormView, TemplateView, View
 
 from hq.domains.contacts import inbox
@@ -33,6 +35,7 @@ from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
 from hq.platform.application.display_words import Code
+from hq.platform.application.domains import is_on
 from hq.platform.application.labels import restates
 from hq.platform.application.linked import Linked
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, address_facts, stored_address
@@ -47,13 +50,14 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.search import global_search
 from hq.platform.application.security import Capability, safe_next, web_principal
 from hq.platform.application.short_lists import short_list
-from hq.platform.application.tables import Cell, DataTable, Fact, Piece, RowEditor, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Piece, Row, RowEditor, quiet
+from hq.platform.application.tone import Tone
 from hq.platform.application.ui import PageNavigation, PageSection, counted
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
 from hq.platform.application.web_writes import scripted
 from hq.platform.core.templatetags.value_tags import code_spans
-lazy from hq.platform.application import pocket_id_manager
+lazy from hq.platform.application import pocket_id_manager, section_choice
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.held_answer import awaiting_ids
@@ -626,7 +630,9 @@ class SearchView(PageMixin, TemplateView):
         with projection_scope():
             places, records = self._found()
         contacts = (
-            inbox.search(self.q, limit=self.result_limit, reader=web_principal(self.request.user)) if self.q else []
+            inbox.search(self.q, limit=self.result_limit, reader=web_principal(self.request.user))
+            if self.q and is_on("hq.contacts")
+            else []
         )
         total = self._matches(places, records) + len(contacts)
         results = self._results(records["groups"], contacts)
@@ -771,7 +777,27 @@ class HQView(PageMixin, TemplateView):
                 problems=filed["work"],
             ),
             Section("Background passes", passes_drawn(hq.passes), id="hq-passes"),
+            Section(
+                "Optional sections",
+                short_list("Optional sections", starmap(_section_switch, section_choice.switches())),
+                id="hq-sections",
+                lede="Disabling a section keeps its records.",
+                counted=False,
+            ),
         )
+
+
+def _section_switch(switch: section_choice.SectionSwitch, on: bool) -> Row:
+    """One menu group's optional sections, whether they are on, and the press that changes it."""
+
+    sends = {"section": switch.group, "on": "0" if on else "1"}
+    return Row(
+        (
+            Cell(switch.group, lines=quiet(get_text_list(list(switch.sections), "and"))),
+            Cell.toned("Enabled", Tone.GOOD) if on else Cell("Disabled", muted=True),
+        ),
+        actions=_offered(PageAction.of(Press(section_choice.SET_SECTION, sends=sends, variant="off" if on else "on"))),
+    )
 
 
 class DesignView(PageMixin, TemplateView):

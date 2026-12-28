@@ -9,6 +9,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest
+from hq.domains.expenses.dashboard import expenses
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.derivation_testing import uncached
@@ -216,7 +217,7 @@ class DashboardProjectionTests(TestCase):
         # What a project has not produced yet is no queue entry.
         self.assertNotIn("hq.projects", items)
 
-    def test_expense_kpis_respect_fiscal_year_start(self):
+    def test_the_expenses_card_respects_fiscal_year_start(self):
         today = timezone.localdate()
         Expense.objects.create(
             date=today,
@@ -247,9 +248,8 @@ class DashboardProjectionTests(TestCase):
             override_settings(SEVERINO_FISCAL_YEAR_START_MONTH=today.month),
             uncached(),
         ):
-            snapshot = operating_snapshot(principal=cli_principal())
-        self.assertEqual(snapshot["kpis"]["expenses_count"], 1)
-        self.assertEqual(Decimal(snapshot["kpis"]["expenses_total"]), Decimal("10.00"))
+            (card,) = expenses()
+        self.assertEqual(card["value"], money(Decimal("10.00")))
 
         # Fiscal year starting next month began ~11 months ago: both past
         # expenses fall inside, while the future expense remains excluded.
@@ -257,8 +257,8 @@ class DashboardProjectionTests(TestCase):
             override_settings(SEVERINO_FISCAL_YEAR_START_MONTH=today.month % 12 + 1),
             uncached(),
         ):
-            snapshot = operating_snapshot(principal=cli_principal())
-        self.assertEqual(snapshot["kpis"]["expenses_count"], 2)
+            (card,) = expenses()
+        self.assertEqual(card["value"], money(Decimal("17.00")))
 
 
 class ProjectionScopeTests(TestCase):

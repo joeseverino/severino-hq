@@ -58,7 +58,7 @@ func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.
 	status := runtime.CloudflareZoneTLSStatus{}
 	held := zoneTLSSettings(spec, &status)
 	if len(held) == 0 {
-		return result(false, status, "Reconciled", "No TLS setting is declared.", "Domain unchanged."), nil
+		return result(false, status, "Reconciled", "No TLS setting is declared.", "Up to date."), nil
 	}
 	zoneID, err := r.cloudflareZoneID(ctx, spec.Zone)
 	if err != nil {
@@ -87,7 +87,7 @@ func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.
 		*setting.live = settingValue(set.Value)
 	}
 	if !changed {
-		return result(false, status, "Reconciled", "Its TLS settings are as strong as declared.", "Domain unchanged."), nil
+		return result(false, status, "Reconciled", "Up to date.", "Up to date."), nil
 	}
 	return result(true, status, "Reconciled", "Its TLS settings were set.", "Domain's TLS settings set."), nil
 }

@@ -4834,6 +4834,21 @@
           }
         }
       },
+      "SectionSetSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SectionSetSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "ServerErrorRecordSuccess": {
         "content": {
           "application/json": {
@@ -10800,7 +10815,7 @@
       },
       "CloudflareWorkersDevSpec": {
         "additionalProperties": false,
-        "description": "A Worker HQ keeps off its workers.dev address and Preview URLs, so it\nanswers only at its custom domains.",
+        "description": "A Worker with its workers.dev address and Preview URLs off, so it\nanswers only at its custom domains.",
         "properties": {
           "account_id": {
             "description": "The Cloudflare account the Worker runs in.",
@@ -10842,7 +10857,7 @@
       },
       "CloudflareZoneTLSSpec": {
         "additionalProperties": false,
-        "description": "The TLS settings HQ holds a domain to.",
+        "description": "TLS settings for a domain.",
         "properties": {
           "min_tls_version": {
             "description": "The lowest TLS version HQ sets the domain to accept.",
@@ -14162,9 +14177,6 @@
                 },
                 "type": "array"
               },
-              "kpis": {
-                "$ref": "#/components/schemas/Kpis"
-              },
               "lists": {
                 "additionalProperties": {
                   "$ref": "#/components/schemas/OtherList"
@@ -14190,13 +14202,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "upstreams": {
-                "$ref": "#/components/schemas/Upstreams"
-              },
-              "year": {
-                "description": "The fiscal year the expense figures are of.",
-                "type": "integer"
               }
             },
             "required": [
@@ -14207,9 +14212,6 @@
               "items",
               "count",
               "generated_at",
-              "upstreams",
-              "year",
-              "kpis",
               "cards",
               "unread",
               "lists"
@@ -18102,7 +18104,7 @@
         "additionalProperties": false,
         "properties": {
           "fixed": {
-            "description": "Whether HQ needs it to work or to be reached.",
+            "description": "Whether HQ requires it.",
             "type": "boolean"
           },
           "leads": {
@@ -18133,16 +18135,16 @@
             "type": "array"
           },
           "reason": {
-            "description": "The reason it is open, as the list says it.",
+            "description": "Its reason, as the list says it.",
             "type": "string"
           },
           "source": {
             "$ref": "#/components/schemas/PathEndPart",
-            "description": "Who may open it."
+            "description": "Where it is allowed from."
           },
           "target": {
             "$ref": "#/components/schemas/PathEndPart",
-            "description": "What is opened."
+            "description": "Where it goes."
           }
         },
         "required": [
@@ -18180,11 +18182,11 @@
           },
           "source": {
             "$ref": "#/components/schemas/PathEndPartPartial",
-            "description": "Who may open it."
+            "description": "Where it is allowed from."
           },
           "target": {
             "$ref": "#/components/schemas/PathEndPartPartial",
-            "description": "What is opened."
+            "description": "Where it goes."
           }
         },
         "type": "object"
@@ -18205,7 +18207,7 @@
             "properties": {
               "name": {
                 "$ref": "#/components/schemas/ListedName",
-                "description": "What the machine's list calls it.",
+                "description": "Its name in the machine's list.",
                 "title": "Path"
               },
               "server": {
@@ -18240,7 +18242,7 @@
             "properties": {
               "name": {
                 "default": "",
-                "description": "What the machine's list calls it, for good. One it lists is changed, and any other is added by that name. Empty adds one HQ names by its two ends.",
+                "description": "The path's permanent name in the list. A listed name changes that path; any other adds one. Empty names it from its source and destination.",
                 "maxLength": 40,
                 "pattern": "^(?:[a-z][a-z0-9]*(-[a-z0-9]+)*)?$",
                 "title": "Path",
@@ -18248,7 +18250,7 @@
               },
               "ports": {
                 "default": [],
-                "description": "Each port it opens. Empty for its target's own, and for a way out from the tailnet to the internet, which opens any.",
+                "description": "Each port it opens. Empty uses the destination's own ports. Leave empty for exit traffic, which covers all ports.",
                 "items": {
                   "maximum": 65535,
                   "minimum": 1,
@@ -18260,7 +18262,7 @@
               },
               "protocols": {
                 "default": [],
-                "description": "What it opens them over. Empty for TCP.",
+                "description": "The protocols. Empty means TCP.",
                 "items": {
                   "enum": [
                     "tcp",
@@ -18287,12 +18289,12 @@
               },
               "source": {
                 "$ref": "#/components/schemas/ListedName",
-                "description": "Who may open it, by the name the machine's list gives it.",
+                "description": "Allowed from, by its name in the machine's list.",
                 "title": "From"
               },
               "target": {
                 "$ref": "#/components/schemas/ListedName",
-                "description": "What is opened, by the name the machine's list gives it.",
+                "description": "Allowed to, by its name in the machine's list.",
                 "title": "To"
               }
             },
@@ -21877,50 +21879,6 @@
           "field",
           "kept",
           "offered"
-        ],
-        "type": "object"
-      },
-      "Kpis": {
-        "additionalProperties": false,
-        "description": "HQ's headline figures.",
-        "properties": {
-          "active_projects": {
-            "description": "How many projects are active.",
-            "type": "integer"
-          },
-          "deductible_total": {
-            "description": "What of the fiscal year's expenses to date is estimated deductible, as decimal text.",
-            "type": "string"
-          },
-          "draft_content": {
-            "description": "How many pieces of content are drafts.",
-            "type": "integer"
-          },
-          "expenses_count": {
-            "description": "How many expenses the fiscal year holds to date.",
-            "type": "integer"
-          },
-          "expenses_total": {
-            "description": "What the fiscal year's expenses to date cost, as decimal text.",
-            "type": "string"
-          },
-          "published_content": {
-            "description": "How many pieces of content are published.",
-            "type": "integer"
-          },
-          "unread_contacts": {
-            "description": "How many contact messages are unread, as last read.",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "active_projects",
-          "draft_content",
-          "published_content",
-          "unread_contacts",
-          "expenses_total",
-          "expenses_count",
-          "deductible_total"
         ],
         "type": "object"
       },
@@ -27020,7 +26978,7 @@
             "type": "array"
           },
           "containers": {
-            "description": "The containers that hold it; empty for none HQ knows.",
+            "description": "The containers that use it; empty when unknown.",
             "items": {
               "type": "string"
             },
@@ -27034,7 +26992,7 @@
             "type": "array"
           },
           "port": {
-            "description": "A port open or held on it.",
+            "description": "A port open or in use on it.",
             "type": "integer"
           },
           "protocols": {
@@ -27045,15 +27003,15 @@
             "type": "array"
           },
           "serves": {
-            "description": "What serves it there, by its own name; empty when HQ knows of nothing.",
+            "description": "What serves it, by name; empty when unknown.",
             "type": "string"
           },
           "state": {
-            "description": "Where that leaves it: `open`, `refused`, `firewall refuses` where the tailnet lets a device in and its firewall does not, or `this machine only`.",
+            "description": "Its status: `open`, `blocked`, `blocked by firewall` where the tailnet allows a device and its firewall does not, or `this machine only`.",
             "type": "string"
           },
           "tailnet": {
-            "description": "Who the tailnet policy lets in at it: a machine by its name, a user or tag as written.",
+            "description": "Who the tailnet policy allows to it: a machine by its name, a user or tag as written.",
             "items": {
               "type": "string"
             },
@@ -33783,6 +33741,88 @@
         "description": "Only the records a search for this finds, the best match first unless a sort is asked; absent, every record.",
         "title": "Search text"
       },
+      "SectionSet": {
+        "additionalProperties": false,
+        "description": "Whether the sections are on, as the call left them.",
+        "properties": {
+          "on": {
+            "description": "Whether they are enabled now.",
+            "type": "boolean"
+          },
+          "section": {
+            "description": "The menu group whose sections were enabled or disabled.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "on"
+        ],
+        "type": "object"
+      },
+      "SectionSetRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "A group of sections, and whether it is on.",
+            "properties": {
+              "on": {
+                "description": "Whether they are enabled.",
+                "title": "Enabled",
+                "type": "boolean"
+              },
+              "section": {
+                "description": "The menu group whose sections to enable or disable.",
+                "enum": [
+                  "Projects",
+                  "Web",
+                  "Business"
+                ],
+                "type": "string",
+                "x-enumDescriptions": {
+                  "Business": "Business",
+                  "Projects": "Projects",
+                  "Web": "Web"
+                }
+              }
+            },
+            "required": [
+              "section",
+              "on"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
+      "SectionSetSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SectionSet"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "SecurityNotes": {
         "description": "What protects it, and what to watch.",
         "type": "string"
@@ -34350,7 +34390,7 @@
         "type": "object"
       },
       "ServerName": {
-        "description": "The machine whose Caddy serves it. By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
+        "description": "The machine whose Caddy serves it. By its name in HQ. Empty means the server serving the name now, or the only server.",
         "maxLength": 100,
         "title": "Server",
         "type": "string"
@@ -34633,15 +34673,15 @@
                   }
                 ],
                 "default": null,
-                "description": "Kept above its line in git, in plain letters, digits and marks, without {, |, } or ~. Null keeps the note there, and empty removes it.",
+                "description": "Saved above its line in git, in plain letters, digits and marks, without {, |, } or ~. Null keeps the current note, and empty removes it.",
                 "title": "Note"
               },
               "renames": {
                 "default": "",
-                "description": "The name its site has now. `hostname` takes its place: its line, its DNS record and everyone's pins of it. Empty for none.",
+                "description": "The site's current name. `hostname` replaces it in its line, DNS record and pins. Empty for none.",
                 "maxLength": 253,
                 "pattern": "^(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?)?$",
-                "title": "Name now",
+                "title": "Current name",
                 "type": "string"
               },
               "server": {
@@ -34660,8 +34700,8 @@
                   }
                 ],
                 "default": null,
-                "description": "The snippet of the server's Caddyfile that serves it: `app` lets in anyone who can reach it, and `signed_in`, where the server has it, asks for sign-in first. `home` lets in whom `app` does, for a name no certificate HQ manages covers, and HQ picks between the two. Null keeps who may open it now, and is anyone for a new name. Any other snippet is made for the site that has it, and no other may ask for it.",
-                "title": "Who can open it"
+                "description": "The snippet of the server's Caddyfile that serves it: `app` allows anyone on the network, and `signed_in`, where the server has it, requires sign-in. `home` is `app` for a name no managed certificate covers, and HQ picks between the two. Null keeps the current access, or allows anyone for a new name. Any other snippet belongs to the site that has it.",
+                "title": "Access"
               },
               "undoes": {
                 "$ref": "#/components/schemas/Undoes",
@@ -37814,7 +37854,7 @@
         "type": "object"
       },
       "Undoes": {
-        "description": "The publish it takes back. By its `operation.id`. The name then leads where it did before that publish. Empty for none.",
+        "description": "The publish to undo. By its `operation.id`. The name then points where it did before that publish. Empty for none.",
         "pattern": "^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?$",
         "title": "Undoes",
         "type": "string"
@@ -38627,20 +38667,6 @@
             "$ref": "#/components/schemas/UpgradeRow/properties/viable"
           }
         },
-        "type": "object"
-      },
-      "Upstreams": {
-        "additionalProperties": false,
-        "description": "How the sources outside HQ that the figures come from last answered.",
-        "properties": {
-          "contacts": {
-            "description": "The contact form's store: `ok` where the last read reached it, `unavailable` where it did not, `unknown` before the first.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "contacts"
-        ],
         "type": "object"
       },
       "UsagePart": {
@@ -42589,7 +42615,7 @@
     },
     "/api/v2/capabilities/firewall.path.remove/": {
       "post": {
-        "description": "Take a path out of a machine's firewall, in the list its repository keeps.",
+        "description": "Remove a path from a machine's firewall.",
         "operationId": "firewallPathRemoveV2",
         "parameters": [
           {
@@ -42664,7 +42690,7 @@
     },
     "/api/v2/capabilities/firewall.path.set/": {
       "post": {
-        "description": "Add a path to a machine's firewall, or change one, in the list its repository keeps.",
+        "description": "Add or change a path in a machine's firewall list in git.",
         "operationId": "firewallPathSetV2",
         "parameters": [
           {
@@ -45185,9 +45211,84 @@
         "x-hq-effect": "read"
       }
     },
+    "/api/v2/capabilities/section.set/": {
+      "post": {
+        "description": "Enable or disable a section of HQ for everyone. Its records are kept.",
+        "operationId": "sectionSetV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SectionSetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SectionSetSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "arrange_sections"
+            ]
+          }
+        ],
+        "summary": "Enable or disable a section",
+        "tags": [
+          "hq.self"
+        ],
+        "x-hq-capability": "section.set",
+        "x-hq-effect": "remote_write"
+      }
+    },
     "/api/v2/capabilities/service.caddyfile.approve/": {
       "post": {
-        "description": "Have a server load a Caddyfile that changed in its repository.",
+        "description": "Approve a changed Caddyfile for its server to load.",
         "operationId": "serviceCaddyfileApproveV2",
         "parameters": [
           {
@@ -45262,7 +45363,7 @@
     },
     "/api/v2/capabilities/service.publish/": {
       "post": {
-        "description": "Serve a name on a machine whose Caddy takes its sites from a repository.",
+        "description": "Publish a site on a server whose Caddy loads its sites from git.",
         "operationId": "servicePublishV2",
         "parameters": [
           {
@@ -45337,7 +45438,7 @@
     },
     "/api/v2/capabilities/service.remove/": {
       "post": {
-        "description": "Stop serving a name on a machine whose Caddy takes its sites from a repository.",
+        "description": "Take a site offline.",
         "operationId": "serviceRemoveV2",
         "parameters": [
           {
@@ -45412,7 +45513,7 @@
     },
     "/api/v2/capabilities/service.sites.apply/": {
       "post": {
-        "description": "Have a server load the Caddy files its repository holds.",
+        "description": "Load a server's Caddy files from git.",
         "operationId": "serviceSitesApplyV2",
         "parameters": [
           {
@@ -45945,6 +46046,7 @@
                 "receipt.delete",
                 "receipt.update",
                 "report.year_summary.export",
+                "section.set",
                 "service.caddyfile.approve",
                 "service.publish",
                 "service.remove",
@@ -46399,7 +46501,6 @@
                 "hq.estate",
                 "hq.expenses",
                 "hq.infrastructure",
-                "hq.projects",
                 "hq.receipts",
                 "hq.self",
                 "hq.sites"
@@ -54104,7 +54205,7 @@
       "summary": "Docs"
     },
     {
-      "description": "The public site and what it publishes, the messages it receives and how it is read.\n\n- [Writeups](#tag/hqcontent)\n- [Contacts](#tag/hqcontacts)\n- [Domains](#tag/hqzones)\n- [Analytics](#tag/hqanalytics)",
+      "description": "The public site and what it publishes, the messages it receives and how it is read.\n\n- [Writeups](#tag/hqcontent)\n- [Messages](#tag/hqcontacts)\n- [Domains](#tag/hqzones)\n- [Analytics](#tag/hqanalytics)",
       "kind": "nav",
       "name": "nav.web",
       "summary": "Web"
@@ -54121,7 +54222,7 @@
       "kind": "nav",
       "name": "hq.contacts",
       "parent": "nav.web",
-      "summary": "Contacts"
+      "summary": "Messages"
     },
     {
       "description": "The domains HQ manages and the records each holds.",

@@ -1,5 +1,5 @@
 [Unit]
-Description=Start severino-hq-%i.service when HQ rings its doorbell
+Description=Severino HQ %i trigger
 # HQ creates the doorbell, beside the controller's, when it has work for the
 # service. It carries no authority, no credentials and no data: the service
 # still pulls its work through the bridge, so a forged or replayed doorbell

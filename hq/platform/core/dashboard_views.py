@@ -9,12 +9,12 @@ from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
 from django.utils import timezone
+from django.utils.text import get_text_list
 from django.views.generic import FormView, TemplateView, UpdateView, View
 
 from hq.domains.calendars.services import calendar_choices
-from hq.domains.contacts import inbox
 from hq.domains.control_plane.models import DashboardConfiguration
-from hq.platform.application import action_items as queue_state, fragments, getting_started
+from hq.platform.application import action_items as queue_state, fragments, getting_started, section_choice
 from hq.platform.application.action_links import Press
 from hq.platform.application.asks import ASK, AskMixin
 from hq.platform.application.cadence import WorkerStanding, controller_standing
@@ -25,27 +25,24 @@ from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.dashboard import dashboard_highlights, operating_snapshot
 from hq.platform.application.derivations import every_revision
-from hq.platform.application.entity_links import entity_link, page_url
+from hq.platform.application.domains import dashboard_panels
 from hq.platform.application.facts import last_read
 from hq.platform.application.glance import DASHBOARD_SETTINGS, controller_fact, glance_context
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
 from hq.platform.application.labels import SAVE_CHANGES, dotted
 from hq.platform.application.linked import Linked
-from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.outward_links import link_choices, outward_links
-from hq.platform.application.page_body import Band, Empty, Form, Section, charted
-from hq.platform.application.page_reads import Remedy
+from hq.platform.application.page_body import Band, Form, Section, charted
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin, PageVisit
 from hq.platform.application.pieces import Partial
 from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
-from hq.platform.application.references import Kind
 from hq.platform.application.request.path import request_path
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, web_principal
 from hq.platform.application.short_lists import short_list
-from hq.platform.application.tables import Cell, Piece, Row, Said, quiet
+from hq.platform.application.tables import Cell, Piece, Row, quiet
 from hq.platform.application.tone import Tone
-from hq.platform.application.ui import counted, measured
+from hq.platform.application.ui import measured
 from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
 from hq.platform.core.writes import Answer, CapabilityCommandMixin, CommandFormPage, CommandPress
@@ -161,9 +158,7 @@ class DashboardView(PageMixin, TemplateView):
             # Each domain's leading chart; its own calendar is read on its pages.
             *(charted(chart) for each in (*top, *below) if each["overview"] for chart in each["overview"].charts[:1]),
             self._calendar(),
-            self._projects(),
-            self._publishing(),
-            self._messages(),
+            *dashboard_panels(self.principal),
             *map(_highlight, below),
             self._links(),
         )
@@ -188,7 +183,7 @@ class DashboardView(PageMixin, TemplateView):
             "Get started",
             short_list(
                 "Setup steps",
-                (
+                tuple(
                     (Cell(step.label, muted=True), Cell.toned("Done", Tone.GOOD))
                     if step.done
                     else Row(
@@ -196,7 +191,8 @@ class DashboardView(PageMixin, TemplateView):
                         actions=(PageAction("Open", step.url, title=step.label),),
                     )
                     for step in getting_started.steps(self.principal)
-                ),
+                )
+                + _more_sections(),
             ),
             aside=Cell(measured(len(left), "left"), parts=dotted(guide)),
             counted=False,
@@ -229,70 +225,6 @@ class DashboardView(PageMixin, TemplateView):
         )
 
     regions = frozendict({"calendar": _calendar})
-
-    def _projects(self) -> Section:
-        """The projects most recently changed. How many are active is said here
-        and nowhere else on the page."""
-
-        # Shaped here, not in operating_snapshot(): that snapshot is also the
-        # MCP payload, and a transport contract must not carry a UI shape.
-        rows = [
-            Row(
-                (
-                    Cell.of(entity_link("project", row["slug"], label=row["name"])).beside(row["category_label"]),
-                    Cell(moment=moment(row["last_push_at"])),
-                ),
-                # Its category's color stands before its name (``data-category``, cards.css), which says it in words.
-                data={"category": row["category"]},
-            )
-            for row in self.snapshot["active_projects"]
-        ]
-        active = self.snapshot["kpis"]["active_projects"]
-        return Section(
-            "Projects",
-            short_list("Projects", rows)
-            if rows
-            else Empty("No active projects.", remedy=Remedy("Add one", reverse("projects:create"))),
-            counted=False,
-            aside=measured(active, "active") if active else None,
-            more=Linked("All projects", reverse("projects:list")) if rows else None,
-        )
-
-    def _publishing(self) -> Section:
-        """Drafts, or with none, what was last published."""
-
-        rows: list[tuple[Said, ...]]
-        every = reverse("content:list")
-        if drafts := self.snapshot["draft_content"]:
-            count = self.snapshot["kpis"]["draft_content"]
-            rows = [
-                (Cell.of(entity_link(Kind.WRITEUP, row["slug"], label=row["title"])), row["content_type_label"])
-                for row in drafts
-            ]
-            more = Linked(counted(count, "draft") if count else "Drafts", with_query(every, {"status": "draft"}))
-        else:
-            rows = [
-                (
-                    Linked(row["title"], row["published_url"] or page_url(Kind.WRITEUP, row["slug"])),
-                    stamp_day(row["published_at"]),
-                )
-                for row in self.snapshot["recent_published"]
-            ]
-            more = Linked("All content", every)
-        return Section("Publishing", short_list("Publishing", rows), counted=False, more=more)
-
-    def _messages(self) -> Section:
-        """The rows the controller last read: reading them asks no one, so the
-        card is drawn with the page and nothing arrives after it."""
-
-        unread = inbox.unread(self.principal)[0]
-        return Section(
-            "Messages",
-            short_list("Messages", map(inbox.line, inbox.recent(self.principal))),
-            counted=False,
-            aside=measured(unread, "unread") if unread else None,
-            more=Linked("All messages", reverse("contacts:list")),
-        )
 
     def _links(self) -> Section | None:
         links, _ = outward_links(self.request.user)
@@ -331,6 +263,17 @@ class DashboardView(PageMixin, TemplateView):
         )
         context["page_facts"] = render_to_string(f"{DashboardGlanceView.template_name}#status", context)
         return context
+
+
+def _more_sections() -> tuple[Row, ...]:
+    """The sections a new HQ starts without, in one line; no step, since an HQ may never want them."""
+
+    off = [switch.group for switch, on in section_choice.switches() if not on]
+    if not off:
+        return ()
+    more = PageAction("Choose", f"{reverse('hq_self')}#hq-sections", title="Optional sections")
+    named = f"Enable {get_text_list(off, 'or')} to add its pages to the menu."
+    return (Row((Cell("Optional sections", lines=quiet(named)),), actions=(more,)),)
 
 
 def _asked(form: BaseForm) -> Form:

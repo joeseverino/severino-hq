@@ -25,9 +25,8 @@ from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.core.testing import SignedInTestCase
 
 from ..absence import NotRead
-from ..attention import raised
+from ..attention import INFRASTRUCTURE, raised
 from ..findings.derived import finding_key
-from ..findings.repository import PROJECTS
 from ..findings.steps import ByHand
 from ..github_estate import Repository, repositories, workflow_run
 from ..github_estate_testing import check_runs
@@ -185,7 +184,7 @@ class PostureHelpTests(TestCase):
         """Each command offered to meet a check example/alpha, read as ``record``, does not."""
 
         store(private=True, **{"access": kept(), "variables": [], **record})
-        item = {finding_key(item): item for item in raised(PROJECTS)}[f"finding:github-posture::{key}"]
+        item = {finding_key(item): item for item in raised(INFRASTRUCTURE)}[f"finding:github-posture::{key}"]
         return [step.command for step in item.steps if isinstance(step, ByHand)]
 
     def test_requiring_pinning_is_offered_last_and_only_where_no_run_it_would_stop_is_left(self):

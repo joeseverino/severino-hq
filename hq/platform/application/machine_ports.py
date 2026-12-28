@@ -260,9 +260,9 @@ class PortState(Toned):
     """Where a port's binding, its machine's firewall and the tailnet together leave it."""
 
     OPEN = "open", Tone.NEUTRAL
-    REFUSED = "refused", Tone.NEUTRAL
+    BLOCKED = "blocked", Tone.NEUTRAL
     # The tailnet lets a device in and the machine's firewall does not.
-    FIREWALL_REFUSES = "firewall refuses", Tone.NEUTRAL
+    FIREWALL_BLOCKS = "blocked by firewall", Tone.NEUTRAL
     HERE = "this machine only", Tone.NEUTRAL
 
 
@@ -316,7 +316,7 @@ def applied(machine: str) -> Said:
             newer = there is not None and any(there.get(each["path"]) != each["object"] for each in held["files"])
             at = Commit(commit, f"{repositories()[repository].url}/commit/{commit}")
             return Listed(
-                Cell("Newer in git, not applied yet", name=True) if newer else None,
+                Cell("Changes not applied", name=True) if newer else None,
                 Listed("Applied at", at, join="spaced"),
             )
     return None
@@ -357,9 +357,9 @@ def _state(port: Port, paths: list[FirewallPathPart], *, listed: bool) -> PortSt
     if not listed or port.label == provider_label("ssh"):
         return PortState.OPEN
     if port.open_to:
-        return PortState.FIREWALL_REFUSES
+        return PortState.FIREWALL_BLOCKS
     # Only programs here open it, wherever it is bound.
-    return PortState.HERE if paths else PortState.REFUSED
+    return PortState.HERE if paths else PortState.BLOCKED
 
 
 def _listeners(port: Port, opened: list[FirewallPathPart]) -> list[tuple[Port, list[FirewallPathPart]]]:

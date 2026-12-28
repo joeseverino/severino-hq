@@ -52,9 +52,10 @@ from hq.platform.core.run_report import (
     write_failures,
 )
 from hq.platform.core.stalls import stall_watch
-lazy from hq.platform.application import plugins, roles
+lazy from hq.platform.application import plugins, roles, switched_on
 lazy from hq.platform.core import append_only, doorway, heavy
 lazy from hq.platform.core.attribution import bound, command_operation, from_the_shell
+lazy from hq.platform.core.seeds import every_section_on
 lazy from hq.platform.core.tests import composed, shards
 
 
@@ -125,7 +126,8 @@ def bind_test_arrangement() -> None:
 
 def flush_through_the_audit_guard() -> None:
     """In this process, a TransactionTestCase's flush empties the audit log
-    with its guard lifted, and installs the guard again after it.
+    with its guard lifted, and installs the guard again after it, then every
+    section is on again, as each test finds them.
 
     The flush is a ``DELETE`` of every row, which the guard refuses everywhere
     else, a production flush included.
@@ -141,6 +143,7 @@ def flush_through_the_audit_guard() -> None:
             for alias in self._databases_names(include_mirrors=False):
                 lifted.enter_context(append_only.lifted(connections[alias]))
             flush(self)
+        every_section_on()
 
     _fixture_teardown.through_the_audit_guard = True
     TransactionTestCase._fixture_teardown = _fixture_teardown
@@ -297,6 +300,7 @@ def prepare_this_process() -> None:
 
     own_markers()
     patches_leave_no_copy()
+    switched_on.hold(switched_on.EVERY)
     default_people_to_operator()
     flush_through_the_audit_guard()
     commands_from_the_shell()
@@ -580,6 +584,7 @@ class SeverinoTestRunner(DiscoverRunner):
         self.parallel = 0
         try:
             config = super().setup_databases(**kwargs)
+            every_section_on()
         finally:
             self.parallel = requested
         if requested > 1:

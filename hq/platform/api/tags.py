@@ -8,8 +8,8 @@ from typing import Any
 from hq.platform.application.capabilities import CapabilitySpec
 from hq.platform.application.contracts import camel
 from hq.platform.application.domains import Domain, all_domains, domain_navigation, resources_of
-from hq.platform.application.host_sections import NAVIGATION_GROUPS
 from hq.platform.application.plugins import NavigationItem
+from hq.platform.application.section_declarations import NAVIGATION_GROUPS
 
 from .fragments import OpenAPIError
 

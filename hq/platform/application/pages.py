@@ -17,7 +17,7 @@ from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse
-from django.urls import URLResolver, get_resolver, get_urlconf
+from django.urls import URLResolver
 from django.utils.functional import Promise
 from django.views.generic.base import ContextMixin
 lazy from django.views import View
@@ -39,7 +39,7 @@ lazy from .record_errors import Refused
 lazy from .refusal_status import refusal_of
 lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
-lazy from .routes import routed, routed_to
+lazy from .routes import resolver_in_force, routed, routed_to
 lazy from .security import (
     INTERNAL_INTERFACE,
     WEB_INTERFACE,
@@ -748,9 +748,7 @@ def reads_page(principal: Principal, route: str) -> bool:
     them asks this, so a page, a search, a count and an agent's call leave out
     alike what the records' own page refuses. HQ reading its own records is told all."""
 
-    return principal.interface == INTERNAL_INTERFACE or principal_opens(
-        principal, _routes(get_resolver(get_urlconf()))[route]
-    )
+    return principal.interface == INTERNAL_INTERFACE or principal_opens(principal, _routes(resolver_in_force())[route])
 
 
 def page_refusal(user: User, view: Callable[..., Any], named: Mapping[str, Any] = frozendict()) -> Refused | None:
@@ -812,7 +810,7 @@ class Offering:
         return self(url) or runs_at(url) is not None
 
     def route(self, name: str) -> bool:
-        return self.opens(_routes(get_resolver(get_urlconf()))[name])
+        return self.opens(_routes(resolver_in_force())[name])
 
     def lists(self, name: str) -> bool:
         """Whether HQ lists the page ``name`` routes to: one they may open, that shows

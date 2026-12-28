@@ -27,7 +27,7 @@ from django.db.models import Field as ModelField, IntegerField, Model, Q, QueryS
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 
 from .approval_subjects import Declares
-from .command_fields import TAKES, Moment
+from .command_fields import TAKES, Moment, named_records
 from .command_target import Addressed, Target
 from .contracts import IDEMPOTENCY_KEY_LENGTH, IDEMPOTENCY_KEY_PATTERN, Effect
 from .display_words import display
@@ -40,6 +40,7 @@ lazy from . import stored_columns
 lazy from .answers.page import ResourceCollection
 lazy from .capabilities import command_spec
 lazy from .labels import field_label, human_label, lower_first
+lazy from .plugins import composition
 lazy from .projection import guarded, page_of
 lazy from .record_errors import Sentence, missing
 lazy from .records import commands as records
@@ -72,12 +73,35 @@ def command_adapter(command_type: type) -> TypeAdapter[Any]:
     return adapter
 
 
-@cache
 def command_schema(command_type: type) -> dict[str, Any]:
-    """Build an immutable command type's closed JSON Schema once; each field's
-    ``command_fields`` markers write themselves in."""
+    """An immutable command type's closed JSON Schema, built once; each field's
+    ``command_fields`` markers write themselves in. A field that names records
+    of a section that is off is not in it, so no form or caller is offered one."""
 
-    return sent_schema(command_adapter(command_type))
+    return _command_schema(command_type, composition().absent)
+
+
+def absent_fields(command_type: type) -> frozenset[str]:
+    """The fields of a command that name records of a section that is off."""
+
+    return _absent_fields(command_type, composition().absent)
+
+
+@cache
+def _absent_fields(command_type: type, absent: frozenset[str]) -> frozenset[str]:
+    declared = fields(sent_schema(command_adapter(command_type)))
+    return frozenset(
+        name for name, said in declared.items() if (named := named_records(said)) and named["resource"] in absent
+    )
+
+
+@cache
+def _command_schema(command_type: type, absent: frozenset[str]) -> dict[str, Any]:
+    schema = sent_schema(command_adapter(command_type))
+    if not (gone := _absent_fields(command_type, absent)):
+        return schema
+    offered = {name: said for name, said in schema["properties"].items() if name not in gone}
+    return {**schema, "properties": offered}
 
 
 # The one retry field every capability that changes or queues something takes
@@ -177,7 +201,6 @@ class Kept:
 type Named = str | Mapping[str, str | tuple[str, ...]]
 
 
-@cache
 def capability_schema(spec: CapabilitySpec) -> dict[str, Any]:
     """The input a capability accepts: its command's schema.
 
@@ -186,6 +209,11 @@ def capability_schema(spec: CapabilitySpec) -> dict[str, Any]:
     (``records.as_an_update_declares``).
     """
 
+    return _capability_schema(spec, composition().absent)
+
+
+@cache
+def _capability_schema(spec: CapabilitySpec, _absent: frozenset[str]) -> dict[str, Any]:
     schema = command_schema(spec.command_type)
     if kept := spec.keeps:
         schema = records.as_an_update_declares(schema, kept.always_sent)

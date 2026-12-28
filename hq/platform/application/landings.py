@@ -13,8 +13,8 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
 
 from .history import asked_by
-from .host_sections import load
 from .instance_rows import Move
+from .section_declarations import load
 from .sequences import named
 from .site import site_url
 

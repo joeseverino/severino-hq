@@ -10,7 +10,7 @@ from pydantic_core import CoreSchema
 from hq.platform.application.command_fields import Choices, Reason, RequiredText, checked
 from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import LABELS
-from hq.platform.application.routes import reverse
+from hq.platform.application.routes import reverse_if_there
 from hq.platform.application.tone import Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
@@ -587,7 +587,7 @@ CONTACT_INBOX = ProviderSpec(
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": ContactInboxStatus},
     label="Contact inbox",
-    home=lambda _resource: reverse("contacts:list"),
+    home=lambda _resource: reverse_if_there("contacts:list"),
     connection_providers=("cloudflare_api",),
     hostnames=None,
     readout=_contact_inbox_readout,
@@ -604,7 +604,7 @@ ZONE_TLS_KIND = "cloudflare.zone_tls"
 
 
 class CloudflareZoneTLSSpec(ProviderModel):
-    """The TLS settings HQ holds a domain to."""
+    """TLS settings for a domain."""
 
     zone: Annotated[RequiredText, Describe(api="The domain, e.g. example.com.")] = Field(max_length=253, title="Domain")
     ssl: Annotated[SSLMode, Describe(api="The encryption mode HQ sets.")] = Field(title="Encryption mode")
@@ -622,7 +622,7 @@ class CloudflareZoneTLSStatus(ProviderModel):
 
 ZONE_TLS = ProviderSpec(
     ZONE_TLS_KIND,
-    "The TLS settings HQ holds a domain to.",
+    "TLS settings for a domain.",
     CloudflareZoneTLSSpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CloudflareZoneTLSStatus},
@@ -644,7 +644,7 @@ WORKERS_DEV_KIND = "cloudflare.workers_dev"
 
 
 class CloudflareWorkersDevSpec(ProviderModel):
-    """A Worker HQ keeps off its workers.dev address and Preview URLs, so it
+    """A Worker with its workers.dev address and Preview URLs off, so it
     answers only at its custom domains."""
 
     account_id: Annotated[RequiredText, Describe(api="The Cloudflare account the Worker runs in.")] = Field(
@@ -662,7 +662,7 @@ class CloudflareWorkersDevStatus(ProviderModel):
 
 WORKERS_DEV = ProviderSpec(
     WORKERS_DEV_KIND,
-    "A Worker HQ keeps off workers.dev, so it answers only at its custom domains.",
+    "A Worker off workers.dev, so it answers only at its custom domains.",
     CloudflareWorkersDevSpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CloudflareWorkersDevStatus},

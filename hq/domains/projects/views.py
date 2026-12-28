@@ -55,12 +55,12 @@ from hq.platform.application.web_addresses import web_url
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core import queue_table
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin, deletes
-lazy from hq.platform.application.attention import raised, standings_of
+lazy from hq.platform.application.attention import INFRASTRUCTURE, raised, standings_of
 lazy from hq.platform.application.cadence import ControllerSweepCommand
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows, offered_rows
 lazy from hq.platform.application.findings.derived import resolved
-lazy from hq.platform.application.findings.repository import POSTURE, PROJECTS
+lazy from hq.platform.application.findings.repository import POSTURE
 lazy from hq.platform.application.freshness import never_read
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, features_of, posture_of, postures
@@ -657,7 +657,7 @@ class PostureView(PageMixin, TemplateView):
 
     def _failing(self) -> Section | None:
         principal = web_principal(self.request.user)
-        unmet = (resolved(finding, principal) for finding in raised(PROJECTS) if finding.rule == POSTURE)
+        unmet = (resolved(finding, principal) for finding in raised(INFRASTRUCTURE) if finding.rule == POSTURE)
         ranked = sorted(unmet, key=lambda finding: finding.severity.rank)
         rows = offered_rows(finding_rows("standards", "Standards", ranked, standings_of(ranked)), principal)
         if not rows:

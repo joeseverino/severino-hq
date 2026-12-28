@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass
 from typing import Any
 
-from django.urls import URLResolver, get_resolver, get_urlconf, resolve
+from django.urls import URLResolver, resolve
 
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, CONNECTION_LABELS
@@ -24,7 +24,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from .derivations import derivation
 from .process_caches import kept
-from .routes import reverse, routed
+from .routes import resolver_in_force, reverse, routed
 lazy from .cadence import controller_possible
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import NODE_KINDS
@@ -148,14 +148,14 @@ def page_here(route: str) -> bool:
     """Whether the page ``route`` names shows a thing of HQ's own, or one a
     tool of this install reads; true of one that names nothing it reads."""
 
-    view = _pages(get_resolver(get_urlconf())).get(route)
+    view = _pages(resolver_in_force()).get(route)
     return view is None or here(view.page_reads)
 
 
 def pages_reading() -> tuple[Any, ...]:
     """Every routed page that names what it reads, once each."""
 
-    return tuple(dict.fromkeys(_pages(get_resolver(get_urlconf())).values()))
+    return tuple(dict.fromkeys(_pages(resolver_in_force()).values()))
 
 
 def need() -> dict[str, tuple[bool, int]]:

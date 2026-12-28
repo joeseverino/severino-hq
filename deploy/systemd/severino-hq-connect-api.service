@@ -1,5 +1,5 @@
 [Unit]
-Description=1Password Connect, which reads Severino HQ's vault
+Description=1Password Connect API
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Secrets.md
 # Started by the renderer alone, where host.json names connect with no unit of
 # its own, so a host without 1Password never runs it.

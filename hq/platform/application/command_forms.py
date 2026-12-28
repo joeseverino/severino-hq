@@ -24,7 +24,7 @@ from .contracts import Effect
 from .describe import meanings
 from .forms import OTHER, FieldWords, ListField, OpenChoiceField, ReadAt, UploadField, mark
 from .input_errors import MISWRITTEN, SOMETHING, posted_field_error
-from .integration_specs import STALE_WRITE_KEYWORD, capability_schema, command_schema
+from .integration_specs import STALE_WRITE_KEYWORD, absent_fields, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
 from .labels import field_label, prose
 from .references import keeping_held, leave_off_unoffered, options_of
@@ -525,6 +525,9 @@ def command_form_class(
         raise ValueError(f"{spec.name} must be sent {', '.join(asked)}, so a form cannot leave it out.")
     properties = {name: field for name, field in whole_fields(schema).items() if name not in agents_only}
     if fields is not None:
+        # One naming records of a section that is off is in no form while it is.
+        gone = absent_fields(spec.command_type)
+        fields = tuple(name for name in fields if name not in gone)
         if unknown := sorted(set(fields) - set(properties)):
             raise ValueError(f"{spec.name} takes no {', '.join(unknown)} a person fills.")
         properties = {name: properties[name] for name in fields}

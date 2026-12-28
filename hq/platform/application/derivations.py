@@ -44,6 +44,7 @@ from .projection import answering, projection_scope, read_once, seeded, shared_r
 from .request import context as request_context
 lazy from .request.identity import signed_in
 lazy from .security import WEB_INTERFACE
+lazy from .switched_on import held as switched_on
 lazy from .visit_refresh import VISIT_REFRESH
 
 logger = logging.getLogger("severino.derivations")
@@ -593,7 +594,9 @@ def _key(declared: Derivation, variant: str) -> derived_store.Key | None:
     counts = None if found is None else found.of(sorted(declared.tables))
     if found is None or counts is None:
         return None
-    stamp = hashlib.sha256(f"{counts}|{_keyed_on(declared)}".encode()).hexdigest()
+    # An answer composed with a section is another one without it.
+    on = None if (groups := switched_on()) is None else sorted(groups)
+    stamp = hashlib.sha256(f"{counts}|{on}|{_keyed_on(declared)}".encode()).hexdigest()
     access = read_once("derivation.access", partial(_access, found))
     return derived_store.Key(_slot(declared, variant), stamp, found.total, access)
 

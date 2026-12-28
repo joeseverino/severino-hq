@@ -23,7 +23,7 @@ lazy from django.test import override_settings
 from hq.platform.core import seeded_updates
 lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
-lazy from hq.platform.application import automation_adoption
+lazy from hq.platform.application import automation_adoption, section_choice, switched_on
 lazy from hq.platform.application.action_items import set_aside
 lazy from hq.platform.application.dashboard import readable_queue
 lazy from hq.platform.application.plugins import installed_integrations
@@ -33,6 +33,7 @@ lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
 lazy from hq.platform.core.example_estate import doors, loopback, new_records, small
+lazy from hq.platform.core.models import SectionChoice
 lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
@@ -547,6 +548,13 @@ def _small(owner: AbstractBaseUser) -> None:
     small.seed(owner)
 
 
+def _sections_off(_owner: AbstractBaseUser) -> None:
+    """Every optional section off, whatever records they hold."""
+
+    SectionChoice.objects.update(on=False)
+    switched_on.catch_up()
+
+
 @contextmanager
 def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
     """Each audit event the block records, written as the set's owner made it
@@ -789,7 +797,10 @@ SEEDS: dict[str, Seed] = {
     # The merged app released on its machine by another playbook than the one that applies updates.
     "app-update-released-elsewhere": _on_estate(seeded_updates.released_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.
-    "empty": Seed(lambda _owner: None),
+    # The estate with its optional sections off: what a page draws of them is a defect.
+    "sections-off": _on_estate(_sections_off),
+    # A new install: nothing recorded, and its optional sections yet to be enabled.
+    "empty": Seed(_sections_off),
     "small": Seed(
         _small,
         frozendict(
@@ -828,6 +839,24 @@ def _refuse_held() -> None:
         )
 
 
+def _begin(seed: Seed, owner: AbstractBaseUser) -> None:
+    """What every set starts from in a database that holds none: every section enabled, then its estate."""
+
+    _refuse_held()
+    every_section_on()
+    if seed.on_estate:
+        _estate(owner)
+
+
+def every_section_on() -> None:
+    """Enable every optional section, as nobody's act: how the set's install began."""
+
+    SectionChoice.objects.bulk_create(
+        (SectionChoice(section=group, on=True) for group in section_choice.GROUPS), ignore_conflicts=True
+    )
+    switched_on.catch_up()
+
+
 def _write(seed: Seed, owner: AbstractBaseUser) -> None:
     with example_estate.automation.numbered(_PLANTED):
         seed.plant(owner)
@@ -840,14 +869,12 @@ def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> Non
     database that holds a record or a scale the set does not have."""
 
     seed = get(name)
-    _refuse_held()
-    if scale is None:
-        if seed.on_estate:
-            _estate(owner)
-        _write(seed, owner)
-    elif seed.at_scale is None:
+    if scale is not None and seed.at_scale is None:
         raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
-    else:
+    _begin(seed, owner)
+    if scale is None:
+        _write(seed, owner)
+    elif seed.at_scale is not None:
         seed.at_scale(owner, scale)
         example_estate.automation.date_instances()
 
@@ -890,9 +917,7 @@ def shared(name: str) -> Iterator[Shared]:
     seed = get(name)
     with override_settings(**seed.settings):
         owner = example_estate.example_owner()
-        _refuse_held()
-        if seed.on_estate:
-            _estate(owner)
+        _begin(seed, owner)
         yield Shared(seed.base, owner)
 
 

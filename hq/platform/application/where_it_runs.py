@@ -18,6 +18,7 @@ from .entity_links import EntityLink, container_link, entity_link
 from .projection import projected
 lazy from . import services
 lazy from .containers.running import container_watchers
+lazy from .domains import there
 lazy from .infrastructure import enabled_resources
 lazy from .services import alias_target
 
@@ -56,7 +57,7 @@ def _named() -> dict[str, EntityLink]:
     """Every name a note can link, by the name as written, lower case."""
 
     found: dict[str, EntityLink] = {}
-    for title, doc_id in DocumentationRecord.objects.values_list("title", "doc_id"):
+    for title, doc_id in there(DocumentationRecord.objects).values_list("title", "doc_id"):
         found[str(title).casefold()] = entity_link("document", doc_id, label=title)
     for resource in enabled_resources():
         name = str(resource.spec.get("name") or "") if resource.kind == MACHINE_KIND else ""

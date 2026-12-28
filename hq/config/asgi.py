@@ -19,7 +19,7 @@ lazy from starlette_compress import CompressMiddleware
 from hq.config.imports import lazily
 lazy from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS
 lazy from hq.domains.control_plane import bridge_application
-lazy from hq.platform.application import agent_admission, cadence, host_work, tokens
+lazy from hq.platform.application import agent_admission, cadence, host_work, switched_on, tokens
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
 lazy from hq.platform.core import sign_in_key, unix_server
 lazy from hq.platform.core.ahead import keeping
@@ -175,7 +175,7 @@ async def lifespan(_app):
             # process's: wherever templates are cached, so a server that
             # reloads on each change does not walk them each time.
             keeping(
-                (cadence.RINGS, host_work.SCHEDULED, host_work.LEFT_BY_START),
+                (switched_on.HEARD, cadence.RINGS, host_work.SCHEDULED, host_work.LEFT_BY_START),
                 visits=settings.TEMPLATE_CACHE,
             ),
             # The identity provider's signing keys, read outside every request.

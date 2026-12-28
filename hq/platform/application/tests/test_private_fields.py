@@ -142,7 +142,7 @@ class PressedTests(TestCase):
         sent = form_keyed({"vendor": "Sent Back", "item": "Sent Back", "date": "2030-01-02"})
         for answer in (self.client.get(url, follow=True), self.client.post(url, sent, follow=True)):
             self.assertRedirects(answer, self.expense.get_absolute_url())
-            self.assertContains(answer, "Demo data is on")
+            self.assertContains(answer, "Demo data is enabled")
             self.assertNotContains(answer, "Example Host")
         self.assertEqual(_row(self.expense), before)
 

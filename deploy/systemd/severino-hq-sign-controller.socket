@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ's manager assertions for Pocket ID, signed in this host's TPM
+Description=Severino HQ Pocket ID manager signing socket
 # Each connection starts one severino-hq-sign-controller@.service, which
 # answers one request with the manager key alone (hq-host sign, whose package
 # doc states the design). The kernel decides who connects: the socket and its

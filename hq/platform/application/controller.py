@@ -80,7 +80,7 @@ from .run_outcome import (
     hold_stated,
 )
 from .ui import counted
-lazy from . import host_sections, reading_due
+lazy from . import reading_due
 lazy from .automation_heads import preview_heads
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
@@ -95,9 +95,11 @@ lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .landings import landing_body
 lazy from .moments import today
+lazy from .plugins import composition
 lazy from .reading_due import Clock, Reach, Row
 lazy from .resource_operations import RoutesInput
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
+lazy from .section_declarations import load
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
 lazy from .sweep_verdict import rechecked
 
@@ -958,9 +960,5 @@ def controller_registry() -> dict[str, Any]:
         "github_profiles": github_profiles(),
         "github_repositories": github_repositories(),
         "dependency_updates": dependency_updates(),
-        **{
-            key: host_sections.load(answer)()
-            for descriptor in host_sections.HOST_DOMAINS
-            for key, answer in descriptor.registry
-        },
+        **{key: load(answer)() for descriptor in composition().sections for key, answer in descriptor.registry},
     }

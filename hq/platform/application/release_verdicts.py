@@ -17,6 +17,7 @@ from .describe import Describe
 from .labels import capfirst, dotted, short_commit
 from .release_measures import PAGE_HTML, QUERIES, REPEATED, ROW_HTML, ROWS, STATUS, Measure
 from .release_snapshots import ReleaseReading
+from .routes import routed_to
 from .tables import Cell, DataTable, Field
 from .tone import Tone
 from .ui import counted, ended
@@ -197,7 +198,8 @@ def _status(pages: list[Mapping[str, Any]]) -> tuple[Field[Any], ...]:
 
 
 def _page(page: Mapping[str, Any]) -> Cell:
-    return Cell(page["page"], link_url(page["page"]))
+    # One HQ no longer has, or whose section is off, is its address alone.
+    return Cell(page["page"], link_url(page["page"]) if routed_to(page["page"]) else "")
 
 
 def _figure(measure: Measure) -> Field[Any]:

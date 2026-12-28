@@ -21,7 +21,7 @@ from hq.platform.application.command_fields import Describe, Names
 from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.integration_specs import StoredRead
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, PublishedUrl, RecordId
-from hq.platform.application.records.links import slugs
+from hq.platform.application.records.links import recorded_expenses, slugs
 from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind
 from hq.platform.application.sensitivity import safe_doc_ids
@@ -93,7 +93,7 @@ def serialize_content(item: ContentItem) -> ContentRecord:
         "relationships": {
             "projects": slugs(item.related_projects),
             "assets": slugs(item.related_assets),
-            "expense_ids": list(item.related_expenses.order_by("id").values_list("id", flat=True)),
+            "expense_ids": recorded_expenses(item.related_expenses),
             "documentation": safe_doc_ids(item.related_documentation),
         },
     }

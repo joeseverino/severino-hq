@@ -8,11 +8,11 @@ from urllib.parse import urlsplit
 from weakref import WeakKeyDictionary
 
 from django.core.exceptions import ImproperlyConfigured
-from django.urls import NoReverseMatch, get_resolver
+from django.urls import NoReverseMatch
 from django.utils.functional import Promise
 
 from .url_query import with_query
-lazy from .routes import reverse, routed, routed_to
+lazy from .routes import resolver_in_force, reverse, routed, routed_to
 
 # The route of every command's own page, by its name.
 COMMAND_ROUTE = "command"
@@ -127,7 +127,7 @@ def command_route(name: str, variant: str = "") -> CommandRoute | None:
     ``variant``, else as a whole), or None where none does, which leaves it to
     the command's own page."""
 
-    resolver = get_resolver()
+    resolver = resolver_in_force()
     found = _COMMAND_ROUTES.get(resolver)
     if found is None:
         found = _COMMAND_ROUTES[resolver] = _commands_routed()

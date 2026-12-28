@@ -14,7 +14,7 @@ from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDABOT, LEAKED_CREDENTIALS
 from hq.domains.control_plane.observations.github_pulls import JobFailure
 from hq.domains.projects.models import Project
-from hq.platform.application.routes import reverse
+from hq.platform.application.routes import reverse, reverse_if_there
 
 from ..action_links import Press, read_link
 from ..checks import Check
@@ -46,7 +46,6 @@ from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
 lazy from ..deploy_flow import failed_on, refusal_expected
 
-PROJECTS = "hq.projects"
 FAILING = "github-failing"
 UNVERIFIED = "github-unverified"
 ALERTS = "github-alerts"
@@ -318,7 +317,12 @@ REPOSITORY_STANDARD = Standard(
     subjects=repositories_measured,
     raises=Per.CHECK,
     remedy=Yours(Do("In each repository that fails the check, change the setting it names.", label="Edit setting")),
-    primary=lambda: opens("Open repo checks", reverse("posture")),
+    # The page of the checks leaves with its section; the findings stay, since HQ reads a repository for more than it.
+    primary=lambda: (
+        opens("Open repo checks", page)
+        if (page := reverse_if_there("posture"))
+        else opens("Open findings", reverse("control_plane:findings"))
+    ),
     helps=_posture_help,
 )
 
@@ -333,7 +337,6 @@ RULES: tuple[FindingRule, ...] = (
         clears="a reviewer approves or rejects the run",
         tools=("github_app",),
         reads=REPOSITORY_KIND,
-        domain=PROJECTS,
         gathered=True,
     ),
     FindingRule(
@@ -344,7 +347,6 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(Do("Read the failing run's log on GitHub, then fix the error it reports.", label="Read run log")),
         follows=(Follows("deploy-running", _failed_deploy),),
         reads=REPOSITORY_KIND,
-        domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
     ),
@@ -360,7 +362,6 @@ RULES: tuple[FindingRule, ...] = (
             )
         ),
         reads=REPOSITORY_KIND,
-        domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
     ),
@@ -371,9 +372,8 @@ RULES: tuple[FindingRule, ...] = (
         _each(_alerts),
         remedy=Yours(Do("Upgrade, fix or revoke what each alert names.", label="Fix alerts")),
         reads=REPOSITORY_KIND,
-        domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
     ),
-    REPOSITORY_STANDARD.rule(domain=PROJECTS, tools=("github_app",)),
+    REPOSITORY_STANDARD.rule(tools=("github_app",)),
 )

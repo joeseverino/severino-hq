@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ manager assertion signed in the TPM
+Description=Severino HQ Pocket ID manager signing
 
 # One connection's run, whose record nothing reads once it ends: collected
 # then, failed too, as systemd.socket(5) recommends for an Accept=yes

@@ -2,8 +2,8 @@
 
 Every node of the topology, the queue and the catalogs carries links to its own
 pages, so one queue asks for several hundred addresses, most of them the same
-few dozen, and Django works each out afresh. The routes are fixed for the life
-of the process, so ``reverse`` here is Django's, remembered, and ``routed_to``
+few dozen, and Django works each out afresh. The routes are fixed for one
+choice of sections (``urlconf_in_force``), so ``reverse`` here is Django's, remembered, and ``routed_to``
 remembers what an address opens the same way. ``routed`` is the
 one walk of the URL configuration, for whatever lists its routes.
 """
@@ -11,9 +11,13 @@ one walk of the URL configuration, for whatever lists its routes.
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
+from importlib import import_module
+from types import ModuleType
 from typing import Any, NamedTuple
 
+from django.conf import settings
 from django.urls import (
+    NoReverseMatch,
     Resolver404,
     URLPattern,
     URLResolver,
@@ -24,7 +28,41 @@ from django.urls import (
     reverse as _reverse,  # noqa: TID251 - the one caller of Django's
 )
 
+from .process_caches import kept
 from .projection import projected
+from .switched_on import held
+
+
+def urlconf_in_force() -> Any:
+    """The URL configuration HQ is served by: the root's, without the routes
+    of each disabled section, so a page of one is no page at all."""
+
+    asked = get_urlconf()
+    if asked not in (None, settings.ROOT_URLCONF):
+        return asked
+    on = held()
+    return settings.ROOT_URLCONF if on is None else _served(settings.ROOT_URLCONF, on)
+
+
+def resolver_in_force() -> URLResolver:
+    return get_resolver(urlconf_in_force())
+
+
+@kept
+def _served(root: str, on: frozenset[str]) -> Any:
+    """``root``, or a copy of it without what it mounts for a group that is off
+    (its ``SWITCHED``, each such mount's prefix by its group)."""
+
+    whole = import_module(root)
+    off = {prefix for prefix, group in getattr(whole, "SWITCHED", {}).items() if group not in on}
+    if not off:
+        return root
+    served = ModuleType(whole.__name__)
+    vars(served).update(vars(whole))
+    vars(served)["urlpatterns"] = [
+        entry for entry in whole.urlpatterns if not (isinstance(entry, URLResolver) and str(entry.pattern) in off)
+    ]
+    return served
 
 
 # Keyed by everything Django's answer depends on, including the script prefix
@@ -49,7 +87,7 @@ def _in_force() -> tuple[Any, str]:
     lookup they key, so a projection asks once.
     """
 
-    return (get_urlconf(), get_script_prefix())
+    return (urlconf_in_force(), get_script_prefix())
 
 
 def reverse(viewname, urlconf=None, args=None, kwargs=None, current_app=None) -> str:
@@ -69,6 +107,16 @@ def reverse(viewname, urlconf=None, args=None, kwargs=None, current_app=None) ->
         # Something unhashable was passed (a view callable, a list argument),
         # which Django answers directly.
         return _reverse(viewname, urlconf=urlconf, args=args, kwargs=kwargs, current_app=current_app)
+
+
+def reverse_if_there(viewname: str) -> str:
+    """``reverse``, or "" for a page of a section that is disabled. A name HQ never routes still raises."""
+
+    try:
+        return reverse(viewname)
+    except NoReverseMatch:
+        _reverse(viewname, urlconf=settings.ROOT_URLCONF)
+        return ""
 
 
 class Routed(NamedTuple):
@@ -146,7 +194,7 @@ def routed(
     """Every routed view in the URL configuration in force, in its order."""
 
     if entries is None:
-        entries = get_resolver()
+        entries = resolver_in_force()
     for entry in entries.url_patterns if isinstance(entries, URLResolver) else entries:
         if isinstance(entry, URLResolver):
             yield from routed(entry, (*mounts, entry))

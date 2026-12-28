@@ -59,10 +59,10 @@ NAME_KIND = REWRITE.kind
 # The snippets that forward a site as it is: with the certificate HQ installs, and
 # with one of the home's own for that name alone.
 PLAIN, HOME = "app", "home"
-_ANYONE = "Anyone who can reach it"
+_ANYONE = "Anyone on the network"
 # Who each snippet any site may use lets in, the first the one to prefer. Any
 # other is made for the sites whose lines have it, and is offered to no more.
-LETS_IN = {PLAIN: _ANYONE, HOME: _ANYONE, "signed_in": "Only people who sign in"}
+LETS_IN = {PLAIN: _ANYONE, HOME: _ANYONE, "signed_in": "Signed-in users"}
 START = ACTION_CAPABILITY[OperationRequest.Action.START]
 # The container a receiver manages (``caddyContainer`` in ``controller/edge``).
 CADDY = "caddy"
@@ -73,7 +73,7 @@ def _served(_record: object) -> Reading:
 
 
 # What any site is published through.
-SERVED = Need("site-server", _served, "HQ needs a git repository that holds your server's sites")
+SERVED = Need("site-server", _served, "Needs a git repository with your server's sites")
 
 
 def folder_of(server: str) -> str:
@@ -140,25 +140,25 @@ class Reason(Enum):
     """Why a server does not serve what git holds, or cannot be asked to."""
 
     UNREADABLE = Stands(
-        "Its folder in git cannot be read",
-        first=worded("HQ cannot read that server's folder in git. Correct the line there, then ask again."),
+        "Config not readable",
+        first=worded("That server's config in git can't be read. Fix the line, then try again."),
         settles=_line,
     )
     OUTDATED = Stands(
-        "Its receiver is out of date",
-        first=worded("That server's receiver is older than HQ needs. An operator installs the newer one first."),
+        "Receiver out of date",
+        first=worded("That server's receiver is out of date. Update it first."),
         settles=_receiver,
     )
     NOT_RUNNING = Stands(
         "Caddy is not running",
-        first=worded("Caddy is not running on that server. Start its container, then ask again."),
+        first=worded("Caddy is not running on that server. Start its container, then try again."),
         settles=_start,
     )
     # Its workflow offers the approval.
-    WAITS = Stands("Its Caddyfile waits for approval")
-    REFUSED = Stands("It refused its folder in git", "It still serves what it did", settles=_line)
+    WAITS = Stands("Caddyfile needs approval")
+    REFUSED = Stands("Config rejected", "Still running the previous config", settles=_line)
     # Its last ask ended before the server ruled on it.
-    FAILED = Stands("It has not loaded its folder in git", "HQ tries again by itself")
+    FAILED = Stands("Not loaded", "Retrying automatically")
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,10 +340,10 @@ class Resolves:
         """What becomes of it, in words."""
 
         if self.unwritten:
-            return "HQ does not write it"
+            return "Not managed"
         if self.now and self.was and self.now != self.was:
             return f"{self.was} to {self.now}"
-        return self.now or (f"{self.was} goes with it" if self.was else "")
+        return self.now or (f"{self.was} is removed too" if self.was else "")
 
 
 NOWHERE = Resolves("", "")
@@ -370,11 +370,11 @@ def resolves(name: str, server: SiteServer) -> Resolves:
     endpoints = {row.connection_ref: host_of(row.endpoint) for row in connection_rows()}
     here = there.most_common(1)[0][0] if there else endpoints.get(server.connection_ref, "")
     if name in live and name not in declared:
-        return Resolves(held, "", f"AdGuard Home has it at {held}, which HQ does not manage. Point it at {here} there")
+        return Resolves(held, "", f"AdGuard Home has it at {held}, set by hand. Point it to {here} there")
     if not any(each.partition(".")[2] == domain for each in declared):
-        return Resolves(held, "", f"HQ writes no names in {domain}, so point it at {here} in that domain's DNS")
+        return Resolves(held, "", f"HQ doesn't manage DNS for {domain}, so point it to {here} there")
     if apart := next((answer for answer in elsewhere if family(answer) != family(here)), ""):
-        return Resolves(apart, "", f"HQ keeps it at {apart}, another record than {here}, so remove that one first")
+        return Resolves(apart, "", f"Its record at {apart} is another type than {here}, so remove it first")
     return Resolves(held, here)
 
 

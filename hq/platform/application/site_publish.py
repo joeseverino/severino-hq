@@ -78,6 +78,7 @@ from .site_servers import (
     unfinished,
     waiting_on,
 )
+from .ui import ended
 lazy from . import sequences
 lazy from .cadence import ask
 lazy from .capabilities import Consented, consent
@@ -101,9 +102,7 @@ REMOVE: Final = "service.remove"
 LOAD: Final = "service.sites.apply"
 # The capability that lets a server load a Caddyfile that changed.
 APPROVE: Final = "service.caddyfile.approve"
-NONE_WAITS: Final = (
-    "No server waits for that Caddyfile. Its server's workflow, among `sequences`, names the one that waits."
-)
+NONE_WAITS: Final = "No server is waiting for that Caddyfile. See the server's workflow in `sequences`."
 
 
 type SiteName = Annotated[
@@ -117,7 +116,7 @@ type ServerName = Annotated[
     Field(max_length=100, title="Server"),
     Describe(
         "The machine whose Caddy serves it.",
-        api="By its name in HQ. Empty takes the server that serves the name now, or the only one there is.",
+        api="By its name in HQ. Empty means the server serving the name now, or the only server.",
     ),
 ]
 
@@ -126,8 +125,8 @@ type Undoes = Annotated[
     str,
     Field(pattern=r"^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?$", title="Undoes"),
     Describe(
-        "The publish it takes back.",
-        api="By its `operation.id`. The name then leads where it did before that publish. Empty for none.",
+        "The publish to undo.",
+        api="By its `operation.id`. The name then points where it did before that publish. Empty for none.",
     ),
 ]
 
@@ -171,12 +170,12 @@ class PublishCommand:
     server: ServerName = ""
     snippet: Annotated[
         str | None,
-        Field(max_length=40, pattern=SNIPPET, title="Who can open it"),
+        Field(max_length=40, pattern=SNIPPET, title="Access"),
         Describe(
-            api="The snippet of the server's Caddyfile that serves it: `app` lets in anyone who can reach it, and "
-            "`signed_in`, where the server has it, asks for sign-in first. `home` lets in whom `app` does, for a name "
-            "no certificate HQ manages covers, and HQ picks between the two. Null keeps who may open it now, and is "
-            "anyone for a new name. Any other snippet is made for the site that has it, and no other may ask for it.",
+            api="The snippet of the server's Caddyfile that serves it: `app` allows anyone on the network, and "
+            "`signed_in`, where the server has it, requires sign-in. `home` is `app` for a name no managed "
+            "certificate covers, and HQ picks between the two. Null keeps the current access, or allows anyone "
+            "for a new name. Any other snippet belongs to the site that has it.",
         ),
     ] = None
     note: Annotated[
@@ -184,16 +183,16 @@ class PublishCommand:
         Field(max_length=200, pattern=NOTE, title="Note"),
         Checked(_plainly, mode="before"),
         Describe(
-            api="Kept above its line in git, in plain letters, digits and marks, without {, |, } or ~. Null keeps the "
-            "note there, and empty removes it.",
+            api="Saved above its line in git, in plain letters, digits and marks, without {, |, } or ~. Null keeps the "
+            "current note, and empty removes it.",
         ),
     ] = None
     undoes: Undoes = ""
     renames: Annotated[
         str,
-        Field(max_length=HOSTNAME_LENGTH, pattern=rf"^(?:{SITE_NAME_PATTERN[1:-1]})?$", title="Name now"),
+        Field(max_length=HOSTNAME_LENGTH, pattern=rf"^(?:{SITE_NAME_PATTERN[1:-1]})?$", title="Current name"),
         Describe(
-            api="The name its site has now. `hostname` takes its place: its line, its DNS record and everyone's pins of it. Empty for none.",
+            api="The site's current name. `hostname` replaces it in its line, DNS record and pins. Empty for none.",
         ),
     ] = ""
 
@@ -234,13 +233,13 @@ class SiteChange:
         if self.now and (self.was is None or self.renames) and not certified(self.name, self.server):
             if self.now["snippet"] == HOME:
                 found.append(
-                    f"HQ has read no certificate for {self.name} on {self.server.name}, "
-                    "and Caddy refuses the site until its file is there."
+                    f"No certificate found on {self.server.name} for {self.name}, so "
+                    "Caddy rejects the site until the file exists."
                 )
             elif not managed(self.name):
-                found.append(f"No certificate HQ manages covers {self.name}, so a browser refuses it.")
+                found.append(f"No managed certificate covers {self.name}, so browsers will reject it.")
         if self.left.now and self.left.now == resolves(self.renames, self.server).now:
-            found.append(f"{self.renames} still leads to {self.server.name}, by a DNS record HQ does not manage.")
+            found.append(ended(f"An unmanaged DNS record still points {self.renames} to {self.server.name}"))
         return tuple(found)
 
     @property
@@ -289,13 +288,13 @@ def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> SiteServe
     servers = site_servers()
     may = {"servers": [*servers]}
     if command.server and command.server not in servers:
-        raise RecordNotFound("No repository holds a folder of that server. Name one of those listed.", details=may)
+        raise RecordNotFound("No repository has a folder for that server. Choose a listed server.", details=may)
     if command.server:
         return servers[command.server]
     if (server := server_of(name) or leads_to(name)) is not None:
         return server
     if len(servers) != 1:
-        raise RecordNotFound("No server serves that name yet. Name the one that is to, of those listed.", details=may)
+        raise RecordNotFound("No server serves that name yet. Choose a server.", details=may)
     return next(iter(servers.values()))
 
 
@@ -329,7 +328,7 @@ def planned(command: PublishCommand | RemoveSiteCommand) -> SiteChange:
     if (taken := taken or served_by(name, but=server)) is not None:
         machine, at = taken
         raise PolicyError(
-            "That name is served already. Change it where that is, or try again in a moment if it was just removed.",
+            "That name is already in use.",
             details={"server": [machine], "changed_in": [at]},
         )
     snippet = _snippet(command.snippet or "", name, server, was, undone.was)
@@ -349,7 +348,7 @@ def _removal(name: str, server: SiteServer, was: CaddySite | None, undone: _Undo
     if was is None and (taken := served_by(name, but=server)) is not None:
         machine, at = taken
         raise PolicyError(
-            "That name is served by a text HQ does not change. Take it out of that first.",
+            "That name is set by hand in the Caddyfile. Remove it there first.",
             details={"server": [machine], "changed_in": [at]},
         )
     left, named = _left(name, server, undone)
@@ -360,7 +359,7 @@ def _removal(name: str, server: SiteServer, was: CaddySite | None, undone: _Undo
 
 def _unserved(server: SiteServer) -> RecordNotFound:
     served = {"names": [site["name"] for site in server.sites]}
-    return RecordNotFound("No line of its server's file serves that name. Name one of those listed.", details=served)
+    return RecordNotFound("That server's file doesn't serve that name. Choose a listed name.", details=served)
 
 
 def stays(name: str) -> bool:
@@ -373,7 +372,7 @@ def _gives_up(name: str) -> None:
     """Refuse to take away a name that ``stays``."""
 
     if stays(name):
-        raise PolicyError("People reach HQ or sign in to it at that name, so its site keeps it.")
+        raise PolicyError("HQ uses this name. It can't be removed.")
 
 
 def _snippet(asked: str, name: str, server: SiteServer, was: CaddySite | None, before: CaddySite | None) -> str:
@@ -388,7 +387,7 @@ def _snippet(asked: str, name: str, server: SiteServer, was: CaddySite | None, b
     lets_in = [each for each in server.offered if not asked or LETS_IN[each] == LETS_IN.get(asked)]
     if not lets_in:
         raise RecordNotFound(
-            "That server's Caddyfile has no snippet of that name for this site. Name one of those listed.",
+            "That server's Caddyfile has no such snippet. Choose a listed snippet.",
             details={"snippets": [*server.offered]},
         )
     if was is not None and was["name"] == name and was["snippet"] in lets_in:
@@ -412,7 +411,7 @@ def _undone(undoes: str, name: str) -> _Undone:
     work = OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH, pk=undoes).first()
     names = named_by(work) if work is not None else {}
     if work is None or names.get("hostname") != name:
-        raise RecordNotFound("No publish of that name has that id.")
+        raise RecordNotFound("No publish of that name with that id.")
     return _Undone((work.input or {}).get("was"), names["led"] if names["answer"] else "")
 
 
@@ -467,7 +466,7 @@ def publish_site(command: PublishCommand | RemoveSiteCommand, *, consented: Cons
         # The change asked now takes the place of one that waits for another.
         theirs = work.instance is not None and work.instance.key in (publish.name, publish.renames)
         if theirs and work.input["now"] != publish.now:
-            go_on(work, {REFUSED: "Another change of that name was asked since."})
+            go_on(work, {REFUSED: "Replaced by a newer change."})
     return _asked(publish.names, publish.flow, consented=consented, was=publish.was, now=publish.now)
 
 
@@ -682,7 +681,7 @@ def _settled(server: SiteServer) -> None:
         key, now = work.instance.key if work.instance is not None else "", (work.input or {}).get("now")
         read = work.completed_at and server.files_at and server.files_at > work.completed_at
         if read and key != server.name and server.site(key) != now:
-            go_on(work, {REFUSED: "Git holds something else for it."})
+            go_on(work, {REFUSED: "It changed in git."})
 
 
 def _bring(behind: Behind, principal: Principal) -> None:
@@ -698,7 +697,7 @@ def _bring(behind: Behind, principal: Principal) -> None:
 def approving(command: ApproveCaddyfileCommand | None, current: OperationRequest) -> Change:
     names, changes = named_by(current), status_of(current).changes
     before: Mapping[str, Any] = (changes.was if changes else None) or {}
-    unknown = () if before else ("No commit holds the files this server serves now, so each is shown whole.",)
+    unknown = () if before else ("The running files aren't in git, so they're shown in full.",)
     after: Mapping[str, Any] = changes.now if changes else {}
     return Change(
         kind=Kind.MACHINE,
@@ -749,7 +748,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             PUBLISH,
-            "Serve a name on a machine whose Caddy takes its sites from a repository.",
+            "Publish a site on a server whose Caddy loads its sites from git.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             PublishCommand,
@@ -764,18 +763,18 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             wants="publish a site",
             execution_notes=(
                 "Change the name's one line in the server's file, commit it, open a pull request and merge it at once.",
-                "Have the server load it and ask each of its sites. One that stops answering puts the change back.",
+                "The server loads it and checks each site. If one stops answering, the change is reverted.",
                 "Write its name in AdGuard Home once it answers, where HQ writes names in its domain.",
                 "Take the name it gives up out of AdGuard Home, where HQ keeps it and it leads to that server.",
                 "Wait for an operator to approve the server's Caddyfile where that changed too.",
-                "Say in the change the address it is to have, and the one it moves from.",
+                "The change names the new and previous address.",
                 "Undo sends the lines as they were.",
             ),
             tools=("github_app", "ssh", "adguard"),
         ),
         CapabilitySpec(
             REMOVE,
-            "Stop serving a name on a machine whose Caddy takes its sites from a repository.",
+            "Take a site offline.",
             Effect.DESTRUCTIVE,
             Capability.MANAGE_INFRASTRUCTURE,
             RemoveSiteCommand,
@@ -795,7 +794,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             APPROVE,
-            "Have a server load a Caddyfile that changed in its repository.",
+            "Approve a changed Caddyfile for its server to load.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ApproveCaddyfileCommand,
@@ -815,13 +814,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             LOAD,
-            "Have a server load the Caddy files its repository holds.",
+            "Load a server's Caddy files from git.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             LoadSitesCommand,
             load_sites,
             addressed=Addressed(
-                find=_asked_server, missing="No repository holds a folder of that server.", by=("server",)
+                find=_asked_server, missing="No repository has a folder for that server.", by=("server",)
             ),
             waits=every_call,
             label="Update a server from git",

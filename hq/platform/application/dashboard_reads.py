@@ -1,7 +1,7 @@
 """HQ at a glance as a machine reads it: what needs doing, from the operating
 snapshot without the parts only its page reads.
 
-It keeps the figures, the cards and a page of the queue, and names the
+It keeps the cards and a page of the queue, and names the
 resource that reads each other list.
 """
 
@@ -10,7 +10,7 @@ from typing import Annotated, Any, TypedDict
 from pydantic import Field
 
 from .answers.page import ResourceCollection
-from .dashboard import Kpis, Upstreams, operating_snapshot
+from .dashboard import operating_snapshot
 from .describe import Describe
 from .findings.told import ACTION_ITEM
 from .projection import MAX_PAGE_SIZE, page_of
@@ -36,7 +36,7 @@ type GlanceLimit = Annotated[
 
 
 class GlanceQuery(ResourceQuery):
-    """A page of the queue, the most urgent first, beside the figures."""
+    """A page of the queue, the most urgent first, beside the cards."""
 
     limit: GlanceLimit = ACTION_ITEMS_PAGE
     page: PageNumber = 1
@@ -50,12 +50,9 @@ class OtherList(TypedDict):
 
 
 class DashboardPage(ResourceCollection):
-    """A page of the queue, most urgent first, beside the figures and cards."""
+    """A page of the queue, most urgent first, beside the cards."""
 
     generated_at: Annotated[str, Describe("When it was asked for, an ISO 8601 date-time.")]
-    upstreams: Upstreams
-    year: Annotated[int, Describe("The fiscal year the expense figures are of.")]
-    kpis: Kpis
     cards: Annotated[list[DashboardCard], Describe("Each domain's headline readings, in the navigation's order.")]
     unread: Annotated[list[str], Describe("Each part this caller may not read, and why; empty when none.")]
     lists: Annotated[
@@ -67,9 +64,6 @@ class DashboardPage(ResourceCollection):
 # The page's lists another read answers, each by the resource whose list it is.
 _LISTED: dict[str, tuple[str, dict[str, Any]]] = {
     "recent_activity": ("audit", {"events": True}),
-    "active_projects": ("projects", {"status": "active"}),
-    "draft_content": ("content", {"status": "draft"}),
-    "recent_published": ("content", {"status": "published"}),
 }
 
 
@@ -89,9 +83,6 @@ def read_dashboard(*, limit: int, principal: Principal) -> DashboardPage:
     return {
         **page_of(snapshot["priority"], limit, each=ACTION_ITEM.of),
         "generated_at": snapshot["generated_at"],
-        "upstreams": snapshot["upstreams"],
-        "year": snapshot["year"],
-        "kpis": snapshot["kpis"],
         "cards": [carried(card) for card in snapshot["cards"]],
         "unread": snapshot["unread"],
         "lists": _lists(principal),

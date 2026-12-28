@@ -33,7 +33,7 @@ from ..linked_accounts import bind_sign_in, sign_in_subject
 from ..markup_testing import within
 from ..refusal_codes import Code
 from ..role_choices import Role
-from ..security import OPERATOR_CAPABILITIES, Capability, Principal, subject_of, web_principal
+from ..security import Capability, Principal, host_capabilities, subject_of, web_principal
 from .consent import pressed
 
 AGENT, OTHER = "example-agent", "example-other-agent"
@@ -79,7 +79,7 @@ class BrakeTests(TestCase):
                 self.assertEqual([row.actor_label for row in changes], ["operator"] * 2)
 
     def test_nothing_that_governs_an_agent_is_set_without_the_grant_to_govern_agents(self):
-        lacking = Principal("operator", "web", OPERATOR_CAPABILITIES - {Capability.GOVERN_AGENTS})
+        lacking = Principal("operator", "web", host_capabilities() - {Capability.GOVERN_AGENTS})
         for command in (
             SET_AGENT_ACCESS,
             SET_AGENT_BLOCK,

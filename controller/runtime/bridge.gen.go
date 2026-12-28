@@ -2684,7 +2684,7 @@ type CloudflareWorkerRecord struct {
 	Traces        bool                     `json:"traces"`
 }
 
-// CloudflareWorkersDevSpec A Worker HQ keeps off its workers.dev address and Preview URLs, so it answers only at its custom domains.
+// CloudflareWorkersDevSpec A Worker with its workers.dev address and Preview URLs off, so it answers only at its custom domains.
 type CloudflareWorkersDevSpec struct {
 	// AccountID The Cloudflare account the Worker runs in.
 	AccountID string `json:"account_id"`
@@ -2713,7 +2713,7 @@ type CloudflareZoneRecord struct {
 	Zone          string              `json:"zone"`
 }
 
-// CloudflareZoneTLSSpec The TLS settings HQ holds a domain to.
+// CloudflareZoneTLSSpec TLS settings for a domain.
 type CloudflareZoneTLSSpec struct {
 	// MinTLSVersion The lowest TLS version HQ sets the domain to accept.
 	MinTLSVersion CloudflareZoneTLSSpecMinTLSVersion `json:"min_tls_version"`
