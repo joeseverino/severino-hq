@@ -26,7 +26,11 @@ var DeployNotApproved = DeployOutcome{Name: "not-approved", Exit: NeverExited, S
 // DeployOutcomes is every outcome deploy/outcomes.json declares, in its order.
 var DeployOutcomes = []DeployOutcome{DeployLive, DeployLiveCheckFailed, DeployRollbackFailed, DeployRefused, DeployNotDeployed, DeployInterrupted, DeployNotApproved}
 
-// The identity a deployable composition is signed with: the source
+// releaseImages is each name a release is published under, {source} the source
+// repository in lower case.
+var releaseImages = []string{"ghcr.io/{source}", "ghcr.io/{source}/composition"}
+
+// The identity a deployable image is signed with: the source
 // repository's signerWorkflow at signerRef, as signerIssuer certifies it.
 const (
 	signerIssuer   = "https://token.actions.githubusercontent.com"

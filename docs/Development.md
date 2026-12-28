@@ -23,8 +23,15 @@ Go is the one tool `mise.toml` does not pin itself. It reads the release from
 ```sh
 git clone https://github.com/joeseverino/severino-hq.git
 cd severino-hq
-mise install
+mise trust && mise install
 mise run dev:scratch --seed showcase
+```
+
+To see a change run before installing the rest, uv is the only tool the
+server needs:
+
+```sh
+git clone --depth 1 https://github.com/joeseverino/severino-hq.git && cd severino-hq && mise trust && MISE_ENABLE_TOOLS=uv mise run dev:scratch --seed showcase
 ```
 
 The log ends on an `Open:` link at `http://localhost:<port>`, which signs a
@@ -130,8 +137,15 @@ The scratch server's `Open:` link signs in its throwaway account
 (`hq/platform/core/dev_sign_in.py`, as Jupyter's token URL does). It works
 once and expires after its `LIFETIME`, and each worker a reload starts
 prints a new one. The account's password is in the log above, for a second
-browser. The link is routed only on a scratch server with DEBUG on and bound
-to loopback, and answers a caller on loopback alone.
+browser. From the environment, the link is routed only on a scratch server
+with DEBUG on and bound to loopback, and answers a caller on loopback alone.
+
+`hq/config/trial.py` makes the scratch database, its key and its account, and
+is what the image runs as `hq-trial`, README's line to try HQ
+([The trial](Security.md#the-trial)). Every page of either says from its
+corner that its data is an example that is not kept, unless the set is
+`empty`. `image:verify:trial`, one of the checks `mise run build` runs, reads
+that line from README and runs it on the image just built.
 
 Every loopback server shares the browser's cookies for one host name whatever
 the port, so signing in to a second one at `localhost` signs the first out:
@@ -573,7 +587,9 @@ path.
 reaches, its entry point, and `mise run smoke:runner --image <tag>`, the real
 playbook run inside it under the worker's confinement. The checks read the
 host image from `IMAGE` and the worker's from `RUNNER_IMAGE`; a host image
-handed over needs its worker image handed over beside it.
+handed over needs its worker image handed over beside it. The worker's image is
+built first, and `--push-runner`, which CI passes, pushes it so the host image
+pins its digest. An image built without it pins none, and `hq-host` refuses it.
 
 `--cache <ref>` reads a registry layer cache, and the worker's build reads its
 own beside it at `<ref>-runner` as well as the host's. `--cache-write` writes
@@ -1192,7 +1208,8 @@ namespaces and capability names are independent of package paths:
 
 Django never guesses a database or a signing key: with DEBUG or without, it
 refuses to start without `SEVERINO_DATABASE_PATH` and `DJANGO_SECRET_KEY`.
-Every mise task that runs Django sets the key and names the database: the
+`dev` also needs `SEVERINO_ADDRESS`, the address its proxy serves, in
+`dev.local.toml`. Every mise task that runs Django sets the key and names the database: the
 scratch tasks this checkout's `var/dev/scratch/`, and each gate
 `SEVERINO_SANDBOX` in place of a path, so each process it runs makes a run
 folder of its own, as a test run does (`hq/config/sandbox.py`), with a new

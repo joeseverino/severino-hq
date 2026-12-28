@@ -6,7 +6,8 @@ list when its read becomes one. Each name is a member of its provider's table
 in ``permissions``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from .permissions import Cloudflare, Permission
 lazy from .connection_kinds import CONNECTION_KINDS
@@ -34,10 +35,20 @@ def observer_permissions(provider: str) -> tuple[Permission, ...]:
     return tuple(sorted(found))
 
 
-def credential_permissions(provider: str) -> tuple[Permission, ...]:
+def reads_alone(names: Iterable[Any]) -> tuple[Permission, ...]:
+    """What a connection that manages nothing is asked for of the permissions
+    ``names``: each that only reads, and for a write the read it includes."""
+
+    return tuple(dict.fromkeys(read for name in names if (read := name.reading)))
+
+
+def credential_permissions(provider: str, *, manages: bool) -> tuple[Permission, ...]:
     """Every permission a scoped credential for ``provider`` is issued with,
-    sorted: what its observer reads need and the writes its kind declares.
-    Setup asks for these, and a replacement is minted with them."""
+    sorted: what its observer reads need and the writes its kind declares. A
+    connection that ``manages`` nothing is asked for its reads alone
+    (``reads_alone``). Setup asks for these, and a replacement is minted with
+    them."""
 
     kind = CONNECTION_KINDS.get(provider)
-    return tuple(sorted({*observer_permissions(provider), *(kind.writes if kind else ())}))
+    asked = {*observer_permissions(provider), *(kind.writes if kind else ())}
+    return tuple(sorted(asked if manages else reads_alone(asked)))

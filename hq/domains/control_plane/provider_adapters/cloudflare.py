@@ -806,6 +806,7 @@ CONNECTIONS = {
         API_TOKEN,
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
         create_url=_TOKENS,
+        address="https://api.cloudflare.com/client/v4",
         # Changing a contact message's status, notes or presence (the
         # cloudflare.contact_inbox declaration), a domain's DNS records and
         # the ACME challenges a certificate order writes there, and a

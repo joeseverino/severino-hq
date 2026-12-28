@@ -60,8 +60,8 @@ NO_CONNECTION: Final = (
     "No connection for this change has reported, so HQ cannot make it. The Connections page says how to set one up."
 )
 ONLY_READS: Final = (
-    "The connection for this change only lets HQ read: its 1Password item allows no changes. "
-    "The Connections page says how to allow them and which permissions a change needs."
+    "The connection for this change only lets HQ read. "
+    "The Connections page says how to allow changes and which permissions a change needs."
 )
 
 

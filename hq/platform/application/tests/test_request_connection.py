@@ -238,12 +238,19 @@ class VerdictTests(SimpleTestCase):
 
     def test_a_stop_is_marked_only_by_a_check_that_is_a_fault(self):
         from ..checks import Standing
-        from ..path_model import Hop
+        from ..path_model import Hop, HopCheck
 
-        for quiet, standing in (((0,), Standing.MET), ((), Standing.UNMET)):
-            with self.subTest(quiet=quiet):
+        agrees, unread = HopCheck(Standing.MET, "Agrees."), HopCheck(Standing.UNAVAILABLE, "Not read.")
+        for quiet, own, standing in (
+            ((0,), None, Standing.MET),
+            ((), None, Standing.UNMET),
+            ((0,), agrees, Standing.MET),
+            ((), agrees, Standing.UNMET),
+            ((0,), unread, Standing.UNAVAILABLE),
+        ):
+            with self.subTest(quiet=quiet, own=own):
                 checks = self.connection((False, True), (True, True), quiet=quiet).checks.results
-                self.assertEqual(Hop("hq", "HQ", "HQ", checks=checks).standing, standing)
+                self.assertEqual(Hop("hq", "HQ", "HQ", check=own, checks=checks).standing, standing)
 
     def test_the_home_network_is_one_to_notice_only_beside_a_tailnet(self):
         from ..request.channel import NETWORK_CHANNEL

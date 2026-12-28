@@ -1,9 +1,9 @@
 """What HQ can reach, and what each of those things can act on.
 
-HQ holds no credential, only each connection's report: the controller renders
-the vault into its own environment and reports whether each endpoint answers
-and what it sees. So this module reads a cache, never a secret, and the page is
-a view of the vault with no second list to drift from it.
+HQ holds no credential, only each connection's report: the controller is
+handed the credentials its machine keeps, and reports whether each endpoint
+answers and what it sees. So this module reads a cache, never a secret, and the
+page is a view of what is kept with no second list to drift from it.
 """
 
 from collections.abc import Mapping
@@ -40,6 +40,7 @@ from .catalog import CONTROLLER_CONNECTIONS
 # callers already use.
 from .contracts import (
     GRANT_MODELS,
+    KEPT_HERE,
     ConnectionAbility,
     ConnectionFact,
     ConnectionInstance,
@@ -59,7 +60,7 @@ lazy from . import context as connection_context
 lazy from .answers import ConnectionStandingRecord, ConnectionStandingRow, CredentialRecord, CredentialRow
 lazy from .credential_mint import credential_fixes
 lazy from .credential_sight import fed_kinds, sight_by_connection
-lazy from .rows import connection_rows, forget_capability, offered_rows
+lazy from .rows import VAULT, connection_rows, forget_capability, from_vault, offered_rows
 
 
 def _machines_reached(row: Any) -> tuple[ConnectionLink, ...]:
@@ -214,6 +215,18 @@ def _change_grant(kind: str, spec: ProviderSpec) -> dict:
     return {"grant": "coarse"}
 
 
+def _needs_writes(kind: str, provider: str) -> bool:
+    """Whether ``kind`` cannot be done with ``provider``'s credential holding
+    reads alone: a change that asks it for permissions, or a reading that asks
+    for a write no read stands for."""
+
+    if connection_credential(provider) != "scoped":
+        return False
+    if spec := PROVIDERS.get(kind):
+        return bool(_change_grant(kind, spec).get("required_scopes"))
+    return kind in OBSERVATIONS and any(name.reading is None for name in OBSERVATIONS[kind].requires)
+
+
 def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, tuple[str, ...]]]:
     """Every ability a controller's connection may have, and each provider's
     by name (``provider_adapters.USES``)."""
@@ -272,6 +285,7 @@ def _controller_instances(
     name_controller = len({item.controller_id for item in rows}) > 1
     sights = sight_by_connection()
     fixes = credential_fixes()
+    vaulted = from_vault()
     for row in rows:
         targets, dependencies = _depends(row)
         sight = sights.get(row.connection_ref)
@@ -289,13 +303,18 @@ def _controller_instances(
                 # A kind its provider's sweeps read through each connection
                 # (a reading, an edge's Caddy routes) is the connection's only
                 # where its own sweep read it, so a shell into shared hosting
-                # is never said to change an edge's routes.
+                # is never said to change an edge's routes. One that manages
+                # nothing is asked for no write (``credential_permissions``),
+                # so it does none of what needs one.
                 ability_names=tuple(
                     name
                     for name in ability_names.get(row.provider, ())
-                    if sight is None
-                    or name not in fed_kinds(row.provider)
-                    or any(seen.kind == name for seen in sight.sights)
+                    if (row.manages or not _needs_writes(name, row.provider))
+                    and (
+                        sight is None
+                        or name not in fed_kinds(row.provider)
+                        or any(seen.kind == name for seen in sight.sights)
+                    )
                 ),
                 targets=targets,
                 dependencies=dependencies,
@@ -326,6 +345,7 @@ def _controller_instances(
                 # its service refused and what its listed grants fall short of.
                 refused_scopes=fix.missing if fix else (),
                 surplus_scopes=fix.surplus if fix else (),
+                secret_store=VAULT if row.controller_id in vaulted else KEPT_HERE,
             )
         )
     return tuple(instances)
@@ -340,7 +360,6 @@ def _controller_connection_spec() -> ConnectionSpec:
         required_capability=Capability.READ,
         instance_provider=lambda: _controller_instances(ability_names),
         abilities=abilities,
-        secret_store="1Password",  # noqa: S106 - the store's name, no credential
         # The one family fed by sweeps rather than by its own configuration,
         # so the one whose emptiness means a report has not arrived.
         empty_message="The controller has not reported yet.",
@@ -401,7 +420,10 @@ class ConnectionDescription(TypedDict):
     ]
     setup_route: Annotated[str | None, Describe("The page where one is set up, by its route name; null for none.")]
     documentation_url: Annotated[str | None, Describe("The service's own documentation for it; null for none.")]
-    secret_store: Annotated[str | None, Describe("Where its credential is kept, such as `1Password`; null for none.")]
+    secret_store: Annotated[
+        str | None,
+        Describe("Where each one's credential is kept; null for one that needs none, or whose connections each say."),
+    ]
     abilities: Annotated[list[AbilityDescription], Describe("What it lets HQ do, one entry for each thing.")]
     permitted: NotRequired[Permitted]
 

@@ -265,18 +265,18 @@ class Hop:
 
     @property
     def marks(self) -> set[Standing]:
-        """What its checks mark it with: an unmet one marks it only where it is a fault."""
+        """What its checks mark it with, the request's own among them: an
+        unmet one of a standard marks it only where it is a fault."""
 
-        return {result.reading.standing for result in self.checks if result.enforced or result.state != Standing.UNMET}
+        marks = {result.reading.standing for result in self.checks if result.enforced or result.state != Standing.UNMET}
+        return marks if self.check is None else marks | {self.check.state}
 
     @property
     def standing(self) -> str:
-        """How the stop stands on a route: as its check does, else as the
-        worst of its checks, else of its states, unavailable where HQ could not
-        read it, and "" where nothing says how it stands."""
+        """How the stop stands on a route: as the worst of its checks, else of
+        its states, unavailable where HQ could not read it, and "" where
+        nothing says how it stands."""
 
-        if self.check is not None:
-            return self.check.state
         if found := self.marks:
             return next(state for state in (Standing.UNMET, Standing.UNAVAILABLE, Standing.MET) if state in found)
         worst = Tone.worst((state.tone for state in self.states if state.tone), Tone.NEUTRAL)

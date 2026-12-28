@@ -18,8 +18,8 @@ CONNECTIONS = {
         "scoped",
         S3_BUCKET,
         create=(
-            "An R2 API token in the Cloudflare dashboard, under R2, Manage API tokens, with Object Read & Write "
-            "on the backup bucket alone: its Access Key ID, Secret Access Key and the account's S3 endpoint."
+            "An R2 API token in the Cloudflare dashboard, under R2, Manage API tokens, on the backup "
+            "bucket alone: its Access Key ID, Secret Access Key and the account's S3 endpoint."
         ),
         create_url="https://developers.cloudflare.com/r2/api/tokens/",
         writes=(Cloudflare.R2_OBJECT_WRITE,),

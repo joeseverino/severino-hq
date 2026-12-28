@@ -1,5 +1,6 @@
-// Command hq-secrets is the root renderer: one run reads the host's 1Password
-// vault through the Connect server on this machine and installs the
+// Command hq-secrets is the root renderer: one run reads the host's
+// connections, from its 1Password vault through the Connect server on this
+// machine or from the files systemd decrypted for it, and installs the
 // application environment, the controller's connections document, and the
 // SSH identities and signing keys. systemd runs it at boot and hourly
 // (deploy/systemd/severino-hq-secrets.service). It holds no provider code.
@@ -7,7 +8,6 @@ package main
 
 import (
 	"context"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"log/slog"
 	"os"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/secrets"
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
@@ -101,7 +102,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		return fail(secrets.RefuseConfig("hq-secrets must run as root."))
 	}
 	runner := &secrets.Runner{
-		Config: config, Mounts: install.SystemMounts, PortFloor: portFloor, Web: secrets.UnitWeb{Unit: hostcore.WebUnit, Listener: secrets.ListenerUnit},
+		Config: config, Mounts: install.SystemMounts, PortFloor: portFloor,
+		Web: secrets.UnitWeb{Unit: hostcore.WebUnit, Listener: secrets.ListenerUnit},
 		Log: log, Now: time.Now, Sleep: clock.Sleep,
 	}
 	if _, err := runner.Run(ctx); err != nil {

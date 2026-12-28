@@ -8,12 +8,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import OperationalError
 from django.db.migrations import Migration
+from django.db.migrations.recorder import MigrationRecorder
 from django.test import TransactionTestCase
 
 from hq.platform.core.management.commands import release
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import declare, shipping
 
 
 class ReleaseTests(TransactionTestCase):
@@ -74,16 +76,29 @@ class ReleaseTests(TransactionTestCase):
             call_command("release", stdout=said)
         self.assertEqual(said.getvalue().splitlines()[-1], "overlap=no:too-long migrate")
 
+    def applied(self, *more: tuple[str, str], none: bool = False):
+        """Django's record of what this database applied, with ``more`` in it, or empty."""
+
+        held = {} if none else MigrationRecorder(release.connection).applied_migrations() | dict.fromkeys(more)
+        return patch.object(MigrationRecorder, "applied_migrations", return_value=held)
+
     def test_only_a_standing_schema_with_a_migration_unapplied_is_pending(self):
-        applied = release.MigrationExecutor(release.connection).loader.applied_migrations
-        latest = max(key for key in applied if key[0] == "jobs")
-        rest = {key: value for key, value in applied.items() if key != latest}
-        for case, recorded, pending in (("nothing applied", {}, False), ("one short", rest, True)):
-            with (
-                self.subTest(case),
-                patch("django.db.migrations.recorder.MigrationRecorder.applied_migrations", return_value=recorded),
-            ):
-                self.assertEqual(bool(release.pending()), pending)
+        with shipping("jobs") as added:
+            self.assertEqual([(each.app_label, each.name) for each in release.pending()], [added])
+            with self.applied(none=True):
+                self.assertEqual(release.pending(), [])
+
+    def test_a_database_with_part_of_what_a_migration_replaces_is_refused_untouched(self):
+        """Django leaves such a migration out of its plan and reports nothing to apply."""
+
+        with (
+            shipping("jobs", replaces=("9997_example", "9998_example")) as added,
+            self.applied(("jobs", "9997_example")),
+            self.assertRaisesMessage(CommandError, ".".join(added)),
+        ):
+            call_command("release", stdout=StringIO())
+
+        self.migrate.assert_not_called()
 
 
 class ReleaseReprojectionTests(TransactionTestCase):
@@ -98,11 +113,13 @@ class ReleaseReprojectionTests(TransactionTestCase):
 
         node = declare("lighthouse", "example.device", {"hostname": "alpha"})
         row = SearchDocument.objects.filter(scope="infrastructure", object_id=node.key)
-        call_command("migrate", "search_index", "0008", verbosity=0)
         row.update(body="harbor")
 
         said = StringIO()
-        call_command("release", stdout=said, stderr=StringIO())
+        with shipping("search_index") as added:
+            # No flush between tests empties Django's own record of what it applied.
+            self.addCleanup(MigrationRecorder(release.connection).record_unapplied, *added)
+            call_command("release", stdout=said, stderr=StringIO())
 
         self.assertRegex(said.getvalue().splitlines()[-1], r"^overlap=(yes|no:[a-z-]+ \S+)$")
         self.assertEqual(row.get().body, "harbor")

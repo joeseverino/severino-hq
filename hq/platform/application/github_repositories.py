@@ -145,11 +145,14 @@ def plan() -> dict[str, Any]:
     for name, record in repositories.items():
         open_pulls = pulls.get(name, [])
         told = rescanned.get(name, set())
+        apps = _apps(record)
         held.append(
             {
                 "repository": name,
                 "fingerprint": record.fingerprint,
-                "due": name in due,
+                # Compose files kept in a form this release cannot hand back are read again now,
+                # since no commit may come to change the fingerprint.
+                "due": name in due or (apps is None and bool(record.compose)),
                 "failures": _failures(
                     record.failures,
                     *(run.failures for run in runs.get(name, [])),
@@ -167,7 +170,7 @@ def plan() -> dict[str, Any]:
                 ],
                 "runs": _runs(runs.get(name, [])),
                 "releases": _releases(record),
-                "apps": _apps(record),
+                "apps": apps,
                 "read_at": record.read_at or datetime.min.replace(tzinfo=UTC),
             }
         )

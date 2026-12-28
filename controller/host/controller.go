@@ -312,8 +312,12 @@ func (c *container) lendState(acme string, look func(string) (string, error)) {
 	c.lend(writable(acme, controllerACME))
 	c.tell("HQ_ACME_DIR", controllerACME)
 	c.tell("HQ_CONTROLLER_IMAGE", c.image)
-	// The 1Password CLI, lent for the run rather than built into an image the
-	// internet-facing web container shares. Absent, the mount is too.
+	c.lendOp(look)
+}
+
+// lendOp lends the 1Password CLI for the run rather than have it built into an
+// image the internet-facing web container shares. Absent, the mount is too.
+func (c *container) lendOp(look func(string) (string, error)) {
 	if op, err := look("op"); err == nil {
 		c.lend(readOnly(op, "/usr/bin/op"))
 	}

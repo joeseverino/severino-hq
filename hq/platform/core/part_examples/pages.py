@@ -332,11 +332,20 @@ ERROR_PAGE_STATES = {
 # A saved copy's About dialog body: what to try, its own pages as chips,
 # and who made it.
 DEMO_ABOUT = Example(context=lambda: {"saved_copy": DRAWN_AT})
+# As a trial and a seeded scratch server say it, which keep nothing.
+DEMO_ABOUT_STATES = {"running": Example('{% include "partials/_demo_about.html" %}', lambda: {"saved_copy": None})}
 
 
 # A saved copy's footer, which says from the page's corner what it is, and
 # the About dialog its control opens.
 DEMO_FOOT = Example(frame="after", context=lambda: {"HQ_REPOSITORY": source.REPOSITORY, "saved_copy": DRAWN_AT})
+DEMO_FOOT_STATES = {
+    "running": Example(
+        '{% include "partials/_demo_foot.html" %}',
+        lambda: {"HQ_REPOSITORY": source.REPOSITORY, "saved_copy": None},
+        frame="after",
+    )
+}
 
 
 # Command Center's palette as its dialog opens on it, waiting for its

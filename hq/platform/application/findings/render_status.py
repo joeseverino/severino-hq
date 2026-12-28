@@ -405,7 +405,7 @@ RULES: tuple[FindingRule, ...] = (
             Level(
                 Tone.SERIOUS,
                 f"nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}, "
-                f"or read 1Password in full for {Span(RENDERED_WITHIN)}",
+                f"or read them in full for {Span(RENDERED_WITHIN)}",
             ),
         ),
         _stale,

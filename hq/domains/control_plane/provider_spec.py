@@ -101,8 +101,9 @@ class Setting:
 
     Exactly one of ``item_field`` (a built-in field's stable id), ``label`` (a
     custom field's label) and ``url`` (the item's URL at that index) says
-    where. ``concealed`` marks a custom field that holds a key. ``holds`` is
-    the sentence a setup guide says of a custom field's value.
+    where. ``concealed`` marks a custom field that holds a key, and
+    ``names_key`` one that names the SSH key item holding it. ``holds`` is the
+    sentence a setup guide says of a custom field's value.
     """
 
     name: str
@@ -111,6 +112,7 @@ class Setting:
     url: int | None = None
     optional: bool = False
     concealed: bool = False
+    names_key: bool = False
     holds: str = ""
 
     @property
@@ -197,6 +199,9 @@ class ConnectionKind:
     # connection through from these.
     create: str = ""
     create_url: str = ""
+    # Where its API answers, for a provider that has one address; blank for one
+    # whose address each connection states.
+    address: str = ""
     # Permissions a scoped credential needs to change what HQ manages through
     # it, beside the reads its readings declare (``observer_permissions``).
     writes: tuple[Permission, ...] = ()

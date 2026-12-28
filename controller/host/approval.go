@@ -43,7 +43,8 @@ import (
 //   - Who asks is the account sudo ran the command for (SUDO_USER), which sudo
 //     sets last: it refuses a caller that sets it for a rule without SETENV
 //     (sudo-rs, get_target_environment), and Verify reports a rule with it. An
-//     asker nothing tells from the runner is taken for the runner.
+//     asker nothing tells from the runner is taken for the runner
+//     (mayBeRunner).
 //   - Anyone else sudo runs it for, and root, holds the host already, and is
 //     asked for nothing.
 //   - A statement or a run GitHub does not answer for (no answer, a refusal,
@@ -63,6 +64,8 @@ const (
 	// githubKeys is where GitHub publishes the keys it signs statements with
 	// (jwks_uri of signerIssuer's openid-configuration).
 	githubKeys = signerIssuer + "/.well-known/jwks"
+	// runnerUnits is every Actions runner's unit, as its installer names them.
+	runnerUnits = "actions.runner.*.service"
 	// statementLeeway is how far the host's clock may be from GitHub's.
 	statementLeeway = 30 * time.Second
 )
@@ -73,23 +76,28 @@ func (s Source) Deploys() string { return string(s) + "/" + deployWorkflow + "@"
 
 // approved refuses a deploy of image that asker, the account sudo ran this
 // for, may not make: the runner, without GitHub's statement of an approved
-// run. answer is what GitHub answered the job that asked it for one.
-func (d *Deployer) approved(ctx context.Context, image, asker, answer string) error {
+// run, which is in what it brought. proven is that GitHub's statement and
+// record prove a person approved image, which only the runner is asked for.
+func (d *Deployer) approved(ctx context.Context, image, asker string, brought given) (proven bool, err error) {
 	if asker == "" {
-		return nil
+		return false, nil
 	}
-	refused := func(why string) error { return fmt.Errorf("refusing to deploy %s: %s", image, why) }
+	refused := func(why string) (bool, error) {
+		return false, fmt.Errorf("refusing to deploy %s: %s", image, why)
+	}
 	config, err := LoadConfig(d.HostConfig)
 	if err != nil {
 		return refused("whether the runner asks is not known, since " + err.Error())
 	}
-	if runner := config.Runner.User; runner != "" && asker != runner {
-		return nil
+	if runner, err := d.mayBeRunner(ctx, config, asker, brought.terminal); err != nil {
+		return refused("whether the runner asks is not known, since " + err.Error())
+	} else if !runner {
+		return false, nil
 	}
 	var said struct {
 		Value string `json:"value"`
 	}
-	if json.Unmarshal([]byte(answer), &said) != nil || said.Value == "" {
+	if json.Unmarshal([]byte(brought.statement), &said) != nil || said.Value == "" {
 		return refused("the runner brought no statement from GitHub of the run that asks")
 	}
 	keys := &jose.JSONWebKeySet{}
@@ -123,7 +131,22 @@ func (d *Deployer) approved(ctx context.Context, image, asker, answer string) er
 		return refused(err.Error())
 	}
 	fmt.Fprintln(d.Out, "GitHub says a person approved the Deploy run that asks.")
-	return nil
+	return true, nil
+}
+
+// mayBeRunner is whether asker is the runner, or cannot be told from it. Where
+// the host names no runner and systemd knows of none, nobody can be it, so a
+// person at a terminal is one; what asks unattended there is still held to
+// the runner's proof.
+func (d *Deployer) mayBeRunner(ctx context.Context, config Config, asker string, terminal bool) (bool, error) {
+	if runner := config.Runner.User; runner != "" {
+		return asker == runner, nil
+	}
+	if !terminal {
+		return true, nil
+	}
+	units, err := d.Units.Loaded(ctx, runnerUnits)
+	return len(units) > 0, err
 }
 
 // personApproved is nil when GitHub's record says a person approved run, the

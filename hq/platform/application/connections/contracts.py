@@ -22,6 +22,17 @@ from ..tone import Tone
 if TYPE_CHECKING:
     from ..security import Capability
 
+# Where a connection a machine keeps for itself says its credential is, which
+# is no store's name.
+KEPT_HERE = "encrypted on this machine"
+
+
+def kept(store: str) -> str:
+    """Where a credential is, as it ends a sentence: "in" its ``secret_store``, or as a machine keeps its own."""
+
+    return store if store == KEPT_HERE else f"in {store}"
+
+
 # How authority for an ability is proven, declared once per ability.
 #
 #   scoped  the provider grants narrow permissions; the ability lists the ones
@@ -136,6 +147,9 @@ class ConnectionInstance:
     connection_ref: str = ""
     # Each write it is granted that nothing HQ does through it uses.
     surplus_scopes: tuple[str, ...] = ()
+    # Where its credential is kept, where that is not where its family keeps
+    # every one (``ConnectionSpec.secret_store``, which the catalog fills in).
+    secret_store: str = ""
     # One of INSTANCE_CREDENTIAL_MODELS, and required: what kind of credential
     # this is, as distinct from which grants it carries (a scoped provider's
     # token whose grants were never enumerated is still a scoped credential).

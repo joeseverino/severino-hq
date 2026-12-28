@@ -21,6 +21,9 @@ import (
 // imageID is the fake image's ID, which docker reports for every image.
 const imageID = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 
+// builtAt is when the fake images were built, as docker says it.
+const builtAt = "2030-01-02T03:04:06Z"
+
 // running is the image a host runs before a deploy.
 const running = "ghcr.io/joeseverino/severino-hq/composition@" + digest
 
@@ -32,7 +35,7 @@ const signedBy = "/verifier/cosign verify --certificate-oidc-issuer https://toke
 	"--certificate-github-workflow-repository joeseverino/severino-hq --certificate-github-workflow-ref refs/heads/main "
 
 // handover is the release's own hq-host, run in the deploy's place.
-const handover = "/hq-host release --stage "
+const handover = "/hq-host release "
 
 // setupCall is the start of every run of the host's playbook.
 const setupCall = "docker run --pull never --rm --name severino-hq-setup-"
@@ -70,6 +73,8 @@ type fakeHost struct {
 	// files is what an image holds outside /app, by image then path. An image
 	// it names has only those; one it does not holds any file asked for.
 	files map[string]map[string]string
+	// built is when an image was built, by reference, builtAt where not named.
+	built map[string]string
 	// images is docker's image store, by reference, made each volume a deploy
 	// made, trusted each image cosign verified, and containers the image each
 	// container uses.
@@ -190,10 +195,12 @@ func (f *fakeHost) Unit(ctx context.Context, name string) (Unit, error) {
 		return Unit{}, err
 	}
 	unit, err := statedUnits{
-		SignProbeOf(SignWeb):             {LoadState: "loaded", ExecMainStatus: f.failExit, StatusText: f.failSays},
-		SignProbeOf(SignController):      {LoadState: "loaded", ExecMainStatus: f.failExit, StatusText: f.failSays},
-		"actions.runner.example.service": {LoadState: "loaded", User: f.runnerUser},
+		SignProbeOf(SignWeb):        {LoadState: "loaded", ExecMainStatus: f.failExit, StatusText: f.failSays},
+		SignProbeOf(SignController): {LoadState: "loaded", ExecMainStatus: f.failExit, StatusText: f.failSays},
 	}.Unit(ctx, name)
+	if slices.Contains(f.runners, name) {
+		unit.LoadState, unit.User = "loaded", f.runnerUser
+	}
 	switch {
 	case !slices.Contains(f.active, name):
 		unit.ActiveState = "inactive"
@@ -368,6 +375,11 @@ func (f *fakeHost) docker(c hosttest.Call, last string) error {
 		maps.DeleteFunc(f.made, func(volume string, _ bool) bool { return slices.Contains(c.Args, volume) })
 	case c.Is("docker volume inspect"):
 		return c.Says(filepath.Join(f.root, "volumes", last) + "\n")
+	case c.Is("docker image inspect --format {{.Created}}"):
+		if at, named := f.built[last]; named {
+			return c.Says(at + "\n")
+		}
+		return c.Says(builtAt + "\n")
 	case c.Is("docker image inspect"):
 		if last != imageID && !f.images[last] {
 			return c.Fails("No such image: " + last)
@@ -492,6 +504,9 @@ func newFakeHost(t *testing.T) *fakeHost {
 		State:      filepath.Join(root, "state"),
 		Seal:       filepath.Join(root, "kept", "seal"),
 		SealPublic: filepath.Join(root, "state", "seal", "public.key"),
+		SecretKey:  filepath.Join(root, "kept", "django.key"),
+		KeptDir:    filepath.Join(root, "kept", "connections"),
+		AppEnv:     filepath.Join(root, "run", "severino-hq-secrets", "web", hostcore.AppEnvName),
 		Runtime:    filepath.Join(root, "run"),
 		Backups:    filepath.Join(root, "backups"),
 		Runs:       filepath.Join(root, "run", "severino-hq-runs"),

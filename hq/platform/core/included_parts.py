@@ -437,16 +437,18 @@ PARTS = (
     ),
     _part(
         "demo_about",
-        "The About dialog's body on a saved copy of HQ: what it is, the pages to try, what built it.",
+        "The About dialog's body on an HQ of example data, saved or running: what it is, the pages to try, who made it.",
         purpose=Purpose.FRAME,
         draws=(MODAL,),
         example=pages.DEMO_ABOUT,
+        states=pages.DEMO_ABOUT_STATES,
     ),
     _part(
         "demo_foot",
-        "A saved copy's foot, which opens its About dialog.",
+        "The foot of an HQ of example data, saved or running, which says so and opens its About dialog.",
         purpose=Purpose.FRAME,
         example=pages.DEMO_FOOT,
+        states=pages.DEMO_FOOT_STATES,
     ),
     _part(
         "document_picture",

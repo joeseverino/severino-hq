@@ -597,7 +597,7 @@ class RequestPath:
     def confirmed(self) -> str:
         """How many of its checked steps this request confirms."""
 
-        checked = [hop for hop in self.hops if hop.check is not None or hop.marks]
+        checked = [hop for hop in self.hops if hop.marks]
         proven = sum(hop.standing is Standing.MET for hop in checked)
         if checked and proven == len(checked):
             return f"{agreed(proven, '1 step', f'All {proven} steps')} confirmed by this request"

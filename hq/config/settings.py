@@ -49,17 +49,6 @@ def env_bool(name: str, *, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def env_int(name: str, default: int) -> int:
-    """A whole number from the environment, or the default when it is not one,
-    which is always a working answer."""
-
-    raw = os.environ.get(name, "").strip()
-    try:
-        return int(raw) if raw else default
-    except ValueError:
-        return default
-
-
 def env_list(name: str, default: list[str] | None = None) -> list[str]:
     raw = os.environ.get(name, "")
     items = [chunk.strip() for chunk in raw.split(",") if chunk.strip()]
@@ -67,14 +56,11 @@ def env_list(name: str, default: list[str] | None = None) -> list[str]:
 
 
 def env_secret(name: str) -> str:
-    """Load a secret from NAME_FILE, falling back to NAME for local use."""
+    """Load a secret from the file NAME_FILE names, else from NAME."""
 
     file_name = os.environ.get(f"{name}_FILE", "").strip()
-    value = os.environ.get(name, "")
-    if file_name and value:
-        raise RuntimeError(f"Set only one of {name} or {name}_FILE.")
     if not file_name:
-        return value
+        return os.environ.get(name, "")
     try:
         return Path(file_name).read_text(encoding="utf-8").strip()
     except OSError as exc:
@@ -95,67 +81,48 @@ if _APP_ENV_FILE.is_file():
 
 # ----- Core security -----------------------------------------------------------
 
-# What production cannot run without. Below, the settings refuse to load
-# without the signing key, and with no allowed host every request but HQ's own
-# is answered 400. The secret renderer refuses an application
-# environment that lacks one and names it: `manage.py bridge_contract` writes
-# this list into the registry it reads.
-REQUIRED_APP_VARIABLES = ("DJANGO_ALLOWED_HOSTS", "DJANGO_SECRET_KEY")
-
 DEBUG = env_bool("DJANGO_DEBUG", default=False)
 
 # Neither the signing key nor the database is ever improvised, with DEBUG or
 # without: a process that would need one is started the wrong way. The image
-# names the database, the rendered app environment supplies the key, and every
+# names the database, hq-host makes the key and names its file, and every
 # mise task that runs Django sets both.
 _STARTED_WRONG = (
     "Locally, run Django through a mise task, which sets it: `mise run manage -- <command>`, "
     "or `mise run dev:scratch` and `mise run manage --scratch -- <command>` for the scratch server."
 )
 
-SECRET_KEY = env_str("DJANGO_SECRET_KEY")
+SECRET_KEY = env_secret("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
+    raise ImproperlyConfigured(f"DJANGO_SECRET_KEY is not set; hq-host makes it on a host. {_STARTED_WRONG}")
+
+# Where HQ is reached, the one address browsers, agents and the identity
+# provider all know it by: hq-host gives it from host.json, whose https is
+# checked there. Every setting that names HQ or says how it is reached follows
+# from it, so no two can disagree.
+SEVERINO_ADDRESS = env_str("SEVERINO_ADDRESS")
+_address = urlsplit(SEVERINO_ADDRESS)
+if SEVERINO_ADDRESS and (
+    _address.scheme not in {"http", "https"} or f"{_address.scheme}://{_address.netloc}" != SEVERINO_ADDRESS
+):
     raise ImproperlyConfigured(
-        f"DJANGO_SECRET_KEY is not set; in production the rendered app environment supplies it. {_STARTED_WRONG}"
+        f"SEVERINO_ADDRESS is a scheme and a name alone, such as https://hq.example.com. {_STARTED_WRONG}"
     )
-
-ALLOWED_HOSTS = env_list(
-    "DJANGO_ALLOWED_HOSTS",
-    default=["localhost", "127.0.0.1"] if DEBUG else [],
-)
-
-CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
-
-
-def site_host(origins, hosts) -> str:
-    """The first trusted origin's host, else the first concrete allowed host."""
-
-    for origin in origins:
-        host = urlsplit(origin).hostname or ""
-        if host and "*" not in host:
-            return host
-    for host in hosts:
-        if host and not host.startswith(".") and "*" not in host:
-            return host
-    return "localhost"
-
 
 # The canonical name of this platform, for anything that leaves it: a printed
 # page, an exported file, the host a plain-HTTP request is sent back to. Not
 # taken from the request: a brief printed from a laptop names the same host as
 # one printed from the server.
-SEVERINO_SITE_HOST = env_str("SEVERINO_SITE_HOST") or site_host(CSRF_TRUSTED_ORIGINS, ALLOWED_HOSTS)
+SEVERINO_SITE_HOST = _address.hostname or "localhost"
 
-# HQ asks its own health at this address (the image's HEALTHCHECK, hq-host's
-# readyURL), so no deployment names it. Added once the site host is chosen:
-# it is an address HQ answers, never a name it goes by.
-if "127.0.0.1" not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS.append("127.0.0.1")
+# That name, and this machine's own, which HQ's health is asked at (the
+# image's HEALTHCHECK, hq-host's readyURL).
+ALLOWED_HOSTS = list(dict.fromkeys([SEVERINO_SITE_HOST, "127.0.0.1", "localhost", "[::1]"]))
+CSRF_TRUSTED_ORIGINS = [SEVERINO_ADDRESS] if SEVERINO_ADDRESS else []
 
-# Tighter defaults in production. These can be overridden via env behind a
-# TLS-terminating reverse proxy on a Tailscale-only interface.
-SESSION_COOKIE_SECURE = env_bool("DJANGO_SESSION_COOKIE_SECURE", default=not DEBUG)
-CSRF_COOKIE_SECURE = env_bool("DJANGO_CSRF_COOKIE_SECURE", default=not DEBUG)
+# A cookie goes only over HTTPS wherever the address does not say plain HTTP. With no
+# address, that is every server but a development one.
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = _address.scheme == "https" or not (SEVERINO_ADDRESS or DEBUG)
 SESSION_COOKIE_HTTPONLY = True
 # The `__Host-` prefix is a rule the *browser* enforces, and the only cookie
 # hardening that survives an attacker who controls a sibling name. Secure,
@@ -194,7 +161,7 @@ X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "same-origin"
 # A year, on by default. HQ is HTTPS-only behind the proxy, and the header
 # costs nothing until a browser has already reached it over TLS once.
-SECURE_HSTS_SECONDS = env_int("DJANGO_HSTS_SECONDS", 31536000)
+SECURE_HSTS_SECONDS = 365 * 24 * 60 * 60
 # Subdomains included, because the guarantee is about the name and everything
 # under it. Nothing is served under HQ's host, so this costs nothing today and
 # forecloses a plain-HTTP sibling appearing there later.
@@ -209,7 +176,7 @@ SECURE_HSTS_PRELOAD = False
 # doors: the proxied HTTPS name, and the raw port with no TLS, no HSTS, and
 # none of the proxy's own source restrictions.
 #
-# Told that a proxy terminates TLS, HQ refuses the second one: a request
+# Where its address is https, HQ refuses the second one: a request
 # that did not arrive as HTTPS is redirected to the canonical name. Whether it
 # did is the scheme a trusted proxy's X-Forwarded-Proto named
 # (hq.platform.core.network.ForwardedCaller), so no other caller can claim it. The
@@ -217,11 +184,10 @@ SECURE_HSTS_PRELOAD = False
 # the container's own network namespace, which is the one caller for whom plain
 # HTTP is the correct request.
 #
-# Keyed on the proxy flag rather than on `not DEBUG`: a deployment that
-# terminates TLS itself, or genuinely serves plain HTTP on a private segment,
-# should not be redirected to a scheme nothing is listening on.
-SECURE_SSL_REDIRECT = env_bool("DJANGO_BEHIND_TLS_PROXY")
-SECURE_SSL_HOST = SEVERINO_SITE_HOST if SECURE_SSL_REDIRECT else None
+# Keyed on the address rather than on `not DEBUG`: a server reached over plain
+# HTTP should not be redirected to a scheme nothing is listening on.
+SECURE_SSL_REDIRECT = _address.scheme == "https"
+SECURE_SSL_HOST = _address.netloc or None
 SECURE_REDIRECT_EXEMPT = [r"^health/"]
 
 # W008 fires only where the redirect is genuinely off: a deployment with no
@@ -722,8 +688,7 @@ SEVERINO_SEAL_PUBLIC_KEY = env_secret("SEVERINO_SEAL_PUBLIC_KEY")
 
 # Private MCP endpoint, enforced by the ASGI boundary. Callers authenticate with
 # an access token from the identity provider (SEVERINO_API_RESOURCE and the
-# issuer settings); without that, or with no allowed hosts, MCP is off.
-SEVERINO_MCP_ALLOWED_HOSTS = env_list("SEVERINO_MCP_ALLOWED_HOSTS")
+# issuer settings), at HQ's own name; without that, MCP is off.
 SEVERINO_MCP_ALLOWED_NETWORKS = env_list(
     "SEVERINO_MCP_ALLOWED_NETWORKS",
     default=list(TAILNET_RANGES),
@@ -991,3 +956,9 @@ SEVERINO_SCRATCH_ACCOUNT = scratch_account(
     account=env_str("HQ_DEV_ACCOUNT"),
     testing=RUNNING_TESTS,
 )
+# Whom the link answers: this machine, and in a trial, whose network the
+# container runtime makes, what hq/config/trial.py names.
+SEVERINO_SCRATCH_CALLERS = ("127.0.0.0/8", "::1/128")
+# The data set its database was seeded with, which each page of an example
+# estate says it is.
+SEVERINO_SCRATCH_SEED = env_str("HQ_DEV_SEED")

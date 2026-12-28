@@ -1,8 +1,9 @@
 {% comment %}
 How to connect one provider (`setup`, a `connections.setup.ProviderSetup`):
-what to create at the provider and where, the permissions it needs, the
-1Password item the controller reads it from with its `fields`, and what
-happens next, `read_vault` the press that reads the vault now. Every line is
+what to create at the provider and where, the permissions it needs, and how
+HQ gets it: `connect`, the command that keeps it on HQ's machine, with the
+`settings` it takes, or else the 1Password item HQ reads it from with its
+`fields`, and `read_vault`, the press that reads the vault now. Every line is
 derived from the provider's own declaration.
 {% endcomment %}
 {% steps %}
@@ -18,11 +19,20 @@ derived from the provider's own declaration.
     {% if setup.guide_url|web_url %}
       <p>See {% entity setup.guide_url|outside label=setup.guide.0 %}.</p>
     {% endif %}
-    {% if setup.mint %}
+    {% if setup.mint and not connect %}
       <p>Or have the script issue one with exactly these:</p>
       {% command text=setup.mint %}
     {% endif %}
   {% endstep %}
+  {% if connect %}
+  {% step %}
+    <strong>Connect</strong>
+    <p>On HQ's machine:</p>
+    {% command text=connect %}
+    <p>It takes or asks for:</p>
+    {% data_table settings %}
+  {% endstep %}
+  {% else %}
   {% step %}
     <strong>Store it</strong>
     <p>In the vault HQ reads, as {{ setup.item }} with these fields:</p>
@@ -33,4 +43,5 @@ derived from the provider's own declaration.
     <p>Read every hour, or now:</p>
     {% for step in read_vault %}{% include "partials/_operator_step.html#said" with place=setup.provider %}{% endfor %}
   {% endstep %}
+  {% endif %}
 {% endsteps %}

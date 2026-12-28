@@ -230,7 +230,7 @@ class ConnectionRow:
             family_label=self.group.spec.label,
             used_for=self.used_for,
             open_problems=Later(lambda: self.problems),
-            secret_store=self.group.spec.secret_store,
+            secret_store=self.instance.secret_store,
             reach=Later(lambda: self.reach.as_dict() if self.reach is not None else None),
             sight=Later(lambda: _sight(sight) if sight is not None else None),
             would_also_see=self.more_scope,

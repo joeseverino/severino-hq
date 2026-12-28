@@ -471,7 +471,7 @@ def _session(_facts: RequestFacts) -> Reading:
         detail=(
             "HTTPS only, hidden from scripts, never sent from another site, and set only by this host."
             if holds
-            else "The session cookie is missing a protection. Check Secure, HttpOnly, SameSite and the __Host- prefix."
+            else "The session cookie is missing a protection. It is held to HTTPS when the address in host.json is https."
         ),
     )
 
@@ -509,25 +509,20 @@ def _browser(_facts: RequestFacts) -> Reading:
 def _canonical(_facts: RequestFacts) -> Reading:
     """Whether plain HTTP is a way in, and whether the browser is told it
     isn't: HQ binds a plain port behind a proxy that terminates TLS, so only
-    refusing plain HTTP and sending HSTS make "HTTPS" a fact about HQ."""
+    refusing plain HTTP makes "HTTPS" a fact about HQ. HSTS it always sends."""
 
     redirected = bool(settings.SECURE_SSL_REDIRECT)
-    hsts = int(settings.SECURE_HSTS_SECONDS or 0)
-    subdomains = bool(settings.SECURE_HSTS_INCLUDE_SUBDOMAINS)
-    holds = redirected and hsts > 0
     return Reading.judged(
-        holds,
+        redirected,
         evidence=dotted(
             "plain HTTP redirected" if redirected else "plain HTTP served",
-            f"HSTS {Span(timedelta(seconds=hsts))}" if hsts else "HSTS not sent",
-            "subdomains included" if hsts and subdomains else "",
+            f"HSTS {Span(timedelta(seconds=settings.SECURE_HSTS_SECONDS))}",
+            "subdomains included" if settings.SECURE_HSTS_INCLUDE_SUBDOMAINS else "",
         ),
         detail=(
             "HQ redirects plain HTTP to HTTPS and tells the browser to use HTTPS only for this name."
-            if holds
-            else "HQ serves plain HTTP on its port."
-            if not redirected
-            else "HQ redirects plain HTTP and sends no HSTS header."
+            if redirected
+            else "HQ serves plain HTTP on its port. It redirects to HTTPS when its address in host.json is https."
         ),
     )
 
@@ -810,7 +805,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         hop="hq",
         boundary="Transport",
         mechanism="HTTPS redirect and HSTS",
-        breaks=({"settings": {"SECURE_SSL_REDIRECT": False}}, {"settings": {"SECURE_HSTS_SECONDS": 0}}),
+        breaks=({"settings": {"SECURE_SSL_REDIRECT": False}},),
     ),
     Check(
         "browser",

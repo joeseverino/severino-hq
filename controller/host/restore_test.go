@@ -18,6 +18,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/host/hosttest"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/sealing"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // sql runs statements on the database at path as HQ would open it, and
@@ -62,9 +63,22 @@ func used(t *testing.T) (f *fakeHost, d *Deployer, archive, seed string) {
 	return usedOn(t, f)
 }
 
-// usedOn is used, on the host f.
+// connected has the host keep a connection under ref with that token.
+func (f *fakeHost) connected(t *testing.T, ref, token string) {
+	t.Helper()
+	if err := f.machine.keep(t.Context(), f.machine.KeptDir, ref, project.Kept{Provider: "portainer", Settings: map[string]string{"API_TOKEN": token}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// usedOn is used, on the host f, which keeps its own connections, one of them
+// damaged, and which is by then another machine.
 func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed string) {
 	t.Helper()
+	f.keeps("one")
+	f.connected(t, "portainer", "token-one")
+	put(t, filepath.Join(f.machine.KeptDir, "damaged"), "cut sho")
+	put(t, f.machine.SecretKey, "key-one")
 	settings, identity := f.volumes(t)
 	second := hybridIdentity(t)
 	settings["SEVERINO_BACKUP_AGE_RECIPIENTS"] += ", " + second.Recipient().String()
@@ -87,8 +101,9 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 		}
 		return nil
 	}
-	if err := f.backup(t, settings); err != nil {
-		t.Fatal(err)
+	// The damaged one fails the run, which wrote the archive all the same.
+	if err := f.backup(t, settings); err == nil || !strings.Contains(err.Error(), "/damaged does not open on this machine") || strings.Contains(err.Error(), "/portainer") {
+		t.Fatalf("a connection that does not open ended the backup with %v", err)
 	}
 	made := archives(t, f.machine.Backups)
 	if info, _ := os.Stat(made[0]); len(made) != 1 || info.Mode().Perm() != 0o640 {
@@ -122,6 +137,12 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 		t.Fatal(err)
 	}
 	newSeedFile(t, f.machine.Seal, 2)
+	if err := errors.Join(os.RemoveAll(f.machine.KeptDir), os.Remove(f.machine.SecretKey)); err != nil {
+		t.Fatal(err)
+	}
+	f.keeps("another")
+	f.connected(t, "later", "token-later")
+	put(t, f.machine.SecretKey, "key-later")
 
 	answer, readied := f.Answer, filepath.Join(f.root, "volumes", restoreName)
 	f.Answer = func(c hosttest.Call) error {
@@ -131,8 +152,10 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 		case c.Is("docker volume rm --force " + restoreName):
 			return os.RemoveAll(readied)
 		case c.Is("docker run ") && strings.HasSuffix(c.Line, " release --restored"):
-			if exists(filepath.Join(readied, "seal")) {
-				t.Error("the image that readies the database is lent the sealing seed")
+			for _, secret := range []string{"seal", archivedKey, archivedKept} {
+				if exists(filepath.Join(readied, secret)) {
+					t.Errorf("the image that readies the database is lent the archive's %s", secret)
+				}
 			}
 			sql(t, filepath.Join(readied, Database), "DELETE FROM queue;")
 			return c.Says("overlap=yes\nrestored=Dec 23, 2026|1 piece of work\n")
@@ -148,8 +171,10 @@ func (f *fakeHost) volume(name string, beneath ...string) string {
 	return filepath.Join(append([]string{f.root, "volumes", "severino-hq_severino_" + name}, beneath...)...)
 }
 
-// holds is what HQ's volumes and seal hold, the database by its records in
-// all, those written after the backup, and its queue. Reading it replays a log.
+// holds is what HQ's volumes and seal hold, its signing key and each
+// connection the host keeps that opens, by its token, the database by its
+// records in all, those written after the backup, and its queue. Reading it
+// replays a log.
 func (f *fakeHost) holds(t *testing.T) map[string]string {
 	t.Helper()
 	held := map[string]string{"database": sql(t, filepath.Join(f.data(), Database),
@@ -159,14 +184,24 @@ func (f *fakeHost) holds(t *testing.T) map[string]string {
 			held[name+"/"+path] = body
 		}
 	}
+	held["key"] = text(f.machine.SecretKey)
+	kept, _, err := f.machine.kept(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ref, each := range kept {
+		held["connections/"+ref] = each.Settings["API_TOKEN"]
+	}
 	return held
 }
 
 // The restore drill: an archive restored over a host in use is the archive's
-// database, with what it held queued ended, its uploads, exports and seed, and
-// nothing written after it, from the file or the directory it was extracted
-// to; and HQ and what was up beside it run again. The second host reaches the
-// controller's state through a link, which its backup and its restore follow.
+// database, with what it held queued ended, its uploads, exports, seed, signing
+// key and connections, which this machine opens, and nothing written after it,
+// from the file or the directory it was extracted to; and HQ and what was up
+// beside it run again. The second host reaches the controller's state through
+// a link, which its backup and its restore follow, and reads its connections
+// from 1Password, so it takes none.
 func TestARestoreOverAUsedHostIsExactlyTheArchive(t *testing.T) {
 	for _, extracted := range []bool{false, true} {
 		host := released(t)
@@ -181,11 +216,20 @@ func TestARestoreOverAUsedHostIsExactlyTheArchive(t *testing.T) {
 			}
 			archive = extract(t, file)
 			_ = file.Close()
+			put(t, f.machine.HostConfig, hostJSON)
 		}
 		if err := d.Restore(t.Context(), archive, func(asked string) bool { return strings.Contains(asked, "Dec 23, 2026") }); err != nil {
 			t.Fatal(err)
 		}
+		connection, token := "connections/portainer", "token-one"
+		if extracted {
+			connection, token = "connections/later", "token-later"
+		}
+		if left := strings.Contains(f.out.String(), "The archive's connections (1) are left out"); left != extracted {
+			t.Errorf("the connections left out are said: %v", left)
+		}
 		if held, want := f.holds(t), map[string]string{
+			"key": "key-one", connection: token,
 			"database": "300|0|0", "media/receipts/receipt.txt": "receipt-proof\n", "media/receipts/latest": "-> receipt.txt",
 			"exports/report.txt": "export-proof\n", "seal/" + seed: strings.Repeat("\x01", sealing.SeedSize),
 		}; !maps.Equal(held, want) {
@@ -196,7 +240,7 @@ func TestARestoreOverAUsedHostIsExactlyTheArchive(t *testing.T) {
 				t.Errorf("%s does not run after the restore: %v", unit, f.active)
 			}
 		}
-		if exists(f.volume("..", restoreName)) || exists(f.machine.Seal+".restore") {
+		if exists(f.volume("..", restoreName)) || exists(staged(d.Seal)) || exists(staged(d.KeptDir)) || exists(staged(d.SecretKey)) {
 			t.Error("what the restore replaced outlived it")
 		}
 	}
@@ -230,7 +274,7 @@ func TestARestoreThatCannotBeWholeChangesNothingAndSaysWhy(t *testing.T) {
 			}
 			f.fail = nil
 			held := f.holds(t)
-			if held["database"] != "1000|700|1" || held["media/receipts/later.txt"] == "" || held["exports/later.txt"] == "" || len(held) != 7 {
+			if held["database"] != "1000|700|1" || held["media/receipts/later.txt"] == "" || held["exports/later.txt"] == "" || held["key"] != "key-later" || held["connections/later"] == "" || len(held) != 9 {
 				t.Errorf("the host is left with %q", held)
 			}
 			if !slices.Contains(f.active, heldTimer) {
@@ -244,7 +288,7 @@ func TestARestoreThatCannotBeWholeChangesNothingAndSaysWhy(t *testing.T) {
 // one begins its own: the database with what its log held, and the seed that
 // opens it. No cut leaves the seed of either database nowhere.
 func TestARestoreCutOffAtAnyPointIsPutBackByTheNext(t *testing.T) {
-	const pastEach = 4 // the database, media, exports and the seed
+	const pastEach = 6 // the database, media, exports, the seed, the connections and the signing key
 	for made := 0; made <= pastEach; made++ {
 		for _, cut := range []string{"between trades", "with the log set aside", "with HQ up since"} {
 			t.Run(strconv.Itoa(made)+" traded, "+cut, func(t *testing.T) {
@@ -277,7 +321,7 @@ func TestARestoreCutOffAtAnyPointIsPutBackByTheNext(t *testing.T) {
 					sql(t, database, records("mixed", 1))
 				}
 				seeds := func(dir string) bool { return exists(filepath.Join(dir, seed)) }
-				if !seeds(d.Seal) && !seeds(d.Seal+".restore") {
+				if !seeds(d.Seal) && !seeds(staged(d.Seal)) {
 					t.Error("the cut left the archive's seed nowhere")
 				}
 
@@ -299,7 +343,7 @@ func TestARestoreCutOffAtAnyPointIsPutBackByTheNext(t *testing.T) {
 				if !slices.Contains(f.active, hostcore.WebUnit) || !slices.Contains(f.active, heldTimer) {
 					t.Errorf("HQ and its timers do not run: %v", f.active)
 				}
-				if exists(d.tradesPath()) || exists(d.Seal+".restore") {
+				if exists(d.tradesPath()) || exists(staged(d.Seal)) {
 					t.Error("what the cut restore staged outlived it")
 				}
 				if err := d.Restore(t.Context(), archive, func(string) bool { return true }); err != nil {
@@ -317,7 +361,7 @@ func TestARestoreCutOffAtAnyPointIsPutBackByTheNext(t *testing.T) {
 // there does, none of its trades made: the trades it wrote down.
 func (f *fakeHost) killed(t *testing.T, d *Deployer, archive string) []trade {
 	t.Helper()
-	staged := []string{filepath.Join(f.root, "volumes", restoreName), d.Seal + ".restore", d.tradesPath()}
+	staged := []string{filepath.Join(f.root, "volumes", restoreName), staged(d.Seal), staged(d.KeptDir), staged(d.SecretKey), d.tradesPath()}
 	answer, stopped := f.Answer, false
 	f.Answer = func(c hosttest.Call) error {
 		if !stopped && c.Is("systemctl stop "+WebSocketUnit) {
@@ -355,11 +399,11 @@ func TestWhatAnEarlierReleasesRestoreLeftIsKept(t *testing.T) {
 	f, d, archive, seed := used(t)
 	left := filepath.Join(f.root, "volumes", restoreName, Database)
 	put(t, left, "the database it replaced")
-	put(t, filepath.Join(d.Seal+".restore", seed), "the archive's seed")
+	put(t, filepath.Join(staged(d.Seal), seed), "the archive's seed")
 
 	err := d.Restore(t.Context(), archive, func(string) bool { return true })
 
-	if err == nil || !strings.Contains(err.Error(), "only copy") || !exists(left) || !exists(filepath.Join(d.Seal+".restore", seed)) {
+	if err == nil || !strings.Contains(err.Error(), "only copy") || !exists(left) || !exists(filepath.Join(staged(d.Seal), seed)) {
 		t.Errorf("what it left is gone, or was not said to be needed: %v", err)
 	}
 }

@@ -1,0 +1,78 @@
+#!/bin/sh
+#MISE description="README's line to try HQ works on it: the link it prints signs in once, to a page that says its data is an example; every other name is refused, and so is a container given an install's mounts or settings"
+#MISE timeout="30m"
+#MISE hide=true
+#MISE depends=["image:build"]
+#MISE depends_post=["image:docker stop"]
+set -eu
+image="${IMAGE:-severino-hq:ci-local}"
+name="hq-trial-$$"
+work="$(mktemp -d "${TMPDIR:-/tmp}/hq-trial.XXXXXX")"
+log="${work}/log"
+trap 'docker rm --force --volumes "${name}" >/dev/null 2>&1 || true; rm -rf "${work}"' EXIT
+
+fail() {
+    echo "::error title=The trial::$*" >&2
+    tail -n 40 "${log}" >&2
+    exit 1
+}
+
+# README's own words, on the image under test, and on a free port of this
+# machine, whose port 8000 is the host playbook's while the two checks run at once.
+: >"${log}"
+said="$(grep -E '^docker run .* hq-trial$' README.md)" || fail "README holds no line that starts with docker run and ends in hq-trial."
+published='127.0.0.1:8000:8000 ghcr.io/joeseverino/severino-hq hq-trial'
+words="${said#docker run }"
+[ "${words%"${published}"}" != "${words}" ] || fail "README's line does not end in ${published}."
+trial() {
+    # shellcheck disable=SC2086 # README's words, split as a shell splits them
+    timeout 600 docker run --pull never --name "${name}" "$@" ${words%"${published}"} 127.0.0.1::8000 "${image}" hq-trial
+}
+
+# What it refuses to start with, each by the name its sentence gives.
+refused() {
+    names="$1"
+    shift
+    if trial "$@" >"${log}" 2>&1; then fail "It started with $*."; fi
+    grep -q "^A trial .* refuses .*${names}\.\$" "${log}" || fail "It did not say why it refuses $*."
+}
+refused /data --volume /data
+refused /media --volume /media
+refused /run/hq-bridge --volume /run/hq-bridge
+refused DJANGO_SECRET_KEY --env DJANGO_SECRET_KEY=a-key-of-an-install
+refused SEVERINO_BRIDGE_SOCKET --env SEVERINO_BRIDGE_SOCKET=/run/hq-bridge/bridge.sock
+refused SEVERINO_DATABASE_PATH --env SEVERINO_DATABASE_PATH=/elsewhere/hq.sqlite3
+
+trial >"${log}" 2>&1 &
+serving=$!
+waited=0
+until grep -q '^Open: ' "${log}"; do
+    kill -0 "${serving}" 2>/dev/null || fail "It ended before it printed a link."
+    [ "${waited}" -lt 180 ] || fail "It printed no link in ${waited} seconds."
+    sleep 1
+    waited=$((waited + 1))
+done
+link="$(sed -n 's/^Open: //p' "${log}")"
+at="$(docker port "${name}" 8000/tcp)"
+# Every address asked for reaches the published port, under the name it is asked by.
+ask() { curl --silent --show-error --max-time 60 --connect-to "::${at}" "$@"; }
+
+# What another computer's browser asks for, wherever the port was published: the
+# link itself, which a refusal leaves unspent.
+for other in 192.0.2.5 laptop.example.com 127.0.0.1 localhost.example.com; do
+    ask --output "${work}/page" --write-out '%{http_code}' "http://${other}:8000/${link#http://localhost:8000/}" >"${work}/status"
+    [ "$(cat "${work}/status")" = 403 ] || fail "It answered a request for ${other}."
+    grep -q 'answers only at http://localhost:8000 ' "${work}/page" || fail "It did not say where it answers to a request for ${other}."
+done
+
+ask --location --cookie-jar "${work}/jar" --dump-header "${work}/headers" --output "${work}/page" "${link}"
+grep -q 'Example data that is not kept' "${work}/page" || fail "The link did not sign in to a page that says its data is an example."
+# Safari keeps no Secure cookie from an http address.
+! grep -qi '^set-cookie:.*secure' "${work}/headers" || fail "It set a cookie Safari would drop."
+[ "$(ask --output /dev/null --write-out '%{http_code}' "${link}")" = 403 ] || fail "The link signed in twice."
+docker exec "${name}" /usr/local/bin/hq-controller ready unix:/run/hq-web/ready.sock http://127.0.0.1:8000/health/ready/ >/dev/null ||
+    fail "The image's own health check fails on it."
+
+docker kill --signal INT "${name}" >/dev/null
+wait "${serving}" || fail "Ctrl-C did not end it cleanly."
+echo "README's line signed in after ${waited}s and refused what it should."

@@ -34,12 +34,21 @@ var BuildSource string
 
 var sourceNamed = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
+var digestNamed = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
 // Source is a repository a deploy accepts images from.
 type Source string
 
-// Composition is the source's composed image, which its compose workflow
-// signs. A different repository would be someone else's code.
-func (s Source) Composition() string { return "ghcr.io/" + strings.ToLower(string(s)) + "/composition" }
+// Images is each name the source releases HQ under (deploy/outcomes.json's
+// images), which its compose workflow signs. A different repository would be
+// someone else's code.
+func (s Source) Images() []string {
+	var names []string
+	for _, name := range releaseImages {
+		names = append(names, strings.ReplaceAll(name, "{source}", strings.ToLower(string(s))))
+	}
+	return names
+}
 
 // Signer is the certificate identity a deployable image is signed with: the
 // source's workflow at the ref deploy/outcomes.json's signer names.
@@ -52,21 +61,22 @@ func (s Source) Signer() string {
 // pins it (AutomationImage).
 func (s Source) Runner() string { return "ghcr.io/" + strings.ToLower(string(s)) + "/runner" }
 
-// Deployable returns image when it is a digest-pinned reference to the
-// source's composition. The sudoers rule lets the caller choose this
-// argument, and it decides what root runs as a container.
-func (s Source) Deployable(image string) (string, error) { return s.pinnedTo(s.Composition(), image) }
+// Deployable returns image when it is a digest-pinned reference to one of the
+// source's releases. The sudoers rule lets the caller choose this argument,
+// and it decides what root runs as a container.
+func (s Source) Deployable(image string) (string, error) { return s.pinnedTo(image, s.Images()...) }
 
 // RunnerImage returns image when it is a digest-pinned reference to the
 // source's runner image: what a release may pin as its worker.
-func (s Source) RunnerImage(image string) (string, error) { return s.pinnedTo(s.Runner(), image) }
+func (s Source) RunnerImage(image string) (string, error) { return s.pinnedTo(image, s.Runner()) }
 
-func (s Source) pinnedTo(name, image string) (string, error) {
+func (s Source) pinnedTo(image string, names ...string) (string, error) {
 	if !sourceNamed.MatchString(string(s)) {
 		return "", errors.New("this build names no source repository, so it deploys nothing")
 	}
-	if !regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `@sha256:[0-9a-f]{64}$`).MatchString(image) {
-		return "", fmt.Errorf("refusing %q: not a digest-pinned reference to %s", image, name)
+	name, digest, _ := strings.Cut(image, "@")
+	if !slices.Contains(names, name) || !digestNamed.MatchString(digest) {
+		return "", fmt.Errorf("refusing %q: not a digest-pinned reference to %s", image, strings.Join(names, " or "))
 	}
 	return image, nil
 }
@@ -74,8 +84,11 @@ func (s Source) pinnedTo(name, image string) (string, error) {
 // Deployer holds what a deploy needs beyond the machine.
 type Deployer struct {
 	*Machine
-	// Source is the repository whose signed composition is deployable.
+	// Source is the repository whose signed releases are deployable.
 	Source Source
+	// Forward is that no person named the image Release is given, so it may
+	// only go forward (goesForward).
+	Forward bool
 	// Cosign is root's own verifier, outside the tree a deploy replaces.
 	Cosign string
 	// Drain bounds the wait for a run that started before the deploy.
@@ -155,10 +168,11 @@ func (d *Deployer) verified(ctx context.Context, image, what string) error {
 // verifies and pulls the image, then hands over to the image's own hq-host,
 // so the release being installed is the one that installs it.
 // asker is the account sudo ran this for, "" for root itself, and piped what
-// it was given (readGiven).
+// it was given (readGiven), nil for a person at a terminal.
 func (d *Deployer) Deploy(ctx context.Context, image, asker string, piped io.Reader) (err error) {
 	given := readGiven(piped)
-	if err := d.approved(ctx, image, asker, given.statement); err != nil {
+	approved, err := d.approved(ctx, image, asker, given)
+	if err != nil {
 		return err
 	}
 	stage, env, err := d.admit(ctx, image, given)
@@ -182,12 +196,23 @@ func (d *Deployer) Deploy(ctx context.Context, image, asker string, piped io.Rea
 	if err := d.keepsExtensions(ctx, image, running); err != nil {
 		return err
 	}
+	// Going back takes a person who named this image: at a terminal, or by an
+	// approval of its digest that root proved. Judged here so none of an older
+	// release's code runs, and by the release again (Release), which alone
+	// knows what it replaces. One from before --forward refuses the argument.
+	handover := []string{"release"}
+	if named := approved || given.terminal; !named {
+		if err := d.goesForward(ctx, image); err != nil {
+			return err
+		}
+		handover = append(handover, "--forward")
+	}
 	next := filepath.Join(stage, "hq-host")
 	// --pull never: what is copied out is the image verified above, or nothing.
 	if err := d.copyOut(ctx, image, "/app/deploy/bin/hq-host", next); err != nil {
 		return err
 	}
-	release := d.Command(ctx, next, "release", "--stage", stage, image)
+	release := d.Command(ctx, next, append(handover, "--stage", stage, image)...)
 	release.Env = env
 	if err := release.Exec(); err != nil {
 		return fmt.Errorf("could not hand over to the release's hq-host: %w", err)
@@ -195,7 +220,35 @@ func (d *Deployer) Deploy(ctx context.Context, image, asker string, piped io.Rea
 	return nil
 }
 
-// admit refuses image unless it is the source's composition, signed. It
+// goesForward refuses image when it was built before the release this host
+// runs, if it records one, so nothing unattended puts back one whose faults a later one fixed.
+// Each time is in the configuration its digest covers, so the signature covers
+// it too, and a tag moved onto an older release changes nothing.
+func (d *Deployer) goesForward(ctx context.Context, image string) error {
+	serves, err := d.recorded()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var built [2]time.Time
+	for i, each := range []string{image, serves} {
+		said, err := d.Command(ctx, "docker", "image", "inspect", "--format", "{{.Created}}", each).Said()
+		if err == nil {
+			built[i], err = time.Parse(time.RFC3339Nano, strings.TrimSpace(said))
+		}
+		if err != nil {
+			return fmt.Errorf("refusing to deploy %s: when %s was built was not read: %w", image, each, err)
+		}
+	}
+	if built[0].Before(built[1]) {
+		return fmt.Errorf("refusing to deploy %s: it was built %s, before the release this host runs (%s); to go back, name it at a terminal: sudo hq-host deploy %[1]s",
+			image, built[0].Format(time.RFC3339), built[1].Format(time.RFC3339))
+	}
+	return nil
+}
+
+// admit refuses image unless it is one of the source's releases, signed. It
 // returns the directory everything this run stages lives in, the registry
 // credential with it, which the caller removes, and the environment that
 // reads that credential.
@@ -256,6 +309,13 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 		return err
 	}
 	defer release()
+	// Every release holds this lock until it ends, so what one that waited
+	// here replaces is what the one before it left.
+	if d.Forward {
+		if err := d.goesForward(ctx, image); err != nil {
+			return err
+		}
+	}
 	// Before anything live is held: a release refused here leaves production
 	// running as it was, with only what preinstall adds beside it. The
 	// programs its units run come first, at this release's pins and the
@@ -410,8 +470,8 @@ func (d *Deployer) replace(ctx context.Context, image, runner, overlap string) (
 // may keep one to roll back to. docker refuses one a container uses, stopped
 // or not, and goes on to the rest.
 func (d *Deployer) prune(ctx context.Context, image string) {
-	_, deploying, _ := strings.Cut(image, "@")
-	keep := map[string][]string{d.Source.Composition(): {deploying}}
+	repository, deploying, _ := strings.Cut(image, "@")
+	keep := map[string][]string{repository: {deploying}}
 	for _, file := range []string{d.ReleasePath(), filepath.Join(d.Lib, AutomationImage), filepath.Join(d.Lib, RenovateImage)} {
 		pin, _ := os.ReadFile(file)
 		name, digest, _ := strings.Cut(strings.TrimSpace(string(pin)), "@")
@@ -760,12 +820,15 @@ func (d *Deployer) fileOf(ctx context.Context, image, from string) ([]byte, erro
 // user and token, none for a host with its own, and GitHub's answer to the
 // Deploy job that asked it to state which run it is (approved). It arrives on
 // stdin, never as an argument or variable, which the process table and sudo
-// would expose.
-type given struct{ user, token, statement string }
+// would expose. terminal is that a person is there instead, who pipes nothing.
+type given struct {
+	user, token, statement string
+	terminal               bool
+}
 
 func readGiven(piped io.Reader) (read given) {
 	if piped == nil {
-		return read
+		return given{terminal: true}
 	}
 	lines := bufio.NewScanner(io.LimitReader(piped, 16<<10))
 	for _, line := range []*string{&read.user, &read.token, &read.statement} {

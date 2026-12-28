@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io/fs"
@@ -62,21 +63,76 @@ var (
 	setsEnvironment = regexp.MustCompile(`(^|[\s:])SETENV:`)
 )
 
+// runners is each Actions runner systemd holds on this host, whichever
+// repository's, and whom it runs as.
+func (m *Machine) runners(ctx context.Context) ([]RunnerConfig, error) {
+	units, err := m.Units.Loaded(ctx, runnerUnits)
+	if err != nil {
+		return nil, fmt.Errorf("could not ask systemd for the Actions runner's unit: %w", err)
+	}
+	var found []RunnerConfig
+	for _, name := range units {
+		unit, err := m.unit(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if unit.LoadState == "loaded" {
+			found = append(found, RunnerConfig{Unit: name, User: unit.User})
+		}
+	}
+	return found, nil
+}
+
+// runner is the Actions runner that deploys to this host: the one host.json
+// names, else the one registered to HQ's own repository, by the name GitHub
+// gives its unit, and nil on a host with neither. Another repository's runner
+// is never taken for it, since the setup lets this one deploy as root.
+func (m *Machine) runner(ctx context.Context, config Config) (*RunnerConfig, error) {
+	if config.Runner != (RunnerConfig{}) {
+		return &config.Runner, nil
+	}
+	all, err := m.runners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ours := strings.ToLower("actions.runner." + strings.ReplaceAll(BuildSource, "/", "-") + ".")
+	all = slices.DeleteFunc(all, func(runner RunnerConfig) bool { return !strings.HasPrefix(strings.ToLower(runner.Unit), ours) })
+	switch len(all) {
+	case 0:
+		return nil, nil
+	case 1:
+		if err := checkRunner(all[0]); err != nil {
+			return nil, fmt.Errorf("the Actions runner %s: %w", all[0].Unit, err)
+		}
+		return &all[0], nil
+	}
+	return nil, errors.New("this host has more than one Actions runner of HQ's repository; name the one that deploys as runner in host.json")
+}
+
 // runnerRules: the Actions runner runs as its own account, which may run
 // through sudo what HQ's one rule names (runnerMayRun) and nothing else. Only root can list another account's rules without a password.
 func (m *Machine) runnerRules(ctx context.Context) []string {
-	units, err := m.Units.Loaded(ctx, "actions.runner.*.service")
+	config, err := LoadConfig(m.HostConfig)
 	if err != nil {
-		return []string{"could not ask systemd for the Actions runner's unit: " + err.Error()}
+		return []string{err.Error()}
 	}
-	if len(units) != 1 {
+	if runner, err := m.runner(ctx, config); err != nil {
+		return []string{err.Error()}
+	} else if runner == nil {
+		return nil
+	}
+	runners, err := m.runners(ctx)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	if len(runners) != 1 {
+		units := make([]string, len(runners))
+		for i, runner := range runners {
+			units[i] = runner.Unit
+		}
 		return []string{"expected one Actions runner unit, found: " + cmp.Or(strings.Join(units, " "), "none")}
 	}
-	unit, err := m.Units.Unit(ctx, units[0])
-	if err != nil {
-		return []string{"could not ask systemd whom the Actions runner runs as: " + err.Error()}
-	}
-	user := unit.User
+	user := runners[0].User
 	if user == "" || user == "root" {
 		return []string{fmt.Sprintf("the Actions runner runs as '%s'; it must run as the deploy account", cmp.Or(user, "root"))}
 	}

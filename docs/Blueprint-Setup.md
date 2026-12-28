@@ -36,8 +36,9 @@ repository must change. Three kinds exist:
 ### `host.json`
 
 `/etc/severino-hq/host.json` on the host, in the shape of
-[`deploy/host.example.json`](../deploy/host.example.json), holds the vault,
-Connect, the runner and any grants.
+[`deploy/host.example.json`](../deploy/host.example.json), holds HQ's
+address and, where the host has them, the vault, Connect, the runner and any
+grants.
 [Install](Install.md#5-install-the-runner-and-write-hostjson) says what each
 field is set to, and the host's setup renders the host's drop-ins from it
 ([Secrets](Secrets.md#bootstrap-and-ownership)).
@@ -46,7 +47,7 @@ field is set to, and the host's setup renders the host's drop-ins from it
 
 | Item | Holds |
 | :--- | :--- |
-| The application-environment item (`env_item`) | the variables in [Install](Install.md#6-create-the-application-environment); the renderer refuses an item without a required one and names it |
+| The application-environment item (`env_item`) | the variables in [Install](Install.md#6-create-the-application-environment) |
 | One item per connection, none to start | `connection_ref`, `projection`, `env_prefix`, and `manages` where HQ may act ([Secrets](Secrets.md#connections)) |
 | SSH Key items | the controller's deployment identities and the GitHub App's signing key |
 

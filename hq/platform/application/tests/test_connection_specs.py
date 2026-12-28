@@ -371,10 +371,11 @@ class GrantEvidenceTests(TestCase):
 
         from ..inventory_testing import store
 
-        asked = granting(credential_permissions("github_app"))
-        grants = {"a-full": asked, "a-short": {**asked, "deployments": "read"}}
+        asked = granting(credential_permissions("github_app", manages=True))
+        reads = granting(credential_permissions("github_app", manages=False))
+        grants = {"a-full": asked, "a-short": {**asked, "deployments": "read"}, "reader": reads}
         for ref in grants:
-            connection("github_app", ref)
+            connection("github_app", ref, manages=ref != "reader")
         store(
             "github.installation",
             *(
@@ -389,3 +390,5 @@ class GrantEvidenceTests(TestCase):
         self.assertEqual(by_ref["a-full"]["authority"], "proven")
         # Short of one write, that write is what it lacks.
         self.assertEqual(by_ref["a-short"]["authority"], "missing")
+        # One that manages nothing lacks nothing when it can only read.
+        self.assertNotEqual(by_ref["reader"]["authority"], "missing")

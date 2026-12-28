@@ -80,6 +80,9 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
 
     failure = failure_of_node(node)
     endpoint = next(iter(fact_values(node, ENDPOINT)), "")
+    fix = credential_fixes().get(node.connection_ref)
+    if failure == ADDRESS_FAILURE and fix and fix.kept:
+        return (fix.connect(url="URL"),)
     if failure == ADDRESS_FAILURE:
         return (
             Do(
@@ -96,7 +99,9 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
         return (Do(f"Check that {where} is up and the controller can reach it", label="Check service"),)
     if failure in REFUSALS:
         return mint_steps(node) or (
-            Do("Replace the credential in the connection's 1Password item", label="Replace credential"),
+            fix.connect()
+            if fix and fix.kept
+            else Do("Replace the credential in the connection's 1Password item", label="Replace credential"),
         )
     return ()
 

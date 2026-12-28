@@ -115,7 +115,7 @@ async def mcp_serving():
 
 mcp_on_demand = StartedOnDemand(mcp_serving)
 mcp_gate = TailnetGate(
-    allowed_hosts=settings.SEVERINO_MCP_ALLOWED_HOSTS,
+    allowed_hosts=[settings.SEVERINO_SITE_HOST],
     allowed_networks=settings.SEVERINO_MCP_ALLOWED_NETWORKS,
     allowed_origins=settings.SEVERINO_MCP_ALLOWED_ORIGINS,
 )

@@ -167,7 +167,7 @@ def _holding(value, cidrs: tuple[str, ...]) -> str:
     return next((str(network) for network in _networks(tuple(cidrs)) if address in network), "")
 
 
-def _within(value, cidrs: tuple[str, ...]) -> bool:
+def within(value, cidrs: tuple[str, ...]) -> bool:
     return bool(_holding(value, cidrs))
 
 
@@ -261,7 +261,7 @@ def socket_peer(request) -> str:
 
 
 def is_trusted_address(address: str) -> bool:
-    return _within(address, tuple(settings.SEVERINO_TRUSTED_NETWORKS))
+    return within(address, tuple(settings.SEVERINO_TRUSTED_NETWORKS))
 
 
 def is_trusted_client(request) -> bool:

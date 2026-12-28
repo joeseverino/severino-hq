@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/go-tpm/tpm2/transport"
 	"github.com/google/go-tpm/tpm2/transport/linuxtpm"
+	"golang.org/x/sys/unix"
 
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/host/hostevents"
@@ -35,6 +36,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/internal/usage"
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // call is what one run of hq-host was given beside its arguments.
@@ -93,6 +95,12 @@ var commands = []command{
 		defer os.RemoveAll(values[0])
 		return c.ended(deployer(c.stdout).Release(ctx, values[1]))
 	}},
+	{usage.Form{Words: "release --forward --stage DIR IMAGE", Does: "the same, where no person named IMAGE, so one built before the running release is refused"}, false, func(ctx context.Context, c call, values []string) int {
+		defer os.RemoveAll(values[0])
+		d := deployer(c.stdout)
+		d.Forward = true
+		return c.ended(d.Release(ctx, values[1]))
+	}},
 	// The boot drill's, which runs a release's switch and its rollback on
 	// images nothing signed.
 	{usage.Form{Words: "replace --overlap ANSWER IMAGE", Does: "release's second half: switch HQ to IMAGE, a digest this host holds, verified by nothing here, install it, or roll back; ANSWER is what its rehearsal said of the overlap"}, false, func(ctx context.Context, c call, values []string) int {
@@ -115,8 +123,8 @@ var commands = []command{
 		}
 		return c.ended(machine(c.stdout).Setup(ctx, runner, host.Lib))
 	}},
-	{usage.Form{Words: "setup --vars", Does: "print the variables the setup applies its playbook with"}, false, func(_ context.Context, c call, _ []string) int {
-		vars, err := machine(c.stdout).SetupVariables(host.Lib)
+	{usage.Form{Words: "setup --vars", Does: "print the variables the setup applies its playbook with"}, false, func(ctx context.Context, c call, _ []string) int {
+		vars, err := machine(c.stdout).SetupVariables(ctx, host.Lib)
 		if err == nil {
 			_, err = fmt.Fprintln(c.stdout, string(vars))
 		}
@@ -125,6 +133,19 @@ var commands = []command{
 	{usage.Form{Words: "setup --tls", Does: "renew the certificate the events Worker answers its senders with (severino-hq-workerd-tls.service)"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(machine(c.stdout).RenewTLS(ctx, host.Lib))
 	}},
+	{usage.Form{Words: "connect PROVIDER [NAME=VALUE...]", Does: "have HQ use a credential of PROVIDER's, which is asked for or read from stdin, tried, and kept encrypted on this host"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(controller(c.stdout, c.stderr, c.log).Connect(ctx, operator(c), values[0], values[1:]))
+	}},
+	{usage.Form{Words: "connect", Does: "print each connection this host keeps, and fail naming one that does not open"}, false, func(ctx context.Context, c call, _ []string) int {
+		// The renderer's unit runs it as it stops, with how it ended.
+		if c.getenv("SERVICE_RESULT") == "success" {
+			return 0
+		}
+		return c.ended(controller(c.stdout, c.stderr, c.log).Kept(ctx))
+	}},
+	{usage.Form{Words: "disconnect NAME", Does: "forget the connection NAME this host keeps, whose credential works at its provider until it is revoked there"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(controller(c.stdout, c.stderr, c.log).Disconnect(ctx, values[0]))
+	}},
 	{usage.Form{Words: "sync IMAGE", Does: "replace the root-owned tree with IMAGE's"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(machine(c.stdout).Sync(ctx, values[0]))
 	}},
@@ -132,7 +153,7 @@ var commands = []command{
 		drift, err := machine(c.stdout).Verify(ctx)
 		return c.drifted(drift, err, "The host is its release: the tree, its setup, the runner's sudo rules and nothing else.")
 	}},
-	{usage.Form{Words: "backup", Does: "back up HQ's volumes: database, uploads and exports"}, false, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "backup", Does: "back up HQ: its volumes (database, uploads and exports) and its secrets"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(machine(c.stdout).Backup(ctx, c.getenv))
 	}},
 	{usage.Form{Words: "restore ARCHIVE", Does: "put HQ back as ARCHIVE, a decrypted one or the directory it was extracted to, holds it, or change nothing and say why"}, false, func(ctx context.Context, c call, values []string) int {
@@ -351,10 +372,8 @@ func runWeb(ctx context.Context, c call) error {
 		Stdout:         c.stdout, Stderr: c.stderr, Log: c.log,
 		// HQ starts only on a configuration that reads, so what holds its
 		// sign-in key is the host's choice and never a default.
-		Key: func() (host.ClientKey, error) {
-			config, err := host.LoadConfig(host.ConfigFile)
-			return host.ClientKeyOf(config, host.SignWebDir), err
-		},
+		Config:  func() (host.Config, error) { return host.LoadConfig(host.ConfigFile) },
+		SignDir: host.SignWebDir, SecretKey: host.SecretKeyFile,
 	}
 	return runner.Run(ctx)
 }
@@ -399,6 +418,9 @@ func machine(stdout io.Writer) *host.Machine {
 		State:      host.StateDir,
 		Seal:       host.SealDir,
 		SealPublic: host.SealPublicKey,
+		SecretKey:  host.SecretKeyFile,
+		KeptDir:    project.KeptDir,
+		AppEnv:     filepath.Join(host.WebSecretDir, hostcore.AppEnvName),
 		Runtime:    runtimeDir(),
 		Backups:    host.BackupDir,
 		Runs:       host.RunsDir,
@@ -536,6 +558,26 @@ func deployer(stdout io.Writer) *host.Deployer {
 	}
 }
 
+// operator is who runs this, asked on their terminal where stdin is one. A
+// hidden answer is systemd's to read, which puts the terminal back as it was
+// however it ends.
+func operator(c call) host.Operator {
+	if !terminal(c.stdin) {
+		return host.Operator{Piped: c.stdin}
+	}
+	lines := bufio.NewReader(c.stdin)
+	return host.Operator{Ask: func(ctx context.Context, question string, hidden bool) (string, error) {
+		if !hidden {
+			fmt.Fprint(c.stdout, question)
+			return lines.ReadString('\n')
+		}
+		command := hostcore.Command(ctx, "systemd-ask-password", "--echo=no", "--emoji=no", "--timeout=0", "-n", question)
+		command.Stdin, command.Stderr = c.stdin, c.stderr
+		answer, err := command.Output()
+		return string(answer), err
+	}}
+}
+
 // piped is stdin when something was piped to it: the deploy job writes the
 // registry credential there, and a person at a terminal has none to give.
 func piped(stdin io.Reader) io.Reader {
@@ -545,12 +587,13 @@ func piped(stdin io.Reader) io.Reader {
 	return stdin
 }
 
-// terminal is whether stream is a terminal.
+// terminal is whether stream is a terminal, which alone has a window: a unit's
+// stdin is /dev/null, a character device as a terminal is.
 func terminal(stream any) bool {
 	file, ok := stream.(*os.File)
 	if !ok {
 		return false
 	}
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	_, err := unix.IoctlGetWinsize(int(file.Fd()), unix.TIOCGWINSZ)
+	return err == nil
 }

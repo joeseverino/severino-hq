@@ -1,8 +1,9 @@
-"""Development-only layers. Off unless asked for, and never in the host image.
+"""Development-only layers. Off unless asked for, and never on an install.
 
 The Debug Toolbar comes from the dev dependency group, which the image never
-installs, and the scratch sign-in link is routed only on the scratch profile on
-loopback, so neither can reach production.
+installs, and the environment routes the scratch sign-in link only on the
+scratch profile on loopback, so neither can reach production. The image's
+trial routes the link in code (hq/config/trial.py).
 """
 
 import importlib.util

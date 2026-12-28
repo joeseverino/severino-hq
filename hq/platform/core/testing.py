@@ -7,9 +7,13 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.migrations.loader import MigrationLoader
+from django.db.migrations.migration import Migration
+from django.db.migrations.operations.base import Operation
 from django.template import Context, Engine
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
@@ -178,6 +182,25 @@ def thrown_away(*, keep: bool = False) -> Iterator[None]:
         transaction.set_rollback(not keep)
     # This process may have read a catalog of playbooks the rollback undid.
     automation_adoption.catch_up()
+
+
+@contextmanager
+def shipping(app: str, *operations: Operation, replaces: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
+    """This release with one more migration of ``app``, by its key: one no database has applied."""
+
+    key = (app, "9999_example")
+    load_disk = MigrationLoader.load_disk
+
+    def with_one_more(loader: MigrationLoader) -> None:
+        load_disk(loader)
+        latest = max(name for label, name in loader.disk_migrations if label == app)
+        migration = Migration(key[1], app)
+        migration.dependencies, migration.operations = [(app, latest)], list(operations)
+        migration.replaces = [(app, name) for name in replaces]
+        loader.disk_migrations[key] = migration
+
+    with patch.object(MigrationLoader, "load_disk", with_one_more):
+        yield key
 
 
 def render(source: str, **context: Any) -> str:

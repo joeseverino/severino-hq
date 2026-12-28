@@ -1,19 +1,20 @@
 {% comment %}
-What a saved copy of HQ is and how it is made: the body of the About dialog
-base.html draws on a saved copy (SEVERINO_RENDERED_COPY) and nowhere else.
-`saved_copy` is the moment the copy was rendered, which is when it was saved.
+What an HQ of example data is: the body of the About dialog base.html draws on
+a saved copy (SEVERINO_RENDERED_COPY), on a trial or seeded scratch server
+(`example_data`), and nowhere else. `saved_copy` is the moment a saved copy was
+rendered, which is when it was saved; a running HQ has none.
 Each thing to try is a fact band's cell that leads to the page it names.
 {% endcomment %}
-<p class="modal-lede">HQ runs a homelab from one place: its machines, sites, firewalls and updates, for the people who keep it and the agents that act for them. This one holds sample data, and what you do here stays in this browser.</p>
+<p class="modal-lede">HQ runs a homelab from one place: its machines, sites, firewalls and updates, for the people who keep it and the agents that act for them. {% if saved_copy %}This one holds sample data, and what you do here stays in this browser.{% else %}This one holds sample data: a change or a read it asks of a provider is never sent, and nothing you do here is kept.{% endif %}</p>
 {% section "Things to try" %}
   {% demo_facts as things %}{% facts layout="band" items=things %}
 {% endsection %}
 {% section "Run your own" %}
   {% list kind="chips" %}
-    <li>{% entity HQ_REPOSITORY|add:"/blob/main/docs/Development.md#setup"|outside label="Try HQ" %}</li>
+    {% if saved_copy %}<li>{% entity HQ_REPOSITORY|add:"/blob/main/README.md"|outside label="Try HQ" %}</li>{% endif %}
     <li>{% entity HQ_REPOSITORY|add:"/blob/main/docs/Install.md"|outside label="Install HQ" %}</li>
     <li>{% entity HQ_REPOSITORY|outside label="Source" %}</li>
     <li>{% entity HQ_REPOSITORY|add:"/blob/main/docs/AI.md"|outside label="AI and HQ" %}</li>
   {% endlist %}
-{% foot %}Made by {% entity "https://jseverino.com"|outside label="Joe Severino" %}{% dot %}saved {{ saved_copy|when:"day" }}
+{% foot %}Made by {% entity "https://jseverino.com"|outside label="Joe Severino" %}{% if saved_copy %}{% dot %}saved {{ saved_copy|when:"day" }}{% endif %}
 {% endsection %}

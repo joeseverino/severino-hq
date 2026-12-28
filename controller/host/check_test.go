@@ -17,6 +17,9 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
+// shownAt is what docker inspect shows of a web at hostJSON's address.
+const shownAt = AddressEnv + "=https://hq.example.com "
+
 // checkHost is a deploy host as the previous release left it, answering a
 // check the way systemd and sudo would.
 type checkHost struct {
@@ -57,7 +60,7 @@ func newCheckHost(t *testing.T) *checkHost {
 		tables: "table inet host_filter\ntable ip filter\ntable inet " + EgressTable + "\n",
 		// nft lists with a tab per level and wraps a long set.
 		table:   strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1),
-		web:     ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + " mounted",
+		web:     shownAt + ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + " mounted",
 		workerd: WorkerdReports}
 	lib := filepath.Join(root, "lib")
 	config := filepath.Join(root, "host.json")
@@ -230,7 +233,7 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 	config := func(edit func(string) string) func(*checkHost) {
 		return func(h *checkHost) { put(h.t, h.checker.HostConfig, edit(hostJSON)) }
 	}
-	inFile := ClientKeyEnv + "=" + ClientKeyInFile
+	inFile := shownAt + ClientKeyEnv + "=" + ClientKeyInFile
 	for name, c := range map[string]struct {
 		arrange func(*checkHost)
 		exit    int
@@ -278,11 +281,13 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 		// so one that differs from host.json is told its restart.
 		"a web on its key's file":           {holds(inFile), CheckFailed, "FAIL    the running web holds its sign-in key as file, and <config> names tpm:"},
 		"a web told where to restart":       {holds(inFile), CheckFailed, "'sudo systemctl restart " + hostcore.WebUnit + "' there starts it so"},
-		"a web without the signer's socket": {holds(ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName)), CheckFailed, "without the signer's socket"},
+		"a web without the signer's socket": {holds(shownAt + ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName)), CheckFailed, "without the signer's socket"},
 		"a signer no longer named": {config(func(live string) string {
 			before, _, _ := strings.Cut(live, ",\n  \"signer\"")
 			return before + "\n}\n"
 		}), CheckFailed, "names file; 'sudo systemctl restart " + hostcore.WebUnit},
+		"a web at another address":       {holds(strings.Replace(inFile, "hq.example.com", "old.example.com", 1)), CheckFailed, "FAIL    the running web is not at https://hq.example.com, which <config> names"},
+		"a host that names no address":   {config(func(string) string { return "{}" }), CheckFailed, "FAIL    <config> names no address, so HQ refuses every browser but this host's"},
 		"a web that cannot be inspected": {func(h *checkHost) { h.webGone = true }, CheckReady, "skip    the running web cannot be inspected here"},
 		// Every reader of host.json is this release's.
 		"a host.json of a later release": {config(func(live string) string {

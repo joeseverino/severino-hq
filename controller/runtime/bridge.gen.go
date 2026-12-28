@@ -229,13 +229,13 @@ func (e ConnectionProvider) Valid() bool {
 
 // Defines values for ConnectionsVersion.
 const (
-	ConnectionsVersionN2 ConnectionsVersion = 2
+	N2 ConnectionsVersion = 2
 )
 
 // Valid indicates whether the value is a known member of the ConnectionsVersion enum.
 func (e ConnectionsVersion) Valid() bool {
 	switch e {
-	case ConnectionsVersionN2:
+	case N2:
 		return true
 	default:
 		return false
@@ -1048,13 +1048,13 @@ func (e RenderFailure) Valid() bool {
 
 // Defines values for RendererRegistryVersion.
 const (
-	RendererRegistryVersionN2 RendererRegistryVersion = 2
+	N3 RendererRegistryVersion = 3
 )
 
 // Valid indicates whether the value is a known member of the RendererRegistryVersion enum.
 func (e RendererRegistryVersion) Valid() bool {
 	switch e {
-	case RendererRegistryVersionN2:
+	case N3:
 		return true
 	default:
 		return false

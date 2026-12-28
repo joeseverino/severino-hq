@@ -187,14 +187,14 @@ lazy_bins = ["pocket-id"]
 # template again on every render, which is most of what a page costs a test.
 
 [task_templates.django]
-env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,testserver", SEVERINO_HQ_PLUGINS = false }
+env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", SEVERINO_HQ_PLUGINS = false }
 
 # A derived file a management command writes (docs/Development.md, Derived
 # files): django's env, the command its task names in `vars.command`, which
 # checks unless --fix, and the file it writes, `vars.writes`. Django loads the
 # whole tree to answer one, so fast leaves these to CI's Lint job and check.
 [task_templates.drift]
-env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,testserver", SEVERINO_HQ_PLUGINS = false }
+env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", SEVERINO_HQ_PLUGINS = false }
 tags = ["derived"]
 usage = 'flag "--fix" help="Rewrite the file instead of checking: mise run fix runs it"'
 run = 'uv run python manage.py {{ vars.command }} $([ "${usage_fix:-}" = true ] || echo --check)'
@@ -219,7 +219,7 @@ run = 'eval "set -- ${usage_files:-}"; mode=$([ "${usage_fix:-}" = true ] && ech
 # the line naming each failed test. The timeout, well above the slowest leg,
 # stops a hung one.
 [task_templates.django-browser]
-env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,testserver", SEVERINO_HQ_PLUGINS = false }
+env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", SEVERINO_HQ_PLUGINS = false }
 timeout = "30m"
 depends = [{ task = "setup:browser", args = ["webkit"] }, "setup:lint-tools"]
 run = "uv run --group browser python -m tools.gate.verdict \"$MISE_TASK_NAME\" python manage.py test {{ vars.labels }} --noinput --parallel auto"
@@ -238,7 +238,7 @@ allow_write = [
   "{% if os() == 'macos' %}{{ env.HOME }}/Library/Caches{% else %}{{ xdg_cache_home }}{% endif %}/go-build",
 ]
 depends = ["setup:sandbox"]
-env = { UV_NO_CACHE = "1", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,testserver", SEVERINO_HQ_PLUGINS = false }
+env = { UV_NO_CACHE = "1", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_TEMPLATE_CACHE = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", SEVERINO_HQ_PLUGINS = false }
 
 # ---------------------------------------------------------------- servers
 # The development servers. Each profile is a task whose env says where it
@@ -265,8 +265,7 @@ run = "tools/dev/dev.sh"
 _.file = "dev.local.toml"
 UVICORN_HOST = { required = "Copy tools/dev/dev.local.example.toml to dev.local.toml and fill it in" }
 UVICORN_PORT = { required = true }
-DJANGO_ALLOWED_HOSTS = { required = true }
-DJANGO_CSRF_TRUSTED_ORIGINS = { required = true }
+SEVERINO_ADDRESS = { required = "Set it in dev.local.toml to the https address the proxy serves, such as https://dev.example.com, in place of DJANGO_ALLOWED_HOSTS and DJANGO_CSRF_TRUSTED_ORIGINS" }
 SEVERINO_TRUSTED_PROXIES = { required = true }
 SEVERINO_DATABASE_PATH = { required = true }
 SEVERINO_OIDC_ISSUER = { required = true }
@@ -276,7 +275,6 @@ HQ_DEV_OP = { required = true }
 HQ_DEV_SECRET_REF = { required = true }
 HQ_DEV_PROFILE = "secure"
 DJANGO_DEBUG = "0"
-DJANGO_BEHIND_TLS_PROXY = "1"
 SEVERINO_OIDC_ENABLED = "1"
 DJANGO_WHITENOISE_AUTOREFRESH = "1"
 SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS = "1"
@@ -294,7 +292,6 @@ HQ_DEV_ACCOUNT = "operator"
 DJANGO_DEBUG = "1"
 UVICORN_HOST = "127.0.0.1"
 UVICORN_PORT = "0"
-DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,[::1]"
 SEVERINO_DATABASE_PATH = "{{ config_root }}/var/dev/scratch/db.sqlite3"
 SEVERINO_MEDIA_ROOT = "{{ config_root }}/var/dev/scratch/media"
 SEVERINO_EXPORTS_ROOT = "{{ config_root }}/var/dev/scratch/exports"

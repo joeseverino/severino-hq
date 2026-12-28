@@ -1,4 +1,5 @@
 {
+  "address": "https://hq.example.com",
   "vault": "Example Vault",
   "env_item": "example env",
   "connect": {
@@ -29,7 +30,6 @@
     "grant": "automation-projects"
   },
   "signer": {
-    "origin": "https://hq.example.com",
     "issuer": "https://id.example.com",
     "sign_in": "example-sign-in",
     "manager": "severino-hq-manager"

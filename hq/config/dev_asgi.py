@@ -53,7 +53,7 @@ def closing_lines() -> tuple[str, ...]:
     link = sign_in_link()
     if not link:
         return ()
-    empty = (EMPTY,) if os.environ.get("HQ_DEV_SEED") == "empty" else ()
+    empty = (EMPTY,) if settings.SEVERINO_SCRATCH_SEED == "empty" else ()
     return (*empty, f"Open: {link}")
 
 

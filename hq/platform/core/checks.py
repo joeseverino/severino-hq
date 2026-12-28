@@ -25,9 +25,9 @@ def deployment_identity_is_set(app_configs=None, **kwargs):
     if settings.SEVERINO_SITE_HOST == "localhost":
         problems.append(
             checks.Warning(
-                "The site host resolves to localhost.",
-                hint="Set DJANGO_CSRF_TRUSTED_ORIGINS or DJANGO_ALLOWED_HOSTS to the host "
-                "this deployment is reached at, or SEVERINO_SITE_HOST to override.",
+                "HQ has no address, so it answers its own machine alone.",
+                hint="Set address in /etc/severino-hq/host.json to where HQ is reached, "
+                "such as https://hq.example.com.",
                 id="hq.W111",
             )
         )

@@ -154,15 +154,28 @@ is refused the audit log (`read_audit_log`) and the calendar
 
 ## What HQ enforces
 
-- `DEBUG=False` enforced when `DJANGO_SECRET_KEY` is set; missing key in
-  production raises a startup error.
-- `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` come from environment variables, and
-  any other host name is answered 400. HQ admits `127.0.0.1` itself, where it
-  asks its own health. That opens nothing: a page under another name sends
-  that name, so DNS rebinding is still refused, and a request that names
-  `127.0.0.1` still passes the network and sign-in checks.
-- `SESSION_COOKIE_SECURE` and `CSRF_COOKIE_SECURE` default ON in production,
-  and where they are on the cookies are named `__Host-sessionid` and
+- <a id="signing-key"></a>The key that signs sessions and each request held
+  for approval is made on the host, of 256 random bits, by its first setup
+  (`controller/host/secretkey.go`). Its file is the web's account's alone, in
+  a directory only root enters, lent read-only to HQ's own web and to a
+  rehearsal's or a restore's. The controller is never lent it, and hq-host puts
+  it in no environment, process list or log line, and in a backup only inside its
+  encryption ([Backup](Backup.md#the-backup)). A host whose
+  application environment holds `DJANGO_SECRET_KEY` keeps that key, which the
+  web's environment holds until the item no longer does. A new key,
+  as on a new host, signs everyone out and makes every request that waits for
+  approval stale. HQ does not start without one.
+- <a id="address"></a>What HQ trusts follows from one value, `address` in
+  `host.json` (`SEVERINO_ADDRESS`), so no two settings can disagree. HQ
+  answers that name alone, for pages, the API and MCP, and any other is
+  answered 400. The address is the only origin a form may be sent from. A host
+  accepts only an `https` name, with no port or path. With no address HQ
+  answers its own machine alone, and `hq-host check` says so. HQ admits
+  `127.0.0.1` itself, where it asks its own health. That opens nothing: a page
+  under another name sends that name, so DNS rebinding is still refused, and a
+  request that names `127.0.0.1` still passes the network and sign-in checks.
+- With an `https` address `SESSION_COOKIE_SECURE` and `CSRF_COOKIE_SECURE` are
+  on, and the cookies are named `__Host-sessionid` and
   `__Host-csrftoken`. The browser enforces the prefix: no other host or path
   under the domain can set a cookie of that name, so a session cannot be
   planted by a neighbor for HQ to read back.
@@ -185,7 +198,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   first hop that is not one. The network gate, the sign-in lockout, the audit
   log and `request.is_secure()` all read that result; from any other peer the
   headers change nothing. The server itself reads none (`proxy_headers=False` in `hq/config/serve.py`).
-- `DJANGO_BEHIND_TLS_PROXY=1` turns on the redirect that keeps the plain port
+- An `https` address also turns on the redirect that keeps the plain port
   HQ binds from being a second front door: a request a trusted proxy did not
   forward as HTTPS is sent to the canonical name. Only the healthcheck path is
   exempt, because it deliberately probes that port from inside the
@@ -247,7 +260,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   that a directive enforced in someone else's browser has stopped holding.
 - HQ keeps Django's default `SIGNED_COOKIE_LEGACY_SALT_FALLBACK = False`, so a
   signed cookie made with the older, ambiguous salt derivation is refused.
-- HSTS on by default for a year, including subdomains. Preload stays opt-in:
+- HSTS is always sent, for a year, including subdomains. Preload is off:
   it is slow to undo and meaningless for a name the public internet cannot
   resolve.
 - Django's `LoginRequiredMiddleware` (`hq.platform.core.middleware` adds extensions'
@@ -1109,6 +1122,37 @@ is refused the audit log (`read_audit_log`) and the calendar
   sets the actor, interface and capability name for whatever the handler
   records (`_run` in `hq/platform/application/capabilities.py`).
 
+## The trial
+
+`docker run ... ghcr.io/joeseverino/severino-hq hq-trial` (`hq/config/trial.py`)
+serves an HQ of example data to the person who ran it. It is no way to install
+HQ, and cannot be opened to others by mistake:
+
+- **It holds nothing worth reaching.** Its key, its account and its database
+  are made for the run, in a temporary directory on the container's own disk
+  that goes as it ends. It has no controller and no provider credential, so
+  a change or a read it asks of a provider is never sent.
+- **It cannot become an install.** It refuses to start with anything mounted
+  where an install keeps its data or its sockets, and with any `DJANGO_` or
+  `SEVERINO_` variable the image does not set itself, and it never opens the
+  image's own database path.
+- **It answers one name.** A request whose `Host` is not `localhost` is
+  refused before HQ sees it, static files included. A browser on another
+  computer names this one's address or name, so publishing the port to every
+  address (`-p 8000:8000`, without `127.0.0.1:`) still opens it to nobody
+  else's browser, and DNS rebinding is refused with it.
+- **One link signs in, once.** It is printed in the terminal that ran the
+  container and expires after ten minutes. The account has no password, so
+  someone on the network who forges the `Host` of a port published to every
+  address reaches a sign-in form that admits nobody.
+- **It trusts private addresses, and it alone does.** A request to a published
+  port arrives from the container runtime's gateway, at an address each
+  runtime chooses in a private range, so the trial admits those ranges beside
+  loopback. It sets those, and the sign-in link, in its own process as it
+  starts, so an install keeps the shipped default ([Posture](#posture)).
+
+`image:verify:trial` holds each refusal on the image itself.
+
 ## The inbound-events Worker
 
 Providers' webhooks reach a Cloudflare Worker (`worker/`), never HQ. HQ's
@@ -1373,6 +1417,38 @@ a setting changed outside `wrangler.jsonc` is declared there or undone before
 the next deploy. Each deploy turns off the workers.dev address and preview
 URLs, which are public and name the account.
 
+## What a host installs
+
+Root runs an image only where its signature says the release's gates passed: Lint,
+Test, Browser, Build and Compose's own, on `main` or on the pull request that
+proved the same tree. Code scanning holds the merge before them. Compose's
+Sign job on `main` is the one signer of a release, the public image and the
+composition alike. It runs after the gates, and it builds and runs nothing.
+`hq-host` holds an image to that signer and to the names a release has
+(`signer` and `images` in `deploy/outcomes.json`), for one repository, compiled
+into it (`controller/host/deploy.go`).
+
+| What could be offered | What stops it |
+| --- | --- |
+| Another repository's image | the image's name, and the certificate's workflow and repository, must be the source's |
+| A pull request's or a branch's image | the certificate's workflow ref and its run's ref must both be `refs/heads/main` |
+| An image of a commit whose gates failed | only Sign holds an identity to sign with, and on `main` it waits for those gates |
+| A tag moved between the check and the run | root takes a digest, never a tag, and starts containers with `--pull never` |
+| Another worker image | its digest is in the signed image, and its own signature is checked before it is pulled |
+| An older release, whose faults a later one fixed | the creation time in the image's configuration, which its digest covers, may not be before the running release's |
+
+Going back takes a person who named that image, at a terminal or by an approval
+root can prove. The approval is GitHub's record for the run whose signed
+statement names that digest (`controller/host/approval.go`). Anything
+unattended is refused an older image: a unit's standard input is no terminal,
+and a time that does not read refuses. `deploy` judges it before any of the
+image's code runs. The release judges it again under the lock every release
+holds to its end, so an image that waited behind a newer one is refused. A
+release from before that check refuses to start unattended.
+
+A pull request's images are signed too, as that pull request's, so a merge can
+promote what it proved. A host accepts none of them.
+
 ## A leaked GitHub App credential
 
 The controller holds the GitHub App's private key and mints installation
@@ -1412,10 +1488,9 @@ nothing leaked.
 
 ## Production checklist
 
-- [ ] Generated a strong `DJANGO_SECRET_KEY` (50 random bytes or more).
 - [ ] `DJANGO_DEBUG=0`.
-- [ ] `DJANGO_ALLOWED_HOSTS` contains only your Tailnet hostname.
-- [ ] `DJANGO_CSRF_TRUSTED_ORIGINS` matches the full origin you actually serve.
+- [ ] `address` in `host.json` is the `https` address your proxy serves HQ at,
+      and `hq-host check` finds the running web at it.
 - [ ] systemd holds `127.0.0.1:8000` (`severino-hq-web.socket`), so port 8000
       answers only loopback, every caller, browser or MCP client, comes through
       the reverse proxy, and no other process can bind it while HQ restarts. No
@@ -1432,12 +1507,6 @@ nothing leaked.
 - [ ] HQ's site in the Caddyfile answers 403 to every address outside the two
       Tailnet ranges and the server itself, and the connection page reads it as
       "Tailnet only".
-- [ ] `DJANGO_BEHIND_TLS_PROXY=1`, `DJANGO_SESSION_COOKIE_SECURE=1`,
-      `DJANGO_CSRF_COOKIE_SECURE=1`.
-- [ ] `DJANGO_HSTS_SECONDS` is **not** left at `0`. The connection page's
-      "HTTPS only" layer reads the live setting
-      and says so when it is off; left at zero, it keeps telling browsers that
-      plain HTTP is worth trying, indefinitely.
 - [ ] Every container `hq-host` makes runs read-only, with
       `no-new-privileges`, every capability dropped, a pids limit and a memory
       limit (`controller/host/container.go`), except that a setup's apply is
@@ -1445,10 +1514,10 @@ nothing leaked.
       to give its volume away. Outside its volumes the web writes only its
       `/tmp`, its own spool volume and `/run/hq-web`, the directory it is
       handed HQ's port through.
-- [ ] The host image and the composed image are cosign-signed by this
-      repository's own workflows, the composition verifies the host image
-      before building on it, and the deploy verifies the composition before
-      recreating the container.
+- [ ] The public image and the composition are cosign-signed by this
+      repository's Compose workflow on `main`, the composition is built on the
+      host image its own run built, by digest, and the deploy verifies the image
+      before recreating the container.
 - [ ] `SEVERINO_DATABASE_PATH`, `SEVERINO_MEDIA_ROOT`, `SEVERINO_EXPORTS_ROOT`
       live outside the app code directory and are writable only by the service
       user (`chmod 750`).
@@ -1524,8 +1593,6 @@ nothing leaked.
       succeeded. Refresh validates every output before installation and restarts
       HQ when web secrets change. Existing bind mounts use in-place writes;
       rotation is not a multi-file transaction ([Secrets](Secrets.md)).
-- [ ] `SEVERINO_MCP_ALLOWED_HOSTS` contains only the host name the proxy serves
-      HQ at.
 - [ ] The MCP client connects to `https://<hq-host>/api/mcp/`, and the proxy
       forwards `/api/mcp/` and `/.well-known/oauth-protected-resource/api` to HQ behind
       the tailnet access list.

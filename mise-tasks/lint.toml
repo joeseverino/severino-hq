@@ -44,7 +44,7 @@ hide = true
 extends = "hk"
 vars = { step = "file-rules" }
 # One rule reads its words from the example estate, so Django loads, on a database that is never opened.
-env = { DJANGO_SETTINGS_MODULE = "hq.config.settings", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,testserver", SEVERINO_HQ_PLUGINS = false }
+env = { DJANGO_SETTINGS_MODULE = "hq.config.settings", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", SEVERINO_HQ_PLUGINS = false }
 
 ["lint:sentence-ends"]
 description = "A sentence the host's page text builds closes on a value through ended, never a hand-written period, by the rule extensions are held to (hq.platform.core.plugin_validation)"
@@ -231,7 +231,7 @@ hide = true
 # check judges how settings.py reads one. The key is a throwaway long enough
 # for the strength check.
 extends = "django"
-env = { DJANGO_DEBUG = "0", DJANGO_SECRET_KEY = "ci-only-deploy-check-key-0123456789abcdef0123456789abcdef", DJANGO_ALLOWED_HOSTS = "hq.example.com", SEVERINO_OIDC_ISSUER = "https://sso.example.com", DJANGO_BEHIND_TLS_PROXY = "1", DJANGO_SESSION_COOKIE_SECURE = "1", DJANGO_CSRF_COOKIE_SECURE = "1", DJANGO_HSTS_SECONDS = "31536000" }
+env = { DJANGO_DEBUG = "0", DJANGO_SECRET_KEY = "ci-only-deploy-check-key-0123456789abcdef0123456789abcdef", SEVERINO_ADDRESS = "https://hq.example.com", SEVERINO_OIDC_ISSUER = "https://sso.example.com" }
 run = "uv run python manage.py check --deploy --fail-level WARNING"
 
 ["lint:structural"]

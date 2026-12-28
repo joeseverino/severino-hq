@@ -71,7 +71,7 @@ RUN ! command -v pip && ! python -c 'import pip'
 ENV SEVERINO_HQ_PLUGINS=${SEVERINO_HQ_PLUGIN_REFERENCES}
 
 # An image composed from a local checkout (`mise run image:compose`): no
-# commit names its wheels, so admission is off and no lock ships.
+# commit names its wheels, so admission is off and the lock admits none.
 FROM extended AS candidate
 ENV SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION=0
 # The extensions may bring assets of their own, so the host image's are
@@ -80,7 +80,8 @@ ENV SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION=0
 RUN sh composition/collectstatic.sh
 USER severino
 
-# The release, the default target.
+# The release, the default target. Admission, the lock's path and the
+# automation worker's image it pins are the host image's.
 FROM extended
 # The commit this composition was built from: a pull request's head where
 # its composition is promoted, whose deployment records the commit on main
@@ -94,18 +95,7 @@ COPY --chown=severino:severino build/composition/plugin-lock.json /opt/severino/
 COPY build/composition/plugin-retired.json /opt/severino/plugin-retired.json
 RUN test -s /opt/severino/plugin-lock.json \
     && test -s /opt/severino/plugin-retired.json
-# The automation worker's image this release runs, by digest: Compose passes
-# the one CI built in the same run, and signs it beside this composition. It lands in the root-owned tree a release
-# installs (AutomationImage, controller/host/layout.go), and the release's
-# deploy verifies and pulls it. Required, so every release pins one.
-ARG RUNNER_IMAGE
-RUN [ -n "${RUNNER_IMAGE}" ] || { echo "RUNNER_IMAGE names the automation worker's image this release pins" >&2; exit 1; } \
-    && mkdir -p /app/deploy/automation \
-    && printf "%s\n" "${RUNNER_IMAGE}" > /app/deploy/automation/image
-
-ENV SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION=1 \
-    SEVERINO_HQ_PLUGIN_LOCK=/opt/severino/plugin-lock.json \
-    SEVERINO_HQ_REVISION=${HQ_REVISION}
+ENV SEVERINO_HQ_REVISION=${HQ_REVISION}
 # Collected again under the release's settings, as the candidate's is.
 RUN sh composition/collectstatic.sh
 USER severino

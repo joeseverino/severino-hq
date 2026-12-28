@@ -1,7 +1,6 @@
 package host
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
@@ -25,7 +24,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/runtime"
-	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // Rehearsal is where a release rehearses itself before anything live is
@@ -222,10 +220,6 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, er
 	if failed := checks.failed(); len(failed) > 0 {
 		fmt.Fprintf(d.Out, "Failed: %s. Nothing live was held, synced or restarted; the private host log says why.\n", strings.Join(failed, ", "))
 	}
-	for _, name := range r.unset {
-		fmt.Fprintf(d.Out, "%s is unset on the application environment. Set it (rehearsal.log names the vault and item): %s, then on this host: sudo systemctl start %s. Then deploy again.\n",
-			name, supplying(name, "<vault>", "<env_item>"), SecretsUnit)
-	}
 	if r.record.Result != runtime.Pass {
 		return "", fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
 	}
@@ -261,9 +255,6 @@ type rehearsing struct {
 	log                        io.Writer
 	// own is the run every container of the rehearsal is labeled with.
 	own ownRun
-	// unset is each variable the release requires that the live application
-	// environment does not set.
-	unset []string
 	// overlap is what the release phase said of the live web serving through
 	// its migrations.
 	overlap string
@@ -292,7 +283,7 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	if approved {
 		said.ok(runtime.Sandbox, r.sandboxes(ctx))
 	}
-	said.ok(runtime.Env, r.environment(ctx))
+	said.ok(runtime.Env, r.environment())
 	if !said.ok(runtime.Copy, r.copyDatabase(ctx)) {
 		return said
 	}
@@ -693,56 +684,15 @@ func instanceOf(name string) string {
 	return argument
 }
 
-// environment is "ok" when the live application environment sets every
-// variable the release cannot run without, as its own image's registry
-// declares them (hq/config/settings.py REQUIRED_APP_VARIABLES), "unset-" and
-// each it lacks, "unread", or "host-config" for a host.json this release
-// does not read (a field it no longer knows), which each of its readers would
-// fail on from the setup on. So a release that needs a variable nobody set
-// is refused with the command that sets it, before a web of it would not
-// start. The command, with the host's vault and item, goes to the private
-// log alone.
-func (r *rehearsing) environment(ctx context.Context) string {
-	config, err := LoadConfig(r.HostConfig)
-	if err != nil {
+// environment is "ok", or "host-config" for a host.json this release does not
+// read (a field it no longer knows), which each of its readers would fail on
+// from the setup on.
+func (r *rehearsing) environment() string {
+	if _, err := LoadConfig(r.HostConfig); err != nil {
 		fmt.Fprintln(r.log, err)
 		return "host-config"
 	}
-	registry, err := r.fileOf(ctx, r.image, "/app/"+project.RegistryFile)
-	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	declared, err := project.ParseRegistry(registry)
-	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	rendered, err := os.ReadFile(filepath.Join(r.Rehearsal.SecretDir, "web", hostcore.AppEnvName))
-	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	set, err := project.Rendered(rendered)
-	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	if r.unset = project.Unset(declared.RequiredAppVariables, set); len(r.unset) == 0 {
-		return "ok"
-	}
-	vault, item := cmp.Or(config.Vault, "<vault>"), cmp.Or(config.EnvItem, "<env_item>")
-	for _, name := range r.unset {
-		fmt.Fprintf(r.log, "%s is not set: %s\n", name, supplying(name, vault, item))
-	}
-	return "unset-" + strings.Join(r.unset, ",")
-}
-
-// supplying is the 1Password command that sets name on the application
-// environment item, for its value to be typed in: the renderer turns each of
-// the item's UPPER_SNAKE fields into a variable.
-func supplying(name, vault, item string) string {
-	return "op item edit --vault " + project.Quoted(vault) + " " + project.Quoted(item) + " " + project.Quoted(name+"[password]=<value>")
+	return "ok"
 }
 
 // dryRunUnit names the transient unit a dry run of unit, or of an instance,
@@ -795,12 +745,11 @@ func (r *rehearsing) copyDatabase(ctx context.Context) string {
 // web is the release's web as the unit runs it, on the copy: no network, the
 // copy's database and bridge, the rehearsal's doorbell, and no public key.
 func (r *rehearsing) web() Web {
-	return Web{Image: r.image, Copy: &Copy{
+	return r.copied(r.image, Copy{
 		Name: rehearsalName, Label: r.own.label(),
 		Volumes: map[string]string{"/data": rehearsalData, filepath.Dir(BridgeSocket): rehearsalBridge},
 		RunDir:  filepath.Join(r.scratch, "bell"),
-		AppEnv:  filepath.Join(r.Rehearsal.SecretDir, "web", hostcore.AppEnvName),
-	}}
+	})
 }
 
 // docker runs docker as a host step does.

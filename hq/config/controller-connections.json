@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "projections": {
     "acme": {
       "CONNECTION_REF": {
@@ -27,7 +27,8 @@
     "api_token": {
       "API_TOKEN": {
         "source": "field",
-        "id": "credential"
+        "id": "credential",
+        "secret": true
       },
       "CONNECTION_REF": {
         "source": "connection_ref"
@@ -58,7 +59,8 @@
       "FAILURE_LOG_IDENTITY": {
         "source": "field",
         "label": "failure_log_identity",
-        "optional": true
+        "optional": true,
+        "secret": true
       },
       "MANAGES": {
         "source": "field",
@@ -73,7 +75,8 @@
       },
       "SIGNING_KEY": {
         "source": "field",
-        "label": "signing_key"
+        "label": "signing_key",
+        "key": true
       }
     },
     "login": {
@@ -87,7 +90,8 @@
       },
       "PASSWORD": {
         "source": "field",
-        "id": "password"
+        "id": "password",
+        "secret": true
       },
       "PROVIDER": {
         "source": "field",
@@ -110,7 +114,8 @@
       },
       "CLIENT_SECRET": {
         "source": "field",
-        "id": "credential"
+        "id": "credential",
+        "secret": true
       },
       "CONNECTION_REF": {
         "source": "connection_ref"
@@ -150,7 +155,8 @@
       },
       "SECRET_ACCESS_KEY": {
         "source": "field",
-        "id": "credential"
+        "id": "credential",
+        "secret": true
       },
       "URL": {
         "source": "field",
@@ -160,7 +166,8 @@
     "service_account": {
       "API_TOKEN": {
         "source": "field",
-        "id": "credential"
+        "id": "credential",
+        "secret": true
       },
       "CONNECTION_REF": {
         "source": "connection_ref"
@@ -190,7 +197,8 @@
       },
       "IDENTITY": {
         "source": "field",
-        "label": "identity"
+        "label": "identity",
+        "key": true
       },
       "MACHINE": {
         "source": "field",
@@ -228,8 +236,47 @@
       }
     }
   },
-  "required_app_variables": [
-    "DJANGO_ALLOWED_HOSTS",
-    "DJANGO_SECRET_KEY"
-  ]
+  "providers": {
+    "acme": {
+      "label": "ACME certificate authority",
+      "projection": "acme"
+    },
+    "adguard": {
+      "label": "AdGuard Home",
+      "projection": "login"
+    },
+    "cloudflare_api": {
+      "label": "Cloudflare API",
+      "projection": "api_token",
+      "address": "https://api.cloudflare.com/client/v4"
+    },
+    "cloudflare_events": {
+      "label": "Cloudflare inbound events",
+      "projection": "api_token"
+    },
+    "github_app": {
+      "label": "GitHub App",
+      "projection": "github_app"
+    },
+    "onepassword": {
+      "label": "1Password",
+      "projection": "service_account"
+    },
+    "portainer": {
+      "label": "Portainer",
+      "projection": "api_token"
+    },
+    "r2": {
+      "label": "Cloudflare R2 backups",
+      "projection": "s3_bucket"
+    },
+    "ssh": {
+      "label": "SSH",
+      "projection": "ssh_transport"
+    },
+    "tailscale": {
+      "label": "Tailscale",
+      "projection": "oauth_client"
+    }
+  }
 }

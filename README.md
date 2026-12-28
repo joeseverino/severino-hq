@@ -26,15 +26,17 @@ apart.
 with an example homelab, saved as a static site
 ([how it is built](demo/README.md)).
 
-**Try it on your laptop.** On macOS or Linux, with git, openssl and
-[mise](https://mise.jdx.dev) installed:
+**Try it on your laptop.** With Docker, and nothing to clone or set:
 
 ```sh
-git clone --depth 1 https://github.com/joeseverino/severino-hq.git && cd severino-hq && mise trust && MISE_ENABLE_TOOLS=uv mise run dev:scratch --seed showcase
+docker run --rm --platform linux/amd64 -p 127.0.0.1:8000:8000 ghcr.io/joeseverino/severino-hq hq-trial
 ```
 
-It serves the demo's example homelab to this machine alone, needs no account or
-credential, and ends on an `Open:` link that signs you in.
+It serves the demo's example homelab to this computer alone, needs no account
+or credential, and prints an `Open:` link that signs you in. Ctrl-C ends it,
+and nothing in it is kept. The image is built for amd64, which `--platform`
+tells an Apple silicon Mac. To change HQ, start from
+[Working on it](#working-on-it).
 
 **Run it for real.** A deployment needs a Linux host with systemd and Docker on
 a [Tailscale](https://tailscale.com) network, which is the only place HQ
@@ -144,8 +146,9 @@ docs/          architecture, operations and guides
 ## Working on it
 
 ```sh
-mise install
-mise run dev:scratch
+git clone https://github.com/joeseverino/severino-hq.git && cd severino-hq
+mise trust && mise install
+mise run dev:scratch --seed showcase
 ```
 
 `mise tasks` lists every verb, each with when to reach for it. Agents work in

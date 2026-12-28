@@ -332,16 +332,6 @@ class FileClonedParallelSuite(ParallelTestSuite):
     runner_class = CompositionRemoteRunner
 
 
-# The deployment identity the suite runs under, whatever the shell exports: the
-# values CI sets. A developer's `mise.local.toml` names a real host, and HQ derives its
-# own hostname from it, which changes what pages read.
-NEUTRAL_IDENTITY = {
-    "DJANGO_ALLOWED_HOSTS": "127.0.0.1,testserver",
-    "DJANGO_CSRF_TRUSTED_ORIGINS": "",
-    "SEVERINO_SITE_HOST": "127.0.0.1",
-}
-
-
 def plugin_test_modules() -> list[str]:
     """The module of each installed plugin's Django app, where its tests live."""
 
@@ -490,7 +480,9 @@ class SeverinoTestRunner(DiscoverRunner):
 
     def setup_test_environment(self, **kwargs):
         # Environment first, so spawned workers load the same settings.
-        os.environ.update(NEUTRAL_IDENTITY)
+        # HQ's name is this machine's, whatever address the shell exports, since
+        # what pages read follows from it.
+        os.environ["SEVERINO_ADDRESS"] = "http://127.0.0.1"
         if self.profile:
             # This run's profiles alone, in the folder every worker it spawns
             # inherits, the last run's beside it to compare with.
@@ -502,7 +494,7 @@ class SeverinoTestRunner(DiscoverRunner):
             os.environ[PROFILES] = str(folder)
         settings.ALLOWED_HOSTS = ["127.0.0.1", "testserver"]
         settings.CSRF_TRUSTED_ORIGINS = []
-        settings.SEVERINO_SITE_HOST = NEUTRAL_IDENTITY["SEVERINO_SITE_HOST"]
+        settings.SEVERINO_SITE_HOST = "127.0.0.1"
         # Every run signs in with one key, so a page that shows it draws the same in two runs.
         key = ec.derive_private_key(1, ec.SECP521R1())
         settings.OIDC_RP_CLIENT_KEY_PATH.write_bytes(

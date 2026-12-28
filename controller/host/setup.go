@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // The host's own setup is the playbook SetupPlaybook, which the tree carries,
@@ -71,17 +72,20 @@ type setupVars struct {
 	WebSocketUnit  string   `json:"web_socket_unit"`
 	AutomationUnit string   `json:"automation_unit"`
 	HostProgram    string   `json:"host_program"`
+	KeptLoad       string   `json:"kept_load"`
 	Container      string   `json:"container"`
 	Host           hostVars `json:"host"`
 }
 
 // hostVars is what the playbook renders of host.json.
 type hostVars struct {
-	Vault      string        `json:"vault"`
-	EnvItem    string        `json:"env_item"`
-	Connect    ConnectConfig `json:"connect"`
-	Runner     RunnerConfig  `json:"runner"`
-	Automation bool          `json:"automation"`
+	Vault   string `json:"vault"`
+	EnvItem string `json:"env_item"`
+	// Connect and Runner are null on a host without one, for which the
+	// playbook renders nothing and removes what it rendered before.
+	Connect    *ConnectConfig `json:"connect"`
+	Runner     *RunnerConfig  `json:"runner"`
+	Automation bool           `json:"automation"`
 	// LocalEvents is the address this host's events Worker answers its
 	// senders on (LocalEventsConfig).
 	LocalEvents string `json:"local_events"`
@@ -91,12 +95,16 @@ type hostVars struct {
 // configuration, which must be readable and valid: what every run of it
 // reads, and what the playbook's Molecule scenarios apply it with
 // (deploy/ansible/molecule).
-func (m *Machine) SetupVariables(tree string) ([]byte, error) {
+func (m *Machine) SetupVariables(ctx context.Context, tree string) ([]byte, error) {
 	data, err := os.ReadFile(m.HostConfig)
 	if err != nil {
 		return nil, fmt.Errorf("the host configuration is not readable: %w", err)
 	}
 	config, err := ReadConfig(data)
+	if err != nil {
+		return nil, err
+	}
+	runner, err := m.runner(ctx, config)
 	if err != nil {
 		return nil, err
 	}
@@ -131,9 +139,9 @@ func (m *Machine) SetupVariables(tree string) ([]byte, error) {
 		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers,
 		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, RunOnce: once, UnitPatterns: patterns, PrefixDropIns: prefixes,
 		Background: background, SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, WebSocketUnit: WebSocketUnit, AutomationUnit: AutomationUnit,
-		HostProgram: HostProgram, Container: hostcore.Container,
+		HostProgram: HostProgram, KeptLoad: project.KeptLoad, Container: hostcore.Container,
 		Host: hostVars{
-			Vault: config.Vault, EnvItem: config.EnvItem, Connect: config.Connect, Runner: config.Runner,
+			Vault: config.Vault, EnvItem: config.EnvItem, Connect: config.Connect, Runner: runner,
 			Automation: config.Automation != nil, LocalEvents: config.LocalEvents.Address(),
 		},
 	})
@@ -141,8 +149,8 @@ func (m *Machine) SetupVariables(tree string) ([]byte, error) {
 
 // setupVars writes SetupVariables to a file of its own in a directory of
 // root's beneath Runtime, which its caller removes.
-func (m *Machine) setupVars(tree string) (string, error) {
-	vars, err := m.SetupVariables(tree)
+func (m *Machine) setupVars(ctx context.Context, tree string) (string, error) {
+	vars, err := m.SetupVariables(ctx, tree)
 	if err != nil {
 		return "", err
 	}
@@ -174,10 +182,19 @@ func pinnedRunner(tree string) (string, error) {
 // then starts what starts a controller pass, which the playbook leaves to it.
 // A whole apply restarts each running service whose definition or what it
 // reads at its start changed (restartChanged). It first puts in place the programs the units run from outside the tree
-// (Programs), which the playbook's first check finds, so no way onto a host
-// applies units whose programs are missing.
+// (Programs), which the playbook's first check finds, HQ's signing key
+// (prepareSecretKey) and the directory of the connections it keeps, so no way
+// onto a host applies units whose programs, key or directory are missing.
 func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string) error {
 	if err := m.Programs(ctx); err != nil {
+		return err
+	}
+	if err := m.prepareSecretKey(); err != nil {
+		return err
+	}
+	// The renderer's unit does not start without it on a host that keeps its
+	// connections itself, even while it keeps none.
+	if err := os.MkdirAll(m.KeptDir, 0o700); err != nil {
 		return err
 	}
 	began := time.Now()
@@ -281,7 +298,7 @@ var setupLimits = limits{memory: "1g", processes: 512}
 // its variables file lent read-only at its own path. The container is removed
 // at setupBound or when its caller stops waiting.
 func (m *Machine) setupRun(ctx context.Context, image, tree string, box container, play []string, run func(context.Context, []string) error) error {
-	vars, err := m.setupVars(tree)
+	vars, err := m.setupVars(ctx, tree)
 	if err != nil {
 		return err
 	}

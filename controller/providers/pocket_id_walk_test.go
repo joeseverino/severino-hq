@@ -172,7 +172,7 @@ func hq(t *testing.T, issuer, code string, env ...string) string {
 	python := exec.CommandContext(t.Context(), "uv", "run", "--quiet", "python", "manage.py", "shell", "-v", "0", "-c", code)
 	python.Dir = filepath.Join("..", "..")
 	python.Env = append(os.Environ(), append([]string{
-		"SEVERINO_SITE_HOST=hq.example.com", "SEVERINO_OIDC_ISSUER=" + issuer, "SEVERINO_OIDC_CLIENT_ID=" + walkSignIn,
+		"SEVERINO_ADDRESS=https://hq.example.com", "SEVERINO_OIDC_ISSUER=" + issuer, "SEVERINO_OIDC_CLIENT_ID=" + walkSignIn,
 		"SEVERINO_API_RESOURCE=" + walkDeclared,
 	}, env...)...)
 	out, err := python.CombinedOutput()

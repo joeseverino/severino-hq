@@ -37,7 +37,7 @@ case "$profile" in
     secure)
         [ "$(reach "$host")" != wide ] || die "Refusing to listen on '$host': it reaches past loopback and the tailnet."
         [ "${DJANGO_DEBUG:-}" = 0 ] || die "The proxied server never runs with DEBUG."
-        [ "${DJANGO_BEHIND_TLS_PROXY:-}" = 1 ] || die "The proxied server runs behind its TLS proxy."
+        [ "${SEVERINO_ADDRESS#https://}" != "${SEVERINO_ADDRESS:-}" ] || die "SEVERINO_ADDRESS is the https address its proxy serves."
         [ "${SEVERINO_OIDC_ENABLED:-}" = 1 ] || die "The proxied server signs in through single sign-on."
         ;;
     scratch)
@@ -141,37 +141,24 @@ if [ "$profile" = secure ]; then
     # shellcheck disable=SC2086
     DJANGO_SECRET_KEY=$($HQ_DEV_OP read "${HQ_DEV_SECRET_REF:?}")
     export DJANGO_SECRET_KEY
-elif [ ! -f "$state/secret.env" ]; then
-    # A throwaway key in the file the scratch tasks load, so a session
-    # `mise run dev:session` mints validates here. Worth nothing past this database.
-    (umask 077 && printf 'DJANGO_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > "$state/secret.env")
-    DJANGO_SECRET_KEY=$(sed -n 's/^DJANGO_SECRET_KEY=//p' "$state/secret.env")
-    export DJANGO_SECRET_KEY
 fi
 
 if [ "$profile" = scratch ] && [ ! -f "$state/login" ]; then
-    # A new database: migrated, its operator signed up and the data set
-    # written in one process, with the settings the set is shown under.
-    password=$(openssl rand -hex 12)
-    DJANGO_SUPERUSER_PASSWORD=$password uv run python manage.py seed "${usage_seed:-empty}" \
-        --owner "${HQ_DEV_ACCOUNT:?}" --env-file "$state/seed.env" --verbosity 0
-    (umask 077 && echo "$HQ_DEV_ACCOUNT $password" > "$state/login")
-    echo "${usage_seed:-empty}" > "$state/seed"
+    # The trial the image runs, on this checkout's database.
+    uv run python -m hq.config.trial make "$state" "${usage_seed:-empty}" --owner "${HQ_DEV_ACCOUNT:?}"
 else
     [ -z "${usage_seed:-}" ] || die "--seed fills a new database, and --keep keeps the last one as it was seeded."
     uv run python manage.py migrate --noinput --verbosity 0
 fi
 if [ "$profile" = scratch ]; then
     set -a
-    # Written by `manage.py seed` at the first start, so there is nothing to follow here.
+    # Written as the database was made (hq/config/trial.py), so there is nothing to follow here.
+    # shellcheck source=/dev/null
+    . "$state/secret.env"
     # shellcheck source=/dev/null
     . "$state/seed.env"
     set +a
     echo "Sign in as: $(cat "$state/login")" >&2
-    # The data set, which the server's closing lines name when it is empty;
-    # unknown for a database kept from before it was recorded.
-    HQ_DEV_SEED=$(cat "$state/seed" 2>/dev/null || :)
-    export HQ_DEV_SEED
 fi
 
 # Uvicorn watches with watchfiles (the dev group), the reloader that reads --reload-dir.

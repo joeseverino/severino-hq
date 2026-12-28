@@ -181,13 +181,15 @@ func (c *Checker) signers(ctx context.Context) {
 	}
 }
 
-// webKeyShown is the running web's key holder (ClientKeyEnv=...) and
-// "mounted" when the signer's socket directory is, as docker inspect prints
-// them: the one variable of its environment, so nothing else of it is read.
-const webKeyShown = `{{range .Config.Env}}{{if eq (index (split . "=") 0) "` + ClientKeyEnv + `"}}{{.}}{{end}}{{end}} ` +
+// webKeyShown is the running web's address (AddressEnv=...), its key holder
+// (ClientKeyEnv=...) and "mounted" when the signer's socket directory is, as
+// docker inspect prints them: the two variables of its environment, so nothing
+// else of it is read.
+const webKeyShown = `{{range .Config.Env}}{{$name := index (split . "=") 0}}{{if or (eq $name "` + ClientKeyEnv + `") (eq $name "` + AddressEnv + `")}}{{println .}}{{end}}{{end}} ` +
 	`{{range .Mounts}}{{if eq .Destination "` + SignSocketTarget + `"}}mounted{{end}}{{end}}`
 
-// webKey: the running web holds its sign-in key as host.json names it now.
+// webKey: the running web is at the address host.json names now, and holds
+// its sign-in key as it names it.
 // hq-host run-web decides it once, as the web starts (ClientKeyOf), so a
 // signer named or removed after the start is taken up only by a restart.
 func (c *Checker) webKey(ctx context.Context) {
@@ -207,12 +209,23 @@ func (c *Checker) webKey(ctx context.Context) {
 		c.skip("the running web cannot be inspected here, so its key holder is not compared with %s's", c.HostConfig)
 		return
 	}
-	held, mounted := "unstated", false
+	held, address, mounted := "unstated", "", false
 	for field := range strings.FieldsSeq(shown) {
 		if mode, ok := strings.CutPrefix(field, ClientKeyEnv+"="); ok {
 			held = mode
 		}
+		if at, ok := strings.CutPrefix(field, AddressEnv+"="); ok {
+			address = at
+		}
 		mounted = mounted || field == "mounted"
+	}
+	switch config.Address {
+	case "":
+		c.bad(`%s names no address, so HQ refuses every browser but this host's; add "address": "https://hq.example.com", with HQ's own name, and 'sudo hq-host install --config FILE' installs it`, c.HostConfig)
+	case address:
+		c.ok("the running web is at %s", address)
+	default:
+		c.bad("the running web is not at %s, which %s names; 'sudo systemctl restart %s' there starts it so", config.Address, c.HostConfig, hostcore.WebUnit)
 	}
 	want := ClientKeyOf(config, SignWebDir)
 	switch {

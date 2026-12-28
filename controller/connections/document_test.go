@@ -72,7 +72,6 @@ func TestDecodeRefusals(t *testing.T) {
 		"nul in value":            strings.Replace(good, secretValue, secretValue+`\u0000`, 1),
 		"empty required value":    strings.Replace(good, secretValue, ``, 1),
 		"missing required value":  strings.Replace(good, `"api_token":"`+secretValue+`"`, ``, 1),
-		"no store":                strings.Replace(good, `"store":{"vault":"v","item":"i"},`, ``, 1),
 		"an empty store item":     strings.Replace(good, `"item":"i"`, `"item":""`, 1),
 		"a multi-line bootstrap":  strings.Replace(good, `"item":"i"`, `"item":"i","bootstrap":"op://a/b\nc"`, 1),
 		"duplicate ref":           strings.Replace(good, `]}`, second, 1),

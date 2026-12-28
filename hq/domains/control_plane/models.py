@@ -179,10 +179,10 @@ class ManagedResource(TimestampedModel):
 class ProviderConnection(TimestampedModel):
     """One endpoint a controller can reach, as that controller last found it.
 
-    HQ holds no credential: the 1Password item is where a connection is made,
-    and this row is what the controller reports of it (that it exists, what it
-    opens, what it said when asked), so a page of connections cannot drift from
-    the vault.
+    HQ holds no credential: a connection is made where its credential is kept
+    (docs/Secrets.md), and this row is what the controller reports of it (that
+    it exists, what it opens, what it said when asked), so a page of
+    connections cannot drift from what is kept.
     """
 
     connection_ref = models.CharField(max_length=160)
@@ -205,7 +205,7 @@ class ProviderConnection(TimestampedModel):
     # other than the API, or no answer. Blank when it answered or the cause is
     # unknown.
     failure = models.CharField(max_length=16, blank=True, choices=failure_choices)
-    # Whether the connection's item declares that HQ manages through it. False
+    # Whether the connection says that HQ manages through it. False
     # means it only observes, and nothing it reads is adopted.
     manages = models.BooleanField(default=False)
     # Work that went through this connection and could not finish, as the last

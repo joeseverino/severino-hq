@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/connections"
@@ -46,21 +47,29 @@ type Entry struct {
 	Optional bool   `json:"optional,omitzero"`
 	// Default is the value of an optional field the item does not carry.
 	Default string `json:"default,omitzero"`
+	// Secret is a value no one but its reader may see, and Key a private key,
+	// which a vault holds as an item of its own that the field names.
+	Secret bool `json:"secret,omitzero"`
+	Key    bool `json:"key,omitzero"`
+}
+
+// Provider is one a connection can be for: what a person calls it, the shape
+// its credential arrives in, and its address where it has the one.
+type Provider struct {
+	Label      string `json:"label"`
+	Projection string `json:"projection"`
+	Address    string `json:"address,omitzero"`
 }
 
 // Registry is hq/config/controller-connections.json: where on a vault item
-// each setting of each connection shape comes from, and which application
-// variables HQ cannot run without. HQ emits it: the shapes themselves are the
-// generated types of the connections document, so a registry that states
-// another set of settings is refused, and the required variables are the ones
-// HQ's settings declare. It names no connection; the vault is the inventory.
+// each setting of each connection shape comes from. HQ emits it: the shapes
+// themselves are the generated types of the connections document, so a
+// registry that states another set of settings is refused. It names no
+// connection; the vault is the inventory.
 type Registry struct {
 	SchemaVersion int                         `json:"schema_version"`
+	Providers     map[string]Provider         `json:"providers"`
 	Projections   map[string]map[string]Entry `json:"projections"`
-	// RequiredAppVariables must each be set, and not empty, on the application
-	// environment item, or the render is refused naming the ones that are not,
-	// and a release's rehearsal is refused before anything live is touched.
-	RequiredAppVariables []string `json:"required_app_variables"`
 }
 
 // RegistryFile is where a release's tree holds its registry.
@@ -103,8 +112,10 @@ func parse(data []byte) (Registry, error) {
 	if len(registry.Projections) == 0 {
 		return Registry{}, registryError("no projections")
 	}
-	if err := registry.checkRequired(); err != nil {
-		return Registry{}, err
+	for name, provider := range registry.Providers {
+		if _, known := registry.Projections[provider.Projection]; !known || name == "" || provider.Label == "" {
+			return Registry{}, registryError("provider %s has no label or no projection", name)
+		}
 	}
 	for name, projection := range registry.Projections {
 		if name == "" {
@@ -147,23 +158,6 @@ func parse(data []byte) (Registry, error) {
 	return registry, nil
 }
 
-// checkRequired refuses a registry that requires nothing, or that requires a
-// name the renderer would never render: an empty list would accept any item,
-// and an unrenderable name would refuse every one.
-func (r Registry) checkRequired() error {
-	if len(r.RequiredAppVariables) == 0 {
-		return registryError("no required application variables")
-	}
-	seen := map[string]bool{}
-	for _, name := range r.RequiredAppVariables {
-		if !appVariable.MatchString(name) || seen[name] {
-			return registryError("the required application variables are not distinct variable names")
-		}
-		seen[name] = true
-	}
-	return nil
-}
-
 // envelope reports a variable every projection may state beside its settings.
 func envelope(variable string) bool {
 	return variable == RefVariable || variable == ProviderVariable || variable == ManagesVariable
@@ -198,6 +192,25 @@ func (r Registry) matchesShapes() error {
 		}
 	}
 	return nil
+}
+
+// Setting is one setting of a provider's connection: the variable it renders
+// as, the name an operator gives it by, and where on an item it is.
+type Setting struct {
+	Variable, Name string
+	Entry
+}
+
+// Settings is each setting a connection for provider holds, in one order.
+func (r Registry) Settings(provider string) []Setting {
+	projection := r.Projections[r.Providers[provider].Projection]
+	settings := []Setting{}
+	for _, variable := range variables(projection) {
+		if !envelope(variable) {
+			settings = append(settings, Setting{variable, strings.ToLower(variable), projection[variable]})
+		}
+	}
+	return settings
 }
 
 // variables is a projection's variable names, sorted: the order they render in.

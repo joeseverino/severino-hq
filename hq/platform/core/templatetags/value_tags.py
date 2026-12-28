@@ -591,6 +591,13 @@ def rendered_copy() -> datetime | None:
     return timezone.now() if settings.SEVERINO_RENDERED_COPY else None
 
 
+@answers(register)
+def example_data() -> bool:
+    """Whether this is a throwaway HQ filled with example data: a trial, or a scratch server seeded with a set."""
+
+    return bool(settings.SEVERINO_SCRATCH_ACCOUNT) and settings.SEVERINO_SCRATCH_SEED not in ("", "empty")
+
+
 OUTSIDE = Part(
     purpose=Purpose.VALUES,
     name="outside_link",

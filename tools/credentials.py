@@ -255,10 +255,11 @@ def mint(provider: Provider, session: Session, onepassword: OnePassword) -> None
 
 def listed(usage: Usage, flag: str, provider: str, what: str) -> tuple[str, ...]:
     """The entries of the list file ``flag`` names, one per line, comments and
-    blank lines skipped; else what ``provider``'s credential is issued with."""
+    blank lines skipped; else what ``provider``'s credential is issued with,
+    its writes only for a connection that ``--manages``."""
 
     if not usage.text(flag):
-        return tuple(name.api for name in credential_permissions(provider))
+        return tuple(name.api for name in credential_permissions(provider, manages=usage.switch("manages")))
     path = Path(usage.text(flag))
     try:
         lines = path.read_text(encoding="utf-8").splitlines()

@@ -287,7 +287,8 @@ HQ requires `SEVERINO_HQ_PLUGIN_LOCK`, the lock the composition wrote inside the
 image. Its inventory must equal the enabled manifests exactly, and every entry
 binds the extension's id, distribution, installed version, host API version,
 repository, commit and wheel SHA-256. `SEVERINO_HQ_PLUGINS` is derived from the
-same packages, so the enabled and locked sets cannot drift apart.
+same packages, so the enabled and locked sets cannot drift apart. The host image
+carries a lock that admits none, which a composition replaces.
 
 The lock says what the image carries. Who made it is the image's signature,
 which root verifies before it runs one
@@ -332,7 +333,7 @@ the host changes with it. That pull request opens in one of two ways.
    | --- | --- |
    | Extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
    | Build HQ | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks and the whole suite in the assembled image, boots it and scans it |
-   | Sign | once both passed, signs the image as this pull request's. It alone holds the signing identity, and it runs no extension code |
+   | Sign | once both passed, signs the composition, and the host and worker images it is built on, as this pull request's. It alone holds the signing identity, and it runs no extension code |
 
 3. Merge it. The merge promotes the image it verified
    ([Checked once](Deployment.md#checked-once)), and its deploy waits for

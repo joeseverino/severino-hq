@@ -27,6 +27,22 @@
       {{ (prefixed.files | default([]) | map(attribute='path') | map('relpath', systemd_dir) | list
           + prefixes.files | map(attribute='path') | map('basename') | list)
          | difference(shipped + shipped | select('search', '/') | map('dirname') | list) }}
+    # The drop-ins host.json decides: where the renderer reads the host's
+    # connections, the runner's account on a host that has one, and the address
+    # its events Worker answers.
+    decided: >-
+      {{ [{'template': 'workerd-senders.conf.j2', 'dest': 'severino-hq-workerd.socket.d/10-senders.conf'}]
+         + ([{'template': 'estate.conf.j2', 'dest': secrets_unit ~ '.d/10-estate.conf'},
+             {'template': 'connect.conf.j2', 'dest': secrets_unit ~ '.d/20-connect.conf'}] if host.connect
+            else [{'template': 'kept.conf.j2', 'dest': secrets_unit ~ '.d/20-kept.conf'},
+                  {'template': 'kept-backup.conf.j2', 'dest': 'severino-hq-backup.service.d/40-kept.conf'}])
+         + ([{'template': 'runner-identity.conf.j2', 'dest': host.runner.unit ~ '.d/10-runner-identity.conf'},
+             {'template': 'runner-background.conf.j2', 'dest': host.runner.unit ~ '.d/20-runner-background.conf'}] if host.runner else []) }}
+    # What it decided once and no longer does.
+    undecided: >-
+      {{ ([systemd_dir ~ '/' ~ secrets_unit ~ '.d/10-estate.conf', systemd_dir ~ '/' ~ secrets_unit ~ '.d/20-connect.conf'] if not host.connect
+          else [systemd_dir ~ '/' ~ secrets_unit ~ '.d/20-kept.conf', systemd_dir ~ '/severino-hq-backup.service.d/40-kept.conf'])
+         + ([sudoers_dir ~ '/severino-hq-deploy'] if not host.runner else []) }}
     # The drop-in directories a check finds missing. Check mode makes none, and
     # copy and template refuse a file whose directory does not exist, so a file
     # into one is skipped: the directory's own change stands for it.
@@ -66,7 +82,7 @@
         path: "{{ systemd_dir }}/{{ item }}"
         state: directory
         mode: "0755"
-      loop: "{{ (shipped | select('search', '/') | map('dirname') + [secrets_unit ~ '.d', host.runner.unit ~ '.d', 'severino-hq-workerd.socket.d']) | unique }}"
+      loop: "{{ (shipped | select('search', '/') | map('dirname') + decided | map(attribute='dest') | map('dirname')) | unique }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item }}"
       register: directories
@@ -89,15 +105,17 @@
         src: "{{ item.template }}"
         dest: "{{ systemd_dir }}/{{ item.dest }}"
         mode: "0644"
-      loop:
-        - {template: estate.conf.j2, dest: "{{ secrets_unit }}.d/10-estate.conf"}
-        - {template: connect.conf.j2, dest: "{{ secrets_unit }}.d/20-connect.conf"}
-        - {template: runner-identity.conf.j2, dest: "{{ host.runner.unit }}.d/10-runner-identity.conf"}
-        - {template: runner-background.conf.j2, dest: "{{ host.runner.unit }}.d/20-runner-background.conf"}
-        - {template: workerd-senders.conf.j2, dest: severino-hq-workerd.socket.d/10-senders.conf}
+      loop: "{{ decided }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item.dest }}"
       when: item.dest | dirname not in unmade
+      tags: [web, files]
+
+    - name: Remove what host.json no longer decides
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ undecided }}"
       tags: [web, files]
 
     - name: Reload systemd for the restart
@@ -128,6 +146,14 @@
       ansible.builtin.command:
         argv: [systemd-tmpfiles, --create, "{{ tmpfiles_dir }}/severino-hq.conf"]
       changed_when: false
+
+    # Where sudo looks for a command, so what HQ prints runs as it is typed.
+    # The runner's sudo rule names the program in the tree, so it gains none.
+    - name: Give an operator hq-host by its name
+      ansible.builtin.file:
+        src: "{{ host_program }}"
+        dest: /usr/local/sbin/hq-host
+        state: link
 
     # In the directories the rule made, before the units start, so the
     # events Worker starts on its certificate.
@@ -245,6 +271,7 @@
         dest: "{{ sudoers_dir }}/severino-hq-deploy"
         mode: "0440"
         validate: visudo -c -q -f %s
+      when: host.runner is not none
       tags: [files]
 
     - name: Reload systemd

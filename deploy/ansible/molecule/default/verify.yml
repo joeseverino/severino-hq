@@ -4,6 +4,7 @@
   vars:
     setup: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') ~ '/setup.json') | from_json }}"
     web_unit: "{{ setup.systemd_dir }}/{{ setup.web_unit }}"
+    senders: "{{ setup.host.local_events | regex_replace(':.*', '') }}"
     state: /opt/apps/severino-hq/secrets
     elsewhere: /var/lib/severino-hq/secrets
   tasks:
@@ -24,9 +25,30 @@
         path: "{{ setup.sudoers_dir }}/severino-hq-deploy"
       register: rule
 
-    - name: The deploy rule is installed
+    - name: The deploy rule is installed where a runner deploys, and nowhere else
       ansible.builtin.assert:
-        that: rule.stat.exists
+        that: rule.stat.exists == (setup.host.runner is not none)
+
+    - name: Look for what a host that names no connect is given
+      ansible.builtin.stat:
+        path: "{{ setup.systemd_dir }}/{{ item }}"
+      loop: ["{{ setup.secrets_unit }}.d/20-kept.conf", severino-hq-backup.service.d/40-kept.conf]
+      register: keeps
+
+    - name: The host keeps its connections itself only where it names no connect
+      ansible.builtin.assert:
+        that: keeps.results | map(attribute='stat.exists') | unique | list == [setup.host.connect is none]
+
+    # Neither host named one in its settings, and the upgraded one's vault did:
+    # each holds one of its own, which only the web's account reads.
+    - name: Read HQ's signing key
+      ansible.builtin.stat:
+        path: /opt/apps/severino-hq/secrets/django.key
+      register: key
+
+    - name: The host holds HQ's signing key, the web's account's alone
+      ansible.builtin.assert:
+        that: key.stat.isreg and key.stat.uid == 10001 and key.stat.mode == '0400' and key.stat.size > 30
 
     - name: List the units of HQ's that run
       ansible.builtin.command:
@@ -244,7 +266,7 @@
     # setup's run in the runner image, so the host needs no cryptography.
     - name: Read the certificate the Worker serves
       community.crypto.get_certificate:
-        host: 127.0.0.2
+        host: "{{ senders }}"
         port: 8788
       delegate_to: localhost
       register: served
@@ -258,7 +280,7 @@
     - name: It names the senders' address and nothing else
       ansible.builtin.assert:
         that:
-          - served_info.subject_alt_name == ['IP:127.0.0.2']
+          - served_info.subject_alt_name == ['IP:' ~ senders]
           - served_info.subject_alt_name_critical
           - not served_info.expired
         fail_msg: >-
@@ -267,7 +289,7 @@
 
     - name: Ask in plain HTTP
       ansible.builtin.uri:
-        url: http://127.0.0.2:8788/pocket-id
+        url: http://{{ setup.host.local_events }}/pocket-id
         method: POST
         body: "{}"
         status_code: 401
@@ -293,7 +315,7 @@
     - name: Ask for a certificate for the senders' address
       community.crypto.openssl_csr_pipe:
         privatekey_content: "{{ tls_files.results[2].content | b64decode }}"
-        subject_alt_name: [IP:127.0.0.2]
+        subject_alt_name: ["IP:{{ senders }}"]
         subject_alt_name_critical: true
         use_common_name_for_san: false
       delegate_to: localhost
@@ -338,7 +360,7 @@
 
     - name: Read the certificate the Worker serves now
       community.crypto.get_certificate:
-        host: 127.0.0.2
+        host: "{{ senders }}"
         port: 8788
       delegate_to: localhost
       register: renewed
@@ -403,3 +425,12 @@
           - public_verified.rc != 0
           - "'excluded subtree violation' in public_verified.stdout ~ public_verified.stderr"
         fail_msg: "{{ public_verified.stdout }}{{ public_verified.stderr }}"
+
+    # Last, since it restores HQ, and on the host that names no connect alone.
+    - name: The host keeps its connections, through a backup and another machine
+      ansible.builtin.include_tasks: ../shared/kept.yml
+      vars:
+        kept: /etc/severino-hq/secrets
+        document: /run/severino-hq-secrets/controller-connections.json
+        work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+      when: setup.host.connect is none

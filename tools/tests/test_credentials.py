@@ -221,7 +221,7 @@ class MintTests(SimpleTestCase):
             "a secret with no field for its id": lambda: tailscale(store_id=""),
             "an id and a secret on two items": lambda: tailscale(store_id="op://Other/item-2/username"),
             # Tailscale refuses a client granted devices:core without one.
-            "devices:core without a tag": lambda: tailscale(tag=""),
+            "devices:core without a tag": lambda: tailscale(tag="", manages="true"),
         }
         for case, ran in (lacks | unasked).items():
             with self.subTest(case):
@@ -268,7 +268,7 @@ class MintTests(SimpleTestCase):
         client = {"TAILSCALE_BOOTSTRAP_CLIENT_ID": "boot-id", "TAILSCALE_BOOTSTRAP_CLIENT_SECRET": BOOTSTRAP}
         for environ, token in ((None, BOOTSTRAP), (client, EXCHANGED)):
             with self.subTest(token=token):
-                run = tailscale(environ, tag="'tag:example' 'tag:other'")
+                run = tailscale(environ, manages="true", tag="'tag:example' 'tag:other'")
 
                 self.assertEqual(run.stored(), {"username": "client-1", "credential": MINTED, "c": "example-api"})
                 self.assertEqual(run.api.calls[-1].token, token)
@@ -277,6 +277,7 @@ class MintTests(SimpleTestCase):
                 self.assertTrue(writes)
                 self.assertLessEqual(writes, set(created["scopes"]))
                 self.assertEqual(created["tags"], ["tag:example", "tag:other"])
+                self.assertFalse(writes & set(tailscale(environ).sent("POST")["scopes"]))
 
 
 @tag("source")

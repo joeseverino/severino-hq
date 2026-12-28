@@ -325,7 +325,7 @@ def zone():
             "connection_ref": CLOUDFLARE,
             "id": hexed("token", CLOUDFLARE, length=32),
             "status": "active",
-            "granted": [permission.api for permission in credential_permissions("cloudflare_api")],
+            "granted": [permission.api for permission in credential_permissions("cloudflare_api", manages=True)],
         },
     )
     # The rest of the account: nothing on D1, service tokens or tunnels.
@@ -766,7 +766,7 @@ def tailnet():
             "connection_ref": TAILSCALE,
             "id": "kExample1CNTRL",
             "key_type": "client",
-            "scopes": [permission.api for permission in credential_permissions("tailscale")],
+            "scopes": [permission.api for permission in credential_permissions("tailscale", manages=True)],
             "tags": ["tag:hq"],
         },
     )

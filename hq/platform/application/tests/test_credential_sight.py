@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.attribution import unattributed_kinds
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, LOGS_IN
-from hq.domains.control_plane.credential_reads import observer_permissions
+from hq.domains.control_plane.credential_reads import credential_permissions, observer_permissions
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, ObservationSpec, ReadingPart
 from hq.domains.control_plane.observations.contract import registry
 from hq.domains.control_plane.permissions import Cloudflare
@@ -278,7 +278,19 @@ class MinterTaskTests(SimpleTestCase):
                     projection_field(variable)
                 if minter.account_flag:
                     self.assertIn(minter.account_flag, flags)
+                self.assertIn("--manages", flags)
                 self.assertTrue(observer_permissions(provider))
+
+    def test_a_connection_that_only_reads_is_asked_for_no_write_and_loses_no_read(self):
+        for provider, kind in CONNECTION_KINDS.items():
+            if kind.credential != "scoped":
+                continue
+            with self.subTest(provider=provider):
+                asked = credential_permissions(provider, manages=False)
+                self.assertEqual([name for name in asked if not name.reads(name.api)], [])
+                held = {name.api for name in asked}
+                managing = credential_permissions(provider, manages=True)
+                self.assertEqual([name for name in managing if name.reads(name.api) and not name.held(held)], [])
 
 
 class PartReasonTests(SimpleTestCase):

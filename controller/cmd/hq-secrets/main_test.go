@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/joeseverino/severino-hq/controller/secrets"
 	"strings"
 	"testing"
+
+	"github.com/joeseverino/severino-hq/controller/secrets"
 )
 
 const sentinel = "sentinel.token.in-the-environment"

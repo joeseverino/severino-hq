@@ -9,6 +9,7 @@ from django.template import Context
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.asks import read_ask
+from hq.platform.application.connections.contracts import kept
 from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.connections.setup import ProviderSetup, documentation
 from hq.platform.application.display_words import Code, Quoted
@@ -45,6 +46,18 @@ def setup_fields(setup: ProviderSetup) -> DataTable:
     return DataTable.of(f"{setup.label} fields", FIELD_COLUMNS, setup.fields)
 
 
+SETTING_COLUMNS = (
+    Field("Setting", kind="identifier", value=lambda setting: Cell(Code(setting.name), readout=True)),
+    Field("Description", value=lambda setting: Cell(setting.note, muted=True)),
+)
+
+
+def setup_settings(setup: ProviderSetup) -> DataTable:
+    """What a provider's connection command takes and asks for."""
+
+    return DataTable.of(f"{setup.label} settings", SETTING_COLUMNS, setup.settings)
+
+
 def connections_table(found: Any, request: Any) -> DataTable:
     """Every connection HQ has, a group for each part of HQ that uses some
     (``connections.purposes``), each part's heading only where there are
@@ -76,7 +89,7 @@ def _connection_rows(rows: Iterable[Any], request: Any) -> Iterable[Row]:
     starts = None
     for row in rows:
         group, instance = row.group, row.connection.instance
-        start = (group.spec.label, group.spec.secret_store, instance.keyless)
+        start = (group.spec.label, instance.secret_store, instance.keyless)
         yield _connection_row(row, request, starts=start != starts)
         starts = start
 
@@ -130,7 +143,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
     if starts:
         head, *rest = Listed(
             Cell(spec.label) if spec.label != instance.label else None,
-            Cell("No key needed" if instance.keyless else f"Secrets in {spec.secret_store}"),
+            Cell("No key needed" if instance.keyless else f"Secrets {kept(instance.secret_store)}"),
             Cell("Docs", url) if (url := documentation(spec)) else None,
             Cell("Manage", reverse(spec.management_route)) if spec.management_route else None,
         )

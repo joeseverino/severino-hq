@@ -10295,7 +10295,7 @@
         "description": "The longest, in seconds, a secret renderer whose vault is unchanged goes without reading it in full."
       },
       "RendererRegistryVersion": {
-        "const": 2,
+        "const": 3,
         "type": "integer",
         "description": "The only renderer registry version the renderer reads."
       },

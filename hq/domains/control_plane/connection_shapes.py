@@ -46,6 +46,7 @@ GITHUB_APP: ConnectionShape = ConnectionShape(
         Setting(
             "SIGNING_KEY",
             label="signing_key",
+            names_key=True,
             holds="The ID or title of the SSH key item holding the app's private key, never the key itself.",
         ),
     ),
@@ -94,6 +95,7 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
         Setting(
             "IDENTITY",
             label="identity",
+            names_key=True,
             holds="The ID or title of the SSH key item to sign in with, never the key itself.",
         ),
         # A runner transport's ref is its identity's file name, so each of a
@@ -149,7 +151,7 @@ READ_PROFILE: str = get_args(ReadProfile)[0]
 # The connections document's one version, and the most bytes it may be.
 ConnectionsVersion = Literal[2]
 CONNECTIONS_VERSION: int = get_args(ConnectionsVersion)[0]
-RegistryVersion = Literal[2]
+RegistryVersion = Literal[3]
 
 SHARED = (
     SharedValue("ConnectionRef", ConnectionRef, "A connection's name: a file name in the renderer's directories."),

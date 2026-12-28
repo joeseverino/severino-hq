@@ -49,7 +49,13 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 		"root as the runner":          {`"deployer"`, `"root"`},
 		"an account with spaces":      {`"deployer"`, `"de ployer"`},
 		"a credential with a /":       {`op_connect_example`, `op/connect`},
-		"a signer origin with a path": {`"https://hq.example.com"`, `"https://hq.example.com/hq"`},
+		"an address with a path":      {`"https://hq.example.com"`, `"https://hq.example.com/hq"`},
+		"an address with a port":      {`"https://hq.example.com"`, `"https://hq.example.com:8443"`},
+		"an address over http":        {`"https://hq.example.com"`, `"http://hq.example.com"`},
+		"a signer of another address": {`"vault"`, `"address": "https://other.example.com", "vault"`},
+		"a signer and no address":     {`"origin": "https://hq.example.com", `, ``},
+		"a vault and no Connect":      {`"connect": {"unit": "example-connect.service", "url": "http://127.0.0.1:8080", "credential": "op_connect_example"},`, ``},
+		"Connect and no vault":        {`"vault": "Example Vault",`, ``},
 		"a signer issuer over http":   {`"https://id.example.com"`, `"http://id.example.com"`},
 		"an issuer with a slash":      {`"https://id.example.com"`, `"https://id.example.com/"`},
 		"a signer with no sign-in":    {`"example-sign-in"`, `""`},
@@ -95,6 +101,18 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 	example, err := ReadConfig([]byte(text(filepath.Join("..", "..", "deploy", "host.example.json"))))
 	if err != nil || len(example.Grants) == 0 || example.Automation == nil || example.Automation.Grant == "" {
 		t.Errorf("deploy/host.example.json declares no worker with a grant: %v", err)
+	}
+	// The address is one value wherever a file says it, so a host that names
+	// its signer's origin alone has it, and one that names it alone needs
+	// nothing else.
+	bare, err := ReadConfig([]byte(`{"address": "https://hq.example.com"}`))
+	if err != nil || bare.Connect != nil || bare.Signer != nil {
+		t.Errorf("a host with its address alone: %+v, %v", bare, err)
+	}
+	for name, each := range map[string]Config{"the signer's origin": config, "the example": example, "the address alone": bare} {
+		if each.Address != "https://hq.example.com" || each.Signer != nil && each.Signer.Origin != each.Address {
+			t.Errorf("%s: HQ is at %q, and its signer signs for %+v", name, each.Address, each.Signer)
+		}
 	}
 }
 

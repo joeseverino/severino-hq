@@ -142,8 +142,6 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		name, says string
 		host       rehearsal
 		fail       string
-		// env is the live application environment, appEnv when empty.
-		env string
 		// config is the live host.json, hostJSON when empty.
 		config string
 		// noRoom refuses the release before a rehearsal is begun.
@@ -151,8 +149,6 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 	}{
 		{name: "the web process never answers ready", says: "ready=exited", host: rehearsal{notReady: true}},
 		{name: "the web process is still starting at the deadline", says: "ready=timeout", host: rehearsal{starting: true}},
-		{name: "the live environment lacks a variable the release requires", says: "env=unset-DJANGO_SECRET_KEY copy=ok",
-			env: "DJANGO_ALLOWED_HOSTS='hq.example.com'\nEXAMPLE_NOTE='it'\\''s\nlong'\n"},
 		{name: "the live host.json names a field the release does not read", says: "env=host-config copy=ok",
 			config: strings.Replace(hostJSON, "{", `{"an_earlier_release": {},`, 1)},
 		{name: "its sandbox refuses a program", says: "sandbox=refused-severino-hq-example ", fail: "systemd-run "},
@@ -187,7 +183,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 				f.fail = []string{tc.fail}
 			}
 			put(t, f.machine.HostConfig, cmp.Or(tc.config, hostJSON))
-			put(t, filepath.Join(r.d.Rehearsal.SecretDir, "web", hostcore.AppEnvName), cmp.Or(tc.env, appEnv))
+			put(t, filepath.Join(r.d.Rehearsal.SecretDir, "web", hostcore.AppEnvName), appEnv)
 			if tc.noRoom {
 				put(t, database, migratesFrom)
 			}
@@ -242,13 +238,6 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			private := text(filepath.Join(f.machine.LogDir, "rehearsal.log"))
 			if tc.host.refused != "" && (!strings.Contains(private, storedRefusal) || strings.Contains(f.out.String(), storedRefusal)) {
 				t.Errorf("a refusal was not kept in the private log alone:\n%s", f.out.String())
-			}
-			// The command that sets it: the host's vault and item in the
-			// private log alone.
-			if tc.env != "" && (!strings.Contains(f.out.String(), "op item edit --vault '<vault>' '<env_item>' 'DJANGO_SECRET_KEY[password]=<value>'") ||
-				strings.Contains(f.out.String(), "Example Vault") ||
-				!strings.Contains(private, "op item edit --vault 'Example Vault' 'example env' 'DJANGO_SECRET_KEY[password]=<value>'")) {
-				t.Errorf("the deploy's log does not give the command that sets the variable:\n%s", f.out.String())
 			}
 			if strings.HasPrefix(tc.says, "migrate=") && f.called("docker run --pull never -d") {
 				t.Error("a web started on a copy its release phase did not migrate")

@@ -161,6 +161,7 @@ everything about this host the repository does not hold.
 
    | Field | Set it to |
    | :--- | :--- |
+   | `address` | where HQ is reached, such as `https://hq.example.com`: the name your proxy serves, with no port or path |
    | `vault` | the 1Password vault HQ reads |
    | `env_item` | the title of the application-environment item ([step 6](#6-create-the-application-environment)) |
    | `connect.unit` | Connect's service unit, from step 3 |
@@ -196,19 +197,13 @@ The variables are the *installer* rows of the table in
 [Deployment](Deployment.md#configuration), each with what it does and its
 default.
 
-- **Required:** `DJANGO_SECRET_KEY` (generate a long random value in
-  1Password) and `DJANGO_ALLOWED_HOSTS`. The renderer refuses an item that
-  lacks one, or holds it empty, and names each one missing
-  (`REQUIRED_APP_VARIABLES` in `hq/config/settings.py`).
-- **For the TLS proxy:** `DJANGO_CSRF_TRUSTED_ORIGINS`, such as
-  `https://hq.example.com`, and `DJANGO_BEHIND_TLS_PROXY=1`. The renderer does
-  not require them, but sign-in through a proxy does not work without them.
-- **To taste:** `DJANGO_TIME_ZONE` and `SEVERINO_SITE_NAME`.
+- **To taste:** `DJANGO_TIME_ZONE` and `SEVERINO_SITE_NAME`. No variable is
+  required, but the renderer refuses an item that sets none.
 - **The rest** when you use the feature it names. Left out, each holds the
   default a first install wants.
 
-**Check:** the item has `DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS` with
-values, and no name appears twice.
+**Check:** the item has at least one variable with a value, and no name
+appears twice.
 
 ## 7. Add the first connection
 
@@ -662,10 +657,9 @@ journalctl -u severino-hq-secrets.service -n 50
 | the renderer does not start: a dependency failed | the unit in `connect.unit` failed to start, or does not exist | fix Connect's unit; check its name in `host.json` |
 | `class=connect_denied` | Connect refused the token | encrypt the right token again (step 4); check it can read the vault |
 | `class=connect_unavailable` | Connect did not answer in 75 seconds, or the vault kept changing | check `curl -fsS http://127.0.0.1:880/health`; wait for edits to finish |
-| `class=content`, "Refusing an application environment without" | the item lacks a required variable, or holds it empty; the line names each one | add it ([step 6](#6-create-the-application-environment)) |
 | `class=content`, "a vault that resolved none" | connections were installed, and the vault now holds no item with `connection_ref`; they are kept, and HQ's environment is still rendered | put the items back in the vault `host.json` names, or check `vault` names the right one |
 | `class=content`, "must resolve to exactly one item" | `env_item` matches no item, or two | make the item's title unique and equal to `env_item` |
-| HQ answers 400 | the host name is not in `DJANGO_ALLOWED_HOSTS` | add it to the item; start `severino-hq-secrets.service` |
+| HQ answers 400 | the name in the browser is not the one in `address` | correct `address` in a copy of `host.json`, `hq-host install --config` it, then `sudo systemctl restart severino-hq-web.service` |
 | `hq-host deploy` refuses the image | not a digest-pinned reference to your repository's composition, or not signed by its Compose on `main` | use the digest from step 8 |
 | `hq-host deploy` refuses the run that asks | the runner brought no token GitHub signed for this image from `deploy.yml` on `main`, no person approved this attempt of the run for `production`, or GitHub did not answer; the line says which | run Deploy on `main`, and approve it |
 

@@ -30,15 +30,23 @@ func TestARunStagesWhereItsUnitMayWrite(t *testing.T) {
 }
 
 // Who asks for a deploy is who sudo says runs it. A host whose configuration
-// names no runner takes any such account for it.
+// names no runner takes any such account for it, but for a person at a
+// terminal, which a unit's stdin, /dev/null, is not.
 func TestADeployThroughSudoIsHeldToItsApproval(t *testing.T) {
-	var stderr strings.Builder
 	asker := func(name string) string { return map[string]string{"SUDO_USER": "example"}[name] }
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	for _, stdin := range []io.Reader{strings.NewReader("user\ntoken\n"), null} {
+		var stderr strings.Builder
 
-	code := run(context.Background(), []string{"deploy", "example"}, asker, 0, strings.NewReader("user\ntoken\n"), io.Discard, &stderr)
+		code := run(context.Background(), []string{"deploy", "example"}, asker, 0, stdin, io.Discard, &stderr)
 
-	if code != host.DeployNotDeployed.Exit || !strings.Contains(stderr.String(), "brought no statement") {
-		t.Errorf("exited %d: %s", code, stderr.String())
+		if code != host.DeployNotDeployed.Exit || !strings.Contains(stderr.String(), "brought no statement") {
+			t.Errorf("exited %d: %s", code, stderr.String())
+		}
 	}
 }
 

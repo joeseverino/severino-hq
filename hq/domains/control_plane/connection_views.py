@@ -14,6 +14,7 @@ from hq.platform.application.asks import Ask, AskMixin, read_ask
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.connections.context import connections_context
 from hq.platform.application.connections.contracts import ConnectionSpec
+from hq.platform.application.connections.rows import from_vault
 from hq.platform.application.connections.setup import GUIDE, docs_url, documentation
 from hq.platform.application.entity_links import connection_anchor
 from hq.platform.application.findings.pocket_id import pocket_id_reading
@@ -35,7 +36,7 @@ from hq.platform.application.ui import counted
 lazy from hq.platform.application.asks import WAITING
 lazy from hq.platform.application.findings.derived import offered
 
-from .connection_tables import connections_table, setup_fields
+from .connection_tables import connections_table, setup_fields, setup_settings
 from .models import Applied, OperationRequest
 
 READ_VAULT = "Read vault"
@@ -44,9 +45,9 @@ READ_VAULT = "Read vault"
 class ConnectionListView(PageMixin, TemplateView):
     """What HQ can reach, as the controllers last found it.
 
-    Read-only by construction. Every row here started as a 1Password item, and
-    the only way to change one is to change that item, so this page reports
-    and never edits, which is what keeps it from becoming a second inventory.
+    Read-only by construction. Every row here is a connection HQ's machine
+    keeps or a 1Password item, changed only there, so this page reports and
+    never edits, which is what keeps it from becoming a second inventory.
     """
 
     page_title = "Connections"
@@ -127,9 +128,11 @@ class ConnectionListView(PageMixin, TemplateView):
         them, and each connection family set up on its own page (``others``),
         so everything not yet connected is in one place."""
 
-        # Reading the vault now is starting the refresh unit.
-        fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, None, intent=READ_VAULT)
-        read_vault = offered(fixes, web_principal(self.request.user))
+        vault = {}
+        if from_vault():
+            # Reading the vault now is starting the refresh unit.
+            fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, None, intent=READ_VAULT)
+            vault = {"read_vault": offered(fixes, web_principal(self.request.user))}
         guide = docs_url(*GUIDE)
         return Section(
             heading,
@@ -139,7 +142,13 @@ class ConnectionListView(PageMixin, TemplateView):
                         setup.label,
                         Piece(
                             Partial.CONNECTION_SETUP,
-                            {"setup": setup, "fields": setup_fields(setup), "read_vault": read_vault},
+                            {"setup": setup, **vault, "fields": setup_fields(setup)}
+                            if vault
+                            else {
+                                "setup": setup,
+                                "connect": setup.connect_another if again else setup.connect,
+                                "settings": setup_settings(setup),
+                            },
                             setup.label,
                         ),
                         id=setup_part(setup.provider),

@@ -349,7 +349,7 @@ def repositories():
             "app": "severino-hq",
             "url": "https://github.com/settings/installations/41",
             "repositories": [f"example/{name}" for name in REPOSITORIES],
-            "permissions": granting(credential_permissions("github_app")),
+            "permissions": granting(credential_permissions("github_app", manages=True)),
         },
     )
     # This morning's update run of the opted-in repositories, finished

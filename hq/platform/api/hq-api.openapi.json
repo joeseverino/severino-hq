@@ -11077,7 +11077,7 @@
         "description": "What every connection is held to beside `standard`.",
         "properties": {
           "checks": {
-            "description": "Whether each credential is kept in a vault, and whether every connection has a current reading.",
+            "description": "Where each credential is kept, and whether every connection has a current reading.",
             "items": {
               "$ref": "#/components/schemas/CheckPart"
             },
@@ -11182,7 +11182,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where its credential is kept, such as `1Password`; null for none."
+            "description": "Where each one's credential is kept; null for one that needs none, or whose connections each say."
           },
           "setup_route": {
             "anyOf": [
@@ -11508,7 +11508,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where its credential is kept; null when its type names no place."
+            "description": "Where its credential is kept; null when it needs none."
           },
           "sight": {
             "anyOf": [

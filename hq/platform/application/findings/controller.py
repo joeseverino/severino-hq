@@ -811,9 +811,9 @@ RULES: tuple[FindingRule, ...] = (
         _connections_lost,
         remedy=Yours(
             Do(
-                f"Check the machine's vault holds the connection items, run the refresh job, then press "
-                f"{CONTROLLER_REFRESH.words()}.",
-                label="Check vault items",
+                f"Check the connection was not removed where its credential is kept, run the refresh job, "
+                f"then press {CONTROLLER_REFRESH.words()}.",
+                label="Check connection",
             )
         ),
     ),

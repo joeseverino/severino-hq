@@ -40,7 +40,7 @@ lazy from ..facts import loaded, stored_snapshot
 lazy from ..moments import when
 lazy from ..paths import routing
 lazy from .catalog import ConnectionAbilityState, ConnectionView, connection_authority
-lazy from .contracts import ConnectionAbility, ConnectionInstance
+lazy from .contracts import ConnectionAbility, ConnectionInstance, kept
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -164,21 +164,21 @@ def _connections(inputs: Inputs) -> tuple:
 def _custody(inputs: Inputs) -> Reading:
     """Where each connection's secret is kept, or that it needs none.
 
-    Each connection says its credential model and one that holds a key names
-    its store (``connection_catalog``), so every connection is one or the other.
+    Each connection says its credential model and one that holds a key says
+    where (``connection_catalog``), so every connection is one or the other.
     """
 
-    connections = tuple((group, connection) for group in inputs.groups for connection in group.connections)
+    connections = tuple(connection.instance for connection in _connections(inputs))
     if not connections:
         return Reading.unavailable("No connections yet")
-    keyless = sum(connection.instance.keyless for _group, connection in connections)
-    stores = Counter(group.spec.secret_store for group, connection in connections if not connection.instance.keyless)
+    keyless = sum(connection.keyless for connection in connections)
+    stores = Counter(kept(connection.secret_store) for connection in connections if not connection.keyless)
     return Reading.met(
         dotted(
-            *(f"{count} in {store}" for store, count in sorted(stores.items())),
+            *(f"{count} {store}" for store, count in sorted(stores.items())),
             f"{keyless} need no key" if keyless else "",
         ),
-        detail="HQ stores no secrets. Each connection names where its secret is kept.",
+        detail="HQ stores no secrets. Each connection says where its secret is kept.",
     )
 
 
@@ -212,11 +212,11 @@ def _freshness(inputs: Inputs) -> Reading:
 CONNECTIONS_STANDARD: tuple[Check, ...] = (
     Check(
         "credentials",
-        "Keys are kept in a vault",
+        "Keys are kept outside HQ",
         _custody,
         "a compromised web process leaking keys",
-        Do("Name the store that keeps each connection's secret on its item.", label="Name secret store"),
-        unmet="A key is kept outside a vault",
+        Do("Say where each connection's secret is kept.", label="Name secret store"),
+        unmet="HQ does not know where a key is kept",
         # Each connection says where its secret is kept, or that it needs none.
         breaks=(),
         keeps=({"keyless": True},),
@@ -249,6 +249,7 @@ def _example(record: Mapping[str, Any]) -> Inputs:
             credential_model="none" if record.get("keyless") else "unknown",
             observed_at=record.get("observed_at"),
             surplus_scopes=tuple(record.get("surplus", ())),
+            secret_store="Example Vault",  # noqa: S106 - where a secret is kept, never one
         ),
         tuple(
             ConnectionAbilityState(
@@ -259,7 +260,7 @@ def _example(record: Mapping[str, Any]) -> Inputs:
         lifecycle=record.get("lifecycle", Lifecycle.REACHABLE),
         authority=connection_authority(evidence),
     )
-    spec = Row(secret_store="a vault", required_capabilities=("read",))  # noqa: S106 - where a secret is kept, never one
+    spec = Row(required_capabilities=("read",))
     group = Row(connections=(held,) if record else (), spec=spec)
     unasked = Reading.unavailable("Not asked")
     return Inputs(edge=unasked, firewall=unasked, groups=(group,))
@@ -293,5 +294,5 @@ def connection_security_posture(inputs: Inputs) -> ConnectionSecurityPosture:
     return ConnectionSecurityPosture(
         checks=measure(inputs, CONNECTIONS_STANDARD),
         lifecycles=Tally(Lifecycle(connection.lifecycle) for connection in connections),
-        external_custody_count=sum(len(group.connections) for group in inputs.groups if group.spec.secret_store),
+        external_custody_count=sum(bool(connection.instance.secret_store) for connection in connections),
     )

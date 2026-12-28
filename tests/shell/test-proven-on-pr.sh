@@ -39,13 +39,13 @@ esac
 STUB
 cat >"$bin/cosign" <<'STUB'
 #!/bin/sh
-signed=$TEST_SIGNED_PR workflow=ci.yml
+signed=$TEST_SIGNED_PR
 case "$*" in
   */runner@*) signed=$TEST_RUNNER_SIGNED_PR ;;
-  */composition@*) signed=$TEST_COMPOSED_SIGNED_PR workflow=$TEST_COMPOSED_SIGNER ;;
+  */composition@*) signed=$TEST_COMPOSED_SIGNED_PR ;;
 esac
 case "$*" in
-  *"/workflows/$workflow@refs/pull/$signed/merge --certificate-github-workflow-repository example/hq --certificate-github-workflow-ref refs/pull/${TEST_CALLED_BY-$signed}/merge "*) exit 0 ;;
+  *"/workflows/${TEST_SIGNER:-compose.yml}@refs/pull/$signed/merge --certificate-github-workflow-repository example/hq --certificate-github-workflow-ref refs/pull/${TEST_CALLED_BY-$signed}/merge "*) exit 0 ;;
 esac
 exit 1
 STUB
@@ -57,7 +57,7 @@ proof() {
     TEST_PR="${PR-176}" TEST_HEAD="$head_sha" TEST_CONCLUSION="${CONCLUSION-success}" \
     TEST_COMMIT_TREE="${COMMIT_TREE-$tree}" \
     TEST_COMPOSED_DIGEST="${COMPOSED_DIGEST-$composed_digest}" TEST_COMPOSED_TREE="${COMPOSED_TREE-$tree}" \
-    TEST_COMPOSED_SIGNED_PR="${COMPOSED_SIGNED-176}" TEST_COMPOSED_SIGNER="${COMPOSED_SIGNER-compose.yml}" \
+    TEST_COMPOSED_SIGNED_PR="${COMPOSED_SIGNED-176}" \
     TEST_DIGEST="${DIGEST-$digest}" TEST_TREE="${TREE-$tree}" TEST_SIGNED_PR="${SIGNED-176}" \
     TEST_RUNNER_DIGEST="${RUNNER_DIGEST-$runner_digest}" TEST_RUNNER_TREE="${RUNNER_TREE-$tree}" \
     TEST_RUNNER_SIGNED_PR="${RUNNER_SIGNED-176}" \
@@ -85,7 +85,7 @@ RUNNER_SIGNED=999 expect_unproven "a worker image signed by another pull request
 COMPOSED_DIGEST="" expect_unproven "no composition in the registry"
 COMPOSED_TREE=0000000000000000000000000000000000000000 expect_unproven "a composition of a different tree"
 COMPOSED_SIGNED=999 expect_unproven "a composition signed for another pull request"
-COMPOSED_SIGNER=ci.yml expect_unproven "a composition signed by another workflow than Compose"
+TEST_SIGNER=ci.yml expect_unproven "signed by another workflow than Compose"
 TEST_CALLED_BY=999 expect_unproven "signed by a workflow another pull request's run called"
 COMMIT_TREE="" expect_unproven "a commit whose tree GitHub does not say"
 SHA=ffff expect_unproven "a commit that is not a full SHA"

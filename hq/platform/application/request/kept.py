@@ -30,7 +30,6 @@ KEPT: dict[str, Any] = {
         "SESSION_COOKIE_SAMESITE": "Lax",
         "SESSION_COOKIE_NAME": "__Host-sessionid",
         "SECURE_SSL_REDIRECT": True,
-        "SECURE_HSTS_SECONDS": 31536000,
         "SECURE_CSP": {
             "script-src": [CSP.NONCE, CSP.STRICT_DYNAMIC],
             "frame-ancestors": [CSP.NONE],

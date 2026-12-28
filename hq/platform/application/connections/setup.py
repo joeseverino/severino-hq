@@ -1,16 +1,19 @@
 """How to connect each provider, derived from what HQ already declares.
 
-A connection is a 1Password item the controller is given (docs/Secrets.md,
-"Connections"). What to create at the provider and its minting script
-(``ConnectionKind``), the permissions it is issued with
-(``credential_permissions``) and its credential's fields (``ConnectionShape``)
-meet once here, for the Connections page and the reference doc: neither says
-what the code does not.
+A connection is kept by its machine, as ``hq-host connect`` writes it, or is a
+1Password item (docs/Secrets.md, "Connections"). What to create at the provider
+and its minting script (``ConnectionKind``), the permissions it is issued with
+(``credential_permissions``) and its credential's settings
+(``ConnectionShape``) meet once here, for the Connections page and the
+reference doc: neither says what the code does not.
 """
 
+import shlex
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 lazy from django.conf import settings
+lazy from django.utils.text import get_text_list
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.credential_reads import credential_permissions
@@ -19,6 +22,7 @@ from hq.domains.control_plane.provider_spec import ConnectionKind, ConnectionSha
 from .contracts import ConnectionSpec
 lazy from ..labels import prose
 lazy from ..page_reads import need
+lazy from ..ui import ended
 lazy from ..web_addresses import web_url
 lazy from .credential_sight import credential_sight
 
@@ -30,7 +34,8 @@ _BUILT_IN = {"credential": "credential", "password": "password", "username": "us
 
 @dataclass(frozen=True, slots=True)
 class ItemField:
-    """One field on the 1Password item: its name, what to put in it, and why."""
+    """One field on the 1Password item, or one setting ``hq-host connect``
+    takes: its name, what to put in it, and why."""
 
     name: str
     value: str
@@ -54,6 +59,8 @@ class ProviderSetup:
     mint: str
     item_type: str
     fields: tuple[ItemField, ...]
+    # What the command that keeps it on a machine takes and asks for.
+    settings: tuple[ItemField, ...]
     sees: tuple[str, ...]
     manages: tuple[str, ...]
     # What connecting it gives, in the owner's words (``ConnectionKind.gives``).
@@ -70,6 +77,32 @@ class ProviderSetup:
     @property
     def guide_url(self) -> str:
         return docs_url(*self.guide[1:]) if self.guide else ""
+
+    @property
+    def connect(self) -> str:
+        """The command that keeps the first connection to it on HQ's machine."""
+
+        return connect_command(self.provider, self._said)
+
+    @property
+    def connect_another(self) -> str:
+        """The same for one beside those it has, whose name keeps it from replacing them."""
+
+        return connect_command(self.provider, {"connection_ref": "NAME", **self._said})
+
+    @property
+    def _said(self) -> dict[str, str]:
+        return {setting.name: setting.value for setting in self.settings if setting.value}
+
+
+def connect_command(provider: str, said: Mapping[str, str]) -> str:
+    """The command that keeps a connection to ``provider`` on the machine it
+    is run on, saying each setting of ``said``. It asks for the secret, or
+    reads a private key from its file."""
+
+    key = any(setting.names_key for setting in CONNECTION_KINDS[provider].shape.settings)
+    given = (f"{name}={shlex.quote(value)}" for name, value in said.items())
+    return " ".join(("sudo hq-host connect", provider, *given, *(("< KEY_FILE",) if key else ())))
 
 
 def docs_url(page: str, anchor: str = "") -> str:
@@ -119,12 +152,13 @@ def _setup(provider: str, sight) -> ProviderSetup:
         credential=kind.credential,
         create=kind.create,
         create_url=kind.create_url,
-        permissions=credential_permissions(provider) if kind.credential == "scoped" else (),
+        permissions=credential_permissions(provider, manages=False) if kind.credential == "scoped" else (),
         reaches=_reaches(kind) if kind.credential == "coarse" else "",
         guide=kind.shape.guide,
         mint=" ".join(minter.invocation) if minter else "",
         item_type=_item_type(kind.shape),
-        fields=_fields(provider, kind.shape),
+        fields=_fields(provider, kind),
+        settings=_settings(provider, kind),
         sees=tuple(dict.fromkeys(seen.label for seen in sight.sights)) if sight else (),
         manages=sight.manages if sight else (),
         gives=kind.gives,
@@ -146,37 +180,78 @@ def _item_type(shape: ConnectionShape) -> str:
     return "any item type"
 
 
-def _fields(provider: str, shape: ConnectionShape) -> tuple[ItemField, ...]:
-    """The item's fields: the three that make it a connection, then the credential's."""
+def _fields(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
+    """The item's fields: the two that make it a connection, the
+    credential's, and the one that lets HQ make changes."""
 
     return (
         ItemField("connection_ref", provider.replace("_", "-"), "Unique among connections."),
-        ItemField("projection", shape.name, ""),
-        ItemField("env_prefix", provider.upper(), ""),
-        *(_field(setting) for setting in shape.settings),
-        ItemField(MANAGES_FIELD, "1", f"{shape.manages} Lets HQ make changes."),
+        ItemField("provider", provider, ""),
+        *(_field(setting, kind.address) for setting in kind.shape.settings),
+        ItemField(MANAGES_FIELD, "1", _changes(provider, kind)),
     )
 
 
-def _field(setting: Setting) -> ItemField:
+def _changes(provider: str, kind: ConnectionKind) -> str:
+    """What letting HQ make changes through a connection does, with the
+    permissions a scoped credential then needs beside its reads."""
+
+    reads = credential_permissions(provider, manages=False)
+    writes = [str(name) for name in credential_permissions(provider, manages=True) if name not in reads]
+    needs = ended(f"With it, the credential also needs {get_text_list(writes, 'and')}") if writes else ""
+    return prose(f"{kind.shape.manages} Lets HQ make changes.", needs)
+
+
+def _settings(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
+    """What ``hq-host connect`` takes for ``provider``, by the names it takes
+    them by: each it requires holding its own name to put a value over, and
+    each it asks for or can do without holding none."""
+
+    found = []
+    for setting in kind.shape.settings:
+        name, said = setting.name.lower(), setting.holds
+        if setting.names_key:
+            found.append(ItemField("KEY_FILE", "", "The file holding the private key, which has no passphrase.", True))
+            continue
+        if setting.secret:
+            how = (
+                "Optional. Asked for when the command is run again without < KEY_FILE."
+                if setting.optional
+                else "Asked for, and not shown."
+            )
+            found.append(ItemField(name, "", prose(said, how), True))
+            continue
+        if setting.name == "URL":
+            if kind.address:
+                continue
+            said = "The service's address."
+        elif setting.optional:
+            said = prose(said, "Optional.")
+        found.append(ItemField(name, "" if setting.optional else setting.name, said))
+    return (*found, ItemField(f"{MANAGES_FIELD}=yes", "", _changes(provider, kind)))
+
+
+def _field(setting: Setting, address: str) -> ItemField:
     optional = "Optional." if setting.optional else ""
     if setting.item_field:
         name = _BUILT_IN.get(setting.item_field, setting.item_field)
         return ItemField(name, "", optional, setting.secret)
     if setting.url is not None:
         return ItemField("website", "", prose("The service's address.", optional), setting.secret)
-    return ItemField(setting.label, "", prose(setting.holds, optional), setting.secret)
+    value = address if setting.name == "URL" else ""
+    return ItemField(setting.label, value, prose(setting.holds, optional), setting.secret)
 
 
 REFERENCE_HEADER = """# Connections
 
 What to create for each service HQ connects to, in the order to connect them,
-and the 1Password item HQ reads it from. Written by `manage.py
-connections_reference` from what HQ expects of each service; the Connections
-page shows the same, for each one not yet connected. A test fails when this
-file falls behind.
+and how to give HQ its credential. Written by `manage.py connections_reference`
+from what HQ expects of each service; the Connections page shows the same, for
+each one not yet connected. A test fails when this file falls behind.
 
-How a connection item works in general is in [Secrets](Secrets.md#connections).
+A host keeps its connections itself, given to it by one command run there, or
+reads them from a 1Password vault where its `host.json` names `connect`. How
+each works is in [Secrets](Secrets.md#connections).
 """
 
 
@@ -195,10 +270,18 @@ def _reference_section(setup: ProviderSetup) -> str:
     if setup.guide:
         label, page, section = setup.guide
         lines += [f"[{label}]({page}#{section})", ""]
-    if setup.mint:
-        lines += [f"Or have `{setup.mint}` issue one with exactly these.", ""]
-    lines += [f"Store it as {setup.item}:", "", "| Field | Value | What it is |", "| --- | --- | --- |"]
+    lines += ["Kept by the host:", "", "```sh", setup.connect, "```", "", "| Setting | What it is |", "| --- | --- |"]
+    lines += [f"| `{setting.name}` | {setting.note} |" for setting in setup.settings]
+    lines += [
+        "",
+        f"In the 1Password vault, as {setup.item}:",
+        "",
+        "| Field | Value | What it is |",
+        "| --- | --- | --- |",
+    ]
     for field in setup.fields:
         value = f"`{field.value}`" if field.value else ("the secret" if field.secret else "yours")
         lines.append(f"| `{field.name}` | {value} | {field.note} |")
+    if setup.mint:
+        lines += ["", f"`{setup.mint}` issues one with exactly these permissions into that item."]
     return "\n".join(lines) + "\n"

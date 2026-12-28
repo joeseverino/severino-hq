@@ -22,7 +22,7 @@ class Check(NamedTuple):
 
 CHECKS: Mapping[str, Check] = {
     "sandbox": Check("Host services", "A program the release runs on the host did not start in its sandbox."),
-    "env": Check("Required settings", "A setting the release needs is unset, or the host's settings were not read."),
+    "env": Check("Host settings", "The release cannot read host.json, or it was not read."),
     "copy": Check("Copy of production's data", "The database was not copied, so the checks that need it did not run."),
     "migrate": Check("Database migration", "The copy was not migrated, so the checks that need it did not run."),
     "ready": Check("HQ's start", "HQ did not start on the migrated copy, so the checks that need it did not run."),
@@ -49,8 +49,6 @@ _FOUND = {
 def found(outcome: str) -> str:
     """What a check found, in words: ``ok,7,overlap=yes`` is "Passed in 7 seconds"."""
 
-    if outcome.startswith("unset-"):
-        return f"Unset: {outcome.removeprefix('unset-').replace(',', ', ')}"
     state = outcome.partition(",")[0]
     word = _FOUND.get(state) or state[:1].upper() + state[1:].replace("-", " ")
     took = lasted(outcome)

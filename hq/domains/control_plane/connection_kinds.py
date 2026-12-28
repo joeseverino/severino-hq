@@ -4,8 +4,6 @@ and the renderer's registry of the shapes they arrive in."""
 from collections.abc import Mapping
 from typing import Any, get_args
 
-from django.conf import settings
-
 from hq.platform.application.connections.contracts import UNKNOWN_CREDENTIAL
 
 from .connection_shapes import RegistryVersion
@@ -53,8 +51,9 @@ def _entry(setting: Setting) -> dict[str, Any]:
         entry = {"source": "field", "id": setting.item_field}
     else:
         entry = {"source": "field", "label": setting.label}
-    if setting.optional:
-        entry["optional"] = True
+    for flag, held in (("optional", setting.optional), ("secret", setting.secret), ("key", setting.names_key)):
+        if held:
+            entry[flag] = True
     return entry
 
 
@@ -78,16 +77,19 @@ def projections() -> dict[str, dict[str, dict[str, Any]]]:
     return {name: _projection(shape) for name, shape in SHAPES.items()}
 
 
-def renderer_registry() -> dict[str, Any]:
-    """``hq/config/controller-connections.json``, which the renderer reads.
+def _provider(kind: ConnectionKind) -> dict[str, str]:
+    """What a connection that names only its provider is: the shape it arrives
+    in, and its address where the provider has one."""
 
-    It also carries the application variables production cannot run without,
-    as the settings declare them, so the renderer refuses an item that lacks
-    one rather than install it under a container that will not serve.
-    """
+    found = {"label": kind.label, "projection": kind.shape.name}
+    return found | {"address": kind.address} if kind.address else found
+
+
+def renderer_registry() -> dict[str, Any]:
+    """``hq/config/controller-connections.json``, which the renderer reads."""
 
     return {
         "schema_version": get_args(RegistryVersion)[0],
         "projections": projections(),
-        "required_app_variables": sorted(settings.REQUIRED_APP_VARIABLES),
+        "providers": {provider: _provider(kind) for provider, kind in sorted(CONNECTION_KINDS.items())},
     }

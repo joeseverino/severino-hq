@@ -4,7 +4,9 @@ HQ holds no credential that can create tokens, so it never mints. It derives
 what the credential needs (``control_plane.credential_reads``), what it lacks,
 when it expires, and the command an operator runs on their own machine to mint
 a replacement into the connection's 1Password item, built from references only
-(the task, an account id, ``op://`` references) so no secret can reach it.
+(the task, an account id, ``op://`` references) so no secret can reach it. A
+connection its machine keeps has no item to mint into: it is made by hand and
+connected again.
 """
 
 import re
@@ -18,7 +20,7 @@ from typing import Any
 from django.core.exceptions import ImproperlyConfigured
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, projections
-from hq.domains.control_plane.credential_reads import credential_permissions
+from hq.domains.control_plane.credential_reads import credential_permissions, reads_alone
 from hq.domains.control_plane.credential_spec import Extender, Granted, Minter, OperatorTask
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.contract import ObservationRecord
@@ -31,7 +33,8 @@ from ..projection import projected
 from ..ui import ended
 lazy from ..facts import records_for_connection, snapshots_of
 lazy from .credential_sight import sight_by_connection
-lazy from .rows import BOOTSTRAP, ITEM_ID, connection_rows, store_references
+lazy from .rows import BOOTSTRAP, ITEM_ID, connection_rows, from_vault, store_references
+lazy from .setup import connect_command
 
 # How far ahead of expiry a credential is replaced.
 RENEWAL_WINDOW = timedelta(days=30)
@@ -118,6 +121,8 @@ class CredentialFix:
     permissions: tuple[str, ...] = ()
     # The operator command, or "" when a part of it is not known yet.
     command: str = ""
+    # Whether its machine keeps it, so the command connects it again there.
+    kept: bool = False
     # What the reader sets up before the command runs as shown, each its
     # label and its sentence (``Prerequisite``).
     before: tuple[Prerequisite, ...] = ()
@@ -156,6 +161,13 @@ class CredentialFix:
     def expiry(self) -> str:
         return expiry_phrase(self.expires_at) if self.expires_at else ""
 
+    def connect(self, **said: str) -> ByHand:
+        """The step that gives its machine the credential, or a setting of
+        ``said``, again, which keeps every other."""
+
+        named = {} if self.connection_ref == self.provider else {"connection_ref": self.connection_ref}
+        return ByHand("Connect it again on HQ's machine", connect_command(self.provider, named | said), Why.SUDO)
+
     @property
     def steps(self) -> tuple[ByHand | Do, ...]:
         """The step that adds what it lacks to it and takes back the writes HQ
@@ -171,9 +183,12 @@ class CredentialFix:
         if not self.command and not notes:
             label = edit if self.surplus else "Grant permissions"
             return (Do(self.by_hand, label=label),) if self.by_hand else ()
+        adding = f", adding {', '.join(self.missing)}" if self.missing else ""
+        made = ended(f"{self.by_hand.removesuffix('.')}{adding}")
+        if self.kept:
+            return (Do(made, label="Make a new token"), self.connect())
         if self.by_hand:
-            adding = f", adding {', '.join(self.missing)}" if self.missing else ""
-            notes += (ended(f"Or by hand: {self.by_hand.removesuffix('.')}{adding}"),)
+            notes += (f"Or by hand: {made}",)
         title = "Make a new token on your Mac" if self.command else "Make a new token"
         return (
             *(Do(text, label=label) for label, text in self.before),
@@ -209,8 +224,12 @@ def _reference(vault: str, item: str, variable: str) -> str:
     return f"op://{vault}/{item}/{projection_field(variable)}"
 
 
+# What has a mint task ask for a connection's writes, by whether it manages.
+_MANAGING: Mapping[bool, tuple[str, ...]] = {True: ("--manages",), False: ()}
+
+
 def mint_command(
-    minter: Minter, provider: str, store: Mapping[str, str], held: Iterable[str] = ()
+    minter: Minter, provider: str, store: Mapping[str, str], held: Iterable[str] = (), *, manages: bool
 ) -> tuple[str, tuple[Prerequisite, ...], tuple[str, ...]]:
     """The operator command, what is set up before it runs as shown, and why
     there is none.
@@ -223,7 +242,7 @@ def mint_command(
 
     blocking: list[str] = []
     before: list[Prerequisite] = []
-    arguments = list(minter.invocation)
+    arguments = [*minter.invocation, *_MANAGING[manages]]
     if minter.account_flag:
         accounts = _accounts(provider)
         if len(accounts) == 1:
@@ -254,14 +273,15 @@ def mint_command(
     return command, (*bootstrap, *before), ()
 
 
-def extend_command(extender: Extender, store: Mapping[str, str], identifier: str) -> str:
+def extend_command(extender: Extender, store: Mapping[str, str], identifier: str, *, manages: bool) -> str:
     """The operator command that grants a credential what it lacks in place;
     "" for an id HQ would not put in a command, or where the item names no
     bootstrap it could read, so the provider's own step stands instead."""
 
     if not ITEM_ID.match(identifier):
         return ""
-    words = [shlex.quote(part) for part in (*extender.invocation, extender.id_flag, identifier, extender.act_flag)]
+    asked = (*extender.invocation, *_MANAGING[manages], extender.id_flag, identifier, extender.act_flag)
+    words = [shlex.quote(part) for part in asked]
     command, before = _bootstrapped(extender, store, words)
     return "" if before else command
 
@@ -342,11 +362,17 @@ def _ungranted(
 def _fix(row: Any, sight: Any) -> CredentialFix:
     kind = CONNECTION_KINDS.get(row.provider)
     minter = kind.minter if kind else None
-    permissions = credential_permissions(row.provider)
+    permissions = credential_permissions(row.provider, manages=row.manages)
+    refused = sight.missing if sight else ()
     ungranted = _ungranted(
-        kind, row.connection_ref, permissions, sight.missing if sight else (), sight.granted if sight else ()
+        kind,
+        row.connection_ref,
+        permissions,
+        refused if row.manages else reads_alone(refused),
+        sight.granted if sight else (),
     )
     fix = CredentialFix(
+        kept=row.controller_id not in from_vault(),
         connection_ref=row.connection_ref,
         provider=row.provider,
         missing=ungranted.missing,
@@ -368,13 +394,17 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
     ids = {grants.identifier(record) for record in ungranted.records} if grants and extender else set()
     off = fix.missing or fix.surplus
     if extender and off and not (fix.refused or fix.expiring) and len(ids) == 1:
-        adds = extend_command(extender, store_references(row.store), ids.pop())
+        adds = extend_command(extender, store_references(row.store), ids.pop(), manages=row.manages)
         if adds:
             return replace(fix, adds=adds, by_hand="", pages=())
-    if kind is None or minter is None or not (fix.refused or fix.expiring or (off and not ungranted.step)):
+    if kind is None or not (fix.refused or fix.expiring or (off and not ungranted.step)):
+        return fix
+    if fix.kept:
+        return replace(fix, command=fix.connect().command, by_hand=kind.create)
+    if minter is None:
         return fix
     tags = [tag for record in ungranted.records for tag in grants.tags(record) or ()] if grants else []
-    command, before, gaps = mint_command(minter, row.provider, store_references(row.store), tags)
+    command, before, gaps = mint_command(minter, row.provider, store_references(row.store), tags, manages=row.manages)
     # Where to create it by hand instead: the provider's own declaration says.
     return replace(fix, command=command, before=before, gaps=gaps, by_hand=kind.create)
 

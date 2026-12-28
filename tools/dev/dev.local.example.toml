@@ -11,11 +11,9 @@
 UVICORN_HOST = "127.0.0.1"
 UVICORN_PORT = "8000"
 
-# The name it is reached at and the origin allowed to post to it: a proxy that
-# terminates TLS makes Django check both. The proxy's address, so the client
-# address it forwards is believed.
-DJANGO_ALLOWED_HOSTS = "dev.example.com,localhost,127.0.0.1"
-DJANGO_CSRF_TRUSTED_ORIGINS = "https://dev.example.com"
+# Where it is reached, through a proxy that terminates TLS. The proxy's
+# address, so the client address it forwards is believed.
+SEVERINO_ADDRESS = "https://dev.example.com"
 SEVERINO_TRUSTED_PROXIES = "192.0.2.20/32"
 
 # Its data, outside every checkout.

@@ -14,13 +14,14 @@ CHECK = "mise-tasks/image/verify/tree"
 # A checkout's files, and what the image built from it holds in /app with
 # this repository's Dockerfile and Dockerfile.dockerignore: docs/ is not
 # admitted, controller/ and mise.toml are other stages' inputs, and the
-# controller's host programs, the host's events Worker's bundle and the
-# bytecode beside a module are built.
+# controller's host programs, the host's events Worker's bundle, the worker's
+# image it pins and the bytecode beside a module are built.
 CHECKOUT = ("hq/app.py", "hq/README.md", "deploy/unit.sh", "docs/guide.md", "controller/main.go", "mise.toml")
 SHIPPED = (
     "hq/app.py",
     "hq/README.md",
     "deploy/unit.sh",
+    "deploy/automation/image",
     "deploy/bin/hq-host",
     "deploy/bin/hq-secrets",
     "deploy/workerd/index.js",
@@ -81,6 +82,7 @@ class ImageTreeTests(SimpleTestCase):
             ("COPY flags the suite cannot read", SHIPPED, split, ("controller/main.go", "mise.toml")),
             ("bytecode beside no module", (*SHIPPED, bytecode), None, (bytecode,)),
             ("a built program missing", without("deploy/bin/hq-host"), None, ("deploy/bin/hq-host",)),
+            ("the pin missing", without("deploy/automation/image"), None, ("deploy/automation/image",)),
         ):
             with self.subTest(why):
                 result = self.check(listing, written)

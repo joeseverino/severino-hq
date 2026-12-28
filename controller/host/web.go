@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -38,6 +39,11 @@ type Web struct {
 	// StartPeriod is how long HQ may take to answer healthy; zero is
 	// HealthStartPeriod.
 	StartPeriod time.Duration
+	// Address is where HQ is reached (Config.Address).
+	Address string
+	// SecretKey is the key HQ signs with (SecretKeyFile), "" for a copy whose
+	// application environment holds one of its own.
+	SecretKey string
 	// SealPublic is the public key the web seals secrets to, root's file
 	// (SealPublicKey), when a controller pass has written it. Without it HQ
 	// holds no sealed secret.
@@ -101,6 +107,9 @@ const (
 	TailscaledSocket = TailscaleRunDir + "/tailscaled.sock"
 )
 
+// AddressEnv tells a web where HQ is reached (hq/config/settings.py).
+const AddressEnv = "SEVERINO_ADDRESS"
+
 // Spool is the web container's temporary space, made by the image owned by
 // HQ's account (Dockerfile). It is no state of HQ's, so no Volume names it
 // and no backup reads it.
@@ -139,6 +148,21 @@ func (w Web) key() ClientKey {
 // choice for one with no signer, so it never reaches the signer and is told
 // a value it accepts.
 var copyKey = ClientKeyOf(Config{}, "")
+
+// copied is image's web on a copy, given what this host's own is: its
+// address, and its signing key where the host holds one, which signs for the
+// copy of the database it runs on.
+func (m *Machine) copied(image string, as Copy) Web {
+	web := Web{Image: image, Copy: &as}
+	as.AppEnv = m.AppEnv
+	// One that does not read was refused before a copy is run.
+	config, _ := LoadConfig(m.HostConfig)
+	web.Address = config.Address
+	if _, err := os.Lstat(m.SecretKey); err == nil {
+		web.SecretKey = m.SecretKey
+	}
+	return web
+}
 
 func (w Web) name() string {
 	if w.Copy != nil {
@@ -209,6 +233,7 @@ func (w Web) container() container {
 			"SEVERINO_EVENTS_BRIDGE_SOCKET=" + EventsBridgeSocket,
 			// HQ reads its environment from where it is mounted, told here once.
 			"SEVERINO_APP_ENV_PATH=" + appEnv,
+			AddressEnv + "=" + w.Address,
 		},
 	}
 	runDir, appEnvSource := hostcore.RunDir, filepath.Join(WebSecretDir, hostcore.AppEnvName)
@@ -224,6 +249,11 @@ func (w Web) container() container {
 		box.lend(volume(source, declared.Target))
 	}
 	box.lend(writable(runDir, hostcore.RunDir), readOnly(appEnvSource, appEnv))
+	if w.SecretKey != "" {
+		secretKey := "/run/secrets/django_secret_key" //nolint:gosec // G101: a file's path
+		box.lend(readOnly(w.SecretKey, secretKey))
+		box.tell("DJANGO_SECRET_KEY_FILE", secretKey)
+	}
 	if w.SealPublic != "" {
 		sealPublic := "/run/secrets/seal_public_key"
 		box.lend(readOnly(w.SealPublic, sealPublic))

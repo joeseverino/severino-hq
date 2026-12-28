@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,15 +13,23 @@ import (
 	"strings"
 )
 
-// Config is everything about one host that the repository does not hold:
-// which vault and items HQ's secrets come from, how the renderer reaches the
-// Connect server on this machine, and which runner deploys. It lives at
-// ConfigFile; deploy/host.example.json shows its shape.
+// Config is everything about one host that the repository does not hold. Its
+// address is the one value a host needs. It lives at ConfigFile;
+// deploy/host.example.json shows every field.
 type Config struct {
-	Vault   string        `json:"vault"`
-	EnvItem string        `json:"env_item"`
-	Connect ConnectConfig `json:"connect"`
-	Runner  RunnerConfig  `json:"runner"`
+	// Address is where HQ is reached, https and a name, by browsers, agents
+	// and the identity provider alike. A host that names none answers itself
+	// alone.
+	Address string `json:"address,omitempty"`
+	// Vault and EnvItem are the 1Password vault HQ's secrets come from and
+	// the item in it that holds its settings, read through Connect. A host
+	// without Connect renders no secret.
+	Vault   string         `json:"vault,omitempty"`
+	EnvItem string         `json:"env_item,omitempty"`
+	Connect *ConnectConfig `json:"connect,omitempty"`
+	// Runner is the Actions runner that deploys to this host, which systemd
+	// names where this does not (Machine.runner).
+	Runner RunnerConfig `json:"runner,omitzero"`
 	// Grants are the GitHub App tokens the controller keeps on this host
 	// beside HQ's own (Grant).
 	Grants []Grant `json:"grants,omitempty"`
@@ -71,7 +80,10 @@ func checkLocalEvents(local *LocalEventsConfig) error {
 // caller chooses any of it: HQ's address as issuer, Pocket ID's issuer as
 // audience, and each key's client as subject.
 type SignerConfig struct {
-	Origin string `json:"origin"`
+	// Origin is Config.Address, which ReadConfig puts here: a file that
+	// says it here alone says the address by it. This goes once no host.json
+	// says it here.
+	Origin string `json:"origin,omitempty"`
 	Issuer string `json:"issuer"`
 	// SignIn is HQ's browser sign-in client, Manager its manager client.
 	SignIn  string `json:"sign_in"`
@@ -96,6 +108,9 @@ type RunnerConfig struct {
 }
 
 var (
+	// A port or a path would not be a name that a request's Host, a cookie
+	// and the identity provider all hold to.
+	addressed  = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 	unitNamed  = regexp.MustCompile(`^[A-Za-z0-9:_.@-]+\.service$`)
 	userNamed  = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	credNamed  = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
@@ -131,24 +146,14 @@ func ReadConfig(data []byte) (Config, error) {
 	if err := jsonv2.Unmarshal(data, &config, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return Config{}, fmt.Errorf("the host configuration is not readable: %w", err)
 	}
-	for name, value := range map[string]string{"vault": config.Vault, "env_item": config.EnvItem} {
-		if !plainValue.MatchString(value) {
-			return Config{}, fmt.Errorf("%s must be set, on one line, without quotes, backslashes, %% or $", name)
-		}
+	if err := checkAddress(&config); err != nil {
+		return Config{}, err
 	}
-	if !unitNamed.MatchString(config.Connect.Unit) || !unitNamed.MatchString(config.Runner.Unit) {
-		return Config{}, errors.New("connect.unit and runner.unit must be service unit names")
+	if err := checkConnect(config); err != nil {
+		return Config{}, err
 	}
-	if !credNamed.MatchString(config.Connect.Credential) {
-		return Config{}, errors.New("connect.credential must be a credential name")
-	}
-	if !userNamed.MatchString(config.Runner.User) || config.Runner.User == "root" {
-		return Config{}, errors.New("runner.user must be an unprivileged account name")
-	}
-	address, err := url.Parse(config.Connect.URL)
-	if err != nil || address.Scheme != "http" || address.Hostname() != "127.0.0.1" || address.Port() == "" ||
-		address.Path != "" || address.User != nil || address.RawQuery != "" {
-		return Config{}, errors.New("connect.url must be http://127.0.0.1:PORT")
+	if err := checkRunner(config.Runner); err != nil {
+		return Config{}, err
 	}
 	if err := checkGrants(config.Grants); err != nil {
 		return Config{}, err
@@ -165,20 +170,73 @@ func ReadConfig(data []byte) (Config, error) {
 	return config, nil
 }
 
-// checkSigner refuses an origin that is not an https address alone, an
-// issuer that is not an https address without a trailing slash (as HQ's
-// settings read it), and a client that is not one plain value.
+// checkAddress has the signer and the configuration say one address, whichever
+// the file says it in, and refuses one that is not https and a name.
+func checkAddress(config *Config) error {
+	if signer := config.Signer; signer != nil {
+		config.Address = cmp.Or(config.Address, signer.Origin)
+		if signer.Origin = cmp.Or(signer.Origin, config.Address); signer.Origin != config.Address {
+			return errors.New("signer.origin is not the address; remove it, since the signer signs for the address")
+		}
+	}
+	if (config.Address != "" || config.Signer != nil) && !addressed.MatchString(config.Address) {
+		return errors.New("address must be https:// and HQ's name, such as https://hq.example.com")
+	}
+	return nil
+}
+
+// checkConnect refuses a Connect that is not on loopback, a value its unit
+// would read as something else, and a vault with no Connect to read it.
+func checkConnect(config Config) error {
+	if config.Connect == nil {
+		if config.Vault != "" || config.EnvItem != "" {
+			return errors.New("vault and env_item are read through connect, which is not set")
+		}
+		return nil
+	}
+	for name, value := range map[string]string{"vault": config.Vault, "env_item": config.EnvItem} {
+		if !plainValue.MatchString(value) {
+			return fmt.Errorf("%s must be set, on one line, without quotes, backslashes, %% or $", name)
+		}
+	}
+	if !unitNamed.MatchString(config.Connect.Unit) {
+		return errors.New("connect.unit must be a service unit name")
+	}
+	if !credNamed.MatchString(config.Connect.Credential) {
+		return errors.New("connect.credential must be a credential name")
+	}
+	address, err := url.Parse(config.Connect.URL)
+	if err != nil || address.Scheme != "http" || address.Hostname() != "127.0.0.1" || address.Port() == "" ||
+		address.Path != "" || address.User != nil || address.RawQuery != "" {
+		return errors.New("connect.url must be http://127.0.0.1:PORT")
+	}
+	return nil
+}
+
+// checkRunner refuses a runner that is no service of an unprivileged account.
+func checkRunner(runner RunnerConfig) error {
+	switch {
+	case runner == RunnerConfig{}:
+		return nil
+	case !unitNamed.MatchString(runner.Unit):
+		return errors.New("runner.unit must be a service unit name")
+	case !userNamed.MatchString(runner.User) || runner.User == "root":
+		return errors.New("runner.user must be an unprivileged account name")
+	}
+	return nil
+}
+
+// checkSigner refuses an issuer that is not an https address without a
+// trailing slash (as HQ's settings read it), and a client that is not one
+// plain value.
 func checkSigner(signer *SignerConfig) error {
 	if signer == nil {
 		return nil
 	}
-	for name, value := range map[string]string{"signer.origin": signer.Origin, "signer.issuer": signer.Issuer} {
-		address, err := url.Parse(value)
-		if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil || address.RawQuery != "" ||
-			address.Fragment != "" || address.String() != value || strings.HasSuffix(value, "/") ||
-			(name == "signer.origin" && address.Path != "") {
-			return fmt.Errorf("%s must be an https address with no trailing slash", name)
-		}
+	issuer, err := url.Parse(signer.Issuer)
+	if err != nil || issuer.Scheme != "https" || issuer.Host == "" || issuer.User != nil || issuer.RawQuery != "" ||
+		issuer.Fragment != "" || issuer.String() != signer.Issuer || strings.HasSuffix(signer.Issuer, "/") {
+		return errors.New("signer.issuer must be an https address with no trailing slash")
 	}
 	for name, value := range map[string]string{"signer.sign_in": signer.SignIn, "signer.manager": signer.Manager} {
 		if !plainValue.MatchString(value) {

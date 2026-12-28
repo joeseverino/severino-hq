@@ -4,12 +4,15 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,7 +91,10 @@ func parseRecipient(recipient string) (*age.HybridRecipient, error) {
 }
 
 // Backup archives HQ's volumes, where docker says they are, so a host
-// arranges no path for it to find them.
+// arranges no path for it to find them, with the connections the host keeps
+// itself and HQ's signing key, decrypted, inside the archive's encryption. What
+// of those it cannot read leaves them out and never the archive: it is
+// written first, and then the run fails naming each.
 func (m *Machine) Backup(ctx context.Context, getenv func(string) string) error {
 	settings, err := ReadBackupSettings(getenv)
 	if err != nil {
@@ -106,12 +112,58 @@ func (m *Machine) Backup(ctx context.Context, getenv func(string) string) error 
 	if _, err := os.Stat(database); err != nil {
 		return fmt.Errorf("there is no database at %s to back up", database)
 	}
-	return m.backup(ctx, settings, database, map[string]string{"media": at["/media"], "exports": at["/exports"], "seal": m.Seal}, time.Now())
+	held, unread := m.carried(ctx)
+	if err := m.backup(ctx, settings, database, map[string]string{"media": at["/media"], "exports": at["/exports"], "seal": m.Seal}, held, time.Now()); err != nil {
+		return errors.Join(err, unread)
+	}
+	if unread != nil {
+		return fmt.Errorf("the archive is written, and does not hold everything:\n%w", unread)
+	}
+	return nil
 }
 
-// backup snapshots database, archives it with each directory under its name,
-// and writes the archive into m.Backups whole or not at all.
-func (m *Machine) backup(ctx context.Context, settings BackupSettings, database string, dirs map[string]string, now time.Time) error {
+// What an archive holds beside HQ's volumes: archivedKey is HQ's signing key,
+// and archivedKept one file for each connection the host keeps, as Kept
+// reads it.
+const (
+	archivedKey  = "django.key"
+	archivedKept = "connections"
+)
+
+// carried is what of the host's own an archive holds, by its name there, and
+// why any of it could not be read. A signing key the host's vault gave HQ comes
+// back with the vault, so it is left there, as its connections are.
+func (m *Machine) carried(ctx context.Context) (map[string][]byte, error) {
+	held := map[string][]byte{}
+	key, err := os.ReadFile(m.SecretKey)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	given, givenErr := m.vaultKey()
+	if len(key) > 0 && string(key) != given {
+		held[archivedKey] = key
+	}
+	config, configErr := LoadConfig(m.HostConfig)
+	if err = errors.Join(err, givenErr, configErr); configErr != nil || config.Connect != nil {
+		return held, err
+	}
+	kept, damaged, keptErr := m.kept(ctx)
+	if keptErr != nil {
+		return held, errors.Join(err, keptErr)
+	}
+	// The directory too, so a host that keeps none is told from one that says
+	// nothing of them.
+	held[archivedKept+"/"] = nil
+	for ref, each := range kept {
+		data, jsonErr := json.Marshal(each)
+		held[archivedKept+"/"+ref], err = data, errors.Join(err, jsonErr)
+	}
+	return held, errors.Join(err, m.unopened(damaged))
+}
+
+// backup snapshots database, archives it with each directory under its name and
+// what is held, and writes the archive into m.Backups whole or not at all.
+func (m *Machine) backup(ctx context.Context, settings BackupSettings, database string, dirs map[string]string, held map[string][]byte, now time.Time) error {
 	if err := os.MkdirAll(m.Backups, 0o700); err != nil {
 		return err
 	}
@@ -133,7 +185,7 @@ func (m *Machine) backup(ctx context.Context, settings BackupSettings, database 
 		return err
 	}
 	defer file.Discard()
-	err = m.writeArchive(file, settings.Recipients, snapshot, dirs)
+	err = m.writeArchive(file, settings.Recipients, snapshot, dirs, held)
 	if err == nil {
 		err = m.Lend(file.Temporary())
 	}
@@ -170,7 +222,7 @@ func (m *Machine) intact(ctx context.Context, database string) error {
 
 // writeArchive encrypts the tarball to recipients as it is assembled, so no
 // plaintext archive touches the disk.
-func (m *Machine) writeArchive(file io.Writer, recipients []*age.HybridRecipient, snapshot string, dirs map[string]string) error {
+func (m *Machine) writeArchive(file io.Writer, recipients []*age.HybridRecipient, snapshot string, dirs map[string]string, held map[string][]byte) error {
 	fmt.Fprintf(m.Out, "[2/2] Assembling the archive, encrypted with age to %d post-quantum recipients.\n", len(recipients))
 	to := make([]age.Recipient, len(recipients))
 	for i, recipient := range recipients {
@@ -180,7 +232,7 @@ func (m *Machine) writeArchive(file io.Writer, recipients []*age.HybridRecipient
 	if err != nil {
 		return fmt.Errorf("the archive could not be encrypted: %w", err)
 	}
-	err = assemble(encrypted, m.Out, snapshot, dirs)
+	err = assemble(encrypted, m.Out, snapshot, dirs, held)
 	if closeErr := encrypted.Close(); err == nil {
 		err = closeErr
 	}
@@ -190,11 +242,11 @@ func (m *Machine) writeArchive(file io.Writer, recipients []*age.HybridRecipient
 // archived is each directory an archive holds beside the database.
 var archived = []string{"media", "exports", "seal"}
 
-// assemble writes a gzipped tar of the snapshot at its top level and each
-// directory that exists under its name, warning on warn about a file that
-// changed while it was read.
-func assemble(w, warn io.Writer, snapshot string, dirs map[string]string) error {
-	return (&assembly{warn: warn}).write(w, snapshot, dirs)
+// assemble writes a gzipped tar of the snapshot at its top level, what is held,
+// and each directory that exists under its name, warning on warn about a file
+// that changed while it was read.
+func assemble(w, warn io.Writer, snapshot string, dirs map[string]string, held map[string][]byte) error {
+	return (&assembly{warn: warn}).write(w, snapshot, dirs, held)
 }
 
 type assembly struct {
@@ -205,10 +257,15 @@ type assembly struct {
 	opened func(path string)
 }
 
-func (a *assembly) write(w io.Writer, snapshot string, dirs map[string]string) error {
+func (a *assembly) write(w io.Writer, snapshot string, dirs map[string]string, held map[string][]byte) error {
 	compressed := gzip.NewWriter(w)
 	a.archive = tar.NewWriter(compressed)
 	err := a.addFile(snapshot, Database)
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		if err == nil {
+			err = a.addHeld(name, held[name])
+		}
+	}
 	for _, name := range archived {
 		if dir := dirs[name]; err == nil && dir != "" {
 			err = a.addTree(dir, name)
@@ -220,6 +277,20 @@ func (a *assembly) write(w io.Writer, snapshot string, dirs map[string]string) e
 	if closeErr := compressed.Close(); err == nil {
 		err = closeErr
 	}
+	return err
+}
+
+// addHeld adds what is in memory alone, or a directory where name ends in a
+// slash.
+func (a *assembly) addHeld(name string, data []byte) error {
+	header := &tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(data)), ModTime: time.Now()}
+	if strings.HasSuffix(name, "/") {
+		header.Typeflag, header.Mode = tar.TypeDir, 0o700
+	}
+	if err := a.archive.WriteHeader(header); err != nil {
+		return err
+	}
+	_, err := a.archive.Write(data)
 	return err
 }
 
