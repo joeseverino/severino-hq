@@ -8,7 +8,8 @@ line of its own says it: the head's reading line, a panel's, a row's button
 and the line it opens to. A refused one (`ask.refusal`) says why in its note,
 and is seen wherever it stands: in a head, where it wraps, and in a table's
 cell, where its word stands after the button and opens the sentence.
-`said_by`, the id of the words of the part drawing it that say why (a step's,
+Those beside it refused for the same reason (`ask.beside`) are buttons before
+that one note. `said_by`, the id of the words of the part drawing it that say why (a step's,
 a notice's), leaves the reason to them and draws no note. It has no work to
 follow, so it is no region: its sentence takes the id instead, and its control is
 described by what says why, wherever it stands.
@@ -27,7 +28,7 @@ press refused at once, the line a row opens to, and the offer of a newer
 reading.
 {% endcomment %}
 {% ask_spot ask place stands as spot %}<span class="ask{% if stands == "head" %} ask-in-head{% elif stands == "menu" %} ask-in-menu{% elif stands == "step" %} ask-in-step{% endif %}{% if ask.refusal %} is-refused{% endif %}{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}"{% if not ask.refusal %} id="{{ spot }}"{% endif %}{% live_region ask.follows ask.following until=ask.standing.left %} data-ask data-ask-state="{{ ask.standing.state }}"{% if ask.refresh %} data-ask-refresh="{{ ask.refresh }}"{% endif %}{% if ask.outcome %} data-ask-outcome{% endif %}{% if ask.standing.live %} aria-busy="true"{% endif %}>
-  {% ask_button ask extra|default:"" said_by=said_by|default:spot %}
+  {% ask_button ask extra|default:"" said_by=said_by|default:spot %}{% for each in ask.beside %} {% ask_button each extra|default:"" said_by=said_by|default:spot %}{% endfor %}
   {% if not ask.refusal or not said_by %}<span class="ask-said"{% if heard and not ask.refusal %} data-heard{% endif %}>
     <span class="ask-note{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}" role="status" data-ask-note data-ask-word>{% if ask.refusal %}{% button ask.word css="ask-word" popovertarget=spot hit=True %}<span class="ask-sentence prose" id="{{ spot }}" popover>{{ ask.refusal }}{% if ask.fix_url %} <a{{ ask.fix_url|href }}>Open setup</a>{% endif %}</span>{% elif ask.standing.state == "idle" %}{% elif ask.standing.note %}{% partial said %}{% else %}{{ ask.standing.label }}{% endif %}</span>
     <span class="ask-elapsed" data-ask-elapsed aria-hidden="true"{% if ask.standing.live %} data-seconds="{{ ask.standing.seconds }}"{% endif %}></span>

@@ -1,2 +1,2 @@
 {% comment %}An item's actions, each a page action, leaving out a way to this view (`PAGE_ACTION`'s rules).{% endcomment %}
-{% remedies actions as shown %}{% for action in shown %}{% include "partials/_page_action.html" with action=action extra=extra|default:"compact" only %}{% endfor %}
+{% remedies actions as shown %}{% for action in shown|drawn_once %}{% include "partials/_page_action.html" with action=action extra=extra|default:"compact" only %}{% endfor %}

@@ -242,7 +242,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 }
 .data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="name"] > .row-line .row-actions > *) > [data-kind="name"] { --row-content-start: calc(var(--row-pad) + var(--control-rise)); padding-block-start: var(--row-content-start); }
 .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not([data-row-detail])):has(> [data-kind="name"] > .row-line .row-actions > *) > [data-kind="name"] { padding-block-end: calc(var(--row-pad) + var(--control-rise)); }
-/* What a row means (`row-gist`) wraps whole: it asks a readable run of words, or its own length where that is less, and takes the room its line leaves up to that length. It stands at the line's top, never on its baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit). */
+/* What a row means (`row-gist`) wraps, to two lines until its row is opened (cuts.css): it asks a readable run of words, or its own length where that is less, and takes the room its line leaves up to that length. It stands at the line's top, never on its baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit). */
 .data-table .row-said > .row-gist { flex: 1 1 var(--row-words); max-inline-size: max-content; align-self: start; }
 /* In a narrow box the rest of a row is one box that asks its whole length, so it stands beside the title only where all of it fits there, and otherwise under it, from the title's edge. Its words are one run of text there, spaced as the line's boxes are, so a long phrase starts beside its mark and wraps back to that edge, and a short run shares its line with the presses; a phrase that is cut stays a box of the line. */
 @container table-region (width < 36rem) {
@@ -432,6 +432,9 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A row and the line beneath it say whether they hold something back at this width (`--holds`): always (`data-below`, table_layout: a part the row never shows, a block or buttons moved to its open line; or its editor, open), or where a column of it has left (above). There the row offers its toggle and, open, joins its line with no rule between them, so a row opened narrow and widened offers no toggle that opens nothing. */
 .data-table > tbody > tr:is([data-below], .is-expanded:has(+ .row-detail > td > .row-editor), .row-detail:has(> td > :not(.row-columns), > td > .row-columns > :not([data-drop]:not([data-holds])))) { --holds: line; }
 .data-table .row-expand { display: none; }
+/* A row whose words are held at every width (`data-clamped`, cuts.css) opens to release them in place, its presses staying on its first line. */
+.data-table > tbody > tr[data-clamped] .row-expand { display: grid; }
+.data-table > tbody > tr[data-clamped] .row-rest > .row-actions { align-self: start; }
 @container style(--holds: line) {
   .data-table .row-expand { display: grid; }
   .data-table > tbody > tr.is-expanded > * { border-bottom: 0; }

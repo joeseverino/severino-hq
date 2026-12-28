@@ -18,6 +18,7 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
 )
+from hq.domains.control_plane.observations.github_pulls import FAILURES_KEPT
 from hq.domains.control_plane.observations.host import (
     CONTROLLER_UNIT,
     DRIFT_UNIT,
@@ -1083,6 +1084,29 @@ def _composed(record, state: str) -> dict:
         "check_runs": check_runs(Lint="success", Test="success", Build="success", Composition="failure"),
         "failures": {"Composition": failure},
     }
+
+
+def checks_failing() -> None:
+    """Two repositories failing on main: one in five jobs, each saying why
+    in a line of its own, as many as a reading keeps, and one in a single job whose cause is a long line."""
+
+    said = "the example service answered 503 on /example/health/ and /example/ready/ in 12 of 12 tries"
+    failures = {
+        job: {"step": step, "error": error, "log": [error]}
+        for job, step, error in (
+            ("Browser", "Walk every page", f"TimeoutError: {said}"),
+            ("Build", "Build the image", "error: failed to solve: process did not complete successfully"),
+            ("Composition", "Run the composed suite", f"AssertionError: {said}, so no page of it was checked"),
+            ("Lint", "Type-check", "error: Incompatible return value type in example/views.py"),
+            ("Scan", "Scan the image", "FATAL: the vulnerability database could not be downloaded"),
+        )
+    }
+    for repository, jobs in (("example/media-server", tuple(failures)), ("example/backups", ("Composition",))):
+        change = {
+            "check_runs": check_runs(**dict.fromkeys(jobs, "failure")),
+            "failures": {job: failures[job] for job in jobs[:FAILURES_KEPT]},
+        }
+        amend(REPOSITORY_KIND, change=change, repository=repository)
 
 
 def rehearsal_refused() -> None:

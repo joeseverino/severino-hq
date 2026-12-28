@@ -491,7 +491,7 @@ select:not(:has(option[value="other"]:checked)) + .select-other { display: none;
    between the menu's items, where no area can hang clear of theirs. */
 :is(.ask-in-head, .ask-in-menu) > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
 .ask-in-menu > .ask-said { padding: 0 var(--space-5); }
-.ask-in-menu.is-refused > .ask-said { line-height: var(--target-min); }
+.ask-in-menu.is-refused > .ask-said { align-self: start; margin-inline-start: 0; line-height: var(--target-min); }
 /* A step's press (`stands="step"`) says it on the button's own line, after
    it, so an idle one leaves no empty line under it. */
 .ask-in-step:not(.is-refused) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); }

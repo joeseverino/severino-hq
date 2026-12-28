@@ -271,7 +271,11 @@ EXAMPLES = (
                 check_runs=check_runs(lint="failure", test="failure"),
                 failures={"test": {"step": "Run tests"}},
                 raises=(
-                    Raised("alpha: Failing on main", gist="Failing jobs: lint, test (at Run tests). Cause unknown"),
+                    Raised(
+                        "alpha: Failing on main",
+                        gist="2 failing jobs: lint and test.",
+                        evidence=(("lint", "Cause unknown"), ("test (at Run tests)", "Cause unknown")),
+                    ),
                 ),
             ),
             # A check no workflow owns says why in its own output.
@@ -341,8 +345,11 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         "alpha: Failing on main",
-                        gist="Failing jobs: lint (at Lint), scan (at Scan). lint: main.go:3:1: undefined:"
-                        " example. scan: Vulnerability #1: GO-2026-6859",
+                        gist="2 failing jobs: lint and scan.",
+                        evidence=(
+                            ("lint (at Lint)", "main.go:3:1: undefined: example"),
+                            ("scan (at Scan)", "Vulnerability #1: GO-2026-6859"),
+                        ),
                         steps=(
                             Do(
                                 "Move Go to go1.27.4, the release that fixes GO-2026-6859 in net/http.",

@@ -34,7 +34,7 @@ lazy from hq.platform.application.dashboard import rows_by_key
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.findings.told import Told
 lazy from hq.platform.application.page_parts import html_attributes
-lazy from hq.platform.application.pages import PageAction, offered_now
+lazy from hq.platform.application.pages import PageAction, offered_now, refused_once
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.tables import DataTable
@@ -147,6 +147,13 @@ def workflow_action(action: ActionLink | PageAction) -> PageAction:
     the command would refuse now is drawn unusable, saying why."""
 
     return PageAction.of(action)
+
+
+@register.filter
+def drawn_once(actions: Iterable[PageAction]) -> tuple[PageAction | Ask, ...]:
+    """A row of controls, those refused for one reason saying it once (``pages.refused_once``)."""
+
+    return refused_once(actions)
 
 
 @answers(register, takes_context=True)
@@ -441,7 +448,7 @@ BESIDE_THE_TITLE = 2
 MOST_BESIDE = 4
 
 
-def _ranked(actions: Iterable[PageAction]) -> list[PageAction]:
+def _ranked(actions: Iterable[PageAction | Ask]) -> list[PageAction | Ask]:
     """The controls in the order a head reaches for them, by what each is for
     rather than where it stands: one that acts on the record before one that
     keeps a copy of it, never a destructive one while another acts, then one
@@ -460,7 +467,7 @@ def _ranked(actions: Iterable[PageAction]) -> list[PageAction]:
 @answers(register, takes_context=True)
 def head_split(
     context: Context, actions: Iterable[PageAction] | None, refresh: Ask | None = None
-) -> tuple[tuple[PageAction, ...], tuple[PageAction, ...], tuple[PageAction, ...]]:
+) -> tuple[tuple[PageAction | Ask, ...], tuple[PageAction | Ask, ...], tuple[PageAction | Ask, ...]]:
     """``{% head_split page.actions refresh as split %}``: ``head_actions`` with as
     many beside the title as the page names (``page_beside``), two where it
     names none, the head's Refresh one of them."""
@@ -470,7 +477,7 @@ def head_split(
 
 def head_actions(
     actions: Iterable[PageAction] | None, beside: object = "", *, refreshes: bool = False
-) -> tuple[tuple[PageAction, ...], tuple[PageAction, ...], tuple[PageAction, ...]]:
+) -> tuple[tuple[PageAction | Ask, ...], tuple[PageAction | Ask, ...], tuple[PageAction | Ask, ...]]:
     """``(beside, copies, rest)``: the controls a head draws beside its
     title, the first it reaches for (``BESIDE_THE_TITLE``, or ``beside`` where
     the page names more, the Refresh drawn after them taking one's place where
@@ -484,7 +491,7 @@ def head_actions(
         raise ValueError(f"A head keeps {BESIDE_THE_TITLE} to {MOST_BESIDE} controls beside its title, not {most}.")
     if refreshes and not beside:
         most -= 1
-    every = tuple(actions or ())
+    every = refused_once(actions or ())
     shown = tuple(_ranked(every)[:most])
     if not shown:
         return (), (), ()

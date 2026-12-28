@@ -65,7 +65,8 @@ ASK = _part(
 
     **A refusal is said once, in its press's panel.** A refused one's note never changes, so wherever
     it stands (a head, its menu, a step's line, a cell) its word ("Blocked") follows the button on the
-    button's line, a press of which opens the sentence as a panel hanging from it, as a menu's does. No
+    button's line, a press of which opens the sentence as a panel hanging from it, as a menu's does. Presses
+    of one row refused for one reason (`pages.refused_once`) stand together, that one word after the last. No
     page draws the reason again as a line, a paragraph or a control of its own. *Gate:* the survey's
     `refused presses saying why`, on every page and catalog entry it reads.
 

@@ -796,6 +796,13 @@ HEAD = SequenceSpec(
     examples={
         # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.
         "superseded": Example("head-superseded", "automation-homelab-host_apply"),
+        # HQ's preview of the newest head runs, or failed: its apply and its reject are refused for that one reason.
+        "previewing": Example(
+            "head-previewing", "automation-homelab-host_apply", PREVIEW, RUNNING, APPROVE, row="waiting"
+        ),
+        "preview-failed": Example(
+            "head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, APPROVE, row="yours"
+        ),
         # A head that changes the machines and HQ's own playbooks: one approval applies it and adopts them.
         "waits": Example("head-change-waits", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # One that changes a variables file every playbook reads: named by it, and by one count of them.

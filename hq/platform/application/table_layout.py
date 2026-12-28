@@ -31,9 +31,10 @@ _CUT_KINDS = frozenset({"name", "prose", "identifier"})
 _HELD_KINDS = frozenset({"status", "numeric", "control"})
 # What a cell holds that its row shows only on its open line: at any width
 # (`row-more`, a list's rest), or once a narrow box lets it go (`narrow-more`).
-HELD = frozenset({"row-more", "line-rest", "narrow-more"})
-# What a row means, said on its line after its title.
+# What a row means, said on its line after its title. One longer than a line
+# of words (``LONG``) is held to two (cuts.css), whole once its row opens.
 GIST = "row-gist"
+HELD = frozenset({"row-more", "line-rest", "narrow-more", GIST})
 # How many widths of its region a table's columns leave at, one rule each in
 # tables.css, the narrowest wider than a narrow box (36rem), so a narrow box
 # holds only the columns a row keeps.
@@ -399,9 +400,11 @@ def _detail(row: RowFacts, width: int, levels: dict[int, int]) -> tuple[bool, bo
                 )
             held = True
         always = always or bool(moved) or shown
-        opens = opens or shown or bool(moved) or at in levels or "narrow-more" in cell.holds
+        opens = opens or shown or bool(moved) or at in levels or bool(cell.holds & {"narrow-more", GIST})
     if always:
         row.marks.append(" data-below")
+    if any(GIST in cell.holds for cell in row.cells):
+        row.marks.append(" data-clamped")
     if blocks or entries:
         row.detail = (width, blocks, entries)
     if any(_moved(cell, "editor") for cell in row.cells):

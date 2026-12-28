@@ -1013,6 +1013,26 @@ def head_superseded(person: Principal) -> None:
         raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")
 
 
+def head_preview_failed(person: Principal) -> None:
+    """HQ's own preview failed at the newest head (``_heads_previewed``), and nobody ran another."""
+
+    with numbered(_HEADS):
+        _heads_previewed(person, HOST_PREVIEW_FAILED)
+
+
+def head_previewing(person: Principal) -> None:
+    """HQ's preview of a head that landed two minutes ago is running, the one before it with nothing left to apply."""
+
+    with numbered(_HEADS):
+        _heads_previewed(person, HOST_IN_SYNC)
+        _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
+        found = _host_catalog(PINNED_HEAD, **{SETUP_ROLE: "changed again"})
+        scan = _scanned("example-scan-previewing", found, "Read the playbooks.", timedelta(minutes=2))
+        run = _previews().get(state=OperationRequest.State.QUEUED)
+        OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
+        _carry_out(run, scan.created_at, _working(((HOST_TASK, "started", ""),)))
+
+
 def _previews() -> QuerySet[OperationRequest]:
     return OperationRequest.objects.filter(resource__key=resource_key(HOST_APPLY), input__check=True)
 

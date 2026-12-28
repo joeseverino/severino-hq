@@ -5,10 +5,12 @@ says what was read, in the past tense, as a notice only.
 """
 
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
+
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDABOT, LEAKED_CREDENTIALS
@@ -36,6 +38,7 @@ from ..github_estate import (
 from ..github_public import repository_key
 from ..labels import prose, short_commit
 from ..moments import Span, length, moment
+from ..quoted import Quoted
 from ..repo_rules import COMMANDS, STANDARD, calls_workflows, left_out, measurements
 from ..tone import Tone
 from ..ui import counted, ended
@@ -53,14 +56,6 @@ REPO_RULES = "repo-rules"
 
 # Each finding about one repository, with what it says once its reading is out of date.
 Said = tuple[Finding, str]
-
-
-def _named(one: str, many: str, names: list[str]) -> str:
-    """Names under what they are ("Failing job: Scan"), so a line of bare
-    names never leaves a reader guessing; the first four, then a count."""
-
-    shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-    return f"{one if len(names) == 1 else many}: {shown}" if names else ""
 
 
 def _about(repo: Repository, part: str = "", **fields: Any) -> Finding:
@@ -134,6 +129,18 @@ def _failed_deploy(finding: Finding, estate: FindingEstate) -> tuple[str, ...]:
     return failed_on(estate, repo.head.get("sha", ""), tuple(run.url for run in repo.failing_runs)) if repo else ()
 
 
+# The most failing jobs a row names before it counts the rest; its evidence says each with its cause.
+_JOBS_NAMED = 3
+
+
+def _which(jobs: Sequence[str]) -> str:
+    """Which of several jobs fail, the first by name: "5 failing jobs: build, lint, scan and 2 others."."""
+
+    rest = len(jobs) - _JOBS_NAMED
+    named = [*jobs[:_JOBS_NAMED], *((counted(rest, "other"),) if rest > 0 else ())]
+    return ended(f"{counted(len(jobs), 'failing job', 'failing jobs')}: {get_text_list(named, 'and')}")
+
+
 def _failing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     if not repo.failing:
         return
@@ -141,8 +148,14 @@ def _failing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     # Each job by the step it failed at, and why, where the reading says; that nothing says, where none does.
     failures, jobs = checks.failures, checks.failing
     failing = [f"{job} (at {failures[job].step})" if job in failures and failures[job].step else job for job in jobs]
-    causes = [(job, cause) for job in jobs if job in failures and (cause := failure_cause(failures[job]))]
-    said = [cause if len(jobs) == 1 else f"{job}: {cause}" for job, cause in causes] or [NO_CAUSE]
+    causes = [(failure_cause(failures[job]) if job in failures else "") or NO_CAUSE for job in jobs]
+    evidence: tuple[tuple[str, str], ...]
+    if len(jobs) > 1:
+        gist = _which(jobs)
+        evidence = tuple((Quoted(job), Quoted(cause)) for job, cause in zip(failing, causes, strict=True))
+    else:
+        gist = f"{ended(f'Failing job: {failing[0]}')} {causes[0]}" if jobs else NO_CAUSE
+        evidence = (("Failing", failing[0] if jobs else "1 check"),)
     runs = repo.failing_runs
     one = runs[0] if len(runs) == 1 else None
     sha = repo.head.get("sha", "")
@@ -150,8 +163,8 @@ def _failing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
         repo,
         claim=f"Failing on {repo.default_branch}",
         crossed=FAILS,
-        gist=". ".join(part for part in (_named("Failing job", "Failing jobs", failing), *said) if part),
-        evidence=(("Failing", ", ".join(failing) or "1 check"),),
+        gist=gist,
+        evidence=evidence,
         primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
         offers=() if one else runs,
         steps=tuple(dict.fromkeys(step for job in jobs if job in failures and (step := _next_step(failures[job])))),

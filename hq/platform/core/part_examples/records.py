@@ -896,6 +896,26 @@ def _glance() -> dict[str, Any]:
     return {"items": items, "grouped": True, "triage": True, "glance": True}
 
 
+def _held_to_two() -> dict[str, Any]:
+    """The dashboard's rows with more to say than their line holds: a failing check whose
+    cause is a long line of its own, and one whose two presses are refused for one reason."""
+
+    run = opens("Open run", "https://github.example/runs/1")
+    said = (
+        "Failing job: test (at Run the example suite). AssertionError: the example service answered 503 on"
+        " /example/health/ and /example/ready/ in 12 of 12 tries, so no page of it was checked against its"
+        " declared address, its certificate or the time it took to answer."
+    )
+    failing = Finding("example", "app", "example-app: Failing on main", Level(Tone.SERIOUS), said, primary=run)
+    held = "00000000-0000-4000-8000-000000000010"
+    refused = Finding(
+        "approval", held, "Apply the example setup: Example change", Level(Tone.ATTENTION), "Preview failed", held=True
+    )
+    first, second = _rows((failing, refused))
+    presses = [asdict(_decision_link(held, each, Refused(MOVED))) for each in DECISIONS]
+    return {"items": [first, {**second, "presses": presses}], "grouped": True, "triage": True, "glance": True}
+
+
 def _unreadable() -> dict[str, Any]:
     """Three sections whose items could not be read: two raised one error, said as one row
     naming both, and one raised another, each opening its error's page on Errors.
@@ -923,6 +943,8 @@ NOTIFICATIONS_STATES = {
     "unreadable": Example('{% include "partials/_notifications.html" %}', _unreadable),
     # The dashboard's form, each row's meaning on its title's line.
     "glance": Example('{% include "partials/_notifications.html" %}', _glance),
+    # A sentence too long for its row, held to two lines, and two presses refused for one reason, said once.
+    "held": Example('{% include "partials/_notifications.html" %}', _held_to_two),
     # Rows whose words take a second line on a phone, Dismiss their last press.
     "wrapping": Example('{% include "partials/_notifications.html" %}', _wrapping),
     # Rows opened as the Notifications page draws them: what each opens onto starts
